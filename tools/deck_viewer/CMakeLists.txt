@@ -14,7 +14,7 @@ endif()
 # grind_*.cpp: the static grind edge provider, the grind leaves, the grind
 # manager / trajectory grind evaluator and the grind physical states (Grinds).
 add_executable(skate3_deck_viewer main.cpp graph_skater.cpp air_trajectory.cpp grind_world.cpp grind_core.cpp grind_game.cpp
-               grind_state.cpp)
+               grind_state.cpp living_world_data.cpp) # living_world_data.cpp: ==== retail direct ==== the living world's district files from the world streams
 if(MSVC)
   target_sources(skate3_deck_viewer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../long_paths/long_path_aware.manifest") # research/LONG_PATHS.md
 endif()
@@ -336,6 +336,11 @@ add_executable(skate3_living_world_tests living_world_tests.cpp)
 target_link_libraries(skate3_living_world_tests PRIVATE skate3_debug_viewer skate3_core skate3_anim_host skate3_assets)
 target_compile_definitions(skate3_living_world_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 add_test(NAME living_world_navmesh COMMAND skate3_living_world_tests)
+# ==== retail direct ==== the living world's district files built from the game data, compared with a converted reference folder
+# (run by hand: skate3_living_world_data_check <game data> <reference private/livingworld> <out> [world ...])
+add_executable(skate3_living_world_data_check living_world_data_check.cpp living_world_data.cpp)
+target_link_libraries(skate3_living_world_data_check PRIVATE skate3_debug_viewer skate3_core skate3_anim_host skate3_assets)
+target_compile_definitions(skate3_living_world_data_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 if(SKATE3_HAS_STOCK AND EXISTS "${_air_reckoning_db}")
   add_test(NAME living_world_locomotion_stock COMMAND skate3_living_world_tests --stock "${SKATE3_STOCK_ASSET_ROOT}" "${_air_reckoning_db}")
 endif()

@@ -84,6 +84,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "dmo_marker.hpp"     // ==== object dropper ==== the marker's objects and the object HUD's reset
 #include "cas_live_skater.hpp" // ==== Create-A-Skater ====
 #include "marquee_skater.hpp" // ==== Free Play characters ====
+#include "living_world_data.hpp" // ==== retail direct ==== the living world's district files from the world streams
 #include "hand_props.hpp"     // ==== peds ==== the tazer a woman draws (tasergun_lw from worlddmo.big)
 #include "ped_speech.hpp"     // ==== peds ==== the pedestrians' voices (livingworldspeech.big)
 #include "cas_photo.hpp" // ==== skater photo ====
@@ -1611,16 +1612,47 @@ static std::optional<std::filesystem::path> marquee_recipe_model(const std::stri
 }
 // ==== cutscenes ==== a living-world recipe of content/livingworld.big (a cutscene's `livingworld` prop, zprop_rail ...: one Accessory
 // part skinned to its ZPROP_* rig), the same run-time build as a marquee character (cached beside the marquee builds, private/cas/marquee/<recipe>.s3skater: zprop_* names are not marquee recipes)
-static std::optional<std::filesystem::path> livingworld_recipe_model(const std::string& recipe,const std::optional<std::filesystem::path>& game_big_dir){
+// ==== retail direct ==== `category` "vehicle": a car of the same archive (recipe/vehicle/<name>.xml, content root vehicle/).
+static std::optional<std::filesystem::path> livingworld_recipe_model(const std::string& recipe,const std::optional<std::filesystem::path>& game_big_dir,
+                                                                     std::string_view category="livingworld"){
     const auto marquee=marquee_big_path(game_big_dir);
     std::error_code ec;
     const auto big=marquee.empty()?std::filesystem::path():marquee.parent_path()/"livingworld.big";
     if(big.empty()||!skate3::io::exists(big,ec)){std::cout<<"LIVINGWORLD_RECIPE no content/livingworld.big: "<<recipe<<" is not built\n";return std::nullopt;}
     const auto built=viewer::host::marquee_skater_cached(recipe,big,
         [&]()->const assets::CasBankContext*{return open_cas_live(game_big_dir)?cas_live_skater().banks():nullptr;},
-        std::filesystem::path("private/cas/marquee"),std::nullopt,"livingworld");
+        std::filesystem::path("private/cas/marquee"),std::nullopt,category);
     if(built)std::cout<<"LIVINGWORLD_RECIPE "<<recipe<<" from livingworld.big ("<<built->string()<<")\n";
     return built;
+}
+// ==== retail direct ==== a living-world pedestrian (male_adult_2 ...) or vehicle (taxi_sedan_01 ...): a checkout's converted bundle
+// (private/livingworld/peds|vehicles, tools/livingworld/convert_peds.py / convert_vehicles.py) when it has one, else the recipe built
+// from livingworld.big at run time (livingworld_recipe_model; the material names carry the recipe type for the colourised
+// clothes and paint). Empty when neither is there.
+static std::filesystem::path living_world_model(const std::string& recipe,bool vehicle,const std::optional<std::filesystem::path>& game_big_dir){
+    const auto converted=std::filesystem::path(vehicle?"private/livingworld/vehicles":"private/livingworld/peds")/(recipe+".s3skater");
+    if(skate3::io::exists(converted))return converted;
+    if(const auto built=livingworld_recipe_model(recipe,game_big_dir,vehicle?"vehicle":"livingworld"))return *built;
+    return {};
+}
+// ==== retail direct ==== a world's living-world file (<world>.s3census / .s3rain / .s3navmesh / .s3roads / .s3aipath): a checkout's
+// converted private/livingworld/<world><ext> (tools/livingworld) when it has one, else the one the game builds from the world stream
+// into local/cache/livingworld (living_world_data.hpp: once per world, again when its archive or db.big changes). Empty: none.
+static std::filesystem::path living_world_file(const std::string& world,std::string_view ext,const std::optional<std::filesystem::path>& game_big_dir,
+                                               const std::shared_ptr<const std::vector<std::uint8_t>>& tu3){
+    const auto converted=std::filesystem::path("private/livingworld")/(world+std::string(ext));
+    if(skate3::io::exists(converted))return converted;
+    if(!game_big_dir||world.empty())return {};
+    static std::map<std::string,viewer::living_world_data::Files> built;
+    auto it=built.find(world);
+    if(it==built.end()){
+        viewer::living_world_data::Inputs in;
+        in.data_dir=game_big_dir->parent_path();in.dlc_bigs=assets::find_dlc_bigs();
+        if(tu3)in.tu3_image=*tu3;
+        it=built.emplace(world,viewer::living_world_data::ensure(in,world,"local/cache/livingworld",std::cout)).first;
+    }
+    const auto& f=it->second;
+    return ext==".s3census"?f.census:ext==".s3rain"?f.rain:ext==".s3navmesh"?f.navmesh:ext==".s3roads"?f.roads:ext==".s3aipath"?f.aipath:std::filesystem::path{};
 }
 static std::filesystem::path marquee_character(const std::filesystem::path& bundle,const std::optional<std::filesystem::path>& game_big_dir,
                                                const std::function<const assets::CasBankContext*()>& banks={}){
@@ -3028,17 +3060,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         if(lw_peds&&options.skinned_character_model)for(unsigned k=0;k<lw_test_walkers;++k)lw_test_specs.push_back({*options.skinned_character_model,"NPC_WNDR_WLK_N_0_CYC"});
         if(lw_peds)for(std::size_t start=0;start<=lw_test_peds.size()&&!lw_test_peds.empty();){
             const auto comma=lw_test_peds.find(',',start);const auto name=lw_test_peds.substr(start,comma==std::string::npos?std::string::npos:comma-start);
-            const std::filesystem::path model=std::filesystem::path("private/livingworld/peds")/(name+".s3skater");
+            const std::filesystem::path model=living_world_model(name,false,options.game_big_dir);
             const std::string archetype=name.find("bum")!=std::string::npos?"BUM":name.starts_with("female")?"FEM":"NPC";
-            if(skate3::io::exists(model))lw_test_specs.push_back({model,archetype+"_WNDR_WLK_N_0_CYC"});else std::cout<<"LIVING_WORLD test pedestrian missing: "<<model.string()<<'\n';
+            if(!model.empty())lw_test_specs.push_back({model,archetype+"_WNDR_WLK_N_0_CYC"});else std::cout<<"LIVING_WORLD test pedestrian missing: "<<name<<'\n';
             if(comma==std::string::npos)break;start=comma+1;}
         const std::size_t lw_test_first=options.extra_actor_models.size();
         for(const auto& spec:lw_test_specs)options.extra_actor_models.push_back(spec.model);
         const std::size_t lw_car_first=options.extra_actor_models.size();std::size_t lw_car_count=0;
         for(std::size_t start=0;start<=lw_test_cars.size()&&!lw_test_cars.empty();){
             const auto comma=lw_test_cars.find(',',start);const auto name=lw_test_cars.substr(start,comma==std::string::npos?std::string::npos:comma-start);
-            const std::filesystem::path model=std::filesystem::path("private/livingworld/vehicles")/(name+".s3skater");
-            if(skate3::io::exists(model)){options.extra_actor_models.push_back(model);++lw_car_count;}else std::cout<<"LIVING_WORLD test vehicle missing: "<<model.string()<<'\n';
+            const std::filesystem::path model=living_world_model(name,true,options.game_big_dir);
+            if(!model.empty()){options.extra_actor_models.push_back(model);++lw_car_count;}else std::cout<<"LIVING_WORLD test vehicle missing: "<<name<<'\n';
             if(comma==std::string::npos)break;start=comma+1;}
         // ==== living world ==== AI skaters: the stock skater bank (OnBoard.abin, bind Pose RIG_TPOSE) on the AI skater bundles;
         // each also gets a retail board (rigid extra actor) on the clip's SKATEBOARD_ROOT.
@@ -3049,7 +3081,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             lw_skaters.emplace(bank_path,"RIG_TPOSE");lw_skaters->set_lateral_x(true);
             for(std::size_t start=0;start<=lw_test_ai.size();){
                 const auto comma=lw_test_ai.find(',',start);const auto name=lw_test_ai.substr(start,comma==std::string::npos?std::string::npos:comma-start);
-                const std::filesystem::path model=std::filesystem::path("private/livingworld/aiskaters")/(name+".s3skater");
+                // ==== retail direct ==== a converted bundle where a checkout has it, else the recipe from marquee.big
+                std::filesystem::path model=std::filesystem::path("private/livingworld/aiskaters")/(name+".s3skater");
+                if(!skate3::io::exists(model))if(const auto built=marquee_recipe_model(name,options.game_big_dir))model=*built;
                 if(skate3::io::exists(model)&&skate3::io::exists(ride_board)){
                     options.extra_actor_models.push_back(model);options.extra_actor_models.push_back(ride_board);++lw_ai_count;}
                 else std::cout<<"LIVING_WORLD test AI skater missing: "<<model.string()<<'\n';
@@ -3061,10 +3095,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<lw::System> lw_system;std::optional<lw::Census> lw_census;std::optional<lw::Roads> lw_roads;std::optional<lw::NavMesh> lw_nav;
         const std::size_t lw_system_first=options.extra_actor_models.size();
         if(lw_enabled&&lw_peds&&lw_test_specs.empty()&&lw_car_count==0&&lw_test_ai.empty()&&options.skinned_character_model)try{
-            const auto stem=std::filesystem::path("private/livingworld")/options.map.stem();
-            if(skate3::io::exists(stem.string()+".s3census"))lw_census=lw::Census::load(stem.string()+".s3census");
-            if(skate3::io::exists(stem.string()+".s3rain"))lw_roads=lw::Roads::load(stem.string()+".s3rain");
-            if(skate3::io::exists(stem.string()+".s3navmesh"))lw_nav=lw::NavMesh::load(stem.string()+".s3navmesh"); // pedestrians walk the game's navmesh
+            const auto lw_file=[&](std::string_view ext){return living_world_file(options.map.stem().string(),ext,options.game_big_dir,session.retail_executable);};
+            if(const auto f=lw_file(".s3census");!f.empty())lw_census=lw::Census::load(f);
+            if(const auto f=lw_file(".s3rain");!f.empty())lw_roads=lw::Roads::load(f);
+            if(const auto f=lw_file(".s3navmesh");!f.empty())lw_nav=lw::NavMesh::load(f); // pedestrians walk the game's navmesh
             lw::Policy policy;policy.pedestrian_cap=lw_policy_peds;policy.ambient_ai=lw_policy_ai;
             if(lw_called_only){policy.pedestrian_cap=0;policy.vehicle_cap=0;policy.ambient_ai=0;} // Call Skater without --living-world
             // ==== Call Skater ==== the called skaters' models: a teammate's built from his CAC record (call_skater_model), a pro built from
@@ -3125,7 +3159,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         std::cout<<"LW_CLIP_LINK "<<a<<" ("<<ca.frames.size()<<" frames @ "<<lw::ClipBank::fps(ca)<<") -> "<<b<<": last-to-first "<<worst<<" m at "<<bank->bone_names()[at]
                             <<", hips "<<std::hypot(ga[1][12]-gb[1][12],ga[1][13]-gb[1][13],ga[1][14]-gb[1][14])<<" m; nearest frame "<<best_frame<<" at "<<best<<" m; "<<b<<" first step "<<step<<" m\n";}}
             }
-            lw_system.emplace(policy,lw_census?&*lw_census:nullptr,lw_roads?&*lw_roads:nullptr,"private/livingworld/peds","private/livingworld/vehicles",ais,ride_board,called,lw_leader_model,
+            lw_system.emplace(policy,lw_census?&*lw_census:nullptr,lw_roads?&*lw_roads:nullptr,
+                [big=options.game_big_dir](const std::string& recipe,bool vehicle){return living_world_model(recipe,vehicle,big);},ais,ride_board,called,lw_leader_model,
                 [ride_board](const std::filesystem::path& model){return character_board(model,ride_board);}, // a built skater's own board
                 lw_other_leaders); // ==== career story ==== the district's other follow leaders
             { // ==== AI skaters ==== what every AI skater's stock-graph pose needs (npc_graph_skater.hpp; the leader re-reads its own at the
@@ -3809,9 +3844,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // pedestrian models are not read from livingworld.big yet)
                         // pedestrians pose on PEDESTRIAN_RIG_TPOSE; a prop (zprop_*: no pedestrian bundle) is its livingworld.big recipe
                         // built at run time, posed on its own rig (the clip's pose record = the upper-cased name, ZPROP_RAIL ...)
-                        std::filesystem::path model=std::filesystem::path("private/livingworld/peds")/(entry.schema+".s3skater");
+                        std::filesystem::path model=entry.schema.starts_with("zprop_")?std::filesystem::path{}:living_world_model(entry.schema,false,options.game_big_dir);
                         std::string pose="PEDESTRIAN_RIG_TPOSE";
-                        if(!skate3::io::exists(model)){
+                        if(model.empty()){
                             const auto prop=livingworld_recipe_model(entry.schema,options.game_big_dir);
                             if(!prop){std::cout<<"STORY_NIS cast "<<entry.schema<<" ("<<scene<<", livingworld): no model, not shown"<<std::endl;++count[3];continue;}
                             model=*prop;pose=upper_of(entry.schema);}
@@ -4836,8 +4871,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // plays the line whose first node is nearest the spawn (HOST choice until the spawner rules are ported), looping.
         std::optional<lw::AiPaths> lw_paths;struct LwAiLine{const lw::AiPath* path=nullptr;float seconds=0.f;};std::vector<LwAiLine> lw_ai_lines;
         if(!lw_ai_skaters.empty())try{
-            const auto file=std::filesystem::path("private/livingworld")/(world.asset().name+".s3aipath");
-            if(skate3::io::exists(file)){lw_paths=lw::AiPaths::load(file);
+            const auto file=living_world_file(world.asset().name,".s3aipath",options.game_big_dir,session.retail_executable);
+            if(!file.empty()){lw_paths=lw::AiPaths::load(file);
                 std::vector<std::pair<float,const lw::AiPath*>> nearest;
                 for(const auto& path:lw_paths->paths)if(!path.nodes.empty()){const auto& n=path.nodes.front().position;
                     const float dx=n[0]-spawn.x,dy=n[1]-spawn.y,dz=n[2]-spawn.z;nearest.push_back({dx*dx+dy*dy+dz*dz,&path});}
@@ -4847,8 +4882,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 std::cout<<"LIVING_WORLD AI lines "<<file.string()<<": "<<lw_paths->paths.size()<<" paths\n";}
         }catch(const std::exception& e){std::cout<<"LIVING_WORLD AI lines unavailable: "<<e.what()<<'\n';}
         if(lw_system)try{ // ==== living world ==== bind the population pools (and load the lines for the AI skaters)
-            const auto file=std::filesystem::path("private/livingworld")/(world.asset().name+".s3aipath");
-            if(lw_system->ai_skater_slots()&&!lw_paths&&skate3::io::exists(file))lw_paths=lw::AiPaths::load(file);
+            const auto file=lw_system->ai_skater_slots()&&!lw_paths?living_world_file(world.asset().name,".s3aipath",options.game_big_dir,session.retail_executable):std::filesystem::path{};
+            if(!file.empty())lw_paths=lw::AiPaths::load(file);
             // ==== Call Skater / skin ancestry ==== a skater actor's palette roots ride on their presentation-skeleton ancestor, as the
             // player's and the picker's do (most pros store their face joints as roots: the called pros' faces fell off their heads)
             lw_system->skater_skin_parents=[&anim_assets](const std::vector<std::string>& names,const std::vector<std::int32_t>& parents){
@@ -11251,8 +11286,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }
             std::cout<<"Camera: retail Low camera from "<<camera_profile_path.string()<<(camera_goofy?" (goofy stance mirroring)":"")<<"\n";
             { // ==== speed camera ==== the RAIN road surface the Low graph's Road state tests (camera_road.hpp; tools/livingworld/pack_road_edges.py)
-                const auto roads=std::filesystem::path("private/livingworld")/(options.map.stem().string()+".s3roads");
-                if(skate3::io::exists(roads))try{camera_road.emplace(deck_camera_road::RoadSurface::load(roads));std::cout<<"Camera: road surface "<<roads.string()<<" ("<<camera_road->tris.size()<<" triangles)\n";}
+                const auto roads=living_world_file(options.map.stem().string(),".s3roads",options.game_big_dir,session.retail_executable);
+                if(!roads.empty())try{camera_road.emplace(deck_camera_road::RoadSurface::load(roads));std::cout<<"Camera: road surface "<<roads.string()<<" ("<<camera_road->tris.size()<<" triangles)\n";}
                 catch(const std::exception& e){std::cout<<"Camera: road surface unavailable: "<<e.what()<<"\n";}
                 else std::cout<<"Camera: no road surface ("<<roads.string()<<"); the Road states never run\n";
             }

@@ -15,112 +15,6 @@
 
 
 # the files the 236133 runs read (whole folders where every file can be needed)
-private/livingworld/AGPark.s3aipath
-private/livingworld/aiskaters/ai_skater_01.s3skater
-private/livingworld/aiskaters/ai_skater_02.s3skater
-private/livingworld/aiskaters/ai_skater_03.s3skater
-private/livingworld/DLC_DW_MegaCompund.s3aipath
-private/livingworld/DownTown.s3aipath
-private/livingworld/DownTown.s3census
-private/livingworld/DownTown.s3navmesh
-private/livingworld/DownTown.s3rain
-private/livingworld/DownTown.s3roads
-private/livingworld/Industrial.s3aipath
-private/livingworld/Industrial.s3census
-private/livingworld/Industrial.s3navmesh
-private/livingworld/Industrial.s3rain
-private/livingworld/Industrial.s3roads
-private/livingworld/MaloofMoneyCupDLC.s3aipath
-private/livingworld/peds/female_adult_1.s3matx
-private/livingworld/peds/female_adult_1.s3skater
-private/livingworld/peds/female_adult_2.s3matx
-private/livingworld/peds/female_adult_2.s3skater
-private/livingworld/peds/female_adult_3.s3matx
-private/livingworld/peds/female_adult_3.s3skater
-private/livingworld/peds/female_business_1.s3matx
-private/livingworld/peds/female_business_1.s3skater
-private/livingworld/peds/female_granny_1.s3matx
-private/livingworld/peds/female_granny_1.s3skater
-private/livingworld/peds/female_skater_1.s3matx
-private/livingworld/peds/female_skater_1.s3skater
-private/livingworld/peds/female_skater_2.s3matx
-private/livingworld/peds/female_skater_2.s3skater
-private/livingworld/peds/female_teenager_1.s3matx
-private/livingworld/peds/female_teenager_1.s3skater
-private/livingworld/peds/female_teenager_2.s3matx
-private/livingworld/peds/female_teenager_2.s3skater
-private/livingworld/peds/female_teenager_3.s3matx
-private/livingworld/peds/female_teenager_3.s3skater
-private/livingworld/peds/female_tourist_1.s3matx
-private/livingworld/peds/female_tourist_1.s3skater
-private/livingworld/peds/female_tourist_2.s3matx
-private/livingworld/peds/female_tourist_2.s3skater
-private/livingworld/peds/male_adult_1.s3matx
-private/livingworld/peds/male_adult_1.s3skater
-private/livingworld/peds/male_adult_2.s3matx
-private/livingworld/peds/male_adult_2.s3skater
-private/livingworld/peds/male_adult_3.s3matx
-private/livingworld/peds/male_adult_3.s3skater
-private/livingworld/peds/male_ambassadors_big.s3matx
-private/livingworld/peds/male_ambassadors_big.s3skater
-private/livingworld/peds/male_bum_3.s3matx
-private/livingworld/peds/male_bum_3.s3skater
-private/livingworld/peds/male_business_1.s3matx
-private/livingworld/peds/male_business_1.s3skater
-private/livingworld/peds/male_jock_1.s3matx
-private/livingworld/peds/male_jock_1.s3skater
-private/livingworld/peds/male_jock_2.s3matx
-private/livingworld/peds/male_jock_2.s3skater
-private/livingworld/peds/male_jock_3.s3matx
-private/livingworld/peds/male_jock_3.s3skater
-private/livingworld/peds/male_skater_1.s3matx
-private/livingworld/peds/male_skater_1.s3skater
-private/livingworld/peds/male_skater_2.s3matx
-private/livingworld/peds/male_skater_2.s3skater
-private/livingworld/peds/male_teenager_1.s3matx
-private/livingworld/peds/male_teenager_1.s3skater
-private/livingworld/peds/male_teenager_2.s3matx
-private/livingworld/peds/male_teenager_2.s3skater
-private/livingworld/peds/male_teenager_3.s3matx
-private/livingworld/peds/male_teenager_3.s3skater
-private/livingworld/peds/male_tourist_1.s3matx
-private/livingworld/peds/male_tourist_1.s3skater
-private/livingworld/peds/male_tourist_2.s3matx
-private/livingworld/peds/male_tourist_2.s3skater
-private/livingworld/peds/male_tourist_3.s3matx
-private/livingworld/peds/male_tourist_3.s3skater
-private/livingworld/SanitariumDLC.s3aipath
-private/livingworld/University.s3aipath
-private/livingworld/University.s3census
-private/livingworld/University.s3navmesh
-private/livingworld/University.s3rain
-private/livingworld/University.s3roads
-private/livingworld/vehicles/fourdoor_sedan_01.s3matx
-private/livingworld/vehicles/fourdoor_sedan_01.s3skater
-private/livingworld/vehicles/hatchback_01.s3matx
-private/livingworld/vehicles/hatchback_01.s3skater
-private/livingworld/vehicles/minivan_01.s3matx
-private/livingworld/vehicles/minivan_01.s3skater
-private/livingworld/vehicles/muscle_car_01.s3matx
-private/livingworld/vehicles/muscle_car_01.s3skater
-private/livingworld/vehicles/older_sedan_01.s3matx
-private/livingworld/vehicles/older_sedan_01.s3skater
-private/livingworld/vehicles/pickup_truck_01.s3matx
-private/livingworld/vehicles/pickup_truck_01.s3skater
-private/livingworld/vehicles/pickup_truck_02.s3matx
-private/livingworld/vehicles/pickup_truck_02.s3skater
-private/livingworld/vehicles/sedan_4door_02.s3matx
-private/livingworld/vehicles/sedan_4door_02.s3skater
-private/livingworld/vehicles/sedan_4door_03.s3matx
-private/livingworld/vehicles/sedan_4door_03.s3skater
-private/livingworld/vehicles/sports_car_01.s3matx
-private/livingworld/vehicles/sports_car_01.s3skater
-private/livingworld/vehicles/sports_car_02.s3matx
-private/livingworld/vehicles/sports_car_02.s3skater
-private/livingworld/vehicles/sports_car_03.s3matx
-private/livingworld/vehicles/sports_car_03.s3skater
-private/livingworld/vehicles/taxi_sedan_01.s3matx
-private/livingworld/vehicles/taxi_sedan_01.s3skater
 # ==== smaller exe ==== (2026-11-19) the 35 converted private/npcs/pros_f bundles (211 MB) are no longer packed: the pros,
 # the Anywhere photographer and the challenge sign-up characters are built from marquee.big at run time (marquee_skater.hpp).
 # ==== retail direct ==== (2026-11-23, Community Edition) no longer packed: the board / camera / skater drives / rig / parents
@@ -144,3 +38,6 @@ private/livingworld/vehicles/taxi_sedan_01.s3skater
 # lots / templates were already the host's db.big records; skate.Park > Tutorial finds tut_park_01_challengelocator_01 among the
 # game's global locators), world-mapinfo.tsv (tMapInfo + Vector2 read with the world list from db.big and the DLC vaults),
 # character-unlocks.tsv (the challenges' first-completion rewards, read by the retail career's Progression).
+# ==== retail direct ==== (2026-11-23, living world) no longer packed: private/livingworld (pedestrians and vehicles built from
+# livingworld.big like the pros, tools/deck_viewer/marquee_skater.hpp; the census, RAIN roads, navmesh and AI paths built by the
+# game from the world streams into local/cache/livingworld, tools/deck_viewer/living_world_data.hpp).

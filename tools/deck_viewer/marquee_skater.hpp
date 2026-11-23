@@ -181,6 +181,7 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
     std::vector<std::uint8_t> ropa; // ==== cloth / hair ==== per part: its material is a *_ropa effect (TU3 InitCloth)
     std::vector<std::pair<std::string, assets::SkateTexture>> albedo;
     std::vector<std::string> masked; // Retail_<slot> whose material binds an alpha map: MASK at 0.5 (as CasLiveSkater)
+    std::vector<std::pair<std::string, std::string>> types; // ==== living world ==== Retail_<slot> -> its recipe material type
     auto order = db.model_order;     // slot-name order, as Edit Skater composes (the joint table follows it)
     std::stable_sort(order.begin(), order.end(), [&](std::uint64_t a, std::uint64_t b) { return db.models.at(a).slot < db.models.at(b).slot; });
     for (const auto asset : order) {
@@ -194,6 +195,7 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
         const assets::CasDbMaterial* material = nullptr;
         if (!m.material_loops.empty() && !m.material_loops.front().empty())
             if (const auto it = db.materials.find(m.material_loops.front().front()); it != db.materials.end()) material = &it->second;
+        if (material) types.emplace_back("Retail_" + m.slot, material->shader);
         if (material) {
             assets::CasPartMaterialInput in;
             in.slot = m.slot;
@@ -234,6 +236,18 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
     for (auto& [name, texture] : albedo) // the approximate path's base colour (the native path reads the banks)
         for (auto& mat : out.model.materials)
             if (mat.name == name && texture.width) { out.model.textures.push_back(texture); mat.albedo = static_cast<std::uint32_t>(out.model.textures.size()); }
+    // ==== living world ==== a pedestrian / vehicle part carries its recipe material type in its name, "Retail_<Slot>:<type>" (the
+    // converted bundles' "<Slot>:<type>", tools/livingworld/convert_peds.py), so the viewer colourises the clothes and paint
+    // (debug_viewer: ":pedestrian_high_stamp", ":vehicle_chassis") and their banks still match; vehicle glass blends (alpha mode 2,
+    // convert_vehicles.py: the glass diffuse is flat grey with opaque alpha). A marquee pro's names are unchanged.
+    if (category != "marquee")
+        for (const auto& [name, type] : types) {
+            if (type.empty()) continue;
+            for (auto& mat : out.model.materials)
+                if (mat.name == name) { mat.name += ":" + type; if (type == "vehicle_glass") mat.alpha_mode = 2; }
+            for (auto& map : out.maps)
+                if (map.material == name) map.material += ":" + type;
+        }
     return out;
 }
 
@@ -251,7 +265,7 @@ std::optional<std::filesystem::path> marquee_skater_cached(const std::string& re
     std::ostringstream key;
     key << "marquee_skater 3\n" << std::filesystem::absolute(marquee_big, ec).string() << '\n' << skate3::io::file_size(marquee_big, ec) << '\n'
         << skate3::io::last_write_time(marquee_big, ec).time_since_epoch().count() << '\n' << (board_settings ? "board\n" : "no board\n");
-    if (category != "marquee") key << category << '\n'; // (a marquee build's key is unchanged: its caches stay valid)
+    if (category != "marquee") key << category << " typed\n"; // (a marquee build's key is unchanged: its caches stay valid; typed: material names carry the recipe type)
     {
         skate3::io::ifstream in(base + ".key", std::ios::binary);
         std::stringstream had;
