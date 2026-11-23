@@ -135,6 +135,26 @@ public:
         } catch (const std::exception& e) { std::cout << "CAS save failed: " << e.what() << '\n'; return false; }
     }
 
+    // ==== retail direct ==== the request's board parts (SkateBoard / SkateTruck / SkateWheel, slot-name order) and each one's base
+    // colour, for marquee_skater.hpp marquee_board_model: the default skater's board is the stock board (tools/retail_board_export.py
+    // took the same three parts of SavedRecipeFallbackMale). Throws when a part cannot be read or there is none.
+    struct BoardParts { std::vector<assets::CasPartGeometry> parts; std::vector<std::pair<std::string, assets::SkateTexture>> albedo; };
+    BoardParts board_parts(const Request& r) {
+        if (!ready()) throw std::runtime_error("no Create-A-Skater data");
+        auto order = r.parts;
+        std::sort(order.begin(), order.end(), [](const Request::Part& a, const Request::Part& b) { return a.slot < b.slot; });
+        BoardParts out;
+        for (const auto& p : order) {
+            if (!board_slot(p.slot)) continue;
+            const auto g = geometry(p);
+            out.parts.push_back(*g);
+            try { out.albedo.emplace_back("Retail_" + p.slot, material(r, p, *g)->albedo); }
+            catch (const std::exception& e) { std::cout << "CAS material " << p.slot << ": " << e.what() << '\n'; }
+        }
+        if (out.parts.empty()) throw std::runtime_error("the skater has no board parts");
+        return out;
+    }
+
 private:
     using Geometry = std::shared_ptr<const assets::CasPartGeometry>;
     static bool board_slot(std::string_view s) { return s == "SkateBoard" || s == "SkateTruck" || s == "SkateWheel"; }

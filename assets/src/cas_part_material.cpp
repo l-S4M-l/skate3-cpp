@@ -281,6 +281,15 @@ CasBankContextPtr load_cas_bank_context(const std::filesystem::path& game_data, 
             if (to == std::string::npos) break;
             names.insert(text.substr(from, to - from));
         }
+    } else {
+        // ==== retail direct ==== no converted file: the programs the build translates into character_native.glsl from
+        // shaders_final.big (tools/generate_character_shader.py CHARACTER_EFFECTS, DEFAULT_PROGRAMS; the same sixteen names
+        // the old character-native-programs.json listed)
+        auto& names = ctx->translated.emplace();
+        for (const char* effect : {"cac_alpha", "cac_cloth", "cac_cloth_ropa", "cac_face", "cac_hair", "cac_hair_ropa", "cacstamp_cloth",
+                                   "cacstamp_cloth_ropa", "cacstamp_shift", "cacstamp_skin", "character_skin", "defaultcharacter",
+                                   "defaultcharacter_light", "defaultcharacter_ropa", "defaulthair", "defaulthair_ropa"})
+            names.insert(std::string(effect) + "_defaultPS");
     }
 
     const auto db = load_attrib_database(game_data / "big" / "db.big");

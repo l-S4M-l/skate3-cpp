@@ -9,6 +9,7 @@
 #include "skate3/assets/park_world_data.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -64,7 +65,8 @@ std::shared_ptr<AptLocalization> strings_in(const BigArchive& big, bool global_o
 std::vector<WorldRow> load_world_rows(const std::filesystem::path& data_dir, const std::vector<std::filesystem::path>& dlc_bigs) {
     constexpr std::uint64_t world_stream = 0x2A655E8A29C1F642ull, render_location = 0x7E23D10785C43717ull, start_locator = 0x3735C5C12E8E7AE1ull,
                             is_skate_park = 0x0C54AD24155E3220ull, parks_tab = 0x887AB7600B7FA9A0ull, world_title = 0x095E1D9778F0C6F4ull,
-                            park_file = 0x79B248E8469DC5DAull, fe_world = 0x7565CD2A80E93A5Eull, fe_location = 0x61422BD0D7AC4BF6ull;
+                            park_file = 0x79B248E8469DC5DAull, fe_world = 0x7565CD2A80E93A5Eull, fe_location = 0x61422BD0D7AC4BF6ull,
+                            map_info = 0x20BBC594CD2FAEF8ull, map_info_offset = 0xB88A4034D63E905Eull;
     // the database: db.big, then each pack's vaults; a world key's package = the first pack that added it
     auto db = load_attrib_database(data_dir / "big" / "db.big");
     const std::uint64_t world_class = attrib_hash64("world"), fe_class = attrib_hash64("fe_locations");
@@ -176,6 +178,16 @@ std::vector<WorldRow> load_world_rows(const std::filesystem::path& data_dir, con
         const std::string title = text_of(c, world_title);
         w.title = title.empty() ? std::string() : localized(title);
         w.park = text_of(c, park_file);
+        if (const auto mi = db.resolve_field(c, map_info); mi && mi->value && mi->value->raw.size() >= 28) {
+            const auto word = [](std::span<const std::uint8_t> b, std::size_t at) {
+                return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
+            };
+            std::array<float, 8> v{};
+            for (std::size_t k = 0; k < 6; ++k) v[k] = static_cast<float>(static_cast<std::int32_t>(word(mi->value->raw, 4 + 4 * k)));
+            if (const auto off = db.resolve_field(c, map_info_offset); off && off->value && off->value->raw.size() >= 8)
+                for (std::size_t k = 0; k < 2; ++k) v[6 + k] = std::bit_cast<float>(word(off->value->raw, 4 * k));
+            w.map_info = v;
+        }
         if (!w.stream.empty() && !w.start_locator.empty()) w.start = matrix(w.stream, w.start_locator);
         if (!w.skate_park && !w.package.empty()) { // a DLC world that is not a park: its own fe_locations row
             w.start_locator.clear();

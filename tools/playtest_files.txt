@@ -13,12 +13,8 @@
 # depend on the player's choice), without private\game-data (the ISO and DLC now) and without this PC's own state (saves,
 # career progress, its Create-A-Skater skater, the pros it built, Vulkan caches, controller settings).
 
-# the default skater Create-A-Skater starts from (not this PC's own one)
-private/cas/profile.txt <- private/cas/profile.before-cas.txt
 
 # the files the 236133 runs read (whole folders where every file can be needed)
-private/character-native-programs.json
-private/character-native.s3matx
 private/livingworld/AGPark.s3aipath
 private/livingworld/aiskaters/ai_skater_01.s3skater
 private/livingworld/aiskaters/ai_skater_02.s3skater
@@ -125,16 +121,8 @@ private/livingworld/vehicles/sports_car_03.s3matx
 private/livingworld/vehicles/sports_car_03.s3skater
 private/livingworld/vehicles/taxi_sedan_01.s3matx
 private/livingworld/vehicles/taxi_sedan_01.s3skater
-private/menu/freeplay-roster.txt
-private/menu/parks.txt
-private/mission-data/character-unlocks.tsv
-private/mission-data/world-mapinfo.tsv
 # ==== smaller exe ==== (2026-11-19) the 35 converted private/npcs/pros_f bundles (211 MB) are no longer packed: the pros,
 # the Anywhere photographer and the challenge sign-up characters are built from marquee.big at run time (marquee_skater.hpp).
-private/retail-board/board-nativeframes.s3skater
-private/retail-board/board.s3skater
-private/skater-materials.s3matx
-private/skater-skinned.s3skater
 # ==== retail direct ==== (2026-11-23, Community Edition) no longer packed: the board / camera / skater drives / rig / parents
 # profiles, the water table, the stock OnBoard / OffBoard banks and the camera shake samples (the game builds them into
 # local/cache/retail from your db.big / miscload.big / TU3 at start-up, and reads that cache first); worlds.tsv (the world
@@ -147,3 +135,12 @@ private/skater-skinned.s3skater
 # db.big); park_catalog.txt, partyplay.txt, trickguide.txt (fallbacks behind their db.big / parkassets.big readers);
 # menu profile.txt / progression.txt and challenge-rewards.json (nothing read them); missions.csv / progression.json (the
 # career names come from the retail career; the files were only read with --legacy-challenge-flow).
+# ==== retail direct ==== (2026-11-23, rest of medium) no longer packed: the default skater (private/cas/profile.txt,
+# skater-skinned.s3skater, skater-materials.s3matx, character-native.s3matx, character-native-programs.json: the game builds
+# TU3's new-player skater from miscload.big SavedRecipeFallbackMale.bin with the Create-A-Skater builder, with its own native
+# banks; the translated program list is the build's) and the stock board (retail-board/board*.s3skater: built from the same
+# recipe's SkateBoard / SkateTruck / SkateWheel parts in createacharacter.big + db.big physics_skeleton's four truck values).
+# Also no longer packed: freeplay-roster.txt (db.big characters_marquee, built into local/cache/retail at start), parks.txt (the
+# lots / templates were already the host's db.big records; skate.Park > Tutorial finds tut_park_01_challengelocator_01 among the
+# game's global locators), world-mapinfo.tsv (tMapInfo + Vector2 read with the world list from db.big and the DLC vaults),
+# character-unlocks.tsv (the challenges' first-completion rewards, read by the retail career's Progression).

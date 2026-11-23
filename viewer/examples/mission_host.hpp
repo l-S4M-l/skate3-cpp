@@ -143,8 +143,9 @@ public:
     static float locator_yaw(const std::array<float,16>& m){return std::atan2(m[8],m[10])*57.29578f;}
 private:
     // The challenge map's world -> map transform (sub_8268DB68): world tMapInfo {A, B, C, D, E, F} (field 20BBC594CD2FAEF8)
-    // and Vector2 (B88A4034D63E905E), keyed by lower-case world name. private/mission-data/world-mapinfo.tsv, read from
-    // the attrib world collections (inherited fields resolved).
+    // and Vector2 (B88A4034D63E905E), keyed by lower-case world name. ==== retail direct ==== read with the world list from db.big
+    // and the DLC packs' vaults (set_worlds: WorldEntry::map_info, inherited fields resolved); the converted
+    // private/mission-data/world-mapinfo.tsv only where a checkout still has it and the world list has no row.
     std::map<std::string,std::array<float,8>> map_info_;
     void read_map_info(const std::filesystem::path& file){
         skate3::io::ifstream in(file);std::string line;
@@ -362,7 +363,10 @@ public:
         throw std::runtime_error("Unknown map destination");
     }
     static bool iequals(std::string_view a,std::string_view b){return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](char x,char y){return std::tolower(static_cast<unsigned char>(x))==std::tolower(static_cast<unsigned char>(y));});}
-    void set_worlds(const WorldDirectory* worlds){worlds_=worlds;}
+    void set_worlds(const WorldDirectory* worlds){
+        worlds_=worlds;
+        if(worlds)for(const auto& w:worlds->worlds())if(w.map_info)map_info_[lower_ascii(w.world)]=*w.map_info;
+    }
     // The converted map of a world / stream: the world directory's (the installed maps, private/maps for DLC), else the old
     // private/University.skate and private/missions/city-maps packages.
     std::filesystem::path district_map(std::string_view district)const{

@@ -5,6 +5,7 @@
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
+#include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/cas_parts.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/cas_unlock_policy.hpp"
@@ -1339,9 +1340,30 @@ bool CasSession::ensure_loaded() {
         std::cout << "CAS_RECORD " << slot_name(s) << " " << m->second.name << " / " << material
                   << " is not in TU3's part table (an older build listed it): the slot's default part instead\n";
     }
-    // The default skater (private/cas/profile.txt: the retail SavedRecipeFallbackMale preset's parts, cas_setup.py).
+    // The default skater: TU3's new-player recipe, miscload.big data/cacrecipes/SavedRecipeFallbackMale.bin, read as any saved
+    // skater is (record_from_save). ==== retail direct ==== (2026-11-23) it replaces private/cas/profile.txt (cas_setup.py's edited
+    // copy of the same preset: its hair, feet / deck / wheel variants and the slot-22 part differed); that file is only read when
+    // the game data has no recipe.
     Record fallback = defaults;
-    {
+    bool fallback_from_game = false;
+    if (const auto misc = find_cas_game_file("big/miscload.big"); !misc.empty()) try {
+        const BigArchive big(misc);
+        if (const auto* e = big.find("data/cacrecipes/SavedRecipeFallbackMale.bin")) {
+            const auto data = decode_cac_record(big.read(*e));
+            if (cac_record_valid(data)) {
+                fallback = record_from_save(data, parts, attrib, defaults);
+                int worn = 0, resolved = 0;
+                for (std::size_t s = 0; s < data.installed.size(); ++s) {
+                    worn += data.installed[s].valid() ? 1 : 0;
+                    resolved += data.installed[s].valid() && fallback.installed[s] >= 0 ? 1 : 0;
+                }
+                fallback_from_game = true;
+                std::cout << "CAS_DEFAULT the default skater from miscload.big SavedRecipeFallbackMale.bin: " << resolved << " / " << worn
+                          << " parts found\n";
+            }
+        }
+    } catch (const std::exception& e) { std::cout << "CAS_DEFAULT SavedRecipeFallbackMale.bin not read: " << e.what() << '\n'; }
+    if (!fallback_from_game) {
         skate3::io::ifstream profile_txt(record_path.parent_path() / "profile.txt");
         for (std::string line; std::getline(profile_txt, line);) {
             std::istringstream in(line);
@@ -1362,7 +1384,7 @@ bool CasSession::ensure_loaded() {
                 record.installed[static_cast<std::size_t>(s)] = fallback.installed[static_cast<std::size_t>(s)];
                 ++filled;
             }
-        if (filled) std::cout << "CAS_SAVE " << filled << " empty body slot(s) filled from the default skater (private/cas/profile.txt)\n";
+        if (filled) std::cout << "CAS_SAVE " << filled << " empty body slot(s) filled from the default skater\n";
     }
     // A record without colours (the profile's default skater): the colours its parts were authored in (INFERRED - CACRecord::Init's
     // own defaults are not recovered): skin from the head's SkinTone, hair from its hairline colour, eyes from the eye part; the

@@ -98,6 +98,15 @@ inline std::filesystem::path resolve_demo_asset(const std::filesystem::path& req
     return requested;
 }
 
+// ==== retail direct ==== the cache the game builds from the player's db.big / miscload.big at start (tools/retail_cache: the host
+// sets this once skate3::retail_cache::ensure returned), and the Free Play roster in it (db.big characters_marquee; the converted
+// private/menu/freeplay-roster.txt only when there is no cache).
+inline std::filesystem::path& retail_cache_root() { static std::filesystem::path root; return root; }
+inline std::filesystem::path freeplay_roster_path() {
+    if (const auto& root = retail_cache_root(); !root.empty() && skate3::io::exists(root / "freeplay-roster.txt")) return root / "freeplay-roster.txt";
+    return resolve_demo_asset("private/menu/freeplay-roster.txt");
+}
+
 struct PauseMenuOptions {
     std::filesystem::path exe_image;                // Legacy explicit mapped image override
     std::shared_ptr<const std::vector<std::uint8_t>> retail_executable;
@@ -1111,7 +1120,7 @@ public:
     // whenever the picker opens). False when it is already listed or not in the roster.
     bool add_unlocked_skater(const std::string& recipe){
         for(const auto& r:spawn_model.rows)if(!r.header&&r.recipe==recipe)return false;
-        skate3::io::ifstream roster(resolve_demo_asset("private/menu/freeplay-roster.txt"));
+        skate3::io::ifstream roster(freeplay_roster_path());
         for(std::string line;std::getline(roster,line);){
             if(!line.empty()&&line.back()=='\r')line.pop_back();
             std::vector<std::string> fields;std::istringstream stream(line);for(std::string field;std::getline(stream,field,'|');)fields.push_back(std::move(field));
@@ -2440,7 +2449,10 @@ private:
                         const auto a=line.find('\t',9);
                         if(a!=std::string::npos)park_request_=ParkRequest{line.substr(9,a-9),"","",line.substr(a+1)};
                     }
-                    std::cout<<"SKATE_PARK Tutorial: "<<(park_request_?"to the tut_skpk_01 sign-up in StartPark":"no tutorial record in private/menu/parks.txt")<<'\n';
+                    // ==== retail direct ==== no converted record: the locator itself, which the host finds among the game's global
+                    // locators (content/global_locators, read with the challenge catalogue)
+                    if(!park_request_)park_request_=ParkRequest{"DIST_StartPark","","","locator:tut_park_01_challengelocator_01"};
+                    std::cout<<"SKATE_PARK Tutorial: to the tut_skpk_01 sign-up in StartPark ("<<park_request_->spawn<<")\n";
                     return false;
                 }
                 std::cout<<"SKATE_PARK sub-option "<<sub<<" Community Parks: online\n";
@@ -2461,7 +2473,7 @@ private:
         };
         // Free Play skater picker (cas/spawnskater). HOST rows: private/menu/skater-roster.txt (tools/skater_roster.py).
         if(const auto picker=load_movie("source/screens/cas/spawnskater")){
-            skate3::io::ifstream roster(resolve_demo_asset("private/menu/freeplay-roster.txt"));
+            skate3::io::ifstream roster(freeplay_roster_path());
             const auto text16=[](std::string_view s){std::u16string out;for(char c:s)out.push_back(static_cast<char16_t>(static_cast<unsigned char>(c)));return out;};
             // Retail capture: header 'You' / the player's skater 'The Legend' / header 'Pro Skaters:' / the pros alphabetically.
             // HOST: the strings are literal (their FE label ids are not recovered).

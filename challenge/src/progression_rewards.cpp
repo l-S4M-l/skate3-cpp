@@ -198,6 +198,22 @@ Progression::RewardPreview Progression::reward_preview(const std::string& id) co
     return out;
 }
 
+std::vector<std::string> Progression::first_completion_unlocks(const std::string& id, std::uint32_t category) const {
+    std::vector<std::string> out;
+    const auto records = find_challenge(db_, id);
+    if (!records || !records->global_data) return out;
+    const auto* value = db_.field(records->global_data, kBlockOwned);
+    if (!value || value->array || value->raw.size() < 16) return out;
+    const auto refs = be32(value->raw, 8), count = be32(value->raw, 12);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::size_t at = static_cast<std::size_t>(refs) + 24u * i;
+        if (at + 24 > value->heap.size()) break;
+        if (const auto key = be64(value->heap, at + 8))
+            if (const auto item = reward(key); item && item->category == category && !item->name.empty()) out.push_back(item->name);
+    }
+    return out;
+}
+
 // ------------------------------------------------------------------------------------------------------- completion
 Progression::Payment Progression::pay(const std::string& id, std::uint64_t key, int type) { // 0x827CDDD8
     Payment out;

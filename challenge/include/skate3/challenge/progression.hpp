@@ -157,6 +157,10 @@ private:
     mutable std::map<std::string, std::string, std::less<>> class_vault_; // where a class was found last
     Payment pay(const std::string& id, std::uint64_t key, int type);    // 0x827CDDD8
 public:
+    // ==== retail direct ==== the items the first completion of challenge `id` unlocks in `category` (its BlockOwned rewards, as
+    // pay() reads them; nothing changes): the host re-grants a save's completed challenges' characters at load with it (was the
+    // converted private/mission-data/character-unlocks.tsv, tools/mission_data/export_challenge_rewards.py).
+    std::vector<std::string> first_completion_unlocks(const std::string& id, std::uint32_t category) const;
     // ==== career story ==== what a challenge pays in board sales: its BlockOwned and BlockKilled (the amounts pay() adds),
     // for the poster's reward lines (Mission.GetBoardSalesReward).
     struct RewardPreview { std::uint32_t owned = 0, killed = 0; };
