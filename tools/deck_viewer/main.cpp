@@ -2584,16 +2584,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             character_model="private/skater-fingers.s3skater";
         // The retail data folder (db.big, miscboot.big, ...): your prepared Skate 3 files by default (default_game_big_dir).
         if (!options.game_big_dir) options.game_big_dir = located_big_dir;
-        // ==== worlds ==== every world and its converted map (viewer/examples/world_directory.hpp, private/missions/worlds.tsv from
-        // tools/mission_data/prepare_district.py): the base maps next to this one (the installed maps folder), every map folder this run
-        // loaded from before (FreePlaySession::map_dirs), the DLC maps in private/maps.
+        // ==== worlds ==== every world and its map (viewer/examples/world_directory.hpp): the folder next to this map, every map folder
+        // this run loaded from before (FreePlaySession::map_dirs); a world without a map file there plays its retail world stream.
         const auto map_dir=std::filesystem::absolute(options.map.parent_path()).lexically_normal();
         if(std::find(session.map_dirs.begin(),session.map_dirs.end(),map_dir)==session.map_dirs.end())session.map_dirs.push_back(map_dir);
         std::vector<std::filesystem::path> map_dirs{options.map.parent_path()};
         map_dirs.insert(map_dirs.end(),session.map_dirs.begin(),session.map_dirs.end());
         // The installed game's maps folder beside its assets (--anim-assets <install>/assets): a run that starts on a DLC map still finds the base worlds.
         if(const auto installed=anim_assets.parent_path()/"maps";skate3::io::is_directory(installed))map_dirs.push_back(installed);
-        map_dirs.push_back(viewer::host::resolve_demo_asset("private/maps"));map_dirs.push_back(viewer::host::resolve_demo_asset("private/missions/city-maps/maps"));
+        // ==== retail direct ==== no converted private/maps or city-maps folders: a world with no map file plays its retail world
+        // stream (WorldDirectory::map), as every world in the game folder always has
         const auto worlds=[&]{ // ==== world streaming ==== the world list read from the game data (db.big + the DLC packs' vaults)
             try{if(options.game_big_dir){auto d=viewer::host::WorldDirectory::from_game_data(options.game_big_dir->parent_path(),map_dirs);if(!d.empty())return d;}}
             catch(const std::exception& e){std::cout<<"WORLDS game data unreadable: "<<e.what()<<'\n';}

@@ -140,11 +140,11 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
     for(unsigned i=0;i<4;++i){lighting.direction[i]=be_float(raw(0xD900AEF7EA4D75A2ull),i*4);lighting.response[i]=be_float(raw(0x222CBA2D46EA6839ull),i*4);}
     lighting.view_y=be_float(raw(0x9CDB53D164E5DA30ull),0);lighting.view_z=be_float(raw(0x0279CCE002B46BC4ull),0); // y 9CDB (0.02), z 0279 (0.4): 828018B8..C8
     const auto globals=field(db,*env,"g_envattributes").vector4_array();
-    const auto sky_path=std::filesystem::path("private/retail-sky")/(map.name+".s3skater");
-    if(native_sky||skate3::io::is_regular_file(sky_path)){
-        assets::SkaterModel sky; // ==== world streaming ==== the world row's sky from the game data, else the converted sidecar
-        if(native_sky){sky.vertices=native_sky->vertices;sky.indices=native_sky->indices;sky.textures.assign(native_sky->textures.begin(),native_sky->textures.end());}
-        else sky=assets::load_skater_model(sky_path);
+    // ==== retail direct ==== the world row's sky from the game data only (the converted private\retail-sky sidecar was never in the
+    // game folder, so every world there already ran this way; research/RETAIL_DIRECT.md)
+    if(native_sky){
+        assets::SkaterModel sky; // ==== world streaming ==== the world row's sky from the game data
+        sky.vertices=native_sky->vertices;sky.indices=native_sky->indices;sky.textures.assign(native_sky->textures.begin(),native_sky->textures.end());
         const auto vertex_base=static_cast<std::uint32_t>(map.geometry.vertices.size());
         const auto material_id=static_cast<std::uint32_t>(map.materials.size()+1);
         const auto texture_base=static_cast<std::uint32_t>(map.textures.size());
@@ -156,7 +156,7 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
         map.materials.push_back(std::move(m));map.textures.insert(map.textures.end(),sky.textures.begin(),sky.textures.end());
         for(auto v:sky.vertices){v.material=material_id;map.geometry.vertices.push_back(v);}
         for(auto i:sky.indices)map.geometry.indices.push_back(vertex_base+i);
-        std::cout<<"RETAIL_SKY vertices="<<sky.vertices.size()<<" triangles="<<sky.indices.size()/3<<(native_sky?" from the game data ("+native_sky->model+")":" from "+sky_path.string())<<'\n';
+        std::cout<<"RETAIL_SKY vertices="<<sky.vertices.size()<<" triangles="<<sky.indices.size()/3<<" from the game data ("<<native_sky->model<<")\n";
     }
     if(globals.size()<3)throw std::runtime_error("world: short g_envattributes");
     const auto& s=field(db,*loc,"sun_position").raw;

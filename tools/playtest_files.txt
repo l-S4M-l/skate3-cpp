@@ -17,8 +17,6 @@
 private/cas/profile.txt <- private/cas/profile.before-cas.txt
 
 # the files the 236133 runs read (whole folders where every file can be needed)
-private/menu/teamlogos/**
-work/retail-ui/**
 private/character-native-programs.json
 private/character-native.s3matx
 private/livingworld/AGPark.s3aipath
@@ -127,20 +125,9 @@ private/livingworld/vehicles/sports_car_03.s3matx
 private/livingworld/vehicles/sports_car_03.s3skater
 private/livingworld/vehicles/taxi_sedan_01.s3matx
 private/livingworld/vehicles/taxi_sedan_01.s3skater
-private/menu/analyzer.txt
 private/menu/freeplay-roster.txt
-private/menu/music.txt
-private/menu/park_catalog.txt
 private/menu/parks.txt
-private/menu/partyplay.txt
-private/menu/profile.txt
-private/menu/progression.txt
-private/menu/teamlogos.txt
-private/menu/trickguide.txt
-private/mission-data/challenge-rewards.json
 private/mission-data/character-unlocks.tsv
-private/mission-data/missions.csv
-private/mission-data/progression.json
 private/mission-data/world-mapinfo.tsv
 # ==== smaller exe ==== (2026-11-19) the 35 converted private/npcs/pros_f bundles (211 MB) are no longer packed: the pros,
 # the Anywhere photographer and the challenge sign-up characters are built from marquee.big at run time (marquee_skater.hpp).
@@ -154,3 +141,9 @@ private/skater-skinned.s3skater
 # list is read from db.big + the DLC vaults) and University.s3mission (the challenge catalogue is the retail one; the
 # bundle file only switched it on); tricks.csv (the ScoreModule names tricks from db.big + the string table);
 # cas_menu.txt and skater-roster.txt (nothing read them).
+# ==== retail direct ==== (2026-11-23, medium rows) no longer packed: work/retail-ui (the frontend reads fedata / fedynamic /
+# miscboot.big and the DLC; the Create-A-Skater sponsor logos now too); the team logos (db.big challenge_team_logos +
+# fedynamic.big); analyzer.txt (scoring_trick TrickButtonInputs from db.big); music.txt (aud_playlists ipod_playlist from
+# db.big); park_catalog.txt, partyplay.txt, trickguide.txt (fallbacks behind their db.big / parkassets.big readers);
+# menu profile.txt / progression.txt and challenge-rewards.json (nothing read them); missions.csv / progression.json (the
+# career names come from the retail career; the files were only read with --legacy-challenge-flow).
