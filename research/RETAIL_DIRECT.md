@@ -59,20 +59,26 @@ shadow shaders) is made by the build from your own files. The remaining reads ar
 
 ## Small: remove the fallback or read one more entry
 
+Pass 2026-11-23 (Community Edition, user: "adopt the workflow where private is small actually just runs of the games iso
+and dlc/update file"): DONE rows below are marked. The game folder's pack (tools/playtest_files.txt) lost 14 entries the
+game no longer reads: the retail-cache profiles / banks / camera shake (only fallbacks; the cache is always built from the
+game data), worlds.tsv, University.s3mission (it only switched the retail catalogue on), tricks.csv, cas_menu.txt,
+skater-roster.txt.
+
 | Converted input | Read at | Fix |
 |---|---|---|
 | `installations/<id>/maps/*.skate` (the map on the command line; the launcher finds the install by `University.skate`) | debug_viewer.cpp `load_skate_map` (~958-1090) | Only the file stem is used when the world stream exists. Pass a map name, not a `.skate` path. Drop the installation search from `launch.bat` and the `--skate-package` / no-stream fallback. |
 | `private/maps/*.skate` (+ `.json`, `.irradiance`, `.triggers`) | world_directory.hpp ~100-115, mission_host.hpp ~198-204, main.cpp ~1367 | Delete the `.skate`. No runtime reader was found for the other three, so check them and drop them. |
-| `private/missions/worlds.tsv` | main.cpp ~1377 | Fallback for `WorldDirectory::from_game_data`. Drop it. |
-| `private/*.s3frames` | retail_world.cpp ~110-131 | Native districts read the RX2 frames. Remove the sidecar branch. |
+| `private/missions/worlds.tsv` | main.cpp ~1377 | DONE 2026-11-23: the fallback is gone (no game data = no world list); not packed. |
+| `private/*.s3frames` | retail_world.cpp ~110-131 | DONE 2026-11-23: the sidecar branch is gone. |
 | `private/parks/objects/*.skate` (797), `parks/templates/*.layout` | main.cpp ~877, 1438, 1445, 1948 | Readers for parkassets.big / miscload.big exist. Remove the `exists(path)` fallbacks. |
 | `private/retail-sky/<map>.s3skater` | retail_world.cpp ~153-169 | Fallback when `load_world_sky` is empty. Check the three DLC worlds with undefined render locations (Sanitarium, DownTownSkateParkNight, BackLotPark) first. |
-| Camera shake `stock/data/camera/{1,2}.shk` | main.cpp ~7276 | Read the entries from miscload.big. |
-| `skater-rig.s3rig`, `skater-parents.s3parents` | skater_spawn.cpp:69, skater_joints.cpp:47 | The C++ exporter (`tools/anim_export/skater_rig_export.cpp`) is byte-identical. Call it at startup on OnBoard.abin from miscload.big. |
-| `private/hud-data/tricks.csv` (display names) | main.cpp ~2511, trick_feed.hpp:23 | Read the `scoring_trick` rows and localisation from db.big. |
-| `credits.txt` | pause_submenus.cpp | A plain miscload.big read. |
-| `english-dlc_play*.bin` | pause_menu_host.hpp ~807 | DLC strings are already read from the DLC bigs, so the copy is redundant. |
-| `cas_menu.txt`, `skater-roster.txt` | no reader found | Dead. Drop them from the bundle. |
+| Camera shake `stock/data/camera/{1,2}.shk` | main.cpp ~7276 | DONE (dev-setup): read from the retail cache's stock tree (miscload.big); no longer packed (2026-11-23). |
+| `skater-rig.s3rig`, `skater-parents.s3parents` | skater_spawn.cpp:69, skater_joints.cpp:47 | DONE (dev-setup): built into the retail cache at start-up and read from there; no longer packed (2026-11-23). |
+| `private/hud-data/tricks.csv` (display names) | main.cpp ~2511, trick_feed.hpp:23 | DONE 2026-11-23 for the game: the ScoreModule names tricks from db.big (`scoring_trick` labels + the string table); the csv only feeds the old HOST trick display used when scoring is off. Not packed. |
+| `credits.txt` | pause_submenus.cpp | Not read: the port rolls its own credits in the retail credits.swf (2026-11-23 check). |
+| `english-dlc_play*.bin` | pause_menu_host.hpp ~807 | DONE: no reader left (2026-11-23 check). |
+| `cas_menu.txt`, `skater-roster.txt` | no reader found | DONE 2026-11-23: dropped from the pack. |
 
 ## Medium: move an existing converter into the game
 

@@ -2594,10 +2594,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // The installed game's maps folder beside its assets (--anim-assets <install>/assets): a run that starts on a DLC map still finds the base worlds.
         if(const auto installed=anim_assets.parent_path()/"maps";skate3::io::is_directory(installed))map_dirs.push_back(installed);
         map_dirs.push_back(viewer::host::resolve_demo_asset("private/maps"));map_dirs.push_back(viewer::host::resolve_demo_asset("private/missions/city-maps/maps"));
-        const auto worlds=[&]{ // ==== world streaming ==== the world list read from the game data; private/missions/worlds.tsv only when that fails
+        const auto worlds=[&]{ // ==== world streaming ==== the world list read from the game data (db.big + the DLC packs' vaults)
             try{if(options.game_big_dir){auto d=viewer::host::WorldDirectory::from_game_data(options.game_big_dir->parent_path(),map_dirs);if(!d.empty())return d;}}
-            catch(const std::exception& e){std::cout<<"WORLDS game data unreadable: "<<e.what()<<"; using private/missions/worlds.tsv\n";}
-            return viewer::host::WorldDirectory::load(viewer::host::resolve_demo_asset("private/missions/worlds.tsv"),std::move(map_dirs));
+            catch(const std::exception& e){std::cout<<"WORLDS game data unreadable: "<<e.what()<<'\n';}
+            // ==== retail direct ==== no converted worlds.tsv fallback: without the game data there is no world list (every lookup fails)
+            return viewer::host::WorldDirectory::load({},std::move(map_dirs));
         }();
         std::cout<<"WORLDS "<<worlds.worlds().size()<<" worlds\n";
         // The world this map is entered as: a variant named on arrival (--world from a walk-in teleport, a Locations park:<world> row),

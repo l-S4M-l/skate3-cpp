@@ -18,13 +18,9 @@ private/cas/profile.txt <- private/cas/profile.before-cas.txt
 
 # the files the 236133 runs read (whole folders where every file can be needed)
 private/menu/teamlogos/**
-private/stock/data/camera/**
 work/retail-ui/**
-private/board-v4.s3deck
-private/camera.s3cam
 private/character-native-programs.json
 private/character-native.s3matx
-private/hud-data/tricks.csv
 private/livingworld/AGPark.s3aipath
 private/livingworld/aiskaters/ai_skater_01.s3skater
 private/livingworld/aiskaters/ai_skater_02.s3skater
@@ -132,7 +128,6 @@ private/livingworld/vehicles/sports_car_03.s3skater
 private/livingworld/vehicles/taxi_sedan_01.s3matx
 private/livingworld/vehicles/taxi_sedan_01.s3skater
 private/menu/analyzer.txt
-private/menu/cas_menu.txt
 private/menu/freeplay-roster.txt
 private/menu/music.txt
 private/menu/park_catalog.txt
@@ -140,7 +135,6 @@ private/menu/parks.txt
 private/menu/partyplay.txt
 private/menu/profile.txt
 private/menu/progression.txt
-private/menu/skater-roster.txt
 private/menu/teamlogos.txt
 private/menu/trickguide.txt
 private/mission-data/challenge-rewards.json
@@ -148,17 +142,15 @@ private/mission-data/character-unlocks.tsv
 private/mission-data/missions.csv
 private/mission-data/progression.json
 private/mission-data/world-mapinfo.tsv
-private/missions/University.s3mission
-private/missions/worlds.tsv
 # ==== smaller exe ==== (2026-11-19) the 35 converted private/npcs/pros_f bundles (211 MB) are no longer packed: the pros,
 # the Anywhere photographer and the challenge sign-up characters are built from marquee.big at run time (marquee_skater.hpp).
 private/retail-board/board-nativeframes.s3skater
 private/retail-board/board.s3skater
-private/retail-water.s3water
-private/skater-drives.s3skel
 private/skater-materials.s3matx
-private/skater-parents.s3parents
-private/skater-rig.s3rig
 private/skater-skinned.s3skater
-private/stock/data/anim/OffBoard.abin
-private/stock/data/anim/OnBoard.abin
+# ==== retail direct ==== (2026-11-23, Community Edition) no longer packed: the board / camera / skater drives / rig / parents
+# profiles, the water table, the stock OnBoard / OffBoard banks and the camera shake samples (the game builds them into
+# local/cache/retail from your db.big / miscload.big / TU3 at start-up, and reads that cache first); worlds.tsv (the world
+# list is read from db.big + the DLC vaults) and University.s3mission (the challenge catalogue is the retail one; the
+# bundle file only switched it on); tricks.csv (the ScoreModule names tricks from db.big + the string table);
+# cas_menu.txt and skater-roster.txt (nothing read them).

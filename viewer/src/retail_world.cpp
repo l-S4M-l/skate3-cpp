@@ -111,25 +111,10 @@ assets::SkateTexture load_retail_colour_lut(const std::filesystem::path& big,std
 }
 RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std::filesystem::path& big,std::string_view location,const assets::WorldSky* native_sky,
                                                 const std::filesystem::path& water_tables){
-    const auto frames=std::filesystem::path("private")/(map.name+".s3frames");
-    if(map.frames_applied)std::cout<<"NATIVE_WORLD_FRAMES from the world stream (RX2 frames read with the geometry; no .s3frames sidecar)\n";
-    else if(skate3::io::is_regular_file(frames)){
-        // The sidecar's count and fingerprint are the original district's: HOST skate.Park objects merged after it are set aside
-        // while it is applied (before this, any merged piece made the whole world fall back to the diagnostic path).
-        std::vector<assets::SkateVertex> merged_vertices;std::vector<std::uint32_t> merged_indices;
-        if(map.unmerged_geometry){
-            const auto [vertices,indices]=*map.unmerged_geometry;
-            if(vertices>map.geometry.vertices.size()||indices>map.geometry.indices.size())throw std::runtime_error("world: merged geometry bookkeeping");
-            merged_vertices.assign(map.geometry.vertices.begin()+std::ptrdiff_t(vertices),map.geometry.vertices.end());map.geometry.vertices.resize(vertices);
-            merged_indices.assign(map.geometry.indices.begin()+std::ptrdiff_t(indices),map.geometry.indices.end());map.geometry.indices.resize(indices);
-        }
-        const auto restore=[&]{map.geometry.vertices.insert(map.geometry.vertices.end(),merged_vertices.begin(),merged_vertices.end());
-                               map.geometry.indices.insert(map.geometry.indices.end(),merged_indices.begin(),merged_indices.end());};
-        std::size_t applied=0;
-        try{applied=assets::load_world_frames(map,frames);}catch(...){restore();throw;}
-        restore();
-        std::cout<<"NATIVE_WORLD_FRAMES vertices="<<applied<<" [source RX2 frames; quantized B bridge]\n";
-    }
+    // ==== retail direct ==== the frames come with the world stream's RX2 geometry; the converted private\<map>.s3frames sidecar of
+    // the old .skate maps is no longer read (research/RETAIL_DIRECT.md).
+    if(map.frames_applied)std::cout<<"NATIVE_WORLD_FRAMES from the world stream (RX2 frames read with the geometry)\n";
+    else std::cout<<"NATIVE_WORLD_FRAMES none: this map is not a native district stream\n";
     const auto db_shared = assets::shared_attrib_database(big/"db.big"); const auto& db = *db_shared;
     const auto* env=db.find_collection("material_envattributes","default");
     const auto* loc=db.find_collection("render_locations",location);
