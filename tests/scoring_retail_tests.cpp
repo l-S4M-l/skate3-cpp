@@ -303,6 +303,38 @@ int main(int argc, char** argv) {
         std::printf("clip vari: fakie out of a manual, 360 hardflip + dark catch %d -> %d\n", start, after);
         CHECK(after - start == 206 || after - start == 207); // the dark catch alone: 150 x 1.375 = 206.25
     }
+    { // ==== clean bonus HUD (research/SCORE_PARITY_CLIPS.md Round 8) ==== the clean x1.1 shows in the active number, not only
+      // in the line. TU3: the reward waits two ticks (82DA88D8 stores 2 at +0x1C58, 82DA3310 counts it down) and a
+      // four-wheel landing stops being sequence worthy on its third ground tick (82DAB2A8: frames < 3), so the reward and the
+      // bank come in the same Update. The HUD must show 110 CLEAN with the old line on that tick, then 0 / line 110.
+        Run r(rs); r.ticks(5, ground()); r.ticks(40, air("kickflip"));
+        CHECK(r.m.state().display_sequence_points == 100 && r.m.state().display_line_points == 0);
+        r.ticks(1, landing(0));
+        int bank_tick = -1, before = -1, at_seq = -1, at_line = -1, after_seq = -1, after_line = -1, hud_at = -1;
+        bool clean_at = false;
+        for (int i = 0; i < 30; ++i) {
+            const int shown = r.m.state().display_sequence_points;
+            r.ticks(1, ground());
+            const auto& s = r.m.state();
+            bool banked = false;
+            for (const auto& e : r.m.events()) if (e.type == EventType::sequence_finished) banked = true;
+            if (banked && bank_tick < 0) {
+                bank_tick = i; before = shown; at_seq = s.display_sequence_points; at_line = s.display_line_points;
+                hud_at = s.hud_points; clean_at = s.landing_clean;
+            } else if (bank_tick >= 0 && i == bank_tick + 1) { after_seq = s.display_sequence_points; after_line = s.display_line_points; }
+        }
+        std::printf("clean bonus HUD: bank on ground tick %d, active %d -> %d (line %d) -> %d (line %d)\n", bank_tick + 1, before, at_seq,
+                    at_line, after_seq, after_line);
+        CHECK(bank_tick == 1);              // landing tick + 2 = the reward's tick
+        CHECK(before == 100);               // pre-bonus combo on the tick before
+        CHECK(at_seq == 110 && at_line == 0 && clean_at); // the bonus in the active number, line untouched yet
+        CHECK(hud_at == 0 && r.m.state().line_score == 110.f); // the module itself banked (TU3 order kept)
+        CHECK(after_seq == 0 && after_line == 110); // the bank shows on the next tick
+        // a bail during the reward delay loses the air: nothing is held
+        Run w(rs); w.ticks(5, ground()); w.ticks(40, air("kickflip"));
+        FrameInput wo = ground(); wo.filtered = FilteredState::wipeout; w.ticks(1, wo);
+        CHECK(w.m.state().display_sequence_points == w.m.state().hud_points && w.m.state().display_line_points == w.m.state().line_points_int);
+    }
     { // PROBE: challenge rounds with the multiplier off (1-Up / Spot Battle): repeats across separate sequences
         Run r(rs);
         auto off = [](FrameInput f) { f.multiplier_active = false; return f; };

@@ -159,3 +159,25 @@ No scoring code change was needed for the clip values. Diagnostic only: score_fe
 - Checked with HUD screenshots: quarter-pipe ollie "144 CLEAN" (restored), memorial drop "2,056 CLEAN" in cyan.
   Scoring tests pass. Rollback skate 3.exe.before-clean-hud (Round 6 + diagnostics).
 - graph_skater.cpp keeps a SCORE_LANDING stdout line per graded landing (diagnostic).
+
+## Round 8 (2026-12-01): the clean bonus went to the line, not the active number (fixed)
+
+- User: "when landing clean in our build it scores the clean points in the bottom of the hud in the line score when it is
+  meant to be in the numbers above where it stores active points". Retail evidence: the RPCS3 clip above (1,767 -> 1,922
+  CLEAN in the active number), the zermatox airs (450 / 680 / 748 CLEAN); the movie draws CLEAN only while the active number
+  is above 0 (TRICKDISPLAY2_HUD.md UpdateTrickScoring), so retail shows the rewarded combo for at least one tick.
+- TU3 check (tu3-mapped.bin, capstone): Update 82DA33E0 order manage 82DA4010 -> anim 82DAC498 -> collector update ->
+  CheckForAirSequenceReward 82DA3310 -> meters -> CheckSequence 82DA37B0 -> CheckLine 82DA3B38 -> FillPhysOut 82DA4238;
+  air exit stores reward_frames 2 (82DA88D8); 82DA3310 fires at 0, else decrements; IsActivitySequenceWorthy 82DAB2A8
+  (wheels < 3 / frames < 3, frames < 8 with tricks) — all as src/scoring.cpp. So with four wheels down by the third ground
+  tick the reward and the bank fall in the same Update (port trace HUD11.tsv tick 309: 2056 -> 0, line 0 -> 2262). The
+  module adds the bonus to `seq` correctly; the HUD never sees it there. Retail's later bank must come from its inputs
+  (wheel contacts / filtered state after touchdown), not measured: no retail capture with Collision +0.
+- Fix (display only; the module's scoring, events, online facts keep TU3's order): ScoreState::display_sequence_points /
+  display_line_points. On a tick where a landed air is rewarded and the combo banks (not by a bail / runout) they are
+  FillPhysOut's sum before the bank and the line before it; otherwise hud_points / line_points_int. score_feed.hpp feeds
+  them to the trick HUD and the online HUD record, so the HUD shows "110 CLEAN" with the old line, then 0 / line 110.
+  tests/scoring_retail_tests.cpp "clean bonus HUD" pins it (bank on ground tick 2, active 100 -> 110 -> 0, line 0 -> 110).
+- Also seen (not changed): TU3's GetGeneralInfo [0] / GetCurrentSequenceScore read TricksBackEnd +0x90 = Scoring2 +0x24 =
+  fctiwz(multiplier x (trick + pending + air + seq)) (82DA42D0..4324, PhysOutModule_Hud 82775750), i.e. the pre-multiplied
+  HUD score; the port feeds the plain hud_points.

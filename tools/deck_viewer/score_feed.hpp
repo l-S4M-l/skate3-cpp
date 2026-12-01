@@ -307,8 +307,11 @@ public:
             clean_ = out.landing_type == 0u; sketchy_ = sk;
         }
         landing_seen_ = out.landing_analyzed;
-        next.sequence_score = s.hud_points;       // ScoreHolder::FillPhysOut: (int)sequence + (int)trick
-        next.line_score = s.line_points_int;
+        // ScoreHolder::FillPhysOut: (int)sequence + (int)trick, and the line. ==== clean bonus HUD ==== on a tick where the
+        // landing reward and the bank coincide these are the rewarded combo and the old line (the bank shows next tick), so
+        // the clean / sketchy factor appears in the active number, as in retail, not only in the line.
+        next.sequence_score = s.display_sequence_points;
+        next.line_score = s.display_line_points;
         const float rate = retail_->tuning.MomentumMeterPointsPerSecond;
         next.sequence_timer = rate > 0.f ? static_cast<int>(s.momentum_points / rate) : 0;
         next.line_time = s.line_seconds;

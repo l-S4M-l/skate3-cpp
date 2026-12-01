@@ -257,6 +257,8 @@ struct ModuleImpl {
     bool just_landed = false, sketchy = false, clean = false, wiped_out = false, went_offboard = false, ran_out = false,
          landed_ok = false, reward_pending = false, held = false;                         // +0x1C4C.. +0x1C5D
     int reward_frames = 0;                                                                // +0x1C58
+    // ==== clean bonus HUD (port only) ==== a landed air was rewarded this tick; the HUD numbers of a same-tick bank.
+    bool air_rewarded_now = false, display_hold = false; int hold_sequence = 0, hold_line = 0;
 
     // ---------------- Sequence (82DA4728)
     bool seq_in = false, seq_completed = false, seq_begun = false; // flags bit 31 / 30 / 29
@@ -428,6 +430,7 @@ struct ModuleImpl {
         // The HUD backend copies these only when the finished air has just_landed (sub_82773C00): a wipeout or runout
         // during the reward delay leaves the previous flags. tap carries just_landed for the HUD.
         if (just_landed) { m.state_.landing_clean = clean; m.state_.landing_sketchy = sketchy; }
+        air_rewarded_now = just_landed && landed_ok; // ==== clean bonus HUD ====
         emit(EventType::air_rewarded, kInvalidId, seq - before, scalar, just_landed);
         m.events_.back().landed_ok = landed_ok; // the output's +0x2686 (cMsgAirCompleted Wipedout = !landed_ok)
         reward_pending = false; reward_frames = 0; air = 0.f; pending = 0.f;
@@ -1275,6 +1278,11 @@ struct ModuleImpl {
         if (seq_completed) {
             reward_air_sequence();
             const float raw = ((pending + air) + seq);
+            if (air_rewarded_now && !just_entered_wipeout && !running_out) { // ==== clean bonus HUD ==== FillPhysOut's sum, pre-bank
+                display_hold = true;
+                hold_sequence = static_cast<int>(static_cast<std::uint32_t>(fctiwz(raw)) + static_cast<std::uint32_t>(fctiwz(trick)));
+                hold_line = fctiwz(line);
+            }
             const float points = scale >= kOne ? raw : raw * scale;
             float mult = kOne;
             const float old_multiplier = multiplier;
@@ -1340,6 +1348,7 @@ struct ModuleImpl {
         m.state_.hud = {}; // PhysOut is copied from its default every tick (sub_82DE53F0)
         seq_active.clear();
         trick = 0.f; banked = 0.f; initial_sequence = fctiwz(seq);
+        air_rewarded_now = display_hold = false; // ==== clean bonus HUD ====
         manage_collector();
         update_collector();
         check_air_reward();
@@ -1368,6 +1377,8 @@ struct ModuleImpl {
         // 82DA6630 adds the two 32-bit words (wrapping); a signed int add would be UB past INT32_MAX
         s.hud_points = static_cast<int>(static_cast<std::uint32_t>(s.sequence_points) + static_cast<std::uint32_t>(s.trick_points));
         s.hud_sequence_score = static_cast<float>(s.hud_points);
+        s.display_sequence_points = display_hold ? hold_sequence : s.hud_points;  // ==== clean bonus HUD ====
+        s.display_line_points = display_hold ? hold_line : s.line_points_int;
         const float mult = multiplier_active ? multiplier : kOne;
         s.pre_multiplied_hud_score = static_cast<float>(fctiwz(mult * (((trick + pending) + air) + seq)));
         s.multiplier = multiplier;
