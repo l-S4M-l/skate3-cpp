@@ -63,6 +63,11 @@ struct MissionTelemetry {
 
 class ScoreFeed {
 public:
+    // ==== score parity ==== config.ini score_multiplier = off: Physics::IsScoringMultiplierActive false everywhere (no
+    // multiplier, no line; every sequence banks its own points). The display then shows x1.
+    bool multiplier_active = true;
+    int reward_delay_extra = 0; // ==== score parity ==== extra air-reward ticks (0: TU3's two; the grade window fits inside it)
+    float shown_multiplier(float tier) const { return multiplier_active ? tier : 1.f; }
     using Localize = std::function<std::string(std::string_view)>;
     ScoreFeed() = default;
     ScoreFeed(const ScoreFeed&) = delete; // display_'s lookups capture `this`
@@ -116,6 +121,8 @@ public:
     // The scoring module input of one tick (public for tests and the replay tools).
     scoring::FrameInput input(const TickOutput& out, const ScoreFrame& f) {
         scoring::FrameInput in;
+        in.reward_delay_extra = reward_delay_extra; // ==== score parity ==== the viewer's later landing grade
+        in.multiplier_active = multiplier_active;   // ==== score parity ==== score_multiplier = off
         // Respawn / marker teleport: entering Teleporting 702 resets scoring like the S2 PhysOut reset
         // (Scoring2.SetResetValues -> ScoreModule::Reset; INFERRED for Skate 3: the external reset bit 0x2000000).
         const bool teleport = f.physical_state == 702u;
@@ -290,13 +297,23 @@ public:
 
         assets::TrickDisplayInput next = input;
         next.available = true; // the movie hides its root until RefreshTrickName and fades its own score
+        // ==== score parity ==== the landing grade reaches the HUD label as soon as it is taken (1-2 ground ticks after the
+        // touchdown, research/SCORE_PARITY_CLIPS.md Round 7), while the combo's score is still up: the movie draws CLEAN /
+        // SKETCHY only for a score above 0 and the scorer's reward can come on the tick the combo banks. The points still
+        // take the grade at the reward (same rule as check_air_reward).
+        if (out.landing_analyzed && !landing_seen_ && s.hud_points > 0) {
+            const bool sk = out.landing_type == 1u && out.landing_side_speed > retail_->tuning.MinSideSpeedForSketchyLanding &&
+                            std::fabs(out.landing_spin) > 0.5f;
+            clean_ = out.landing_type == 0u; sketchy_ = sk;
+        }
+        landing_seen_ = out.landing_analyzed;
         next.sequence_score = s.hud_points;       // ScoreHolder::FillPhysOut: (int)sequence + (int)trick
         next.line_score = s.line_points_int;
         const float rate = retail_->tuning.MomentumMeterPointsPerSecond;
         next.sequence_timer = rate > 0.f ? static_cast<int>(s.momentum_points / rate) : 0;
         next.line_time = s.line_seconds;
         next.line_capacity = retail_->tuning.LineTimerMaxPoints;
-        next.multiplier = s.multiplier;
+        next.multiplier = shown_multiplier(s.multiplier); // ==== score parity ==== x1 when score_multiplier = off
         next.clean = clean_; next.sketchy = sketchy_;
         // GetCurrentTrickStance [0],[1],[3]: the movie shows 'switch' for (1,1,_,0) and 'fakie' for (0,1,_,0)
         // (research/TRICKDISPLAY2_HUD.md UpdateStance). The flag meanings are UNKNOWN; these inputs produce the
@@ -500,6 +517,7 @@ private:
     int num_big_ = 0, num_context_ = 0, context_counter_ = 0, units_ = 0;
     bool dirty_ = false;
     bool clean_ = false, sketchy_ = false, was_teleporting_ = false;
+    bool landing_seen_ = false; // ==== score parity ==== the landing grade's rising edge (out.landing_analyzed)
     scoring::FrameInput last_input_{};
     std::unique_ptr<skate3::io::ofstream> trace_;
 };

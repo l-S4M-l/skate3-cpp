@@ -1599,6 +1599,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // ==== v10 bounce pop ==== config.ini v10_bounce_pop / --v10-bounce-pop (--no-v10-bounce-pop) / F5 in play: KnownAir
         // selection as the 1.0 base default.xex has it (no late-dismount wipeouts; research/V10_BOUNCE_POP.md). Off = TU3.
         bool v10_bounce_pop=false;
+        bool clean_landings_retail=true,score_multiplier=true; // ==== score parity ==== config.ini clean_landings / score_multiplier
         // ==== exposure ==== HOST picture brightness in EV stops (render::FrameParams::user_exposure = 2^EV on the game's frame
         // exposure; 0 = the retail image): config.ini exposure_ev, --exposure-ev N (wins over the file for this launch), Up / Down
         // arrow in play (written back to the --config file, playtest_config::save_exposure_ev).
@@ -1865,6 +1866,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--host-mirror-2476"){host_mirror_2476=true;continue;} // diagnostic: no Processed2476 bit 2 (82DB452C, the mirrored stance) in the flag word
             if(arg=="--host-danger-latch"){host_danger_latch=true;continue;} // diagnostic: no Processed2472 bit 14 (82DB40CC, the preceding tick's DangerZone)
             if(arg=="--host-dismount-latch"){host_dismount_latch=true;continue;} // diagnostic: no Processed2480 0x10000 (82DB4134, the preceding tick's OB_Dismount)
+            if(arg=="--clean-landings"&&i+1<argc){const std::string v=argv[++i];clean_landings_retail=v!="strict";continue;} // ==== score parity ==== retail | strict
+            if(arg=="--score-multiplier"&&i+1<argc){const std::string v=argv[++i];score_multiplier=v!="off";continue;}       // ==== score parity ==== on | off
             if(arg=="--v10-bounce-pop"){v10_bounce_pop=true;continue;}     // ==== v10 bounce pop ==== the 1.0 KnownAir dismount (F5 toggles in play)
             if(arg=="--no-v10-bounce-pop"){v10_bounce_pop=false;continue;} // TU3 (the default; overrides config.ini)
             if(arg=="--exposure-ev"&&i+1<argc){ // ==== exposure ==== EV stops, -3..3 (overrides config.ini exposure_ev for this launch)
@@ -1957,6 +1960,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(config.controller_profile)controller_profile=*config.controller_profile;
                 if(config.pad_trace)pad_trace=*config.pad_trace;
                 if(config.v10_bounce_pop)v10_bounce_pop=*config.v10_bounce_pop; // ==== v10 bounce pop ====
+                if(config.clean_landings_retail)clean_landings_retail=*config.clean_landings_retail; // ==== score parity ====
+                if(config.score_multiplier)score_multiplier=*config.score_multiplier;
                 exposure_config=argv[i]; // ==== exposure ==== the file Up / Down write back to
                 if(config.exposure_ev)exposure_ev=*config.exposure_ev;
                 if(config.speed_wobble_strength)speed_wobble_strength=*config.speed_wobble_strength; // ==== speed wobble ==== [dev]
@@ -7587,6 +7592,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!score_localize_bound){score_localize_bound=true;auto* screen=menu->trick_display_screen();score_feed.set_localize([screen](std::string_view key){return screen->localize(key);});}
                     score_feed.set_units(menu->game_settings().units); // ProfileBackEnd +0xA8 for "{0:distance.N}" (ProcessDistance 824FE848)
                     assets::TrickDisplayEvents events{};
+                    score_feed.reward_delay_extra=0;score_feed.multiplier_active=score_multiplier; // ==== score parity ==== config.ini score_multiplier
                     if(score_feed.tick(out,frame,hud_input,events))menu->trick_display_screen()->publish(hud_input,events);
                     if(hom_bonus){ // ==== Party Play ==== Hall of Meat's bail bonus, once per game tick (WipeoutScorer::Update 82DAE4F0)
                         const auto& in=score_feed.last_input();
@@ -9512,7 +9518,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // The same while an NIS plays (TU3 NISManager::RunBasicNIS 0x8285E968 pushes PauseMan state 0xC: the game is paused; HOST: the
             // sim keeps running with a neutral pad, the party host's NIS player runs on its tick).
             // A pinned player stands with a foot down: TU3's ForceBrake action intent (graph_skater.hpp set_force_brake).
-            if(graph)graph->set_force_brake(party&&party->running()&&party->pinned());
+            if(graph){graph->set_force_brake(party&&party->running()&&party->pinned());graph->set_landing_grade_next_tick(clean_landings_retail);} // ==== score parity ==== config.ini clean_landings
             if(party&&party->running()&&(party->pinned()||party->nis_playing())){for(auto& p:tick_pads)if(p)*p=gs::PadState{0,0,0,0,0,0,0,p->subtype_7};push=0.f;steer=0.f;brake=false;}
 #endif
             if(!graph){audio_steering_turn=steer;audio_braking=brake;audio_special=false;audio_trick_active=false;audio_push_contact=false;audio_scorable_name.clear();}

@@ -812,7 +812,7 @@ struct ModuleImpl {
         // which also holds the landing flags; its wiped-out byte is the filtered state == wipeout.
         just_landed = sketchy = clean = went_offboard = ran_out = landed_ok = false;
         wiped_out = in.filtered == FilteredState::wipeout;
-        reward_pending = true; reward_frames = 2;
+        reward_pending = true; reward_frames = 2 + std::max(0, in.reward_delay_extra);
     }
 
     // ================================================================ Grind collector

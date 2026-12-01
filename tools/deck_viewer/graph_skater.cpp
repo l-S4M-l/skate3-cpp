@@ -219,6 +219,12 @@ struct GraphSkater::Impl {
     std::map<std::string, std::vector<input::GesturePattern>> patterns;
     SpeedAndSlope speed_and_slope;
     core::landing_quality::Settings landing_settings;
+    // ==== score parity ==== the scoring module's landing grade (set_landing_grade_next_tick); touchdown = the touchdown
+    // tick's own grade, kept for a landing that bounces straight back off the ground
+    core::landing_quality::Output score_landing, score_touchdown;
+    bool landing_grade_next_tick = true, score_landing_pending = false;
+    int score_landing_wait = 0;
+    float score_landing_spin = 0.f;
     Profile profile;
     research::TrickHeightSettings jump_settings;
     // ProcessAnimAttributes JumpAttributeState (Skeleton16496/16511).
@@ -544,6 +550,7 @@ const StockCollections& GraphSkater::collections() const { return *impl_->collec
 // ==== hands ====
 bool GraphSkater::has_hands() const { return impl_->hands.has_value(); }
 void GraphSkater::set_force_brake(bool on) { impl_->force_brake = on; }
+void GraphSkater::set_landing_grade_next_tick(bool on) { impl_->landing_grade_next_tick = on; } // ==== score parity ====
 const std::vector<std::string>& GraphSkater::hand_bone_names(std::size_t side) const {
     return (side == 0 ? impl_->hands->left() : impl_->hands->right()).bone_names;
 }
@@ -1227,6 +1234,38 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     landing.update({I.filtered.previous_category, category, I.overall_normal /* REF Collision+32 (HOST --host-wallride) */, deck_velocity,
                     flipped, deck_z, I.air_state.spin_speed /* REF Reckoning1572 (Ground Enter clears it first) */},
                    I.landing_settings);
+    { // ==== score parity ==== the scoring copy of the grade (research/SCORE_PARITY_CLIPS.md "Round 3".."Round 7")
+        const bool entry = I.filtered.previous_category != 1u && category == 1u;
+        if (!I.landing_grade_next_tick) {
+            I.score_landing = landing;
+            I.score_landing_pending = false;
+        } else {
+            // Graded on the first ground tick after touchdown and, when that is not clean, again on the second: the port's
+            // deck velocity needs about one tick more than TU3's to turn onto the board (near misses 3.3-4 deg off on the
+            // first tick, 1.1-1.7 on the second, the range of the retail recording's first ground tick; held grabs and
+            // dark-catch flick-outs land CLEAN as in the user's RPCS3 clips). The scorer's air reward fires two ticks after
+            // the touchdown and keeps the last grade it saw, so both are in time. Each grade uses that tick's deck motion
+            // and contact normal and the touchdown's air spin. INFERRED, not traced in TU3. Like `landing` (reset every
+            // tick), the grade is published only on the tick it is taken.
+            I.score_landing.landing_data_167 = false;
+            if (I.score_landing_pending) {
+                if (category != 1u) { // bounced straight back off the ground: the touchdown tick's grade
+                    I.score_landing = I.score_touchdown;
+                    I.score_landing_pending = false;
+                } else {
+                    I.score_landing = core::landing_quality::Output{};
+                    I.score_landing.update({2u, 1u, I.overall_normal, deck_velocity, flipped, deck_z, I.score_landing_spin}, I.landing_settings);
+                    if (--I.score_landing_wait == 0 || I.score_landing.landing_type_96 == 0u) I.score_landing_pending = false;
+                }
+            }
+            if (entry) {
+                I.score_landing_pending = true;
+                I.score_landing_wait = 2; // Round 7: the first clean of the first two ground ticks, both before the air reward
+                I.score_landing_spin = I.air_state.spin_speed;
+                I.score_touchdown = landing;
+            }
+        }
+    }
     m.landing_physical = motion::landing::Physical{animation_height, landing.spin_92, landing.landing_type_96,
                                                    m.riding.last_good_landing_velocity};
     m.prelanding_physical = motion::air::PrelandingPhysical{
@@ -1577,10 +1616,11 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     // ==== scoring ==== (score_feed.hpp)
     if (out.score_grab) out.score_grab_name = attribute_text(*out.score_grab);
     if (out.score_handplant) out.score_handplant_name = attribute_text(*out.score_handplant);
-    out.landing_analyzed = landing.landing_data_167;
-    out.landing_type = landing.landing_type_96;
-    out.landing_side_speed = landing.sideways_speed_84;
-    out.landing_spin = landing.spin_92;
+    // ==== score parity ==== the scoring grade (the animation keeps `landing`); read only by score_feed.hpp
+    out.landing_analyzed = I.score_landing.landing_data_167;
+    out.landing_type = I.score_landing.landing_type_96;
+    out.landing_side_speed = I.score_landing.sideways_speed_84;
+    out.landing_spin = I.score_landing.spin_92;
     out.com_velocity = {com_velocity[0], com_velocity[1], com_velocity[2]};
     out.deck_impact = *std::max_element(I.deck_impact_ring.begin(), I.deck_impact_ring.end());
     out.deck_audio_surface = I.board_ground && !I.board_ground->unridden ? I.board_ground->deck_audio_surface : 0u;
