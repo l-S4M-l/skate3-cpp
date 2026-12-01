@@ -9,17 +9,24 @@
 //    (big-endian) into recordings\tu3-<time>.trace.tsv (the port's --pad-record columns, then the configured watches) and
 //    recordings\tu3-<time>.script.txt (the port's `TICK pad BUTTONS_HEX LT RT LX LY RX RY` lines, replayable there);
 //  - F8 (game window focused): replays the configured pad script from the next tick, overriding pad 0 through the proxy's
-//    XInputGetState function-pointer slot; F7 writes a marker comment; F6 starts a new recording pair.
+//    XInputGetState function-pointer slot; F7 writes a marker comment; F6 starts a new recording pair;
+//  - blocks (2026-11-22, nate pop): raw snapshots of whole guest objects (Player, Processed, the state object, Skeleton,
+//    SkateboardBody, trajectory selector ...) after each of the Player's update phases, delta-coded into
+//    recordings\tu3-<time>.blocks.bin, so one recording answers questions nobody asked when it was made
+//    (tu3_blocks.py reads it); call probes log the arguments of indirectly called guest functions into .calls.tsv;
+//    the skater's riding fields and a copy of the save's SKATER.P are stored with every recording.
 //
 // Configuration: tu3_trace.ini next to the DLL (see the default written on first run).
 #include <windows.h>
 #include <xinput.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -152,9 +159,31 @@ struct Watch {
     std::string name, type;
     Chain chain;
 };
+// A raw guest memory block captured into the .blocks.bin file.
+struct BlockCfg {
+    std::string name, chain_text;
+    std::uint32_t size = 0;
+    std::uint32_t phases = 0xFFFFFFFFu;  // bit N: captured at phase N (0 = the tick hook, the end of the tick)
+    Chain chain;
+};
+struct PhaseHook {
+    std::uint32_t guest = 0;
+    int phase = 0;  // 1..31
+};
+struct CallCfg {
+    std::string name;
+    std::uint32_t guest = 0;
+};
 
 // ---- configuration ----
 struct Config {
+    std::vector<BlockCfg> blocks;
+    std::vector<PhaseHook> phase_hooks;      // Player functions (same vtable / filter as the tick hook), blocks captured after each
+    std::vector<CallCfg> calls;              // indirectly called guest functions whose calls are logged
+    bool blocks_enabled = true;
+    bool copy_save = true;                   // copy the save's SKATER.P next to every recording
+    std::uint32_t keyframe_ticks = 600;      // a full copy of every block at least this often
+    std::uint32_t blocks_max_mb = 4000;      // block capture stops when a .blocks.bin reaches this size
     std::vector<std::uint32_t> tick_hooks;  // guest functions whose (indirect) calls mark a tick; r3 = this
     std::uint32_t tick_hook_filter_vtable = 0; // optional: only count calls whose *this == this vtable
     Chain filter;                            // optional: only count calls whose u32 at the chain == filter_value
@@ -343,9 +372,106 @@ const char* kDefaultIni =
     "watch=gesture_ry f32 gm +4 * +8 * +B8 * +4 * * +24 * +10 * +4\n"
     "replay=replay.txt\n";
 
+// The block section: appended to an ini that has no `blocks=` line yet (an install from before 2026-11-22 upgrades itself).
+const char* kDefaultBlocksIni =
+    "\n"
+    "# ---- raw memory blocks (2026-11-22) ----\n"
+    "# blocks=0|1                          master switch for recordings\\tu3-<time>.blocks.bin (read it with tu3_blocks.py)\n"
+    "# keyframe_ticks=N                    a full copy of every block at least every N ticks (the rest are differences)\n"
+    "# blocks_max_mb=N                     block capture stops when the file reaches N MB (about 50 MB a minute); F6 starts a new set\n"
+    "# copy_save=0|1                       copy the save's SKATER.P next to every recording\n"
+    "# phase_hook=GUEST_HEX N              a Player function reached through an indirect call; after it returns the blocks\n"
+    "#                                     are captured as phase N (1..31). The tick hook is phase 0, the end of the tick.\n"
+    "# block=NAME SIZE_HEX PHASES CHAIN    PHASES: all, end (= the tick hook only) or a list such as 1,5,0\n"
+    "# call=NAME GUEST_HEX                 log every indirect call of a guest function (r3..r6, caller, result) into .calls.tsv\n"
+    "blocks=1\n"
+    "keyframe_ticks=600\n"
+    "blocks_max_mb=4000\n"
+    "copy_save=1\n"
+    "# PhysicalPlayerHiLOD vtable 82328688, slots 7..16: the five update phases RunPhysicsJobs 8275F1E8 runs for every\n"
+    "# physical each tick, each followed by its 'Post N-Jobs' call. Engine step: between phase 6 and phase 7.\n"
+    "phase_hook=82DB4048 1\n"  // Update1_ProcessInput
+    "phase_hook=82DB5588 2\n"  // post 1 (jump counter / jump reference into Processed)
+    "phase_hook=82DB5FA8 3\n"  // Update2_SystemLogic
+    "phase_hook=82DB6050 4\n"  // post 2
+    "phase_hook=82DB6120 5\n"  // Update3_State
+    "phase_hook=82DB62F8 6\n"  // post 3
+    "phase_hook=82DB6CF0 7\n"  // Update4_PostEngineAdjust
+    "phase_hook=82DB6698 8\n"  // post 4
+    "phase_hook=82DB6EC0 9\n"  // Update5_ProcessOutput
+    "# Player +1796 state object (PhysState: +4 Skateboard, +8 Skeleton, +0xC wipeout requests, +0x10 Processed, +0x14\n"
+    "# Reckoning, +0x18 TrajectorySelector, +0x1C SkeletonController), +1800 PhysOut (+4 SkateboardMotion, +8 Air, +0x14\n"
+    "# Skeleton, +0x1C State, +0x24 skeleton motion), +1804 Processed, +1880 Skateboard (+12 SkateboardBody -> +24 parts\n"
+    "# container -> +8 parts, 96 B each, body pointer at +76), +1884 Skeleton, +8 Actor (+1800 MotionGraph interface,\n"
+    "# +1804 skater animation interface: +0x28 posture index, +0x11C style name).\n"
+    "block=player 800 all this\n"
+    "block=processed C00 all this +70C *\n"
+    "block=state 200 all this +704 *\n"
+    "block=wipeout 100 all this +704 * +C *\n"
+    "block=skeleton 4100 all this +75C *\n"
+    "block=reckoning 800 all this +704 * +14 *\n"
+    "block=selector 2800 all this +704 * +18 *\n"
+    "block=skelctl 200 all this +704 * +1C *\n"
+    "block=skateboard 400 all this +758 *\n"
+    "block=boardbody 2100 all this +758 * +C *\n"
+    "block=boardparts 400 all this +758 * +C * +18 * +8 *\n"
+    "block=body0 100 all this +758 * +C * +18 * +8 * +4C *\n"
+    "block=body1 100 all this +758 * +C * +18 * +8 * +AC *\n"
+    "block=body2 100 all this +758 * +C * +18 * +8 * +10C *\n"
+    "block=body3 100 all this +758 * +C * +18 * +8 * +16C *\n"
+    "block=body4 100 all this +758 * +C * +18 * +8 * +1CC *\n"
+    "block=body5 100 all this +758 * +C * +18 * +8 * +22C *\n"
+    "block=deck 100 all this +758 * +C * +18 * +8 * +28C *\n"
+    "block=physout 100 all this +708 *\n"
+    "block=po_board 100 all this +708 * +4 *\n"
+    "block=po_air 200 all this +708 * +8 *\n"
+    "block=po_skel 200 all this +708 * +14 *\n"
+    "block=po_state 80 all this +708 * +1C *\n"
+    "block=po_motion 100 all this +708 * +24 *\n"
+    "# The body softening after a landing out of PhysicsAir (research/NATE_POP_TIMING.md 13.3): Skeleton +0x1930 ->\n"
+    "# +0xA0 = SkeletonCollision: +0xFB8 the timer, +0xFBC mUnrideableContact (1 = drives at full strength), +0xFE7 the byte\n"
+    "# that becomes Processed2484 bit 26; Player +0x734 -> +0x1C0 is half of the request (Update4 82DB6D5C).\n"
+    "block=skelcollision 1000 all this +75C * +1930 * +A0 *\n"
+    "block=skelbody 400 end this +75C * +1930 *\n"
+    "block=p734 200 all this +734 *\n"
+    "block=actor 800 end this +8 *\n"
+    "block=animiface 200 end this +8 * +70C *\n"
+    "block=mgiface D00 end this +8 * +708 *\n"
+    "# Who is skating: player table entry 0 (*83067068: +120 stance byte, +124 style, +128.. four gestures, +144 posture)\n"
+    "# and the tail of Create-A-Skater record slot 0 (8309A800 +0x2000: truck +4, wheel +8, hat +C, stance +10, style +14,\n"
+    "# posture +18, gestures +1C..).\n"
+    "block=playertable A8 end 83067068 *\n"
+    "block=cacrecord 80 end 8309A800 +2000\n"
+    "# The stick gesture recogniser (needs context_hook; GameModule +4 SimController +8 Simulation +184 gesture driver, +4\n"
+    "# device list -> device 0, +36 the right stick's history ring). Sizes are generous guesses: the tail of a block may\n"
+    "# belong to a neighbour on the heap.\n"
+    "block=gesturedrv 200 end gm +4 * +8 * +B8 *\n"
+    "block=gesturedev 400 end gm +4 * +8 * +B8 * +4 * *\n"
+    "block=stickring 200 end gm +4 * +8 * +B8 * +4 * * +24 *\n"
+    "# State changes, to place them between the phases (PhysState vtable slots 4 / 5 = Enter / Exit).\n"
+    "call=KnownAir_Enter 82D352D0\n"
+    "call=KnownAir_Exit 82D35920\n"
+    "call=PhysicsAir_Enter 82D34388\n"
+    "call=PhysicsAir_Exit 82D346A0\n"
+    "call=GroundAnimation_Enter 82D33BF8\n"
+    "call=GroundAnimation_Exit 82D33C70\n"
+    "call=PhysicsGround_Enter 82D37538\n";
+
 void load_config() {
     const auto path = g_dir / "tu3_trace.ini";
     if (!std::filesystem::exists(path)) std::ofstream(path) << kDefaultIni;
+    {
+        // An ini written before the block section existed gets it appended once.
+        std::ifstream probe(path);
+        std::string l;
+        bool has = false;
+        while (std::getline(probe, l)) if (l.rfind("blocks=", 0) == 0) has = true;
+        probe.close();
+        if (!has) {
+            std::ofstream(path, std::ios::app) << kDefaultBlocksIni;
+            log("ini: block section appended");
+        }
+    }
     std::ifstream in(path);
     std::string line;
     while (std::getline(in, line)) {
@@ -378,10 +504,49 @@ void load_config() {
                 watch.chain = parse_chain(rest);
                 if (!watch.chain.valid) log("bad watch chain: " + value);
                 else g_cfg.watches.push_back(watch);
+            } else if (key == "blocks") g_cfg.blocks_enabled = value != "0";
+            else if (key == "copy_save") g_cfg.copy_save = value != "0";
+            else if (key == "blocks_max_mb") g_cfg.blocks_max_mb = static_cast<std::uint32_t>(std::stoul(value));
+            else if (key == "keyframe_ticks") g_cfg.keyframe_ticks = std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(std::stoul(value)));
+            else if (key == "phase_hook") {
+                std::istringstream w(value);
+                std::string guest;
+                PhaseHook h;
+                if (!(w >> guest >> h.phase) || h.phase < 1 || h.phase > 31) throw std::runtime_error("phase_hook");
+                h.guest = static_cast<std::uint32_t>(std::stoul(guest, nullptr, 16));
+                g_cfg.phase_hooks.push_back(h);
+            } else if (key == "call") {
+                std::istringstream w(value);
+                std::string guest;
+                CallCfg c;
+                if (!(w >> c.name >> guest)) throw std::runtime_error("call");
+                c.guest = static_cast<std::uint32_t>(std::stoul(guest, nullptr, 16));
+                g_cfg.calls.push_back(c);
+            } else if (key == "block") {
+                std::istringstream w(value);
+                std::string size, phases;
+                BlockCfg b;
+                if (!(w >> b.name >> size >> phases)) throw std::runtime_error("block");
+                std::getline(w, b.chain_text);
+                while (!b.chain_text.empty() && b.chain_text.front() == ' ') b.chain_text.erase(0, 1);
+                b.size = static_cast<std::uint32_t>(std::stoul(size, nullptr, 16));
+                if (phases == "all") b.phases = 0xFFFFFFFFu;
+                else if (phases == "end") b.phases = 1u;
+                else {
+                    b.phases = 0;
+                    std::istringstream list(phases);
+                    std::string n;
+                    while (std::getline(list, n, ',')) b.phases |= 1u << (std::stoul(n) & 31u);
+                }
+                b.chain = parse_chain(b.chain_text);
+                if (!b.chain.valid || !b.size || b.size > 0x100000u || g_cfg.blocks.size() >= 250) log("bad block: " + value);
+                else g_cfg.blocks.push_back(b);
             } else log("unknown ini key: " + key);
         } catch (...) { log("bad ini line: " + line); }
     }
-    log("config: " + std::to_string(g_cfg.tick_hooks.size()) + " tick hook(s), " + std::to_string(g_cfg.watches.size()) + " watch(es)");
+    log("config: " + std::to_string(g_cfg.tick_hooks.size()) + " tick hook(s), " + std::to_string(g_cfg.watches.size()) + " watch(es), " +
+        std::to_string(g_cfg.phase_hooks.size()) + " phase hook(s), " + std::to_string(g_cfg.blocks.size()) + " block(s)" + (g_cfg.blocks_enabled ? "" : " (off)") +
+        ", " + std::to_string(g_cfg.calls.size()) + " call probe(s)");
 }
 
 // ---- pad: what the game last read for user 0, and the replay ----
@@ -400,7 +565,84 @@ std::atomic<bool> g_replay_armed{false};
 std::atomic<std::int64_t> g_replay_tick{-1}; // index of the next replayed tick, -1 = off
 DWORD g_packet = 1;
 
+// HOST test switch (environment TU3_TRACE_NO_PAD=1): every pad reads as unplugged, so an unattended headless check of the
+// mod cannot be driven by a controller somebody is using for something else.
+bool g_no_pad = false;
+
+// HOST test switch (environment TU3_TRACE_AUTO=FILE, with TU3_TRACE_NO_PAD=1): an unattended run that plays a pad script in
+// the real game with nobody at the controller. User 0 then reads as a connected pad that only this file drives. FILE lines:
+//   press TICK BUTTONS_HEX TICKS   a button held from session tick TICK for TICKS ticks (the menus)
+//   line PATH                      the pad script to play once the skater stands still on the board
+//   still TICKS                    ... for this many ticks in a row (state 100, no speed; default 150)
+//   ymin Y / ymax Y                ... with the deck's height inside this range (tells the world from the front end)
+//   after TICKS                    end the process this many ticks after the line ended (default 240)
+//   poke ADDR_HEX VALUE_HEX        a 32-bit guest word kept at this value (written on every pad poll and tick)
+//   pokeptr PTR_HEX OFFSET_HEX VALUE_HEX   the same at [PTR] + OFFSET (skipped while the pointer is not readable)
+struct AutoPress {
+    std::uint64_t tick = 0, count = 0;
+    std::uint16_t buttons = 0;
+};
+struct AutoPoke {
+    std::uint32_t address = 0, offset = 0, value = 0;
+    bool pointer = false;
+};
+struct AutoRun {
+    bool on = false;
+    std::vector<AutoPress> presses;
+    std::vector<AutoPoke> pokes;
+    std::filesystem::path line;
+    std::uint64_t still = 150, after = 240, still_count = 0, ended_at = 0;
+    float ymin = -1.0e9f, ymax = 1.0e9f;
+    int stage = 0; // 0 waiting for the standstill, 1 the line plays, 2 the line ended
+};
+AutoRun g_auto;
+std::atomic<std::uint64_t> g_session_tick{0};
+void auto_pokes() {
+    __try {
+        for (const auto& k : g_auto.pokes) {
+            std::uint32_t a = k.address;
+            if (k.pointer) {
+                if (!guest_ok(a)) continue;
+                a = be32(a) + k.offset;
+            }
+            if (!guest_ok(a)) continue;
+            const std::uint32_t v = _byteswap_ulong(k.value);
+            std::memcpy(host(a), &v, 4);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 DWORD WINAPI hooked_xinput_get_state(DWORD user, XINPUT_STATE* state) {
+    if (g_no_pad) {
+        if (state) *state = XINPUT_STATE{};
+        if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
+        std::lock_guard lock(g_pad_mutex);
+        Pad p{};
+        if (g_auto.on) {
+            if (!g_auto.pokes.empty()) auto_pokes();
+            const auto t = g_replay_tick.load();
+            if (t >= 0 && t < static_cast<std::int64_t>(g_replay.size())) p = g_replay[static_cast<std::size_t>(t)];
+            else {
+                const auto now = g_session_tick.load();
+                for (const auto& a : g_auto.presses)
+                    if (now >= a.tick && now < a.tick + a.count) p.buttons = a.buttons;
+            }
+            if (state) {
+                state->Gamepad.wButtons = p.buttons;
+                state->Gamepad.bLeftTrigger = p.lt;
+                state->Gamepad.bRightTrigger = p.rt;
+                state->Gamepad.sThumbLX = p.lx;
+                state->Gamepad.sThumbLY = p.ly;
+                state->Gamepad.sThumbRX = p.rx;
+                state->Gamepad.sThumbRY = p.ry;
+                if (!(g_last_pad == p)) ++g_packet;
+                state->dwPacketNumber = g_packet;
+            }
+        }
+        g_last_pad = p;
+        ++g_pad_reads;
+        return g_auto.on ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
+    }
     DWORD r = g_xinput_original ? g_xinput_original(user, state) : ERROR_DEVICE_NOT_CONNECTED;
     if (user != 0 || !state) return r;
     std::lock_guard lock(g_pad_mutex);
@@ -458,6 +700,71 @@ bool install_xinput_hook() {
     return true;
 }
 
+// HOST test switch (TU3_TRACE_NO_PAD with TU3_TRACE_AUTO): the runtime asks XInputGetCapabilities whether a pad is there and,
+// while none is, reads XInputGetState only about once a second (2026-11-23: 9 reads per 10 s with no controller switched on,
+// so the auto run's presses and line were sampled every ~60 ticks). User 0 answers as a connected gamepad, the others as
+// unplugged. rexruntime.dll loads XInput at run time (GetProcAddress on the proxy), so the proxy export's function-local slot
+// is swapped, as for XInputGetState. Without TU3_TRACE_NO_PAD nothing changes.
+using XInputGetCapabilitiesFn = DWORD(WINAPI*)(DWORD, DWORD, XINPUT_CAPABILITIES*);
+DWORD WINAPI hooked_xinput_get_capabilities(DWORD user, DWORD, XINPUT_CAPABILITIES* caps) {
+    if (user != 0 || !g_auto.on) return ERROR_DEVICE_NOT_CONNECTED;
+    if (caps) {
+        *caps = XINPUT_CAPABILITIES{};
+        caps->Type = XINPUT_DEVTYPE_GAMEPAD;
+        caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
+        caps->Gamepad.wButtons = 0xF3FF;
+        caps->Gamepad.bLeftTrigger = caps->Gamepad.bRightTrigger = 0xFF;
+        caps->Gamepad.sThumbLX = caps->Gamepad.sThumbLY = caps->Gamepad.sThumbRX = caps->Gamepad.sThumbRY = static_cast<SHORT>(0xFFC0);
+        caps->Vibration.wLeftMotorSpeed = caps->Vibration.wRightMotorSpeed = 0xFF;
+    }
+    return ERROR_SUCCESS;
+}
+// The keystroke and battery queries answer for the same connected pad (no keystrokes queued, a wired pad).
+DWORD WINAPI hooked_xinput_get_keystroke(DWORD user, DWORD, XINPUT_KEYSTROKE* key) {
+    if (key) *key = XINPUT_KEYSTROKE{};
+    return (user == 0 || user == XUSER_INDEX_ANY) && g_auto.on ? ERROR_EMPTY : ERROR_DEVICE_NOT_CONNECTED;
+}
+DWORD WINAPI hooked_xinput_get_battery(DWORD user, BYTE, XINPUT_BATTERY_INFORMATION* info) {
+    if (info) *info = XINPUT_BATTERY_INFORMATION{BATTERY_TYPE_WIRED, BATTERY_LEVEL_FULL};
+    return user == 0 && g_auto.on ? ERROR_SUCCESS : ERROR_DEVICE_NOT_CONNECTED;
+}
+// Swap the function-local static slot of a proxy export (`mov rax,[rip+disp32]` / `test rax,rax` in its first 0x80
+// bytes); `init` runs the export once so the static is filled.
+template <class Fn, class Init>
+bool swap_proxy_slot(HMODULE proxy, const char* name, Fn replacement, Init init) {
+    auto* fn = reinterpret_cast<std::uint8_t*>(GetProcAddress(proxy, name));
+    if (!fn) { log(std::string("xinput: no export ") + name); return false; }
+    for (int at = 0; at < 0x80; ++at) {
+        if (fn[at] != 0x48 || fn[at + 1] != 0x8B || fn[at + 2] != 0x05 || fn[at + 7] != 0x48 || fn[at + 8] != 0x85 || fn[at + 9] != 0xC0) continue;
+        std::int32_t disp;
+        std::memcpy(&disp, fn + at + 3, 4);
+        auto** slot = reinterpret_cast<Fn*>(fn + at + 7 + disp);
+        init(reinterpret_cast<Fn>(fn));
+        if (!*slot) { log(std::string("xinput: slot of ") + name + " empty after init"); return false; }
+        *slot = replacement;
+        return true;
+    }
+    log(std::string("xinput: unexpected proxy code in ") + name);
+    return false;
+}
+bool install_capabilities_hook() {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    HMODULE proxy = GetModuleHandleW((std::filesystem::path(exe).parent_path() / L"XInput1_4.dll").c_str());
+    if (!proxy) { log("xinput caps: proxy not loaded"); return false; }
+    using KeystrokeFn = DWORD(WINAPI*)(DWORD, DWORD, XINPUT_KEYSTROKE*);
+    using BatteryFn = DWORD(WINAPI*)(DWORD, BYTE, XINPUT_BATTERY_INFORMATION*);
+    const bool caps = swap_proxy_slot<XInputGetCapabilitiesFn>(proxy, "XInputGetCapabilities", &hooked_xinput_get_capabilities,
+                                                               [](XInputGetCapabilitiesFn f) { XINPUT_CAPABILITIES d{}; f(0, 0, &d); });
+    const bool keys = swap_proxy_slot<KeystrokeFn>(proxy, "XInputGetKeystroke", &hooked_xinput_get_keystroke,
+                                                   [](KeystrokeFn f) { XINPUT_KEYSTROKE d{}; f(0, 0, &d); });
+    const bool battery = swap_proxy_slot<BatteryFn>(proxy, "XInputGetBatteryInformation", &hooked_xinput_get_battery,
+                                                    [](BatteryFn f) { XINPUT_BATTERY_INFORMATION d{}; f(0, 0, &d); });
+    log(std::string("xinput caps: user 0 answers as a connected pad (TU3_TRACE_NO_PAD): capabilities ") + (caps ? "on" : "FAILED") +
+        ", keystroke " + (keys ? "on" : "FAILED") + ", battery " + (battery ? "on" : "FAILED"));
+    return caps;
+}
+
 bool load_replay(const std::filesystem::path& path) {
     std::ifstream in(path);
     if (!in) { log("replay: cannot read " + path.string()); return false; }
@@ -507,19 +814,152 @@ std::uint32_t state_id(std::uint32_t vtable) {
 }
 
 // ---- recording ----
+// One captured block: the last content written (the base of the next difference) and where it was.
+struct BlockState {
+    std::vector<std::uint8_t> prev;
+    std::uint32_t addr = 0;
+    bool have = false, missing_noted = false;
+    std::uint64_t key_tick = 0;
+};
 struct Recorder {
-    std::ofstream trace, script;
-    std::uint64_t count = 0, start_ms = 0;
+    std::ofstream trace, script, blocks, calls;
+    std::uint64_t count = 0, start_ms = 0, block_bytes = 0, call_seq = 0;
     std::string base;
+    std::vector<BlockState> block_state;
+    bool skater_noted = false, blocks_capped = false;
 } g_rec;
 std::mutex g_rec_mutex;
 std::atomic<int> g_marker{0};
 std::atomic<bool> g_new_pair{false};
+std::filesystem::path g_save_path;  // the save's SKATER.P, found once at startup
+std::vector<char> g_blocks_buffer(1u << 20);
+
+// .blocks.bin: "TU3BLK01", u32 header length, header text, then records. Every multi-byte field of a record header is
+// little-endian (host); a payload is guest memory as it is (big-endian values).
+//   type 1 = block: flags bit 0 = full copy (payload = the block), bit 1 = missing (chain not resolvable / not readable, no
+//            payload), neither = difference against the block's previous record: repeated { u16 skip, u16 count, count
+//            bytes } - skip unchanged bytes, then `count` new bytes. A block that did not change writes no record.
+//   type 2 = phase marker (no payload): phase N of tick T was captured; addr = the Player.
+#pragma pack(push, 1)
+struct BlockRecord {
+    std::uint8_t type, block, phase, flags;
+    std::uint32_t tick, addr, len;
+};
+#pragma pack(pop)
+constexpr std::uint8_t kRecordBlock = 1, kRecordPhase = 2;
+constexpr std::uint8_t kFlagFull = 1, kFlagMissing = 2;
+
+void write_record(std::uint8_t type, std::size_t block, int phase, std::uint8_t flags, std::uint64_t tick, std::uint32_t addr, const std::uint8_t* payload,
+                  std::size_t len) {
+    const BlockRecord r{type, static_cast<std::uint8_t>(block), static_cast<std::uint8_t>(phase), flags, static_cast<std::uint32_t>(tick), addr,
+                        static_cast<std::uint32_t>(len)};
+    g_rec.blocks.write(reinterpret_cast<const char*>(&r), sizeof r);
+    if (len) g_rec.blocks.write(reinterpret_cast<const char*>(payload), static_cast<std::streamsize>(len));
+    g_rec.block_bytes += sizeof r + len;
+}
+
+// Differences of `cur` against `prev` as { u16 skip, u16 count, bytes }; runs closer than 8 unchanged bytes are joined.
+void encode_delta(const std::uint8_t* cur, const std::uint8_t* prev, std::size_t n, std::vector<std::uint8_t>& out) {
+    out.clear();
+    const auto put16 = [&out](std::size_t v) { out.push_back(static_cast<std::uint8_t>(v & 0xFF)); out.push_back(static_cast<std::uint8_t>(v >> 8)); };
+    std::size_t i = 0, last = 0;  // last = the end of the previous run
+    while (i < n) {
+        while (i < n && cur[i] == prev[i]) ++i;
+        if (i >= n) break;
+        const std::size_t start = i;
+        std::size_t end = i + 1, equal = 0;
+        for (std::size_t j = i + 1; j < n; ++j) {
+            if (cur[j] == prev[j]) { if (++equal >= 8) break; }
+            else { equal = 0; end = j + 1; }
+        }
+        std::size_t skip = start - last, pos = start;
+        while (skip > 0xFFFF) { put16(0xFFFF); put16(0); skip -= 0xFFFF; }
+        while (pos < end) {
+            const std::size_t count = std::min<std::size_t>(end - pos, 0xFFFF);
+            put16(skip); put16(count);
+            out.insert(out.end(), cur + pos, cur + pos + count);
+            skip = 0;
+            pos += count;
+        }
+        last = end;
+        i = end;
+    }
+}
+
+std::vector<std::uint8_t> g_block_scratch, g_block_delta;
+
+// Called with g_rec_mutex held, inside the hook's fault guard.
+void capture_blocks(std::uint32_t self, int phase, std::uint64_t tick) {
+    if (!g_rec.blocks.is_open()) return;
+    if (g_rec.block_bytes >> 20 >= g_cfg.blocks_max_mb) {
+        if (!g_rec.blocks_capped) {
+            g_rec.blocks_capped = true;
+            g_rec.script << "# tick " << tick << ": the blocks file reached blocks_max_mb, block capture stopped (F6 starts a new set)\n";
+            log("blocks file reached " + std::to_string(g_cfg.blocks_max_mb) + " MB: block capture stopped for this recording");
+        }
+        return;
+    }
+    write_record(kRecordPhase, 0, phase, 0, tick, self, nullptr, 0);
+    for (std::size_t i = 0; i < g_cfg.blocks.size(); ++i) {
+        const BlockCfg& b = g_cfg.blocks[i];
+        if (!((b.phases >> phase) & 1u)) continue;
+        BlockState& st = g_rec.block_state[i];
+        const auto a = resolve(b.chain, self);
+        if (!a || !guest_ok(*a, b.size)) {
+            if (st.have || !st.missing_noted) write_record(kRecordBlock, i, phase, kFlagMissing, tick, a ? *a : 0u, nullptr, 0);
+            st.have = false;
+            st.missing_noted = true;
+            continue;
+        }
+        st.missing_noted = false;
+        const std::uint8_t* src = host(*a);
+        if (!st.have || st.addr != *a || tick - st.key_tick >= g_cfg.keyframe_ticks) {
+            st.prev.assign(src, src + b.size);
+            st.have = true;
+            st.addr = *a;
+            st.key_tick = tick;
+            write_record(kRecordBlock, i, phase, kFlagFull, tick, *a, st.prev.data(), b.size);
+            continue;
+        }
+        g_block_scratch.assign(src, src + b.size);  // one consistent copy: other game threads may still write the object
+        encode_delta(g_block_scratch.data(), st.prev.data(), b.size, g_block_delta);
+        if (g_block_delta.empty()) continue;
+        write_record(kRecordBlock, i, phase, 0, tick, *a, g_block_delta.data(), g_block_delta.size());
+        st.prev.swap(g_block_scratch);
+    }
+}
+
+// Who is skating, as a comment in the script and the log: the player table entry the game applied (*83067068, entry 0) and
+// Create-A-Skater record slot 0 (8309A800). A recording is only comparable with a port run that uses the same skater.
+void note_skater() {
+    std::string s = "skater:";
+    char b[160];
+    if (guest_ok(0x83067068u)) {
+        const std::uint32_t t = be32(0x83067068u);
+        if (guest_ok(t, 168)) {
+            std::snprintf(b, sizeof b, " player table stance %u style %u posture %u gestures %u %u %u %u |", *host(t + 120), be32(t + 124), be32(t + 144), be32(t + 128),
+                          be32(t + 132), be32(t + 136), be32(t + 140));
+            s += b;
+        }
+    }
+    if (guest_ok(0x8309A800u + 0x2000u, 0x40)) {
+        const std::uint32_t r = 0x8309A800u + 0x2000u;
+        std::snprintf(b, sizeof b, " record slot 0 truck %.3g wheel %.3g stance %u style %u posture %u gestures %u %u %u %u", bef(r + 4), bef(r + 8), be32(r + 0x10),
+                      be32(r + 0x14), be32(r + 0x18), be32(r + 0x1C), be32(r + 0x20), be32(r + 0x24), be32(r + 0x28));
+        s += b;
+    }
+    g_rec.script << "# " << s << " (style 0 Normal, 1 Loose, 2 Gonzo, 3 Aggressive; posture 0 none, 1 stiff, 2 slouch, 3 buff)\n";
+    log(s);
+}
+
+std::filesystem::path find_save();
 
 void open_pair() {
     if (g_rec.script.is_open()) g_rec.script << g_rec.count << " end\n";
     g_rec.trace.close();
     g_rec.script.close();
+    g_rec.blocks.close();
+    g_rec.calls.close();
     std::time_t t = std::time(nullptr);
     char stamp[32];
     std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&t));
@@ -536,6 +976,38 @@ void open_pair() {
     for (const auto& w : g_cfg.watches) g_rec.trace << '\t' << w.name;
     if (g_cfg.pad_hook) g_rec.trace << "\tpad_polls\tpad_floats";
     g_rec.trace << '\n';
+    g_rec.block_state.assign(g_cfg.blocks.size(), BlockState{});
+    g_rec.block_bytes = 0;
+    g_rec.call_seq = 0;
+    g_rec.skater_noted = false;
+    g_rec.blocks_capped = false;
+    if (g_cfg.blocks_enabled && !g_cfg.blocks.empty()) {
+        g_rec.blocks.rdbuf()->pubsetbuf(g_blocks_buffer.data(), static_cast<std::streamsize>(g_blocks_buffer.size()));
+        g_rec.blocks.open(g_rec.base + ".blocks.bin", std::ios::binary);
+        std::string h = "tu3_trace blocks v1\n";
+        char line[64];
+        for (std::size_t i = 0; i < g_cfg.blocks.size(); ++i) {
+            const BlockCfg& b = g_cfg.blocks[i];
+            std::snprintf(line, sizeof line, "block %zu %s %X %08X ", i, b.name.c_str(), b.size, b.phases);
+            h += line + b.chain_text + '\n';
+        }
+        h += "phase 0 tick\n";
+        for (const auto& p : g_cfg.phase_hooks) h += "phase " + std::to_string(p.phase) + ' ' + hex32(p.guest) + '\n';
+        const auto n = static_cast<std::uint32_t>(h.size());
+        g_rec.blocks.write("TU3BLK01", 8);
+        g_rec.blocks.write(reinterpret_cast<const char*>(&n), 4);
+        g_rec.blocks.write(h.data(), n);
+    }
+    if (!g_cfg.calls.empty()) {
+        g_rec.calls.open(g_rec.base + ".calls.tsv");
+        g_rec.calls << "tick\tseq\tafter_phase\tname\tr3\tr4\tr5\tr6\tcaller\tresult\tmine\n";
+    }
+    if (g_cfg.copy_save && g_save_path.empty()) g_save_path = find_save();  // a first run creates the save after startup
+    if (g_cfg.copy_save && !g_save_path.empty()) {
+        std::error_code ec;
+        std::filesystem::copy_file(g_save_path, g_rec.base + ".SKATER.P", std::filesystem::copy_options::overwrite_existing, ec);
+        g_rec.script << "# save copied from " << g_save_path.string() << (ec ? " FAILED: " + ec.message() : std::string()) << '\n';
+    }
     log("recording " + g_rec.base);
 }
 
@@ -554,9 +1026,26 @@ std::string watch_value(const Watch& w, std::uint32_t self) {
     return b;
 }
 
+// The local Player and its Processed block, for the call probes' `mine` column, and the last phase captured.
+std::atomic<std::uint32_t> g_local_player{0}, g_local_processed{0};
+std::atomic<int> g_last_phase{-1};
+
+// A phase hook returned for the local Player: capture the blocks as phase N of the tick whose row comes at the tick hook.
+void on_phase(std::uint32_t self, int phase) {
+    std::lock_guard lock(g_rec_mutex);
+    if (!g_rec.trace.is_open()) open_pair();
+    g_local_player.store(self, std::memory_order_relaxed);
+    if (guest_ok(self + 0x70Cu)) g_local_processed.store(be32(self + 0x70Cu), std::memory_order_relaxed);
+    capture_blocks(self, phase, g_rec.count);
+    g_last_phase.store(phase, std::memory_order_relaxed);
+}
+
 void on_tick(std::uint32_t self) {
     std::lock_guard lock(g_rec_mutex);
-    if (g_new_pair.exchange(false) || !g_rec.trace.is_open()) open_pair();
+    if (!g_rec.trace.is_open()) open_pair();
+    g_local_player.store(self, std::memory_order_relaxed);
+    if (guest_ok(self + 0x70Cu)) g_local_processed.store(be32(self + 0x70Cu), std::memory_order_relaxed);
+    if (!g_rec.skater_noted) { g_rec.skater_noted = true; note_skater(); }
     Pad pad;
     std::uint64_t reads;
     std::int64_t replay_tick;
@@ -580,8 +1069,13 @@ void on_tick(std::uint32_t self) {
     std::string phys = "-";
     if (const auto a = resolve(g_cfg.phys, self); a && guest_ok(*a)) phys = std::to_string(state_id(be32(*a)));
     char deck[256] = "-\t-\t-\t-\t-\t-\t-\t-\t-\t-";
+    bool deck_known = false;
+    float deck_y = 0.f, deck_speed = 0.f;
     if (const auto b = resolve(g_cfg.deck, self); b && guest_ok(*b, 112)) {
         const float x = bef(*b + 16), y = bef(*b + 20), z = bef(*b + 24), vx = bef(*b + 32), vy = bef(*b + 36), vz = bef(*b + 40);
+        deck_known = true;
+        deck_y = y;
+        deck_speed = std::sqrt(vx * vx + vy * vy + vz * vz);
         const auto clamp1 = [](float v) { return v < -1.f ? -1.f : v > 1.f ? 1.f : v; };
         const float pitch = std::asin(clamp1(bef(*b + 100))) * 57.29578f, roll = std::asin(clamp1(bef(*b + 68))) * 57.29578f;
         const float yaw = std::atan2(bef(*b + 96), bef(*b + 104)) * 57.29578f;
@@ -593,12 +1087,65 @@ void on_tick(std::uint32_t self) {
     for (const auto& w : g_cfg.watches) g_rec.trace << '\t' << watch_value(w, self);
     if (g_cfg.pad_hook) g_rec.trace << '\t' << pad_floats_column();
     g_rec.trace << '\n';
-    if (t % 60 == 0) { g_rec.trace.flush(); g_rec.script.flush(); }
+    capture_blocks(self, 0, t);
+    g_last_phase.store(0, std::memory_order_relaxed);
+    if (g_auto.on) { // HOST test switch TU3_TRACE_AUTO
+        g_session_tick.store(t + 1, std::memory_order_relaxed);
+        if (g_auto.stage == 0) {
+            const bool standing = deck_known && phys == "100" && deck_speed < 0.01f && deck_y >= g_auto.ymin && deck_y <= g_auto.ymax;
+            g_auto.still_count = standing ? g_auto.still_count + 1 : 0;
+            if (g_auto.still_count >= g_auto.still && load_replay(g_auto.line)) {
+                note_skater();
+                g_replay_armed = true;
+                g_auto.stage = 1;
+                log("auto: the line starts on tick " + std::to_string(t + 1));
+            }
+        } else if (g_auto.stage == 1) {
+            if (g_replay_tick.load() < 0 && !g_replay_armed.load()) {
+                g_auto.stage = 2;
+                g_auto.ended_at = t;
+                log("auto: the line ended on tick " + std::to_string(t));
+            }
+        } else if (t >= g_auto.ended_at + g_auto.after) {
+            g_rec.trace.flush();
+            g_rec.script.flush();
+            if (g_rec.blocks.is_open()) g_rec.blocks.flush();
+            if (g_rec.calls.is_open()) g_rec.calls.flush();
+            log("auto: done, ending the process");
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
+    }
+    if (t % 60 == 0) {
+        g_rec.trace.flush();
+        g_rec.script.flush();
+        if (g_rec.blocks.is_open()) g_rec.blocks.flush();
+        if (g_rec.calls.is_open()) g_rec.calls.flush();
+    }
+    if (g_new_pair.exchange(false)) open_pair();  // F6: the next tick starts a new set of files
+}
+
+// A call probe fired (any thread, any object): one line, if a recording is open.
+void on_call(std::size_t index, std::uint32_t r3, std::uint32_t r4, std::uint32_t r5, std::uint32_t r6, std::uint32_t caller, std::uint32_t result) {
+    std::lock_guard lock(g_rec_mutex);
+    if (!g_rec.calls.is_open()) return;
+    const std::uint32_t player = g_local_player.load(std::memory_order_relaxed), processed = g_local_processed.load(std::memory_order_relaxed);
+    // PhysState objects keep their Processed pointer at +0x10.
+    const bool mine = r3 == player || (processed && guest_ok(r3 + 0x10u) && be32(r3 + 0x10u) == processed);
+    g_rec.calls << g_rec.count << '\t' << g_rec.call_seq++ << '\t' << g_last_phase.load(std::memory_order_relaxed) << '\t' << g_cfg.calls[index].name << '\t'
+                << hex32(r3) << '\t' << hex32(r4) << '\t' << hex32(r5) << '\t' << hex32(r6) << '\t' << hex32(caller) << '\t' << hex32(result) << '\t'
+                << (mine ? 1 : 0) << '\n';
 }
 
 // ---- tick hooks: one thunk per slot, swapped into the function table ----
-constexpr int kMaxHooks = 8;
-PPCFunc g_original[kMaxHooks]{};
+constexpr int kMaxHooks = 40;
+enum class HookKind { none, tick, phase, call };
+struct HookSlot {
+    PPCFunc original = nullptr;
+    HookKind kind = HookKind::none;
+    int arg = 0;  // phase: its number; call: index into g_cfg.calls
+    std::uint32_t guest = 0;
+};
+HookSlot g_hooks[kMaxHooks];
 std::atomic<std::uint64_t> g_hook_calls[kMaxHooks]{};
 
 // The recording runs on the game's thread: a fault in it (a bad read) must not take the game down. Built with /EHa so the
@@ -608,11 +1155,16 @@ std::mutex g_seen_mutex;
 std::vector<std::pair<std::uint32_t, std::uint32_t>> g_seen;
 std::uint64_t g_filtered_out = 0;
 
-// After the original call: is this the local Player, and record it.
-void process_tick(std::uint32_t self) {
+// After the original call: is this the local Player, and record it (phase 0 = the tick hook: the row; else a phase hook).
+void process_tick(std::uint32_t self, int phase) {
     if (g_cfg.tick_hook_filter_vtable && (!guest_ok(self) || be32(self) != g_cfg.tick_hook_filter_vtable)) return;
     std::uint32_t fv = 0xFFFFFFFFu;
     if (g_cfg.filter.valid) if (const auto a = resolve(g_cfg.filter, self); a && guest_ok(*a)) fv = be32(*a);
+    if (phase != 0) {
+        if (g_cfg.filter.valid && fv != g_cfg.filter_value) return;
+        on_phase(self, phase);
+        return;
+    }
     {
         std::lock_guard lock(g_seen_mutex);
         bool known = false;
@@ -628,10 +1180,18 @@ void note_tick_fault() {
     if (++g_tick_faults >= 3) log("recording stopped after 3 faults");
     else log("fault while recording a tick (ignored)");
 }
-void guarded_tick(std::uint32_t self) {
+void guarded_tick(std::uint32_t self, int phase) {
     if (g_tick_faults.load() >= 3) return;
     __try {
-        process_tick(self);
+        process_tick(self, phase);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        note_tick_fault();
+    }
+}
+void guarded_call(std::size_t index, std::uint32_t r3, std::uint32_t r4, std::uint32_t r5, std::uint32_t r6, std::uint32_t caller, std::uint32_t result) {
+    if (g_tick_faults.load() >= 3) return;
+    __try {
+        on_call(index, r3, r4, r5, r6, caller, result);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         note_tick_fault();
     }
@@ -640,19 +1200,30 @@ void guarded_tick(std::uint32_t self) {
 // The mod's own cost on the game thread (QueryPerformanceCounter ticks), reported every 10 s.
 std::atomic<std::uint64_t> g_cost_total{0}, g_cost_max{0}, g_cost_calls{0};
 
+// PPCContext: r3 +0, r4 +0x20, r5 +0x28, r6 +0x30, LR +0x100 (see the README); 8-byte slots.
 template <int I>
-void tick_thunk(void* ctx, std::uint8_t* base) {
-    const auto self = static_cast<std::uint32_t>(*static_cast<std::uint64_t*>(ctx)); // PPCContext.r3 (offset 0)
-    g_original[I](ctx, base);
+void hook_thunk(void* ctx, std::uint8_t* base) {
+    auto* c = static_cast<std::uint64_t*>(ctx);
+    const HookSlot& h = g_hooks[I];
+    const auto r3 = static_cast<std::uint32_t>(c[0]);
+    if (h.kind == HookKind::call) {
+        const auto r4 = static_cast<std::uint32_t>(c[4]), r5 = static_cast<std::uint32_t>(c[5]), r6 = static_cast<std::uint32_t>(c[6]);
+        const auto caller = static_cast<std::uint32_t>(c[32]);
+        h.original(ctx, base);
+        ++g_hook_calls[I];
+        guarded_call(static_cast<std::size_t>(h.arg), r3, r4, r5, r6, caller, static_cast<std::uint32_t>(c[0]));
+        return;
+    }
+    h.original(ctx, base);
     ++g_hook_calls[I];
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
-    guarded_tick(self);
+    guarded_tick(r3, h.kind == HookKind::tick ? 0 : h.arg);
     QueryPerformanceCounter(&t1);
-    const auto c = static_cast<std::uint64_t>(t1.QuadPart - t0.QuadPart);
-    g_cost_total += c;
+    const auto cost = static_cast<std::uint64_t>(t1.QuadPart - t0.QuadPart);
+    g_cost_total += cost;
     ++g_cost_calls;
-    for (auto m = g_cost_max.load(); c > m && !g_cost_max.compare_exchange_weak(m, c);) {}
+    for (auto m = g_cost_max.load(); cost > m && !g_cost_max.compare_exchange_weak(m, cost);) {}
 }
 
 // ---- pad sampler hook (cXenonPadDevice::SampleButtons): the 24 floats the game made of user 0's pad ----
@@ -690,7 +1261,7 @@ std::string pad_floats_column() {
     return s;
 }
 template <int... I>
-constexpr std::array<PPCFunc, sizeof...(I)> make_thunks(std::integer_sequence<int, I...>) { return {&tick_thunk<I>...}; }
+constexpr std::array<PPCFunc, sizeof...(I)> make_thunks(std::integer_sequence<int, I...>) { return {&hook_thunk<I>...}; }
 constexpr auto kThunks = make_thunks(std::make_integer_sequence<int, kMaxHooks>{});
 
 bool self_test() {
@@ -755,19 +1326,52 @@ bool install_pad_hook() {
     return true;
 }
 
+int g_hook_count = 0;
+bool install_hook(std::uint32_t guest, HookKind kind, int arg, const std::string& what) {
+    if (g_hook_count >= kMaxHooks) { log(what + ' ' + hex32(guest) + ": no free hook slot"); return false; }
+    if (guest < kCodeBase || guest >= kCodeBase + kCodeSize || (guest & 3)) { log(what + " out of range: " + hex32(guest)); return false; }
+    PPCFunc* slot = table_slot(guest);
+    if (!*slot) { log(what + ' ' + hex32(guest) + ": no function at this address"); return false; }
+    HookSlot& h = g_hooks[g_hook_count];
+    h.original = *slot;
+    h.kind = kind;
+    h.arg = arg;
+    h.guest = guest;
+    *slot = kThunks[static_cast<std::size_t>(g_hook_count)];
+    log(what + ' ' + hex32(guest) + " installed (slot " + std::to_string(g_hook_count) + ")");
+    ++g_hook_count;
+    return true;
+}
 bool install_tick_hooks() {
     int n = 0;
-    for (const auto guest : g_cfg.tick_hooks) {
-        if (n >= kMaxHooks) break;
-        if (guest < kCodeBase || guest >= kCodeBase + kCodeSize || (guest & 3)) { log("tick hook out of range: " + hex32(guest)); continue; }
-        PPCFunc* slot = table_slot(guest);
-        if (!*slot) { log("tick hook " + hex32(guest) + ": no function at this address"); continue; }
-        g_original[n] = *slot;
-        *slot = kThunks[static_cast<std::size_t>(n)];
-        log("tick hook " + hex32(guest) + " installed (slot " + std::to_string(n) + ")");
-        ++n;
-    }
+    // Phase hooks and call probes first, so the tick hook is only live once everything it relies on is.
+    for (const auto& p : g_cfg.phase_hooks) install_hook(p.guest, HookKind::phase, p.phase, "phase " + std::to_string(p.phase) + " hook");
+    for (std::size_t i = 0; i < g_cfg.calls.size(); ++i) install_hook(g_cfg.calls[i].guest, HookKind::call, static_cast<int>(i), "call probe " + g_cfg.calls[i].name);
+    for (const auto guest : g_cfg.tick_hooks) n += install_hook(guest, HookKind::tick, 0, "tick hook") ? 1 : 0;
     return n > 0;
+}
+
+// The save's SKATER.P under the recomp's user data folder (%APPDATA%\skate3\<profile>\<title>\...\ALIAS_SKATER\SKATER.P), the
+// newest one; TU3_TRACE_USER_DATA names another user data root (a run started with --user_data_root).
+std::filesystem::path find_save() {
+    std::filesystem::path root;
+    if (const char* e = std::getenv("TU3_TRACE_USER_DATA"); e && *e) root = e;
+    else if (const char* a = std::getenv("APPDATA"); a && *a) root = std::filesystem::path(a) / "skate3";
+    std::error_code ec;
+    if (root.empty() || !std::filesystem::is_directory(root, ec)) return {};
+    std::filesystem::path best;
+    std::filesystem::file_time_type best_time{};
+    for (std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename().string();
+        if (it->is_directory(ec)) {
+            if (name == "cache" || name == "dlc" || it.depth() > 6) it.disable_recursion_pending();
+            continue;
+        }
+        if (_stricmp(name.c_str(), "SKATER.P") != 0) continue;
+        const auto t = it->last_write_time(ec);
+        if (best.empty() || t > best_time) { best = it->path(); best_time = t; }
+    }
+    return best;
 }
 
 bool focused() {
@@ -808,7 +1412,50 @@ DWORD WINAPI worker(void*) {
     log_function(0x8296D3D0u, "cXenonPadDevice::SampleButtons");
     log_function(0x82EE22C0u, "XInputGetState wrapper");
     log_function(0x82F9CB14u, "XamInputGetState import thunk");
+    if (const char* e = std::getenv("TU3_TRACE_AUTO"); e && *e) {
+        std::ifstream in{std::filesystem::path(e)};
+        std::string line;
+        while (std::getline(in, line)) {
+            if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
+            std::istringstream row(line);
+            std::string key;
+            if (!(row >> key)) continue;
+            if (key == "press") {
+                AutoPress a;
+                std::string buttons;
+                if (row >> a.tick >> buttons >> a.count) { a.buttons = static_cast<std::uint16_t>(std::stoul(buttons, nullptr, 16)); g_auto.presses.push_back(a); }
+            } else if (key == "line") {
+                std::string rest;
+                std::getline(row, rest);
+                const auto b = rest.find_first_not_of(" \t");
+                if (b != std::string::npos) g_auto.line = std::filesystem::path(rest.substr(b));
+            } else if (key == "poke" || key == "pokeptr") {
+                AutoPoke k;
+                std::string a, o, v;
+                k.pointer = key == "pokeptr";
+                if (row >> a && (!k.pointer || row >> o) && row >> v) {
+                    k.address = static_cast<std::uint32_t>(std::stoul(a, nullptr, 16));
+                    if (k.pointer) k.offset = static_cast<std::uint32_t>(std::stoul(o, nullptr, 16));
+                    k.value = static_cast<std::uint32_t>(std::stoul(v, nullptr, 16));
+                    g_auto.pokes.push_back(k);
+                }
+            } else if (key == "still") row >> g_auto.still;
+            else if (key == "after") row >> g_auto.after;
+            else if (key == "ymin") row >> g_auto.ymin;
+            else if (key == "ymax") row >> g_auto.ymax;
+        }
+        g_auto.on = !g_auto.line.empty();
+        log("TEST SWITCH TU3_TRACE_AUTO: " + std::to_string(g_auto.presses.size()) + " presses, line " + g_auto.line.string() +
+            (g_auto.on ? "" : " (no line: off)"));
+    }
+    if (const char* e = std::getenv("TU3_TRACE_NO_PAD"); e && *e == '1') {
+        g_no_pad = true;
+        log("TEST SWITCH TU3_TRACE_NO_PAD: every pad reads as unplugged");
+    }
+    g_save_path = find_save();
+    log(g_save_path.empty() ? std::string("save: no SKATER.P found") : "save: " + g_save_path.string());
     install_xinput_hook();
+    if (g_no_pad) install_capabilities_hook();
     install_pad_hook();
     install_context_hook();
     if (!install_tick_hooks()) log("no tick hook installed: nothing will be recorded");
@@ -827,9 +1474,15 @@ DWORD WINAPI worker(void*) {
             last_report = GetTickCount64();
             forget_unreadable_granules();
             std::string s = "hook calls:";
-            for (int i = 0; i < kMaxHooks; ++i) if (g_original[i]) s += ' ' + std::to_string(g_hook_calls[i].load());
+            for (int i = 0; i < kMaxHooks; ++i) {
+                const HookSlot& h = g_hooks[i];
+                if (!h.original) continue;
+                s += h.kind == HookKind::tick ? " tick=" : h.kind == HookKind::phase ? " p" + std::to_string(h.arg) + "=" : " " + g_cfg.calls[static_cast<std::size_t>(h.arg)].name + "=";
+                s += std::to_string(g_hook_calls[i].load());
+            }
             s += " | xinput reads " + std::to_string(g_pad_reads) + " | sampler polls (user 0) " + std::to_string(g_pad_polls.load());
             s += " | rows " + std::to_string(g_rec.count) + ", filtered out " + std::to_string(g_filtered_out);
+            s += " | blocks file " + std::to_string(g_rec.block_bytes / 1024) + " KB";
             {
                 LARGE_INTEGER f;
                 QueryPerformanceFrequency(&f);
@@ -849,8 +1502,110 @@ DWORD WINAPI worker(void*) {
     }
 }
 
+#ifdef TU3_TRACE_SELFTEST
+// ---- offline self test of the recorder (no game): tu3_trace_selftest.exe OUT_DIR ----
+// A fake guest address space holds a Player and the objects its chains reach. A few thousand ticks change them in known
+// ways (state object swaps, a missing object, a block larger than 64 KB rewritten at once, quiet ticks, an F6 split) and
+// expected.tsv gets a hash of every block at every captured phase; `tu3_blocks.py verify` rebuilds the blocks from the
+// .blocks.bin files and compares.
+void put32(std::uint32_t a, std::uint32_t v) { *reinterpret_cast<std::uint32_t*>(host(a)) = _byteswap_ulong(v); }
+void putf(std::uint32_t a, float f) { std::uint32_t u; std::memcpy(&u, &f, 4); put32(a, u); }
+std::uint32_t fnv(const std::uint8_t* p, std::size_t n) {
+    std::uint32_t h = 2166136261u;
+    for (std::size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 16777619u; }
+    return h;
+}
+int selftest(const std::filesystem::path& out, const char* max_mb) {
+    g_dir = out;
+    std::filesystem::create_directories(g_dir);
+    g_log.open(g_dir / "tu3_trace.log", std::ios::app);
+    g_base = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x100002000ull, MEM_RESERVE, PAGE_NOACCESS));
+    if (!g_base) return 3;
+    const auto commit = [](std::uint32_t a, std::uint32_t n) { return VirtualAlloc(host(a), n, MEM_COMMIT, PAGE_READWRITE) != nullptr; };
+    if (!commit(0x40400000u, 0x100000u) || !commit(0x83060000u, 0x50000u)) return 3;
+    {
+        std::ofstream ini(g_dir / "tu3_trace.ini");
+        ini << "tick_hook=82DB6CB0\ntick_vtable=82328688\nfilter=this +8 * +6E8 0\ndeck=this +758 * +C * +18 * +8 * +28C *\nphys=this +704 * +0\n"
+               "watch=com_y f32 this +70C * +254\n"
+               "blocks=1\nkeyframe_ticks=97\ncopy_save=0\nblocks_max_mb=" << (max_mb ? max_mb : "4000") << "\nphase_hook=82DB4048 1\nphase_hook=82DB6120 5\nphase_hook=82DB6CF0 7\n"
+               "block=player 800 all this\nblock=processed C00 all this +70C *\nblock=state 200 all this +704 *\nblock=wipeout 100 5,7,0 this +704 * +C *\n"
+               "block=skeleton 4100 all this +75C *\nblock=selector 2800 all this +704 * +18 *\nblock=boardbody 2100 all this +758 * +C *\n"
+               "block=deck 100 all this +758 * +C * +18 * +8 * +28C *\nblock=big 20000 all 40480000\nblock=actor 800 end this +8 *\n"
+               "block=playertable A8 end 83067068 *\nblock=cacrecord 80 end 8309A800 +2000\nblock=nowhere 40 all this +7F0 *\n";
+    }
+    load_config();
+    const std::uint32_t P = 0x40410020u, A = 0x40420000u, S1 = 0x40430000u, S2 = 0x40431000u, PR = 0x40440000u, SB = 0x40450000u, BB = 0x40451000u,
+                        PC = 0x40454000u, PA = 0x40455000u, SK = 0x40460000u, T = 0x40470000u;
+    put32(P, 0x82328688u); put32(P + 8, A); put32(P + 0x704, S1); put32(P + 0x70C, PR); put32(P + 0x758, SB); put32(P + 0x75C, SK);
+    put32(A + 0x6E8, 0);
+    for (const std::uint32_t s : {S1, S2}) { put32(s + 0xC, 0x40432000u); put32(s + 0x10, PR); put32(s + 0x18, 0x40434000u); }
+    put32(S1, 0x82327210u); put32(S2, 0x823271DCu);
+    put32(SB + 0xC, BB); put32(BB + 0x18, PC); put32(PC + 8, PA);
+    for (std::uint32_t i = 0; i < 7; ++i) put32(PA + 96 * i + 76, 0x40456000u + 0x100u * i);
+    put32(0x83067068u, T); put32(T + 124, 0); put32(T + 144, 2); put32(T + 128, 18); put32(T + 132, 7); put32(T + 136, 12); put32(T + 140, 10);
+    putf(0x8309A800u + 0x2004u, 0.3f); putf(0x8309A800u + 0x2008u, 0.3f); put32(0x8309A800u + 0x2018u, 2);
+    // Data areas the test may scribble on (no pointer the chains use lies inside).
+    const std::pair<std::uint32_t, std::uint32_t> areas[] = {{PR + 0x100, 0xB00}, {SK + 0x100, 0x3F00}, {0x40434000u, 0x2800}, {BB + 0x100, 0x1F00},
+                                                            {0x40456600u + 0x10, 0xF0}, {S1 + 0x20, 0x1E0}, {S2 + 0x20, 0x1E0}, {0x40480000u, 0x20000},
+                                                            {0x40432000u, 0x100}, {A + 0x800, 0x100}};
+    std::ofstream expected(g_dir / "expected.tsv");
+    std::uint32_t seed = 12345u;
+    const auto rnd = [&seed]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+    const int phases[] = {1, 5, 7, 0};
+    std::uint64_t captures = 0;
+    for (int tick = 0; tick < 1500; ++tick) {
+        put32(P + 0x704, tick >= 300 && tick < 306 ? 0u : (tick / 50) % 2 ? S2 : S1);  // state swaps; six ticks with no state object
+        if (tick == 700) {
+            g_new_pair = true;  // F6: the row of tick 700 is the last of the first file set
+            Sleep(1100);        // the next file set needs another name (names carry seconds)
+        }
+        for (const int phase : phases) {
+            if (!(tick >= 900 && tick < 950)) {  // fifty quiet ticks
+                const int writes = tick == 500 && phase == 5 ? 0 : 1 + static_cast<int>(rnd() % 60);
+                for (int w = 0; w < writes; ++w) {
+                    const auto& [base, size] = areas[rnd() % std::size(areas)];
+                    const std::uint32_t at = base + rnd() % size;
+                    if (rnd() % 3 == 0) *host(at) = static_cast<std::uint8_t>(rnd());
+                    else if (at + 4 <= base + size) putf(at & ~3u, static_cast<float>(rnd() % 100000) * 0.001f);
+                }
+                if (tick == 500 && phase == 5)
+                    for (std::uint32_t i = 0; i < 0x20000u; ++i) *host(0x40480000u + i) = static_cast<std::uint8_t>(i * 7u + 3u);  // one 128 KB rewrite
+            }
+            putf(PR + 0x254, static_cast<float>(tick) + 0.1f * static_cast<float>(phase));
+            if (!g_rec.trace.is_open()) { std::lock_guard lock(g_rec_mutex); open_pair(); }
+            const std::string file = std::filesystem::path(g_rec.base).filename().string();
+            const std::uint64_t row = g_rec.count;
+            for (const BlockCfg& b : g_cfg.blocks) {
+                if (!((b.phases >> phase) & 1u)) continue;
+                const auto a = resolve(b.chain, P);
+                expected << file << '\t' << row << '\t' << phase << '\t' << b.name << '\t';
+                if (!a || !guest_ok(*a, b.size)) expected << "-\tmissing\n";
+                else expected << hex32(*a) << '\t' << hex32(fnv(host(*a), b.size)) << '\n';
+                ++captures;
+            }
+            guarded_tick(P, phase);
+        }
+    }
+    {
+        std::lock_guard lock(g_rec_mutex);
+        g_rec.script << g_rec.count << " end\n";
+        g_rec.trace.close(); g_rec.script.close(); g_rec.blocks.close();
+    }
+    expected.close();
+    std::printf("selftest: %llu block captures, faults %d, last blocks file %llu KB\n", static_cast<unsigned long long>(captures), g_tick_faults.load(),
+                static_cast<unsigned long long>(g_rec.block_bytes / 1024));
+    return g_tick_faults.load() ? 1 : 0;
+}
+#endif
+
 } // namespace
 
+#ifdef TU3_TRACE_SELFTEST
+int main(int argc, char** argv) {
+    if (argc < 2) { std::puts("usage: tu3_trace_selftest OUT_DIR [BLOCKS_MAX_MB]"); return 2; }
+    return selftest(argv[1], argc > 2 ? argv[2] : nullptr);
+}
+#else
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(module);
@@ -867,3 +1622,4 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     }
     return TRUE;
 }
+#endif

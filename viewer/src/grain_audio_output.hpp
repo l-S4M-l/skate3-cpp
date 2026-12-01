@@ -1082,6 +1082,14 @@ public:
     std::int32_t mix_raw(std::uint32_t key, std::size_t id) { std::lock_guard lock(mutex_); return mixmap_ ? mixmap_->raw(key, id) : 0; }
     std::int32_t mix_pitch(std::uint32_t key, std::size_t id) { std::lock_guard lock(mutex_); return mixmap_ ? mixmap_->pitch_4096(key, id) : 4096; }
     void mix_input(std::uint32_t key, std::size_t id, std::int32_t value) { std::lock_guard lock(mutex_); if (mixmap_) mixmap_->set_input(key, id, value); }
+    // ==== volume sliders ==== a frame of the held game (pause menu, menus: no game tick, so no update()): the MixMap alone,
+    // with the inputs as they stand. TU3's AudioSystem::Update 0x82485190 runs every frame whatever the game is doing, so its
+    // mixer carries the Options sliders (Master inputs 1 / 2) to the music and the world at once; the gameplay objects' own
+    // updates wait for the next tick, as their inputs do not change while the game stands.
+    void held_tick(float dt) {
+        std::lock_guard lock(mutex_);
+        if (mixmap_) mixmap_->tick(std::isfinite(dt) && dt > 0.f ? std::min(dt, 0.1f) : 1.f / 60.f);
+    }
     void mix_input_f32(std::uint32_t key, std::size_t id, float value) { std::lock_guard lock(mutex_); if (mixmap_) mixmap_->set_input_f32(key, id, value); }
     std::string music_explain(std::size_t output) {
         std::lock_guard lock(mutex_);

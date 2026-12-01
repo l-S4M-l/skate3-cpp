@@ -109,7 +109,10 @@ private:
 
 // Original hud2/huddistance movie. The movie renders the text; the host only supplies
 // DistanceMeter_GetData [formatted value, native red-state flag] and lifecycle states.
-struct HudDistanceModel { bool visible{}; std::optional<float> meters, max_meters; };
+// `countdown`: whole seconds shown in the readout's place, in red, instead of a distance (the follow challenge's end
+// countdown once the leader is in the end volume: retail shows a plain "10", "9" ... where the distance was; seen in the
+// user's retail clip of Shingo's Turn, 2026-11-16. Which native feeds it was not traced: INFERRED the same movie).
+struct HudDistanceModel { bool visible{}; std::optional<float> meters, max_meters; std::optional<int> countdown; };
 class HudDistanceScreen final : public AptHost {
 public:
     explicit HudDistanceScreen(std::shared_ptr<const AptMovieContext>);
@@ -170,7 +173,11 @@ private:
 // Render.SetEffect / EnableRenderEffect for the screen effect), SetState(kOutro) leaves. The state values are read from the movie's class.
 class KilledItScreen final : public AptHost {
 public:
-    explicit KilledItScreen(std::shared_ptr<const AptMovieContext>);
+    // The challenge celebration crest: screens/challenge/killedit (HUD2 component 25 KilledItHUD, "KILLED") or
+    // screens/challenge/ownthespot (component 24 OwnedItHUD, "OWNED"). Both movies run under one native class (vtable
+    // 82305F38): Show 8266A520 sends SetState(0) then SetState(1) (the movie's "Start": visible, gotoAndPlay), Hide 8266A588
+    // SetState(0). RECOVERED: session notes owned-emblem-report.md. `name`: the movie, for messages.
+    explicit KilledItScreen(std::shared_ptr<const AptMovieContext>, std::string name = "killedit");
     ~KilledItScreen() override;
     void show();
     void hide();
@@ -178,12 +185,14 @@ public:
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     const std::set<std::string>& missing() const { return missing_; }
+    std::string describe() const;                    // diagnostics: the root's frame / playing and its first children
     std::vector<std::string> sounds;                 // Audio.PlaySound names, drained by the host
     std::vector<std::string> requests;               // Render.* / Mission.SetKilledItShakeActivation calls (not ported), drained by the host
     AptValue global(std::string_view) override;
     AptValue invoke(const AptValue&, std::string_view, std::span<const AptValue>) override;
 private:
-    void state(std::string_view constant);
+    void state(int value);
+    std::string name_;
     std::shared_ptr<const AptMovieContext> movie_;
     std::unique_ptr<AptPlayer> player_;
     AptValue screen_;

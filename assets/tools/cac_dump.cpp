@@ -25,6 +25,11 @@ int main(int argc, char** argv) {
                 for (const auto& p : rec->installed) parts += p.valid() ? 1 : 0;
                 std::printf("  record %zu: %s, %d installed parts%s\n", r, rec->male ? "male" : "female", parts,
                             rec->unparsed.empty() ? "" : " (unparsed bytes)");
+                // ==== nate pop ==== the riding fields RecipeData::Unpack 82DDE8E0 reads after the recipe
+                std::printf("    record version %u, recipe version %u (%zu recipe bytes), truck %g wheel %g, hat type %u, stance %u, style %u, "
+                            "posture %u, gestures %u %u %u %u, +0x202C %u\n",
+                            rec->version, rec->recipe_version, rec->recipe.size(), rec->truck, rec->wheel, rec->hat_type, rec->stance,
+                            rec->style, rec->posture, rec->gestures[0], rec->gestures[1], rec->gestures[2], rec->gestures[3], rec->unk8236);
                 if (r == 0)
                     for (int s = 0; s < cac::slot_count; ++s)
                         if (const auto& p = rec->installed[static_cast<std::size_t>(s)]; p.valid())

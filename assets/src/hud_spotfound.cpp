@@ -55,7 +55,7 @@ AptValue HudSpotFoundScreen::invoke(const AptValue& object, std::string_view met
     if (object.text == "_global.Mission" && method == "GetIsPartyPlayMission") return AptValue::of(party_play_);
     if (object.text == "_global.Mission" && method == "GetIsOnlineMission") return AptValue::of(false);
     if (object.text == "_global.Mission" && method == "GetTitle") return AptValue::of("#" + title_);
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.Audio" && (method == "PlaySound" || method == "PlayHUDOwnSpotAnimSound")) {
         sounds.push_back(method == "PlaySound" && !args.empty() ? args[0].to_string() : std::string(method));
         return {};

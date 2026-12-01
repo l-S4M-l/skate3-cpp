@@ -892,7 +892,9 @@ So the ground height a pedestrian uses is one batch old (RECOVERED structure).
   - the "allow" flag (`+610`) is clear;
   - party play;
   - an A.I. challenge is active, or a challenge A.I. exists;
-  - a cutscene is playing.
+  - the zombie cheat is on (`Simulation+0xD4` LivingWorld::Manager vtable +0x9C = IsZombieMode 826C1438). CORRECTED 2026-11-23
+    (bugfix-nov20b, asm read): this was listed as "a cutscene is playing" from a mis-typed Skate 2 slot name (`mNISMan`); there is
+    no cutscene condition. Only type-2 (ambient) slots are unspawned; challenge (type 3) and reserved slots are not touched.
 - **Caps.** Ambient max = 3 (0 when `+608` is set; INFERRED to be online). Total A.I. actors = 5.
 
 **Spawn pass, once per second**

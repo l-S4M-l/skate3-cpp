@@ -562,6 +562,7 @@ struct DebugViewer::Impl {
     std::shared_ptr<CollisionWorld> world;
     std::map<std::string, std::uint32_t> dropper_material_bases; // object dropper palette: name -> material count before it
     std::map<std::uint64_t, std::uint32_t> park_material_bases;   // skate.Park palette: model -> material count before it
+    std::map<std::string, DebugViewer::MissionHull, std::less<>> mission_hulls; // ==== career story ==== challenge hulls by group (stable addresses)
     std::map<std::uint64_t, assets::SkateMap> park_models;        // skate.Park palette geometry (textures moved into the map)
     std::vector<assets::SkateRail> map_rails;               // .skate rails (grind splines)
     std::vector<assets::SkateExtension> map_grind_extensions; // WMET source identities
@@ -748,6 +749,7 @@ struct DebugViewer::Impl {
     int screenshot_index = 0, resize_step = 0;
     std::optional<std::filesystem::path> pending_screenshot;
     std::function<void(const Capture&)> pending_capture; // request_capture (host portrait pass)
+    bool capture_without_ui = false;                      // request_capture(..., true): that frame has no UI layer
     std::optional<DebugViewer::PhotoFrame> photo_frame; // ==== skater photo ==== set_photo_frame: the next frame draws it off screen
     bool presentation_held = false;                      // ==== skater photo ==== set_presentation_held: no draw, no present
     // HOST diagnostic (SKATE3_PRESENT_DUMP=<folder>[,<frames>]): every presented frame's image is read back (the internal image the
@@ -1954,6 +1956,53 @@ struct DebugViewer::Impl {
                       << shared << " textures shared) in "
                       << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - palette_start).count() << " ms\n";
         }
+        if (skate && !options.mission_hulls.empty() && !options.mission_hull_archives.empty()) { // ==== career story ==== challenge hulls
+            const auto hulls_start = std::chrono::steady_clock::now();
+            struct LoadedHull { std::optional<assets::District> district; std::vector<Triangle> collision; };
+            std::vector<LoadedHull> loaded(options.mission_hulls.size());
+            std::vector<std::size_t> order(options.mission_hulls.size());
+            std::iota(order.begin(), order.end(), std::size_t{0});
+            offload([&] {
+                std::for_each(std::execution::par, order.begin(), order.end(), [&](std::size_t i) {
+                    for (const auto& archive_path : options.mission_hull_archives) {
+                        try {
+                            assets::WorldArchive archive(assets::WorldStreamLocation{archive_path, "data/content/missions/" + options.mission_hulls[i]});
+                            assets::DistrictLoadOptions load;
+                            load.workers = 1;
+                            auto hull_read = assets::load_district(archive, load);
+                            if (hull_read.map.geometry.vertices.empty()) return; // a Sim-only group (triggers, locators): nothing to draw
+                            for (const auto& extension : hull_read.map.extensions)
+                                if (std::string_view(extension.tag.data(), 4) == "RWCM")
+                                    try { loaded[i].collision = decode_rwcmset(extension.payload).triangles; } catch (const std::exception&) {} // (no clustered mesh)
+                            loaded[i].district = std::move(hull_read);
+                            return;
+                        } catch (const std::exception&) {} // not in this archive
+                    }
+                });
+                return true;
+            });
+            std::size_t vertices = 0, triangles = 0, rails = 0;
+            for (std::size_t i = 0; i < loaded.size(); ++i) {
+                if (!loaded[i].district || mission_hulls.count(options.mission_hulls[i])) continue;
+                auto& hull_data = *loaded[i].district;
+                DebugViewer::MissionHull hull;
+                hull.group = options.mission_hulls[i];
+                hull.material_base = static_cast<std::uint32_t>(skate->materials.size());
+                assets::SkateMap shell; // the materials and textures only: the geometry is drawn through the dynamic props while its challenge runs
+                shell.textures = std::move(hull_data.map.textures);
+                shell.materials = std::move(hull_data.map.materials);
+                assets::merge_skate_object(*skate, shell, {0.f, 0.f, 0.f}, 0.f, hull.group);
+                hull.vertices = std::move(hull_data.map.geometry.vertices);
+                hull.indices = std::move(hull_data.map.geometry.indices);
+                hull.rails = std::move(hull_data.map.rails);
+                hull.collision = std::move(loaded[i].collision);
+                vertices += hull.vertices.size(); triangles += hull.collision.size(); rails += hull.rails.size();
+                mission_hulls.emplace(hull.group, std::move(hull));
+            }
+            std::cout << "MISSION_HULLS " << mission_hulls.size() << " of " << options.mission_hulls.size() << " challenge groups hold geometry: " << vertices << " vertices, "
+                      << triangles << " collision triangles, " << rails << " rails, in "
+                      << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - hulls_start).count() << " ms\n";
+        }
         #if SKATE3_HAS_NATIVE_WORLD
         if(skate && options.game_big_dir && options.native_world){
             try{world_lighting=offload([&]{return load_retail_world_materials(*skate,*options.game_big_dir,options.shadow_location,native_sky?&*native_sky:nullptr,options.retail_water);});}
@@ -3048,6 +3097,11 @@ struct DebugViewer::Impl {
             }
         }
         const bool dump_presented = !present_dump.folder.empty();
+        if (pending_capture && capture_without_ui && !photo_frame && !presentation_held) { // the scene alone, this frame only
+            auto& q = photo_params ? *photo_params : photo_params.emplace(params); // a copy: `params` persists
+            q.ui = {};
+            q.screen_blur.enabled = false;
+        }
         // The renderer takes this frame's posed_board changes in every draw call below; a held presentation draws nothing and keeps them.
         const bool board_taken = (photo_frame && photo_params) || !presentation_held;
         struct TakeBoardChanges { Impl* v; bool taken; ~TakeBoardChanges() { if (taken) { v->board_changes.clear(); v->board_changes_all = false; } } } take_board_changes{this, board_taken};
@@ -3087,7 +3141,7 @@ struct DebugViewer::Impl {
                 std::cout << "SCREENSHOT " << pending_screenshot->string() << ' ' << capture.width << 'x' << capture.height << '\n';
                 pending_screenshot.reset();
             }
-            if (pending_capture) std::exchange(pending_capture, {})(capture);
+            if (pending_capture) { capture_without_ui = false; std::exchange(pending_capture, {})(capture); }
             if (last_frame) window->close();
         }
         params.debug_tested = {};
@@ -3287,8 +3341,18 @@ bool DebugViewer::set_character_positions(std::span<const std::array<float, 3>> 
     return true;
 }
 void DebugViewer::set_extra_actor_look(std::size_t i, const std::array<float, 3>& red, const std::array<float, 3>& blue, float opacity) { impl_->join_render();
-    const auto slot = impl_->extra_actors.at(i).slot;
+    const auto& actor = impl_->extra_actors.at(i);
+    // An instance that is not drawn (no pose) leaves the bundle's shared look alone: a hidden sign-up / far pedestrian of the
+    // same model wrote opacity 0 over the one on screen (user play 2026-11-20: the First Thrasher Photo photographer drew
+    // only his shadow; two Attiba sign-ups share his model).
+    if (actor.poses.empty()) return;
+    const auto slot = actor.slot;
     if (slot) impl_->actor_looks[slot - 1] = {red[0], red[1], red[2], 0.f, blue[0], blue[1], blue[2], 0.f, opacity, 0.f, 0.f, 0.f};
+}
+const std::vector<Mat4>& DebugViewer::extra_actor_poses(std::size_t i) const { return impl_->extra_actors.at(i).poses; }
+std::vector<std::array<float, 12>> DebugViewer::extra_actor_looks() const { impl_->join_render(); return impl_->actor_looks; }
+void DebugViewer::set_extra_actor_looks(const std::vector<std::array<float, 12>>& looks) { impl_->join_render();
+    if (looks.size() == impl_->actor_looks.size()) impl_->actor_looks = looks;
 }
 std::optional<float> DebugViewer::character_pose_min_y(const std::vector<Mat4>& poses) const {
     if(!impl_->character||poses.size()!=impl_->character->skin->joint_names.size())return {};
@@ -3343,6 +3407,10 @@ std::array<float, 2> DebugViewer::park_tint_uv(std::array<float, 3> tint) {
     const auto byte = [](float v) { return std::round(std::clamp(v, 0.f, 1.f) * 255.f); };
     return {byte(tint[0]) + 256.f * byte(tint[1]), byte(tint[2])};
 }
+const DebugViewer::MissionHull* DebugViewer::mission_hull(std::string_view group) const {
+    const auto it = impl_->mission_hulls.find(group);
+    return it == impl_->mission_hulls.end() ? nullptr : &it->second;
+}
 std::optional<std::uint32_t> DebugViewer::dropper_material_base(const std::string& name) const {
     const auto it = impl_->dropper_material_bases.find(name);
     return it == impl_->dropper_material_bases.end() ? std::nullopt : std::optional<std::uint32_t>(it->second);
@@ -3370,7 +3438,10 @@ void DebugViewer::set_preview_visible(bool value){impl_->preview_visible=value;}
 bool DebugViewer::character_pose_ready() const {return !impl_->character || impl_->character_poses.size()==impl_->character->skin->joint_names.size();}
 std::optional<RayHit> DebugViewer::last_pick() const { return impl_->pick; }
 void DebugViewer::request_screenshot(std::filesystem::path p) { impl_->pending_screenshot = std::move(p); }
-void DebugViewer::request_capture(std::function<void(const render::Capture&)> done) { impl_->pending_capture = std::move(done); }
+void DebugViewer::request_capture(std::function<void(const render::Capture&)> done, bool without_ui) {
+    impl_->pending_capture = std::move(done);
+    impl_->capture_without_ui = without_ui;
+}
 void DebugViewer::set_photo_frame(std::optional<PhotoFrame> photo) { impl_->photo_frame = std::move(photo); } // ==== skater photo ====
 void DebugViewer::set_replay_look(std::optional<ReplayLook> look) { impl_->replay_look = std::move(look); } // ==== replay-camera-menu ====
 void DebugViewer::set_zombie_look(bool on) { impl_->zombie_look = on; } // ==== cheat codes ====

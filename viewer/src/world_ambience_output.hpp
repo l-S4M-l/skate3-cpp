@@ -125,6 +125,12 @@ public:
         std::int32_t input=0;
         {std::lock_guard lock(mutex_);input=engine_.mixer_input();}
         mixer->mix_input(mixmap_keys::ambience,0,input);
+        refresh_shared_outputs(mixer);
+    }
+    // ==== volume sliders ==== the Ambience object's outputs 0 / 2 / 3 as the MixMap has them now, without a zone update: a
+    // frame of the held game (pause menu), whose mixer tick follows the SFX slider (BoardRollingAudio::held_tick).
+    template<class Mixer> void refresh_shared_outputs(Mixer* mixer) {
+        if(!on_engine_||!mixer)return;
         const auto level=mixer->mix_level(mixmap_keys::ambience,0),pitch=mixer->mix_pitch(mixmap_keys::ambience,2),
                    filter=mixer->mix_level(mixmap_keys::ambience,3);
         std::lock_guard lock(mutex_);engine_.set_shared_outputs(level,pitch,filter);

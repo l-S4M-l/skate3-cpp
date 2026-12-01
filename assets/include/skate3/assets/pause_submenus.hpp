@@ -269,12 +269,27 @@ protected:
     void on_open() override;
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
+public:
+    // ==== career story ==== the "New Teammate!" screen's keyboard (TU3 state 66, OnMenuSelect 8264FB90: Keyboard::SetData titled
+    // ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME with an empty text; an empty accepted name is accepted). The same entry popup
+    // as this screen's names; the host draws it over the teammate screen. False: no popup movie.
+    bool open_new_teammate_name_entry(std::function<void(const std::string&)> accepted);
+    // ==== career story ==== the logo choices read from the game (db.big challenge_team_logos/predefined: name, asset id)
+    // instead of the converted list; set before the screen first opens.
+    void set_logos(const std::vector<std::pair<std::string, std::string>>& named_assets) {
+        logos_.clear();
+        for (const auto& [name, asset] : named_assets) logos_.push_back({name, asset});
+    }
 private:
     struct Logo { std::string name, asset; };
     void save() const;
     void open_name_entry(bool team);
     std::vector<Logo> logos_;   // private/menu/teamlogos.txt
     std::string team_name_, logo_asset_;
+public:
+    const std::string& team_name() const { return team_name_; }   // ==== career story ==== for the teammate unlock screen
+    const std::string& logo_asset() const { return logo_asset_; }
+private:
     int selected_ = 0;          // dword_83083A04
     int mode_ = 0;              // +68: 0 teammates, 1 logos
     ImportSkaterScreen* import_ = nullptr;

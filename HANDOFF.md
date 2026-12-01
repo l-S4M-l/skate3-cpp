@@ -1,3 +1,461 @@
+MAIN PUSHED TO GITHUB (2026-11-23, the bugfix-nov20b side session; user: "Push to GitHub" after the rounds 4-5 merge).
+- git fetch: GitHub main had nothing local main lacked (d46853d8), so no merge. Pushed d46853d8..4d6b9c62 (7 commits: the hurt
+  bounce, the Free Play pros, the trace mod's no-pad XInput answers, notes) and then this entry. No force.
+- Checked first: no tracked file under private/, local/ or work/, 7 small text files, no e-mail / key / password / webhook / user
+  path in the added lines. build-main ctest 223 / 223 at f49a9cb3. Playtest (build-dist) not rebuilt.
+
+BUGFIX-NOV20B ROUNDS 4-5 MERGED INTO MAIN f49a9cb3 (2026-11-23, same side session; user: "works merge ts right now" after playing
+the hurt bounce tester exe).
+- Main had not moved since the branch took it (d46853d8), so no catch-up merge; merged --no-ff as f49a9cb3. Brings: the hurt
+  bounce (Processed2468 bit 15), no ambient pros in Free Play (HOST), the trace mod's no-pad XInput answers, notes.
+- Checks: build-main Release rebuilt, ctest 223 / 223; the user's hurt bounce replay (research/private/tu3/hurtbounce-realrun/
+  user/replay_from_8556.txt, SkateSchool) on build-main: 201 -> 200 at 214, 200 -> 201 at 224, as the branch build.
+- Merged locally, NOT pushed to GitHub. Playtest (build-dist) not rebuilt. Branch bugfix-nov20b, its worktree, test builds
+  (bugfix-nov20b, bugfix-nov20b-playtest), launcher and .TESTING BUILDS/hurt_bounce_test.exe are kept.
+
+PLAYTEST BUG PASS bugfix-nov20b, round 5 (2026-11-23, same side session; NOT merged, not pushed). User: a retail clip,
+  "this doesnt work on ours, its called a hurt bounce" (Bean Plant -> both triggers -> B Superdude; the feet touch down, the
+  board carries the skater 7.2 m up). research/BUGFIX_NOV20B.md round 5.
+- RECOVERED and ported: Processed2468 bit 15 = PhysOut Collision 3478 = SkeletonCollision+4070 (FillPhysOut
+  82BE2274, ProcessInput 82DB4C10), a compliant body part touching the world; main.cpp never set it (state_selector.hpp /
+  air_trajectory.cpp already read it). Now KnownAir -> PhysicsAir on the touchdown as in TU3. --host-body-contact = old.
+- (First looked unfixed: on my reconstruction of the clip's input the port bails, and so does TU3, see below.) TU3 numbers for the
+  input (pad line in the notes folder bugfix-nov20b-hurtbounce/hb_line.txt). Unattended real-game runs could not play it:
+  in game the pad was read only every ~67 ticks with no controller on. tools/recomp_trace_mod now fakes XInput
+  capabilities / keystroke / battery for user 0 under TU3_TRACE_NO_PAD (front end fixed, in game not); README caveat.
+- Checks: 42 stock scripts fix vs --host-body-contact identical; ctest 223 / 223. Test build + launcher item 2 updated.
+- FIXED after all: the user's recording (research/private/tu3/hurtbounce-realrun/user) bounces at 8710; replayed in the port
+  with this fix it bounces the same (deck peak 6.12 m vs TU3 6.04, launch 10.9 vs 10.8 m/s); without it, no bounce. The clip
+  reconstruction lacked the marker speed, the D-pad right taps and B + LT at takeoff. Clip: port_hurt_bounce.mp4 there.
+- TESTER EXE: .TESTING BUILDS/hurt_bounce_test.exe = build 694939, branch 26b1c15d (playtest preset, packed, renamed; loose,
+  dropped next to skate 3.exe). Packed exe = dev build on the same run (509 identical trace lines); renders right.
+- Later (controller on): TU3 runs of that input do NOT bounce either; the port matches them tick for tick (notes table;
+  recordings research/private/tu3/hurtbounce-realrun). Needs the user's own recording of a hurt bounce.
+
+PLAYTEST BUG PASS bugfix-nov20b, round 4 (2026-11-23, same side session, branch at main d46853d8; NOT merged, not pushed).
+- User: "going into freeplay does not get rid of ai skaters" (asked: the pros riding around) and "peds should dissapear in cutscenes"
+  (asked: already fine; their run was on the test build from before main's cutscene ped hiding 1214b0f1).
+- Free Play: lw::Settings::free_play (main.cpp session.active) turns the ambient pros off; Call Skater skaters stay. HOST rule per
+  the user: two TU3 traces found no such code (side notes bugfix-nov20b-freeplayai / -freeplayamb.md). The Free Play AI byte now
+  counts only in Free Play (aiOption 8245C708). Test key SKATE3_LW_DIAG free_play=1.
+- research/LIVING_WORLD.md R7 corrected: ShouldPreventAmbientSkatersCurrently has no cutscene condition (it is the zombie cheat).
+- Checks: ctest 223 / 223; hidden runs fpa / fpb (no pros; a called skater rides). Free Play arrivals hold the sim headless.
+
+MAIN PUSHED TO GITHUB (2026-11-22, the nate-pop side session; user: "Yes, push" to "Push main to GitHub as well?").
+- GitHub main had one commit local main lacked, Drifty's 6de388fb (water is not solid, the camera ignores it). Merged into
+  main here (only HANDOFF.md conflicted, every entry kept), build-main Release rebuilt, ctest 223 / 223, then pushed. No force.
+- The push carries everything merged into local main since the push of 2026-11-19 (ac8fb6a), nate-pop (3c0dfe63) last.
+- Checked before the push: no file under private/, local/ or work/ is tracked, no added file over 5 MB.
+- Not pushed: the local-only branches (career-story, pop-hunt, render-pass-dump, bugfix-nov20b, pad-60hz, loading-times);
+  `online` has its own GitHub branch and still never merges into main. Playtest (build-dist) not rebuilt.
+
+NATE POP MERGED INTO MAIN (2026-11-22, side session; user: "push to main and drop this fork and workspace and all").
+- The branch took main 28e0d523 first (only HANDOFF.md conflicted, every entry kept); game preset built from the merged tree,
+  ctest 222 / 222, the real Nate line replayed on it as before (46 / 52 / 47 / 52 / 64 ticks). Then merged --no-ff.
+  Merged locally, NOT pushed to GitHub (as the bugfix-nov20b merge below). Playtest (build-dist) not rebuilt.
+- REMOVED: branch nate-pop, worktree ..\skate3-nate-pop, test builds .TESTING BUILDS\builds\nate-pop and nate-pop-playtest,
+  launcher nate-pop.bat. KEPT: `.TESTING BUILDS\pop_skate_3_test.exe` (tester build 498562 = this code before the merge;
+  the user sends it to playtesters), research/private/tu3/natepop-realrun (the two real-game recordings with blocks, the
+  auto files and the pad line), the installed recomp mod DLL (still the round 3 one; the source in tools/recomp_trace_mod
+  is newer: blocks + the unattended mode).
+- WHAT IT BROUGHT (the entry below, rounds 1-6; research/NATE_POP_TIMING.md): KnownAir's reckoning in the tick's own
+  order; the body softens when the held board touches down; the landing tick's root on the post-Enter board prediction;
+  the ground reckoning on this tick's attributes and on the landing tick; Processed544 one update old; the playtest exe
+  can copy a title update from another drive. Old behaviours: --host-air-reckoning-order, --host-no-partial-request,
+  --host-landing-root, --host-reckoning-attributes, --host-landing-reckoning, --host-processed-up.
+- NEXT (section 18.3): the board's yaw going into the dark-catch air before the Nate pop (the real pop is 60 ticks /
+  1.48 m on the re-recorded line, the port 64 / 1.68). Real-game ground truth for any pad line: the trace mod's
+  TU3_TRACE_AUTO mode (tools/recomp_trace_mod/README.md "Unattended runs").
+
+NATE POP / TOMAHAWK POP: TIMING AND HEIGHT (2026-11-22, Claude side session; branch `nate-pop`, NOT merged, not pushed).
+User report: "the timing is too tight and the height of them is off ... a tomohawk pop (its a version where you dont grab)".
+Worktree `..\skate3-nate-pop` (junctions private, work, research\private, src\generated, .deps, local), test build
+`.TESTING BUILDS\builds\nate-pop` (game preset), playtest exe for testers `.TESTING BUILDS\pop_skate_3_test\`.
+Write-up with every number: research/NATE_POP_TIMING.md. Two fixes, both against TU3 evidence:
+ROUND 6 (same day, user: "Yes, dig in" to the Nate pop's height; research/NATE_POP_TIMING.md section 18):
+- THE REAL NATE POP IS RECORDED AGAIN, WITH BLOCKS, BY AN UNATTENDED RUN OF THE REAL GAME. The trace mod has a test mode
+  `TU3_TRACE_AUTO=FILE` (+ `TU3_TRACE_NO_PAD=1`): presses at session ticks (Start at 198, A at 211 reach free skate), a
+  pad script started once the skater stands still on the board, guest words kept at given values (`poke` / `pokeptr`),
+  the process ends itself. Run with tools/recomp_trace_mod/run_hidden.ps1 on a STAND-IN copy of the recomp (game / dlc
+  as junctions, a copy of %APPDATA%\skate3): no window, no sound, no controller, about 40 s a run. Recordings and the
+  two auto files: research/private/tu3/natepop-realrun/ (`default` = the save's default skater: TU3 does NOT nate-pop,
+  42 ticks and a wipeout; `poked` = the user's skater settings forced into the CAC record 8309A800 + 0x2000 and the
+  player table [83067068]: TU3 nate-pops, 103 x4 > 200 > 201, 60 ticks, pitch 26.8 .. 58.2 as the lost recording).
+  The installed mod DLL in the user's recomp is still the round 3 one; the port-made SKATER.P stalls the real game.
+- FINDING: the port's Nate pop was never too low. Like for like (same spot, same pad, same skater settings) the real
+  pop is 60 ticks / 1.48 m; build 654786 gives 66 / 1.72, build 746978 58 / 1.46. The 1.72 m of the lost recording was
+  another spot.
+- FINDING: 746978 has a landing defect (the third air of that line 42 / 0.35 for TU3's 47 / 0.45): it gave the landing
+  tick's new reckoning to the board physics. TU3 (blocks): Processed +544 = Reckoning +1152 of the END OF THE PREVIOUS
+  TICK, constant through a tick, in every state; on a landing tick it is still the air's.
+- TREE (commit dbe5eef5, tester build 498562): the landing tick's reckoning goes to the root only (+ heading and
+  flip state); Processed544 is one update old everywhere (`--host-processed-up` = no delay). Real Nate line: all four
+  ordinary airs on TU3, the Nate pop 64 / 1.68 (TU3 60 / 1.48). 145454: 5 / 64 / 70 / 66 / 46 / 66 / 46 (TU3 5 / 64 / 70 / 65 /
+  46 / 65 / 46). ctest 221 / 221.
+- TESTER EXE: .TESTING BUILDS/pop_skate_3_test.exe = build 498562 (replaces 746978), commit dbe5eef5, drop-in checked.
+  Neither build has every pop of the real line right: 498562 has the four ordinary airs and the Nate pop 4 ticks /
+  20 cm over; 746978 had the Nate pop 2 ticks / 2 cm under after a third air that was 5 ticks / 10 cm short.
+- NEXT (measured, section 18.3): the board's yaw going into the dark-catch air before the Nate pop (TU3 6.2 deg at the
+  take-off, port -8.5; 99 against 67 at the landing). The tail manual and the Nate pop start from that pose.
+ROUND 5 (same day, user: "Yes, dig in" to the airs that land a tick early / late; research/NATE_POP_TIMING.md section 17;
+commit 82e31b3d):
+- TWO ORDER FIXES IN THE GROUND RECKONING (the skater's up vector / reckoning frame), both read off TU3's recorded board
+  target (`target_z*` = Processed +0x20 against `skel_board_zy` = Skeleton12660: their difference is the root's lean):
+  A. THIS TICK'S ATTRIBUTES. TU3: graphs -> ProcessAnimAttributes 82BDA0D0 -> selection -> the state's Update runs the
+     ground reckoning 82D8C8F0 on this tick's Processed2720 Balance / coffin flag. GraphSkater::tick ran it before the
+     graph, on the previous tick's. When a pop starts out of a manual the DeckAngleUsageVsSpeed lean (two wheels down,
+     Balance 0) came a tick late and one step short (1.9 deg for TU3's 4.4), the animated board target sat 2.5 deg flatter,
+     the front wheels left the ground and were driven 1.5 cm through it, and the air came out half a tick late. Now the
+     update is redone on this tick's attributes when a gate changed (graph_skater.cpp; `--host-reckoning-attributes` = old).
+     MEASURED (tu3-20261115-145454, the nollie laser flip out of a nose manual): deck height and pitch equal to TU3's on
+     every tick of the pop (to 1 mm / 0.1 deg), 65 ticks / 1.38 m as TU3 (before 66 / 1.35).
+  B. THE LANDING TICK. TU3 selects PhysicsGround in the tick the air ends: KnownAir Exit's ResetFlipping, then
+     PhysicsGround's Update runs the ground reckoning, and 82BDF530 / 82BE0318 re-derive the root's heading, all before
+     that tick's root. The port did the Exit resets and the first ground update one tick later (its lean after every
+     landing was TU3's of the tick before). GraphSkater::apply_ground_entry_reckoning + main.cpp's landing branch
+     (`update_roots(out, true)`; `--host-landing-reckoning` = old). The reckoning and the heading re-derivation must go
+     together: either alone bails a body-flip landing. This closes the OPEN note that stood at the landing branch.
+- MEASURED: mean |lean difference| to TU3 over the on-board ticks 0.0037 -> 0.0010 (145454), 0.0052 -> 0.0018 (164145).
+  145454 airs 5 / 63 / 70 / 65 / 46 / 65 / 46 against TU3 5 / 64 / 70 / 65 / 46 / 65 / 46. ctest 221 / 221.
+- THE NATE TEST LINE (`mate_control`) is no longer a whole-line regression: a push 180 ticks before the pop adds 0.58 m/s
+  instead of 0.21 after a 0.05 m/s difference, and the run leaves TU3's line. The pop itself, with the new order switched
+  on at tick 500 (`--nate-new-from 500`, HOST diagnostic): still 103 x4 -> 200 -> 201, 60 ticks (TU3 60, before 61),
+  board pitch within 1.2 deg of TU3 (before 2.0), deck rise 1.53 m (before 1.57, TU3 1.72). The flick window is the same
+  five ticks; the pops in it are 1-5 ticks shorter and 2-18 cm lower than before. THE HEIGHT IS STILL THE OPEN ITEM.
+- TESTER EXE: .TESTING BUILDS/pop_skate_3_test.exe = build 746978 (replaces 654786), drop-in checked as before.
+- STILL OPEN: Nate pop height (1.53 against 1.72); the first pop after a run-jump mount launches 0.04 m/s low and lands
+  a tick early (145454 k 225, 134349 k 862); the pop three ticks after a landing leans two ticks early (the port has two
+  wheels down where TU3 seems to count one); the swept query box 82777E70 has no padding; no recording with the block
+  mod exists (it would give the trajectory selector's values).
+- NEW HOST DIAGNOSTICS: SKATE3_WORLD_GATE_TRACE=1 (src/world_contacts.cpp), SKATE3_RECKONING_TRACE=1, --nate-new-from N.
+ROUND 4 (same day, user: "Yes, fix it" to the manual-landing snap; research/NATE_POP_TIMING.md section 16; commit 43622d76):
+- FIXED: THE ONE-TICK BODY DIP WHEN AN AIR LANDS INTO A MANUAL (the "snappy" landing; a Nate pop is always preceded by
+  one). TU3 takes the board prediction the root sits on in PreState 82DB6050 (Player slot 10, AFTER the selection's Exit /
+  Enter): PhysicsState::PredictFutureOfDeck 82D2D860 = deck part 6's transform + its body's LIVE velocity x dt ->
+  Skeleton16112, read by the ground skeleton update 82BDF530 -> UpdateRootTransforms 82BE0318. The landing's Enter has
+  already removed the fall speed (RemoveVelIntoGroundForManual 82D37960; KnownAir Exit's RestoreVelocity 82D35998). The
+  port took the prediction before the selection, so the root went through the ground by fall speed x dt (2 to 13 cm) for
+  one tick and came back. main.cpp, the landing branch after set_state: the root is redone on the velocity the Enter left
+  (`--host-landing-root` = old order). The landing adjust spring (82BD9028) was already right; section 15's guess at the
+  cause was wrong.
+- MEASURED (three TU3 recordings, user's skater, `rootsum.py` in the scratchpad): the root's change on the landing tick /
+  the tick after, e.g. TU3 -9.9 / -8.1, before -21.5 / +3.1, after -9.9 / -8.4 cm. 15 manual landings: the 10 that land
+  on TU3's tick are within 1.1 cm of TU3 on both ticks, the 5 that land a tick apart within 1.3 cm except two (3 and 8 cm).
+  The head's height on the landing tick is within 1 cm of TU3 in 12 of the 15 (before 1.5 to 12.6 cm low in all 15).
+  Plain landings were never affected. Airs and the Nate test line (103 x4, 61 ticks, 1.57 m) unchanged. ctest 221 / 221.
+- TESTER EXE: .TESTING BUILDS/pop_skate_3_test.exe = build 654786 (replaces 482184), drop-in checked as before.
+- STILL OPEN: Nate line 61 / 1.57 against 60 / 1.72; landings a tick early / late (start height of the landing spring up
+  to 5 cm off); the landing tick's heading re-derivation (OPEN note in main.cpp); get-off 3-5 ticks early in two of four
+  recordings; no recording with the new mod yet.
+ROUND 3 (same day, user: "can you make a rexglue version mod to read all the values you wanna read"; research/NATE_POP_TIMING.md
+section 12; tools/recomp_trace_mod/README.md):
+- THE RECOMP TRACE MOD STORES WHOLE OBJECTS NOW. tools/recomp_trace_mod/tu3_trace.cpp: `block=` (raw guest memory blocks,
+  delta-coded into recordings/tu3-<time>.blocks.bin), `phase_hook=` (the Player's ten per-tick calls, vtable 82328688 slots
+  7..16: blocks captured after each; MEASURED: 1 inputs, 3 state changes, 5 state Update, 7 engine step + post-physics, 9
+  outputs, 0 end of tick), `call=` (argument log of indirectly called functions, .calls.tsv), a copy of the save's
+  SKATER.P and a `# skater:` line per recording, `blocks_max_mb` cap (4000). Reader tools/recomp_trace_mod/tu3_blocks.py.
+- INSTALLED: Skate3Recomp-Windows/Mods/TU3Trace/tu3_trace.dll (the old DLL + ini are in
+  Skate3Recomp-Windows/TU3Trace-backup-20261122). The user's tu3_trace.ini gets the block section appended by the DLL on
+  the next start. Old files (.trace.tsv / .script.txt) are unchanged, so other sessions' tools still read them.
+- CHECKED: tu3_trace_selftest.exe + `tu3_blocks.py verify` (63000 captures bit-exact); two unattended runs of a stand-in
+  copy of the recomp (run_hidden.ps1: hidden desktop, muted, pads unplugged by TU3_TRACE_NO_PAD, own --user_data_root):
+  10 hooks x 60 / s, 32 blocks, no fault, 33677 block values equal to the old watch columns, 0.5 ms a tick, 14 KB a tick
+  (50 MB a minute). The recomp has cvars `--headless --audio_mute --user_data_root --input_backend` (rexruntime).
+- NOT DONE: no new real-game recording exists yet (the user has to play one: Nate pops + tomahawk pops, Easy); nothing
+  in the port changed in this round. Build dir .TESTING BUILDS/builds/nate-pop-recomp-mod.
+- LEAD (user, same day): "the animation of landing for a pop was too snappy compared to retail where its kinda like
+  smooth". Worked on it in the same turn (research/NATE_POP_TIMING.md section 13, commits 6e5d43f3 / 5864abc9):
+  * A replay cut must start 60+ rows before the first input: Y on tick 0 made the port run the other way (camera rig
+    not settled). The "board turned 180 deg" open item was this artifact.
+  * REAL Nate-style pops with body-part data are on disk: scratch scan_flips.py lists 66 body-flip airs; replayable:
+    tu3-20261115-164145 from row 458 (also 145454 row 698, 101755 row 223).
+  * That recording, user's skater: first read as "the new order (845709) bails at the take-off of the fourth air where the
+    old order and TU3 do not". WITHDRAWN as a finding against the order (section 13.4): by that pop the replay is 6 m beside
+    TU3's line and the port takes off exactly on a 17 cm kerb face the real run never touched; one order clips it, the
+    other clears it by 1.6 deg of board pitch. The skater's body and the air / landing board angles are on TU3 only with
+    the new order. The order stays.
+  * FIXED (user said "Yes, fix it"; commits 8d28a5a6 + a46c0a69, section 14): the body softens when the HELD board touches
+    down. TU3 Update4_PostEngineAdjust 82DB6D5C: request = SkateboardController +448 == 1 (held) && SkateboardBody +0x364
+    != 0 -> SkeletonCollision timer = CollisionEffectTime (0.16 s) -> SkeletonDrives' soft collision mode, in every state.
+    The port had the timer and the soft mode; the request was `false // HOST` (wipeout_owner.hpp) and the on-board drive
+    update passed full strength (target_clip_skater). Now wired; `--host-no-partial-request` = old behaviour;
+    `--wipeout-trace` prints SOFTEN lines; `drive_weight` starts at 1. MEASURED: fires on TU3's ticks with TU3's lengths
+    (get-offs 22 / 29 ticks, air mounts 10); the air-mount landing's head / pelvis heights on TU3 to the millimetre up to
+    touchdown and within 1-11 cm after (the landing clip is drawn at random, 1 of 5); pose change in the first 6 ticks
+    66.4 (TU3) / 40.3 (before) / 64-66 (after) mm a tick; replays follow TU3 further (134349: 11-14 airs, before 8;
+    164145: all eight). Nate pop test line unchanged (61 ticks, 1.57 m). ctest 221 / 221.
+  * Plain pop landings (KnownAir, board under the feet) already matched TU3 (134349, 8 landings) and do not use this.
+  * Tester exe rebuilt: `.TESTING BUILDS/pop_skate_3_test.exe`, BUILD ID 482184 (replaces 845709).
+  * STILL OPEN: Nate line 61 / 1.57 against TU3 60 / 1.72 (lost recording; the real Nate-style pops of 164145 are within
+    1-4 cm / 1 tick); PhysicsAir-entered airs landing a tick late; THE SNAP WHEN A BODY-FLIP AIR LANDS INTO THE MANUAL
+    (section 15: the COM drops 19 cm in one ground tick and rebounds, TU3 sinks over six ticks: the next target, it is
+    the landing before a Nate pop); the get-off 3-5 ticks early in two recordings; the replay line drifts by metres after an
+    off-board stretch (camera-relative stick), so contact comparisons need positions that still agree.
+
+ROUND 2 (same day, user after build 916883: "something still off keep digging its better tho"; research/NATE_POP_TIMING.md
+section 11). READ THIS FIRST, it corrects the round 1 text below:
+- THE TEST PROFILE WAS NOT THE USER'S SKATER. The real game's save (AppData/Roaming/skate3/.../ALIAS_SKATER/SKATER.P) was
+  replaced on 2026-11-21 about 17:24 by a default skater (stance 0, style 3, posture 0, gestures 0 1 2 3, truck / wheel
+  0.7); every SKATER.P under private/ and local/ is a default skater too. The user's skater is in THEIR playtest profile
+  (build-dist/Skate3-playtest/gamedata/profile/SKATER.P; copy it, never write it): stance 0 (goofy), STYLE 0, POSTURE 2
+  (slouch), gestures 18 7 12 10, TRUCK 0.3, WHEEL 0.3. `skate3_cac_dump <profile dir>` now prints these fields.
+  MEASURED: every TU3 recording up to tu3-20261121-172135 plays gestures 18 / 7 / 12 / 10 and stands slouched; forcing
+  posture 2 on the default save puts all 24 body parts within 1 mm of TU3 (28.9 mm without). Use that profile for every
+  TU3 replay of this user's recordings.
+- With it the port follows TU3 far better than round 1 saw: tu3-20261112-134349 rows 255..: 8 pops in a row with TU3's
+  take-off tick, path and air ticks (45 46 40 46 46 47, then 47 for 46), rise within 1 cm, a nose-manual pop chain tick
+  for tick; tu3-20261101-174824 rows 1465.. (starts off the board: scratch tu3cmp_off.py): body-flip airs 51/51 52/52
+  51/51, and a body-flip pop out of a manual 52 ticks / 2.14 m against TU3's 51 / 2.13.
+- So the only pop change that stands is the KnownAir reckoning order. With the user's skater on the Nate pop line: old
+  order 103 x3, 57 ticks, 1.42 m; new 103 x4, 61 ticks, 1.57 m; TU3 103 x4, 60 ticks, 1.72 m. Flick window 5 ticks in
+  both orders (+2..+6 after the landing), 3-6 ticks more air and 8-25 cm more board height with the new one. Clip-timed
+  tomahawk: exists on one body-flip timing (2 ticks earlier than the clip reads) in both orders, up to 57 ticks new
+  against 49 old; the clip's literal timing bails in both.
+- Still different (seen in replays, not fixed): two PhysicsAir-entered airs land one tick late (a stick release or a
+  gesture on that tick then picks another landing state); speed drifts +0.03 m/s a trick; Nate line 61 / 1.57 against
+  60 / 1.72; after an off-board mount + revert the port's board is turned 180 deg against TU3's and travels the other way;
+  the port's recordless default skater has no style name (TU3's reset record is style 3).
+- New switches: SKATE3_TEST_POSTURE=N, SKATE3_SELECTOR_TRACE=1; the CAS_RECORD line prints the posture.
+- Tester exe rebuilt: `.TESTING BUILDS/pop_skate_3_test.exe`, BUILD ID 845709 (916883 had the style name switched off, which
+  was wrong for testers whose skater is Loose / Gonzo / Aggressive).
+- KnownAir's reckoning writes ran one tick late. TU3 PhysState_KnownAir::Update 82D35C58 calls CalculateBodyFlipSpeed
+  (82D35C9C, BeginBodyFlip inside) and Reckoning::UpdateAirStates (82D35E20) BEFORE the trajectory follow (82D35E28) and
+  Skeleton::UpdateKnownAir (82D35E38); the port applied the call at the next graph tick, so every KnownAir tick's root was
+  one body-flip / body-spin / alignment step behind. `GraphSkater::apply_known_air_reckoning` (graph_skater.cpp), called by
+  the viewer's KnownAir update; `--host-air-reckoning-order` = the old order. On the real-game Nate pop line
+  (tu3-20261030-203226 rows 1736..): tail manual pitch 22-23.6 -> 14.8-16.7 deg (TU3 14-16.4), take-off pitch
+  33.6 42.0 51.1 56.3 57.8 -> 27.7 39.2 50.6 57.1 58.6 (TU3 26.8 37.8 48.7 55.3 58.3), air 55 -> 61 ticks (TU3 60).
+- WITHDRAWN (round 2, below): "a custom skater's riding style name is not given to the animation". The record's style
+  names the skater again, as TU3 does (827D8450 -> 82590B50 -> 82B97E38, IsProSkater 82BA6A48; `--cas-style-name` is gone,
+  SKATE3_TEST_STYLE=N stays). The recordings showed `Idle.Default` because the user's skater is style 0, not 3.
+- Tomahawk (no grab): the landing check (request 2, 82D90358 / 82D90AB8) matches TU3 (IDA audit); what bails it is the
+  root tilt of the unfinished dark-catch body flip. The body-flip input now has 2 ticks instead of 1, the pop flick 6 ticks
+  (0..5 after the touchdown) instead of 5, air up to 56 (61 with a grab) instead of 48. The reference clip
+  (Downloads\tomohawk pop.mp4, decoded frame by frame: section 1) flies about 76 ticks: still higher, OPEN.
+- Diagnostics: `--pop-trace` (COM, KnownAir flight time, body flip, root tilt columns in the --pad-record trace), the
+  WIPEOUT_CHECK line prints flags and limits, SKATE3_TEST_OWN_CLOSING=0.
+- Checks: test build Release, `ctest -C Release -j 4` 221 / 221; 18 stock scripts old vs new order: no new bail.
+  Nobody has played it. Session notes: nate-pop-style-tu3.md, nate-pop-landing-tu3.md, nate-pop-launch-tu3.md.
+- Tester build: `.TESTING BUILDS\pop_skate_3_test.exe`, LOOSE, nothing else (user: "put only the exe there the users
+  already have all there files for the normal playtest build so they can put it the same folder and run thats why its a
+  different exe name too"). Playtest preset built in `.TESTING BUILDS\builds\nate-pop-playtest`, packed by
+  tools/make_playtest.py, renamed. BUILD ID 916883 (no README: the id goes in the report / the Discord post).
+  Players drop it next to `skate 3.exe` in their playtest folder. Checked that way, hidden, in a stand-in playtest folder
+  on C: (the main checkout's playtest program packed as build 903107, its config.ini with max_fps changed to 123, gamedata
+  made by that exe; deleted again): the pop exe starts with no file prompt on that folder's gamedata\iso.txt, title update
+  and gamedata\profile\SKATER.P, reads that folder's config.ini (max_fps 123), 600 frames and a scripted push / ollie /
+  kickflip run (no bail), clean shutdown; `skate 3.exe` 903107 then starts and shuts down clean again, and the pop exe
+  after it. Each exe re-unpacks the ONE packed file that differs between the two packs on its start (gamedata\cache
+  files.manifest is keyed by the pack id); nothing else in gamedata changes hands.
+  Earlier standalone checks (the exe alone in an empty folder on C: and in M:\S3T): starts on a picked ISO / TU3, no
+  dev-tree file; the Nate pop line in it with the real save: 61 ticks. Dev launcher `.TESTING BUILDS\nate-pop.bat`.
+- Side fix found by that check (469aa7d0): the playtest exe could not copy a title update chosen from ANOTHER DRIVE than
+  the game folder ("Could not copy ... Is the disk full?": the pick is mounted for validation and skate3::io::copy_file
+  then sees a folder). `bring_in` now tries CopyFileW first. Main and playtest 903107 still have the old code.
+- Regular-stance skater (the playtest's default) on the goofy line: the pop is still one timing step wide and sits about 2
+  ticks later than with the old order (section 8.6); no TU3 recording of a regular skater exists to compare.
+- Open: see round 2 above and research/NATE_POP_TIMING.md section 11.4; NPC riders keep the deferred reckoning call.
+
+BUGFIX-NOV20B ROUND 3 MERGED INTO MAIN b512c310 (2026-11-22, same side session; user: "tazer fix is good push to main dont
+remove workspace tho").
+- The branch took main 94ff6ef8 first (982e45ad; only HANDOFF.md conflicted, every entry kept). The career-story timer change
+  (hud_clock) replaced central_hide_frame, so the taze HUD text now hides at hud_clock + 3 s (d9f8cb40); hidden taze run: shows
+  at the hit, "HUD_CENTRAL hidden" after. Merged --no-ff as b512c310. Test build ctest 221 / 221; build-main Release rebuilt after
+  the merge, ctest 222 / 222.
+- Merged locally, NOT pushed to GitHub (GitHub main has 1 commit local main lacks). Playtest (build-dist) not rebuilt.
+- Branch bugfix-nov20b, its worktree ..\skate3-bugfix-nov20b, test build and launcher are KEPT (the user's word).
+
+PLAYTEST BUG PASS bugfix-nov20b, round 3 (2026-11-21/22, same side session, after main 4679716; merged b512c310).
+- 0c6d52f board hits: a thrown (RT) or loose board hits pedestrians at the board's own speed (TU3 has no swing; the board is the
+  player's). SKATE3_LW_DIAG ped_at=X,Z test key, SKATE3_TRACE_BOARD_HITS.
+- bb1a076 + 2b16686 startup like TU3: language select first (FE 47; reloads the FE strings: assets::apt_language), the legal
+  screen's PAL frame (no ESRB), EA, Press Start, the autosave warning (popup 0x17; MC_ keys now localized in popups), DLC scan.
+- 4738bcc pause: the world sounds go quiet while the game is held and through loading (TU3 MixMap Pause object 7; HOST gate on the
+  world voices in the engine mixer: AudioEngine::set_world_open; FE splices, music and ambience play on).
+- Checks: Release build, ctest 221 / 221; hidden runs for each (research/BUGFIX_NOV20B.md "Round 3"). Nobody has played round 3.
+- 81beef72 angry-ped arrows: TU3 ChaseArrowMan sprites (arrow_warn yellow / arrow_chase red / arrow_giveup from fedynamic.big)
+  over warned / chasing peds; lw::System::chase_arrows -> main.cpp camera projection -> PauseMenuHost::set_chase_arrows.
+- RB shove (commit after 81beef72): off board, RB with a ped in TU3's zone plays the Shove clip (board in hand = the _BRD swings,
+  no board = pushes) and the strike knocks him down (82D7A440 / 82DB7E38 / 82E38CC0); GraphSkater::shove_query / take_shove_hit,
+  lw::System::shove_target / shoved; SKATE3_TRACE_SHOVE. Checked hidden (no-board strike at 7 m/s; board swing knocks by contact).
+- Women (TU3 fleeperp / tazeperp rows): 2nd hit = she runs 15 m away from the skater, 3rd = warn, then she draws a tazer and the
+  taze bails the skater (ForceWipeOut = the takedown push). Diag key ped_female=1.
+- Ped voices (livingworldspeech.big: TU3 audio state -> SPCH event, voices from livingworld_models / aud_characteristics, gates,
+  two streams, positioned; ped_speech.hpp) and the tazer model (tasergun_lw from worlddmo.big DMO_Global, assets
+  decode_arena_meshes, hand_props.hpp, on RightHandProp). SKATE3_PED_SPEECH=0 mutes them (diagnostics).
+- 9a0f4869 + ee78d13d taze screen: the central HUD "Tazed!" (ID_CHASE_TAZER_1 / _2 like TU3) and a negative picture while a
+  pedestrian tazes the player (HOST stand-in: the user says the real game does it; two IDA traces found no TU3 source).
+  Test keys SKATE3_LW_DIAG ped_taze=1|S, ped_recipe=NAME. The user played it: "tazer fix is good".
+
+CAREER-STORY PHOTO RESULT + KILL IT CARD + STAMP TIMER MERGED INTO MAIN c3735724 (2026-11-21, coordinator; user compared our.mp4
+with retail animation.mp4 of First Thrasher Photo, then "Merge into main").
+- career-story took main 103d994 (bugfix-nov20b) first (no conflicts; ctest 222 / 222; photo smoke run), then merged as c3735724.
+- Retry after this session's Owned / Killed result lists the Kill It objectives (MissionHost::graph_reposition; objectives_shared
+  bcdc99d4 / 8090c369 bind one group per attempt, RECOVERED).
+- HUD display timers run on seconds (hud_clock): the OWNED / KILLED stamp keeps its 3.1 / 3.3 s at any frame rate (186 presented
+  frames were about 0.5 s); also the challenge central messages and Party Play's central message / countdown.
+- Photo scene: BLOOM_TO_WHITE in (RunReplayNIS BeginTransition 6), per PhotoShot key a 10-frame freeze, the B&W photo grade
+  (sub_8267F778) and hudComponents/phototreatment's snapshot (drawn after the cutscene HUD clear), the NIS fisheye lens on the scene
+  and the picker. research/CAREER_STORY.md section 46. Open: retail's two colour wide shots, the picker's darkened thirds.
+- Checks: build-main ctest 222 / 222. Playtest NOT rebuilt; nothing pushed. Branch career-story + worktree kept.
+
+BUGFIX-NOV20B MERGED INTO MAIN 4679716 (2026-11-21, same side session; user: "push your current fixes first to main then start on ts").
+- Rebased twice onto main (career-story merge 1214b0f, then its HANDOFF 400dc97; only HANDOFF.md conflicted, every entry kept),
+  merged --no-ff: grind sound material, LB music rows, save icon at TU3's saves, angry peds, the challenge result's pause and
+  untinted blur (research/BUGFIX_NOV20B.md). Test build ctest 221 / 221 on the rebased tree; build-main Release rebuilt, ctest
+  222 / 222. Not pushed to GitHub; playtest (build-dist) not rebuilt. The user played round 1 ("the rb menu is now fixed").
+- Branch bugfix-nov20b, its worktree and test build stay for the next items (startup language select / autosave warning / DLC
+  scan; board throws hitting peds).
+
+CAREER-STORY SIGN-UP CAMERA + INDICATOR BILLBOARDS + CUTSCENE PEDESTRIANS MERGED INTO MAIN 1214b0f1 (2026-11-21, coordinator;
+user: "his camera is on the floor", "the arrows on challenges should follow the camera like billboards", "peds should dissapear
+in cutscenes", then "Game's closed, go").
+- Sign-up characters: the skater rig's root prop joints Left_Prop / Right_Prop (a _prop recipe's Accessory: Atiba's camera) ride
+  the pedestrian rig's LEFTHANDPROP / RIGHTHANDPROP, posed by the bone's local transform as a model-space placement (Binding
+  model_local; INFERRED pairing, research/CHALLENGE_SIGNUP_CHARACTERS.md 4).
+- viewer::billboard_axes = SplineIndicator::Cull 0x827B1A00 (RECOVERED): N = normalize(-camera forward with y = 0.0, lfs
+  0x82165A10), X = (N.z, 0, -N.x), Z = N, Y + translation kept: upright yaw by the view direction (the user's retail shot).
+  Applied to sign-up emblems, location ribbons, Party Play ribbons and the objective / endpoint arrow strips (header bit 0 only;
+  race gates are flag 2 and stay fixed).
+- lw::System::set_pedestrians_hidden while a story NIS plays (HOST rule, the user's call).
+- Checks: build-main ctest 222 / 222, hidden smoke run at photo_univ_02. Playtest NOT rebuilt; nothing pushed. Branch career-story +
+  worktree kept.
+
+PLAYTEST BUG PASS bugfix-nov20b, round 2 (2026-11-21, same side session; user: "get going again"; NOT merged, not pushed).
+- b969cd1 peds get angry like TU3: a man hit a 2nd time by the skater warns (WarnChannel NPC_WARN_CHN_*), a 3rd time holds 1.25 s
+  and chases with the zombie chase states and his own takedown row (generic_male / bum), wipes the skater out on a hit and taunts
+  (NPC_ATCK_TAUNT_*); one count per new Colliding; women do not get angry; SKATE3_LW_DIAG ped_anger=N test key.
+- 1bcd504 challenge result: Progression.LockForPresentation = the game paused + FE blur flag B (radius ramp, tint held at 255;
+  TU3 sub_825D8E68) while the result card (not photo) / reward / milestone / teammate screens are open.
+- 7756f3e QUICK_MENU music rows on/off log line. Notes: research/BUGFIX_NOV20B.md "Second session".
+- Checks: Release build, ctest 221 / 221. Hidden: the ped warn / chase / takedown / taunt sequence; PCU Tour forced win shows crest,
+  OWNED, neon zoom over the frozen undarkened blur, the card. LB music rows only by log (the hidden shots miss the menu layer).
+  Still open: the grind "always metal" ear check; nobody has played round 2.
+
+PLAYTEST BUG PASS bugfix-nov20b (2026-11-20 night, Claude side session; STOPPED by the user: "stop where your at and just
+note down"; NOT merged, not pushed). Branch `bugfix-nov20b` off main 17730cc, worktree `..\skate3-bugfix-nov20b` (private = junctions
+to main's private\* except copies of private\cas and the private root files; .deps, local, work, research\private, src\generated
+junctions), test build `.TESTING BUILDS\builds\bugfix-nov20b`, launcher `.TESTING BUILDS\bugfix-nov20b.bat` (sound on).
+Write-up and next steps: research/BUGFIX_NOV20B.md. User list: grind sounds always metal, ped "attack with board" anims, peds
+angry when hit, LB menu music rows (Restart Song / Next Track), save icon at wrong times, challenge complete partial.
+- 8ad09ea grind sound: the edge audio tag -> material id (FillSkaterData 827A24B0, tag - 1); does not explain "always metal" on
+  the University sweep spots (rows stay concrete / rail), so listen first.
+- 4367eda challenge complete: no HUD under the result card. The retail untinted frozen blur behind it is NOT done.
+- cca4065 LB quick menu music rows + D-pad Left / Right (TU3 826611A8 / 826682B0); Reset All Props only in parks.
+- cc5eaa9 save icon only with TU3's saves (challenge done after its screens, CAS Finish with a change, leaving Options / Music
+  Player / team screen with a change, cheat code, parks); profile writes otherwise silent.
+- 6924bd3 fixes two blocks the per-fix split misplaced: 8ad09ea and cca4065 alone do not build; the tip is the tested tree.
+- Checks: Release build, ctest 221 / 221 (worktree baseline). Not seen in a run: LB rows, icon moments, challenge HUD. Peds not
+  started (traced: side-session notes bugfix-nov20b-pedhit.md). Nobody has played it.
+
+CAREER-STORY CUTSCENE CAST + INVISIBLE SIGN-UP FIX MERGED INTO MAIN 20c4d3a / 04c5327 (2026-11-20, coordinator; user: "cool looks
+good merge this shi into main then look into why tf hes invis here also, pull from main").
+- career-story took main 97dcd2a (bugfix-nov20) first (4d78843, no conflicts), then merged as 20c4d3a: cutscene cast members carry
+  their own recipe boards on the clip's SKATEBOARD_ROOT (Shingo's missing board), 02's pedestrians and 04's four zprop_* props
+  (built from livingworld.big at run time) are placed, 06_Coach_Frank_Intro has its cast on the Skate School map
+  (research/CAREER_STORY.md section 45).
+- 04c5327: DebugViewer::set_extra_actor_look ignores an instance without a pose. Actors of one model share a look slot, and a
+  hidden sign-up (or the hidden Anywhere photographer) wrote opacity 0 over the drawn one: Attiba at the First Thrasher Photo
+  sign-up drew only his shadow. A / B hidden runs at photo_univ_02: build-main before = nobody, after = Attiba.
+- Checks: build-main ctest 222 / 222. Playtest NOT rebuilt; nothing pushed. Branch career-story + worktree kept.
+
+BUGFIX-NOV20 MERGED INTO MAIN 4b70a56 (2026-11-20, same side session; user: "merge the shi you done ive tested it all its good").
+- Rebased the 13 branch commits onto main 4039114 (only HANDOFF.md conflicted: entries kept, newest first), merged --no-ff. All
+  nine items of the three entries below are in main: hoodie spike, volumes, Resume Career, replay living world, gender outfits,
+  startup sequence, High camera + grind cams, Coach Frank / hint loading tips, Options invert X / Y; research/BUGFIX_NOV20.md.
+- Checks: the test build (rebased tree = merged tree) Release + ctest 222 / 222; build-main Release rebuilt after the merge,
+  ctest 222 / 222. The user played the test build. Nothing pushed; playtest (build-dist) NOT rebuilt.
+- Branch bugfix-nov20, worktree ..\skate3-bugfix-nov20 and the test build .TESTING BUILDS\builds\bugfix-nov20 (bugfix-nov20.bat)
+  REMOVED on the user's word ("Remove them"; junctions unlinked first). Unwired Game Settings left (section 9): subtitles, mini-map, cam-man, vibration,
+  auto sign-in, grind transparency, skate.feed, SFX pack, video calibration; Play Mode not restored at start.
+
+PLAYTEST BUG PASS bugfix-nov20, round 3 (2026-11-20, same side session; user: "fix the invert honestly look for anything in
+settings that's not wired up and report that back too"; NOT merged, not pushed). 25193e7: the Options Offboard X / Y Axis
+settings now negate the off-board look stick every update (TU3 CameraManager 8252FF6C..FFB0, bytes 193 / 192), checked headless
+through the real Options screen (look Y -1 and the camera pitching down with Inverted, +1 / up without); ctest 222 / 222.
+research/BUGFIX_NOV20.md section 9 has the audit of every Game Settings option: stored but unused in the port = subtitles,
+mini-map, cam-man toggle, vibration (no rumble at all), auto sign-in, grind transparency, the five skate.feed toggles, SFX pack,
+video calibration; Play Mode works by reloading the district but the saved value is not restored at start (--physics-mode).
+This supersedes the round 2 "Open" note about invert X / Y.
+
+PLAYTEST BUG PASS bugfix-nov20, round 2 (2026-11-20, same side session; user asks in the session: "high cam also doesnt work, look
+exactly how the game does it ... including if theres different cams for like the nocomplys" and "also missing coach frank loading
+messages"; NOT merged, not pushed). Two more commits on branch `bugfix-nov20` (research/BUGFIX_NOV20.md sections 7 / 8):
+- b22da58 High camera: Options Camera Angle (GameSettings +0xBC) was never read and the rig had only the Low graph. camera_type
+  feeds Default_cameragraph CameraHigh (cameragraph_high.xml order: hand plant, highboneless / footplant / highfootplant before
+  Air, high_grind*, Reentry, low_ollie, bl_high_air, high_manual, bl_high_chase); Low gains FixedInAir, GrindExit*, Air.Reentry
+  and Grinding; the grind publication (Grinds +316 from the substate as 82DB794C, +0 / +320 / +112), the ledge side on the
+  grind start (82DF8E80) and direction_incline. `--camera-angle low|high` test preset; the camera trace shows camtype / grind.
+- 49b98da Loading screen: Coach Frank lines and hints (db.big tips_loader / default) and TU3's one-module-per-load picker (the
+  loading-tips FE state 82605860 / selector 82608598: not yet shown this boot first, never the previous one, re-pick every 9.5 s).
+  The six Is*Enabled bytes are that FE state's, NOT ProfileBackEnd +196.. (those are skate.feed options). Test hooks
+  SKATE3_TEST_LOADING_SHOT / SKATE3_TEST_LOADING_HOLD.
+- Checks: full Release build + `ctest -C Release -j 4` in the test build: 222 / 222 (new loading_tips_tests, 12 new camera
+  checks); hidden planter 50-50 picks high_grind_right / bl_grind_ledge_right then stop_grind; a 22 s held load shows hint ->
+  Coach Frank -> stats one at a time. Launcher header lists items 7 / 8. Nothing played by a person.
+- Open: the ledge side sign not checked against a TU3 capture; the hint panel's "Did you know?" title targets an undefined clip
+  in the movie; online modules (leaderboard / feed / reel) off; the Options invert X / Y settings are still not applied to the
+  camera (only the --camera-invert-x / -y flags), a follow-up.
+
+PLAYTEST BUG PASS bugfix-nov20 (2026-11-20, Claude side session for the coordinator; NOT merged, not pushed). Branch `bugfix-nov20`
+off main 9651413, worktree `..\skate3-bugfix-nov20` (private = a folder of junctions to main's private\* except a copy of private\cas;
+work, .deps, local, research\private, src\generated junctions), test build `.TESTING BUILDS\builds\bugfix-nov20` (game preset), launcher
+`.TESTING BUILDS\bugfix-nov20.bat` (sound on, shared config, living world, --startup-sequence, save copy in builds\bugfix-nov20\test-data).
+Write-up with the evidence: research/BUGFIX_NOV20.md. One commit per item:
+- 166b555 Edit Skater: the hood-up hoodie style (zip-up hoodie > Edit Clothing "Option 2") drew a spike: its Offset_* face joints had no
+  canonical parent and kept the identity skin matrix after the in-place part swap; the CAS swap now re-parents palette roots under their
+  SkaterPresentationDB ancestor like the gameplay paths.
+- adbaf4f + a4308fe Options volume sliders act at once: the shared MixMap ticks on held frames (TU3 AudioSystem::Update runs every frame),
+  the ambience re-reads it, and a new scene's mixer starts at the profile's sliders (Edit Skater / the Free Play picker were at defaults).
+- 559d612 Resume Career keeps the skater where the Free Play skater is (TU3 row kind 32 -> Flow message 30: no reload, no teleport).
+- a0f4a48 Replays record and play back the living world (pedestrians, traffic, AI skaters): packed actor poses + looks per sample,
+  ~24 KB a tick with ~19 actors (~130 MB for a full 90 s buffer).
+- e18c7ef Gender switch = TU3's closet outfits (StoreCurrentOutfitInCloset / SwitchToOutfit / InitializePlayer, RECOVERED): the new gender
+  starts as its default skater (skin, board, clothes), switching back restores the old outfit (session closet; the save's closet bytes
+  are kept as read, not mapped).
+- 23126c0 Startup sequence (ESRB, EA / Black Box ea_intro, Press Start) before play from the retail FE / movie files; config.ini [dev]
+  startup_sequence (unset = on in the playtest exe, off in dev builds; never in --hidden / scripted runs); make_playtest.py appends the new
+  key to a kept config.ini.
+- Checks: full Release build of the test build (game preset, worktree source) and `ctest -C Release -j 4` there: 220 / 220 passed;
+  launcher smoke (hidden, muted, 200 frames): clean shutdown, 0 validation messages. Nothing played by a person.
+- Open: Free Play exit not exercised headless after moving (the hidden-run Free Play arrival crossbar never closes); the playtest preset
+  not built here; IDA copies used and deleted (dumps in research/private/tu3/symbols/bugfix-nov20).
+
+CAREER-STORY PHYSICAL REDA MERGED INTO MAIN 9651413 (2026-11-20, coordinator; user: "Merge into main").
+- One commit on top of 851c08e (0bfdc7d), no conflicts: the player's challenge position is his skeleton root while he wipes
+  out / teleports (a thrown board read 999 m and failed Shingo's Turn at once); the physical leader's board adjust for the
+  landing + grind lock (BS noseslide instead of a body bail); his respawn stays on the bail's link and his root starts at the
+  placed deck; challenge accepts spawn in the profile's natural stance (goofy skaters were switch). Details in
+  research/CAREER_STORY.md (2026-11-20 bullets).
+- Checks: build-main Release build, ctest 221 / 221. Branch career-story, worktree ..\skate3-career-story and its test build
+  KEPT. Playtest (build-dist, 903107) NOT rebuilt; nothing pushed. Still HOST: the AI body-bump rule (2.5 m/s closing bails the
+  player), riders / ambient skaters not on the physical owner, off-board toggles, route selection.
+
+CAREER-STORY MERGED INTO MAIN + PLAYTEST 903107 (2026-11-19, coordinator; user, after a Free Play screenshot: "the game is not
+loading freeplay characters causing the story to not work either, ples fix no mistakes", then "merge it but dont delete the
+workspace i assume theres more to do there").
+- Free Play first (070ce04): the playtest and the dev exe behaved the same; a profile without story progress lists only the
+  3 seeded rows. TU3's UnlockablesBackEnd::LoadUnlocksFromFiles also grants every DLC data\unlocks\*.unlock line (Time is
+  Money: 36 roster recipes) and the port applied that only to clothing / park pieces / Profile screen: saved_character_unlocks
+  now takes the CAS sources' DLC grants (ctest freeskate_options checks it). With the user's DLC: 39 roster skaters.
+- The story existed only on branch career-story (never merged). Merged as 9de59bb (branch af6b78f and worktree
+  ..\skate3-career-story KEPT for more work). Resolutions and the three fixes the build / tests found are in the merge commit
+  message; the ones the story branch must know when it next merges main:
+  * the shared Lua is the story's float build; Party Play's ChallengeRuntime now pushes lua_Number and carries __key as light
+    userdata (a float would corrupt the 48-bit key);
+  * attrib_vlt: only an array at the very end of a .bin takes its 8-byte header alone (career-story's all-arrays change broke
+    ctest anim_stock_collections: 2177 fields);
+  * PauseMenuHost: the story's leaderboardhud / dpo are contest_leaderboard_ / contest_dpo_ (contest_leaderboard_screen(),
+    contest_dpo_screen()); Party Play keeps hud_leaderboard_ / hud_dpo_; LeaderboardHudScreen lives in hud_leaderboard_contest.*;
+  * EndChallengeScreen::on_input = picker / magazine branches, then option_for (main's), then table paging;
+  * tools/setup/private_reads_allowlist.txt rewritten (the converted-table reads moved to mission_npcs.hpp).
+- Checks: game build, ctest 221 / 221; playtest copy (M:\S3T, deleted): new profile -> 43 starting unlocks, 22 sign-up pros
+  placed at University with living_world = off (lw_signups_here), 515 sign-up indicators, FREEPLAY_ROSTER 39; the user's save
+  loads (0 completed, 17 available); film_univ_05 accepted -> retail graph objectives_shared + its NIS; Party Play
+  skate_univ_01 to the ready screen on the float Lua; no Lua errors, no missing natives, no dev paths. Not played by a person.
+- build-dist\Skate3-playtest = build 903107 (exe 96.6 MB = 29.1 program + 72 pack), config.ini and gamedata\profile kept, no
+  zip; Discord notes build-dist\playtest-903107-discord.md (everything since 296086). Not pushed.
+
 WATER IS NOT SOLID, CAMERA IGNORES WATER (pushed 2026-11-20, Claude; user: "push all the swimming stuff to the skate 3 cpp repo").
 Branch `water-not-solid` off origin/main c72362a with only the water work from the playtest checkout (made 2026-11-14 on 4c5d6ef;
 the replay / pedestrian and frame-stall timing changes there were left out). Details and evidence: research/WATER.md.
@@ -401,6 +859,377 @@ build-dist / the playtest are NOT.
 - Checked: a hidden chord bail moves the focus to the body 80 ticks after the bail (1.5 m from the board) and back at the
   respawn. Not played by the user; the far-rolling board from the clip was not reproduced.
 - career-story has the races and still needs main brought in; its session has been told.
+CAREER STORY (2026-11-14, Claude side session, branch `career-story` off main c57eb08, worktree `..\skate3-career-story`, build
+`.TESTING BUILDS\builds\career-story`; IN PROGRESS, not merged, not pushed). User goal (2026-11-14): the complete Skate 3 career
+playable from a new profile to the ending, every DLC pack included, TU3-faithful, reading the game's files at run time (no
+converted mission bundle); done = every challenge reachable / startable / failable / retryable / completable, TU3's rewards
+surviving save + reload, every cutscene and movie at its point, a scripted hidden test of every challenge and of new profile ->
+ending, research/CAREER_CHAIN.md listing every challenge, DLC working in the playtest layout. Do not merge or push until the
+user has played the test build. Plan, design, TU3 evidence and the running log: research/CAREER_STORY.md. Working notes and the
+survey reports (runtime, inventory, movies, DLC, TU3 state-graph runtime): the coordinator's shared notes folder, `career-story\`.
+- Decision: run the game's own challenge state graphs (db.big: 114 challenge_stategraph, 398 states, 955 Lua bytecode message
+  handlers `h_<key>(self, message, vars, sharedvars, globalvars)`, 280 progression actions) in a Lua built like TU3's (5.1,
+  float numbers) behind C++ natives (72 modules / 558 members used by the bytecode), instead of the packer's "followed"
+  operations and the per-family host code. The old MissionHost path keeps working until the new runtime replaces it.
+- Done (ffb2577): assets::ChallengeDb (assets/challenge_db.hpp: every challenge / progression / state-graph vault of db.big and
+  the DLC packs, one database per vault, vaulted references, blobs); float Lua (missions/CMakeLists.txt); missions::host_chunk
+  + ChallengeLua (retail chunks load on the x64 host); attrib reader fix (an empty array may be only its header at the end of a
+  vault: 7 retail vaults did not parse). Check: `skate3_challenge_db_check "..\skate 3 data\game\data" [--list] [--no-dlc]` from
+  the repo root (ctest challenge_db_retail): 702 vaults (508 base, 194 DLC), 16,350 collections, 1,316 Lua chunks all load, all
+  955 handlers define their global; 2 of 2,218 objective sources have retail syntax errors (tut_sksc_03, hom_indu_05_0).
+  Baseline ctest of the untouched branch: 193 / 194 (animation_pose_stock under --parallel 4, the known flaky one).
+- This PC's private\missions\University.s3mission is S3MIS017 (5 Nov): `skate3_mission_tests` run from the repo root fails
+  "film_univ_09 S3MIS020 fields" on main too (stale bundle; ctest runs it from the build folder, where it is skipped). Not
+  regenerated: the branch replaces the bundle with run-time reads.
+- Then (7d6952b, 868025e, b35bd02, 7b13ed9): new library `skate3_challenge` (challenge/): `graph_data` (find_challenge over the
+  main bank and each pack's bank: 679 definitions, 24 distinct graphs), `runtime` (TU3's ChallengeRuntime ported from an IDA
+  trace: FNV-keyed states, id-matched handlers, deferred ChangeState on the message queue, vars, timers, the activity lifecycle;
+  rules in research/CAREER_STORY.md section 7), `lua_values` (`self`, arrays, RefSpecs, uint64 ids with TU3's type table). All
+  907 natives TU3 binds are reporting stubs (`CHALLENGE_NATIVE missing Module.Function`), the 64 constant tables are filled
+  (research/TU3_LUA_BINDINGS.tsv / TU3_LUA_ENUMS.tsv -> challenge/src/tu3_*.inc by tools/challenge/gen_tu3_bindings.py).
+  `skate3_challenge_run "..\skate 3 data\game\data" film_univ_05 --trace --frames 120` (from the worktree root) runs the
+  retail objectives_shared graph: initial -> pin_player -> make_objectives -> prefilm_display, the scripts' own prints, 0 Lua
+  errors, then it waits for natives that are not bound yet. The single-player graphs call 374 native functions in 49 modules.
+- In progress (2026-11-14 evening): four agents trace those natives in TU3 (arguments, results, behaviour: notes folder
+  `tu3-natives-{ui,objectives,actors,presentation}.md`); one agent ports the offline mission packer
+  (tools/mission_data/prepare_district.py) to a run-time builder `challenge/src/retail_catalog*.cpp` (missions::Catalog from the
+  retail archives, checked field by field against a Python-built reference; its own build folder
+  `.TESTING BUILDS\builds\career-story-catalog`). Neither is merged into the game exe yet: the deck viewer still runs the old
+  MissionHost path on the stale bundle.
+- Then (8c08cb2, 7c3441f): the 374 natives are traced; `challenge/offline_natives` + `challenge/managers` (objective groups,
+  HUD groups, results model, presentation / highlight / indicator handles, AI slots, a Host interface: research/CAREER_STORY.md
+  section 8). A whole retail challenge runs HEADLESS: `skate3_challenge_run "..\skate 3 data\game\data" film_univ_05 --trace
+  --frames 900 --force 60 --force 90 --post 600:cMsgHUDContinue` goes from initial through countdown, challenge_running, both
+  objectives (forced), the Owned-pending timer, cleanup, killed_it, highlight_reel, end_options and complete
+  (Challenge.CompleteChallenge type 1), 0 Lua errors. Photos, Anywhere photos and the tutorials (skate.Park + Skate School)
+  reach challenge_running the same way; Own the Spot, race, Hall of Meat, contests and 1-Up stop in setup on a few unbound
+  natives. Not connected yet: objective evaluation (predicates) and the game exe.
+- Then (b58cb6b, 048ff87, 1f4c58d): more natives (FTL, Own the Spot and the tutorials reach challenge_running headless; NIS
+  natives); `challenge::build_retail_catalog` (the offline packer ported to run time: 545 missions, 231 completion actions,
+  ~300 ms, 0 differences against a Python-built reference: `skate3_retail_catalog_check "..\skate 3 data\game\data" [--reference
+  <bundle>]`); the DECK VIEWER NOW BUILDS ITS CATALOGUE FROM THE RETAIL ARCHIVES (`MISSION_CATALOG retail archives:` in the log;
+  `--mission-bundle <file>` keeps the old converted bundle), so this PC's stale S3MIS017 bundle is no longer read. Hidden muted
+  run on a scratch save copy: exit 0, SHUTDOWN clean, 0 validation messages. Launcher for the user:
+  `.TESTING BUILDS\career-story.bat` (save copy in builds\career-story\test-data, sound on like main.bat; checked hidden +
+  muted, 400 frames, exit 0). The retail state graphs still do not drive the game: challenges run on the old MissionHost path,
+  now with current data. Still converted on that path: private\mission-data\world-mapinfo.tsv, missions.csv,
+  character-unlocks.tsv.
+- Next: bind the natives (the Objectives manager over the existing objective runtime first), a ChallengeHost in the deck viewer
+  that starts the retail graph on accept and ticks it per sim frame, `objectives_shared` end to end on University, then the
+  launcher `.TESTING BUILDS\career-story.bat`.
+- Then (534e5dd .. 572b93a): objective evaluation behind the graph (Managers runs the challenge's own predicates), the 247
+  progression graphs load and run (`challenge/progression`: actions, triggers, one graph at a time), `skate3_challenge_run
+  <data> --all` (667 graphs, 0 missing natives) and `skate3_progression_run <data> --start --complete <id>[:killed] ...`.
+- Then (33bf21b, f6fba41, a228948; 2026-11-14 afternoon):
+  * GAME SIDE: `viewer/examples/challenge_bridge.hpp` (ChallengeBridge = the deck viewer's challenge::Host: starts the accepted
+    challenge's retail graph, adopts MissionHost's objective runtime, posts wipeout / trigger-volume / end-dialog / quit
+    messages, exposes pins, HUD components, timers, central messages, the end dialog and the result) and a retail-graph mode in
+    `mission_host.hpp` (graph_won = result presentation, graph_completed = career after the dialog's Continue, graph_failed,
+    graph_abandoned, graph_reposition). research/CAREER_STORY.md section 11.
+  * Headless test of that flow: `skate3_challenge_bridge_check "..\skate 3 data\game\data" ftl_univ_02 --leader-arrive 400
+    --force 500 --choice 900:continue --expect owned`, and `--all [--tsv]` over the 545 catalogue challenges (8 s): 100 end
+    Owned (films, follow, Hall of Meat, tutorials, 1-Up); photo_skate2 stops in display_photo, ownthespot in highlight_reel,
+    contest_shared in run_round, race_shared in run_heat, skate in wait_for_leader, the Own the Lot activities in
+    run_challenge: each needs its own game messages (the table is in the session notes, bridge-sweep-20261114.tsv).
+  * REWARDS / UNLOCKS per TU3 (trace `tu3-natives-progression.md` in the session notes; research/CAREER_STORY.md section 10):
+    `challenge/src/progression_rewards.cpp`: completion payment (reward blocks A / B), the unlockables table (13 categories,
+    FNV-1 ids, the packs' .unlock files), RewardTracker, teammates, team-brand bits, career start (SetFlags 4), challenges a
+    pack unlocks, the Skate 101 popup answer. `skate3_progression_run <data> --start --complete tut_sksc_01 --complete
+    ftl_univ_02 ... --list` shows every payout and unlock (ftl_univ_03 -> CHARACTERS giovanni_reda, film_skpk_univ_01 ->
+    WORLDS startpark + SKATEPARK_SET, photo_univ_05 killed -> 9375 board sales + brand tier bit 204 + clothing group 1).
+  * MISSION NPCs FROM THE RETAIL FILES (user report: no NPC at the first challenge; cause: this PC has none of the converted
+    sidecars): `challenge/retail_npcs` + `tools/deck_viewer/mission_npcs.hpp`: sign-up characters, leaders, sign-up
+    indicators, keep-others and mission props from db.big / missions.big / the packs; characters built from marquee.big.
+    `skate3_retail_npcs_check <data> [--reference <dir>] [--build .]`. Reda stands at the PCU Tour sign-up and leads it.
+  * main.cpp wiring of the bridge (`--legacy-challenge-flow` turns it off, `--challenge-trace` logs the graph's requests):
+    driven graph families so far `objectives_shared`, `photo_skate2` and `tutorials`; the others keep the host's own flow.
+- VERIFIED IN THE GAME (55e2ea8, 65df5b1; hidden muted runs on a scratch save copy, 0 validation messages, SHUTDOWN clean; logs
+  and screenshots in the session notes `runs\graph1`, `win1`, `chain1`): the career runs on `viewer/examples/retail_career.hpp`
+  (session challenge::Progression: names from the database, the save's career loaded, the five starting actions fired, unlocks
+  written to SKATER.P's UNLOCKABLES); PCU Tour on its retail graph: countdown with the player pinned, Coach Frank's callout,
+  the distance meter, the authored 100 m failure -> the graph's failed message and end screen; followed to the end
+  (`--mission-follow-diag 2`) -> Owned -> the graph's end screen ("S-S-Su-Sick!", A Continue / B Retry) -> Continue -> career
+  completion -> auto sign-up poster of Get Your Trick On. Scripted chain (`--mission-entry-input
+  "200:up,260:accept,600:force_complete,1100:accept,1300:accept,1700:force_complete,..."`): PCU Tour -> Get Your Trick On ->
+  This Is How We Do It -> Shingo's Turn starts, each on its graph, CAREER_SAVE written after each. Not presented yet (logged
+  as `CAREER_EVENT ... finished at once`): the progression graphs' cutscenes / movies / teleports (02_Reda_Passes_Baton ...).
+  Headless ctest rows: challenge_bridge_ftl_univ_02 / photo_univ_08 / film_univ_05 (need SKATE3_GAME_DATA_DIR at configure).
+- Then (a548461, 76f9d8e, fa46530): OWN THE SPOT on its retail graph (the objective runtime's banked points, the score target
+  the graph sets, cMsgDidNotGetEnoughPoints; `skate3_challenge_bridge_check <data> ots_univ_01 --points 300:999999 --force 301`
+  ends Killed with the data's targets 700 / 1000); the sweep is at 166 of 545 Owned / Killed and EVERY challenge with a walk-up
+  sign-up completes (research/CAREER_CHAIN.md regenerated). In the game (runs `fresh1`, `school1`): a new career on a fresh
+  profile (19 active challenges, PCU Tour first), Skate School `tut_sksc_01` on the `tutorials` graph through to the auto
+  sign-up of `tut_sksc_02`. The player's scoring events (sequence begin / complete, air, grind, wipeout over, session marker)
+  are posted to the running graph. Effects.StartEffect -> cMsgEffectFinished and PlayHighlightReelWithSpecifiedOrder for the
+  contest graphs. Own the Spot is driven in the game but has not been looked at there yet.
+- Then (b27cf87, f7eec61, 0017516; late afternoon 2026-11-14):
+  * `uint64_tMetaTable` gets `__eq` (challenge/src/lua_values.cpp; INFERRED: the retail scripts compare volume ids and keys
+    with `==`): before it NO graph recognised a trigger volume. Now the follow challenge runs its own 10 s remaining timer, a
+    race finishes when the player crosses its finish volume (`skate3_challenge_bridge_check <data> race_dwtn_01 --goto
+    600:FINISH` ends Killed), boundary volumes are live (skater-sized swept test in the bridge).
+  * THE CAREER RUNS TO THE FINAL MILESTONE HEADLESS: `skate3_progression_run <data> --start --complete <id>:killed ...` over the
+    144 base challenges that complete today gives 1,169,691 board sales, milestones 1..5 + final, 4 teammates, 92 unlocks,
+    115 actions, no stalled graph (session notes `career-all-killed-20261114.txt`). Two graphs had blocked everything behind
+    them: `tut_sksc_basic_stategraph` (Popup.ShowYesNoPopup: now answered, cMsgHUDYes / cMsgHUDNo) and
+    `photo_anyw_11_stategraph` (TeamBrand.LoadChallengeCareerPhoto: now reports cMsgChallengeTeamBrandImageComplete). Run that
+    command after every progression change and check for "STILL RUNNING".
+  * Rewards overlay: FERewardSummary's unlock lists in TU3's shapes (tabs from data class `progression_reward_tabs`; session
+    notes `tu3-reward-summary.md`); personal bests <-> the save's score map; `--career-activate <id>` test hook; the game's
+    check tool options `--points`, `--goto`, `--rider`, `--volumes`, `--leader-distance-at`.
+  * An OLD host bug fixed on the way: after an auto sign-up an off-board player was put down as if riding and bailed ~30 m at
+    the next accept (main.cpp auto sign-up block now uses location_teleport). main.cpp's `main` frame is close to the stack
+    limit: no large value types as locals there (a 45 KB save chunk crashed start-up; helpers `career_story_*`).
+  * Overlap to settle: branch `party-play` (another session) has its own retail-graph runtime (`missions/challenge_*`,
+    `party_play_host.hpp`) for the Party Play events; the two runtimes must become one when both are tested.
+- Host contracts for the next families (what the game must send; session notes `graphs\race_shared-contract.md`,
+  `graphs\contest_shared-contract.md`): both need N challenge AI skaters riding their AI paths and trigger / scoring messages
+  for every skater; the living world's leader rider is the only challenge AI today.
+- TU3 walk-in rules traced (session notes `tu3-walkin-activities.md`): Global field 122DB7B0F026DBEC (3 sign-up: Own the Spot /
+  Lot; 2 full: teleports / gotos, started at world load and suspended during a main challenge; 0: Own the Lot activities),
+  discovery of spots (OTSTriggerBoundary), trigger messages for every Challenge-group volume, OTL.GetOTLChallengeParent.
+- Then (2026-11-14 evening, the commit after ca38a1c): OWN THE LOT + DLC TEMPLATES (research/CAREER_STORY.md section 12).
+  * Own the Lot runs: a lot's sign-up starts its next not-completed activity (the lot's own graph is empty; INFERRED stand-in
+    for TU3's activity list), the activity graphs `freeskate_ol_*` run start -> win / time up -> progress message -> end screen
+    (Continue / Retry / More Activities) -> Owned; the lot is paid when every activity of its `OnlineFreeSkateActivities` is
+    done. Fixes behind it: `OTL.GetOTLChallengeParent`, the parent field is a ClassRefSpec (key FIRST; the career's lot index
+    read it at the wrong offset and never paid a lot), `ChallengeStatus.IsChallengePassed`, `Trick.GetCompleted*` from the
+    player's last sequence, the activities' objective lists (Objectives / ObjectivesSolo) in the catalogue.
+  * DLC: `ChallengeDb::parent` did not search the packs' own template vaults, so EVERY DLC challenge lost its inherited
+    local-data fields (TimeLimit ...). Fixed (pack vaults, cached per class + key). Check tool:
+    `skate3_challenge_db_check <data> --challenge <id> --field <Name>`.
+  * Every cMsgEffectFinished is posted (FadeIn too: the pro 1-Ups no longer stall in setup_run; INFERRED for FadeIn).
+    S.K.A.T.E. sign-ups removed from the career (no progression graph activates one: Party Play events).
+  * Headless: bridge sweep 304 of 545 Owned / Killed (was 180; session notes `bridge-sweep-20261114f.tsv`), bare runtime sweep
+    49 graphs with script errors (was 86), full career incl. every lot activity: 17 lots paid, board sales 2,083,191,
+    9 milestones, 141 unlocks, 0 stalled graphs (`career-all-killed-20261114b.txt`). Game exe rebuilt, one hidden start-up
+    run clean (0 validation messages). NOT tested in the game: accepting a lot, an activity's scoring, More Activities.
+  * User direction 2026-11-14: implement as much as possible, they playtest; headless checks + one start-up smoke run per
+    exe build, no in-game test per mission.
+- Then (2026-11-14 evening, the commit after adc16f1): PRO 1-UPS, TRIGGER LABELS, STORY TELEPORTS (research/CAREER_STORY.md
+  section 13).
+  * The six pro 1-Ups run their whole graph: the pro sets a score, turns, letters, rounds, elimination, result, end screen.
+    The pro's run is a SCORE MODEL (a stand-in, INFERRED: no recorded pro lines in the port): three landings per run whose
+    total follows the challenge's AIPathScoreThreshold* fields and the bias the graph sets. Headless:
+    `skate3_challenge_bridge_check <data> 1up_dwtn_01 --frames 30000 --sequence-every 500:1400 --choice 29000:continue` -> Owned.
+    Not in the game yet: the letters / leaderboard / score HUD of the 1-Up, the pro visibly skating.
+  * Objective predicates that are only `return true` count on a landed sequence in graph-grouped challenges; a reset
+    completed objective is live again (both INFERRED, see the section). Trigger volumes resolve by id alone (DLC labels).
+  * Progression teleport events (type 8) move the player when the end screen is left and no auto sign-up follows (in place or
+    by a world load). NIS / FMV / achievement / map tutorial events still finish at once.
+  * Headless: tests pass, bridge sweep 304 Owned / Killed, full career incl. lots and pro 1-Ups: board sales 2,144,441,
+    152 unlocks, 9 milestones, 0 stalled graphs (`career-all-killed-20261114c.txt`). Game exe rebuilt + one start-up run.
+- Then (2026-11-14 night, the commit after 2865159): CONTEST AI SCORES, SCORE ROWS, PLAYER FEED FIXES (research/CAREER_STORY.md
+  section 14; contract in the session notes `graphs\contest-ai-scoring-contract.md`).
+  * Contest rounds where everybody skates: the AI contestants score through a MODEL that posts the simulation's own messages
+    (a stand-in, INFERRED scale from the solo rounds' SoloRunAIScoreMin / Max; knobs in `ChallengeBridge::start_contest_ai` /
+    `contest_rate`). Before, a jam round was won with any score. `Random.GetRandomNumberRange` handles the descending ranges
+    of the retail data (every solo AI had scored exactly Max).
+  * Player fixes: cMsgAirCompleted / cMsgGrindCompleted `Wipedout` is a number (the player's airs / grinds never counted in
+    the contests' metric rounds); Trick.GetNumTrickType / GetCompletedAirHeight / GetCompletedAirHorizontalDistance answered
+    for the player from the scoring feed.
+  * The graphs' DPO and leaderboard HUD show as rows of the objective box (1-Up scores and letters, lot targets, contest
+    standings); central messages with placeholders are filled; objectives with DisplayInHUD false have no row.
+  * IN THE GAME (hidden runs, clean exits, 0 validation messages; shots in the session notes `runs\`): `oneup1` a pro 1-Up
+    through two rounds, `contest2` a street contest's first round with three model contestants and the round dialog.
+  * Headless: bridge sweep 321 of 545 Owned / Killed, 1 Abandoned (vert_univ_04: a timed run that must reach its end volume;
+    the tool's player does not move).
+- Then (2026-11-14 night, the commit after f4f6179): STORY MOVIES AND THE MILESTONE PAGES IN THE GAME (research/CAREER_STORY.md
+  section 15).
+  * Progression movie events (type 64) play in the game: the event name is the key of an `fe_movie` record
+    (data/db/skatercollections) whose FileName is the .vp6 (RECOVERED: skate_park_flyby -> skate_park, filmer_end_outro ->
+    film_ender_outro = the ending). Played when the end screen is left, before the rewards overlay / teleport / next sign-up;
+    A or Start skips. Reader: viewer/src/startup_movie.hpp (needs ffmpeg.exe on PATH, as the startup viewer). Test hook
+    `--play-movie <fe_movie name>`. Seen in the game: create_industrial_intro to its end (hidden, muted run `movie1`).
+    Not checked: the movie's sound, the skip press; the game's own sound keeps playing under it.
+  * FE state 65 `unlock/unlock_milestone` (the board-sales milestone pages) after the rewards overlay, from the rewards the
+    progression saved to show; reward icons are read on demand from the game archives (also for the rewards overlay). Test
+    hook `--test-milestone milestone_01`. Seen in the game (run `milestone2`). The teammate screen (state 66) is not ported.
+  * The check tool's sweep now scores a test player in accumulation activities and 1-Ups and takes the single-player
+    finish volume of a race.
+- Then (2026-11-14 night, the commit after 4a03fb8): THE WHOLE CAREER IN THE GAME (research/CAREER_STORY.md section 16).
+  * Test hook `--career-complete all`: completes, pass after pass, every challenge the career makes available, then the game
+    presents what was queued. New profile, hidden run `ending2`: 304 challenges in 8 passes, 17 lots paid, the five story
+    movies in order incl. the ending, the milestone pages, the story's last teleport by a world load; exit 0.
+  * Two story blockers found by it and fixed: (1) OWN THE SPOT was never offered in a real career: the spots are not
+    activated by the progression but found by discovery (Discovery.AllowDiscovery, then the player inside the spot's
+    OTSTriggerBoundary); now modelled (session-only map: not saved yet). (2) The last race `race_univ_04` needs 7 of group
+    `race`, whose 7th member is `race_dwtn_03_ol`; the host refused every `_ol` id. Rule removed.
+  * 42 catalogue challenges are never activated by any progression action (unused / Party Play records; listed in the
+    section): the story is the other 304 (+ Domination, which starts but has no single-player result).
+  * The progression graphs' yes / no and Skate 101 popups show on the game's popup when a player is there (not in hidden
+    runs). Not seen in the game yet.
+- Then (2026-11-14 night, commits 3bb6045, 730e5ea, 2f88167 and the one after): SAVE, TEAMMATE SCREEN, POPUPS, CUTSCENES STAGE 1
+  (research/CAREER_STORY.md sections 16-18).
+  * Save + reload of the whole career checked (321 challenges, 165 unlocks, team, brand tiers, discovered spots; the
+    discovery map is the save's cChallengeDiscoveryManager section).
+  * FE state 66 `unlock/unlock_teammate` after the milestone pages (its rows all continue: creating the teammate there is not
+    ported). The progression graphs' Skate 101 / yes-no popups show on the game's popup (seen: the Skate 101 note).
+  * CUTSCENES STAGE 1: the scenes' camera takes play in the game (HUD hidden, player pinned, A skips after 2 s): the story's
+    cutscenes in the movie queue's order, a challenge's own camera-only cutscene when its graph asks (spot / film / photo
+    intros, fly-throughs). Data and the original player are mapped in the session notes `nis-survey.md` (scene_000.bin
+    directory, ice_000.bin cameras, per-actor clips). NOT YET: the actors (stage 2; the clips' face scale channels are not
+    decoded), speech / audio / letterbox / fade. The four story scenes with a cast play as a camera move without actors.
+- Then (2026-11-14 late): STORY ACCOUNTING (research/CAREER_STORY.md section 19). research/career_story_ids.txt = the 304
+  challenges the progression offers on a new profile (+17 lots = 321 of 545 records); research/CAREER_CHAIN.md has a Story
+  column; all 321 run start to finish in the headless sweep. Game fix: `race_dwtn_03_ol` (the career's last Downtown race) had
+  no trigger volumes - an `_ol` record now takes its single-player twin's trigger group. The other 224 records are Party Play
+  / online events, walk-in locations / teleporters, or never activated by any progression action.
+- Then (2026-11-14 late): CUTSCENES STAGE 2, THE CAST (research/CAREER_STORY.md section 20). The story cutscenes' marquee
+  actors (Reda, Shingo, the two AI skaters, the photographers) are own model instances loaded with the world while their
+  scene is still ahead, posed by the scene's clip files (lw::ClipBank from scene.big bytes + lw::Binding) at the scene's
+  location; `current_player` is the live skater and his board. Seen in hidden runs of `--play-movie
+  nis:02_Reda_Passes_Baton`. The TU3 fades (1 s to black before and after a scene, 1 s back; nis-fade.md) are in; no scene has letterbox bars
+  (RECOVERED). NOT YET: the cast's pedestrians / props, twist joints, speech, challenge cutscenes with a cast. DLC challenge data checked in the playtest folder layout (headless tools run from its _internal).
+- Then (2026-11-14 late): PRESENTATION ORDER (research/CAREER_STORY.md section 21). The story's teleports stay in the queue
+  with the movies / cutscenes (RetailCareer "tp:" entries, events_held / release_events): a teleport between two
+  presentations is applied before the next one plays (Create_start_intro in the training park, 04_Meet_Photographers back in
+  University), the tail resumes after the arrival.
+- Then (2026-11-14 night): UNLOCK ACCOUNTING, TEAMMATES, FIRST PLAYTEST (research/CAREER_STORY.md section 22).
+  research/UNLOCK_ACCOUNTING.md lists all 261 unlockables against the story (162 granted; the rest seeds / DLC / cheats / 15
+  granted by nothing). New: a new profile gets TU3's 43 starting unlocks; the ten team films `film_anyw_*` are in the
+  catalogue (555); a new teammate gets a random preset skater in his Create-A-Skater slot. FIRST PLAYTEST by the user (PCU
+  Tour): follow distance / Reda's rubber band measured to the board, not the on-foot skater -> fixed, NOT yet confirmed;
+  START HERE next session (memory tomorrow-list-2026-11-15-career-story): retest PCU Tour, Reda's animation, the restart.
+- Then (2026-11-15): UNFIRED ACTIONS ARE RETAIL'S, TEAM FILMS, TEAMMATE NAME (research/CAREER_STORY.md section 23).
+  otl_complete / tutorial_unlock_complete / branding_level_10_complete do not fire in TU3 either (traced; the port matches).
+  The ten team films start anywhere and the whole-career run completes 314 challenges (story = 331 of 555 records). The New
+  Teammate screen asks the name with the entry popup and writes TeamData member record t-1. Open: team films in the
+  headless sweep, Customize Teammate / Preset Skaters rows, read_team's member-0 name mapping.
+- Then (2026-11-15): TEAM FILMS COMPLETE, TEAM NAME RECORDS, WIN CELEBRATIONS first cut (research/CAREER_STORY.md
+  sections 23-24). The team films' objective groups resolve (skatercollections vault; repeated objectives kept) and all 331
+  story records finish in the sweep, 166 unlocks in the full-career check. TeamData member record 0 is teammate 1's name
+  (save_hooks fixed). A won contest's celebration plays in the scene's frame at the definition's LocationOverride with the
+  player as the winner; the other standings' skaters and the crowd are not shown yet.
+- Then (2026-11-15): STANDINGS BOX + RESULTS TABLE are the retail movies (research/CAREER_STORY.md section 25):
+  hud2/leaderboardhud (LeaderboardHudScreen) from the graph's Leaderboard HUD values, hudComponents/endchallengeoptions
+  (EndChallengeScreen with tables) from the captured FrontEnd.Results_* blocks; contest opponents named after their pros;
+  `--challenge-test-sequence F:SCORE` test flag. Open: DPO HUD movie, 1-Up / team result screens, Highlight Reel.
+- Then (2026-11-15, commit db20743): THE USER'S SECOND PLAYTEST (11 reports; research/CAREER_STORY.md section 26):
+  sign-up poster waits for the story's presentations (Movin' On Up T-pose), challenge asset group as the fallback for
+  volumes / locators / indicator splines (dumpster outline + arrows), DMO testers by script GUID, cutscene speech from
+  nis.big (tools/deck_viewer/nis_speech.hpp), cutscene input lock, AI skater pose blend + body bump bail, on-board accept
+  through the game's teleport, OnStart 2 sign-up characters stay, Kill It lists on the poster / map,
+  LeaderboardHUDSetVariantType. Open: the reward lines on the poster, the photo outro scene, the filmer AI (Shingo),
+  challenge groups' static Pres geometry (44 groups), AI skater bail.
+- Then (2026-11-15 evening, commits 434a23c .. e616f35; research/CAREER_STORY.md section 27): poster reward lines;
+  the 1-Up result screen (UI player: a goto to the frame whose own action runs no longer re-queues it; String.slice);
+  CHALLENGE HULLS (contest ramps / props of missions.big read with the world, switched on through the dynamic props,
+  collision and placed splines; tool skate3_mission_hull_check, flag --challenge-hull); the photo challenges' ending
+  (the highlight reel's photo scene, held under the result). Open: the photo picker screen + magazine page, team contests
+  (layout, teammate), filmer AI, AI skater bail, hull checks in other worlds.
+- Then (2026-11-15 night, commits fdbfb23 .. 461a885 and the next; research/CAREER_STORY.md section 28): the photo
+  picker; opponents = the challenge's own competitors; team challenges (sides, names, team standings box, team result
+  screen); VOICE LINES (ids >= 5000 from nis.big; the camera man's and the announcers' SPCH lines from their speech
+  banks, spch_speech.hpp + tool skate3_spch_check; main cast = EALayer3, no decoder). THE USER'S THIRD / FOURTH REPORTS:
+  contest points (Trigger.ResetTriggerVolumeState: the player already inside a spot volume enters it; the Maloof final
+  round is one volume over the park) and the rounds' section markers (ContestRounds' VisualIndicators, tag
+  Mission::kRoundIndicator + round); the cutscene cast drawn at opacity 0 (a look slot is per model bundle, shared with
+  a hidden sign-up character); highlight reel scenes show the recorded run (ReplayRecorder); the leader finishes his
+  landing before he steps off his board, stands at the end of the route, gets a new graph on a retry. Open: the user's
+  retest of all five; the "A-pose" half of the Reda report (no cause found); the new-leader announcer line; AI skater
+  animation in general ("really ass": not reviewed beyond the leader's route end).
+- Then (2026-11-15 late night, commits 08c83c2, 37f4478; research/CAREER_STORY.md section 29): MAIN CAST VOICES
+  (viewer/src/rwac/ealayer3.hpp = the Rust engine's EALayer3 decoder; lines picked by speaker; HOST repeat gates), the
+  announcer's new-leader line for the player, the 1-Up pro rides his recorded lines with the camera on him
+  (SwitchCamera), photo picker contrast. Closed as retail facts: no filmer is ever spawned by the scripts; 1up_dwmc_01
+  has no competitor. Open: the 1-Up round start locator, living-world voices, speech tuning records, pro name lines.
+- Then (2026-11-15, the commit after 0bdcdef; research/CAREER_STORY.md section 30): challenge ids that begin with a
+  digit keep their missions.big group under `_<id>` (all 15 1-Ups had no volumes / locators / start slots: fixed, the
+  pro starts each round at its own locator); teammates ride team challenges as their own CAC skater; the photo
+  picker steps the game's nis_custom_photo tables (Y reset, shots wrap); living-world voice fallback. Left out with
+  reasons: team logos (converted files only), the teammate picker (natives not decompiled), photo depth of field /
+  camera sticks / magazine page (not recovered or no renderer).
+- Then (2026-11-15, commits e3b0d96, 32d944f and the next; research/CAREER_STORY.md section 31): THE A-POSE (a
+  placed leader took the pose of a graph that had never been evaluated: after a retry he stood arms out through the
+  countdown; now the idle ride clip until the graph's first update); the announcer names the leading pro (bank
+  names); the speech gates are the game's aud_speecheventtuning records (repeat, speaker gap, probability, speed
+  window; spch_speech::TuningTable); the player's team logo on the team result screen (logo images still converted).
+- Then (2026-11-15, commits f3168c1, 0507c04; section 32): team logos are read from db.big + fedynamic.big (the
+  converted list is only the fallback); the opposing team's logo = the brand logo of its name (seven names, seven
+  files: INFERRED from the one-to-one match).
+- Then (2026-11-15, commits ae508c9, 4b0d71e; sections 33, 34): the poster and the Challenge Map show a team
+  challenge's teammates (the chooser itself is not entered); NPC ANIMATION REVIEW fixes: a skater who ran beside his
+  board gets back on (a new graph on a riding node), challenge riders take the ambient root rule (no more turns at
+  flip landings), contest rider routes go on past a one-path chain. Review method: SKATE3_LW_DIAG
+  snaps=1;events=1;telemetry=<csv> (session notes npc-animation-review.md).
+- Then (2026-11-15, the commit after 726d63c; research/CAREER_STORY.md section 36): THE POSTER'S TEAMMATE CHOOSER
+  runs (challenge_signup state 30 = controls/pick_teammate, the retail movie's own list and slots). A on a team
+  challenge's poster opens it only when the profile has more teammates than the challenge has slots; up / down / A / B
+  go to the movie as UpdateInput with the Apt key table codes (the poster's movies now answer AptUp / AptDown / AptNext:
+  MissionEntryScreen::set_apt_keys); the picked teammates ride and fill the standings. The flow (when it opens, B) is
+  INFERRED. Test hooks: --test-teammate N, SKATE3_TEST_TEAMMATE_NAMES=a,b. Not done: the Challenge Map's chooser (state
+  22). Still open on the branch: photo depth of field / camera sticks / magazine page, real trick scoring for contest
+  opponents, the party-play fold-in (the user's call), the user's retest.
+- STOPPED HERE (2026-11-15 evening; the user ended the day: "finish up take notes well get started tomorrow"). WORK IN
+  PROGRESS, committed but NOT wired and never run: THE MAGAZINE PAGE after a cover photo challenge (TU3: the photo
+  picker's confirm 82617FE8 pushes FE state 69 FrontEndState_MagazinePromo, movie screens/mags_promo/mags_promo). In
+  the tree: DebugViewer::request_capture(cb, without_ui) (one frame drawn with no UI layer),
+  EndChallengeScreen::set_magazine(state, asset), PauseMenuHost end_magazine_ / "photo:career" image slot /
+  set_magazine_page / take_magazine_capture / show_magazine. Inert until tools/deck_viewer/main.cpp calls
+  set_magazine_page. NEXT: wire main.cpp (the page from the challenge's cover class read from db.big, the capture, the
+  texture, show_magazine), hidden run on photo_univ_05, docs section 37, ctest. The step list is the "END OF DAY" entry
+  of the session notes NOTES.md (side-session-notes\...\career-story), the research is magazine-cover-report.md beside
+  it. Nothing on career-story is merged or pushed; the user has not retested the branch.
+- Then (2026-11-16; research/CAREER_STORY.md section 37): THE MAGAZINE PAGE IS IN (the work in progress above is
+  finished). A cover photo challenge (29 of them: its photo_effects collection of db.big descends from magazine or
+  billboard) shows the photo on its magazine page / billboard after the picker's confirm: one frame is captured without
+  UI, the collection's layers (crop, page art from fedynamic.big, team logo, team name, a skater's name) are laid over
+  it on the CPU (tools/deck_viewer/magazine_cover.hpp), and the movie screens/mags_promo/mags_promo shows it. Tools:
+  skate3_magazine_check <data dir> [--challenge ID --out x.jpg], ctest magazine_cover. Seen in hidden runs: full page,
+  Thrasher page, billboard with a teammate's name. Not seen: team name / logo layers (no team in the test profiles),
+  a two page spread in the game. Differences left: B retries without the confirm popup, Y (Edit) does nothing, the
+  saved career photo is not written. IDA WARNING: two working copies of the database were damaged by headless runs in
+  this work (sk83_tu3-career-story-team.i64, then -mag.i64: "Database is empty", error 1228); make a fresh copy from a
+  good one for the next batch and keep runs short. Still open on the branch: photo depth of field and camera sticks,
+  real trick scoring for contest opponents, the party-play fold-in (the user's call), the user's retest.
+- Then (2026-11-16; section 38): the photo picker's sticks work: left stick turns the held photo's camera about the
+  skater, right stick zooms the lens (HOST rates and limits: TU3's stick reader was not recovered); Y and another
+  shot reset. Test hook actions photo_rotate / photo_zoom. Depth of field (X) is still not done (no DOF pass).
+- Then (2026-11-16 evening; research/CAREER_STORY.md section 39): USER REPORT 5, Shingo's Turn (ftl_univ_03) played in the
+  port and in retail (clips M:\videos\Videos\our version.mp4 and 2026-11-16 18-52-34.mp4): "feet keep clipping in the
+  board / tricks are wrong / angles of the skater is off", the trail should fade near the player, the end timer differs,
+  the start is buggy. FOUND: the follow leader had neither of the two things the player's skater has. FIXED (c242149 and
+  the commit after): (1) npc_feet.hpp plants his feet on the DRAWN deck (two-bone IK, off in the air; ctest npc_feet);
+  (2) his root follows Skeleton::UpdateRootTransforms 82BE0318 like skeleton_root.hpp (the pose's deck joint on the
+  board, heading aligned, attitude from a reckoning stand-in = the recorded skater frame's up) instead of being
+  rooted in the recorded board frame; (3) the deck's rest rotation from the bank's riding pose; (4) no fade-in at the
+  start and he stands on the ground; (5) the trail is a short fading streak; (6) the end countdown is plain seconds
+  in the distance readout; (7) presentation event 66 shows the finish arrow from the start. Diagnostics:
+  SKATE3_LW_DIAG board_gap=1 / leader_feet=off / leader_root=board. OPEN from the report: after a restart the player
+  camera hides Reda behind the player's body; flip tricks in the air not compared with retail; the bench grind at the
+  end; the OWNED emblem; riders (contest / 1-Up) and ambient skaters do not have (1) and (2). THE USER HAD THE TEST
+  BUILD OPEN: everything was checked in a separately linked skate3_deck_viewer_dev.exe (session scratchpad
+  build_dev.ps1); builds\career-story's real exe must be rebuilt (and the full ctest run) once their game is closed.
+- Then (2026-11-17; section 40; ae8305b, ff234c8): challenge riders (contest / 1-Up / race) take the leader's root + feet,
+  and the drawn deck is the nearer of the recorded deck and its half turn (fakie riders); the OWNED crest
+  (screens/challenge/ownthespot, OwnedItHUD; Show = SetState 0 then 1, Hide = SetState 0) replaces "Challenge
+  Complete!" after a win; the follow leader rides out his line after the end volume instead of freezing. The restart
+  framing is the goofy test skater, not a bug. OPEN: in the air the drawn board follows the record while the body
+  plays the graph's clip (large gaps on vert airs and flips); the user has not yet looked at any of report 5's fixes.
+- Then (2026-11-17; section 41; de2172c..7980e72): the board in the air is the animation's (leader + riders); challenge
+  natives now acted on: team central messages, SessionMarker overrides, the race position (player ETA), PlaySkaterSpeech
+  (the pros' own lines), race gates (AddTriggerIndicator: the racegate shape filling each gate volume, finish red) and
+  the race's own chevrons. Minimap race icons and DPO icons are still not acted on.
+- Then (2026-11-17; section 42; 80275ee): challenge music from the graphs (ChallengeMusic.PlayMusic: only contests and
+  races change the music, as in TU3); race music on game.mpf (8 race songs, speed intensity controller, win / lose
+  endings; path_mpf reads game.mpf's 0xFFFC hop nodes); the music stream queues 3.5 s ahead by time (no race underruns).
+- Then (2026-11-17 evening; research/CAREER_STORY.md section 43): USER REPORT 6, Shingo's Turn: the leader's nose manual
+  (trick class 8 was never acted on: now Manual +-0.5 held from the node to EndTrick, early while airborne, BoardAdjust in
+  the air so the graph lands straight in B_NOSE_MANUAL; ctest npc_graph_smoke_manual), the start (slot 1 is 6.7 m from the
+  line: a 2.5 m/s smoothstep join instead of a 0.5 s slide at 13 m/s), pedestrians react to and are knocked down by AI
+  skaters (radius contact), and the finish arrow is cleared when the challenge completes or fails. Rust-port comparison
+  in the session notes (rust-npc-animation-report.md): the leader is still kinematic; that is the remaining trick gap.
+- Then (2026-11-17 night; research/CAREER_STORY.md section 44): the follow leader is a PHYSICAL skater (user: "Physical Reda
+  now"): tools/deck_viewer/physical_leader.hpp, its own board physics (second DeckLab) and graphs (second GraphSkater,
+  set_intent_override) driven by a port of the AI PathController (Rust Skate 2 port spec + TU3 BlendToPath / UpdateAIPathFollowing
+  values from db.big); HOST pops (recorded launch), HOST grinds (state 400 publication, board on the recorded rail). Default on;
+  SKATE3_PHYSICAL_LEADER=0 = the old replay. Open: game ground riding, real grinds, wipeouts, off-board, riders / ambient.
+- Next: (1) Progression into the game: the bridge owns a challenge::Progression, completion -> complete_challenge, MissionHost's
+  career queries route to it, its state <-> SKATER.P (career_save.hpp, native_unlock_save.hpp, SaveRewardData), the reward
+  summary from the tracker; (2) Events.* of the progression graphs (NIS 5, teleport 8, FMV 64, achievement 28, map tutorial
+  68) in the game; (3) the remaining graph families one by one (photo first: it is the second challenge), pin / countdown /
+  leader start from the graph; (4) research/CAREER_CHAIN.md full list from the sweep; (5) converted inputs still read:
+  private\mission-data\world-mapinfo.tsv, missions.csv, character-unlocks.tsv, challenge-rewards.json, retail-board.
 
 PLAYTEST BUILD 269237 (2026-11-14, Claude coordinator; user: "add discord rpc saying like skate 3 and while were doing playtesting
 show a link to click to join the discord to test the playtest / include the game icon i gave you for the app / and show the build

@@ -177,7 +177,10 @@ bool ProfileSave::write() {
     if (write_aside_) target += ".port-new";
     write_memcard_save(target, save_);
     ++g_writes;
-    save_icon::notify_write(); // ShowMemcardActivityIcon(true, false): the icon, placed by the flag as it is now
+    // No save icon here: TU3 only writes the profile (and shows the icon) for the saves its FE states and the progression ask
+    // for (cMsgInitAutosave after a challenge's rewards, Edit Skater's Finish with a change, leaving Options / Music Player /
+    // the team screen with a change, a cheat code); the port's other writes keep the file current and stay silent. The
+    // callers of those TU3 saves call save_icon::notify_write() (research/BUGFIX_NOV20B.md 5).
     dirty_ = false;
     std::cout << "PROFILE_SAVE written " << target.string() << '\n';
     return true;

@@ -78,6 +78,11 @@ public:
             try { world_ = MpfProject::parse(read(music_dir / "world.mpf")); }
             catch (const std::exception& e) { std::cout << "MUSIC world.mpf unavailable (no DJ zones): " << e.what() << '\n'; world_ = {}; }
         }
+        // ==== career story ==== the game project (race songs, sections 5..12; chase 1..4): race music
+        if (skate3::io::is_regular_file(music_dir / "game.mpf") && library_.has_set("game")) {
+            try { game_ = MpfProject::parse(read(music_dir / "game.mpf")); }
+            catch (const std::exception& e) { std::cout << "MUSIC game.mpf unavailable (no race music): " << e.what() << '\n'; game_ = {}; }
+        }
         load_static_lists(tu3_image);
         const auto db_shared = assets::shared_attrib_database(db_big); const auto& db = *db_shared;
         ipod_playlist_ = load_playlist(db, "ipod_playlist");
@@ -102,7 +107,7 @@ public:
                   << ipod_playlist_.mode << " channel map " << ipod_playlist_.channel_map << '\n';
         std::cout << "MUSIC zone playlists:";
         for (const auto& [key, p] : zone_playlists_) std::cout << ' ' << p.name << '(' << p.songs.size() << (p.dj ? " DJ" : "") << ')';
-        std::cout << (world_.nodes().empty() ? " | world.mpf off" : " | world.mpf on") << '\n';
+        std::cout << (world_.nodes().empty() ? " | world.mpf off" : " | world.mpf on") << (game_.nodes().empty() ? " | game.mpf off" : " | game.mpf on") << '\n';
     }
 
     // ---- the static IPOD list (index 1..46; 0 = invalid) and song info
@@ -172,6 +177,49 @@ public:
     }
     void play_next() { step_player(+1); }
     void play_prev() { step_player(-1); }
+
+    // ==== LB quick menu ==== HUDComponents.GetPhoneListCanShowMusicOption (826611A8 -> sub_8249C078, RECOVERED): the
+    // Restart Song / Next Track rows show when music is on and the music volume setting is not 0; with World music
+    // (default state 4) also not while a challenge (8) or race (6) song plays, nor when no world song is really playing.
+    // The Music Player mode (7) takes the volume test only.
+    bool quick_menu_music_available(float music_volume) const {
+        if (default_state_ == kNone || (state_ == kChallenge && challenge_waiting_)) return false; // GameMusicDisabled
+        if (!(music_volume > 0.f)) return false;
+        if (default_state_ == kEnvironment)
+            return state_ == kEnvironment && song_id_ != 0 && !paused_;
+        return true;
+    }
+    // D-pad Left with the quick menu open (PhonelistHUD::ReceiveInput 826682B0 sets MusicSystem +0x685; the deferred
+    // trigger sub_8249C168): the Music Player restarts the same song (sub_8249C558 RESTART); World music clears its
+    // resume target, so UpdateEnvironmentState resets the stream and chooses a song again (INFERRED: a new one).
+    void restart_song() {
+        if (default_state_ == kPlayer) { if (state_ == kPlayer) play_player_song(current_player_song()); return; }
+        if (state_ == kEnvironment) { reset_stream(); start_world_song(); }
+    }
+    // D-pad Right (+0x686): the Music Player starts a random song of its playlist not played yet (sub_825E46B0: a played
+    // byte per song, all cleared once every song played); World music re-triggers the environment playlist (a new song).
+    void next_song() {
+        if (default_state_ == kPlayer) {
+            if (state_ != kPlayer) return;
+            const int n = std::clamp(player_.count, 0, static_cast<int>(player_.playlist.size()));
+            if (n == 0) return;
+            if (static_cast<int>(player_played_.size()) != n) player_played_.assign(static_cast<std::size_t>(n), false);
+            player_played_[static_cast<std::size_t>(std::clamp(player_.current_index, 0, n - 1))] = true;
+            std::vector<int> open;
+            for (int i = 0; i < n; ++i) if (!player_played_[static_cast<std::size_t>(i)]) open.push_back(i);
+            if (open.empty()) { // every song played: the history starts again (the one playing stays marked)
+                player_played_.assign(static_cast<std::size_t>(n), false);
+                player_played_[static_cast<std::size_t>(std::clamp(player_.current_index, 0, n - 1))] = true;
+                for (int i = 0; i < n; ++i) if (!player_played_[static_cast<std::size_t>(i)]) open.push_back(i);
+            }
+            if (open.empty()) { play_player_song(current_player_song()); return; } // (a one-song playlist)
+            player_.current_index = open[std::uniform_int_distribution<std::size_t>(0, open.size() - 1)(rng_)];
+            player_played_[static_cast<std::size_t>(player_.current_index)] = true;
+            play_player_song(current_player_song());
+            return;
+        }
+        if (state_ == kEnvironment) { reset_stream(); start_world_song(); }
+    }
     std::uint32_t current_player_song() const {
         if (player_.playlist.empty()) return 0;
         return player_.playlist[static_cast<std::size_t>(std::clamp(player_.current_index, 0, static_cast<int>(player_.playlist.size()) - 1))];
@@ -226,7 +274,49 @@ public:
             break;
         }
     }
-    bool in_challenge() const { return state_ == kChallenge; }
+    bool in_challenge() const { return state_ == kChallenge || state_ == kRace; }
+
+    // ==== career story ==== MusicSystem::RaceTrigger 8249E498 (Point2PointRace / DeathRace / SpotRace; the race graph's
+    // ChallengeMusic.PlayMusic), active state 6 on the game project (track 0x12000001), research notes
+    // sounds-music-modes-tu3.md 1.2 and sounds-pathfinder-events.md (RECOVERED):
+    //  * COUNTDOWN, or START with no node playing -> 8249E8E8: the initial controller (aud_race layout +4, 75), event
+    //    0x23BE42D = one of the 8 race songs (racesection 5 + RANDOMSHORT % 8), BRANCHTO its 1st start marker (the intro;
+    //    its end marker leads to the 2nd start, the body, which loops through an end marker with repeat 31);
+    //  * WIN -> event 0x2C17631 = BRANCHTO the 3rd start (the win ending); LOSE / ABORT -> 0x288B48E = the 4th (lose ending);
+    //    soft: after the samples already queued; the ending's own end marker stops the track;
+    //  * ENDROUND / OVER -> PATH_stop (a hard stop); EXIT (the host's, as for the song challenges) -> the default music.
+    //  * the controller every update: CalculateRaceIntensity 8249E9B8 (speed mode, aud_race `default`): held at the initial
+    //    value for 5 s, then 127 x graph(clamp(speed km/h / 77, 0, 1)), slew-limited (1.0 up, 1.7 down per update, the
+    //    order UNCONFIRMED); 0 while bailed. The body's nodes take the mix A chain at <= 70, mix B above.
+    // HOST: the overlay samples (raceoverlay / overlays.big) are not played; the RNG is std::mt19937.
+    enum class Race { countdown = 1, start = 2, win = 6, lose = 7, abort = 9, end_round = 10, over = 11, exit = 12 };
+    bool race_music_available() const { return !game_.nodes().empty(); }
+    void race_trigger(Race t) {
+        std::cout << "MUSIC race " << static_cast<int>(t) << '\n';
+        if (game_.nodes().empty()) return;
+        switch (t) {
+        case Race::countdown: case Race::start:
+            if (t == Race::start && state_ == kRace && song_id_ && node_ >= 0 && !race_finished_) break; // (already playing: START does not restart; a retry after an ending does)
+            start_race_song();
+            break;
+        case Race::win: case Race::lose: case Race::abort: {
+            if (state_ != kRace || !song_id_) break;
+            race_finished_ = true; race_after_ = 0;
+            const auto start = game_.nth_start(static_cast<std::uint8_t>(race_section_), t == Race::win ? 3u : 4u);
+            if (start) { node_ = game_.next(*start, controller_).value_or(0xFFFF); repeat_node_ = -1; pump(); }
+            std::cout << "MUSIC race " << (t == Race::win ? "win" : "lose") << " ending, section " << race_section_ << '\n';
+            break;
+        }
+        case Race::end_round: case Race::over: // PATH_stop(0x12000001)
+            if (state_ == kRace) { stream_->clear(); node_ = -1; song_id_ = 0; }
+            break;
+        case Race::exit:
+            reset_stream(); track_fade_ = 1.f; state_ = default_state_; race_finished_ = false;
+            if (state_ == kPlayer) play_player_song(current_player_song());
+            break;
+        }
+    }
+    int race_controller() const { return controller_; }
 
     // Per frame. `music_mix_level` = the SFXObj_Music output for vol_type() (0..32767, the MixMap carries Master Music
     // and the user's music volume).
@@ -240,10 +330,11 @@ public:
     void set_zone(std::optional<std::pair<std::uint64_t, float>> zone, float speed_kmh = 0.f, bool bailed = false, float dt = 1.f / 60.f) {
         zone_inside_ = zone && zone->second <= 0.f;
         if (!zone) zone_latched_ = false; else if (zone_inside_) zone_latched_ = true;
+        race_speed_kmh_ = speed_kmh; race_bailed_ = bailed; // (the race intensity reads them in update)
         // DJ controller
         bail_timer_ = bailed ? bail_timer_ + dt : 0.f;
         dj_controller_ = bailed && bail_timer_ >= 3.f ? 21 : 15;
-        if (on_world_) controller_ = dj_controller_;
+        if (on_world_ && state_ != kRace) controller_ = dj_controller_;
         const Playlist* want = zone_;
         if (!zone) want = nullptr;
         else if (zone_inside_) if (const auto it = zone_playlists_.find(zone->first); it != zone_playlists_.end()) want = &it->second;
@@ -259,6 +350,36 @@ public:
         std::cout << "MUSIC zone " << (zone_ ? zone_->name : std::string("none (ipod_playlist)")) << (zone_ && zone_->dj ? " (DJ, world.mpf)" : "") << '\n';
         if (state_ == kEnvironment && !paused_) { reset_stream(); start_world_song(); }
     }
+    void start_race_song() {
+        stream_->clear();
+        state_ = kRace; on_game_ = true; on_world_ = false; paused_ = false; track_fade_ = 1.f; stream_->set_pitch(1.f);
+        race_section_ = 5 + static_cast<int>((rng_() / 23u & 0xFFFFu) % 8u); // RANDOMSHORT % 8 (the event's `% -8`)
+        race_hold_ = 0.f; race_target_ = 75.f; controller_ = 75; race_finished_ = false; race_after_ = 0; repeat_node_ = -1;
+        const auto start = game_.nth_start(static_cast<std::uint8_t>(race_section_), 1);
+        if (!start) { song_id_ = 0; return; }
+        song_id_ = 0x52414345u; // (a tag: the race track plays; no song id)
+        song_volume_ = 1.f;     // songFactor 1.0 in state 6
+        node_ = game_.next(*start, controller_).value_or(0xFFFF);
+        last_gain_ = -1.f;
+        std::cout << "MUSIC race song: game.mpf section " << race_section_ << " controller " << controller_ << '\n';
+        pump();
+    }
+    // CalculateRaceIntensity 8249E9B8, speed mode with aud_race `default` (RECOVERED values, sounds-music-modes-tu3.md 1.2).
+    void update_race_intensity() {
+        if (race_hold_ < 5.f) { race_hold_ += 1.f / 60.f; return; } // (the controller stays at the initial value)
+        static constexpr std::array<float, 8> gx{0.f, .148f, .288f, .349f, .436f, .607f, .80f, 1.f};
+        static constexpr std::array<float, 8> gy{0.f, .152f, .368f, .74f, 1.f, .997f, 1.f, 1.f};
+        const float x = std::clamp(race_speed_kmh_ / 77.f, 0.f, 1.f);
+        float y = gy.back();
+        for (std::size_t i = 1; i < gx.size(); ++i)
+            if (x <= gx[i]) { const float f = gx[i] > gx[i - 1] ? (x - gx[i - 1]) / (gx[i] - gx[i - 1]) : 1.f; y = gy[i - 1] + (gy[i] - gy[i - 1]) * f; break; }
+        float target = race_bailed_ ? 0.f : y * 127.f;
+        target = std::clamp(target, race_target_ - 1.7f, race_target_ + 1.f);
+        race_target_ = target;
+        const int was = controller_;
+        controller_ = std::clamp(static_cast<int>(race_target_), 0, 127);
+        if ((was <= 70) != (controller_ <= 70)) std::cout << "MUSIC race controller " << controller_ << " (" << race_speed_kmh_ << " km/h): mix " << (controller_ <= 70 ? 'A' : 'B') << '\n';
+    }
     // A song from the environment's playlist: the zone's (DJ on world.mpf, or IPOD) or ipod_playlist.
     void start_world_song() {
         if (zone_ && zone_->dj) start_dj_song(choose_song(*zone_, zone_history_));
@@ -270,7 +391,7 @@ public:
         const auto start = k ? world_.nth_start(1, static_cast<std::uint32_t>(k)) : std::nullopt;
         if (!start) { song_id_ = 0; return; }
         stream_->clear();
-        on_world_ = true;
+        on_world_ = true; on_game_ = false;
         controller_ = dj_controller_;
         song_id_ = id;
         node_ = world_.next(*start, controller_).value_or(0xFFFF);
@@ -283,19 +404,25 @@ public:
     bool zone_latched() const { return zone_latched_; }
     void update(float dt, std::int32_t music_mix_level) {
         if (state_ == kEnvironment && !song_id_ && !paused_) start_world_song();
+        if (state_ == kRace && !paused_) {
+            if (!race_finished_) update_race_intensity();
+            // after WIN / LOSE: a counter per update; past aud_music 0x112AAC36 (250) with no node -> controller 0, state NONE
+            else if (++race_after_ > 250 && node_ < 0) { controller_ = 0; }
+        }
         pump();
         if (song_over() && !paused_) {
             if (state_ == kEnvironment) start_world_song();
             else if (state_ == kPlayer) step_player(+1);
             else if (state_ == kChallenge && !challenge_waiting_)
                 start_song(choose_song(challenge_playlist_.songs.empty() ? ipod_playlist_ : challenge_playlist_, challenge_history_), 0.f);
+            else if (state_ == kRace) song_id_ = 0; // (the ending ran out: silence until EXIT)
             else song_id_ = 0;
         }
         const float level = static_cast<float>(std::clamp(music_mix_level, 0, 32767)) / 32767.f;
         const float gain = level * song_volume_ * track_fade_;
         if (std::abs(gain - last_gain_) > 0.001f || dt <= 0.f) { stream_->set_gain(gain, 0.05f); last_gain_ = gain; }
     }
-    int vol_type() const { return state_ == kPlayer ? 6 : state_ == kChallenge ? 2 : on_world_ ? 3 : 5; } // GetMusicVolType: player -> MusicPlayer, 8 -> Contest, DJ 3
+    int vol_type() const { return state_ == kPlayer ? 6 : state_ == kChallenge ? 2 : state_ == kRace ? 1 : on_world_ ? 3 : 5; } // GetMusicVolType: player -> MusicPlayer, 8 -> Contest, 6 -> Race, DJ 3
     // SFXObj_Music in5: music really playing (mEnableMusic and a PATH node).
     bool playing() const { return song_id_ && !paused_ && node_ >= 0; }
     // The song that started since the last call (the chyron / Music Player refresh).
@@ -305,7 +432,7 @@ public:
     float vu() const { return stream_ ? stream_->vu() : 0.f; } // the Music Master VU (SFXObj_VU input 0)
 
 private:
-    static constexpr int kNone = 2, kEnvironment = 4, kPlayer = 7, kChallenge = 8;
+    static constexpr int kNone = 2, kEnvironment = 4, kRace = 6, kPlayer = 7, kChallenge = 8;
     static constexpr float kPitchRamp = 0.6f; // aud_music field 0x3265D5585CC4B8E5, GetPitchRampTime 8249A058
 
     MusicSegmentLibrary library_;
@@ -320,6 +447,11 @@ private:
     History ipod_history_, challenge_history_, zone_history_;
     MpfProject world_;
     bool on_world_{};          // the current song plays from world.mpf (DJ)
+    MpfProject game_;          // ==== career story ==== game.mpf (race songs)
+    bool on_game_{};           // the current track plays from game.mpf (a race)
+    int race_section_{5}, race_after_{}, repeat_node_{-1}, repeat_count_{};
+    float race_hold_{}, race_target_{75.f}, race_speed_kmh_{};
+    bool race_finished_{}, race_bailed_{};
     int controller_{}, dj_controller_{15}, dj_gate_{};
     float bail_timer_{};
     std::unordered_map<std::uint64_t, Playlist> zone_playlists_;
@@ -336,6 +468,7 @@ private:
     std::uint64_t queued_tag_{};
     std::optional<std::uint32_t> started_;
     int synced_index_{-1};
+    std::vector<bool> player_played_; // ==== LB quick menu ==== Next Track's played history (sub_825E46B0)
     float track_fade_{1.f}; // PATH track volume (the leave-CAC fade)
 
     static int state_for(int mode) { return mode == 0 ? kNone : mode == 2 ? kPlayer : kEnvironment; }
@@ -441,6 +574,7 @@ private:
         const auto start = ipod_.nth_start(1, static_cast<std::uint32_t>(k));
         if (!start) { song_id_ = 0; return; }
         stream_->clear();
+        on_game_ = false;
         song_id_ = id;
         if (volume > 0.f) song_volume_ = volume;
         node_ = ipod_.next(*start, 0).value_or(0xFFFF);
@@ -452,14 +586,33 @@ private:
     }
     // The PATH track: keep one sample queued beyond the one playing.
     void pump() {
-        const MpfProject& project = on_world_ ? world_ : ipod_;
-        const char* set = on_world_ ? "world" : "ipod";
+        const MpfProject& project = on_game_ ? game_ : on_world_ ? world_ : ipod_;
+        const char* set = on_game_ ? "game" : on_world_ ? "world" : "ipod";
         int guard = 0;
-        while (song_id_ && node_ >= 0 && stream_->queued() < 2 && ++guard < 64) {
+        // ==== career story ==== TU3 queues the next sample when less than the track latency is left (PATHI_seeknextnode
+        // 829582A0, latency 3.0 s from musicTweaks; stream buffer 3.5 s): by time, not count. Two pieces were 10-20 s of an
+        // ipod song but only 2.5-3 s of a race song (1.2-1.6 s samples), which ran dry on frame hitches (~8 % of a race).
+        const auto enough = [&] { return stream_->queued() >= 2 && stream_->frames_ahead() >= 44100u * 7u / 2u; };
+        while (song_id_ && node_ >= 0 && !enough() && ++guard < 64) {
             const auto& n = project.nodes()[static_cast<std::size_t>(node_)];
+            // ==== career story ==== a race song's end markers branch on (the intro's to the body; the body's loops back with
+            // repeat 31). PATHI_enternode / nextnode (RECOVERED): a node with repeat R loads the track counter with R and its
+            // branch is decided by the counter (31 .. 1 loop, 0 the end). INFERRED: loaded once per stay on that marker (a
+            // reload on every pass would never end). The other projects keep the earlier stop at an end marker.
+            if (n.end() && on_game_ && !n.branches.empty()) {
+                int decision = controller_;
+                if (n.repeat > 0) {
+                    if (repeat_node_ != node_) { repeat_node_ = node_; repeat_count_ = n.repeat; }
+                    decision = repeat_count_;
+                    repeat_count_ = std::max(0, repeat_count_ - 1);
+                }
+                const auto next = project.next(static_cast<std::uint16_t>(node_), decision);
+                node_ = next && *next < project.nodes().size() ? *next : -1;
+                continue;
+            }
             if (n.end()) { node_ = -1; break; }
             // index 0xFFFE: a random decision controller for this node's branch (PATHI_nextnode); 0xFFFD: trigger (none present)
-            const bool control = n.index == 0xFFFE || n.index == 0xFFFD;
+            const bool control = n.index == 0xFFFE || n.index == 0xFFFD || n.index == 0xFFFC; // (0xFFFC: game.mpf's sample-less hop)
             if (!n.start() && !control) {
                 auto pcm = library_.segment(set, n.index);
                 if (!pcm) { std::cout << "MUSIC missing segment " << set << '/' << n.index << '\n'; node_ = -1; break; }
@@ -484,7 +637,7 @@ private:
     // MusicCore::ResetStream: pitch back to 1.0 over the ramp time, queued events cleared.
     void reset_stream() {
         stream_->clear();
-        song_id_ = 0; node_ = -1; on_world_ = false; controller_ = 0;
+        song_id_ = 0; node_ = -1; on_world_ = false; on_game_ = false; controller_ = 0; repeat_node_ = -1;
         paused_ = false;
         stream_->set_pitch(1.f, kPitchRamp);
     }

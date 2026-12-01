@@ -493,6 +493,194 @@ struct MeshData {
     std::string provenance;
 };
 
+// The material groups of every material table in arena order (ParkModelLibrary::load; decode_arena_meshes).
+struct MaterialGroups { std::vector<Group> groups; std::vector<std::optional<std::size_t>> of_material; };
+MaterialGroups material_groups(std::span<const std::uint8_t> bytes, const Rx2Arena& arena) {
+    // material groups over every material table in arena order, split at each Name record
+    MaterialGroups mg;
+    auto& groups = mg.groups;
+    auto& group_of_material = mg.of_material;
+    group_of_material.resize(arena.materials.size());
+    static const std::set<std::string, std::less<>> scalar_names{"detailNormalUVScale", "macroOverlayUVScale", "macroOverlayOpacity", "uAnimationSpeed", "vAnimationSpeed"};
+    for (std::size_t mi = 0; mi < arena.materials.size(); ++mi) {
+        const auto& m = arena.materials[mi];
+        const std::size_t table = arena.dictionary.at(m.table_dict_index).ptr;
+        for (const auto& p : m.params) {
+            if (p.name == "Name") {
+                groups.emplace_back();
+                groups.back().name_guid = (std::uint64_t(p.words[4]) << 32) | p.words[5];
+                if (!group_of_material[mi]) group_of_material[mi] = groups.size() - 1;
+            }
+            if (groups.empty()) continue; // records before the first Name belong to no group (the old grouping drops them)
+            Group& g = groups.back();
+            std::string value;
+            if (scalar_names.contains(p.name) || p.type_word == kRx2ParamFloat) value = python_repr(double(std::bit_cast<float>(p.words[4])));
+            else value = cstring(bytes, table + p.words[6]);
+            auto it = std::find_if(g.parameters.begin(), g.parameters.end(), [&](const RetailParameter& q) { return q.name == p.name; });
+            if (it == g.parameters.end()) { g.parameters.push_back({p.name, {}}); it = g.parameters.end() - 1; }
+            it->values.push_back(std::move(value));
+            g.ids[p.name] = (std::uint64_t(p.words[4]) << 32) | p.words[5];
+        }
+    }
+
+    return mg;
+}
+
+// One mesh of the arena (descriptor `mi`), decoded as a park model mesh; nullopt for a mesh that is skipped (no stride / vertices /
+// position), with the reason in `notes`. `lo` / `hi` grow by its positions.
+std::optional<MeshData> decode_mesh(std::span<const std::uint8_t> bytes, const Rx2Arena& arena, std::size_t mi, const MaterialGroups& mg,
+                                    const std::string& asset, const std::string& asset_tag, std::vector<std::string>& notes,
+                                    std::array<float, 3>& lo, std::array<float, 3>& hi) {
+    const auto& groups = mg.groups;
+    const auto& group_of_material = mg.of_material;
+    const auto& mesh = arena.meshes[mi];
+    const auto& decl = arena.declarations.at(mesh.declaration_index);
+    const std::size_t stride = decl.stride(), count = mesh.vertices.count;
+    if (!stride || !count) { notes.push_back("mesh " + std::to_string(mi) + ": stride " + std::to_string(stride) + ", " + std::to_string(count) + " vertices (buffer " + std::to_string(mesh.vertices.data_size) + " bytes)"); return std::nullopt; }
+    const XenosVertexElement* pos = nullptr;
+    const XenosVertexElement* uv = nullptr;
+    std::vector<std::pair<std::size_t, const XenosVertexElement*>> texcoords; // retail_lightmap_uv._texture_coordinates order
+    for (std::size_t k = 0; k < decl.elements.size(); ++k) {
+        const auto& e = decl.elements[k];
+        if (e.stream != 0) continue;
+        if (e.usage == 0 && !pos) pos = &e;
+        if (e.usage == 5) {
+            if (e.usage_index == 0 && !uv) uv = &e;
+            texcoords.emplace_back(k, &e);
+        }
+    }
+    std::stable_sort(texcoords.begin(), texcoords.end(), [](const auto& a, const auto& b) { return a.second->usage_index < b.second->usage_index; });
+    if (!pos) { notes.push_back("mesh " + std::to_string(mi) + ": no position element"); return std::nullopt; }
+    const auto element = [&](std::size_t v, const XenosVertexElement& e, float* out) {
+        return read_element(bytes, std::size_t(mesh.vertices.data_offset) + v * stride + e.offset, e, out);
+    };
+    MeshData md;
+    md.index = mi;
+    md.vertices.resize(count);
+    float tmp[4];
+    for (std::size_t v = 0; v < count; ++v) {
+        if (element(v, *pos, tmp) < 3) fail(asset + " mesh " + std::to_string(mi) + ": position format " + std::to_string(pos->gpu_format()) + " not read");
+        for (int k = 0; k < 3; ++k) md.vertices[v].position[k] = finite(tmp[k]);
+    }
+    // uv (TEXCOORD0.xy) and decal uv (TEXCOORD0.zw of a 4-component first texcoord), v flipped as map_writer stores them
+    const XenosVertexElement* decal = nullptr;
+    if (!texcoords.empty() && (texcoords.front().second->gpu_format() == 32 || texcoords.front().second->gpu_format() == 38)) decal = texcoords.front().second;
+    if (uv && !element(0, *uv, tmp)) { notes.push_back("mesh " + std::to_string(mi) + ": uv format " + std::to_string(uv->gpu_format()) + " not read"); uv = nullptr; }
+    if (!uv) notes.push_back("mesh " + std::to_string(mi) + ": no TEXCOORD0 (uv 0)");
+    for (std::size_t v = 0; v < count; ++v) {
+        auto& out = md.vertices[v];
+        float u0 = 0.f, v0 = 0.f;
+        if (uv) { element(v, *uv, tmp); u0 = finite(tmp[0]); v0 = finite(tmp[1]); }
+        out.uv[0] = u0; out.uv[1] = 1.f - v0;
+        out.lightmap_uv[0] = out.uv[0]; out.lightmap_uv[1] = out.uv[1];
+        if (decal) {
+            element(v, *decal, tmp);
+            out.decal_uv[0] = finite(tmp[2]); out.decal_uv[1] = 1.f - finite(tmp[3]);
+        } else { out.decal_uv[0] = out.uv[0]; out.decal_uv[1] = out.uv[1]; }
+        for (int k = 0; k < 3; ++k) { lo[std::size_t(k)] = std::min(lo[std::size_t(k)], out.position[k]); hi[std::size_t(k)] = std::max(hi[std::size_t(k)], out.position[k]); }
+    }
+    // triangles from the descriptor's ranges; a triangle with an index past the buffer is dropped (as the old parser does)
+    const auto index = [&](std::uint32_t n) -> std::uint32_t {
+        const std::size_t at = std::size_t(mesh.indices.data_offset) + std::size_t(n) * (mesh.indices.is32 ? 4 : 2);
+        return mesh.indices.is32 ? be32(bytes, at) : be16(bytes, at);
+    };
+    const auto emit = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+        if (a >= count || b >= count || c >= count) return;
+        md.faces.insert(md.faces.end(), {a, b, c});
+    };
+    for (const auto& r : mesh.ranges) {
+        if (r.primitive_type == 4)
+            for (std::uint32_t j = 0; j + 2 < r.index_count; j += 3) emit(index(r.start_index + j), index(r.start_index + j + 1), index(r.start_index + j + 2));
+        else if (r.primitive_type == 5)
+            for (std::uint32_t j = 0; j + 2 < r.index_count; ++j) {
+                auto a = index(r.start_index + j), b = index(r.start_index + j + 1);
+                const auto c = index(r.start_index + j + 2);
+                if (a == b || b == c || a == c) continue;
+                if (j & 1u) std::swap(a, b);
+                emit(a, b, c);
+            }
+        else notes.push_back("mesh " + std::to_string(mi) + ": primitive type " + std::to_string(r.primitive_type) + " not read");
+    }
+    // vertex frame (convert_park_objects.park_frame, then map_writer's normalise / tangent quantisation)
+    std::array<std::vector<Vec3>, 8> streams;
+    for (const auto& e : decl.elements) {
+        if (e.stream != 0 || (e.usage != 3 && e.usage != 6 && e.usage != 7) || e.gpu_format() != 16) continue;
+        auto& s = streams[e.usage];
+        s.assign(count, Vec3{});
+        for (std::size_t v = 0; v < count; ++v) { element(v, e, tmp); s[v] = {tmp[0], tmp[1], tmp[2]}; }
+    }
+    bool framed = false;
+    if (!streams[6].empty() && (!streams[3].empty() || !streams[7].empty())) {
+        std::vector<Vec3> normal(count);
+        bool ok = true;
+        for (std::size_t v = 0; v < count && ok; ++v) {
+            normal[v] = !streams[3].empty() ? streams[3][v] : cross(streams[6][v], streams[7][v]);
+            const float length = norm(normal[v]);
+            if (!(length > 1e-6f)) ok = false;
+            else for (auto& c : normal[v]) c /= length;
+        }
+        if (ok) {
+            framed = true;
+            for (std::size_t v = 0; v < count; ++v) {
+                const Vec3 n = normalise(normal[v]);
+                const Vec3& t0 = streams[6][v];
+                const float d = t0[0] * n[0] + t0[1] * n[1] + t0[2] * n[2];
+                const Vec3 t{t0[0] - n[0] * d, t0[1] - n[1] * d, t0[2] - n[2] * d};
+                const float sign = norm(t) < 1e-12f ? 0.f : 1.f;
+                const Vec3 b = cross(n, normalise(t));
+                auto& out = md.vertices[v];
+                for (int k = 0; k < 3; ++k) {
+                    out.normal[k] = n[std::size_t(k)];
+                    out.tangent_frame[k] = static_cast<std::int8_t>(std::nearbyint(std::clamp(b[std::size_t(k)] * sign, -1.f, 1.f) * 127.f));
+                }
+                out.tangent_frame[3] = static_cast<std::int8_t>(std::nearbyint(sign * 127.f));
+            }
+        }
+    }
+    if (!framed) { // mdl_parser._compute_vertex_normals, then map_writer.normalise; zero frame
+        std::vector<Vec3> sum(count, Vec3{});
+        std::vector<Vec3> face_normal(md.faces.size() / 3);
+        for (std::size_t f = 0; f < face_normal.size(); ++f) {
+            const auto* p0 = md.vertices[md.faces[3 * f]].position;
+            const auto* p1 = md.vertices[md.faces[3 * f + 1]].position;
+            const auto* p2 = md.vertices[md.faces[3 * f + 2]].position;
+            Vec3 n = cross({p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]}, {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]});
+            const float l = norm(n);
+            if (l > 1e-12f) for (auto& c : n) c /= l;
+            face_normal[f] = n;
+        }
+        for (std::size_t corner = 0; corner < 3; ++corner)
+            for (std::size_t f = 0; f < face_normal.size(); ++f)
+                for (std::size_t k = 0; k < 3; ++k) sum[md.faces[3 * f + corner]][k] += face_normal[f][k];
+        for (std::size_t v = 0; v < count; ++v) {
+            Vec3 n = sum[v];
+            const float l = norm(n);
+            if (l > 1e-12f) for (auto& c : n) c /= l;
+            n = normalise(n);
+            for (int k = 0; k < 3; ++k) md.vertices[v].normal[k] = n[std::size_t(k)];
+        }
+    }
+    // material group: the descriptor's handle -> subreference -> material entry (RECOVERED), else the import GUID
+    if (mesh.material_index && group_of_material[*mesh.material_index]) md.group = group_of_material[*mesh.material_index];
+    else if (mesh.material_import_guid) {
+        for (std::size_t g = 0; g < groups.size(); ++g) if (groups[g].name_guid == *mesh.material_import_guid) { md.group = g; break; }
+    }
+    if (!md.group) notes.push_back("mesh " + std::to_string(mi) + ": material handle unresolved (no retail block)");
+    else {
+        const Group& g = groups[*md.group];
+        for (const char* channel : kChannels)
+            if (names_texture(g.first(channel)))
+                if (const auto id = g.ids.find(channel); id != g.ids.end()) md.roles[channel] = id->second;
+    }
+    char provenance[256];
+    std::snprintf(provenance, sizeof provenance,
+                  "{\"asset_id\": \"%s\", \"mesh_index\": %zu, \"source_offsets\": {\"mesh_info\": %llu, \"vertex_buffer\": %llu, \"face_buffer\": %llu}}",
+                  asset_tag.c_str(), mi, static_cast<unsigned long long>(decl.offset), static_cast<unsigned long long>(mesh.vertices.data_offset),
+                  static_cast<unsigned long long>(mesh.indices.data_offset));
+    md.provenance = provenance;
+    return md;
+}
+
 } // namespace
 
 // ================================================================ library
@@ -598,182 +786,14 @@ ParkModel ParkModelLibrary::load(std::uint64_t arena_id, const ParkModelOptions&
     model.archive = archive.path().filename().string();
     const std::string asset_tag = "0x" + sha256_hex(bytes).substr(0, 16); // the writer's model asset_id
 
-    // material groups over every material table in arena order, split at each Name record
-    std::vector<Group> groups;
-    std::vector<std::optional<std::size_t>> group_of_material(arena.materials.size());
-    static const std::set<std::string, std::less<>> scalar_names{"detailNormalUVScale", "macroOverlayUVScale", "macroOverlayOpacity", "uAnimationSpeed", "vAnimationSpeed"};
-    for (std::size_t mi = 0; mi < arena.materials.size(); ++mi) {
-        const auto& m = arena.materials[mi];
-        const std::size_t table = arena.dictionary.at(m.table_dict_index).ptr;
-        for (const auto& p : m.params) {
-            if (p.name == "Name") {
-                groups.emplace_back();
-                groups.back().name_guid = (std::uint64_t(p.words[4]) << 32) | p.words[5];
-                if (!group_of_material[mi]) group_of_material[mi] = groups.size() - 1;
-            }
-            if (groups.empty()) continue; // records before the first Name belong to no group (the old grouping drops them)
-            Group& g = groups.back();
-            std::string value;
-            if (scalar_names.contains(p.name) || p.type_word == kRx2ParamFloat) value = python_repr(double(std::bit_cast<float>(p.words[4])));
-            else value = cstring(bytes, table + p.words[6]);
-            auto it = std::find_if(g.parameters.begin(), g.parameters.end(), [&](const RetailParameter& q) { return q.name == p.name; });
-            if (it == g.parameters.end()) { g.parameters.push_back({p.name, {}}); it = g.parameters.end() - 1; }
-            it->values.push_back(std::move(value));
-            g.ids[p.name] = (std::uint64_t(p.words[4]) << 32) | p.words[5];
-        }
-    }
+    const MaterialGroups mg = material_groups(bytes, arena);
+    const auto& groups = mg.groups;
 
     // meshes
     std::vector<MeshData> meshes;
     std::array<float, 3> lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
-    for (std::size_t mi = 0; mi < arena.meshes.size(); ++mi) {
-        const auto& mesh = arena.meshes[mi];
-        const auto& decl = arena.declarations.at(mesh.declaration_index);
-        const std::size_t stride = decl.stride(), count = mesh.vertices.count;
-        if (!stride || !count) continue;
-        const XenosVertexElement* pos = nullptr;
-        const XenosVertexElement* uv = nullptr;
-        std::vector<std::pair<std::size_t, const XenosVertexElement*>> texcoords; // retail_lightmap_uv._texture_coordinates order
-        for (std::size_t k = 0; k < decl.elements.size(); ++k) {
-            const auto& e = decl.elements[k];
-            if (e.stream != 0) continue;
-            if (e.usage == 0 && !pos) pos = &e;
-            if (e.usage == 5) {
-                if (e.usage_index == 0 && !uv) uv = &e;
-                texcoords.emplace_back(k, &e);
-            }
-        }
-        std::stable_sort(texcoords.begin(), texcoords.end(), [](const auto& a, const auto& b) { return a.second->usage_index < b.second->usage_index; });
-        if (!pos) { model.notes.push_back("mesh " + std::to_string(mi) + ": no position element"); continue; }
-        const auto element = [&](std::size_t v, const XenosVertexElement& e, float* out) {
-            return read_element(bytes, std::size_t(mesh.vertices.data_offset) + v * stride + e.offset, e, out);
-        };
-        MeshData md;
-        md.index = mi;
-        md.vertices.resize(count);
-        float tmp[4];
-        for (std::size_t v = 0; v < count; ++v) {
-            if (element(v, *pos, tmp) < 3) fail(asset + " mesh " + std::to_string(mi) + ": position format " + std::to_string(pos->gpu_format()) + " not read");
-            for (int k = 0; k < 3; ++k) md.vertices[v].position[k] = finite(tmp[k]);
-        }
-        // uv (TEXCOORD0.xy) and decal uv (TEXCOORD0.zw of a 4-component first texcoord), v flipped as map_writer stores them
-        const XenosVertexElement* decal = nullptr;
-        if (!texcoords.empty() && (texcoords.front().second->gpu_format() == 32 || texcoords.front().second->gpu_format() == 38)) decal = texcoords.front().second;
-        if (uv && !element(0, *uv, tmp)) { model.notes.push_back("mesh " + std::to_string(mi) + ": uv format " + std::to_string(uv->gpu_format()) + " not read"); uv = nullptr; }
-        if (!uv) model.notes.push_back("mesh " + std::to_string(mi) + ": no TEXCOORD0 (uv 0)");
-        for (std::size_t v = 0; v < count; ++v) {
-            auto& out = md.vertices[v];
-            float u0 = 0.f, v0 = 0.f;
-            if (uv) { element(v, *uv, tmp); u0 = finite(tmp[0]); v0 = finite(tmp[1]); }
-            out.uv[0] = u0; out.uv[1] = 1.f - v0;
-            out.lightmap_uv[0] = out.uv[0]; out.lightmap_uv[1] = out.uv[1];
-            if (decal) {
-                element(v, *decal, tmp);
-                out.decal_uv[0] = finite(tmp[2]); out.decal_uv[1] = 1.f - finite(tmp[3]);
-            } else { out.decal_uv[0] = out.uv[0]; out.decal_uv[1] = out.uv[1]; }
-            for (int k = 0; k < 3; ++k) { lo[std::size_t(k)] = std::min(lo[std::size_t(k)], out.position[k]); hi[std::size_t(k)] = std::max(hi[std::size_t(k)], out.position[k]); }
-        }
-        // triangles from the descriptor's ranges; a triangle with an index past the buffer is dropped (as the old parser does)
-        const auto index = [&](std::uint32_t n) -> std::uint32_t {
-            const std::size_t at = std::size_t(mesh.indices.data_offset) + std::size_t(n) * (mesh.indices.is32 ? 4 : 2);
-            return mesh.indices.is32 ? be32(bytes, at) : be16(bytes, at);
-        };
-        const auto emit = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
-            if (a >= count || b >= count || c >= count) return;
-            md.faces.insert(md.faces.end(), {a, b, c});
-        };
-        for (const auto& r : mesh.ranges) {
-            if (r.primitive_type == 4)
-                for (std::uint32_t j = 0; j + 2 < r.index_count; j += 3) emit(index(r.start_index + j), index(r.start_index + j + 1), index(r.start_index + j + 2));
-            else if (r.primitive_type == 5)
-                for (std::uint32_t j = 0; j + 2 < r.index_count; ++j) {
-                    auto a = index(r.start_index + j), b = index(r.start_index + j + 1);
-                    const auto c = index(r.start_index + j + 2);
-                    if (a == b || b == c || a == c) continue;
-                    if (j & 1u) std::swap(a, b);
-                    emit(a, b, c);
-                }
-            else model.notes.push_back("mesh " + std::to_string(mi) + ": primitive type " + std::to_string(r.primitive_type) + " not read");
-        }
-        // vertex frame (convert_park_objects.park_frame, then map_writer's normalise / tangent quantisation)
-        std::array<std::vector<Vec3>, 8> streams;
-        for (const auto& e : decl.elements) {
-            if (e.stream != 0 || (e.usage != 3 && e.usage != 6 && e.usage != 7) || e.gpu_format() != 16) continue;
-            auto& s = streams[e.usage];
-            s.assign(count, Vec3{});
-            for (std::size_t v = 0; v < count; ++v) { element(v, e, tmp); s[v] = {tmp[0], tmp[1], tmp[2]}; }
-        }
-        bool framed = false;
-        if (!streams[6].empty() && (!streams[3].empty() || !streams[7].empty())) {
-            std::vector<Vec3> normal(count);
-            bool ok = true;
-            for (std::size_t v = 0; v < count && ok; ++v) {
-                normal[v] = !streams[3].empty() ? streams[3][v] : cross(streams[6][v], streams[7][v]);
-                const float length = norm(normal[v]);
-                if (!(length > 1e-6f)) ok = false;
-                else for (auto& c : normal[v]) c /= length;
-            }
-            if (ok) {
-                framed = true;
-                for (std::size_t v = 0; v < count; ++v) {
-                    const Vec3 n = normalise(normal[v]);
-                    const Vec3& t0 = streams[6][v];
-                    const float d = t0[0] * n[0] + t0[1] * n[1] + t0[2] * n[2];
-                    const Vec3 t{t0[0] - n[0] * d, t0[1] - n[1] * d, t0[2] - n[2] * d};
-                    const float sign = norm(t) < 1e-12f ? 0.f : 1.f;
-                    const Vec3 b = cross(n, normalise(t));
-                    auto& out = md.vertices[v];
-                    for (int k = 0; k < 3; ++k) {
-                        out.normal[k] = n[std::size_t(k)];
-                        out.tangent_frame[k] = static_cast<std::int8_t>(std::nearbyint(std::clamp(b[std::size_t(k)] * sign, -1.f, 1.f) * 127.f));
-                    }
-                    out.tangent_frame[3] = static_cast<std::int8_t>(std::nearbyint(sign * 127.f));
-                }
-            }
-        }
-        if (!framed) { // mdl_parser._compute_vertex_normals, then map_writer.normalise; zero frame
-            std::vector<Vec3> sum(count, Vec3{});
-            std::vector<Vec3> face_normal(md.faces.size() / 3);
-            for (std::size_t f = 0; f < face_normal.size(); ++f) {
-                const auto* p0 = md.vertices[md.faces[3 * f]].position;
-                const auto* p1 = md.vertices[md.faces[3 * f + 1]].position;
-                const auto* p2 = md.vertices[md.faces[3 * f + 2]].position;
-                Vec3 n = cross({p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]}, {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]});
-                const float l = norm(n);
-                if (l > 1e-12f) for (auto& c : n) c /= l;
-                face_normal[f] = n;
-            }
-            for (std::size_t corner = 0; corner < 3; ++corner)
-                for (std::size_t f = 0; f < face_normal.size(); ++f)
-                    for (std::size_t k = 0; k < 3; ++k) sum[md.faces[3 * f + corner]][k] += face_normal[f][k];
-            for (std::size_t v = 0; v < count; ++v) {
-                Vec3 n = sum[v];
-                const float l = norm(n);
-                if (l > 1e-12f) for (auto& c : n) c /= l;
-                n = normalise(n);
-                for (int k = 0; k < 3; ++k) md.vertices[v].normal[k] = n[std::size_t(k)];
-            }
-        }
-        // material group: the descriptor's handle -> subreference -> material entry (RECOVERED), else the import GUID
-        if (mesh.material_index && group_of_material[*mesh.material_index]) md.group = group_of_material[*mesh.material_index];
-        else if (mesh.material_import_guid) {
-            for (std::size_t g = 0; g < groups.size(); ++g) if (groups[g].name_guid == *mesh.material_import_guid) { md.group = g; break; }
-        }
-        if (!md.group) model.notes.push_back("mesh " + std::to_string(mi) + ": material handle unresolved (no retail block)");
-        else {
-            const Group& g = groups[*md.group];
-            for (const char* channel : kChannels)
-                if (names_texture(g.first(channel)))
-                    if (const auto id = g.ids.find(channel); id != g.ids.end()) md.roles[channel] = id->second;
-        }
-        char provenance[256];
-        std::snprintf(provenance, sizeof provenance,
-                      "{\"asset_id\": \"%s\", \"mesh_index\": %zu, \"source_offsets\": {\"mesh_info\": %llu, \"vertex_buffer\": %llu, \"face_buffer\": %llu}}",
-                      asset_tag.c_str(), mi, static_cast<unsigned long long>(decl.offset), static_cast<unsigned long long>(mesh.vertices.data_offset),
-                      static_cast<unsigned long long>(mesh.indices.data_offset));
-        md.provenance = provenance;
-        meshes.push_back(std::move(md));
-    }
+    for (std::size_t mi = 0; mi < arena.meshes.size(); ++mi)
+        if (auto md = decode_mesh(bytes, arena, mi, mg, asset, asset_tag, model.notes, lo, hi)) meshes.push_back(std::move(*md));
 
     // textures: one per distinct bound id, sorted by name (map_writer's one-based ids)
     std::map<std::string, std::shared_ptr<const Cached>> used;
@@ -917,6 +937,27 @@ SkateMap load_park_model(std::span<const BigArchive* const> archives, std::uint6
 
 SkateMap load_park_model(std::span<const BigArchive* const> archives, const DropperCatalogItem& recipe_item, const ParkModelOptions& options) {
     return load_park_model(archives, recipe_item.arena_id, options);
+}
+
+std::vector<ArenaMesh> decode_arena_meshes(std::span<const std::uint8_t> bytes, std::span<const std::uint32_t> descriptors, std::vector<std::string>* why) {
+    const auto arena = parse_rx2(bytes, "dmo pack");
+    const MaterialGroups mg = material_groups(bytes, arena);
+    std::vector<std::string> notes;
+    std::array<float, 3> lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+    std::vector<ArenaMesh> out;
+    for (std::size_t mi = 0; mi < arena.meshes.size(); ++mi) {
+        if (std::find(descriptors.begin(), descriptors.end(), arena.meshes[mi].descriptor_dict_index) == descriptors.end()) continue;
+        auto md = decode_mesh(bytes, arena, mi, mg, "dmo pack", "dmo pack", notes, lo, hi);
+        if (!md || md->faces.empty()) { if (why) why->push_back("mesh " + std::to_string(mi) + (md ? ": no triangles" : ": skipped")); continue; }
+        ArenaMesh m;
+        m.vertices = std::move(md->vertices);
+        m.indices = std::move(md->faces);
+        if (const auto d = md->roles.find("diffuse"); d != md->roles.end()) m.diffuse = d->second;
+        else if (const auto tr = md->roles.find("transparent"); tr != md->roles.end()) m.diffuse = tr->second;
+        out.push_back(std::move(m));
+    }
+    if (why) why->insert(why->end(), notes.begin(), notes.end());
+    return out;
 }
 
 std::optional<SkateTexture> decode_park_texture(std::span<const std::uint8_t> rx2, ParkTextureInfo* info, std::string* error) {

@@ -128,7 +128,7 @@ void on_player_time(const SavePlayerTime&);
 void on_progression_location(const SaveProgressionLocation&);
 
 // The Edit Skaters team screen's saved state (TeamManagementScreen): the team name and logo (TeamData) and the player's name
-// (ProfileData's profile name, also team member 0's name).
+// (ProfileData's profile name; TeamData member record 0 is teammate 1's name, not the player's).
 struct TeamProfile {
     std::string team_name, player_name;
     std::uint64_t logo = 0;                          // challenge_team_logos key (attrib_hash64(logo name))

@@ -597,6 +597,9 @@ struct ContactInputs {
     // ==== DMO physics ==== the board's +0x20C0 bit 0x40 (the possession alignment is on) and +0x414 (its flag_1044) for 82C07D20's
     // group-12 case (BoardGround::update; the off-board owner's LiveState)
     bool board_alignment_active{}, board_alignment_flag_1044{};
+    // ==== nate pop ==== SkateboardController +448 == 1 (HoldSkateboard 82D75370: the board is in the hand), read by
+    // Update4_PostEngineAdjust 82DB6D5C..6D90 for Skeleton::UpdatePostPhysics' partial-ragdoll request.
+    bool board_held{};
 };
 inline V body_v4(const research::BodyWords& b, std::size_t o) { return {rf::bits(b[o]), rf::bits(b[o + 1]), rf::bits(b[o + 2]), 0.f}; }
 inline void observe_contacts(Owner& o, const research::SkaterAssembly& actor, const Processed& p, const ContactInputs& in) {
@@ -731,7 +734,12 @@ inline void observe_contacts(Owner& o, const research::SkaterAssembly& actor, co
     ci.disable_ground_filter = (p.flags_2472 & 0x8000u) != 0u;
     ci.ai_collision_scalar = (p.flags_2472 & 0x1000'0000u) != 0u;
     ci.offboard = in.offboard; ci.entering_offboard = in.entering_offboard; ci.category_600 = false; // ==== offboard ==== (no plants: category 600 false)
-    ci.request_partial_ragdoll = false; // HOST: no skateboard controller partial request
+    // ==== nate pop ==== Update4_PostEngineAdjust 82DB6CF0 (RECOVERED): after Skateboard::UpdatePostPhysics (82DB6D1C, this
+    // tick's contact count), request = SkateboardController +448 == 1 (held) && SkateboardBody +0x364 (any part in contact)
+    // != 0, passed to Skeleton::UpdatePostPhysics 82BD80D8 -> SkeletonCollision info +0x5A: the timer restarts and the bone
+    // drives go soft for CollisionEffectTime. In recordings: the tick a carried board touches down (run-jump mounts, get-offs,
+    // some take-offs with the board in the hand); Processed2484 bit 26 is this timer running.
+    ci.request_partial_ragdoll = in.board_held && o.board_ground.part_contact_count != 0;
     ci.pose = &pose;
     ci.velocities = &record_velocities;
     ci.part_weights = &part_weights;

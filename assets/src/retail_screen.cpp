@@ -164,7 +164,11 @@ AptValue RetailScreen::global(std::string_view name) {
     if (name == "Platform_PS3") return AptValue::of(1);
     if (name == "Screen_Width") return AptValue::of(1280);
     if (name == "Screen_Height") return AptValue::of(720);
-    if (name == "PS3_UseCircleEnter" || name == "DEMOMode" || name == "PALMode") return AptValue::of(false);
+    if (name == "PS3_UseCircleEnter" || name == "DEMOMode") return AptValue::of(false);
+    // ==== startup sequence ==== main.swf's UpdatePALMode("true") (FrontEndManager init sub_825D9450) when LanguageManager.mRegion != 0,
+    // which is XGetGameRegion() != 0xFF (NTSC-U only): the retail default.xex's region field is 0xFFFFFFFF, so PAL: bootflow/esrb plays
+    // its "pal" frame (the skate 3 logo and the (c) line, no ESRB rating), as the user's retail capture shows.
+    if (name == "PALMode") return AptValue::of(true);
     if (const auto key = keys.codes.find(name); key != keys.codes.end()) return AptValue::of(static_cast<double>(key->second)); // _global.AptUp ...
     if (name.starts_with("FE_SOUND_")) return AptValue::of(std::string(name)); // INFERRED (as the challenge map): the cue Audio.PlaySound receives
     if (!name.empty() && name[0] >= 'A' && name[0] <= 'Z') missing_.insert("global " + std::string(name)); // a native object nothing provides
@@ -225,7 +229,7 @@ AptValue RetailScreen::invoke(const AptValue& object, std::string_view method, s
         return {};
     }
     if (name == "LetterBox") return {}; // letterbox bars are not routed here
-    if (name == "FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (name == "FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (name == "HUDComponents" && method == "PlayerStance_IsRegular") return AptValue::of(regular_stance);
     if (name == "FELanguage" && method == "GetLocalizedFormatString" && !args.empty()) { // 0x825AA8B8: (key, count, values...)
         std::vector<std::u16string> values;

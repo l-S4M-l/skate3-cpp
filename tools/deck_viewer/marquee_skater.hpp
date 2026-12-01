@@ -163,14 +163,18 @@ inline std::string marquee_id_path(std::string_view folder, std::uint64_t id) {
     return std::string(folder) + hex + ".rx2";
 }
 
-// The recipe built in memory. Throws when the recipe is missing or no part can be read.
-inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std::string_view recipe, const assets::CasBankContext& banks) {
+// The recipe built in memory. Throws when the recipe is missing or no part can be read. `category`: the recipe folder and content
+// root, "marquee" (marquee.big) or "livingworld" (livingworld.big: pedestrians and the cutscene props, zprop_*; TU3
+// Character::GetRecipeFileName 82C21F40 builds data/content/recipe/<category>/<name>, the same composite-asset layout).
+inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std::string_view recipe, const assets::CasBankContext& banks,
+                                          std::string_view category = "marquee") {
+    const std::string root = "data/content/" + std::string(category) + "/";
     const auto read = [&](const std::string& path) {
         const auto* entry = marquee.find(path);
-        if (!entry) throw std::runtime_error("marquee.big has no " + path);
+        if (!entry) throw std::runtime_error(std::string(category) + ".big has no " + path);
         return marquee.read(*entry);
     };
-    const auto xml = read("data/content/recipe/marquee/" + std::string(recipe) + ".xml");
+    const auto xml = read("data/content/recipe/" + std::string(category) + "/" + std::string(recipe) + ".xml");
     const auto db = assets::parse_cas_db(std::string_view(reinterpret_cast<const char*>(xml.data()), xml.size()));
     MarqueeSkater out;
     std::vector<assets::CasPartGeometry> parts;
@@ -182,7 +186,7 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
     for (const auto asset : order) {
         const auto& m = db.models.at(asset);
         if (!m.lod0_arena) continue;
-        const std::string folder = "data/content/marquee/model/" + std::string(recipe) + "/" + m.slot + "/";
+        const std::string folder = root + "model/" + std::string(recipe) + "/" + m.slot + "/";
         assets::CasPartGeometry g;
         try { g = assets::read_cas_part_geometry(read(marquee_id_path(folder, m.lod0_arena)), m.slot, false); }
         catch (const std::exception& e) { out.notes.push_back(m.slot + ": " + e.what()); continue; }
@@ -197,8 +201,8 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
             const assets::SkateTexture* diffuse = nullptr;
             for (const auto& [channel, id] : material->textures) {
                 if (channel != "diffuse" && channel != "normal" && channel != "specular" && channel != "alpha" && channel != "decal" && channel != "decal2") continue;
-                const auto* entry = marquee.find(marquee_id_path("data/content/marquee/texture/", id));
-                if (!entry) { out.notes.push_back(m.slot + " " + channel + ": texture not in marquee.big"); continue; }
+                const auto* entry = marquee.find(marquee_id_path(root + "texture/", id));
+                if (!entry) { out.notes.push_back(m.slot + " " + channel + ": texture not in " + std::string(category) + ".big"); continue; }
                 in.textures.emplace_back(channel, assets::decode_cas_texture(marquee.read(*entry), "Retail_" + m.slot + "_" + channel));
                 if (channel == "alpha") masked.push_back("Retail_" + m.slot);
             }
@@ -220,7 +224,7 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
             ropa.push_back(material && material->shader.size() > 5 && material->shader.ends_with("_ropa"));
         }
     }
-    if (parts.empty()) throw std::runtime_error("marquee recipe " + std::string(recipe) + ": no part model could be read");
+    if (parts.empty()) throw std::runtime_error(std::string(category) + " recipe " + std::string(recipe) + ": no part model could be read");
     std::vector<const assets::CasPartGeometry*> raw;
     for (const auto& p : parts) raw.push_back(&p);
     out.model = assets::compose_cas_skater(raw, assets::CasMorphValues{}, {}, ropa);
@@ -239,13 +243,15 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
 // when a build is needed.
 template <class Banks>
 std::optional<std::filesystem::path> marquee_skater_cached(const std::string& recipe, const std::filesystem::path& marquee_big, Banks&& banks,
-                                                           const std::filesystem::path& dir, const std::optional<std::array<float, 4>>& board_settings) {
+                                                           const std::filesystem::path& dir, const std::optional<std::array<float, 4>>& board_settings,
+                                                           std::string_view category = "marquee") {
     std::error_code ec;
     const auto model = dir / (recipe + ".s3skater");
     const auto base = (dir / recipe).string();
     std::ostringstream key;
     key << "marquee_skater 3\n" << std::filesystem::absolute(marquee_big, ec).string() << '\n' << skate3::io::file_size(marquee_big, ec) << '\n'
         << skate3::io::last_write_time(marquee_big, ec).time_since_epoch().count() << '\n' << (board_settings ? "board\n" : "no board\n");
+    if (category != "marquee") key << category << '\n'; // (a marquee build's key is unchanged: its caches stay valid)
     {
         skate3::io::ifstream in(base + ".key", std::ios::binary);
         std::stringstream had;
@@ -259,7 +265,7 @@ std::optional<std::filesystem::path> marquee_skater_cached(const std::string& re
         const assets::CasBankContext* context = banks();
         if (!context) throw std::runtime_error("no native bank inputs (db.big + shaders_final.big)");
         const assets::BigArchive big(marquee_big);
-        const auto built = build_marquee_skater(big, recipe, *context);
+        const auto built = build_marquee_skater(big, recipe, *context, category);
         skate3::io::create_directories(dir, ec);
         assets::save_skater_model(built.model, model);
         assets::ropa::save_cloth_sidecar(built.model, model); // ==== cloth / hair ==== its ROPA parts (ropa.hpp)

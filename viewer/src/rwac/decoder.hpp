@@ -578,11 +578,22 @@ private:
 // 0x822af934): 3 (`EXm0`) is `EaXmaDec`; 5, 6 and 7 (`EL31`, `L32P`, `L32S`) are `EaLayer3DecBase`
 // versions 0 to 2. PCM (2, `P6B0`) and XAS (4, `Xas1`) are not ported, so their factory call fails
 // as for an unregistered GUID.
+} // namespace skate3::viewer::audio::rwac
+
+// ==== career story ==== EALayer3 (codecs 5 / 6 / 7: the main cast's speech bank). A C++ port of the Rust engine's
+// `rwac/ealayer3` (session notes of 2026-11-15: every sample of a 1561-sample sweep of maincastspeech.big decodes to its
+// declared length). It uses DataRef above.
+#include "ealayer3.hpp"
+
+namespace skate3::viewer::audio::rwac {
+
 class CodecDecoder {
-    // The Rust enum `CodecDecoder { EaXma(Decoder), EaLayer3(EaLayer3Decoder) }`; only EaXma exists here.
-    Decoder ea_xma_;
+    // The Rust enum `CodecDecoder { EaXma(Decoder), EaLayer3(EaLayer3Decoder) }`: exactly one of the two is set.
+    std::optional<Decoder> ea_xma_;
+    std::optional<el3::EaLayer3Decoder> layer3_;
 
     explicit CodecDecoder(Decoder decoder) : ea_xma_(std::move(decoder)) {}
+    explicit CodecDecoder(el3::EaLayer3Decoder decoder) : layer3_(std::move(decoder)) {}
 
 public:
     // The Rust `CodecDecoder::new`.
@@ -597,25 +608,25 @@ public:
         case 5:
         case 6:
         case 7:
-            // TODO EALayer3 (speech) not ported: `EaLayer3Decoder::new(codec - 5, num_channels, max_slots)`.
-            // The factory fails cleanly, as for an unregistered GUID, so the request ends unplayed.
-            return std::nullopt;
+            // `EaLayer3Decoder::new(codec - 5, num_channels, max_slots)`
+            return CodecDecoder(el3::EaLayer3Decoder(static_cast<std::uint8_t>(codec - 5), num_channels, max_slots));
         default: return std::nullopt;
         }
     }
 
     // Drop the decoder after this call (the Rust consumes it).
-    void release(XmaContextPool& pool) { ea_xma_.release(pool); }
+    void release(XmaContextPool& pool) { if (ea_xma_) ea_xma_->release(pool); }
 
     std::uint8_t feed(DataRef src, std::int32_t num_samples, std::uint8_t feed_type, std::int32_t decoder_skip,
                       std::optional<DataRef> seek_data, std::uint8_t seek_data_version, std::int32_t num_bytes) {
-        return ea_xma_.feed(std::move(src), num_samples, feed_type, decoder_skip, std::move(seek_data), seek_data_version,
-                            num_bytes);
+        if (layer3_) return layer3_->feed(std::move(src), num_samples, feed_type, decoder_skip, std::move(seek_data), seek_data_version, num_bytes);
+        return ea_xma_->feed(std::move(src), num_samples, feed_type, decoder_skip, std::move(seek_data), seek_data_version,
+                             num_bytes);
     }
 
-    [[nodiscard]] std::int32_t samples_remaining(std::uint8_t slot) const { return ea_xma_.samples_remaining(slot); }
+    [[nodiscard]] std::int32_t samples_remaining(std::uint8_t slot) const { return layer3_ ? layer3_->samples_remaining(slot) : ea_xma_->samples_remaining(slot); }
 
-    std::int32_t decode(std::span<const std::span<float>> out, std::int32_t count) { return ea_xma_.decode(out, count); }
+    std::int32_t decode(std::span<const std::span<float>> out, std::int32_t count) { return layer3_ ? layer3_->decode(out, count) : ea_xma_->decode(out, count); }
 };
 
 } // namespace skate3::viewer::audio::rwac

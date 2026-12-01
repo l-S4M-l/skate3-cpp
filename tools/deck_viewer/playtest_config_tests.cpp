@@ -145,6 +145,17 @@ int main() {
         config = pc::load(delay);
         require(!config.input_delay_ms, "a bad input delay is ignored");
 
+        // ==== startup sequence ==== [dev] startup_sequence: on in the default file, off read, a bad value ignored (unset).
+        config = pc::load(fresh);
+        require(config.startup_sequence && *config.startup_sequence, "default file shows the startup sequence");
+        const auto boot = dir / "boot.ini";
+        write_bytes(boot, "[dev]\nstartup_sequence = off\n");
+        config = pc::load(boot);
+        require(config.startup_sequence && !*config.startup_sequence, "startup_sequence off read");
+        write_bytes(boot, "startup_sequence = maybe\n");
+        config = pc::load(boot);
+        require(!config.startup_sequence, "a bad startup_sequence is ignored");
+
         // ==== pad poll rate ==== [dev] pad_poll_hz: the default file has 60 (one read per game tick); 0 = every frame reads;
         // a value reads, rounds to a whole number, clamps to 0..1000; a bad one is ignored (unset = 60 in main.cpp).
         config = pc::load(fresh);

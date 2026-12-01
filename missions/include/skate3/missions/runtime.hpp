@@ -68,6 +68,13 @@ struct Mission {
     std::optional<std::array<float,16>> challenge_start;
     // S3MIS015: second authored mission-start spawn slot (FTL AI leader).
     std::optional<std::array<float,16>> leader_start;
+    // ==== career story ==== every position slot of the challenge's start locator (run-time catalogue only, not serialized):
+    // slot n is where AI.RepositionAI / SpawnAIAtLocation puts skater n (0 the player; a race's opponents 1..).
+    std::vector<std::array<float,16>> start_slots;
+    // ==== career story ==== every locator of the challenge's missions.big group by lower-case name: its position slots (a
+    // locator without slots: itself). AI.RepositionAI(id, location, position) places an AI skater at slot `position` (the
+    // contests' round start / wait locators, the races' start grid). Run-time catalogue only.
+    std::map<std::string,std::vector<std::array<float,16>>> locator_slots;
     struct EndpointIndicator {
         std::uint64_t spline_guid;
         std::array<float,16> transform;
@@ -76,8 +83,14 @@ struct Mission {
     // S3MIS016: every objective's spline VisualIndicators (ribbon_indicator / ribbon_spline, e.g. the glowing grind
     // spline of film_univ_05). `objective` indexes `objectives`.
     struct SplineIndicator { std::uint32_t objective{}; std::uint32_t source{}; /* 0: visual_indicators_sk82 shape at a locator; 1: world-space spline in the challenge arena (grind highlight) */ std::uint64_t spline_guid{}; std::array<float,16> transform{};
-        std::vector<std::array<std::array<float,4>,4>> segments; /* source 1: the arena cubic (a,b,c,d), world space */ };
+        std::vector<std::array<std::array<float,4>,4>> segments; /* source 1: the arena cubic (a,b,c,d), world space */
+        std::uint64_t ribbon_indicator{}; /* ==== career story ==== source 0: the ribbon_indicator collection key (its style and shape) */ };
     std::vector<SplineIndicator> spline_indicators;
+    // ==== career story ==== `objective` of a contest round's indicator: kRoundIndicator + the round's number (1-based)
+    static constexpr std::uint32_t kRoundIndicator = 0x10000u;
+    // ==== career story ==== `objective` of the challenge's own VisualIndicators (its local / global data field; race_shared adds
+    // them in setup_heat: VisualIndicators.AddIndicator(group, self.VisualIndicators[i])), shown while the graph has them up
+    static constexpr std::uint32_t kChallengeIndicator = 0x20000u;
     // S3MIS013: challenge global data SignupCameraLocation / SignupCameraDirection / SignupCameraFOV (degrees), present
     // when SignupCameraEnabled (field names RECOVERED by attrib hash: B4F74CB7A94FC13B, D94A3802549310F3, 9BAF23F097645AB2,
     // A972EAEFC6C106B6).
@@ -104,7 +117,22 @@ struct Mission {
     // 1 = the first `count` unfinished objectives active and the rest disabled, re-run after every objective completes).
     std::string world;
     std::string asset_group; // S3MIS020: the missions.big group of its placed props (tut_univ_01 for film_univ_09; INFERRED from the Location locator)
+    // ==== career story ==== challenge hulls (run-time catalogue only): the missions.big groups the challenge loads with
+    // itself (global field 876BF0819AA58858, tRequiredChallengeHull: its own group first, then an extra props hull), lower
+    // case. A contest's per-round props are asked for by its graph (ChallengeAsset.LoadAdditionalChallengeHull).
+    std::vector<std::string> required_hulls;
     std::uint32_t flow_type{0}, flow_count{1};
+    // ==== career story ==== Own the Lot (run-time catalogue only, not serialized): a lot's OnlineFreeSkateActivities (the keys of
+    // its activities' `challenges` records, the hash of their ids, in the lot's order) and an activity's parent lot (global
+    // field 9233A3E52805D3FC).
+    std::vector<std::uint64_t> lot_activity_keys;
+    std::uint64_t lot_parent_key{};
+    // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups),
+    // not an ObjectivesOwned group: only the retail graph can run such a challenge.
+    bool graph_group{};
+    // ==== career story ==== an Own the Spot's OTSTriggerBoundary (C2A054ABF59E414C): the trigger volume whose first visit
+    // discovers the spot (TU3 cChallengeOtsDiscoveryManager 0x8255BD38). Run-time catalogue only, not serialized.
+    std::optional<std::uint64_t> spot_trigger_volume_id;
 };
 struct MapFilter { std::string id,label,helper,source; };
 struct MapLocation { std::string id,title,description,locator; std::array<float,16> transform{}; };
@@ -201,6 +229,9 @@ enum class ObjectiveStatus : std::uint32_t { disabled = 1, enabled = 2, active =
 struct RuntimeEvent { std::string objective, source; PresentationEvent event; };
 // RuntimeEvent::event.type of an objective failure (HOST marker, outside the presentation enum): arg2 = the failure HAL text.
 inline constexpr std::uint32_t kObjectiveFailedEvent = 0xFFFFFFFFu;
+// ==== career story ==== a finished sequence was banked but the group's point requirement is not met (TU3
+// EvaluateCompletionObjetive posts cMsgDidNotGetEnoughPoints: the points objective is the only one left incomplete).
+inline constexpr std::uint32_t kNotEnoughPointsEvent = 0xFFFFFFFEu;
 PredicateResult evaluate_map_filter(const Mission&,const MapFilter&);
 class ObjectiveRuntime {
 public:
@@ -235,6 +266,21 @@ public:
     // tutorials challenge_running/objectivefailed (e4473d6f): Objectives.ResetObjective(group, index, true, false) - the failed objective
     // is made live again (its vars are kept: INFERRED meaning of the flags).
     void reset_objective(std::size_t objective);
+    // ==== career story ==== group-level access for the retail challenge state graphs (challenge::Managers): group 0 is the
+    // Owned group, 1.. are the Kill It groups in the mission's order (a group without objectives is skipped). `objective`
+    // indexes Mission::objectives.
+    std::size_t group_count() const;
+    const std::vector<std::uint32_t>& group_objectives(std::size_t group) const; // the group's objectives, authored order
+    ObjectiveStatus group_status(std::size_t group, std::size_t objective) const;
+    // cChallengeObjective::SetObjectiveStatus as the natives use it (ForceComplete, FailAllObjectiveStatus,
+    // ActivateChallengeStartObjectives): the status is set; a completion runs the group's flow again.
+    void set_group_status(std::size_t group, std::size_t objective, ObjectiveStatus status);
+    void reset_group(std::size_t group);                     // cChallengeObjectiveGroup::ResetObjectives 0x82C6F430
+    void set_group_evaluation(std::size_t group, bool on);   // Objectives.SetEvaluationStatus: off = the group's scripts do not run
+    double group_points(std::size_t group) const;            // the points the group accumulated since its last reset (Objectives.GetAccumulatedPoints)
+    void add_group_points(std::size_t group, double points); // test hook: a banked score
+    void set_group_point_requirement(std::size_t group, std::uint32_t points); // Objectives.ChangeObjectivePointsRequirement
+    std::vector<RuntimeEvent> take_group_events(std::size_t group);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

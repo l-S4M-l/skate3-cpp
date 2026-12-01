@@ -163,7 +163,7 @@ void xma_context_pool() {
     decoders.pop_back();
     check(!rwac::CodecDecoder::create(3, pool, 6, 20), "three contexts do not fit in two");
     check(rwac::CodecDecoder::create(3, pool, 3, 20).has_value(), "a released decoder's contexts come back");
-    check(!rwac::CodecDecoder::create(5, pool, 1, 20), "EALayer3 (speech) is not ported: the factory fails");
+    check(rwac::CodecDecoder::create(5, pool, 1, 20).has_value(), "EALayer3 (speech, ealayer3.hpp) needs no XMA context: the factory succeeds");
     check(!rwac::CodecDecoder::create(2, pool, 1, 20), "PCM is not ported: the factory fails");
 }
 

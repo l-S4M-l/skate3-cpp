@@ -1147,8 +1147,13 @@ void CasSession::save_record() {
         const auto board_count = slot->owned[skate_board].size() + (slot->installed[skate_board].valid() ? 1u : 0u);
         stats.set(Statistic::boards_owned, static_cast<float>(board_count));
         profile->write();
+        // CASShutdownOperation::OnCompleteImpl 82544828 requests the profile save only when the CAS record changed (+29 from
+        // the record's changed byte, CASSimManager::Shutdown 825361A0): the centred icon only then.
+        const bool edited = look || prior_gender != slot->male;
+        if (edited) save_icon::notify_write();
         from_save = true;
-        std::cout << "CAS_SAVE slot 0 written to " << profile->path().string() << " (recipe " << recipe << ")\n";
+        std::cout << "CAS_SAVE slot 0 written to " << profile->path().string() << " (recipe " << recipe << ")"
+                  << (edited ? "" : ", unchanged: no save icon") << '\n';
     } catch (const std::exception& e) {
         std::cout << "CAS_SAVE not written to the profile save: " << e.what() << '\n';
     }
@@ -1220,6 +1225,7 @@ bool CasSession::ensure_loaded() {
             if (z < defaults.morphs.size()) defaults.morphs[z] = field_float(attrib, *m, kMorphDefault);
         }
     }
+    default_morphs = defaults.morphs; // ==== gender switch ==== InitializePlayer's
     bool have = false; // ==== saves ==== the profile's skater first (CAC slot 0 of SKATER.P)
     std::vector<std::tuple<int, std::string, std::string>> saved_parts; // slot, model, material as the record names them
     if (profile) try {
@@ -1426,6 +1432,16 @@ std::vector<cac::Colour> CasSession::colours_for_zone(int colour_slot) const {
     }
     std::stable_sort(out.begin(), out.end(), [](const Colour& a, const Colour& b) { return a.order < b.order; });
     return out;
+}
+std::string CasSession::default_colour(int colour_slot) const {
+    const int zone = colour_slot >= 3 && colour_slot <= 5 ? 2 : colour_slot;
+    for (const auto* z : attrib.of_class("cac_colour_zone"))
+        if (std::atoi(attrib.field(*z, kZoneSlot).c_str()) == zone) {
+            const auto d = attrib.field(*z, kZoneColour);
+            const auto colon = d.rfind(':');
+            return colon == std::string::npos ? d : d.substr(colon + 1);
+        }
+    return {};
 }
 void CasSession::set_colour(int colour_slot, const std::string& name) {
     record.colours[static_cast<std::size_t>(colour_slot)] = name;
@@ -2224,22 +2240,45 @@ void CreateSkaterScreen::select(int index) { // OnMenuSelect 0x825FE3C0
     if (o == 56) { // Gender: ID_CAC_GENDERSWITCH_CONFIRMATION, then CASSimManager::SwitchGender
         show_popup(Popup{"ID_COMMON_WARNING_TITLE", "ID_CAC_GENDERSWITCH_CONFIRMATION", {"ID_COMMON_YES", "ID_COMMON_NO"}, [this](int choice) {
             if (choice != 0) return;
-            s_.record.male = !s_.record.male;
-            // SwitchGender: the other gender's default parts (CACPartDB::GetDefaultPartID) - the build corrects the rest
-            for (int slot = 0; slot < slot_count; ++slot) {
-                auto& worn = s_.record.installed[static_cast<std::size_t>(slot)];
-                if (worn < 0) continue;
-                const auto g = s_.parts.gender(s_.parts.parts[static_cast<std::size_t>(worn)]);
-                if (g == PartDb::unisex) continue;
-                int pick = -1;
-                for (const int i : s_.parts.by_slot[static_cast<std::size_t>(slot)]) {
-                    const auto& p = s_.parts.parts[static_cast<std::size_t>(i)];
-                    if (p.flag(is_used_in_game) || s_.parts.gender(p) != (s_.record.male ? PartDb::male : PartDb::female)) continue;
-                    if (pick < 0 || p.flag(is_default)) pick = i;
-                    if (p.flag(is_default)) break;
+            // ==== gender switch ==== CASSwitchGenderOperation's record step 0x82546418 (RECOVERED, research/BUGFIX_NOV20.md 5):
+            // StoreCurrentOutfitInCloset(male ? 0 : 1); the other gender's closet outfit back (SwitchToOutfit) when it holds one,
+            // else CASPlayerInitializer::InitializePlayer 0x8253D470 for that gender (GetDefaultPartID for every slot - the board
+            // too -, every colour zone at its default, the authored morphs, truck / wheel 0.7), stored in its slot. So the skin
+            // colour, the board and the clothes change with the gender, and switching back gives the first outfit again.
+            auto& rec = s_.record;
+            const std::size_t from = rec.male ? 0 : 1, to = 1 - from;
+            s_.closet[from] = rec;
+            const bool male = !rec.male;
+            if (const auto& stored = s_.closet[to]) { // SwitchToOutfit: the outfit's look; truck / wheel / gestures / posture stay
+                rec.installed = stored->installed;
+                rec.colours = stored->colours;
+                rec.morphs = stored->morphs;
+                rec.body = stored->body;
+                rec.stamps = stored->stamps;
+                rec.locations = stored->locations;
+                rec.placements = stored->placements;
+                rec.topless = stored->topless;
+                rec.stance = stored->stance;
+                rec.style = stored->style;
+                rec.male = male;
+            } else {
+                rec.male = male;
+                const Assembler a{s_.parts};
+                for (int slot = 0; slot < slot_count; ++slot) rec.installed[static_cast<std::size_t>(slot)] = a.default_part(slot, male);
+                for (std::size_t c = 0; c < rec.colours.size(); ++c) rec.colours[c] = s_.default_colour(static_cast<int>(c)); // each zone's default
+                rec.morphs = s_.default_morphs;
+                rec.truck = rec.wheel = .7f;
+                rec.stamps.clear(); // I: a new player carries no stamps
+                rec.locations.fill(-1);
+                rec.topless = false;
+                rec.body = "average";
+                if (const int arm_part = rec.installed[arm]; arm_part >= 0) { // the body name SetSkinNormal keeps (ensure_loaded's rule)
+                    const auto& body = s_.parts.text(s_.parts.parts[static_cast<std::size_t>(arm_part)], skin_normal);
+                    if (!body.empty()) rec.body = body;
                 }
-                worn = pick;
+                s_.closet[to] = rec;
             }
+            s_.preview = -1;
             changed();
             set_screen_state(top());
         }});

@@ -49,6 +49,11 @@ double apt_hud_edge_offset();
 // 16:9 layout centred. Some FE scripts only work with the offsets TU3 used: createskater moves mRotateSkater by
 // -2 * offset (its parent is not moved), which a negative offset pushes off the right edge.
 double apt_screen_edge_offset();
+// ==== language ==== the game's language (TU3 LanguageManager::mCurrentLanguage, FELanguage.GetLanguage; Flash string compares are
+// case-insensitive, the movies test lowercase names): english, french, italian, german, spanish or dutch. The boot's language select
+// (FE state 47) sets it; process-wide like the LanguageManager singleton. Default english.
+const std::string& apt_language();
+void set_apt_language(std::string language);
 
 struct AptMovieContext;
 struct AptImportedCharacter {

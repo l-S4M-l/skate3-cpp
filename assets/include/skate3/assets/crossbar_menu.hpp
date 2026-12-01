@@ -138,8 +138,11 @@ std::u16string format_custom(const std::u16string& pattern, std::span<const std:
 // each update adds 0.8 to the radius (max 8) and takes 15 off the tint (floors 90/85/81, or
 // 30 with the darker global flag); released, it runs back to radius 0 / tint 255. The render
 // manager blurs with i_BlurRadius = radius and i_TintColour = (tint/255, 0).
+// TU3's update (sub_825D8E68, research/BUGFIX_NOV20B.md 6) has a second request, flag B (FE manager +462): the radius ramps the
+// same way and the tint is held at 255, a blur with no darkening (Progression.LockForPresentation behind a challenge's result).
+// Flag A (the request above) wins when both are set.
 struct FeBlur {
-    bool requested = false, enabled = false, dark = false;
+    bool requested = false, enabled = false, dark = false, lit = false;
     float radius[2]{};
     int tint[3]{255, 255, 255};
     void request(bool on, bool reset);
@@ -170,6 +173,7 @@ public:
     // the pause blur for an already open crossbar (==== trick guide ==== return; also Party Play's ready screen, normal floors);
     // `dark`: FeBlur's tint floor 30 (the dark global flag)
     void hold_blur(bool dark = false) { blur_.dark = dark; blur_.request(true, false); }
+    void hold_lit_blur(bool on) { blur_.lit = on; } // flag B: the blur without the darkening
     void play_native_sound(std::string sound) { sounds_.push_back(std::move(sound)); }
     bool is_open() const { return static_cast<bool>(screen_); }
     bool closing() const { return closing_; }

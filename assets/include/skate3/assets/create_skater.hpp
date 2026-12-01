@@ -183,6 +183,12 @@ struct CasSession {
     cac::AttribDb attrib;
     cac::Record record, undo;               // the record being edited and the part-undo point (RestoreToLastUndoPoint)
     std::array<float, 21> morph_undo{};     // RestoreMorphsToLastUndoPoint
+    // ==== gender switch ==== CACRecord's closet (two outfits, 0 male / 1 female: StoreCurrentOutfitInCloset 0x82DDF3A0,
+    // SwitchToOutfit 0x82DDF428): the outfit each gender last wore in this session, as whole records (the switch takes their parts,
+    // colours, morphs, stamps, body, stance and style). HOST: the profile's own closet bytes are kept as read, not mapped here,
+    // so a gender seen first in this session starts as InitializePlayer's new skater.
+    std::array<std::optional<cac::Record>, 2> closet;
+    std::array<float, 21> default_morphs{}; // cac_morph_params defaults (CASMorphParams::GetDefaultSetting), InitializePlayer's
     int preview = -1;                       // CASSimManager::PreviewItem part (-1 none)
     std::uint64_t camera_key = 0xAD454A0ECD0E2EDFull; // SetCACCameraPresentationState (cac_camera key), "standing"
     std::uint64_t body_key = 0xAD454A0ECD0E2EDFull;   // CASSimManager+16 (cac_body state)
@@ -226,6 +232,9 @@ struct CasSession {
     // 2.3); nullopt without a profile, before ensure_loaded or when the slot holds no skater (IsCharacterValid 0x82519BD0).
     std::optional<std::string> slot_profile_text(int slot) const;
     std::vector<cac::Colour> colours_for_zone(int colour_slot) const; // CASColourHelper::GetColoursAvailableForZone
+    // ==== gender switch ==== the colour InitializePlayer gives a COLOURIZED_SLOT: its zone's (GetColourZoneForComponent 0x82541310:
+    // slots 3..5 are the skin zone 2) default cac_colour (cac_colour_zone Hash_74DF44D2C52AFC68); "" when the zone has none.
+    std::string default_colour(int colour_slot) const;
     void set_colour(int colour_slot, const std::string& name); // CASSimManager::SetColourForZone 0x82538060 (eye / board parts)
     struct Gesture { const char* label; std::uint64_t animation; const char* clip; };
     static const std::array<Gesture, 37>& gestures(); // FrontEndState_CaC+6192 (ctor 0x825F4B98)

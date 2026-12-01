@@ -315,6 +315,12 @@ public:
         begin_packet(Packet::attack, &clip);
         return true;
     }
+    // ==== peds ==== a further clip inside the attack packet (DrawTazer's UpdateHandProp: TazerInto -> the TazerCyc loop, 0.2 s blend).
+    void attack_clip(Pedestrian& actor, const ClipBank& bank, const AnimClip& clip, bool loop, float blend) {
+        if (phase_ != Phase::packet || packet_ != Packet::attack) return;
+        actor.play(bank, clip.name, 0.f, loop, false, blend);
+        playing_ = &clip;
+    }
     // TakedownSuccessful / TakedownFailed: the Success / Fail clip (none: the packet ends).
     void attack_out(Pedestrian& actor, const ClipBank& bank, const AnimClip* clip, bool mirror) {
         if (phase_ != Phase::packet || packet_ != Packet::attack) return;

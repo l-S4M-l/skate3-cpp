@@ -1,0 +1,909 @@
+module	function	kind(2=function,3=constant table builder)	fn_address	fn_symbol(names.tsv, may be wrong)	table_entry_address	table_address	bind_call_sites
+AI	eSkillLevel	3	8284A030		82314268	82314268	8284BDBC in binder stub
+AI	SpawnAIAtLocation	2	8284A248	Lua::ModuleAI::SpawnAIAtLocation(lua_State *)	82314278	82314268	8284BDBC in binder stub
+AI	UnspawnAI	2	8284A918	Lua::ModuleAI::UnspawnAI(lua_State *)	82314288	82314268	8284BDBC in binder stub
+AI	GetPathCount	2	8284A3F0		82314298	82314268	8284BDBC in binder stub
+AI	LoadPaths	2	8284A440	Lua::ModuleAI::LoadSKATEProPaths(lua_State *)	823142A8	82314268	8284BDBC in binder stub
+AI	LoadRaceHeatPaths	2	8284A440	Lua::ModuleAI::LoadSKATEProPaths(lua_State *)	823142B8	82314268	8284BDBC in binder stub
+AI	UnloadPaths	2	8284A498	Lua::ModuleAI::UnloadPaths(lua_State *)	823142C8	82314268	8284BDBC in binder stub
+AI	FilterPaths	2	8284A4C8	Sk8::Challenge::ChallengeAIManager::SetFilter(Sk8::Challenge::tRoundPaths *)	823142D8	82314268	8284BDBC in binder stub
+AI	FilterReset	2	8284A598		823142E8	82314268	8284BDBC in binder stub
+AI	StartPath	2	8284A708	Lua::ModuleAI::StartPath(lua_State *)	823142F8	82314268	8284BDBC in binder stub
+AI	StartLapPaths	2	8284A888	Lua::ModuleAI::StartLapPaths(lua_State *)	82314308	82314268	8284BDBC in binder stub
+AI	RepositionAI	2	8284A950	Lua::ModuleAI::RepositionAI(lua_State *)	82314318	82314268	8284BDBC in binder stub
+AI	ClearTeleports	2	8284AA50		82314328	82314268	8284BDBC in binder stub
+AI	ForceLocalPlayerStop	2	8284AB18	Lua::ModuleAI::ForceLocalPlayerStop(lua_State *)	82314338	82314268	8284BDBC in binder stub
+AI	ForceLocalPlayerAndAIStop	2	8284ABF0	Lua::ModuleAI::ForceLocalPlayerAndAIStop(lua_State *)	82314348	82314268	8284BDBC in binder stub
+AI	SwitchOffFollowMeRubberBanding	2	8284AD40	Lua::ModuleAI::SwitchOffFollowMeRubberBanding(lua_State *)	82314358	82314268	8284BDBC in binder stub
+AI	PinAI	2	8284ADC8	Lua::ModuleAI::PinAI(lua_State *)	82314368	82314268	8284BDBC in binder stub
+AI	UnpinAI	2	8284AF20	Lua::ModuleAI::UnpinAI(lua_State *)	82314378	82314268	8284BDBC in binder stub
+AI	ClearBehavior	2	8284B070	Lua::ModuleAI::ClearBehavior(lua_State *)	82314388	82314268	8284BDBC in binder stub
+AI	FollowTrickPattern	2	8284B108	Lua::ModuleAI::FollowTrickPattern(lua_State *)	82314398	82314268	8284BDBC in binder stub
+AI	SelectCharacters	2	8284B338	Lua::ModuleAI::SelectCharacters(lua_State *)	823143A8	82314268	8284BDBC in binder stub
+AI	CAIBackToAmbient	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	823143B8	82314268	8284BDBC in binder stub
+AI	GetCharacterName	2	8284B3B8	Lua::ModuleAI::GetCharacterName(lua_State *)	823143C8	82314268	8284BDBC in binder stub
+AI	GetCharacterModel	2	8284B498	Lua::ModuleAI::GetCharacterModel(lua_State *)	823143D8	82314268	8284BDBC in binder stub
+AI	GetCharacterPercentageWillDoABDTrick	2	8284B770	Lua::ModuleAI::GetCharacterPercentageWillDoABDTrick(lua_State *)	823143E8	82314268	8284BDBC in binder stub
+AI	EnterAiBasedChallenge	2	8284B5B8	Lua::ModuleAI::EnterAiBasedChallenge(lua_State *)	823143F8	82314268	8284BDBC in binder stub
+AI	ExitAiBasedChallenge	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314408	82314268	8284BDBC in binder stub
+AI	TriggerPositiveGesture	2	8284B600	Lua::ModuleAI::TriggerPositiveGesture(lua_State *)	82314418	82314268	8284BDBC in binder stub
+AI	TriggerNegativeGesture	2	8284B688	Lua::ModuleAI::TriggerNegativeGesture(lua_State *)	82314428	82314268	8284BDBC in binder stub
+AI	SetAIBreadCrumbLocation	2	8284B710	Lua::ModuleAI::SetAIBreadCrumbLocation(lua_State *)	82314438	82314268	8284BDBC in binder stub
+AI	EnterAmbientSkaterChallenge	2	8284B858	Lua::ModuleAI::EnterAmbientSkaterChallenge(lua_State *)	82314448	82314268	8284BDBC in binder stub
+AI	ExitAmbientSkaterChallenge	2	8284B8F8		82314458	82314268	8284BDBC in binder stub
+AI	GetIfSkaterIsRegularStance	2	8284B910	Lua::ModuleAI::GetIfSkaterIsRegularStance(lua_State *)	82314468	82314268	8284BDBC in binder stub
+AI	SpawnSkaterRegular	2	8284B9D0	Lua::ModuleAI::SpawnSkaterRegular(lua_State *)	82314478	82314268	8284BDBC in binder stub
+AI	SkaterDistanceFromLocation	2	8284BAF8	Lua::ModuleAI::SkaterDistanceFromLocation(lua_State *)	82314488	82314268	8284BDBC in binder stub
+AI	GetNumCompetitors	2	8284BC50	Lua::ModuleChallengeSave::GetOtherChallengeSaveData(lua_State *)	82314498	82314268	8284BDBC in binder stub
+AI	SetAIRespawnBehaviour	2	8284BCC8	Lua::ModuleAI::SetAIRespawnBehaviour(lua_State *)	823144A8	82314268	8284BDBC in binder stub
+AI	IsLocalPlayerBeingChased	2	8284D380	Lua::ModuleAI::IsLocalPlayerBeingChased(lua_State *)	823144B8	82314268	8284BDBC in binder stub
+AI	GetNumSpawnLocations	2	8284AA88		823144C8	82314268	8284BDBC in binder stub
+AI	SetPreferredAIPathSkillLevel	2	8284A5C0		823144D8	82314268	8284BDBC in binder stub
+AI	SetScoreBiasMultiplier	2	8284A658		823144E8	82314268	8284BDBC in binder stub
+Achievement	GrantAchievement	2	82839F00		82313290	82313290	827CF214 in sub_827CF0D0; 8283A024 in binder stub; 8283AB74 in Lua::Manager::PerformLuaCBinding
+Actions	ActivateAction	2	827D05E8		823115D0	823115D0	827CF128 in sub_827CF0D0
+Actions	DeactivateAction	2	827D0678		823115E0	823115D0	827CF128 in sub_827CF0D0
+AnywherePhoto	HasUserPlacedPhotographer	2	82C61C58		823236E0	823236E0	82C719E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+AnywherePhoto	GetDistanceToPhotographer	2	82C61CC0		823236F0	823236E0	82C719E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Award	eAwards	3	8283A020	Lua::Binding::BindEnum<Sk8::BE::eAwards>(lua_State *)	823132B0	823132B0	8283AB94 in Lua::Manager::PerformLuaCBinding
+Award	GrantAward	2	8283A5F8		823132C0	823132B0	8283AB94 in Lua::Manager::PerformLuaCBinding
+Broadcasters	Ports	3	82840740	Lua::Binding::BindEnum<Lua::ModuleBroadcasters::eLuaBroadcasterPort>(lua_State *)	82313978	82313978	828409E0 in binder stub
+Callouts	AddRoundCallouts	2	82D58660	Lua::ModuleCallouts::AddRoundCallouts(lua_State *)	82327698	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	ClearCallouts	2	82D587B8	Lua::ModuleCallouts::ClearCallouts(lua_State *)	823276A8	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	AddRoundTriggers	2	82D58890	Lua::ModuleCallouts::AddRoundTriggers(lua_State *)	823276B8	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	ClearTriggers	2	82D58B08	Lua::ModuleCallouts::ClearTriggers(lua_State *)	823276C8	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	SetPlayerLeading	2	82D58E90	Lua::ModuleCallouts::SetPlayerLeading(lua_State *)	823276D8	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	StartTimers	2	82D58B68	Lua::ModuleCallouts::StartTimers(lua_State *)	823276E8	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	StopTimers	2	82D58BE0	Lua::ModuleCallouts::StopTimers(lua_State *)	823276F8	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	GetCompletedCallouts	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82327708	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	TriggerCallout	2	82D58C58	Lua::ModuleCallouts::TriggerCallout(lua_State *)	82327718	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	CancelCallout	2	82D58E38	Lua::ModuleCallouts::CancelCallout(lua_State *)	82327728	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	RegisterPlayer	2	82D58CE8	Lua::ModuleCallouts::RegisterPlayer(lua_State *)	82327738	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	UnregisterPlayer	2	82D58D50	Lua::ModuleCallouts::UnregisterPlayer(lua_State *)	82327748	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Callouts	SetupCalloutHUDData	2	82D58F50	Lua::ModuleCallouts::SetupCalloutHUDData(lua_State *)	82327758	82327698	8283A9C4 in Lua::Manager::PerformLuaCBinding
+Camera	SetGameplayCamera	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314718	82314718	8284D484 in binder stub
+Camera	ResetGameplayCamera	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314728	82314718	8284D484 in binder stub
+Challenge	EActivityCompletionType	3	8283E078		82313808	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	eChallengeFlow	3	8283E1D0	Lua::Binding::BindEnum<Sk8::Challenge::eChallengeFlow>(lua_State *)	82313818	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	eChallengeTypes	3	8283E3E8	Lua::Binding::BindEnum<Sk8::Challenge::eChallengeTypes>(lua_State *)	82313828	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	eChallengePath	3	8283F870	Lua::Binding::BindEnum<ChallengePrereq::eChallengePath>(lua_State *)	82313838	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	GameMode	3	8283F9C8	Lua::Binding::BindEnum<Sk8::BE::CommonBackEnd::GameMode>(lua_State *)	82313848	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	eGlobalType	3	8283DEC0		82313858	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	CompleteChallenge	2	8283FD00		82313868	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	SendPlayerRoundResult	2	8283FF98	Lua::ModuleChallenge::SendPlayerRoundResult(lua_State *)	82313878	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	SendPlayerOverallResult	2	82840070	Lua::ModuleChallenge::SendPlayerOverallResult(lua_State *)	82313888	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	NotifyChallengeCompleteForObjectives	2	82840130	Lua::ModuleChallenge::NotifyChallengeCompleteForObjectives(lua_State *)	82313898	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	GetGameMode	2	828401D0		823138A8	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	GetChallengeType	2	8283FEF0	Lua::ModuleChallenge::GetChallengeType(lua_State *)	823138B8	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	GetPlayerName	2	82840238	Lua::ModuleChallenge::GetPlayerName(lua_State *)	823138C8	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	GetTeleportFadeInProgress	2	828402D0		823138D8	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	IsChallengeAboutToStartDuringLoad	2	82840318		823138E8	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	SetIsGotoSignupAvailable	2	82840358		823138F8	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	IsSigningup	2	828403C0		82313908	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	IsReplayingChallenge	2	82840420		82313918	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	CloseLoadingScreen	2	82840460		82313928	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	OpenLoadingScreen	2	82840578		82313938	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	NotifyChallengeRunning	2	82840600		82313948	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+Challenge	IsInChallenge	2	82840698		82313958	82313808	82649010 in sub_82648FA8; 82840744 in binder stub; 828A853C in sub_828A8430
+ChallengeActivation	TeleportAndStartChallenge	2	82839210		823130E0	823130E0	827CF304 in sub_827CF0D0; 82839344 in binder stub
+ChallengeAsset	LoadChallengeAssets	2	82DD2DD8	Lua::ModuleChallengeAsset::LoadChallengeAssets(lua_State *)	82328A90	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	UnloadChallengeAssets	2	82DD2E30	Lua::ModuleChallengeAsset::UnloadChallengeAssets(lua_State *)	82328AA0	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	AreChallengeHullsLoaded	2	82DD2F70	Lua::ModuleChallengeAsset::AreChallengeHullsLoaded(lua_State *)	82328AB0	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	IsChallengeAssetLoadComplete	2	82DD2E80	Lua::ModuleChallengeAsset::IsChallengeAssetLoadComplete(lua_State *)	82328AC0	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	IsChallengeAssetUnloadComplete	2	82DD2EF8	Lua::ModuleChallengeAsset::IsChallengeAssetUnloadComplete(lua_State *)	82328AD0	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	ActivateChallengeAssetLoadScreen	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82328AE0	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	DeactivateChallengeAssetLoadScreen	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82328AF0	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	PreloadChallengeAssetsByName	2	82DD2FE8	Lua::ModuleChallengeAsset::PreloadChallengeAssetsByName(lua_State *)	82328B00	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	LoadAdditionalChallengeHull	2	82DD30A0	Lua::ModuleChallengeAsset::LoadAdditionalChallengeHull(lua_State *)	82328B10	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeAsset	UnloadAdditionalChallengeHull	2	82DD3158	Lua::ModuleChallengeAsset::UnloadAdditionalChallengeHull(lua_State *)	82328B20	82328A90	8283AB34 in Lua::Manager::PerformLuaCBinding
+ChallengeManager	SetManualsAreConnectors	2	828443F8	Lua::ModuleChallengeManager::SetManualsAreConnectors(lua_State *)	82313BC8	82313BC8	82844BA4 in binder stub
+ChallengeManager	DisableAllTrickTypes	2	82844490	Lua::ModuleChallengeManager::DisableAllTrickTypes(lua_State *)	82313BD8	82313BC8	82844BA4 in binder stub
+ChallengeManager	EnableTrickType	2	828444E8	Lua::ModuleChallengeManager::EnableTrickType(lua_State *)	82313BE8	82313BC8	82844BA4 in binder stub
+ChallengeManager	ResetTrickTypeScoring	2	82844558	Lua::ModuleChallengeManager::ResetTrickTypeScoring(lua_State *)	82313BF8	82313BC8	82844BA4 in binder stub
+ChallengeManager	SetResetSequence	2	828445B0	Lua::ModuleChallengeManager::SetResetSequence(lua_State *)	82313C08	82313BC8	82844BA4 in binder stub
+ChallengeManager	SetResetScoring	2	82844648	Lua::ModuleChallengeManager::SetResetScoring(lua_State *)	82313C18	82313BC8	82844BA4 in binder stub
+ChallengeManager	GetSkaterCount	2	828446E0	Lua::ModuleChallengeManager::GetSkaterCount(lua_State *)	82313C28	82313BC8	82844BA4 in binder stub
+ChallengeManager	GetSkaterName	2	82844810	Lua::ModuleChallengeManager::GetSkaterName(lua_State *)	82313C38	82313BC8	82844BA4 in binder stub
+ChallengeManager	SetPlayer	2	828448C8	Lua::ModuleChallengeManager::SetPlayer(lua_State *)	82313C48	82313BC8	82844BA4 in binder stub
+ChallengeManager	GetNumHumanSkaters	2	82844760		82313C58	82313BC8	82844BA4 in binder stub
+ChallengeManager	SwitchCamera	2	82844960		82313C68	82313BC8	82844BA4 in binder stub
+ChallengeManager	SwitchChallengeCamera	2	828449A8	Lua::ModuleChallengeManager::SwitchChallengeCamera(lua_State *)	82313C78	82313BC8	82844BA4 in binder stub
+ChallengeMusic	eSk8MissionMusicTrigger	3	82845158	Lua::Binding::BindEnum<Sk8::Audio::eSk8MissionMusicTrigger>(lua_State *)	82313CE8	82313CE8	8284592C in binder stub
+ChallengeMusic	PlayMusic	2	82845670	Lua::ModuleChallengeMusic::PlayMusic(lua_State *)	82313CF8	82313CE8	8284592C in binder stub
+ChallengeMusic	UpdateLapRaceMusic	2	82845700	Lua::ModuleChallengeMusic::UpdateLapRaceMusic(lua_State *)	82313D08	82313CE8	8284592C in binder stub
+ChallengeMusic	TriggerMissionMusic	2	828458A8	Lua::ModuleChallengeMusic::TriggerMissionMusic(lua_State *)	82313D18	82313CE8	8284592C in binder stub
+ChallengePresentation	AddPresentationGroup	2	82856E00	Lua::ModuleChallengePresentation::AddPresentationGroup(lua_State *)	82315128	82315128	82857080 in binder stub
+ChallengePresentation	AddPresentationEvent	2	82856EE0	Lua::ModuleChallengeSave::SetSaveData(lua_State *)	82315138	82315128	82857080 in binder stub
+ChallengePresentation	StartPresentation	2	82856F30	Lua::ModuleChallengePresentation::StartPresentation(lua_State *)	82315148	82315128	82857080 in binder stub
+ChallengePresentation	RemoveAllPresentationGroups	2	82856E88	Lua::ModuleChallengePresentation::RemoveAllPresentationGroups(lua_State *)	82315158	82315128	82857080 in binder stub
+ChallengePresentation	ActivityHasSignupPresentationEvents	2	82856F70	Lua::ModuleService::IsSecurityServiceAvailable(lua_State *)	82315168	82315128	82857080 in binder stub
+ChallengePresentation	AddSignupPresentationEventsToGroup	2	82856FE0		82315178	82315128	82857080 in binder stub
+ChallengeReplay	GetLastFrameNumberWritten	2	828441D0	Lua::ModuleChallengeReplay::GetLastFrameNumberWritten(lua_State *)	82313B78	82313B78	828443E4 in binder stub
+ChallengeReplay	AddFrames	2	82844248	Lua::ModuleChallengeReplay::AddFrames(lua_State *)	82313B88	82313B78	828443E4 in binder stub
+ChallengeReplay	MinusFrames	2	828442E8	Lua::ModuleChallengeReplay::MinusFrames(lua_State *)	82313B98	82313B78	828443E4 in binder stub
+ChallengeReplay	ResetReplayBuffer	2	82844388	Lua::ModuleChallengeReplay::ResetReplayBuffer(lua_State *)	82313BA8	82313B78	828443E4 in binder stub
+ChallengeSFX	eSk8MissionSFX	3	82844BA0	Lua::Binding::BindEnum<Sk8::Audio::eSk8MissionSFX>(lua_State *)	82313C98	82313C98	8284515C in binder stub
+ChallengeSFX	PlaySFX	2	82844FF8	Lua::ModuleChallengeSFX::PlaySFX(lua_State *)	82313CA8	82313C98	8284515C in binder stub
+ChallengeSFX	PlayChallengeSFX	2	82845050	Lua::ModuleChallengeSFX::PlayChallengeSFX(lua_State *)	82313CB8	82313C98	8284515C in binder stub
+ChallengeSFX	PlayOTSSFX	2	828450E0	Lua::ModuleChallengeSFX::PlayOTSSFX(lua_State *)	82313CC8	82313C98	8284515C in binder stub
+ChallengeSpeech	eSk8Characters	3	82840AB0	Lua::Binding::BindEnum<Sk8::Audio::eSk8Characters>(lua_State *)	823139E8	823139E8	828441BC in binder stub
+ChallengeSpeech	eSk8Spch_Follow_ID	3	828432B0	Lua::Binding::BindEnum<Sk8::Audio::eSk8Spch_Follow_ID>(lua_State *)	823139F8	823139E8	828441BC in binder stub
+ChallengeSpeech	eSk8Spch_PLAN_B	3	828430F8	Lua::Binding::BindEnum<Sk8::Audio::eSk8Spch_PLAN_B>(lua_State *)	82313A08	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayCameramanSpeech	2	82843528	Lua::ModuleChallengeSpeech::PlayCameramanSpeech(lua_State *)	82313A18	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayFollowMeWarningSpeech	2	82843588	Lua::ModuleChallengeSpeech::PlayFollowMeWarningSpeech(lua_State *)	82313A28	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayPhotographerSpeech	2	82843600		82313A38	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayAnnouncerSpeech	2	828436A0		82313A48	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayNPCSpeechUsingAttribute	2	82843860	Lua::ModuleChallengeSpeech::PlayNPCSpeechUsingAttribute(lua_State *)	82313A58	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayNPCSpeechUsingAttributeAndSkaterIndex	2	82843A08	Lua::ModuleChallengeSpeech::PlayNPCSpeechUsingAttributeAndSkaterIndex(lua_State *)	82313A68	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayOwnSpotSpeechUsingAttribute	2	82843B78	Lua::ModuleChallengeSpeech::PlayOwnSpotSpeechUsingAttribute(lua_State *)	82313A78	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayNPCSpeech	2	82843BD8	Lua::ModuleChallengeSpeech::PlayNPCSpeech(lua_State *)	82313A88	823139E8	828441BC in binder stub
+ChallengeSpeech	PlaySkaterSpeech	2	82843C58	Lua::ModuleChallengeSpeech::PlaySkaterSpeech(lua_State *)	82313A98	823139E8	828441BC in binder stub
+ChallengeSpeech	StopCameramanSpeech	2	82843CC0	Lua::ModuleChallengeSpeech::StopCameramanSpeech(lua_State *)	82313AA8	823139E8	828441BC in binder stub
+ChallengeSpeech	StopMainCastSpeech	2	82843CF0	Lua::ModuleChallengeSpeech::StopMainCastSpeech(lua_State *)	82313AB8	823139E8	828441BC in binder stub
+ChallengeSpeech	AskIfCameramanIsSpeaking	2	82843D20	Lua::ModuleChallengeSpeech::AskIfCameramanIsSpeaking(lua_State *)	82313AC8	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayNPCSpeechUsingOverrideAttribute	2	828438C8	Lua::ModuleChallengeSpeech::PlayNPCSpeechUsingOverrideAttribute(lua_State *)	82313AD8	823139E8	828441BC in binder stub
+ChallengeSpeech	StartThrowdownChallenge	2	82843DA8	Lua::ModuleChallengeSpeech::StartThrowdownChallenge(lua_State *)	82313AE8	823139E8	828441BC in binder stub
+ChallengeSpeech	StartTurnNotification	2	82843E78	Lua::ModuleChallengeSpeech::StartTurnNotification(lua_State *)	82313AF8	823139E8	828441BC in binder stub
+ChallengeSpeech	OneUpSuccessNotification	2	82843F30	Lua::ModuleChallengeSpeech::OneUpSuccessNotification(lua_State *)	82313B08	823139E8	828441BC in binder stub
+ChallengeSpeech	OneUpFailureNotification	2	82843FE8	Lua::ModuleChallengeSpeech::OneUpFailureNotification(lua_State *)	82313B18	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayNPCProSpeechUsingOverrideAttribute	2	82843A80	Lua::ModuleChallengeSpeech::PlayNPCProSpeechUsingOverrideAttribute(lua_State *)	82313B28	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayProgressionReminder	2	82843580	Lua::ModuleChallengeSpeech::PlayProgressionReminder(lua_State *)	82313B38	823139E8	828441BC in binder stub
+ChallengeSpeech	SendContestPointsEarnedMsg	2	828440E0	Lua::ModuleChallengeSpeech::SendContestPointsEarnedMsg(lua_State *)	82313B48	823139E8	828441BC in binder stub
+ChallengeSpeech	PlayNPCSpeechUsingDynamicCompetitor	2	82843990	Lua::ModuleChallengeSpeech::PlayNPCSpeechUsingDynamicCompetitor(lua_State *)	82313B58	823139E8	828441BC in binder stub
+ChallengeStatus	EChallengeCompletionLevel	3	827D0710		82311600	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	eHighScoreTier	3	827D0808		82311610	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	ActivateChallenge	2	827D0960		82311620	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	DeactivateChallenge	2	827D0678		82311630	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	ActivateChallengeGroup	2	827D09F8		82311640	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	DeactivateChallengeGroup	2	827D0B18		82311650	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	IsChallengeActive	2	827D0C40		82311660	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	IsChallengePassed	2	827D0D28		82311670	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	GetChallengeCompletionLevel	2	827D0DE0		82311680	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	GetNumChallengesAtCompletionLevel	2	827D0EA0	Lua::ModuleProgression::ActiveChallengesCount(lua_State *)	82311690	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	GetNumCompletedChallenges	2	827D0F28		823116A0	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	GetHighScore	2	827D0F98		823116B0	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeStatus	SetHighScore	2	827D1108		823116C0	82311600	82648FE8 in sub_82648FA8; 827CF148 in sub_827CF0D0; 8283AC40 in Lua::Manager::PerformLuaCBinding
+ChallengeTimer	AddCountdownTimer	2	82D5C230		82327808	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	AddCountupTimer	2	82D5C450	Lua::ModuleChallengeTimer::AddCountupTimer(lua_State *)	82327818	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	AddHUDCountdownTimer	2	82D5C378	Lua::ModuleChallengeTimer::AddHUDCountdownTimer(lua_State *)	82327828	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	RemoveHUDCountdownTimer	2	82D5C558	Lua::ModuleChallengeTimer::RemoveCountdownTimer(lua_State *)	82327838	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	RemoveCountdownTimer	2	82D5C4E0		82327848	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	RemoveCountupTimer	2	82D5C558	Lua::ModuleChallengeTimer::RemoveCountdownTimer(lua_State *)	82327858	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	ResetCountdownTimer	2	82D5C5C0	Lua::ModuleChallengeTimer::ResetCountdownTimer(lua_State *)	82327868	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	AddCountupTimer	2	82D5C450	Lua::ModuleChallengeTimer::AddCountupTimer(lua_State *)	82327878	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	GetCountupTime	2	82D5C6A8	Lua::ModuleChallengeTimer::GetCountupTime(lua_State *)	82327888	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	GetCountdownTime	2	82D5C6A8	Lua::ModuleChallengeTimer::GetCountupTime(lua_State *)	82327898	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	PauseTimer	2	82D5C718	Lua::ModuleChallengeTimer::PauseTimer(lua_State *)	823278A8	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+ChallengeTimer	UnpauseTimer	2	82D5C790	Lua::ModuleChallengeTimer::UnpauseTimer(lua_State *)	823278B8	82327808	8283AA24 in Lua::Manager::PerformLuaCBinding; 828A8518 in sub_828A8430
+Contest	eContestType	3	8284C8A8	Lua::Binding::BindEnum<Sk8::Challenge::eContestType>(lua_State *)	82314698	82314698	8284D1F8 in binder stub
+Contest	eRunType	3	8284CFA0	Lua::Binding::BindEnum<Sk8::Challenge::eRunType>(lua_State *)	823146A8	82314698	8284D1F8 in binder stub
+Crowd	GetTimeLimit	2	8284BDA8	Lua::ModuleCrowd::GetTimeLimit(lua_State *)	82314508	82314508	8284C1B4 in binder stub
+Crowd	GetPointsGoal	2	8284BDF8	Lua::ModuleCrowd::GetPointsGoal(lua_State *)	82314518	82314508	8284C1B4 in binder stub
+Crowd	CheckCrowdGraph	2	8284BE48	Lua::ModuleCrowd::CheckCrowdGraph(lua_State *)	82314528	82314508	8284C1B4 in binder stub
+Crowd	GetCrowdValueAtTime	2	8284BEE8	Lua::ModuleCrowd::GetCrowdValueAtTime(lua_State *)	82314538	82314508	8284C1B4 in binder stub
+Crowd	LoadLargeCrowd	2	8284C070	Lua::ModuleCrowd::LoadLargeCrowd(lua_State *)	82314548	82314508	8284C1B4 in binder stub
+Crowd	UnloadLargeCrowd	2	8284C118	Lua::ModuleCrowd::UnloadLargeCrowd(lua_State *)	82314558	82314508	8284C1B4 in binder stub
+Crowds	SpawnLargeCrowd	2	82D5B3B8	Lua::ModuleCrowds::SpawnLargeCrowd(lua_State *)	82327778	82327778	8283A9E4 in Lua::Manager::PerformLuaCBinding
+Crowds	ePosition_Generator_Type	3	82D5B4D0	Lua::Binding::BindEnum<Sk8::Challenge::ePosition_Generator_Type>(lua_State *)	82327788	82327778	8283A9E4 in Lua::Manager::PerformLuaCBinding
+DMO	ResetMode	3	8283B448		823132F8	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	SerializeDMOs	2	8283B540		82313308	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	DeserializeAndSaveState	2	8283B610		82313318	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	RestoreFromSavedState	2	8283B6C0	Lua::ModuleDMO::RestoreFromSavedState(lua_State *)	82313328	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	ReleaseSerializeBuffer	2	8283B718	Lua::ModuleDMO::ReleaseSerializeBuffer(lua_State *)	82313338	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	ClearDMOs	2	8283B770		82313348	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	RunDMOOperations	2	8283B7D0	Lua::ModuleDMO::RunDMOOperations(lua_State *)	82313358	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	AreDMOOperationsComplete	2	8283B820	Lua::ModuleDMO::AreDMOOperationsComplete(lua_State *)	82313368	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	UnwindDMOOperations	2	8283B878	Lua::ModuleDMO::UnwindDMOOperations(lua_State *)	82313378	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	LockDMOs	2	8283B8C8		82313388	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	UnlockDMOs	2	8283B9A0		82313398	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	ResetChallengeDMOs	2	8283BA78		823133A8	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	SetDMOOwnershipByGrabbing	2	8283BC00		823133B8	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	RequestOwnershipOfAllDMOs	2	8283BC48		823133C8	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMO	ReleaseOwnershipOfAllDMOs	2	8283BCE8		823133D8	823132F8	8283AAF0 in Lua::Manager::PerformLuaCBinding
+DMOs	IsGrabbingDMO	2	82C64960		82323BE0	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	InvalidTesterID	2	82C649F0		82323BF0	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	AddDMOVolumeTester	2	82C64A20		82323C00	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	ReleaseDMOVolumeTester	2	82C64B58	Lua::ModuleDMOs::ReleaseDMOVolumeTester(lua_State *)	82323C10	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	IsDMOTesterReady	2	82C64C18	Lua::ModuleDMOs::IsDMOTesterReady(lua_State *)	82323C20	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	IsDMOInVolume	2	82C64CA0		82323C30	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	IsTemporaryDMOInVolume	2	82C64D28		82323C40	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	IsOnDMO	2	82C64DD8		82323C50	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	IsOverDMO	2	82C64EB8		82323C60	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+DMOs	CreateGuid	2	82C64F98		82323C70	82323BE0	82C71884 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Debug	Print	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82313418	82313418	8283C0BC in binder stub
+Debug	DebugText	2	8283BE10		82313428	82313418	8283C0BC in binder stub
+Debug	DebugTextTimed	2	8283BE88		82313438	82313418	8283C0BC in binder stub
+Debug	DebugTextPermanent	2	8283BF08		82313448	82313418	8283C0BC in binder stub
+Debug	RemoveTextPermanent	2	8283BFB8	Lua::ModuleDebug::RemoveTextPermanent(lua_State *)	82313458	82313418	8283C0BC in binder stub
+Debug	DebugEnableGraph	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82313468	82313418	8283C0BC in binder stub
+Debug	DebugEnableChannel	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82313478	82313418	8283C0BC in binder stub
+Debug	IsDebugEnabled	2	82839358		82313488	82313418	8283C0BC in binder stub
+Discovery	eDiscoveryStatus	3	82838788		82312FE0	82312FE0	827CF324 in sub_827CF0D0; 8283AC60 in Lua::Manager::PerformLuaCBinding
+Discovery	GetDiscoveryStatus	2	828388E0		82312FF0	82312FE0	827CF324 in sub_827CF0D0; 8283AC60 in Lua::Manager::PerformLuaCBinding
+Discovery	SetDiscoveryStatus	2	828389A0		82313000	82312FE0	827CF324 in sub_827CF0D0; 8283AC60 in Lua::Manager::PerformLuaCBinding
+Discovery	AllowDiscovery	2	82838A38		82313010	82312FE0	827CF324 in sub_827CF0D0; 8283AC60 in Lua::Manager::PerformLuaCBinding
+Dmo	Spawn	2	828A9360		82315C98	82315C98	828A84A8 in sub_828A8430; 828A86B0 in sub_828A8658
+Dmo	Unspawn	2	828A93D0		82315CA8	82315C98	828A84A8 in sub_828A8430; 828A86B0 in sub_828A8658
+Dmo	Push	2	828A9438		82315CB8	82315C98	828A84A8 in sub_828A8430; 828A86B0 in sub_828A8658
+Dmo	GetGuid	2	828A9520		82315CC8	82315C98	828A84A8 in sub_828A8430; 828A86B0 in sub_828A8658
+DynamicHull	SetupDynamicHullState	2	82D50960	Lua::ModuleDynamicHull::SetupDynamicHullState(lua_State *)	82327630	82327630	8283AB10 in Lua::Manager::PerformLuaCBinding
+DynamicHull	TestForDynamicHullState	2	82D50A78	Lua::ModuleDynamicHull::TestForDynamicHullState(lua_State *)	82327640	82327630	8283AB10 in Lua::Manager::PerformLuaCBinding
+DynamicHull	FilterNonEssentialDynamicHulls	2	82D50B40	Lua::ModuleDynamicHull::FilterNonEssentialDynamicHulls(lua_State *)	82327650	82327630	8283AB10 in Lua::Manager::PerformLuaCBinding
+DynamicHull	AllowNonEssentialDynamicHulls	2	82D50B68	Lua::ModuleDynamicHull::AllowNonEssentialDynamicHulls(lua_State *)	82327660	82327630	8283AB10 in Lua::Manager::PerformLuaCBinding
+DynamicTabSelection	SetInitialTabSelection	2	82D0DB40		823261D0	823261D0	8264910C in sub_82648FA8
+Effects	eChallengeEffect	3	82D5B600	Lua::Binding::BindEnum<Sk8::Challenge::eChallengeEffect>(lua_State *)	823277A8	823277A8	8283AA04 in Lua::Manager::PerformLuaCBinding
+Effects	StartEffect	2	82D5B7B8	Lua::ModuleEffects::StartEffect(lua_State *)	823277B8	823277A8	8283AA04 in Lua::Manager::PerformLuaCBinding
+Effects	ResetEffect	2	82D5B860	Lua::ModuleEffects::ResetEffect(lua_State *)	823277C8	823277A8	8283AA04 in Lua::Manager::PerformLuaCBinding
+Effects	StartKilledItEffect	2	82D5B8B8		823277D8	823277A8	8283AA04 in Lua::Manager::PerformLuaCBinding
+Effects	StopKilledItEffect	2	82D5B9B8		823277E8	823277A8	8283AA04 in Lua::Manager::PerformLuaCBinding
+Entity	GetPlayer	2	8283C0A0	Lua::ModuleEntity::GetPlayer(lua_State *)	823134A8	823134A8	8283C2C4 in binder stub
+Entity	GetSpeed	2	8283C110	Lua::ModuleEntity::GetSpeed(lua_State *)	823134B8	823134A8	8283C2C4 in binder stub
+Entity	DoesSkaterExist	2	8283C1B8	Lua::ModuleEntity::DoesSkaterExist(lua_State *)	823134C8	823134A8	8283C2C4 in binder stub
+Entity	IsPlayerStanceRegular	2	8283C240	Lua::ModuleEntity::IsPlayerStanceRegular(lua_State *)	823134D8	823134A8	8283C2C4 in binder stub
+Events	ExecuteEvents	2	827D15F0		82311720	82311720	827CF108 in sub_827CF0D0
+Events	ExecuteEventsAndChangeState	2	827D16F0		82311730	82311720	827CF108 in sub_827CF0D0
+Events	DeferEvents	2	827D1870		82311740	82311720	827CF108 in sub_827CF0D0
+Events	DeferEventsAndChangeState	2	827D1970		82311750	82311720	827CF108 in sub_827CF0D0
+Flow	eObjectiveStatus	3	82C62E88		82323930	82323930	82C71A04 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Flow	ActivateObjective	2	82C630A0		82323940	82323930	82C71A04 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Flow	DeactivateObjective	2	82C63168		82323950	82323930	82C71A04 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Flow	ResetObjective	2	82C63200		82323960	82323930	82C71A04 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Flow	GetObjectiveStatus	2	82C63270		82323970	82323930	82C71A04 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+FollowTheLeader	SetActorIDs	2	8284C1B0	Lua::ModuleFollowTheLeader::SetActorIDs(lua_State *)	82314578	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	StartDistanceUpdates	2	8284C210		82314588	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	StopDistanceUpdates	2	8284C270	Lua::ModuleFollowTheLeader::StopDistanceUpdates(lua_State *)	82314598	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetDistance	2	8284C2C0	Lua::ModuleFollowTheLeader::GetDistance(lua_State *)	823145A8	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	SetWarningInfo	2	8284C318	Lua::ModuleFollowTheLeader::SetWarningInfo(lua_State *)	823145B8	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetMinDistance	2	8284C380	Lua::ModuleFollowTheLeader::GetMinDistance(lua_State *)	823145C8	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetMaxDistance	2	8284C3E8	Lua::ModuleFollowTheLeader::GetMaxDistance(lua_State *)	823145D8	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetWarningSpeechID	2	8284C450	Lua::ModuleFollowTheLeader::GetWarningSpeechID(lua_State *)	823145E8	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetRecoverySpeechID	2	8284C4B8	Lua::ModuleFollowTheLeader::GetRecoverySpeechID(lua_State *)	823145F8	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetRecoveryCharacter	2	8284C5F0	Lua::ModuleFollowTheLeader::GetRecoveryCharacter(lua_State *)	82314608	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetWarningCharacter	2	8284C658	Lua::ModuleFollowTheLeader::GetWarningCharacter(lua_State *)	82314618	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetWarningFollowee	2	8284C6C0	Lua::ModuleFollowTheLeader::GetWarningFollowee(lua_State *)	82314628	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetTimeBeforeWarningPlayed	2	8284C520	Lua::ModuleFollowTheLeader::GetTimeBeforeWarningPlayed(lua_State *)	82314638	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	GetRepeatTime	2	8284C588	Lua::ModuleFollowTheLeader::GetRepeatTime(lua_State *)	82314648	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	RegisterDistanceCallback	2	8284C728	Lua::ModuleFollowTheLeader::RegisterDistanceCallback(lua_State *)	82314658	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	UnregisterDistanceCallback	2	8284C820	Lua::ModuleFollowTheLeader::UnregisterDistanceCallback(lua_State *)	82314668	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FollowTheLeader	ResetDistance	2	8284C878	Lua::ModuleFollowTheLeader::ResetDistance(lua_State *)	82314678	82314578	8283AAB0 in Lua::Manager::PerformLuaCBinding
+FrontEnd	eResultGroupType	3	828533B8	Lua::Binding::BindEnum<Sk8::FE::eResultGroupType>(lua_State *)	82314CD8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	eResultsLBType	3	828534B0	Lua::Binding::BindEnum<Sk8::FE::eResultsLBType>(lua_State *)	82314CE8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	eSk8BEEndMissionOptions	3	82853BA8	Lua::Binding::BindEnum<Sk8::BE::eSk8BEEndMissionOptions>(lua_State *)	82314CF8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenContinueRetryDialog	2	82854360		82314D08	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenOnlineContinueRetryDialog	2	828543F8		82314D18	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	CloseOnlineContinueRetryDialog	2	828544B0	Lua::ModuleFrontEnd::OpenHOMResults(lua_State *)	82314D28	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenHOMResults	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314D38	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenPhotoSelection	2	828544E0		82314D48	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenSignUpPoster	2	82854570	Lua::ModuleFrontEnd::OpenSignUpPoster(lua_State *)	82314D58	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenOTSInfo	2	828545A0	Lua::ModuleFrontEnd::OpenOTSInfo(lua_State *)	82314D68	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenPressADialog	2	828545D0	Lua::ModuleFrontEnd::OpenPressADialog(lua_State *)	82314D78	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenNewCareerCreateASkater	2	828546A0		82314D88	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	OpenMapTutorial	2	828546E0	Lua::ModuleFrontEnd::OpenCreateASpotEditor(lua_State *)	82314D98	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetNumPlayers	2	82854710	Lua::ModuleFrontEnd::Results_SetNumPlayers(lua_State *)	82314DA8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetMainTitle	2	82854760	Lua::ModuleFrontEnd::Results_SetMainTitle(lua_State *)	82314DB8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetColTitle	2	828547E8	Lua::ModuleFrontEnd::Results_SetColTitle(lua_State *)	82314DC8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetResultsMenuType	2	82854890		82314DD8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetIsNavigatable	2	82854960	Lua::ModuleFrontEnd::Results_SetIsNavigatable(lua_State *)	82314DE8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetActiveResultsMenu	2	82854C80	Lua::ModuleFrontEnd::Results_SetActiveResultsMenu(lua_State *)	82314DF8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetPlayerData	2	82854CD8		82314E08	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetPlayerScoreIgnored	2	82854E98		82314E18	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetOnlineIsResultsForLastRound	2	82854F50	Lua::ModuleFrontEnd::Results_SetOnlineIsResultsForLastRound(lua_State *)	82314E28	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetIsFinalResults	2	82854FA0		82314E38	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetPlayerStatus	2	82855030		82314E48	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetPlayerTime	2	828550A0	Lua::ModuleFrontEnd::Results_SetPlayerTime(lua_State *)	82314E58	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSecondLBNumPlayers	2	82855150	Lua::ModuleFrontEnd::Results_SetSecondLBNumPlayers(lua_State *)	82314E68	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSecondLBColTitle	2	828551A0	Lua::ModuleFrontEnd::Results_SetSecondLBColTitle(lua_State *)	82314E78	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSecondLBPlayerData	2	82855248		82314E88	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSecondLBPlayerScoreIgnored	2	82855370		82314E98	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSecondLBPlayerStatus	2	82855428		82314EA8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSecondLBPlayerTime	2	82855498	Lua::ModuleFrontEnd::Results_SetSecondLBPlayerTime(lua_State *)	82314EB8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetOnlineTimerID	2	828555C0	Lua::ModuleFrontEnd::Results_SetOnlineTimerID(lua_State *)	82314EC8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetUseSubHeader	2	828549F0		82314ED8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetOverallCompletion	2	82854AD8		82314EE8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSubHeaderDetailText	2	82854B68		82314EF8	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSubHeaderDetailTime	2	82854BF0		82314F08	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	Results_SetSubHeaderResultsText	2	82854A80	Sk8::FE::cMyFootageDeleteRequestCallback::OnComplete(uint)	82314F18	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	SetEndChallengeOption	2	82855548	Lua::ModuleFrontEnd::SetEndChallengeOption(lua_State *)	82314F28	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+FrontEnd	PlayMovie	2	82855610		82314F38	82314CD8	827CF2C4 in sub_827CF0D0; 828556DC in binder stub
+GameMode	IsDemo	2	82839358		82313100	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	AddGlobalDemoTime	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82313110	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	ContestSpeedRounds	2	82839358		82313120	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	ContestLongRounds	2	82839358		82313130	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	ContestPlayerScoreCheat	2	82839358		82313140	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	ContestAISkaterScoreCheat	2	82839358		82313150	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	ContestDebugAIScoreAdjustmentEnabled	2	82839358		82313160	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	ContestDebugAIScoreAdjustmentRatio	2	82839388		82313170	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	SpotBattleHOMRoundOverride	2	82839358		82313180	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	SpotBattleHOMNumRounds	2	828393B8		82313190	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	DominationSpeedRounds	2	82839358		823131A0	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	DominationVITest	2	82839358		823131B0	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	SkateSpeedRounds	2	82839358		823131C0	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	OneUpSpeedRounds	2	82839358		823131D0	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GameMode	GetMinPlayersForVoting	2	828393E8		823131E0	82313100	8283ABD4 in Lua::Manager::PerformLuaCBinding
+GeneralFilterHelpers	IsListingEmpty	2	82645338		82305328	82305328	826490DC in sub_82648FA8
+Gesture	DidAGesture	2	82C69158	Lua::ModuleGesture::DidAGesture(lua_State *)	82324220	82324220	82C71824 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Gesture	GetNumUniqueGesturesDone	2	82C691D8	Lua::ModuleGesture::GetNumUniqueGesturesDone(lua_State *)	82324230	82324220	82C71824 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Gesture	IsGesturing	2	82C69260		82324240	82324220	82C71824 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Grind	DidSpecificGrind	2	82C65A68	Lua::ModuleGrind::DidSpecificGrind(lua_State *)	82323DD0	82323DD0	82C71744 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Grind	GetLastGrindLength	2	82C65B58	Lua::ModuleGrind::GetLastGrindLength(lua_State *)	82323DE0	82323DD0	82C71744 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Grind	GetTotalGrindLength	2	82C65BC0	Lua::ModuleGrind::GetTotalGrindLength(lua_State *)	82323DF0	82323DD0	82C71744 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Grind	GetMaxGrindLengthInSequence	2	82C65C28	Lua::ModuleGrind::GetMaxGrindLengthInSequence(lua_State *)	82323E00	82323DD0	82C71744 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Grind	GetTotalGrindLengthInSequence	2	82C65C90	Lua::ModuleGrind::GetTotalGrindLengthInSequence(lua_State *)	82323E10	82323DD0	82C71744 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Grind	IsGrinding	2	82C65CF8		82323E20	82323DD0	82C71744 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Grind	IsGrindingGUID	2	82C65D88		82323E30	82323DD0	82C71744 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+HOM	GetCompletedChallenge	2	82856A68	Lua::ModuleHOM::GetCompletedChallenge(lua_State *)	823150A8	823150A8	82856CFC in binder stub
+HOM	GetHOMStartFrame	2	82856B48		823150B8	823150A8	82856CFC in binder stub
+HOM	GetHOMScore	2	82856B98		823150C8	823150A8	82856CFC in binder stub
+HOM	EnableHOMVisuals	2	82856BE8	Lua::ModuleHOM::EnableHOMVisuals(lua_State *)	823150D8	823150A8	82856CFC in binder stub
+HOM	IsHOMReadyToStartReplay	2	82856C88		823150E8	823150A8	82856CFC in binder stub
+HUD2	eMessageColour	3	8284DC78	Lua::Binding::BindEnum<Sk8::HUD::eMessageColour>(lua_State *)	823147B8	823147B8	828533BC in binder stub
+HUD2	eMessageAudioHook	3	8284DDD0	Lua::Binding::BindEnum<Sk8::HUD::eMessageAudioHook>(lua_State *)	823147C8	823147B8	828533BC in binder stub
+HUD2	eHUDComponent	3	8284E4A0	Lua::Binding::BindEnum<Sk8::HUD::eHUDComponent>(lua_State *)	823147D8	823147B8	828533BC in binder stub
+HUD2	eLeaderboardHUDMenuType	3	8284DF88	Lua::Binding::BindEnum<Sk8::HUD::eLeaderboardHUDMenuType>(lua_State *)	823147E8	823147B8	828533BC in binder stub
+HUD2	eDPOFormat	3	8284EE90	Lua::Binding::BindEnum<Sk8::HUD::eDPOFormat>(lua_State *)	823147F8	823147B8	828533BC in binder stub
+HUD2	eDPOStatus	3	8284F0A8	Lua::Binding::BindEnum<Sk8::HUD::eDPOStatus>(lua_State *)	82314808	823147B8	828533BC in binder stub
+HUD2	eDPOHighlight	3	8284F2C0		82314818	823147B8	828533BC in binder stub
+HUD2	eDPOIcon	3	8284F5F8	Lua::Binding::BindEnum<Sk8::HUD::eDPOIcon>(lua_State *)	82314828	823147B8	828533BC in binder stub
+HUD2	eTeamMessageType	3	8284FB70		82314838	823147B8	828533BC in binder stub
+HUD2	GetGroupHash	2	8284FCC8	Lua::ModuleHUD2::GetGroupHash(lua_State *)	82314848	823147B8	828533BC in binder stub
+HUD2	CreateGroup	2	8284FD78		82314858	823147B8	828533BC in binder stub
+HUD2	DeleteGroup	2	8284FFD8	Lua::ModuleHUD2::DeleteGroup(lua_State *)	82314868	823147B8	828533BC in binder stub
+HUD2	SetActiveGroup	2	82850080	Lua::ModuleHUD2::SetActiveGroup(lua_State *)	82314878	823147B8	828533BC in binder stub
+HUD2	RemoveGroupFromActive	2	828500C8	Lua::ModuleHUD2::RemoveGroupFromActive(lua_State *)	82314888	823147B8	828533BC in binder stub
+HUD2	Show	2	82850138	Lua::ModuleHUD2::Show(lua_State *)	82314898	823147B8	828533BC in binder stub
+HUD2	ShowGroup	2	828501E0		823148A8	823147B8	828533BC in binder stub
+HUD2	Refresh	2	82850260	Lua::ModuleHUD2::Refresh(lua_State *)	823148B8	823147B8	828533BC in binder stub
+HUD2	StartCountdown	2	82850468	Lua::ModuleHUD2::StartCountdown(lua_State *)	823148C8	823147B8	828533BC in binder stub
+HUD2	SetupDistanceHUDData	2	82850320	Lua::ModuleHUD2::SetupDistanceHUDData(lua_State *)	823148D8	823147B8	828533BC in binder stub
+HUD2	ShowCentralMessage	2	82850618	Lua::ModuleHUD2::ShowCentralMessage(lua_State *)	823148E8	823147B8	828533BC in binder stub
+HUD2	ShowModifiedCentralMessage	2	82850770	Lua::ModuleHUD2::ShowModifiedCentralMessage(lua_State *)	823148F8	823147B8	828533BC in binder stub
+HUD2	ShowTeamCentralMessage	2	82850AF0		82314908	823147B8	828533BC in binder stub
+HUD2	ShowCustomTeamCentralMessage	2	82850C58		82314918	823147B8	828533BC in binder stub
+HUD2	ClearModifiedCentralMessage	2	828508E0		82314928	823147B8	828533BC in binder stub
+HUD2	ShowCustomCentralMessage	2	82850968	Lua::ModuleHUD2::ShowCustomCentralMessage(lua_State *)	82314938	823147B8	828533BC in binder stub
+HUD2	ShowModifiedCustomCentralMessage	2	82850A38	Lua::ModuleHUD2::ShowModifiedCustomCentralMessage(lua_State *)	82314948	823147B8	828533BC in binder stub
+HUD2	ShowChallengeCompleteMessage	2	82850D38	Lua::ModuleHUD2::ShowChallengeCompleteMessage(lua_State *)	82314958	823147B8	828533BC in binder stub
+HUD2	ShowChallengeFailedMessage	2	82850E28	Lua::ModuleHUD2::ShowChallengeFailedMessage(lua_State *)	82314968	823147B8	828533BC in binder stub
+HUD2	ShowSkateMessage	2	82850F18	Lua::ModuleHUD2::ShowSkateMessage(lua_State *)	82314978	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDInit	2	82851018		82314988	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetShowPlayers	2	828511B0		82314998	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetTeamScore	2	82851230		823149A8	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetTeamRank	2	82851330	Lua::ModuleHUD2::LeaderboardHUDSetRank(lua_State *)	823149B8	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetTeamHighlight	2	82851BB0	Lua::ModuleHUD2::SecondLeaderboardHUDSetInt(lua_State *)	823149C8	823147B8	828533BC in binder stub
+HUD2	LeaderboardSetTurn	2	828513C8		823149D8	823147B8	828533BC in binder stub
+HUD2	LeaderboardSetTime	2	828514C0	Lua::ModuleHUD2::LeaderboardSetTime(lua_State *)	823149E8	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetRank	2	82851598	Lua::ModuleHUD2::SecondLeaderboardHUDSetRank(lua_State *)	823149F8	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetRanks	2	82851650	Lua::ModuleHUD2::LeaderboardHUDSetRanks(lua_State *)	82314A08	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetInt	2	82851680	Lua::ModuleHUD2::LeaderboardHUDSetInt(lua_State *)	82314A18	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetIgnoreStatus	2	82851708		82314A28	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetFloat	2	828517D0	Lua::ModuleHUD2::SecondLeaderboardHUDSetFloat(lua_State *)	82314A38	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetBonusAcheived	2	828518B8	Lua::ModuleHUD2::LeaderboardHUDSetBonusAcheived(lua_State *)	82314A48	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDReset	2	82851978	Lua::ModuleHUD2::LeaderboardHUDReset(lua_State *)	82314A58	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetVariantType	2	828519E8	Lua::ModuleHUD2::LeaderboardHUDSetVariantType(lua_State *)	82314A68	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetVariantString	2	82851AA0	Lua::ModuleHUD2::LeaderboardHUDSetVariantString(lua_State *)	82314A78	823147B8	828533BC in binder stub
+HUD2	LeaderboardHUDSetPlayerHighlight	2	82851B20	Lua::ModuleHUD2::LeaderboardHUDSetPlayerHighlight(lua_State *)	82314A88	823147B8	828533BC in binder stub
+HUD2	SetupObjectiveHUDData	2	82851C48		82314A98	823147B8	828533BC in binder stub
+HUD2	SetObjectiveVariantHalId	2	82851D28	Lua::ModuleHUD2::SetObjectiveVariantHalId(lua_State *)	82314AA8	823147B8	828533BC in binder stub
+HUD2	FreezeObjectiveHUD	2	828524F8	Lua::ModuleHUD2::FreezeObjectiveHUD(lua_State *)	82314AB8	823147B8	828533BC in binder stub
+HUD2	ObjectiveSetModifiedPosition	2	82851DE0	Lua::ModuleHUD2::ObjectiveSetModifiedPosition(lua_State *)	82314AC8	823147B8	828533BC in binder stub
+HUD2	StartTimer	2	82850540	Lua::ModuleHUD2::StartTimer(lua_State *)	82314AD8	823147B8	828533BC in binder stub
+HUD2	OnlineObservingSetObservingPlayerName	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314AE8	823147B8	828533BC in binder stub
+HUD2	OTSSetBestWorldScore	2	82851E80	Lua::ModuleHUD2::OTSSetBestWorldScore(lua_State *)	82314AF8	823147B8	828533BC in binder stub
+HUD2	OTSSetBestFriendScore	2	82851F80	Lua::ModuleHUD2::OTSSetBestFriendScore(lua_State *)	82314B08	823147B8	828533BC in binder stub
+HUD2	OTSSetBestPersonalScore	2	82852080	Lua::ModuleHUD2::OTSSetBestPersonalScore(lua_State *)	82314B18	823147B8	828533BC in binder stub
+HUD2	ShowSecurityHUD	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314B28	823147B8	828533BC in binder stub
+HUD2	ShowPoolDrainHUD	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314B38	823147B8	828533BC in binder stub
+HUD2	ShowUncapHUD	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314B48	823147B8	828533BC in binder stub
+HUD2	SetupTeleportHUD	2	82852180	Lua::ModuleHUD2::SetupTeleportHUD(lua_State *)	82314B58	823147B8	828533BC in binder stub
+HUD2	ShowTeleportHUD	2	82852298	Lua::ModuleHUD2::ShowTeleportHUD(lua_State *)	82314B68	823147B8	828533BC in binder stub
+HUD2	ShowMiniMap	2	82852390	Lua::ModuleHUD2::ShowMiniMap(lua_State *)	82314B78	823147B8	828533BC in binder stub
+HUD2	TutorialInstructionSet	2	82852428	Lua::ModuleHUD2::TutorialInstructionSet(lua_State *)	82314B88	823147B8	828533BC in binder stub
+HUD2	ABDHUDRefreshTrickList	2	82852678	Lua::ModuleHUD2::ABDHUDRefreshTrickList(lua_State *)	82314B98	823147B8	828533BC in binder stub
+HUD2	ABDHUDRefreshSetTrick	2	82852858	Lua::ModuleHUD2::ABDHUDRefreshSetTrick(lua_State *)	82314BA8	823147B8	828533BC in binder stub
+HUD2	ABDHUDRefreshCopyTrick	2	828528D0	Lua::ModuleHUD2::ABDHUDRefreshCopyTrick(lua_State *)	82314BB8	823147B8	828533BC in binder stub
+HUD2	ABDHUDSetListVisible	2	82852AF0	Lua::ModuleHUD2::ABDHUDSetListVisible(lua_State *)	82314BC8	823147B8	828533BC in binder stub
+HUD2	ABDHUDRefreshFilmTrickList	2	82852730	Lua::ModuleHUD2::ABDHUDRefreshFilmTrickList(lua_State *)	82314BD8	823147B8	828533BC in binder stub
+HUD2	SetABDGestureVisible	2	828525D8	Lua::ModuleHUD2::SetABDGestureVisible(lua_State *)	82314BE8	823147B8	828533BC in binder stub
+HUD2	DPOSetFormatType	2	82852B80		82314BF8	823147B8	828533BC in binder stub
+HUD2	DPOSetStatus	2	82852C68		82314C08	823147B8	828533BC in binder stub
+HUD2	DPOSetParams	2	82852D20		82314C18	823147B8	828533BC in binder stub
+HUD2	DPOSetTitle	2	82852E78		82314C28	823147B8	828533BC in binder stub
+HUD2	DPOSetIcon	2	82852FD0		82314C38	823147B8	828533BC in binder stub
+HUD2	DPOUseSecondDPO	2	828530B8		82314C48	823147B8	828533BC in binder stub
+HUD2	DPOSetHighlight	2	82853138		82314C58	823147B8	828533BC in binder stub
+HUD2	DPOSetTeamColour	2	828531F0		82314C68	823147B8	828533BC in binder stub
+HUD2	ABDHUDClearList	2	82852948	Lua::ModuleHUD2::ABDHUDClearList(lua_State *)	82314C78	823147B8	828533BC in binder stub
+HUD2	ShowTrickDisplayContext	2	82852A20	Lua::ModuleHUD2::ShowTrickDisplayContext(lua_State *)	82314C88	823147B8	828533BC in binder stub
+HUD2	SetHOMHudGroup	2	8284FD30		82314C98	823147B8	828533BC in binder stub
+HUD2	SetTrickAnalyzerEnabled	2	828532C0		82314CA8	823147B8	828533BC in binder stub
+HUD2	SetManualMeterEnabled	2	82853328		82314CB8	823147B8	828533BC in binder stub
+HighlightReel	CreateHighlightGroup	2	82BCCD80	Lua::ModuleHighlightReel::CreateHighlightGroup(lua_State *)	823216C0	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+HighlightReel	DestroyHighlightGroup	2	82BCCDF8	Lua::ModuleHighlightReel::DestroyHighlightGroup(lua_State *)	823216D0	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+HighlightReel	AddHighlightUsingDefinition	2	82BCCEB0	Lua::ModuleHighlightReel::AddHighlightUsingDefinition(lua_State *)	823216E0	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+HighlightReel	RemoveHighlight	2	82BCD100	Lua::ModuleHighlightReel::RemoveHighlight(lua_State *)	823216F0	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+HighlightReel	RemoveAllHighlights	2	82BCD1C0	Lua::ModuleHighlightReel::RemoveAllHighlights(lua_State *)	82321700	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+HighlightReel	GetNumberOfHighlights	2	82BCD1F0		82321710	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+HighlightReel	PlayHighlightReel	2	82BCD268	Lua::ModuleHighlightReel::PlayHighlightReel(lua_State *)	82321720	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+HighlightReel	PlayHighlightReelWithSpecifiedOrder	2	82BCD2C0	Lua::ModuleHighlightReel::PlayHighlightReelWithSpecifiedOrder(lua_State *)	82321730	823216C0	8283A978 in Lua::Manager::PerformLuaCBinding
+Icon	SetVisibility	2	82837FB0		82312EC0	82312EC0	8283AD4C in Lua::Manager::PerformLuaCBinding
+Input	IsLeftTriggerHeld	2	82C63310		82323990	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	IsRightTriggerHeld	2	82C63430		823239A0	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	IsLeftBumperHeld	2	82C63550		823239B0	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	IsRightBumperHeld	2	82C63628		823239C0	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	GetRawRightStickXValue	2	82C63700		823239D0	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	GetRawRightStickYValue	2	82C637B8		823239E0	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	GetRawLeftStickXValue	2	82C63870		823239F0	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	GetRawLeftStickYValue	2	82C63928		82323A00	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	IsLeftStickHeld	2	82C639E0		82323A10	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Input	IsRightStickHeld	2	82C63B48		82323A20	82323990	82C719C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Leader	GetDistanceToNearestAISkater	2	82C6CB10		823244C0	823244C0	82C71764 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Leader	GetDistanceToSkater	2	82C6CB78		823244D0	823244C0	82C71764 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Leader	AddFollowIndicator	2	82C6CC00		823244E0	823244C0	82C71764 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Leader	RemoveFollowIndicator	2	82C6CCB0		823244F0	823244C0	82C71764 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+LivingWorld	ActivateSpectatorWaypoint	2	8284D1E0	Lua::ModuleLivingWorld::ActivateSpectatorWaypoint(lua_State *)	823146C8	823146C8	8283AB54 in Lua::Manager::PerformLuaCBinding
+LivingWorld	DeactivateSpectatorWaypoint	2	8284D2C8	Lua::ModuleLivingWorld::DeactivateSpectatorWaypoint(lua_State *)	823146D8	823146C8	8283AB54 in Lua::Manager::PerformLuaCBinding
+LivingWorld	GetIfPlayerBeingChased	2	8284D380	Lua::ModuleAI::IsLocalPlayerBeingChased(lua_State *)	823146E8	823146C8	8283AB54 in Lua::Manager::PerformLuaCBinding
+LivingWorld	ForceCullLivingWorld	2	8284D3F0	Lua::ModuleLivingWorld::ForceCullLivingWorld(lua_State *)	823146F8	823146C8	8283AB54 in Lua::Manager::PerformLuaCBinding
+Localize	ConvertText	2	82838310		82312EE0	82312EE0	8283AD08 in Lua::Manager::PerformLuaCBinding
+Localize	ConvertTextNoHash	2	82838318		82312EF0	82312EE0	8283AD08 in Lua::Manager::PerformLuaCBinding
+Location	GetTransform	2	828A9D80		82315D98	82315D98	828A84E8 in sub_828A8430
+LocationFilterHelpers	IsLocationInWorld	2	826451B0		82305308	82305308	826490BC in sub_82648FA8
+Manual	IsManualing	2	82C64230		82323B10	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	ManualTime	2	82C642E0		82323B20	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	ManualDistance	2	82C64368		82323B30	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	IsNoseManualing	2	82C643F0		82323B40	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	NoseManualTime	2	82C644B0		82323B50	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	NoseManualDistance	2	82C64550		82323B60	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	IsTailManualing	2	82C645F0		82323B70	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	TailManualTime	2	82C646B0		82323B80	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Manual	TailManualDistance	2	82C64750		82323B90	82323B10	82C71944 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Map	AddRaceGate	2	82849B78		823141E8	823141E8	8283AC14 in Lua::Manager::PerformLuaCBinding
+Map	AddRaceFinish	2	82849D38		823141F8	823141E8	8283AC14 in Lua::Manager::PerformLuaCBinding
+Map	AddRaceCheckPoint	2	82849C88		82314208	823141E8	8283AC14 in Lua::Manager::PerformLuaCBinding
+Map	RemoveRaceObject	2	82849FE0	Lua::ModuleProgression::SetPointPoolPoints(lua_State *)	82314218	823141E8	8283AC14 in Lua::Manager::PerformLuaCBinding
+Map	AddObjectiveVisualIndicatorToMap	2	82849DE8		82314228	823141E8	8283AC14 in Lua::Manager::PerformLuaCBinding
+Map	RemoveObjectiveVisualIndicatorFromMap	2	82849FE0	Lua::ModuleProgression::SetPointPoolPoints(lua_State *)	82314238	823141E8	8283AC14 in Lua::Manager::PerformLuaCBinding
+Map	ChangeMapIconPlayerColour	2	82849F40		82314248	823141E8	8283AC14 in Lua::Manager::PerformLuaCBinding
+MapMode	OnlineMode	3	82644F70		823052D8	823052D8	8264903C in sub_82648FA8
+MapMode	GetOnlineMode	2	82645128		823052E8	823052D8	8264903C in sub_82648FA8
+NIS	eSceneType	3	828483A8	Lua::Binding::BindEnum<Sk8::Scene::eSceneType>(lua_State *)	823140D8	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	eNISChallengeNotification	3	82848E50	Lua::Binding::BindEnum<Sk8::Scene::eNISChallengeNotification>(lua_State *)	823140E8	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	EnterReplayNIS	2	82849540		823140F8	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	EnterBasicNIS	2	82849618		82314108	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	EnterNISUsingDefinition	2	828490C8	Lua::ModuleNIS::EnterNISUsingDefinition(lua_State *)	82314118	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	EnterOnlineNISUsingDefinition	2	828491E8	Lua::ModuleNIS::EnterOnlineNISUsingDefinition(lua_State *)	82314128	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	IsNISDefinitionValid	2	82849058	Lua::ModuleNIS::IsNISDefinitionValid(lua_State *)	82314138	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	KillNIS	2	82849800	Lua::ModuleNIS::KillNIS(lua_State *)	82314148	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	GetPhotoNISCount	2	828496C8	Lua::ModuleNIS::GetPhotoNISCount(lua_State *)	82314158	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	GetPhotoNISCountFromHighlightDefinition	2	82849738	Lua::ModuleNIS::GetPhotoNISCountFromHighlightDefinition(lua_State *)	82314168	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	ResetNISPlayerIndexes	2	82849840		82314178	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	SubmitNISPlayerIndex	2	82849860		82314188	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	EnterNISReplayUsingDefinition	2	828493D8	Lua::ModuleNIS::EnterNISReplayUsingDefinition(lua_State *)	82314198	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	PreloadNIS	2	828498A0	Lua::ModuleNIS::PreloadNIS(lua_State *)	823141A8	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	ClearPreloadedNIS	2	82849A08	Lua::ModuleNIS::ClearPreloadedNIS(lua_State *)	823141B8	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+NIS	IgnoreTeleportToBreadcrumbOnNextNIS	2	82849A48	Lua::ModuleNIS::IgnoreTeleportToBreadcrumbOnNextNIS(lua_State *)	823141C8	823140D8	827CF2E4 in sub_827CF0D0; 82849A9C in binder stub
+Notifications101	Show101	2	827D0040		8231156C	8231156C	827CF1B4 in sub_827CF0D0
+OTL	GetOTLChallengeParent	2	82857190		823151D8	823151D8	8283AD28 in Lua::Manager::PerformLuaCBinding
+ObjectDropper	IsInDropper	2	82C61C58		823237E0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsInCatalogMode	2	828385C0		823237F0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsInFreeCamMode	2	82C624C0		82323800	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsInManipulateMode	2	82C62528		82323810	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsInGroupSelectMode	2	82C62590		82323820	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsInQuickMenu	2	82C625F8		82323830	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsInVisualCustomization	2	82C62660		82323840	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	GetNumberOfItemsSelected	2	82C626C8		82323850	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	GetNumberOfItemsHighlighted	2	82C62738		82323860	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsHoldingItemOfModelID	2	82C627A8		82323870	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsHighlightingItemOfModelID	2	82C62838		82323880	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsTransformSimilarToSelectedItem	2	82C628C8	Lua::ModuleDMOs::IsDMOInVolume(lua_State *)	82323890	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsOrientationSimilarToSelectedItem	2	82C629A8		823238A0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	IsLocatorHeightSimilarToSelectedItem	2	82C62A30		823238B0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	GetNumberOfItemsCopied	2	82C62AB8		823238C0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	GetSelectedItemTerrainID	2	82C62B28		823238D0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	GetSelectedItemObjectID	2	82C62BC0		823238E0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	GetHighlightedItemTerrainID	2	82C62C30		823238F0	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	SetCatalogFilter	2	82C62CC8		82323900	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectDropper	SetCachedOrientation	2	82C62E08		82323910	823237E0	82C71A24 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAchievements	EScoreThreshold	3	82C69E80	Lua::Binding::BindEnum<Sk8::Score::EScoreThreshold>(lua_State *)	823243D0	823243D0	82C718C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAchievements	EScoreThresholdType	3	82C69F78	Lua::Binding::BindEnum<Sk8::Score::EScoreThresholdType>(lua_State *)	823243E0	823243D0	82C718C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAchievements	DidAchievement	2	82C6A550	Lua::ModuleObjectiveAchievements::DidAchievement(lua_State *)	823243F0	823243D0	82C718C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetTimeToGrind	2	82C65E70		82323E50	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetTimeToLandWhileOnboard	2	82C65F10		82323E60	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	IsDoingSpecificBoardAdjust	2	82C65FD0		82323E70	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetAirTime	2	82C660D8	Lua::ModuleObjectiveAir::GetAirTime(lua_State *)	82323E80	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetTotalAirTime	2	82C66140	Lua::ModuleObjectiveAir::GetTotalAirTime(lua_State *)	82323E90	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetAirHeight	2	82C661A8	Lua::ModuleObjectiveAir::GetAirHeight(lua_State *)	82323EA0	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetTotalAirHeight	2	82C66210	Lua::ModuleObjectiveAir::GetTotalAirHeight(lua_State *)	82323EB0	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetDegreesOfSpin	2	82C66278	Lua::ModuleObjectiveAir::GetDegreesOfSpin(lua_State *)	82323EC0	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetCurrentDegreesOfSpin	2	82C662E0		82323ED0	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetNumBodyFlips	2	82C66390	Lua::ModuleObjectiveAir::GetNumBodyFlips(lua_State *)	82323EE0	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetNumSkatersAiredOver	2	82C66410	Lua::ModuleObjectiveAir::GetNumSkatersAiredOver(lua_State *)	82323EF0	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	AirCompleted	2	82C66490		82323F00	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	GetCurrentDropDistance	2	82C66548		82323F10	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveAir	IsAtApex	2	82C665D0		82323F20	82323E50	82C71784 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveContextual	EContextSensitiveDataGroups	3	82C6A610	Lua::Binding::BindEnum<Sk8::Score::EContextSensitiveDataGroups>(lua_State *)	82324410	82324410	82C718E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveContextual	eContextualAchievementType	3	82C6A828	Lua::Binding::BindEnum<Sk8::Challenge::eContextualAchievementType>(lua_State *)	82324420	82324410	82C718E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveContextual	EEntityType	3	82C6A9E0	Lua::Binding::BindEnum<Sk8::Score::EEntityType>(lua_State *)	82324430	82324410	82C718E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveContextual	DidAchievementOfGroup	2	82C6C6C0	Lua::ModuleObjectiveContextual::DidAchievementOfGroup(lua_State *)	82324440	82324410	82C718E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveContextual	DidAchievement	2	82C6C780	Lua::ModuleObjectiveContextual::DidAchievement(lua_State *)	82324450	82324410	82C718E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveContextual	GetNumAchievementsOfGroup	2	82C6C840	Lua::ModuleObjectiveContextual::GetNumAchievementsOfGroup(lua_State *)	82324460	82324410	82C718E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveContextual	GetNumAchievements	2	82C6C900	Lua::ModuleObjectiveContextual::GetNumAchievements(lua_State *)	82324470	82324410	82C718E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveGameInfo	GetNumSkaters	2	82C69300	Lua::ModuleObjectiveGameInfo::GetNumSkaters(lua_State *)	82324260	82324260	82C71844 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveGameInfo	IsOnlineGame	2	82C69390		82324270	82324260	82C71844 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveGameInfo	SetFractionValue	2	82C69418	Lua::ModuleObjectiveGameInfo::SetFractionValue(lua_State *)	82324280	82324260	82C71844 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveGameInfo	GetFractionValue	2	82C69488	Lua::ModuleObjectiveGameInfo::GetFractionValue(lua_State *)	82324290	82324260	82C71844 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	EBoneIndex	3	82C67300	Lua::Binding::BindEnum<Sk8::Score::HoM::EBoneIndex>(lua_State *)	82324020	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	EDamageLevel	3	82C67C90	Lua::Binding::BindEnum<Sk8::Score::HoM::EDamageLevel>(lua_State *)	82324030	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	EWipeoutBodyTweakIndex	3	82C67F08	Lua::Binding::BindEnum<Sk8::Score::HoM::EWipeoutBodyTweakIndex>(lua_State *)	82324040	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetScore	2	82C680C0		82324050	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetMaxAirDrop	2	82C68158		82324060	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetMaxAirTime	2	82C681E0		82324070	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetWipeoutDuration	2	82C68288		82324080	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetWipeoutSpeed	2	82C68310		82324090	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetRotationScore	2	82C68398		823240A0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetBonusScore	2	82C68430		823240B0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetDamageScore	2	82C684C8		823240C0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetBoneState	2	82C68560		823240D0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumBonesAtDamageLevel	2	82C685F8	Lua::ModuleObjectiveHOM::GetNumBonesAtDamageLevel(lua_State *)	823240E0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumBonesGTOEDamageLevel	2	82C686F0	Lua::ModuleObjectiveHOM::GetNumBonesGTOEDamageLevel(lua_State *)	823240F0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumBodyTweaksDone	2	82C687E8		82324100	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	DidSpecificBodyTweakThisFrame	2	82C68880		82324110	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumPedestriansHit	2	82C68918		82324120	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumPedestriansHitOfType	2	82C689B0		82324130	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumVehiclesHit	2	82C68A70		82324140	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumVehiclesHitOfType	2	82C68B08		82324150	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumDMOsHit	2	82C68BC8		82324160	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumDMOsHitOfType	2	82C68C60		82324170	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	IsLastBailTop10	2	82C68D20	Lua::ModuleObjectiveHOM::IsLastBailTop10(lua_State *)	82324180	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumCannonBallRolls	2	82C68DA8		82324190	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetNumBarrelRolls	2	82C68E40		823241A0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetTotalSwanDiveDurationInSeconds	2	82C68ED8		823241B0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	DidPushOffThisFrame	2	82C68F60		823241C0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveHOM	GetPushOffScore	2	82C68FF0		823241D0	82324020	82C717E4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveInfo	GetTotalNumCompletedObjectives	2	82C69D50	Lua::ModuleObjectiveInfo::GetTotalNumCompletedObjectives(lua_State *)	823243A0	823243A0	82C718A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveInfo	NumUniqueTrickDone	2	82C69DE8	Lua::ModuleObjectiveInfo::NumUniqueTrickDone(lua_State *)	823243B0	823243A0	82C718A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocation	IsInDistrict	2	82C6C9C0	Lua::ModuleObjectiveLocation::IsInDistrict(lua_State *)	82324490	82324490	82C71904 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocation	IsInLocation	2	82C6CA68	Lua::ModuleObjectiveLocation::IsInLocation(lua_State *)	823244A0	82324490	82C71904 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	GetNumPushes	2	82C69508	Lua::ModuleObjectiveLocomotion::GetNumPushes(lua_State *)	823242B0	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	GetPumpingAcceleration	2	82C69588	Lua::ModuleObjectiveLocomotion::GetPumpingAcceleration(lua_State *)	823242C0	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsInSequence	2	82C69680		823242D0	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	SequenceCompleted	2	82C69710		823242E0	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsOnBoard	2	82C697C8		823242F0	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsOffBoard	2	82C69858		82324300	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsStoppped	2	82C69A48		82324310	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsMoving	2	82C69AF8		82324320	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	WentOnBoard	2	82C698E8		82324330	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	WentOffBoard	2	82C69998		82324340	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	GetSpeed	2	82C69BA8		82324350	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsOnGround	2	82C69C30		82324360	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsInAir	2	82C69CC0		82324370	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveLocomotion	IsLastPumpUserControlled	2	82C695F0		82324380	823242B0	82C71864 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	GetSequencePoints	2	82C64FE0	Lua::ModuleObjectivePoints::GetSequencePoints(lua_State *)	82323C90	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	GetFinishedSequenceScore	2	82C65060		82323CA0	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	GetAccumulatedPoints	2	82C65108	Lua::ModuleObjectivePoints::GetAccumulatedPoints(lua_State *)	82323CB0	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	GetGroupAccumulatedPoints	2	82C65188	Lua::ModuleObjectivePoints::GetGroupAccumulatedPoints(lua_State *)	82323CC0	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	IsSequenceCompletePoints	2	82C65230	Lua::ModuleObjectivePoints::IsSequenceCompletePoints(lua_State *)	82323CD0	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	GetGroupPointsRequirement	2	82C65350	Lua::ModuleObjectivePoints::GetGroupPointsRequirement(lua_State *)	82323CE0	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	IsSequenceNewlyCompletePoints	2	82C652A0	Lua::ModuleObjectivePoints::IsSequenceNewlyCompletePoints(lua_State *)	82323CF0	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectivePoints	AwardSequencePointsImmediately	2	82C653D0	Lua::ModuleObjectivePoints::AwardSequencePointsImmediately(lua_State *)	82323D00	82323C90	82C71704 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveRound	GetRoundScore	2	82C66650	Lua::ModuleObjectiveRound::GetRoundScore(lua_State *)	82323F40	82323F40	82C717A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveRound	GetRoundRank	2	82C666F0	Lua::ModuleObjectiveRound::GetRoundRank(lua_State *)	82323F50	82323F40	82C717A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveRound	GetOverallRank	2	82C66790	Lua::ModuleObjectiveRound::GetOverallRank(lua_State *)	82323F60	82323F40	82C717A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveSessionMarker	JustSetSessionMarker	2	82C69078	Lua::ModuleObjectiveSessionMarker::JustSetSessionMarker(lua_State *)	823241F0	823241F0	82C71804 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveSessionMarker	JustUsedSessionMarker	2	82C690E8	Lua::ModuleObjectiveSessionMarker::JustUsedSessionMarker(lua_State *)	82324200	823241F0	82C71804 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	GetTriggerID	2	82C64F98		82323D20	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	EnteredVolume	2	82C65438		82323D30	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	EnteredVolumeInCurrentSequence	2	82C654F8		82323D40	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	GetCreateASpotVolumeID	2	82C655B8		82323D50	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	IsInVolume	2	82C65620		82323D60	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	CreateOrderedVolumeTester	2	82C656B8		82323D70	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	ReleaseOrderedVolumeTester	2	82C65828		82323D80	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	ResetOrderedVolumeTester	2	82C658E0		82323D90	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	GetOrderedVolumeTesterStatus	2	82C65960		82323DA0	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+ObjectiveTrigger	EnteredVolumesInOrder	2	82C659D8		82323DB0	82323D20	82C71724 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Objectives	EObjectiveGroupType	3	82C60018		823234A0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetTotalNumObjectives	2	82C60248	Lua::ModuleObjectives::GetTotalNumObjectives(lua_State *)	823234B0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetObjectiveHighlightDefinition	2	82C602B8	Lua::ModuleObjectives::GetObjectiveHighlightDefinition(lua_State *)	823234C0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetObjectiveNISPlaybackDefinition	2	82C60368	Lua::ModuleObjectives::GetObjectiveNISPlaybackDefinition(lua_State *)	823234D0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetCurrentNumCompletedObjectives	2	82C60428	Lua::ModuleObjectives::GetCurrentNumCompletedObjectives(lua_State *)	823234E0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetNumCompletedObjectivesForScoring	2	82C604B0		823234F0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	MakeObjectives	2	82C609B8	Lua::ModuleObjectives::MakeObjectives(lua_State *)	82323500	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	MakeOnlineBonusObjective	2	82C611F8	Lua::ModuleObjectives::MakeOnlineBonusObjective(lua_State *)	82323510	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	ResetObjectives	2	82C61348	Lua::ModuleObjectives::ResetObjectives(lua_State *)	82323520	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	ResetObjective	2	82C613A8	Lua::ModuleObjectives::ResetObjective(lua_State *)	82323530	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	FailAllObjectiveStatus	2	82C61418	Lua::ModuleObjectives::FailAllObjectiveStatus(lua_State *)	82323540	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetAccumulatedPoints	2	82C61448	Lua::ModuleObjectives::GetAccumulatedPoints(lua_State *)	82323550	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetPersonalBestScore	2	82C614D0		82323560	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	SetPersonalBestScore	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82323570	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	SetEvaluationStatus	2	82C61500	Lua::ModuleObjectives::SetEvaluationStatus(lua_State *)	82323580	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetObjectiveHALText	2	82C61580	Lua::ModuleObjectives::GetObjectiveHALText(lua_State *)	82323590	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetObjectiveFailureHALText	2	82C61668	Lua::ModuleObjectives::GetObjectiveFailureHALText(lua_State *)	823235A0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	ForceObjectiveComplete	2	82C61838	Lua::ModuleObjectives::ForceObjectiveComplete(lua_State *)	823235B0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	ForcePointsObjectiveComplete	2	82C61888		823235C0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	AddPointsObjective	2	82C619B8	Lua::ModuleObjectives::AddPointsObjective(lua_State *)	823235D0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	ChangeObjectiveText	2	82C61010	Lua::ModuleObjectives::ChangeObjectiveText(lua_State *)	823235E0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	ChangeObjectivePointsRequirement	2	82C61100	Lua::ModuleObjectives::ChangeObjectivePointsRequirement(lua_State *)	823235F0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	ActivateChallengeStartObjectives	2	82C61158		82323600	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	MakeSpecificObjectives	2	82C60B18	Lua::ModuleObjectives::MakeSpecificObjectives(lua_State *)	82323610	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	MakeObjectivesForAI	2	82C60A58	Lua::ModuleObjectives::MakeObjectivesForAI(lua_State *)	82323620	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	MakeObjectivesForPlayer	2	82C60AB8	Lua::ModuleObjectives::MakeObjectivesForPlayer(lua_State *)	82323630	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	SetFractionNumerator	2	82C601E0	Lua::ModuleObjectives::SetFractionNumerator(lua_State *)	82323640	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetFractionDenominator	2	82C60110	Lua::ModuleObjectives::GetFractionDenominator(lua_State *)	82323650	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	IsTrackedUniqueTrickGroup	2	82C60630	Lua::ModuleObjectives::IsTrackedUniqueTrickGroup(lua_State *)	82323660	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	GetNumObjectivesRequiresHighlight	2	82C60540	Lua::ModuleObjectives::GetNumObjectivesRequiresHighlight(lua_State *)	82323670	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	AddLastUniqueTrickToList	2	82C61900	Lua::ModuleObjectives::AddLastUniqueTrickToList(lua_State *)	82323680	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	MakeObjectivesFromGroup	2	82C60CC0		82323690	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	CreateObjectiveGroup	2	82C61A10		823236A0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	DeleteObjectiveGroup	2	82C61B78	Lua::ModuleObjectives::DeleteObjectiveGroup(lua_State *)	823236B0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Objectives	AddObjective	2	82C61BC8		823236C0	823234A0	8283A99C in Lua::Manager::PerformLuaCBinding
+Online	eFinishReason	3	82845928	Lua::Binding::BindEnum<Sk8::Net::eFinishReason>(lua_State *)	82313D38	82313D38	82847A0C in binder stub
+Online	eFreeskateType	3	82845BA0	Lua::Binding::BindEnum<Sk8::Challenge::eFreeskateType>(lua_State *)	82313D48	82313D38	82847A0C in binder stub
+Online	eFreeskateAccumulationType	3	82845E18	Lua::Binding::BindEnum<Sk8::Challenge::eFreeskateAccumulationType>(lua_State *)	82313D58	82313D38	82847A0C in binder stub
+Online	eFreeskateSurvivalType	3	82846150	Lua::Binding::BindEnum<Sk8::Challenge::eFreeskateSurvivalType>(lua_State *)	82313D68	82313D38	82847A0C in binder stub
+Online	IsOnline	2	82846248	Lua::ModuleOnline::IsOnline(lua_State *)	82313D78	82313D38	82847A0C in binder stub
+Online	LeaveGame	2	828465E0		82313D88	82313D38	82847A0C in binder stub
+Online	SwitchCamera	2	82844960		82313D98	82313D38	82847A0C in binder stub
+Online	GetLocalPlayerID	2	828466C8	Lua::ModuleOnline::GetLocalPlayerID(lua_State *)	82313DA8	82313D38	82847A0C in binder stub
+Online	GetGhostID	2	82847998		82313DB8	82313D38	82847A0C in binder stub
+Online	GetNumOnlineSkaters	2	82846778	Lua::ModuleOnline::GetNumOnlineSkaters(lua_State *)	82313DC8	82313D38	82847A0C in binder stub
+Online	GetSkaterName	2	828464C8	Lua::ModuleOnline::GetSkaterName(lua_State *)	82313DD8	82313D38	82847A0C in binder stub
+Online	OnlineChallengeComplete	2	82846878		82313DE8	82313D38	82847A0C in binder stub
+Online	OnlineChallengeRoundSyncPoint	2	82846E58	Lua::ModuleOnline::OnlineChallengeRoundSyncPoint(lua_State *)	82313DF8	82313D38	82847A0C in binder stub
+Online	UnpauseSim	2	828471B8		82313E08	82313D38	82847A0C in binder stub
+Online	IsPlayerDisconnected	2	82847208	Lua::ModuleOnline::IsPlayerDisconnected(lua_State *)	82313E18	82313D38	82847A0C in binder stub
+Online	InitVoting	2	82847298	Lua::ModuleOnline::InitVoting(lua_State *)	82313E28	82313D38	82847A0C in binder stub
+Online	DeInitVoting	2	82847310	Lua::ModuleOnline::DeInitVoting(lua_State *)	82313E38	82313D38	82847A0C in binder stub
+Online	StartVoting	2	828473A0	Lua::ModuleOnline::StartVoting(lua_State *)	82313E48	82313D38	82847A0C in binder stub
+Online	StopVoting	2	828473E0	Lua::ModuleOnline::StopVoting(lua_State *)	82313E58	82313D38	82847A0C in binder stub
+Online	SetPlayersChoice	2	82847418		82313E68	82313D38	82847A0C in binder stub
+Online	SetLeaderboardScore	2	82847458		82313E78	82313D38	82847A0C in binder stub
+Online	SetLeaderboardTime	2	828474E0		82313E88	82313D38	82847A0C in binder stub
+Online	GetTopFriendScore	2	828475A0		82313E98	82313D38	82847A0C in binder stub
+Online	GetTopFriendTime	2	828476E0		82313EA8	82313D38	82847A0C in binder stub
+Online	GetTopFriendName	2	828477F8		82313EB8	82313D38	82847A0C in binder stub
+Online	RequestTopFriendScore	2	82847930	Lua::ModuleOnline::RequestUserScore(lua_State *)	82313EC8	82313D38	82847A0C in binder stub
+Online	RequestUserScore	2	82847930	Lua::ModuleOnline::RequestUserScore(lua_State *)	82313ED8	82313D38	82847A0C in binder stub
+Online	GetLocalPlayerGamerTag	2	82846560	Lua::ModuleOnline::GetLocalPlayerGamerTag(lua_State *)	82313EE8	82313D38	82847A0C in binder stub
+Online	IsConnectedReady	2	828462B8	Lua::ModuleOnline::IsConnectedReady(lua_State *)	82313EF8	82313D38	82847A0C in binder stub
+Online	SyncCheck	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82313F08	82313D38	82847A0C in binder stub
+Online	IsTeamChallenge	2	82846340		82313F18	82313D38	82847A0C in binder stub
+Online	GetTeam	2	828463D8		82313F28	82313D38	82847A0C in binder stub
+Online	SetTeam	2	82846458		82313F38	82313D38	82847A0C in binder stub
+OnlineFilterHelpers	GetOnlineChallengeType	2	82644CE0		82305288	82305288	8264905C in sub_82648FA8
+OnlineFilterHelpers	IsActivityPartOfCurrentOTL	2	82644D50		82305298	82305288	8264905C in sub_82648FA8
+OnlineFilterHelpers	IsTeamChallenge	2	82644EB0		823052A8	82305288	8264905C in sub_82648FA8
+OnlineFilterHelpers	IsCoopChallenge	2	82644F10		823052B8	82305288	8264905C in sub_82648FA8
+Pause	PauseSimulation	2	828409C8	Lua::ModulePause::PauseSimulation(lua_State *)	82313998	82313998	82840AB4 in binder stub
+Pause	UnpauseSimulation	2	828409F8	Lua::ModulePause::UnpauseSimulation(lua_State *)	823139A8	82313998	82840AB4 in binder stub
+Pause	DisablePauseMenuAndBackpack	2	82840A28	Lua::ModulePause::DisablePauseMenuAndBackpack(lua_State *)	823139B8	82313998	82840AB4 in binder stub
+Pause	EnablePauseMenuAndBackpack	2	82840A58	Lua::ModulePause::EnablePauseMenuAndBackpack(lua_State *)	823139C8	82313998	82840AB4 in binder stub
+Pedestrian	ePedestrianState	3	828A95D0		82315CE8	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	Spawn	2	828A96C8		82315CF8	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	Unspawn	2	828A9738		82315D08	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	ShowVI	2	828A97A8		82315D18	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	HideVI	2	828A98B0		82315D28	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	MoveToLocation	2	828A9970		82315D38	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	IsMale	2	828A9A48		82315D48	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	GetState	2	828A9B18		82315D58	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	ReleaseToLW	2	828A9C48		82315D68	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Pedestrian	GetAvailableModel	2	828A9CF8		82315D78	82315CE8	828A84C8 in sub_828A8430; 828A8690 in sub_828A8658
+Platform	ePlatform	3	82837E28		82312E90	82312E90	827CF364 in sub_827CF0D0
+Platform	GetPlatform	2	82837F80		82312EA0	82312E90	827CF364 in sub_827CF0D0
+Popup	ShowYesNoPopup	2	828556D8	Lua::ModuleFrontEnd::ShowYesNoPopup(lua_State *)	82314F58	82314F58	827CF2A4 in sub_827CF0D0; 82855B04 in binder stub
+Popup	ShowGenericAttributePopup	2	82855880	Lua::ModuleFrontEnd::ShowGenericAttributePopup(lua_State *)	82314F68	82314F58	827CF2A4 in sub_827CF0D0; 82855B04 in binder stub
+PowerSlide	IsPowerSliding	2	82C64070		82323AD0	82323AD0	82C71964 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+PowerSlide	PowerSlideTime	2	82C64120		82323AE0	82323AD0	82C71964 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+PowerSlide	PowerSlideDistance	2	82C641A8		82323AF0	82323AD0	82C71964 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Progression	SelectDemoCompetitors	2	82838458	Lua::ModuleChallengeProgression::SelectSponsorTeamCompetitors(lua_State *)	82312F40	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	GetChallengeCompletionType	2	828384A8	Lua::ModuleChallengeProgression::SetPlayersBet(lua_State *)	82312F50	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	GetTeamName	2	82838540		82312F60	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	IsEnabled	2	828385C0		82312F70	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	HideScreen	2	82838628		82312F80	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	UnhideScreen	2	82838680		82312F90	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	GetDesiredReplayType	2	828386B8		82312FA0	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	LockForPresentation	2	82838708		82312FB0	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Progression	UnlockFromPresentation	2	82838760	Lua::ModuleFrontEnd::CloseOnlineContinueRetryDialog(lua_State *)	82312FC0	82312F40	8264909C in sub_82648FA8; 827CF190 in sub_827CF0D0; 8283ACC0 in Lua::Manager::PerformLuaCBinding
+Race	eRaceType	3	82855BC8	Lua::Binding::BindEnum<Sk8::Challenge::eRaceType>(lua_State *)	82314FA8	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	eRaceGateAudio	3	82855E40	Lua::Binding::BindEnum<Sk8::Challenge::eRaceGateAudio>(lua_State *)	82314FB8	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	eRaceMusicProgress	3	82855FF8	Lua::Binding::BindEnum<Sk8::Challenge::eRaceMusicProgress>(lua_State *)	82314FC8	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	GetRacerDistance	2	828561B0	Lua::ModuleRace::GetRacerDistance(lua_State *)	82314FD8	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	SetPlayerProgress	2	82856608		82314FE8	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	ResetRaceStats	2	82856688		82314FF8	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	AddPlayerToRace	2	82856330		82315008	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	FinishPlayer	2	82856448	Lua::ModuleRace::FinishPlayer(lua_State *)	82315018	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	PlayerDisconnected	2	82856520		82315028	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	RegisterPlayerTimer	2	82856598		82315038	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	StartRaceStats	2	82856708	Lua::ModuleRace::StartRaceStats(lua_State *)	82315048	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	StopRaceStats	2	82856850		82315058	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	IsInRace	2	82856918		82315068	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	GetEstimatedTimeToFinish	2	82856978	Lua::ModuleRace::PlayerDisconnected(lua_State *)	82315078	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Race	GetRank	2	828569E8	Lua::ModuleAI::GetNumCompetitors(lua_State *)	82315088	82314FA8	8283AAD0 in Lua::Manager::PerformLuaCBinding
+Random	GetRandomNumber	2	828479F0	Lua::ModuleRandom::GetRandomNumber(lua_State *)	82313F58	82313F58	82847B9C in binder stub
+Random	GetRandomNumberRange	2	82847AB8		82313F68	82313F58	82847B9C in binder stub
+Reset	ClearContextualData	2	82C63F78	Lua::ModuleReset::ClearContextualData(lua_State *)	82323A90	82323A90	82C71984 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Reset	ResetAllObjectives	2	82C63FC0	Lua::ModuleReset::ResetAllObjectives(lua_State *)	82323AA0	82323A90	82C71984 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Reset	FailAllObjectives	2	82C64030		82323AB0	82323A90	82C71984 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Results	SetWinner	2	82857260		823151F8	823151F8	8283ACA0 in Lua::Manager::PerformLuaCBinding
+Results	SetWinningTeam	2	828572B0		82315208	823151F8	8283ACA0 in Lua::Manager::PerformLuaCBinding
+Rewards	AwardCash	2	827D1210		823116E0	823116E0	827CF168 in sub_827CF0D0
+Rewards	RemoveCash	2	827D12C0		823116F0	823116E0	827CF168 in sub_827CF0D0
+Rewards	AwardBoardSales	2	827D1328		82311700	823116E0	827CF168 in sub_827CF0D0
+SaveLoad	TriggerAutoSave	2	82855B18		82314F88	82314F88	827CF284 in sub_827CF0D0; 82855BCC in binder stub
+SequenceConnector	SetContestRound	2	82856CF8		82315108	82315108	82856E14 in binder stub
+SessionMarker	SetSessionMarker	2	82D4E3D8	Lua::ModuleSessionMarker::SetSessionMarker(lua_State *)	823274A0	823274A0	8283AA68 in Lua::Manager::PerformLuaCBinding
+SessionMarker	ClearSessionMarker	2	82D4E400	Lua::ModuleSessionMarker::ClearSessionMarker(lua_State *)	823274B0	823274A0	8283AA68 in Lua::Manager::PerformLuaCBinding
+SessionMarker	EnableSetSessionMarker	2	82D4E488	Lua::ModuleSessionMarker::EnableSetSessionMarker(lua_State *)	823274C0	823274A0	8283AA68 in Lua::Manager::PerformLuaCBinding
+SessionMarker	DisableSetSessionMarker	2	82D4E4E0	Lua::ModuleSessionMarker::DisableSetSessionMarker(lua_State *)	823274D0	823274A0	8283AA68 in Lua::Manager::PerformLuaCBinding
+SessionMarker	EnableUseSessionMarker	2	82D4E538	Lua::ModuleSessionMarker::EnableUseSessionMarker(lua_State *)	823274E0	823274A0	8283AA68 in Lua::Manager::PerformLuaCBinding
+SessionMarker	DisableUseSessionMarker	2	82D4E590		823274F0	823274A0	8283AA68 in Lua::Manager::PerformLuaCBinding
+SignUp	SetAutoSignUp	2	827C4C80		8231154C	8231154C	827CF344 in sub_827CF0D0
+SimulPlay	eSimulPlayType	3	82838A68		82313030	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	IsInSimulPlay	2	82838B60		82313040	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	BeginSimulPlay	2	82838BD8		82313050	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	RegisterHUD	2	82838CA0		82313060	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	SimulPlayPlayerComplete	2	82838D48		82313070	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	GetBestSimulPlayScore	2	82838E40		82313080	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	GetBestSimulPlayScoreOwner	2	82838ED0		82313090	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	IsBestSimulPlayScoreOwner	2	82838F98		823130A0	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	UpdateSimulPlayScore	2	82839000		823130B0	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+SimulPlay	GetSimulPlayCompletionType	2	828391A8		823130C0	82313030	8283AC80 in Lua::Manager::PerformLuaCBinding
+Skate	ResetSkateTrackers	2	82847BB0		82313F88	82313F88	828483AC in binder stub
+Skate	MatchedPattern	2	82847C08	Lua::ModuleSkate::MatchedPattern(lua_State *)	82313F98	82313F88	828483AC in binder stub
+Skate	SetPlayerRank	2	82847D80	Lua::ModuleSkate::SetPlayerRank(lua_State *)	82313FA8	82313F88	828483AC in binder stub
+Skate	SetPlayerStatus	2	82847DF8	Lua::ModuleChallengeProgression::SetPointPoolPoints(lua_State *)	82313FB8	82313F88	828483AC in binder stub
+Skate	SetPlayerOrder	2	82847E60	Lua::ModuleSkate::SetPlayerOrder(lua_State *)	82313FC8	82313F88	828483AC in binder stub
+Skate	UpdateCurrentPlayerIndex	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82313FD8	82313F88	828483AC in binder stub
+Skate	GetPlayerSpeed	2	82847EC8	Lua::ModuleSkate::GetPlayerSpeed(lua_State *)	82313FE8	82313F88	828483AC in binder stub
+Skate	SetScratchPadPatternItem	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82313FF8	82313F88	828483AC in binder stub
+Skate	CompareScratchPadPatternItem	2	8281DD70		82314008	82313F88	828483AC in binder stub
+Skate	SetScratchPadPatternIndex	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314018	82313F88	828483AC in binder stub
+Skate	PrepareForExactTrick	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314028	82313F88	828483AC in binder stub
+Skate	PrepareForTrickType	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314038	82313F88	828483AC in binder stub
+Skate	SetRoundTime	2	8274CA90	dummy_consume_data(jpeg_decompress_struct *)	82314048	82313F88	828483AC in binder stub
+Skate	StartSkatePath	2	82847FB8	Lua::ModuleSkate::StartSkatePath(lua_State *)	82314058	82313F88	828483AC in binder stub
+Skate	AddTrickToAlreadyBeenDoneList	2	82848188	Lua::ModuleSkate::AddTrickToAlreadyBeenDoneList(lua_State *)	82314068	82313F88	828483AC in binder stub
+Skate	ChallengeCompleted	2	8283D650		82314078	82313F88	828483AC in binder stub
+Skate	SetAlreadyBeenDoneListItemLimit	2	82848218	Lua::ModuleSkate::SetAlreadyBeenDoneListItemLimit(lua_State *)	82314088	82313F88	828483AC in binder stub
+Skate	UpdateAttemptItem	2	82848278	Lua::ModuleSkate::UpdateAttemptItem(lua_State *)	82314098	82313F88	828483AC in binder stub
+Skate	ResetAttemptItem	2	82848340		823140A8	82313F88	828483AC in binder stub
+Skate	ResetSetItem	2	82848360		823140B8	82313F88	828483AC in binder stub
+SkateFeed	SendMessage	2	827C4B30		8231152C	8231152C	827CF234 in sub_827CF0D0
+Spline	eStartType	3	828A86E8		82315B68	82315B68	828A8468 in sub_828A8430
+Spline	GetTransform	2	828A8840		82315B78	82315B68	828A8468 in sub_828A8430
+Spline	AttachPedestrian	2	828A8920		82315B88	82315B68	828A8468 in sub_828A8430
+Spline	DetachPedestrian	2	828A89F0		82315B98	82315B68	828A8468 in sub_828A8430
+Spline	AttachVehicle	2	828A8A58		82315BA8	82315B68	828A8468 in sub_828A8430
+Spline	DetachVehicle	2	828A89F0		82315BB8	82315B68	828A8468 in sub_828A8430
+Spline	Start	2	828A8B28		82315BC8	82315B68	828A8468 in sub_828A8430
+Spline	Pause	2	828A8CA0		82315BD8	82315B68	828A8468 in sub_828A8430
+Spline	Continue	2	828A8D58		82315BE8	82315B68	828A8468 in sub_828A8430
+Spline	CreateGuid	2	82C64F98		82315BF8	82315B68	828A8468 in sub_828A8430
+Spline	AddDistanceEvent	2	828A8E10		82315C08	82315B68	828A8468 in sub_828A8430
+Spline	RemoveDistanceEvent	2	828A8F10		82315C18	82315B68	828A8468 in sub_828A8430
+Stance	IsFakie	2	82C63CB0		82323A40	82323A40	82C719A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Stance	IsSwitch	2	82C63D40		82323A50	82323A40	82C719A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Stance	IsRegular	2	82C63DD0		82323A60	82323A40	82C719A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Stance	IsGoofy	2	82C63EA0		82323A70	82323A40	82C719A4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+TeamBrand	UnlockTier	2	827D0140		82311590	82311590	827CF1D4 in sub_827CF0D0
+TeamBrand	LoadChallengeCareerPhoto	2	827D0288		823115A0	82311590	827CF1D4 in sub_827CF0D0
+TeamBrand	UnloadChallengeCareerPhoto	2	827D0468		823115B0	82311590	827CF1D4 in sub_827CF0D0
+Teams	SetName	2	82838320		82312F10	82312F10	8283ACE8 in Lua::Manager::PerformLuaCBinding
+Teams	GetName	2	828383B8		82312F20	82312F10	8283ACE8 in Lua::Manager::PerformLuaCBinding
+Telemetry	SendAttempt	2	82857068		82315198	82315198	8283ABF4 in Lua::Manager::PerformLuaCBinding
+Telemetry	BeginNewRound	2	828570E8		823151A8	82315198	8283ABF4 in Lua::Manager::PerformLuaCBinding
+Telemetry	RoundFinished	2	82857138		823151B8	82315198	8283ABF4 in Lua::Manager::PerformLuaCBinding
+Teleport	TeleportLocalPlayerToToFELocation	2	82D5C808		823278D8	823278D8	827CF264 in sub_827CF0D0; 8283AA48 in Lua::Manager::PerformLuaCBinding
+Teleport	ToWorldFileLocation	2	82D5C8F0	Lua::ModuleTeleport::ToWorldFileLocation(lua_State *)	823278E8	823278D8	827CF264 in sub_827CF0D0; 8283AA48 in Lua::Manager::PerformLuaCBinding
+Teleport	TeleportLocalPlayerToLocationName	2	82D5CAD0	Lua::ModuleTeleport::TeleportLocalPlayerToLocationName(lua_State *)	823278F8	823278D8	827CF264 in sub_827CF0D0; 8283AA48 in Lua::Manager::PerformLuaCBinding
+Teleport	TeleportLocalPlayerToSessionMarker	2	82D5CA98	Lua::ModuleTeleport::TeleportLocalPlayerToSessionMarker(lua_State *)	82327908	823278D8	827CF264 in sub_827CF0D0; 8283AA48 in Lua::Manager::PerformLuaCBinding
+Teleport	TeleportLocalPlayerToLocationID	2	82D5CBD8		82327918	823278D8	827CF264 in sub_827CF0D0; 8283AA48 in Lua::Manager::PerformLuaCBinding
+Teleport	TeleportLocalToWorld	2	82D5C948		82327928	823278D8	827CF264 in sub_827CF0D0; 8283AA48 in Lua::Manager::PerformLuaCBinding
+Terrain	HasSimilarTransform	2	82C61D60		82323710	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	HasSimilarOrientation	2	82C61E00		82323720	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	CullTerrainPiecesInVolume	2	82C61EA0		82323730	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	LockTerrainPiecesInVolume	2	82C61F08	Lua::ModuleProgression::IncrementPointPoolPoints(lua_State *)	82323740	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	UnlockTerrain	2	82C61F70		82323750	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	Spawn	2	82C61FA8		82323760	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	Cull	2	82C62070	Lua::ModuleProgression::CompleteChallenge(lua_State *)	82323770	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	SetTransparent	2	82C620D0		82323780	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	Lock	2	82C62180		82323790	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	Unlock	2	82C621E8		823237A0	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	IsInVolume	2	82C62250		823237B0	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Terrain	GetTintColour	2	82C622D8		823237C0	82323710	82C71A44 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Time	GetVisualGameTick	2	8283C2D8		823134F8	823134F8	8283C34C in binder stub
+Transition	eChallengeTransitionType	3	8284D480	Lua::Binding::BindEnum<Sk8::Challenge::eChallengeTransitionType>(lua_State *)	82314748	82314748	8284DC7C in binder stub
+Transition	eTransitionType	3	8284D6F8	Lua::Binding::BindEnum<Sk8::eTransitionType>(lua_State *)	82314758	82314748	8284DC7C in binder stub
+Transition	eTransitionEndParam	3	8284D9D0	Lua::Binding::BindEnum<Sk8::eTransitionEndParam>(lua_State *)	82314768	82314748	8284DC7C in binder stub
+Transition	BeginTransition	2	8284DB28	Lua::ModuleTransition::BeginTransition(lua_State *)	82314778	82314748	8284DC7C in binder stub
+Transition	BeginChallengeTransition	2	8284DBA0	Lua::ModuleTransition::BeginChallengeTransition(lua_State *)	82314788	82314748	8284DC7C in binder stub
+Transition	EndTransition	2	8284DC10	Lua::ModuleTransition::EndTransition(lua_State *)	82314798	82314748	8284DC7C in binder stub
+Trick	eTrickType	3	8283C348	Lua::Binding::BindEnum<Sk8::Score::ETrickType>(lua_State *)	82313518	82313518	8283DEC4 in binder stub
+Trick	GetNumTrickType	2	8283C938	Lua::ModuleTrick::GetNumTrickType(lua_State *)	82313528	82313518	8283DEC4 in binder stub
+Trick	IsSkaterInAirOrGrinding	2	8283C9C0	Lua::ModuleTrick::IsSkaterInAirOrGrinding(lua_State *)	82313538	82313518	8283DEC4 in binder stub
+Trick	IsSkaterInAir	2	8283CA48	Lua::ModuleTrick::IsSkaterInAir(lua_State *)	82313548	82313518	8283DEC4 in binder stub
+Trick	IsInSequence	2	8283CAC0	Lua::ModuleTrick::IsInSequence(lua_State *)	82313558	82313518	8283DEC4 in binder stub
+Trick	IsWipingOut	2	8283CB38		82313568	82313518	8283DEC4 in binder stub
+Trick	IsInManual	2	8283CBB8	Lua::ModuleTrick::IsInManual(lua_State *)	82313578	82313518	8283DEC4 in binder stub
+Trick	IsDoingTrick	2	8283CD90	Lua::ModuleTrick::IsDoingTrick(lua_State *)	82313588	82313518	8283DEC4 in binder stub
+Trick	GetDegreesOfSpin	2	8283CF20	Lua::ModuleTrick::GetDegreesOfSpin(lua_State *)	82313598	82313518	8283DEC4 in binder stub
+Trick	GetHeight	2	8283D0C0	Lua::ModuleTrick::GetHeight(lua_State *)	823135A8	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAirDegreesOfSpin	2	8283CF28	Lua::ModuleTrick::GetCompletedAirDegreesOfSpin(lua_State *)	823135B8	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAirNumFlips	2	8283CFB8	Lua::ModuleTrick::GetCompletedAirNumFlips(lua_State *)	823135C8	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAirHeight	2	8283D048	Lua::ModuleTrick::GetCompletedAirHeight(lua_State *)	823135D8	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAirTime	2	8283D0D0	Lua::ModuleTrick::GetCompletedAirTime(lua_State *)	823135E8	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAirGrabTime	2	8283D168	Lua::ModuleTrick::GetCompletedAirGrabTime(lua_State *)	823135F8	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAirGrabOccured	2	8283D1E0	Lua::ModuleTrick::GetCompletedAirGrabOccured(lua_State *)	82313608	82313518	8283DEC4 in binder stub
+Trick	GetAirGrabTime	2	8283D260	Lua::ModuleTrick::GetAirGrabTime(lua_State *)	82313618	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAirHorizontalDistance	2	8283D2D8	Lua::ModuleTrick::GetCompletedAirHorizontalDistance(lua_State *)	82313628	82313518	8283DEC4 in binder stub
+Trick	GetTime	2	8283D0C8	Lua::ModuleTrick::GetTime(lua_State *)	82313638	82313518	8283DEC4 in binder stub
+Trick	GetTweak	2	8283CEA0	Lua::ModuleTrick::GetTweak(lua_State *)	82313648	82313518	8283DEC4 in binder stub
+Trick	GetGrindDistance	2	8283D358	Lua::ModuleTrick::GetGrindDistance(lua_State *)	82313658	82313518	8283DEC4 in binder stub
+Trick	GetCompletedGrindDistance	2	8283D3D0	Lua::ModuleTrick::GetCompletedGrindDistance(lua_State *)	82313668	82313518	8283DEC4 in binder stub
+Trick	GetCompletedSequenceGrindDistance	2	8283D440		82313678	82313518	8283DEC4 in binder stub
+Trick	MatchedPattern	2	8283D4B8	Lua::ModuleTrick::MatchedPattern(lua_State *)	82313688	82313518	8283DEC4 in binder stub
+Trick	SetPattern	2	8283D558	Lua::ModuleTrick::SetPattern(lua_State *)	82313698	82313518	8283DEC4 in binder stub
+Trick	SetPatternLastTrick	2	82839358		823136A8	82313518	8283DEC4 in binder stub
+Trick	SetPatternLastTrickType	2	8283D600	Lua::ModuleTrick::SetPatternLastSequence(lua_State *)	823136B8	82313518	8283DEC4 in binder stub
+Trick	SetPatternLastSequence	2	8283D600	Lua::ModuleTrick::SetPatternLastSequence(lua_State *)	823136C8	82313518	8283DEC4 in binder stub
+Trick	SetPatternLastSequenceType	2	8283D600	Lua::ModuleTrick::SetPatternLastSequence(lua_State *)	823136D8	82313518	8283DEC4 in binder stub
+Trick	DeactivatePattern	2	8283D650		823136E8	82313518	8283DEC4 in binder stub
+Trick	IsIndexMatchTrick	2	8283D668		823136F8	82313518	8283DEC4 in binder stub
+Trick	IsDoingTrickType	2	8283CD18	Lua::ModuleTrick::IsDoingTrickType(lua_State *)	82313708	82313518	8283DEC4 in binder stub
+Trick	GetScorableName	2	8283D788	Lua::ModuleTrick::GetScorableName(lua_State *)	82313718	82313518	8283DEC4 in binder stub
+Trick	GetTrickName	2	8283DAB8		82313728	82313518	8283DEC4 in binder stub
+Trick	GetOverallTrickDistance	2	8283D350	Lua::ModuleTrick::GetOverallTrickDistance(lua_State *)	82313738	82313518	8283DEC4 in binder stub
+Trick	GetTrickTypeFromScorableID	2	8283D850	Lua::ModuleTrick::GetTrickTypeFromScorableID(lua_State *)	82313748	82313518	8283DEC4 in binder stub
+Trick	GetTrickIndexFromScorableID	2	8283D8F8	Lua::ModuleTrick::GetTrickIndexFromScorableID(lua_State *)	82313758	82313518	8283DEC4 in binder stub
+Trick	DidCompletedAirStartSwitched	2	8283D9A8	Lua::ModuleTrick::DidCompletedAirStartSwitched(lua_State *)	82313768	82313518	8283DEC4 in binder stub
+Trick	GetCompletedAir180Count	2	8283DA20	Lua::ModuleTrick::GetCompletedAir180Count(lua_State *)	82313778	82313518	8283DEC4 in binder stub
+Trick	IsLineTimerOn	2	8283DBB0	Lua::ModuleTrick::IsLineTimerOn(lua_State *)	82313788	82313518	8283DEC4 in binder stub
+Trick	GetLineScore	2	8283DC28	Lua::ModuleTrick::GetLineScore(lua_State *)	82313798	82313518	8283DEC4 in binder stub
+Trick	GetCompletedSequenceScore	2	8283DC98	Lua::ModuleTrick::GetCompletedSequenceScore(lua_State *)	823137A8	82313518	8283DEC4 in binder stub
+Trick	IsInAirWithValidLaunchTrick	2	8283CC30	Lua::ModuleTrick::IsInAirWithValidLaunchTrick(lua_State *)	823137B8	82313518	8283DEC4 in binder stub
+Trick	GetFEBonesBrokenCount	2	8283DD08	Lua::ModuleTrick::GetFEBonesBrokenCount(lua_State *)	823137C8	82313518	8283DEC4 in binder stub
+Trick	DisableWipeoutReset	2	8283DD80	Lua::ModuleTrick::DisableWipeoutReset(lua_State *)	823137D8	82313518	8283DEC4 in binder stub
+Trick	GetHOMScore	2	8283DDE0		823137E8	82313518	8283DEC4 in binder stub
+Tricks	DidSpecificTrick	2	82C66810	Lua::ModuleTricks::DidSpecificTrick(lua_State *)	82323F80	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	DidSpecificTrickGroup	2	82C668F0	Lua::ModuleTricks::DidSpecificTrickGroup(lua_State *)	82323F90	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	GetNumTricksDoneInTrickGroup	2	82C669F0	Lua::ModuleTricks::GetNumTricksDoneInTrickGroup(lua_State *)	82323FA0	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	DidSpecificTrickSequence	2	82C66AF8	Lua::ModuleTricks::DidSpecificTrickSequence(lua_State *)	82323FB0	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	DidSpecificTrickThisFrame	2	82C66DB0	Lua::ModuleTricks::DidSpecificTrickThisFrame(lua_State *)	82323FC0	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	DidSpecificTrickGroupThisFrame	2	82C66ED0	Lua::ModuleTricks::DidSpecificTrickGroupThisFrame(lua_State *)	82323FD0	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	IsInCoffin	2	82C67010	Lua::ModuleTricks::IsInCoffin(lua_State *)	82323FE0	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	BeganTrick	2	82C670D8	Lua::ModuleTricks::BeganTrick(lua_State *)	82323FF0	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Tricks	BeganTrickGroup	2	82C671D8	Lua::ModuleTricks::BeganTrickGroup(lua_State *)	82324000	82323F80	82C717C4 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Trigger	ResetTriggerVolumeState	2	8283BD88		823133F8	823133F8	8283BE2C in binder stub
+Unlock	eUNLOCK_CATEGORY	3	82839418		82313200	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Unlock	MilestoneEarned	2	82839930		82313210	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Unlock	UnlockProgressionReward	2	82839958		82313220	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Unlock	UnlockTeammate	2	82839A80		82313230	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Unlock	Unlock	2	82839BD0	Lua::ModuleAchievement::GrantAchievement(lua_State *)	82313240	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Unlock	IsLocationUnlocked	2	82839C38		82313250	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Unlock	IsUnlocked	2	82839DA0		82313260	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Unlock	IsUnlockableItemInfoUnlocked	2	82839E50		82313270	82313200	8264907C in sub_82648FA8; 827CF1F4 in sub_827CF0D0; 82839F1C in binder stub; 8283ABB4 in Lua::Manager::PerformLuaCBinding
+Vehicle	Spawn	2	828A9000		82315C38	82315C38	828A8488 in sub_828A8430
+Vehicle	Unspawn	2	828A90B0		82315C48	82315C38	828A8488 in sub_828A8430
+Vehicle	ShowVI	2	828A9118		82315C58	82315C38	828A8488 in sub_828A8430
+Vehicle	HideVI	2	828A9218		82315C68	82315C38	828A8488 in sub_828A8430
+Vehicle	GetAvailableModel	2	828A92D8		82315C78	82315C38	828A8488 in sub_828A8430
+VisualIndicators	eChallengeIndicators	3	82D4FBF0	Lua::Binding::BindEnum<Sk8::Challenge::eSk8ChallengeIndicators>(lua_State *)	82327510	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	AddIndicator	2	82D500A8	Lua::ModuleVisualIndicators::AddIndicator(lua_State *)	82327520	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	RemoveIndicator	2	82D500F8	Lua::ModuleVisualIndicators::RemoveIndicator(lua_State *)	82327530	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	AddLocationIndicator	2	82D502C8	Lua::ModuleVisualIndicators::AddLocationIndicator(lua_State *)	82327540	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	RemoveLocationIndicator	2	82D503C0	Lua::ModuleVisualIndicators::RemoveLocationIndicator(lua_State *)	82327550	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	ChangeIndicatorColour	2	82D50148		82327560	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	ChangeRibbonIndicator	2	82D50208	Lua::ModuleVisualIndicators::ChangeIndicatorColour(lua_State *)	82327570	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	AddTriggerIndicator	2	82D50418		82327580	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	RemoveTriggerIndicator	2	82D504E0	Lua::ModuleVisualIndicators::RemoveTriggerIndicator(lua_State *)	82327590	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	RemoveByType	2	82D50678	Lua::ModuleVisualIndicators::RemoveByType(lua_State *)	823275A0	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	Enable	2	82D50750	Lua::ModuleVisualIndicators::Enable(lua_State *)	823275B0	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	CreateGroup	2	82D50598	Lua::ModuleVisualIndicators::CreateGroup(lua_State *)	823275C0	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	DeleteGroup	2	82D50628	Lua::ModuleVisualIndicators::DeleteGroup(lua_State *)	823275D0	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	AddFollowIndicator	2	82D507D8		823275E0	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	RemoveFollowIndicator	2	82D50830	Lua::ModuleVisualIndicators::RemoveFollowIndicator(lua_State *)	823275F0	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	ClearAllIndicators	2	82D50880	Lua::ModuleVisualIndicators::ClearAllIndicators(lua_State *)	82327600	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+VisualIndicators	SetObjectiveVisualIndicator	2	82D508B0	Lua::ModuleVisualIndicators::SetObjectiveVisualIndicator(lua_State *)	82327610	82327510	8283AA88 in Lua::Manager::PerformLuaCBinding
+Wipeout	IsWipingOut	2	82C647F0		82323BB0	82323BB0	82C71924 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+Wipeout	IsWipeoutOver	2	82C64890		82323BC0	82323BB0	82C71924 in Sk8::Challenge::cChallengeObjectivesManager::PerformLuaCBinding
+WorldScripting	GetSharedVars	2	82D03FF0		823260D0	823260D0	828A86D8 in sub_828A8658
+WorldScripting	CreateGuid	2	82C64F98		823260E0	823260D0	828A86D8 in sub_828A8658

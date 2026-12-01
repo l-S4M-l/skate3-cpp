@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "skate3/assets/apt_renderer.hpp"
+// ==== merge career-story ==== the contest / 1-Up standings box of the story (LeaderboardHudScreen + LeaderboardHudModel) lives in
+// hud_leaderboard_contest.hpp; this file keeps Party Play's HudLeaderboardScreen (both drive hud2/leaderboardhud; to be unified).
+#include "skate3/assets/hud_leaderboard_contest.hpp"
 #include <functional>
 #include <set>
 #include <string>

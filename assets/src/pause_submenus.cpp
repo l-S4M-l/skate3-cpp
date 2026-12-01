@@ -964,6 +964,16 @@ bool TeamManagementScreen::input(FeInput in) {
 // The keyboard state 46 for the team's name (X, 0x82652118) or the selected teammate's (Change Name, 0x82651C70), RECOVERED:
 // Keyboard::SetData(title = Localizer(hash33(id)), text = the current name, callbacks 0x826521E0 / 0x826522A0, mask 0, length 0x10,
 // "an empty text is accepted"), PushState(46). HOST: the entry popup; an empty name keeps the old one.
+bool TeamManagementScreen::open_new_teammate_name_entry(std::function<void(const std::string&)> accepted) {
+    if (!name_popup) return false;
+    name_popup->title_id = "ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME";
+    name_popup->initial_text = [] { return std::string(); };
+    name_popup->max_length = kMaxName;
+    name_popup->valid_characters = keyboard_characters(localize); // mask 0
+    name_popup->accepted = std::move(accepted);
+    name_popup->open();
+    return true;
+}
 void TeamManagementScreen::open_name_entry(bool team) {
     if (!name_popup) { events.push_back("TeamManagement: no popup/sk8popup movie, the name cannot be changed"); return; }
     name_popup->title_id = team ? "ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME" : "ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME";
@@ -1404,8 +1414,16 @@ std::optional<AptValue> ChoicePopup::native(std::string_view object, std::string
         return AptValue{};
     }
     if (object != "Popup") return std::nullopt;
-    if (method == "GetDescription") return AptValue::of(description_id);
-    if (method == "GetTitle") return AptValue::of(title_id);
+    // TU3's Popup.GetDescription / GetTitle hand over the template's string id and its FE localizes any key the language table has
+    // (the boot's autosave warning: MC_AUTOSAVE_WARNING2_PS3, in LANGUAGE_<Name>_Global); the port's text rule localizes only ID_
+    // keys, so another key is passed resolved, as literal text (as TrickGuideScreen::shown does).
+    const auto shown = [&](const std::string& key) -> std::string {
+        if (key.empty() || key.front() == '#' || key.starts_with("ID_") || !localize) return key;
+        const auto text = localize(key);
+        return text.empty() ? key : "#" + utf8(text);
+    };
+    if (method == "GetDescription") return AptValue::of(shown(description_id));
+    if (method == "GetTitle") return AptValue::of(shown(title_id));
     if (method == "GetNumOptions") return AptValue::of(static_cast<int>(options.size()));
     if (method == "GetOption") {
         const auto i = static_cast<std::size_t>(std::max(0.0, arg_number(args, 0)));

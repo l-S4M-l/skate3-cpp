@@ -55,7 +55,7 @@ AptValue HudCentralScreen::get(const AptValue& object, std::string_view member) 
 }
 AptValue HudCentralScreen::invoke(const AptValue& object, std::string_view method, std::span<const AptValue> args) {
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.HUDComponents") {
         if (method == "Central_GetMessageData" || method == "Central_GetModifiedMessageData")
             return AptValue::of(AptScript::make_array({AptValue::of(message_.text), AptValue::of(message_.colour)}));
@@ -123,7 +123,7 @@ AptValue ChyronScreen::invoke(const AptValue& object, std::string_view method, s
         if (method == "ChyronOutroDone") { state_ = State::hidden; std::cout << "CHYRON outro done\n"; return {}; }
         if (method == "PlaySound") { if (!args.empty()) sounds.push_back(args[0].to_string()); return {}; }
     }
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }
@@ -185,7 +185,7 @@ AptValue HudObjectiveScreen::invoke(const AptValue& object, std::string_view met
     const auto arg = [&](std::size_t i) -> AptValue { return i < args.size() ? args[i] : AptValue{}; };
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.FELanguage") {
-        if (method == "GetLanguage") return AptValue::of("english");
+        if (method == "GetLanguage") return AptValue::of(apt_language());
         if (method == "GetLocalizedFormatStringCustom" && !args.empty())
             return AptValue::of(args.size()>1 && args[0].to_string()==" " ? args[1].to_string() : args[0].to_string());
     }
@@ -243,10 +243,16 @@ void HudDistanceScreen::state(int n) {
 void HudDistanceScreen::set_model(HudDistanceModel model) {
     const bool was_visible = model_.visible;
     model_ = std::move(model);
-    const bool visible = model_.visible && model_.meters.has_value();
+    const bool visible = model_.visible && (model_.meters.has_value() || model_.countdown.has_value());
     if (!visible) {
         if (initialized_) state(2);
         initialized_ = false;
+        return;
+    }
+    if (model_.countdown) { // the end countdown: the number itself, red, refreshed whenever it changes
+        const auto number = std::to_string(*model_.countdown);
+        if (!initialized_) { text_ = number; red_ = true; state(1); state(3); initialized_ = true; return; }
+        if (text_ != number || !red_) { since_refresh_ = 0.; text_ = number; red_ = true; state(3); }
         return;
     }
     const float feet = *model_.meters * 3.0f; // INFERRED from retail 100 m -> 300.0 ft objective display.
@@ -350,7 +356,7 @@ AptValue HudTutorialScreen::global(std::string_view name) {
 AptValue HudTutorialScreen::get(const AptValue& object, std::string_view member) { return AptHost::get(object, member); }
 AptValue HudTutorialScreen::invoke(const AptValue& object, std::string_view method, std::span<const AptValue> args) {
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.HUDComponents") {
         if (method == "GetTutorialHalText") return AptValue::of(text_.value_or(std::string{})); // an ID_ key: label.text localizes it
         if (method == "GetTutorialGesturesButtons") { // [count, gesture, button, connector] per item (FillTrickData 0x2765 reads them in that order)
@@ -364,31 +370,41 @@ AptValue HudTutorialScreen::invoke(const AptValue& object, std::string_view meth
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }
-KilledItScreen::KilledItScreen(std::shared_ptr<const AptMovieContext> movie) : movie_(std::move(movie)) {
-    if (!movie_) throw std::runtime_error("Original killedit movie missing");
+KilledItScreen::KilledItScreen(std::shared_ptr<const AptMovieContext> movie, std::string name) : name_(std::move(name)), movie_(std::move(movie)) {
+    if (!movie_) throw std::runtime_error("Original " + name_ + " movie missing");
     player_ = std::make_unique<AptPlayer>(movie_, this);
     player_->flush_actions();
     if (screen_.is_undefined()) screen_ = player_->variable(player_->root(), "screen");
-    if (screen_.is_undefined()) throw std::runtime_error("Original killedit controller missing");
+    if (screen_.is_undefined()) throw std::runtime_error("Original " + name_ + " controller missing");
 }
 KilledItScreen::~KilledItScreen() = default;
-void KilledItScreen::state(std::string_view constant) {
-    const auto cls = player_->global_member("killedit");
-    AptValue value;
-    if (cls.object) if (const auto i = cls.object->props.find(std::string(constant)); i != cls.object->props.end()) value = i->second;
-    if (value.is_undefined()) { missing_.insert("killedit." + std::string(constant)); return; }
-    const AptValue args[] = {value};
+void KilledItScreen::state(int value) {
+    const AptValue args[] = {AptValue::of(value)};
     player_->call_method(screen_, "SetState", args);
     player_->flush_actions();
 }
-void KilledItScreen::show() { state("kIntro_TopLeft"); showing_ = true; } // INFERRED corner: the native choice of intro is not traced
-void KilledItScreen::hide() { if (!showing_) return; state("kOutro"); showing_ = false; }
+// Show 8266A520: SetState(0), SetState(1) (1 = the movie's "Start"; the kIntro_* / kOutro constants are only numbers the movie
+// compares with 1: any other value hides it). Hide 8266A588: SetState(0).
+void KilledItScreen::show() { state(0); state(1); showing_ = true; }
+void KilledItScreen::hide() { if (!showing_) return; state(0); showing_ = false; }
 void KilledItScreen::update(double seconds) {
     const auto step = std::max(1u, player_->milliseconds_per_frame()) / 1000.;
     clock_ += std::max(0., seconds);
     for (int n = 0; clock_ >= step && n < 16; ++n) { clock_ -= step; player_->advance(); }
 }
 void KilledItScreen::render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const { player_->render(v, b); }
+std::string KilledItScreen::describe() const {
+    auto& root = player_->root();
+    std::string out = name_ + " root frame " + std::to_string(root.current_frame()) + (root.playing() ? " playing" : " stopped") + " visible " +
+                      (root.visible() ? "1" : "0") + " alpha " + std::to_string(root.alpha());
+    root.for_each_child([&](const AptInstance& c) {
+        out += " | " + (c.name().empty() ? std::string("#") + std::to_string(c.character_id()) : c.name()) + " frame " + std::to_string(c.current_frame()) +
+               " alpha " + std::to_string(c.alpha()) + (c.visible() ? "" : " hidden");
+    });
+    const auto& warnings = player_->warnings();
+    if (!warnings.empty()) out += " | warnings " + std::to_string(warnings.size()) + ": " + warnings.front();
+    return out;
+}
 AptValue KilledItScreen::global(std::string_view name) {
     for (const char* object : {"ScreenManager", "Audio", "Mission", "Render", "FELanguage"}) if (name == object) return AptValue::path("_global." + std::string(name));
     if (name == "Screen_EdgeOffset") return AptValue::of(apt_hud_edge_offset());
@@ -398,7 +414,7 @@ AptValue KilledItScreen::global(std::string_view name) {
 AptValue KilledItScreen::invoke(const AptValue& object, std::string_view method, std::span<const AptValue> args) {
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.ScreenManager") return {};
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.Audio" && method == "PlaySound") { if (!args.empty()) sounds.push_back(args[0].to_string()); return {}; }
     if (object.text.starts_with("_global.Render") || (object.text == "_global.Mission" && method == "SetKilledItShakeActivation")) {
         std::string line = object.text.substr(8) + "." + std::string(method);

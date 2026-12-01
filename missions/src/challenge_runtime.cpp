@@ -280,7 +280,7 @@ void ChallengeRuntime::push(lua_State* L, const ChallengeValue& v) {
     switch (v.kind) {
     case ChallengeValue::Kind::Nil: lua_pushnil(L); break;
     case ChallengeValue::Kind::Bool: lua_pushboolean(L, v.b); break;
-    case ChallengeValue::Kind::Number: lua_pushnumber(L, v.n); break;
+    case ChallengeValue::Kind::Number: lua_pushnumber(L, static_cast<lua_Number>(v.n)); break; // TU3's float lua_Number
     case ChallengeValue::Kind::String: lua_pushlstring(L, v.s.data(), v.s.size()); break;
     case ChallengeValue::Kind::Handle: lua_pushlightuserdata(L, reinterpret_cast<void*>(static_cast<std::uintptr_t>(v.key))); break;
     case ChallengeValue::Kind::Table:
@@ -302,8 +302,8 @@ void ChallengeRuntime::push(lua_State* L, const ChallengeValue& v) {
             lua_pushliteral(L, "__raw");
             lua_pushlstring(L, reinterpret_cast<const char*>(v.raw.data()), v.raw.size());
             lua_rawset(L, -3);
-            lua_pushliteral(L, "__key");
-            lua_pushnumber(L, static_cast<lua_Number>(v.key & 0xFFFFFFFFFFFFull));
+            lua_pushliteral(L, "__key"); // exact: a float lua_Number holds 24 bits (the host reads it back, the scripts never do)
+            lua_pushlightuserdata(L, reinterpret_cast<void*>(static_cast<std::uintptr_t>(v.key & 0xFFFFFFFFFFFFull)));
             lua_rawset(L, -3);
         }
         break;
@@ -339,7 +339,7 @@ ChallengeValue ChallengeRuntime::read(lua_State* L, int index, int depth) {
             lua_pop(L, 1);
             lua_pushliteral(L, "__key");
             lua_rawget(L, index);
-            t.key = static_cast<std::uint64_t>(lua_tonumber(L, -1));
+            t.key = reinterpret_cast<std::uintptr_t>(lua_touserdata(L, -1));
             lua_pop(L, 1);
         }
         lua_pop(L, 1);
@@ -410,7 +410,7 @@ ChallengeRuntime::ChallengeRuntime(ChallengeGraphCode graph, std::shared_ptr<con
     self_table();
     lua_createtable(L_, 0, 64); // vars (cStateGraph::PushActivityVars 0x82D057C0): kActivityID
     lua_pushliteral(L_, "kActivityID");
-    lua_pushnumber(L_, static_cast<lua_Number>(activity_key_ & 0xFFFFFFFFull));
+    lua_pushnumber(L_, static_cast<lua_Number>(activity_key_ & 0xFFFFFFFFull)); // a float as in TU3 (no native reads it back)
     lua_rawset(L_, -3);
     vars_ref_ = luaL_ref(L_, LUA_REGISTRYINDEX);
     lua_createtable(L_, 0, 16); // SharedVarsTable_0x<key> (0x82D04758)

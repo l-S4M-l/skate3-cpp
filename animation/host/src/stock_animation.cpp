@@ -5,7 +5,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -94,6 +97,21 @@ PlaybackTree build(const AnimationMetadata& metadata, const std::string& name,
                     child = source.children.at(i);
                     break;
                 }
+        // ==== nate pop ==== SKATE3_SELECTOR_TRACE=1 (HOST diagnostic): every selector a tree is built through, once per selector.
+        static const bool selector_trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_SELECTOR_TRACE") == 0 && v && *v == '1'; std::free(v); return on; }();
+        if (selector_trace) {
+            static std::mutex trace_mutex;
+            static std::set<std::string> seen;
+            std::lock_guard trace_lock(trace_mutex);
+            std::string trace_key = source.name + "|" + child;
+            if (seen.insert(trace_key).second) {
+                std::string line = "SELECTOR " + source.name + " parameter " + source.parameter + " (construction value " + (value ? "present" : "absent") + ") -> " + child + " | default " + source.default_child + " | values:";
+                for (std::size_t i = 0; i < source.values.size(); ++i) line += " " + source.values[i] + "=" + source.children.at(i);
+                line += " | under";
+                for (const auto& p : parents) line += " " + p;
+                std::fprintf(stdout, "%s\n", line.c_str());
+            }
+        }
         result = build(metadata, child, construction, parents);
     }
     parents.pop_back();

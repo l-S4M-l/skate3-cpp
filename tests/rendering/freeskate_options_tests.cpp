@@ -17,6 +17,14 @@ int main(){try{
     check(std::find(tour.begin(),tour.end(),"terry_kennedy")==tour.end(),"NPC presence must not grant a character unlock");
     assets::NativeUnlockChunk saved;saved.unlock(1,assets::native_unlock_name_hash("terry_kennedy"));
     check(viewer::host::saved_character_unlocks(saved,viewer::host::resolve_demo_asset("private/menu/freeplay-roster.txt"))==terry,"Native saved category/hash admission differs from original reward admission");
+    { // DLC unlock files (LoadUnlocksFromFiles 0x82505220): a CHARACTERS grant admits its roster recipe, another category's does not,
+      // and a granted name outside the roster (Skate.Create's slappy) adds no row
+        assets::CasSources dlc;
+        dlc.dlc_unlocks={{assets::unlock_characters,assets::native_unlock_name_hash("andrew_reynolds")},{assets::unlock_gestures,assets::native_unlock_name_hash("chris_cole")},
+                         {assets::unlock_characters,assets::native_unlock_name_hash("slappy")}};
+        const auto with_dlc=viewer::host::saved_character_unlocks(saved,viewer::host::resolve_demo_asset("private/menu/freeplay-roster.txt"),&dlc);
+        check(with_dlc==std::vector<std::string>{"andrew_reynolds","terry_kennedy"},"DLC CHARACTERS grants must admit exactly their roster recipes");
+    }
     viewer::host::PauseMenuOptions earned;earned.unlocked_skater_recipes=terry;
     check(!resources->can_reuse_for(earned),"Newly earned character kept stale cached roster");
     const auto unlocked=viewer::host::PauseMenuHost::load(earned);

@@ -125,4 +125,12 @@ std::optional<SkateTexture> decode_park_texture(std::span<const std::uint8_t> rx
 std::optional<SkateTexture> decode_named_rx2_texture(std::span<const std::uint8_t> rx2, std::string_view name,
                                                      ParkTextureInfo* info = nullptr, std::string* error = nullptr);
 
+// One model's meshes in an RW4 arena that holds several (a DMO pack's Pres asset, content/worlddmo.big DMO_Global: the
+// pedestrians' hand props, research bugfix-nov20b-tazrprop.md): the meshes whose 0x00EB0023 descriptor record is in
+// `descriptors`, decoded as a park model's (positions, uv, the vertex frame), with each mesh's bound diffuse texture GUID
+// (0: none). Throws on a malformed arena.
+struct ArenaMesh { std::vector<SkateVertex> vertices; std::vector<std::uint32_t> indices; std::uint64_t diffuse = 0; };
+std::vector<ArenaMesh> decode_arena_meshes(std::span<const std::uint8_t> arena, std::span<const std::uint32_t> descriptors,
+                                           std::vector<std::string>* why = nullptr);
+
 } // namespace skate3::assets

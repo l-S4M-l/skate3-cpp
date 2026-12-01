@@ -175,6 +175,15 @@ int main(int argc, char** argv) {
     // SMOKE_PUSHGAP=G: G ticks of anticipation between the end of the push and the pulse (retail stops pushing 40 frames before a trick event).
     const int push_gap = std::getenv("SMOKE_PUSHGAP") ? std::atoi(std::getenv("SMOKE_PUSHGAP")) : 0;
     const Phase pushtrick_phases[] = {{"coast", 60, coast}, {"push", push_ticks, push}, {"gap", push_gap, t_antic}, {"retail kickflip pulse", 1, t_kick}, {"retail air", 36, t_air}, {"land", 60, coast}};
+    // SMOKE_MANUAL=nose|tail|ground: the AI manual (doc 26 sec. 3): an ollie with Manual (+-0.5) and BoardAdjust held in the air, landing into the
+    // manual (Manual held on the ground), then the end event; "ground" holds Manual from a coast instead.
+    const float man = std::getenv("SMOKE_MANUAL") && std::string(std::getenv("SMOKE_MANUAL")) == "tail" ? -0.5f : 0.5f;
+    Signals m_air = t_air; m_air.held.push_back({"Manual", man}); m_air.held.push_back({"BoardAdjustAngle", man > 0.f ? -2.677f : 0.257f}); m_air.held.push_back({"BoardAdjustMag", 0.5f});
+    if (std::getenv("SMOKE_NOADJUST")) { m_air.held.pop_back(); m_air.held.pop_back(); }
+    Signals m_hold = coast; m_hold.held = {{"Manual", man}};
+    const bool m_ground = std::getenv("SMOKE_MANUAL") && std::string(std::getenv("SMOKE_MANUAL")) == "ground";
+    const Phase manual_phases[] = {{"coast", 60, coast}, {"retail antic", 30, t_antic}, {"ollie pulse", 1, ollie}, {"air + Manual", m_ground ? 0 : 30, m_air},
+                                   {"manual hold", 60, m_hold}, {"end event", 60, coast}};
     const float dt = 1.f / 60.f;
     std::string last_state, last_tree;
     bool clip_probe_done = false;
@@ -187,6 +196,7 @@ int main(int argc, char** argv) {
         if (std::getenv("SMOKE_SLIDE")) { all.clear(); all.insert(all.end(), std::begin(slide_phases), std::end(slide_phases)); }
         if (std::getenv("SMOKE_TRICK")) { all.clear(); all.insert(all.end(), std::begin(trick_phases), std::end(trick_phases)); }
         if (std::getenv("SMOKE_SWITCH")) { all.clear(); all.insert(all.end(), std::begin(sw_phases), std::end(sw_phases)); }
+        if (std::getenv("SMOKE_MANUAL")) { all.clear(); all.insert(all.end(), std::begin(manual_phases), std::end(manual_phases)); }
         for (const auto& ph : all) {
             std::printf("-- %s\n", ph.name);
             for (int t = 0; t < ph.ticks; ++t) {

@@ -26,6 +26,7 @@ public:
     std::uint8_t src_num_channels{};
     double params_system_time{};  // MixerExecuteParams::systemTime of the frame
     float params_sample_rate{SAMPLE_RATE};
+    float world_gain{1.f};        // HOST: the pause gate on world voices this frame (AudioEngine::set_world_open)
 
     // Channel `channel` of the current buffer (mpSampleBuffer[0]).
     std::span<float> current(std::size_t channel) { return {buffers_[roles_[0]].data() + channel * FRAME_SAMPLES, FRAME_SAMPLES}; }
@@ -133,6 +134,9 @@ inline BufferStatus execute_voice(Voice& voice, Services& services) {
         mixer.mix_time = mixer.params_system_time;
         status = process_input_plugins(voice, services);
         start = static_cast<std::size_t>(voice.core.input_start_point) + 1;
+        if (status == BufferStatus::Available && voice.core.world && mixer.world_gain < 1.f) // the pause gate, on the voice's input signal
+            for (std::size_t c = 0; c < mixer.src_num_channels; ++c)
+                for (auto& sample : mixer.current(c)) sample *= mixer.world_gain;
     }
     mixer.mix_time = mixer.params_system_time;
     if (status == BufferStatus::Available) {

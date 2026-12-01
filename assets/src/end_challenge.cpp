@@ -22,8 +22,29 @@ const char* end_mission_option_text(EndMissionOption o) {
     const auto i = static_cast<std::size_t>(o);
     return i < table.size() ? table[i] : "ID_COMMON_UNKNOWN";
 }
-EndChallengeScreen::EndChallengeScreen(std::shared_ptr<const AptMovieContext> movie)
-    : RetailScreen(std::move(movie), "EndChallengeSmall", {"Mission", "Audio"}) {}
+EndChallengeScreen::EndChallengeScreen(std::shared_ptr<const AptMovieContext> movie, std::string name)
+    : RetailScreen(std::move(movie), std::move(name), {"Mission", "Audio", "HUDComponents", "FELeaderboard", "MagazinePromo"}) {}
+void EndChallengeScreen::set_magazine(int state, std::string asset) {
+    magazine_ = true;
+    magazine_state_ = state;
+    magazine_asset_ = std::move(asset);
+    rebuild_each_open_ = true; // every page starts from the movie's first frame (the page clips are set by SetState once)
+}
+void EndChallengeScreen::set_photo_selection(int count, bool selectable, int layout) {
+    photo_ = true;
+    photo_count_ = std::max(0, count);
+    photo_selectable_ = selectable;
+    photo_layout_ = layout;
+    photo_index_ = 0;
+    photo_confirmed_ = false;
+    photo_effects.clear();
+    rebuild_each_open_ = true; // the constructor reads Mission.GetChallengePhotoLayout once: build the movie afresh each open
+}
+// The native FE state's first SetState: highlight photo 0 in the bar (PhotoSelect state, INFERRED: +84 = 0 on enter).
+void EndChallengeScreen::on_open() {
+    if (magazine_) { queue_state(magazine_state_); return; } // FrontEndState_MagazinePromo: SetState(coverage class)
+    if (photo_ && photo_selectable_ && photo_count_ > 0) queue_state(photo_index_);
+}
 void EndChallengeScreen::setup(std::vector<EndMissionOption> slots, bool won, bool killed_it) {
     slots_ = std::move(slots);
     if (slots_.size() > 4) slots_.resize(4);
@@ -42,8 +63,42 @@ std::optional<EndMissionOption> EndChallengeScreen::option_for(FeInput input) co
     return resolve_end_mission_option(slots_[index], won_);
 }
 bool EndChallengeScreen::on_input(FeInput input) {
-    choice_ = option_for(input);
-    return choice_.has_value();
+    if (magazine_) { // the movie's UpdateInput is empty: the native state takes A (Continue) and B (Retry)
+        const int slot = input == FeInput::select ? 0 : input == FeInput::back ? 1 : -1;
+        if (slot < 0 || slot >= static_cast<int>(slots_.size()) || slots_[slot] == EndMissionOption::Unknown) return false;
+        choice_ = resolve_end_mission_option(slots_[slot], won_);
+        return true;
+    }
+    if (photo_) {
+        // The picker movie has an empty UpdateInput: every key is the native state's (sub_82617458, INFERRED mapping from the
+        // glyphs the movie shows). SetState(-1) / (-2) flash the next / previous arrow, SetState(k) moves the bar to photo k,
+        // SetState(-3) glows the take-photo button.
+        if (photo_selectable_ && (input == FeInput::tab_next || input == FeInput::tab_previous)) {
+            const int step = input == FeInput::tab_next ? 1 : -1;
+            // TU3's input handler (sub_82617458, codes 7 / 10) WRAPS: past the last shot comes the first, before the first the last
+            const int to = photo_count_ > 0 ? ((photo_index_ + step) % photo_count_ + photo_count_) % photo_count_ : 0;
+            set_state(step > 0 ? -1 : -2);
+            if (to != photo_index_) { photo_index_ = to; set_state(to); }
+            return false;
+        }
+        if (photo_selectable_ && (input == FeInput::left || input == FeInput::right || input == FeInput::up || input == FeInput::down ||
+                                  input == FeInput::rb || input == FeInput::option)) {
+            photo_effects.push_back(input);
+            return false;
+        }
+        int slot = input == FeInput::select ? 0 : input == FeInput::back ? 1 : -1;
+        if (slot < 0 || slot >= static_cast<int>(slots_.size()) || slots_[slot] == EndMissionOption::Unknown) return false;
+        if (slot == 0) { photo_confirmed_ = true; set_state(-3); }
+        choice_ = resolve_end_mission_option(slots_[slot], won_);
+        return true;
+    }
+    const auto option = option_for(input);
+    if (!option) return false;
+    // Next / Previous page through the result tables (the round's results, then the final standings)
+    if (*option == EndMissionOption::Next && table_ + 1 < tables_.size()) { ++table_; set_state(6); return false; }
+    if (*option == EndMissionOption::Previous && table_ > 0) { --table_; set_state(6); return false; }
+    choice_ = option;
+    return true;
 }
 std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     if (object == "Mission") {
@@ -60,6 +115,96 @@ std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std:
             return AptValue::of(end_mission_option_text(o));
         }
         if (method == "Results_GetKilledIt") return AptValue::of(killed_it_);
+        if (method == "GetChallengePhotoLayout") return AptValue::of(photo_layout_);
+        if (method == "GetWinState") return AptValue::of(won_);
+        if (method == "GetEndMissionThrowDownType") return AptValue::of(throwdown_);
+        if (method == "GetTitle") return AptValue::of(table_ < tables_.size() ? tables_[table_].title : std::string("#"));
+        // sMethod 825BD5A8 (mislabelled UnlockCmdTranslator::sMethod_Character_GetUnlockedList): 17 values, see EndChallengeTeams
+        if (method == "GetTeamResultsDataBlock") {
+            const auto& t = teams_;
+            std::vector<AptValue> data{AptValue::of(false), AptValue::of(0), AptValue::of(std::string("#")), AptValue::of(t.final_results),
+                                       AptValue::of(t.local_team), AptValue::of(t.local_row), AptValue::of(t.type)};
+            for (const auto& team : t.teams) {
+                data.push_back(AptValue::of(team.name));
+                data.push_back(AptValue::of(team.place));
+                data.push_back(AptValue::of(team.score));
+                data.push_back(AptValue::of(team.second));
+                std::vector<AptValue> rows;
+                for (const auto& row : team.rows) {
+                    std::vector<AptValue> cells;
+                    for (const auto& cell : row) cells.push_back(AptValue::of(cell));
+                    rows.push_back(AptValue::of(AptScript::make_array(std::move(cells))));
+                }
+                data.push_back(AptValue::of(AptScript::make_array(std::move(rows))));
+            }
+            return AptValue::of(AptScript::make_array(std::move(data)));
+        }
+        if (method == "GetResultsStatusText") return AptValue::of(std::string("#"));  // online only
+        if (method == "GetResultsStatusTimer") return AptValue::of(0);
+    }
+    if (object == "FELeaderboard" && method == "EndChallengeTeams_GetLeaderboardNavData") { // numRowsLeft, numRowsRight, selectedColumn, selectedRow, playerColumn, playerRank
+        return AptValue::of(AptScript::make_array({AptValue::of(static_cast<int>(teams_.teams[0].rows.size())), AptValue::of(static_cast<int>(teams_.teams[1].rows.size())),
+                                                  AptValue::of(0), AptValue::of(0), AptValue::of(teams_.local_team), AptValue::of(teams_.local_row + 1)}));
+    }
+    if (object == "HUDComponents") { // the standings table (FrontEndState_LeaderBoard's active block)
+        const EndChallengeTable* t = table_ < tables_.size() ? &tables_[table_] : nullptr;
+        if (method == "Results_GetNumPlayers") return AptValue::of(t ? static_cast<int>(t->rows.size()) : 0);
+        if (method == "Results_GetLayoutType") return AptValue::of(t ? t->type : 5);
+        if (method == "Results_GetLeaderboardType") return AptValue::of(t ? t->group : 0);
+        if (method == "Results_GetSelfRank") return AptValue::of(t ? t->self_rank : 0);
+        if (method == "Results_GetThrowdownType") return AptValue::of(throwdown_);
+        if (method == "Results_GetLeaderboardMainTitle") return AptValue::of(t ? t->title : std::string("#"));
+        if (method == "Results_GetLeaderboardColTitle") {
+            const auto column = args.empty() ? 0u : static_cast<std::size_t>(args[0].to_number());
+            return AptValue::of(t && column < t->columns.size() ? t->columns[column] : std::string("#"));
+        }
+        if (method == "NumberToDistance") { // sMethod_NumberToDistance 826635F8 (HOST: one decimal, no unit conversion)
+            char text[32];
+            std::snprintf(text, sizeof text, "#%.1f", args.empty() ? 0. : static_cast<double>(args[0].to_number()));
+            return AptValue::of(std::string(text));
+        }
+        if (method == "Results_GetLeaderboardDataBlock") { // 8 values per row, sorted by place
+            std::vector<AptValue> block;
+            if (t)
+                for (std::size_t k = 0; k < t->rows.size(); ++k) {
+                    const auto& row = t->rows[k];
+                    block.push_back(AptValue::of(row.place));
+                    block.push_back(AptValue::of(row.score));
+                    block.push_back(AptValue::of(row.number));
+                    block.push_back(AptValue::of(row.status.empty() ? std::string("#") : row.status));
+                    block.push_back(AptValue::of(row.time.empty() ? std::string("#") : row.time));
+                    block.push_back(AptValue::of(false));
+                    block.push_back(AptValue::of(static_cast<int>(k)));
+                    block.push_back(AptValue::of(row.name));
+                }
+            return AptValue::of(AptScript::make_array(std::move(block)));
+        }
+    }
+    if (object == "Game" && method == "IsOnlineMode") return AptValue::of(false);
+    if (object == "MagazinePromo" && method == "GetPhotoMemcardAsset") return AptValue::of(magazine_asset_);
+    if (object == "Game" && method == "GetOnlineTimeRemainingString") return AptValue::of(std::string());
+    if (magazine_ && object == "Game" && method == "ImageRenderer_LoadAsset") { // the page clip's LoadAsset(asset, 1)
+        if (!args.empty() && args[0].to_string() == magazine_asset_ && !magazine_asset_.empty())
+            return invoke(AptValue::of("Game"), "ImageRenderer_Load", std::array{AptValue::of(magazine_asset_), args.size() > 1 ? args[1] : AptValue{}});
+        events.push_back("magazine image not available: " + (args.empty() ? std::string() : args[0].to_string()));
+        return AptValue{};
+    }
+    if (object == "Game" && method == "ImageRenderer_LoadTeamLogo") { // image_renderer.LoadTeamLogoTexture(team, 1)
+        std::string a; for (const auto& v : args) a += v.to_string() + ",";
+        events.push_back("LOGO ImageRenderer_LoadTeamLogo(" + a + ")");
+        // the team's logo into the loader's image slot, as the team screens load a logo asset (ImageRenderer_Load(name, slot))
+        if (team_logo && !args.empty()) {
+            const int team = static_cast<int>(args[0].number);
+            const bool known = has_teams_ && team >= 0 && team < static_cast<int>(teams_.teams.size());
+            const auto image = team_logo(team, known ? teams_.teams[static_cast<std::size_t>(team)].name : std::string());
+            if (!image.empty()) return invoke(AptValue::of("Game"), "ImageRenderer_Load", std::array{AptValue::of(image), args.size() > 1 ? args[1] : AptValue{}});
+        }
+        return AptValue{};
+    }
+    if (object == "Mission" && method == "SetKilledItShakeActivation") return AptValue{}; // the win frame's effect hook (no-op)
+    if (object == "HUDComponents") { // PhotoSelect_* (FrontEnd.OpenPhotoSelection state data +92 / +88)
+        if (method == "PhotoSelect_GetNumPhotos") return AptValue::of(photo_count_);
+        if (method == "PhotoSelect_IsSelectionAvail") return AptValue::of(photo_selectable_);
     }
     if (object == "Audio" && method == "PlaySound") { if (!args.empty()) sounds.push_back(args[0].to_string()); return AptValue{}; }
     return RetailScreen::native(object, method, args);

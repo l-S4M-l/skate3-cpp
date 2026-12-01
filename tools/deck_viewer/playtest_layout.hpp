@@ -422,6 +422,11 @@ inline std::string bring_in(const fs::path& source, const fs::path& folder) {
     skate3::io::remove(dest, ec);
 #ifdef _WIN32
     if (CreateHardLinkW(skate3::io::long_path(dest).c_str(), skate3::io::long_path(source).c_str(), nullptr)) return "linked";
+    // Another drive (or a file system without hard links): the plain Win32 copy of the file itself. skate3::io::copy_file
+    // below sees a title update package that the check before this call has mounted (assets::mount_container) as a folder of
+    // the mounted volume and fails with "no such file or directory", so a title update chosen from another drive stopped the
+    // game with "Could not copy ... Is the disk full?" (found with the pop test build's standalone check, 2026-11-22).
+    if (CopyFileW(skate3::io::long_path(source).c_str(), skate3::io::long_path(dest).c_str(), FALSE)) return "copied";
 #endif
     ec.clear();
     if (skate3::io::copy_file(source, dest, fs::copy_options::overwrite_existing, ec) && !ec) return "copied";

@@ -196,7 +196,7 @@ void ChallengeMapScreen::update(double seconds) {
         if (clock_ > frame * 16) clock_ = 0.0;
     }
     if (screen_ && anchor_moved_ && ready()) { anchor_moved_ = false; refresh_map_cursor(); set_screen_state(update_cursor); }
-    if(screen_&&details_){
+    if(screen_&&details_&&!(model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()&&model_.items[static_cast<std::size_t>(model_.selected)].rewards_shown)){ // (fed rewards: InitRewards sets these)
         for(const char* path:{"mcChallengeInfo.mBoards","mcChallengeInfo.mOnlineBonus"})if(auto* c=screen_->root().find(path))c->set_visible(false);
         for(const char* group:{"mOwnedObjectives","mKilledObjectives"})for(const char* part:{"mBoardtext","mBoardIcon","titleText"})
             if(auto* c=screen_->root().find(std::string("mcChallengeInfo.mObjectives.")+group+"."+part))c->set_visible(false);
@@ -299,7 +299,33 @@ AptValue ChallengeMapScreen::invoke(const AptValue& object, std::string_view met
     }
     if(path=="_global.Mission"){
         if(method=="IsObjectivesEnabled")return AptValue::of(model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()&&!model_.items[static_cast<std::size_t>(model_.selected)].objectives.empty());
-        if(method=="AreRewardsShownForChallenge"||method=="IsChallengeKillable"||method=="IsChallengeOwned"||method=="IsChallengeKilled"||method=="ShowCareerTeammates")return AptValue::of(false);
+        if(method=="IsChallengeKillable"||method=="IsChallengeOwned"||method=="IsChallengeKilled"){ // ==== career story ==== the selected row's standing
+            const auto* item=model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()?&model_.items[static_cast<std::size_t>(model_.selected)]:nullptr;
+            if(!item)return AptValue::of(false);
+            return AptValue::of(method=="IsChallengeKillable"?item->killable&&!item->killed_objectives.empty():method=="IsChallengeOwned"?item->owned:item->killed);}
+        if(method=="AreRewardsShownForChallenge"||method=="GetBoardSalesReward"||method=="GetCoopBoardSaleBonusReward"){ // the selected row's reward lines
+            const auto* item=model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()?&model_.items[static_cast<std::size_t>(model_.selected)]:nullptr;
+            if(method=="AreRewardsShownForChallenge")return AptValue::of(item&&item->rewards_shown);
+            if(method=="GetCoopBoardSaleBonusReward"||!item)return AptValue::of(0.);
+            return AptValue::of(static_cast<double>(args.size()>1&&args[1].to_boolean()?item->killed_reward:item->owned_reward));} // (isMap, killedBlock)
+        if(method=="ShowCareerTeammates"||method=="HasUnlockedEnoughTeammatesForChallenge"){ // ==== career story ==== the selected row's teammates
+            const auto* item=model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()?&model_.items[static_cast<std::size_t>(model_.selected)]:nullptr;
+            const int slots=item?item->teammate_slots:0;
+            if(method=="ShowCareerTeammates")return AptValue::of(slots>0&&!model_.teammates.empty());
+            return AptValue::of(slots<=0||model_.teammates.size()>=static_cast<std::size_t>(slots));}
+        if(method=="GetTeammateSelectionIndex")return AptValue::of(0);
+        if(method=="SetTeammateMenuIndex")return AptValue{};
+    }
+    if(path=="_global.TeammateSelect"){ // [count, name ...]; 1 or 2 slots; the team's name
+        const auto* item=model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()?&model_.items[static_cast<std::size_t>(model_.selected)]:nullptr;
+        const std::size_t slots=static_cast<std::size_t>(std::clamp(item?item->teammate_slots:0,0,2));
+        if(method=="GetSelectedTeammates"||method=="GetAvailableTeammates"){
+            const std::size_t count=method=="GetSelectedTeammates"?(std::min)(model_.teammates.size(),slots):model_.teammates.size();
+            std::vector<AptValue> items{AptValue::of(static_cast<int>(count))};
+            for(std::size_t i=0;i<count;++i)items.push_back(AptValue::of(model_.teammates[i]));
+            return AptValue::of(AptScript::make_array(std::move(items)));}
+        if(method=="GetNumTeammatesForChallenge")return AptValue::of(static_cast<int>((std::max)(std::size_t{1},slots)));
+        if(method=="GetTeamName")return AptValue::of(model_.team_name);
     }
     if (path == "_global.Game") return game(method, args);
     if (path == "_global.Audio") {
@@ -338,10 +364,11 @@ AptValue ChallengeMapScreen::fe_challenge_map(std::string_view method, std::span
     const auto count = m.items.size();
     const auto* selected_item=m.selected>=0&&static_cast<std::size_t>(m.selected)<count?&m.items[static_cast<std::size_t>(m.selected)]:nullptr;
     if(method=="GetChallengeTitle")return AptValue::of(selected_item?utf8(selected_item->text):std::string{});
-    if(method=="GetChallengeNumObjectives")return AptValue::of(selected_item&&!arg(0).to_boolean()?static_cast<double>(selected_item->objectives.size()):0.);
+    if(method=="GetChallengeNumObjectives")return AptValue::of(selected_item?static_cast<double>((arg(0).to_boolean()?selected_item->killed_objectives:selected_item->objectives).size()):0.);
     if(method=="GetChallengeObjectiveTitle"){
         const int index=static_cast<int>(arg(0).to_number());
-        return AptValue::of(selected_item&&!arg(1).to_boolean()&&index>=0&&static_cast<std::size_t>(index)<selected_item->objectives.size()?utf8(selected_item->objectives[static_cast<std::size_t>(index)]):std::string{});
+        const auto* rows=selected_item?&(arg(1).to_boolean()?selected_item->killed_objectives:selected_item->objectives):nullptr; // (index, killed)
+        return AptValue::of(rows&&index>=0&&static_cast<std::size_t>(index)<rows->size()?utf8((*rows)[static_cast<std::size_t>(index)]):std::string{});
     }
     if(method=="GetChallengeComponentNumOptions")return AptValue::of(selected_item&&selected_item->can_travel&&!selected_item->mission_id.empty()?(selected_item->can_sign_up?2:1):0);
     if(method=="GetChallengeComponentOption")return AptValue::of(arg(0).to_number()==1?"ID_COMMON_SIGNUP":"ID_COMMON_TELEPORT");

@@ -217,7 +217,10 @@ std::optional<TeamProfile> read_team(const ProfileSave& save) {
     const auto* team = save.leaf(save_tag::career_group, kSaveTeamDataTag);
     if (!team) return std::nullopt;
     const auto t = decode_save_team_data(*team);
-    TeamProfile p{SaveTeamData::text(t.name), SaveTeamData::text(t.members[0].name), t.logo};
+    // The player's name is ProfileData's only: TeamData member record m holds TEAMMATE m+1's name (TU3 GetSelectedTeammateData
+    // 825C38F0: index 0 = the profile name, index t = record t-1; 146 of 148 real saves: records 0..3 = the four teammates,
+    // research/CALL_SKATER.md), so record 0 is not read as the player's.
+    TeamProfile p{SaveTeamData::text(t.name), std::string(), t.logo};
     if (const auto* data = save.leaf(save_tag::profile_group, kSaveProfileDataTag))
         if (const auto name = decode_save_profile_data(*data).name.text(); !name.empty()) p.player_name = name;
     return p;
@@ -254,7 +257,7 @@ void collect_team(const TeamProfile& p, ProfileSave& save) {
         }
         SaveTeamData::set_text(t.name, p.team_name);
         if (p.logo) t.logo = p.logo;
-        if (!p.player_name.empty()) SaveTeamData::set_text(t.members[0].name, p.player_name);
+        // (the player's name goes to ProfileData below, never to member record 0: that is teammate 1's name)
         encode_save_team_data(t, team);
         changed = team.tuples != before;
     }

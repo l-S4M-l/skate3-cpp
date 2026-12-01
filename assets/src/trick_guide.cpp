@@ -45,9 +45,9 @@ constexpr Element kElements[148] = {
 // The elements read here (RegisterElements: tag, default, min, max).
 enum : int { EYE_X = 0, LOOK_X = 3, DUTCH = 6, TANGENT_EYE = 7, TANGENT_LOOK = 8, LENS_LENGTH = 9, TIME_SCALE = 25, CUBIC_EYE = 87,
              CUBIC_LOOK = 88, SPACE_EYE = 89, SPACE_LOOK = 90, AVATAR_EYE = 91, AVATAR_LOOK = 92, AVATAR_ORBIT = 93, AVOID_STATIC = 95,
-             OVERLAY_ID = 109, FREEZE_CMD = 143 };
+             OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143 };
 constexpr int kChannels = 37, kHeader = 20 + 4 * kChannels; // ICETakeData: Next, Prev, Group, f32 Length, Allocated, 37 x {u16, u16}
-constexpr int kTimeChannel = 5, kOverlayChannel = 7, kFreezeChannel = 34;
+constexpr int kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34;
 constexpr unsigned kTrickGuideLoop = 9; // FREEZE_CMD token 9 (0x83025C20 + 36 -> "TrickGuideLoop")
 
 // ICEElementDesc::Init 0x82C8E860 (float32 maths) / GetValue 0x82C8EA70 for a data type 3 element.
@@ -344,6 +344,19 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             track.overlays.push_back({i == 0 ? 0.0 : r.params[kOverlayChannel][i - 1] / 65535.0, static_cast<int>(r.raw(OVERLAY_ID, i))});
                         for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) // ICEUserChannelFreeze: the command fires entering interval i
                             if (r.raw(FREEZE_CMD, i) == kTrickGuideLoop) { track.loop_param = i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0; break; }
+                        for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) // ==== cutscenes ==== PhotoShot marks (token 4)
+                            if (r.raw(FREEZE_CMD, i) == 4) track.photo_marks.push_back(i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0 * track.length);
+                        for (const int channel : {kSpeechChannel, kPostChannel}) // ==== cutscenes ==== the scene's speech events
+                            for (unsigned i = 0; i < r.ni[channel]; ++i) {
+                                const bool post = channel == kPostChannel;
+                                CameraTrack::AudioEvent event;
+                                event.start = i == 0 ? 0.0 : r.params[channel][i - 1] / 65535.0 * track.length;
+                                event.command = static_cast<int>(r.raw(post ? POST_CMD : SPEECH_CMD, i));
+                                event.id = static_cast<int>(r.raw(post ? POST_ID : SPEECH_ID, i));
+                                event.character = post ? 0 : static_cast<int>(r.raw(SPEECH_CHARACTER, i));
+                                event.post = post;
+                                if (event.command != 0 && event.id != 0) track.audio.push_back(event);
+                            }
                         if (!track.cubic && notes) notes->push_back("camera track " + std::to_string(tracks.size()) + ": a linear interval or a tangent other than 1 (evaluated as cubic, tangent 1)");
                         tracks.push_back(std::move(track));
                     }

@@ -810,6 +810,9 @@ struct CameraRig::Impl {
     V subject_forward{0, 0, 1}; float heading_multiplier = 1.f;
     // subject publisher
     Mat previous_physical; V grind_position{}; AnchorState anchor_entries[7];
+    // ==== high camera ==== the camera globals' grind bytes (82DF8E80, the only runtime writer): +37 IsGrindLedgeLeft, +38
+    // IsGrindLedgeRight (82DF5ED0 / 82DF5EE0), +39 the subject grinding last tick.
+    bool grind_ledge_left = false, grind_ledge_right = false, grind_last = false;
     struct Compass {
         float headings[9]{}, movement_heading = 0, orbit_delta = 0; V velocity{}, damped_velocity{}, previous_position{}; bool previous_reset = true; float stopped_time = 0, deadzone_size = 0;
         float deadzone_position[2]{}, deadzone_velocity[2]{};
@@ -1035,6 +1038,11 @@ struct CameraRig::Impl {
         state.frontside_angle = atan_ratio(dot(direction, cr), dot(direction, tangent));
         state.flags = (state.flags & ~0x20u) | (state.frontside_angle > 0.f ? 0x20u : 0u);
         if (state.mirrored()) state.frontside_angle *= -1.f;
+        // ==== high camera ==== the incline's tail: while the bound anchor moves (any |velocity| component above FLT_EPSILON),
+        // direction_incline = 90 deg - the angle between Subject+384 (the grind direction) and up, the GrindInclineAngle condition
+        // (82E002A8, degrees) and blend type 20 (bl_grind) read.
+        if (std::fabs(state.anchor_velocity[0]) > 1.1920929e-7f || std::fabs(state.anchor_velocity[1]) > 1.1920929e-7f || std::fabs(state.anchor_velocity[2]) > 1.1920929e-7f)
+            state.direction_incline = normalize_angle(kHalfPi - angle_between(s.direction_424, up));
     }
     void update_mirrors(float dt, const Subj& s) {
         if (!state.reset_requested() && !s.is_ground_camera(rig.height_mode)) return;
@@ -1409,12 +1417,29 @@ struct CameraRig::Impl {
         s.hips_position = in.hips; s.last_valid_ground_up = in.ground_normal; s.root_up = in.root_valid ? in.root_y : in.up;
         s.clamp_height = in.clamp_height; s.floor_height = in.floor_height; s.gravity = in.gravity;
         s.pumping_acceleration = in.pumping_acceleration;
-        s.in_ground_physics = in.in_ground_physics; s.grinding = false; s.trajectory_valid = in.trajectory_valid; s.wiping_out = in.wiping_out;
+        s.in_ground_physics = in.in_ground_physics; s.grinding = in.grinding; s.trajectory_valid = in.trajectory_valid; s.wiping_out = in.wiping_out;
         s.physically_pushing = in.pushing; s.at_pushable_speed = in.pushable_speed; s.off_board = in.off_board; s.air_flag_452 = in.fixed_in_air;
         s.compass_look_target = in.compass_look_target; // ==== bails ==== Subject+560
         s.board_offset_direction = in.up; s.ground_normal = in.ground_normal;
         s.launch_position = in.launch_position; s.launch_normal = in.launch_normal; s.landing_position = in.landing_position; s.landing_normal = in.landing_normal; s.apex_position = in.apex_position;
-        s.direction_424 = {0, 0, 0};
+        s.direction_424 = in.grind_direction; // ==== high camera ==== Subject+384 = Grinds +0 (setter +72; ProcessOutput's reset (1, 0, 0) off a grind)
+        { // ==== high camera ==== 82DF8E80 (GameCameraManager, every tick): on the tick the subject starts grinding (Subject+670 or
+          // +691, which the publisher always clears) the ledge side is decided once and held: neither when the geometry is no
+          // ledge (Subject+671 = Grinds +320) or the deck's horizontal velocity (Subject+256 with Y = 0) is under 0.001 m/s,
+          // else left = (normalized velocity x up) . the ledge's high side (Subject+416 = Grinds +112) < 0, right = not left.
+            const bool started = in.grinding && !grind_last;
+            grind_last = in.grinding;
+            if (started) {
+                const V flat{in.velocity[0], 0.f, in.velocity[2]};
+                const float speed = length(flat);
+                if (!in.grind_ledge || speed < 0.001f) { grind_ledge_left = false; grind_ledge_right = false; }
+                else {
+                    const V side = cross(scale(flat, 1.f / speed), V{0.f, 1.f, 0.f});
+                    grind_ledge_left = dot(side, in.grind_high_side) < 0.f;
+                    grind_ledge_right = !grind_ledge_left;
+                }
+            }
+        }
         s.steering = in.steering; s.trajectory_time = in.trajectory_time; s.trajectory_duration = in.trajectory_duration; s.apex_time = in.apex_time;
         s.flag_556 = false; s.stance_560 = in.riding_fakie ? 1u : 0u; s.stance_592 = in.mirrored_stance ? 1u : 0u; // 82DF6D10 / 82DF6EA4
         s.look = in.look; // ==== camera ==== Subject+576 (82DF7734), read by the compass input +208 (82DF7CE0) and CameraMan
@@ -1545,12 +1570,70 @@ struct CameraRig::Impl {
             if (host.moving_object) return {"OffBoard.MovingObject", "moving_object", -1.f, -1.f};
             return {"OffBoard.Default", "offboard_ground", 1.f, -1.f};
         }
+        // ==== high camera ==== "Skitching" (SkaterIsSkitching, Subject+648; the port has no skitching) and "NPC_Security"
+        // (SkaterIsUnderThreat 82DF5050 returns false: never) sit between OffBoard and OnBoard in both graphs.
+        const bool high = host.camera_type == 1;
+        if (host.graph_branches && host.skitching) return {"Skitching", high ? "bl_high_skitching" : "bl_skitching", -1.f, -1.f};
+        // OnBoard "FixedInAir" (IsFixedInAir: Subject+685 = PhysOut Air +452), the first OnBoard state of both graphs.
+        if (s.air_flag_452) return {"FixedInAir", "fixed_in_air", 1.f, 1.f};
+        const float speed = dot(rig.velocity, s.transform.c[2]); // CameraSubjectSpeed 82DF4AB8 -> 82E03060 (signed)
+        const float grind_incline = state.direction_incline * kRad; // GrindInclineAngle 82E002A8
+        const float transfer_angle = state.launch_landing_heading_delta * kRad; // TransferAngle
+        const std::string& previous_shot = current.def.name; // IsPreviousShot
+        // Air "Reentry" (IsReentry; the same substates in both graphs, only the air shot differs): ShortAir (PredictedAirTime
+        // < 1.35), LowAir (PredictedMaxHeight < 1), SpineTransfer (TransferAngle > 120), Frontside (previous bl_reentry_fs, or
+        // FrontsideAngle < 0 and not previous bl_reentry_bs), Backside (the mirror), else Default.
+        const auto reentry_air = [&](const char* air_shot) -> Choice {
+            if (air_time < 1.35f) return {"Air.Reentry.ShortAir", air_shot, -1.f, .5f};
+            if (state.apex_height < 1.f) return {"Air.Reentry.LowAir", air_shot, -1.f, .5f};
+            if (transfer_angle > 120.f) return {"Air.Reentry.SpineTransfer", air_shot, -1.f, .5f};
+            if (previous_shot == "bl_reentry_fs" || (state.frontside_angle < 0.f && previous_shot != "bl_reentry_bs")) return {"Air.Reentry.Frontside", "bl_reentry_fs", -1.f, .5f};
+            if (previous_shot == "bl_reentry_bs" || (state.frontside_angle >= 0.f && previous_shot != "bl_reentry_fs")) return {"Air.Reentry.Backside", "bl_reentry_bs", -1.f, .5f};
+            return {"Air.Reentry.Default", air_shot, -1.f, -1.f};
+        };
+        // OnBoard "Grinding" (SkaterIsGrinding = the rig's height mode 2): GrindingStop (CameraSubjectSpeed inside +-2 and
+        // GrindInclineAngle inside +-5 degrees), GrindingLedgeLeft / Right (camera globals +37 / +38, 82DF8E80), else
+        // GrindingDefault. Low's stop_grind has transitionIn 0 / Out 0.3, High's only transitionOut 0.
+        const auto grinding_state = [&](const char* left, const char* right, const char* plain) -> Choice {
+            if (speed < 2.f && speed > -2.f && grind_incline < 5.f && grind_incline > -5.f)
+                return high ? Choice{"Grinding.GrindingStop", "stop_grind", -1.f, 0.f} : Choice{"Grinding.GrindingStop", "stop_grind", 0.f, .3f};
+            if (grind_ledge_left) return {"Grinding.GrindingLedgeLeft", left, 1.f, .3f};
+            if (grind_ledge_right) return {"Grinding.GrindingLedgeRight", right, 1.f, .3f};
+            return {"Grinding.GrindingDefault", plain, .5f, .3f};
+        };
+        if (high) {
+            // ==== high camera ==== cameragraph_high.xml OnBoard (CameraHigh, camera type 1), in its order: the hand plant, the
+            // no-comply / boneless cams and the grinds come before Air, so a footplant or a hand plant keeps its cam in the air;
+            // there is no Road, Turning, OllieAnticipation, PotentialLand, plain Boneless or DeathRace state, and Ground is only
+            // Manual (high_manual) / Forwards (bl_high_chase).
+            if (host.graph_branches && host.handplant) return {"HandPlant", "handplant", -1.f, -1.f};
+            if (host.graph_branches && host.boneless && launch_incline > 40.f) return {"HighBoneless", "highboneless", 0.f, -1.f};
+            if (host.graph_branches && host.footplant) {
+                if (previous_shot == "low_ollie" || previous_shot == "footplant") return {"FootPlant_From_Low_ollie", "footplant", 0.f, -1.f};
+                return {"FootPlant", "highfootplant", 0.f, -1.f};
+            }
+            if (grinding) return grinding_state("high_grind_left", "high_grind_right", "high_grind");
+            if (air_time > 0.1f) {
+                if (reentry) return reentry_air("bl_high_air");
+                if (launch_incline > -3.f && air_time > .2f && state.apex_height < 1.f && state.landing_height_delta > -.5f) return {"Air.LowOllie", "low_ollie", 0.f, .5f};
+                return {"Air.DefaultAir", "bl_high_air", 0.f, 1.f};
+            }
+            if (host.manual && launch_incline < 45.f) return {"Ground.Manual", "high_manual", -1.f, -1.f};
+            return {"Ground.Forwards", "bl_high_chase", -1.f, -1.f};
+        }
+        // ==== high camera ==== Low OnBoard "GrindExitLowOllie" / "GrindExitGround" (SkaterWasGrinding = the rig's previous height
+        // mode 2, and not IsPlayerSkateboardOnGround): a low pop off a grind keeps low_ollie, any other air off a grind grind_exit.
+        if (was_grinding && !on_ground) {
+            if (state.apex_height_ratio < .47f && state.apex_height < 1.f && air_time > .15f && state.landing_height_delta > -.5f) return {"GrindExitLowOllie", "low_ollie", 1.f, .3f};
+            if (air_time > .2f) return {"GrindExitGround", "grind_exit", .5f, -1.f};
+        }
         if (air_time > 0.1f && !on_ground && !grinding) {
+            if (reentry) return reentry_air("bl_air"); // ==== high camera ==== Air "Reentry", the first Air substate
             if (state.landing_height_delta < -400000.f) return {"Air.PredictorBugFix", "low_ollie", -1.f, .3f};
             if (!was_grinding && air_time > 2.f) return {"Air.MegaParkAirBugFix", "bl_air", -1.f, .5f};
-            if (!reentry && launch_incline > 60.f && air_time < 1.35f) return {"Air.Air_Up", "bl_air", -1.f, .5f};
+            if (launch_incline > 60.f && air_time < 1.35f) return {"Air.Air_Up", "bl_air", -1.f, .5f};
             if (launch_incline > 60.f) return {"Air.Air_Up_High", "bl_air", -1.f, .5f};
-            if (!reentry && state.apex_height_ratio < .47f && state.apex_height < 1.f && state.landing_height_delta > -.5f) return {"Air.LowOllie", "low_ollie", 1.f, .3f};
+            if (state.apex_height_ratio < .47f && state.apex_height < 1.f && state.landing_height_delta > -.5f) return {"Air.LowOllie", "low_ollie", 1.f, .3f};
             return {"Air.DefaultAir", "bl_air", -1.f, .5f};
         }
         // ==== camera ==== OnBoard "HandPlant" (SkaterIsPerformingHandPlant: state 600), after "Air"; Frontside when
@@ -1565,12 +1648,12 @@ struct CameraRig::Impl {
         // comply (the push trick: the planted foot steps off, the board pops) framed the board and lost the skater.
         if (host.graph_branches && host.boneless && launch_incline > 40.f) return {"HighBoneless", "highboneless", 0.f, -1.f};
         if (host.graph_branches && host.footplant) {
-            if (current.def.name == "low_ollie" || current.def.name == "footplant") return {"FootPlant_From_Low_ollie", "footplant", 1.f, -1.f};
+            if (previous_shot == "low_ollie" || previous_shot == "footplant") return {"FootPlant_From_Low_ollie", "footplant", 1.f, -1.f};
             return {"FootPlant", "highfootplant", 1.f, -1.f};
         }
         if (host.graph_branches && host.boneless) return {"Boneless", "boneless", 1.f, -1.f};
-        // (DeathRace and Grinding come here in the stock graph; not ported.)
-        const float speed = dot(rig.velocity, s.transform.c[2]); // CameraSubjectSpeed 82DF4AB8 -> 82E03060 (signed)
+        // (DeathRace: IsInWorldPainterRegion 82DF5050 returns false, never.)
+        if (grinding) return grinding_state("bl_grind_ledge_left", "bl_grind_ledge_right", "bl_grind");
         // ==== speed camera ==== OnBoard "Road" (SkaterIsOnRoad 82DF5EF0) before "Ground": RoadTurning (TurningCentredTime
         // < 0.3 and CameraSubjectSpeed > 1) = bl_road_turning, else RoadStraight = bl_road. bl_road blends bl_chase (8 m/s)
         // into bl_road_fast (15 m/s, the low close road_fast leaves by lean); no transition overrides.
@@ -1578,10 +1661,11 @@ struct CameraRig::Impl {
             if (state.centred_time < .3f && speed > 1.f) return {"Road.RoadTurning", "bl_road_turning", -1.f, -1.f};
             return {"Road.RoadStraight", "bl_road", -1.f, -1.f};
         }
+        // (Ground "Volume": IsInVolume "MyVolumeName", a placeholder no level defines.)
         if (host.manual && launch_incline < 45.f) return {"Ground.Manual", "bl_manual", 2.f, -1.f};
         if (host.preparing_to_jump && launch_incline < 30.f) return {"Ground.OllieAnticipation", "bl_chase", -1.f, -1.f};
         if (state.centred_time < .3f && speed > 1.f) return {"Ground.Turning", "bl_turning", -1.f, -1.f};
-        const bool prev_air = current.def.name == "bl_air" || current.def.name == "air_small";
+        const bool prev_air = previous_shot == "bl_air" || previous_shot == "air_small";
         if (prev_air && !s.in_ground_physics && !host.off_board) return {"Ground.PotentialLand", "air_small", -1.f, -1.f};
         return {"Ground.Forwards", "bl_chase", -1.f, -1.f};
     }

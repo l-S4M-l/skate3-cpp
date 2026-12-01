@@ -45,6 +45,9 @@
 //                        60 a second while the game is held (menus, pause, the picker); 0 = every presented frame (before
 //                        2026-11-18: up to max_fps); any other value = that many reads a second on a plain clock; 0..1000.
 //                        User, 2026-11-18: "add 60hz polling to the controller instead of the unlimited were doing"
+//   startup_sequence = on  ==== startup sequence ==== the game's boot before play (main.cpp: the ESRB screen, the EA / Black Box
+//                        movie ea_intro, Press Start), as TU3's StateBootFlow shows it; off = straight into the game. Unset = on
+//                        in the playtest exe (SKATE3_PLAYTEST_BUILD), off in dev builds; --hidden / scripted runs never show it.
 //   [controls] (==== controllers ====, skate3/input/pad_config.hpp)
 //   controller_profile =  a global profile name in _internal\input_configs\global (RPCS3's --input-config); empty = RPCS3's own
 //                        pick (per-game config, the active configuration, Default.yml), or automatic when there is no file
@@ -95,6 +98,7 @@ struct Config {
     std::optional<bool> living_world;              // ==== iso playtest ==== unset = off
     std::optional<float> input_delay_ms;           // [dev] ==== input delay ==== 0..input_delay_ms_max, unset = 0
     std::optional<int> pad_poll_hz;                // [dev] ==== pad poll rate ==== 0..pad_poll_hz_max, unset = default_pad_poll_hz
+    std::optional<bool> startup_sequence;          // [dev] ==== startup sequence ==== unset = on in the playtest exe
 };
 
 // ==== speed wobble ==== the [dev] tuning ranges (HOST; 1 / 0 / 1 = TU3).
@@ -176,7 +180,10 @@ inline const char* default_text =
     "input_delay_ms = 0\n"
     "# Controller reads per second: 60 = once per game tick, like the real game (and 60 a second in the menus),\n"
     "# 0 = every frame the game draws (how it was before), other numbers = that many reads a second (0 to 1000).\n"
-    "pad_poll_hz = 60\n";
+    "pad_poll_hz = 60\n"
+    "# Startup sequence (on / off): the game's boot screens before you play, like the real game (the ESRB screen, the EA and\n"
+    "# Black Box logos, Press Start). off = straight into the game.\n"
+    "startup_sequence = on\n";
 
 inline std::string trim(std::string s) {
     const auto not_space = [](unsigned char c) { return !std::isspace(c); };
@@ -233,6 +240,9 @@ inline Config load(const std::filesystem::path& path) {
             } catch (const std::exception&) {
                 std::cout << "CONFIG line " << number << ": online_speed_percent needs a number from 0 to 100, got \"" << value << "\"\n";
             }
+        } else if (key == "startup_sequence") { // ==== startup sequence ==== [dev]
+            config.startup_sequence = parse_bool(value);
+            if (!config.startup_sequence) std::cout << "CONFIG line " << number << ": startup_sequence needs on or off, got \"" << value << "\"\n";
         } else if (key == "debug_camera") {
             config.debug_camera = parse_bool(value);
             if (!config.debug_camera) std::cout << "CONFIG line " << number << ": debug_camera needs on or off, got \"" << value << "\"\n";
@@ -324,7 +334,8 @@ inline Config load(const std::filesystem::path& path) {
               << ", living_world " << (config.living_world ? (*config.living_world ? "on" : "off") : "(unset: off)")
               << ", discord_status " << (config.discord_status ? (*config.discord_status ? "on" : "off") : "(unset: on)")
               << ", input_delay_ms " << (config.input_delay_ms ? std::to_string(*config.input_delay_ms) : "(unset: 0)")
-              << ", pad_poll_hz " << (config.pad_poll_hz ? std::to_string(*config.pad_poll_hz) : "(unset: 60)") << '\n';
+              << ", pad_poll_hz " << (config.pad_poll_hz ? std::to_string(*config.pad_poll_hz) : "(unset: 60)")
+              << ", startup_sequence " << (config.startup_sequence ? (*config.startup_sequence ? "on" : "off") : "(unset)") << '\n';
     return config;
 }
 

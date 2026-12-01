@@ -73,8 +73,10 @@ public:
             p.vars_.push_back({name, static_cast<std::int32_t>(u32(o + 16))});
         }
         for (const auto& n : p.nodes_) {
-            // 0xFFFE = random decision controller, 0xFFFD = trigger node (no sample).
-            if (!n.end() && n.index != 0 && n.index < 0xFFFD && n.index > p.samples_.size()) throw std::runtime_error("mpf: node sample out of range");
+            // 0xFFFE = random decision controller, 0xFFFD = trigger node (no sample). ==== career story ==== 0xFFFC (game.mpf
+            // only: the last node of each race song body, before its 0xFFFE jump back into the body): no sample, a plain hop
+            // (INFERRED from the data: one branch, no sample offset).
+            if (!n.end() && n.index != 0 && n.index < 0xFFFC && n.index > p.samples_.size()) throw std::runtime_error("mpf: node sample out of range");
             // world.mpf end markers carry one branch to 0xFFFF (no node).
             for (const auto& b : n.branches) if (b.dst >= p.nodes_.size() && b.dst != 0xFFFF) throw std::runtime_error("mpf: branch out of range");
         }

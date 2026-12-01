@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "skate3/assets/retail_screen.hpp"
+#include <array>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace skate3::assets {
@@ -51,9 +53,72 @@ private:
     std::optional<EndMissionOption> choice_;
 };
 
+// A results table of the standings screen hudComponents/endchallengeoptions (screen 33; session notes
+// tu3-contest-hud-results.md 2.3 / 3.4): what FrontEnd.Results_* wrote into one block of TU3's leaderboard state.
+// Texts are string ids (the movie localizes them) or '#'-prefixed literals.
+struct EndChallengeTable {
+    struct Row { int place = 0; std::string name, score, status, time; float number = 0.f; };
+    int type = 5;        // FrontEnd eResultsLBType (5 BestTrickNonElimInt: rank, name, score)
+    int group = 0;       // 0 the final standings, 1 a round's results
+    int self_rank = 0;   // the local player's place
+    std::string title;   // Mission.GetTitle
+    std::vector<std::string> columns;
+    std::vector<Row> rows; // sorted by place
+};
+
+// The team result movie hudComponents/endchallenge_teams (screen 35; FrontEndState_EndChallengeOptions for a contest whose
+// activity has the team flag, intermediate rounds and the final result alike). RECOVERED (session notes team-contests-report.md):
+// Mission.GetTeamResultsDataBlock() = 17 values: online, throwdown, title, isFinal, local team, local row, results type, then per
+// team (name, place, score string, second string, member rows).
+struct EndChallengeTeams {
+    struct Team {
+        std::string name;                          // '#'-literal team name (Teams.SetName; TU3 formats "#%s")
+        int place = 1;                             // 1 the winner, 2 the loser, equal = draw (final: the Results_SetPlayerData place)
+        std::string score, second;                 // '#'-literals; round results: round score, rounds won
+        std::vector<std::vector<std::string>> rows; // member rows: the cells of the type's columns ({rank, name, score} for 10 / 11, {name} for 13)
+    };
+    bool final_results = false; // Results_SetIsFinalResults
+    int type = 10;              // eResultsLBType of the active block: 10 TeamChallengeInt, 11 TeamChallengeFloat, 13 Name (final)
+    int local_team = 0, local_row = 0;
+    std::array<Team, 2> teams;  // 0 = red (the player's team), 1 = blue
+};
+
 class EndChallengeScreen final : public RetailScreen {
 public:
-    explicit EndChallengeScreen(std::shared_ptr<const AptMovieContext>);
+    // `name`: "EndChallengeSmall" (endchallenge_small / challengefailed_small) or "EndChallengeOptions" (the table movie).
+    explicit EndChallengeScreen(std::shared_ptr<const AptMovieContext>, std::string name = "EndChallengeSmall");
+    // The tables of the standings screen: the first is shown; the options Next (13) / Previous (14) switch (TU3: the round's
+    // results first, Next = the final standings) and the movie refills (SetState 6).
+    void set_tables(std::vector<EndChallengeTable> tables) { tables_ = std::move(tables); table_ = 0; }
+    // The 1-Up / S.K.A.T.E. result movie challenge/throwdownresults (screen 24): Mission.GetEndMissionThrowDownType 1 / 2;
+    // its rows are the tables' rows, the score column being the number of letters.
+    void set_throwdown(int type) { throwdown_ = type; }
+    // The team result movie hudComponents/endchallenge_teams (screen 35), name "EndChallengeTeams".
+    void set_team_results(EndChallengeTeams teams) { teams_ = std::move(teams); has_teams_ = true; }
+    // The image a team's logo loads (Game.ImageRenderer_LoadTeamLogo(team, slot) -> ImageRenderer_Load(image, slot)): the
+    // host's image name for that team ("teamlogo:<asset>"), "" for none.
+    // `name`: that team's name as the screen shows it ('#'-literal).
+    std::function<std::string(int team, const std::string& name)> team_logo;
+    // The photo picker challenge/photoselect (screen 89 "PhotoSelect", opened by FrontEnd.OpenPhotoSelection(n)): n photos,
+    // `selectable` = n >= 2 (HUDComponents.PhotoSelect_IsSelectionAvail; false = the movie shows only "Continue"), `layout`
+    // = Mission.GetChallengePhotoLayout (0 Widescreen, 1 WidescreenSinglePage, 2 WidescreenTwoPage, 3 Standard,
+    // 4 StandardSinglePage, 5 StandardTwoPage). Call before open(); the screen is then in picker mode: tab_next / tab_previous
+    // (the RT / LT glyphs of the prev / next arrows) step the photo, select (A) confirms it, back (B) takes option slot 1.
+    void set_photo_selection(int count, bool selectable, int layout = 0);
+    // The photo the picker shows (0-based; stepping is clamped to 0..count-1) and whether the player confirmed it (select).
+    int photo_index() const { return photo_index_; }
+    bool photo_confirmed() const { return photo_confirmed_; }
+    // The magazine page screens/mags_promo/mags_promo (screen 115, name "MagazinePromo"; TU3 FrontEndState_MagazinePromo,
+    // FE state 69, pushed by the photo picker's confirm 82617FE8 for a cover challenge). `state` = the movie's SetState:
+    // 0 FullPage, 1 Thrasher, 2 SBM, 3 / 4 two page standard / widescreen, 5 / 6 billboard standard / widescreen. `asset` =
+    // what MagazinePromo.GetPhotoMemcardAsset answers: the host's FE image name of the photo taken (the page clip loads it
+    // with LoadAsset(asset, 1) -> Game.ImageRenderer_LoadAsset). A takes option slot 0, B slot 1 (the movie's button help:
+    // A Continue, B Retry); Y ("Edit") is not handled (HOST). Call before open().
+    void set_magazine(int state, std::string asset);
+    bool magazine() const { return magazine_; }
+    // The key just handled was one of the effect adjustments (the movie draws no feedback for them: the host moves the
+    // photo effects): LEFT/RIGHT contrast, UP/DOWN brightness, RB saturation, X depth of field; drained by the host.
+    std::vector<FeInput> photo_effects;
     // The stategraph's option slots (unresolved, as SetEndChallengeOption stored them), the win flag and Killed It.
     void setup(std::vector<EndMissionOption> slots, bool won, bool killed_it);
     // The option the player chose (resolved), once; the screen asks to close after a choice.
@@ -67,5 +132,16 @@ private:
     std::vector<EndMissionOption> slots_;
     bool won_ = true, killed_it_ = false;
     std::optional<EndMissionOption> choice_;
+    std::vector<EndChallengeTable> tables_;
+    std::size_t table_ = 0;
+    int throwdown_ = 0;
+    EndChallengeTeams teams_;
+    bool has_teams_ = false;
+    bool magazine_ = false;
+    int magazine_state_ = 0;
+    std::string magazine_asset_;
+    bool photo_ = false, photo_selectable_ = false, photo_confirmed_ = false;
+    int photo_count_ = 0, photo_layout_ = 0, photo_index_ = 0;
+    void on_open() override;
 };
 }

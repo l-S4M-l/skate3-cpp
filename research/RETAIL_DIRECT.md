@@ -116,3 +116,21 @@ shadow shaders) is made by the build from your own files. The remaining reads ar
 - `load_world_sky` for the three DLC worlds.
 - Which entry wins when fedata / fedynamic / miscboot hold the same file.
 - Whether the playtest finds `private/startup-audio` at all (hardcoded default path; `launch.bat` passes no `--fe-audio`).
+
+## Status on the `career-story` branch (2026-11-14; not merged)
+
+Rows of the tables above that the branch replaces with run-time reads (research/CAREER_STORY.md):
+
+- **Missions `private/missions/*.s3mission`**: DONE. `challenge::build_retail_catalog` builds the catalogue from db.big,
+  missions.big, the world streams and the DLC packs at start-up (~300 ms); `--mission-bundle <file>` still reads a converted
+  bundle for comparison (`skate3_retail_catalog_check --reference`).
+- **`private/missions/signup-characters.tsv`, `mission-leaders.tsv`, `signup-indicators.tsv`, `mission-dmos.tsv`,
+  `private/npcs/leaders/*.s3skater`**: DONE. `challenge::build_retail_npcs` + `load_mission_dmos`
+  (tools/deck_viewer/mission_npcs.hpp); the characters are built from content/marquee.big by their `livingworld_models` recipe.
+- **`mission-data/missions.csv`, `progression.json`**: DONE with the retail career (viewer/examples/retail_career.hpp): the
+  challenge and progression-action names come from the database. Still read only with `--legacy-challenge-flow`.
+- **`mission-data/challenge-rewards.json`**: the career's payouts and unlocks come from the challenge records
+  (challenge/src/progression_rewards.cpp); check whether anything else still opens the file before deleting it.
+- STILL converted on the mission path: `mission-data/world-mapinfo.tsv`, `mission-data/character-unlocks.tsv`,
+  `private/retail-board/board.s3skater` (the AI slots' stock board), `private/menu/tu3-mapped.bin` (leader trick names),
+  `private/livingworld/peds|vehicles`, `private/menu/freeplay-roster.txt` (stance fallback).

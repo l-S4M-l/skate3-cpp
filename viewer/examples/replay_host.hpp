@@ -6,7 +6,10 @@
 // N-1 / N blended by it (camera: CameraFrame::Lerp 0x828E0FD8, skater: UpdateSkater 0x8278D5A0 / joints 0x8278C9E8; quaternions
 // nlerp above cos 5 degrees, slerp below; positions lerp; a hard-cut / teleport frame is not blended).
 // HOST: the port records what its renderer is fed (board bodies, skater joint palette, gameplay camera, the hips), stamped
-// with the presentation time, at most one sample per sim tick; the living-world actors, particles and audio are not recorded.
+// with the presentation time, at most one sample per sim tick; particles and audio are not recorded. The living-world actors
+// (pedestrians, traffic, AI skaters; TU3's LivingWorldPresentation records them too) are recorded as they are drawn: every
+// shown extra actor's joint poses, packed (a quaternion of int16s, the translation and scale: ReplayActorPose), and the
+// actor look slots (colours, fade), and the editor draws them back over the held world (record_actors / apply_actors).
 #include "skate3/assets/replay_editor.hpp"
 #include "skate3/render/camera.hpp"
 #include "skate3/render/snapshot.hpp"
@@ -23,6 +26,24 @@
 namespace skate3::viewer::host {
 namespace replay = assets::replay;
 
+// ==== living world in replays ==== one shown extra actor of a sample: its joint poses, each a rotation (unit quaternion x
+// 32767), the translation in millimetres from the actor's origin (its first pose's translation) and a scale per axis x 8192
+// (the feet carry ~1 % of non-uniform scale), all 16-bit (20 bytes instead of a 64-byte matrix). An actor with a pose that is
+// not a rotation x per-axis scale, or reaches past 32 m from its origin, keeps its matrices in `raw`.
+struct ReplayActorPose {
+    struct Joint { std::array<std::int16_t, 4> q{}; std::array<std::int16_t, 3> t{}; std::array<std::uint16_t, 3> s{8192, 8192, 8192}; };
+    std::uint32_t instance = 0;
+    std::array<float, 3> origin{};
+    std::vector<Joint> joints;
+    std::vector<render::Mat4> raw;
+    std::size_t count() const { return raw.empty() ? joints.size() : raw.size(); }
+};
+struct ReplayActors {
+    bool recorded = false;                   // the viewer had extra actors when this sample was taken
+    std::vector<ReplayActorPose> shown;      // by instance, ascending
+    std::vector<std::array<float, 12>> looks; // DebugViewer::extra_actor_looks
+};
+
 struct ReplaySample {
     double time = 0.0;  // presentation time (s): (tick - 1 + alpha) * step
     bool cut = false;   // reset / teleport this frame: not blended from the previous sample (wasTeleported)
@@ -30,6 +51,7 @@ struct ReplaySample {
     std::vector<render::Mat4> joints;
     std::optional<render::FreeFlyCamera> camera;
     Vec3 hips{};
+    ReplayActors actors;
 };
 
 namespace replay_math {
@@ -74,6 +96,87 @@ inline render::Mat4 joint_blend(const render::Mat4& a, const render::Mat4& b, fl
     for (int k = 12; k < 15; ++k) m[static_cast<std::size_t>(k)] = a[static_cast<std::size_t>(k)] + (b[static_cast<std::size_t>(k)] - a[static_cast<std::size_t>(k)]) * t;
     return m;
 }
+// ==== living world in replays ==== a joint pose packed (ReplayActorPose::Joint: rotation, translation from `origin`, a scale per
+// axis) and back; nullopt when its axes are not at right angles within 1 % (the crowd's skin matrices carry ~0.3 % of shear from
+// their blends, which the packing drops), a scale is 0 or past 7.9, or the translation is more than 32 m from the origin.
+inline std::optional<ReplayActorPose::Joint> pack_joint(const render::Mat4& m, const std::array<float, 3>& origin) {
+    const float s[3]{std::sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]), std::sqrt(m[4] * m[4] + m[5] * m[5] + m[6] * m[6]),
+                     std::sqrt(m[8] * m[8] + m[9] * m[9] + m[10] * m[10])};
+    for (const float v : s) if (!(v > 1e-6f && v <= 7.9f)) return std::nullopt;
+    render::Mat4 r = m; // the rotation: each axis at unit length
+    for (std::size_t c = 0; c < 3; ++c) for (std::size_t k = 0; k < 3; ++k) r[4 * c + k] /= s[c];
+    const float d01 = r[0] * r[4] + r[1] * r[5] + r[2] * r[6], d02 = r[0] * r[8] + r[1] * r[9] + r[2] * r[10], d12 = r[4] * r[8] + r[5] * r[9] + r[6] * r[10];
+    if (std::abs(d01) > 1e-2f || std::abs(d02) > 1e-2f || std::abs(d12) > 1e-2f) return std::nullopt;
+    ReplayActorPose::Joint j;
+    for (std::size_t k = 0; k < 3; ++k) {
+        const float mm = (m[12 + k] - origin[k]) * 1000.f;
+        if (!(std::abs(mm) <= 32767.f)) return std::nullopt;
+        j.t[k] = static_cast<std::int16_t>(std::lround(mm));
+        j.s[k] = static_cast<std::uint16_t>(std::lround(s[k] * 8192.f));
+    }
+    auto q = quat_of(r, 1.f);
+    const float n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (q[3] < 0.f) for (auto& v : q) v = -v; // one sign per rotation (blends take the shorter way anyway)
+    for (std::size_t k = 0; k < 4; ++k) j.q[k] = static_cast<std::int16_t>(std::lround(std::clamp(q[k] / n, -1.f, 1.f) * 32767.f));
+    return j;
+}
+// A joint from its parts: unit quaternion (x y z w), scales per axis, translation.
+inline render::Mat4 joint_matrix(const Quat& q, const std::array<float, 3>& s, const std::array<float, 3>& t) {
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    return {(1 - 2 * (y * y + z * z)) * s[0], (2 * (x * y + z * w)) * s[0], (2 * (x * z - y * w)) * s[0], 0.f,
+            (2 * (x * y - z * w)) * s[1], (1 - 2 * (x * x + z * z)) * s[1], (2 * (y * z + x * w)) * s[1], 0.f,
+            (2 * (x * z + y * w)) * s[2], (2 * (y * z - x * w)) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0.f,
+            t[0], t[1], t[2], 1.f};
+}
+struct JointParts { Quat q{}; std::array<float, 3> s{}, t{}; };
+inline JointParts joint_parts(const ReplayActorPose::Joint& j, const std::array<float, 3>& origin) {
+    JointParts p;
+    float n = 0.f;
+    for (std::size_t k = 0; k < 4; ++k) { p.q[k] = j.q[k] / 32767.f; n += p.q[k] * p.q[k]; }
+    n = std::sqrt(n);
+    if (n > 0.f) for (auto& v : p.q) v /= n;
+    for (std::size_t k = 0; k < 3; ++k) { p.s[k] = j.s[k] / 8192.f; p.t[k] = origin[k] + j.t[k] / 1000.f; }
+    return p;
+}
+inline render::Mat4 unpack_joint(const ReplayActorPose::Joint& j, const std::array<float, 3>& origin) {
+    const auto p = joint_parts(j, origin);
+    return joint_matrix(p.q, p.s, p.t);
+}
+inline ReplayActorPose pack_actor(std::uint32_t instance, const std::vector<render::Mat4>& poses) {
+    ReplayActorPose a;
+    a.instance = instance;
+    if (!poses.empty()) a.origin = {poses[0][12], poses[0][13], poses[0][14]};
+    a.joints.reserve(poses.size());
+    for (const auto& m : poses) {
+        const auto j = pack_joint(m, a.origin);
+        if (!j) { a.joints.clear(); a.raw = poses; break; }
+        a.joints.push_back(*j);
+    }
+    return a;
+}
+inline std::vector<render::Mat4> unpack_actor(const ReplayActorPose& a) {
+    if (!a.raw.empty()) return a.raw;
+    std::vector<render::Mat4> out(a.joints.size());
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = unpack_joint(a.joints[i], a.origin);
+    return out;
+}
+// Two samples of one actor at f between them: the rotations as blend() does, the scales and translations lerped (packed
+// actors); matrices (raw ones) as joint_blend does.
+inline std::vector<render::Mat4> blend_actor(const ReplayActorPose& a, const ReplayActorPose& b, float f) {
+    std::vector<render::Mat4> out(b.count());
+    if (a.raw.empty() && b.raw.empty()) {
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const auto pa = joint_parts(a.joints[i], a.origin), pb = joint_parts(b.joints[i], b.origin);
+            std::array<float, 3> s{}, t{};
+            for (std::size_t k = 0; k < 3; ++k) { s[k] = pa.s[k] + (pb.s[k] - pa.s[k]) * f; t[k] = pa.t[k] + (pb.t[k] - pa.t[k]) * f; }
+            out[i] = joint_matrix(blend(pa.q, pb.q, f), s, t);
+        }
+        return out;
+    }
+    const auto ma = unpack_actor(a), mb = unpack_actor(b);
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = joint_blend(ma[i], mb[i], f);
+    return out;
+}
 inline replay::V3 ice(Vec3 v) { return replay::ice_from_skate(v.x, v.y, v.z); }
 inline Vec3 skate(replay::V3 v) { const auto s = replay::skate_from_ice(v); return {s[0], s[1], s[2]}; }
 inline Vec3 cross3(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
@@ -91,7 +194,13 @@ public:
     // ResetSystem), so the recording keeps its own clock: a cut that would go back in time continues one step after the
     // last frame (offset_), and the frames stay in time order for sample()'s binary search and first() / seconds().
     void capture(double time, bool cut, const render::TransformSnapshot& snapshot, const std::vector<render::Mat4>& joints,
-                 const std::optional<render::FreeFlyCamera>& camera, Vec3 hips) {
+                 const std::optional<render::FreeFlyCamera>& camera, Vec3 hips, const DebugViewer* actors_from = nullptr) {
+        capture_with(time, cut, snapshot, joints, camera, hips, [&] { return actors_from ? record_actors(*actors_from) : ReplayActors{}; });
+    }
+    // The same with the actors from `actors()`, called only when the frame is kept (at most once per sim tick).
+    template <class Actors>
+    void capture_with(double time, bool cut, const render::TransformSnapshot& snapshot, const std::vector<render::Mat4>& joints,
+                      const std::optional<render::FreeFlyCamera>& camera, Vec3 hips, Actors&& actors) {
         time += offset_;
         if (!samples_.empty() && !cut && time < samples_.back().time + kStep * 0.999) return;
         if (!samples_.empty() && time <= samples_.back().time) { // time ran backwards (a reset / reload): a cut, on the recording's clock
@@ -99,8 +208,41 @@ public:
             time = samples_.back().time + kStep;
             cut = true;
         }
-        samples_.push_back({time, cut, snapshot, joints, camera, hips});
+        samples_.push_back({time, cut, snapshot, joints, camera, hips, actors()});
         while (samples_.size() > kFrames) samples_.pop_front();
+    }
+    // ==== living world in replays ==== the extra actors as the viewer draws them this frame (call after every system has posed
+    // them): the shown ones (non-empty poses) packed, and the look slots.
+    static ReplayActors record_actors(const DebugViewer& viewer) {
+        ReplayActors out;
+        const auto n = viewer.extra_actor_count();
+        if (!n) return out;
+        out.recorded = true;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto& poses = viewer.extra_actor_poses(i);
+            if (!poses.empty()) out.shown.push_back(replay_math::pack_actor(static_cast<std::uint32_t>(i), poses));
+        }
+        out.looks = viewer.extra_actor_looks();
+        return out;
+    }
+    // The recorded actors drawn instead of the held world's: shown ones posed, every other instance hidden, the looks restored.
+    static void apply_actors(DebugViewer& viewer, const ReplayActors& actors) {
+        if (!actors.recorded) return;
+        const auto n = viewer.extra_actor_count();
+        std::size_t k = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            while (k < actors.shown.size() && actors.shown[k].instance < i) ++k;
+            if (k < actors.shown.size() && actors.shown[k].instance == i) viewer.set_extra_actor_poses(i, replay_math::unpack_actor(actors.shown[k]));
+            else viewer.set_extra_actor_poses(i, {});
+        }
+        viewer.set_extra_actor_looks(actors.looks);
+    }
+    // Bytes the recorded actors take (the REPLAY_RECORDING trace).
+    std::size_t actor_bytes() const {
+        std::size_t b = 0;
+        for (const auto& s : samples_)
+            for (const auto& a : s.actors.shown) b += a.joints.size() * sizeof(ReplayActorPose::Joint) + a.raw.size() * sizeof(render::Mat4);
+        return b;
     }
     void clear() { samples_.clear(); offset_ = 0.0; } // DataSysMan::ResetSystem 0x82726B68 (StateReplay leave 0x8271BE40)
     bool ordered() const { // every frame later than the one before (sample()'s binary search needs it)
@@ -149,6 +291,18 @@ public:
             c.fov_y = ca.fov_y + (c.fov_y - ca.fov_y) * f;
         }
         out.hips = {a.hips.x + (b.hips.x - a.hips.x) * f, a.hips.y + (b.hips.y - a.hips.y) * f, a.hips.z + (b.hips.z - a.hips.z) * f};
+        // ==== living world in replays ==== the actors of the newer sample; one shown in both with the same joints is blended as
+        // the skater's joints are (an actor appearing / leaving between the two takes the newer sample's state).
+        out.actors = b.actors;
+        std::size_t k = 0;
+        for (auto& actor : out.actors.shown) {
+            while (k < a.actors.shown.size() && a.actors.shown[k].instance < actor.instance) ++k;
+            if (k >= a.actors.shown.size() || a.actors.shown[k].instance != actor.instance || a.actors.shown[k].count() != actor.count()) continue;
+            actor.raw = blend_actor(a.actors.shown[k], actor, f);
+            actor.joints.clear();
+        }
+        if (a.actors.looks.size() == b.actors.looks.size())
+            for (std::size_t s = 0; s < out.actors.looks.size(); ++s) out.actors.looks[s][8] = a.actors.looks[s][8] + (b.actors.looks[s][8] - a.actors.looks[s][8]) * f; // opacity
         return out;
     }
     // GetAvatarPosition 0x82681870 at a take parameter: 1 the replay (game) camera, 2 three metres along its forward, 3 the hips.

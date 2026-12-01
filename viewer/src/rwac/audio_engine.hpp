@@ -50,6 +50,7 @@ class AudioEngine {
             PlugInConfig{kind::Dac{}, 6},
         });
         if (!voice) throw std::logic_error("mastering voice");
+        if (auto* v = core.voice_mut(*voice)) v->core.world = false; // (the pause gate acts on the voices feeding it)
         return PluginRef{*voice, 0};
     }
 
@@ -217,8 +218,22 @@ public:
         }
     }
 
+    // ==== pause ==== Skate 3's MixMap Pause object (SFXObj_Pause, MAIN object 7, UpdateParams 824E1D00; research bugfix-nov20b-pausesnd.md)
+    // runs every audio update, paused or not: while PauseMan holds the game it drives the gated envelopes that silence the world sounds
+    // (pause menu: input 2, the player's sounds, 33 ms in / 83 ms out; a frozen presentation: input 0, everything in the world), and
+    // the objects keep reading their MixMap outputs every frame. The port's world objects only read their outputs in a game tick, so a
+    // held game kept every loop at its last level (user 2026-11-21). HOST: the same gate applied to the world voices' signal in the
+    // mixer (every voice but the mastering voice and the front end's sk8_menu splices; music and ambience are host sources and play on).
+    void set_world_open(bool open) { world_open_.store(open, std::memory_order_relaxed); }
     // One frame of the mix, folded to stereo (RWAC's 6-to-2 map; AudioSystem::render_stereo). Caller holds lock().
     void render_stereo(std::array<float, FRAME_SAMPLES * 2>& out) {
+        {
+            const float target = world_open_.load(std::memory_order_relaxed) ? 1.f : 0.f;
+            const float frame_seconds = static_cast<float>(FRAME_SAMPLES) / static_cast<float>(SAMPLE_RATE);
+            if (world_gain_ < target) world_gain_ = std::min(target, world_gain_ + frame_seconds / 0.083f);
+            else if (world_gain_ > target) world_gain_ = std::max(target, world_gain_ - frame_seconds / 0.033f);
+            core.mixer.world_gain = world_gain_;
+        }
         const auto frame = core.render_frame_with([this](AudioCore& c, std::uint32_t id, float period) {
             if (id == aems::TIMER_ID) aems.timer_update(c, period);
             else if (id == LFO_TIMER_ID) global_effects.lfo_timer(c, period);
@@ -244,10 +259,13 @@ public:
     void clear_host_source(std::uint32_t id) { host_sources_.erase(id); }
 
 private:
+    std::atomic<bool> world_open_{true};
+    float world_gain_{1.f}; // (the render thread's ramp of the pause gate)
     AudioEngine() {
         // The capture singleton is built first so it is destroyed after the engine: ~AudioEngine stops the worker that
         // feeds it before ~AudioCapture writes the files.
         (void)AudioCapture::get();
+        splicer.fe_banks[5] = true; // slot 5 = data/audio/sk8_menu.bnk (pause_menu_host: the FE sounds)
         aems.env_send_sub_mix = global_effects.reverb_sub_mix();
         // TU3 SkateSamplePlayerFactory::CreateInstance 0x824A3140 routes through these.
         aems.route_effect = [this](std::int32_t index, bool local) -> std::optional<PluginRef> {

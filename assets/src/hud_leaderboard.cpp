@@ -141,7 +141,7 @@ AptValue HudLeaderboardScreen::invoke(const AptValue& object, std::string_view m
     }
     if (object.text == "_global.Mission" && method == "GetTitle") return AptValue::of(data_.title.empty() ? std::string("#") : data_.title);
     if (object.text == "_global.FELeaderboard" && method == "GetVoipStatus") return array({}); // UpdatePlayerVOIP acts online only
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }

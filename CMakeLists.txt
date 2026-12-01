@@ -243,6 +243,10 @@ endif()
 if(SKATE3_BUILD_VIEWER)
   add_subdirectory(viewer)
 endif()
+# The retail challenge runtime (research/CAREER_STORY.md) needs the mission Lua and the asset readers.
+if(TARGET skate3_missions AND TARGET skate3_assets)
+  add_subdirectory(challenge)
+endif()
 option(SKATE3_BUILD_DECK_VIEWER "Build the physics deck-lab live viewer (needs SKATE3_BUILD_VIEWER and Vulkan SDK)" OFF)
 # Skater animation tree (stock banks, TU3 graph runtime, playback, input and
 # graph host; research/ANIMATION_GRAPH.md). Independent of skate3_core; the deck

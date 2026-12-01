@@ -87,6 +87,20 @@ struct CameraSubject {
     // ==== camera ==== PhysOut Air +184 (KnownAir: the predicted time until the landing), which SlowMotionController::Update
     // 82BB1EE0 reads through the entity's physical (+1808, vtable +92, +8); 0 = none.
     float predicted_air_time = 0.f;
+    // ==== high camera ==== the Options "Camera Angle" (GameSettings +0xBC = ProfileBackEnd +188): 0 Low, 1 High. CameraManager's
+    // update 8252FEB0 copies it into the camera globals (*(0x83085450) +20) every update (unless a forced type, +972 != 2), and
+    // Default_cameragraph runs CameraLow (IsCameraTypeActive 82DF4F70 type 0, or observer mode) or CameraHigh (type 1):
+    // cameragraph_low.xml / cameragraph_high.xml (research/CAMERA.md "High camera").
+    unsigned camera_type = 0;
+    // SkaterIsSkitching (Subject+648). The port has no skitching yet: false.
+    bool skitching = false;
+    // ==== high camera ==== the grind publication (PhysOut Grinds of the completed tick, publisher 82DF69C0): `grinding` =
+    // Grinds +316 (Subject+670: the rig's height mode 2, SkaterIsGrinding / SkaterWasGrinding), `grind_direction` = Grinds +0
+    // (the grind state's direction, Subject+384: what GrindInclineAngle measures), `grind_ledge` = Grinds +320 (the geometry
+    // is a ledge, Subject+671) and `grind_high_side` = Grinds +112 (the ledge's high side, Subject+416). 82DF8E80 decides the
+    // ledge side from those and the deck velocity (`velocity`, SkateboardMotion +80 = Subject+256) when a grind starts.
+    bool grinding = false, grind_ledge = false;
+    CamVec grind_direction{1, 0, 0}, grind_high_side{};
 };
 
 // ==== camera ==== Sk8::Behaviours::SlowMotionController (Begin 82BB1DD8 / Update 82BB1EE0 / End 82BB20A8), the Low graph's only

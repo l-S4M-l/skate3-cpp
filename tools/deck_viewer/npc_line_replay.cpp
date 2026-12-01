@@ -119,7 +119,7 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         s.speed = v;
         s.fakie = geo_fakie;
         s.grind = grind;
-        s.offboard = (flags & 8) != 0;
+        s.offboard = (flags & 8) != 0 && driver.tree_name() != "BLEND_LAND"; // as the viewer (living_world_system.hpp): the landing first, then off the board
         if (!s.grind.empty()) air = false;
         ni::SpeedInputs si;
         si.speed = n.velocity[0] * eff_x + n.velocity[2] * eff_z < 0.f ? -v : v;

@@ -189,7 +189,7 @@ AptValue SpawnSkaterScreen::invoke(const AptValue& object, std::string_view meth
         return AptValue::of(index>=0&&static_cast<std::size_t>(index)<model_.rows.size()&&model_.rows[static_cast<std::size_t>(index)].enabled);
     }
     if (object.text == "_global.Audio" || object.text == "_global.LetterBox") return {};
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }

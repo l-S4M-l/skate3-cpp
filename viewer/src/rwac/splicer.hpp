@@ -108,6 +108,7 @@ struct SpliceSample {
     SampleRef data;
     PluginRef sub_mix;
     bool is_stereo;
+    bool world{true}; // HOST: false for a front-end bank's sample (Splicer::fe_bank): the pause gate leaves it alone
 
     // `SpliceSample::new`: the construction in `Splice::Construct` 0x82a7c2f8.
     SpliceSample(SampleRef data_, PluginRef sub_mix_)
@@ -433,6 +434,8 @@ private:
 public:
     // `Splice::Splice` 0x82a7cf78 with `Splice::Construct` 0x82a7c2f8: chooses one sample ref per
     // sample cluster, each kept only if `rand()` passes its probability of playing.
+    // HOST: the splice banks of the front end (sk8_menu, slot 5): their voices are not world sounds, the pause gate leaves them alone.
+    std::array<bool, 16> fe_banks{};
     std::optional<SpliceId> create_splice(AudioCore& core, std::size_t splice_type, std::int32_t index, PluginRef sub_mix) {
         const auto id = create_splice_inner(core, splice_type, index, sub_mix);
         if (const auto elapsed = trace_elapsed()) {
@@ -483,6 +486,7 @@ private:
             const float roll = static_cast<float>(core.rand.rand()) * RAND_SCALE;
             if (roll <= sample_ref.probability_of_playing) {
                 slot.emplace(std::move(sample_ref), sub_mix);
+                slot->world = !(splice_type < fe_banks.size() && fe_banks[splice_type]);
                 cluster += 1;
             }
         }
@@ -693,6 +697,7 @@ private:
             return;
         }
         sample->voice = voice;
+        if (voice && !sample->world) if (auto* v = core.voice_mut(*voice)) v->core.world = false; // a front-end splice: not paused
         for (std::size_t i = 0; i < sample->plugins.size(); ++i) {
             sample->plugins[i] = voice && map[i] ? std::optional<PluginRef>(PluginRef{*voice, *map[i]}) : std::nullopt;
         }

@@ -64,6 +64,9 @@ struct VoiceCore {
     std::uint8_t input_start_point{255}; // index of the last input plug-in (type <= 3), 255 for none
     std::uint8_t discontinuity_plugin{}; // plug-ins after this index get discontinuity = true
     std::uint32_t creation_time_stamp{};
+    // HOST (Skate 3's MixMap Pause object, see AudioEngine::set_world_open): the voice is a game-world sound the pause silences.
+    // False for the mastering voice and the front end's sk8_menu splices.
+    bool world{true};
 };
 
 // `Voice::ExpelAfterDecay` 0x82be38c8.

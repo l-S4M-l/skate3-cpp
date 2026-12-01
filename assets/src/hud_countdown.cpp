@@ -48,7 +48,7 @@ AptValue HudCountdownScreen::invoke(const AptValue& object, std::string_view met
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.HUDComponents" && method == "Countdown_GetCountdownTime") return AptValue::of("#" + std::to_string(count_));
     if (object.text == "_global.HUDComponents" && method == "Countdown_IsInStadium") return AptValue::of(false); // HOST: no stadium events
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.Audio" && method == "PlaySound") { if (!args.empty()) sounds.push_back(args[0].to_string()); return {}; }
     missing_.insert(object.text + "." + std::string(method));
     return {};

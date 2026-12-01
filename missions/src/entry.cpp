@@ -13,7 +13,7 @@ void EntryController::update(Point point){
         if(walk_in_&&!walk_in_(m.id))continue;
         // Only source-backed objective entries in this initial local test flow;
         // online/mode/teleport-only definitions require different admission.
-        if(m.district!=district_||!m.start||(m.owned_objectives.empty()&&(m.family!="tutorial"||m.objectives.empty()))||m.signup_half_extent<=0)continue;
+        if(m.district!=district_||!m.start||!startable(m)||m.signup_half_extent<=0)continue;
         const auto& s=*m.start;const auto h=m.signup_half_extent;
         if(std::abs(point[0]-s[12])<=h&&std::abs(point[1]-s[13])<=h&&std::abs(point[2]-s[14])<=h)nearby_.push_back(&m);
     }
@@ -22,7 +22,7 @@ void EntryController::update(Point point){
     selected_=nearby_.empty()?nullptr:nearby_.front();
 }
 bool EntryController::open(){if(state_!=State::roaming||!selected_)return false;state_=State::confirmation;return true;}
-bool EntryController::open(std::string_view id){const auto* m=catalog_.find(id);if(state_!=State::roaming||!m||(admission_&&!admission_(id))||m->district!=district_||!m->start||(m->owned_objectives.empty()&&(m->family!="tutorial"||m->objectives.empty())))return false;selected_=m;state_=State::confirmation;return true;}
+bool EntryController::open(std::string_view id){const auto* m=catalog_.find(id);if(state_!=State::roaming||!m||(admission_&&!admission_(id))||m->district!=district_||!m->start||!startable(*m))return false;selected_=m;state_=State::confirmation;return true;}
 bool EntryController::accept(){if(state_!=State::confirmation||!selected_)return false;state_=State::active;return true;}
 void EntryController::decline(){if(state_==State::confirmation)state_=State::roaming;}
 void EntryController::leave(){state_=State::roaming;selected_=nullptr;nearby_.clear();}

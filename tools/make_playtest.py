@@ -180,6 +180,49 @@ def default_config() -> bytes:
     return text.replace("\n", "\r\n").encode("utf-8")
 
 
+# [dev] settings added since testers' config.ini files were made: a kept config.ini that lacks one gets it (and its comment
+# lines from the default file) appended to its [dev] section; nothing else in the file changes. ==== startup sequence ====
+NEW_DEV_KEYS = ["startup_sequence"]
+
+
+def add_missing_dev_keys(config: Path, keys=NEW_DEV_KEYS) -> list:
+    """Append each [dev] key of `keys` the file does not set, with its default comment and value, at the end of its [dev]
+    section (a [dev] section is added at the end when there is none). Returns the keys added; the file is left as it was
+    when none is missing."""
+    raw = config.read_bytes()
+    text = raw.decode("utf-8-sig") if raw.startswith(b"\xef\xbb\xbf") else raw.decode("utf-8", errors="surrogateescape")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines()
+    present = {m.group(1).lower() for line in lines if (m := re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*=", line))}
+    default_lines = default_config().decode("utf-8").splitlines()
+    blocks, comment, in_dev = {}, [], False
+    for line in default_lines:  # each [dev] key of the default file with the comment lines right above it
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_dev, comment = stripped.lower() == "[dev]", []
+        elif stripped.startswith("#"):
+            comment.append(line)
+        elif (m := re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*=", line)) and in_dev:
+            blocks[m.group(1).lower()] = comment + [line]
+            comment = []
+        else:
+            comment = []
+    missing = [k for k in keys if k.lower() not in present and k.lower() in blocks]
+    if not missing:
+        return []
+    add = [l for k in missing for l in blocks[k.lower()]]
+    dev = next((i for i, l in enumerate(lines) if l.strip().lower() == "[dev]"), None)
+    if dev is None:
+        lines += ["[dev]"] + add
+    else:
+        end = next((i for i in range(dev + 1, len(lines)) if lines[i].strip().startswith("[")), len(lines))
+        while end > dev + 1 and not lines[end - 1].strip():  # before the blank lines that end the section
+            end -= 1
+        lines[end:end] = add
+    config.write_bytes((newline.join(lines) + newline).encode("utf-8", errors="surrogateescape"))
+    return missing
+
+
 def link_or_copy(src: Path, dest: Path, copy: bool) -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
@@ -332,7 +375,8 @@ def main() -> int:
         config.write_bytes(default_config())
         say("  config.ini: the defaults")
     else:
-        say("  config.ini: kept")
+        added = add_missing_dev_keys(config)
+        say("  config.ini: kept" + (f", added {', '.join(added)} ([dev])" if added else ""))
     (out / "pak.bat").write_bytes(PAK_BAT.replace("\n", "\r\n").encode("ascii"))
     say("  pak.bat: zips this folder (--zip-only)")
     (out / "controller config.bat").write_bytes(CONTROLLER_BAT.replace("\n", "\r\n").encode("ascii"))

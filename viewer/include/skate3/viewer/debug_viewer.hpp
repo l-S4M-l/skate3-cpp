@@ -83,6 +83,14 @@ struct DebugViewerOptions {
     // Object dropper palette: every object the live dropper may place. Their materials / textures join the visual map at load
     // (after the native world step) so live props can use them; dropper_material_base(name) gives each one's first material id.
     std::vector<std::shared_ptr<const assets::DropperObject>> dropper_palette;
+    // ==== career story ==== challenge hulls: the asset groups of content/missions.big (and the DLC packs) that hold a
+    // challenge's own static geometry (contest ramps and props, cPres_Global.xsf, world space), its collision and grind rails
+    // (cSim_Global.xsf). The groups named here are read with the world (assets::load_district on the group's directory):
+    // their materials / textures join the visual map before the native world step, their geometry, collision and rails are
+    // kept for the game to switch on while the challenge runs (mission_hull). A name no archive holds, or a group without
+    // geometry, is skipped. Session notes challenge-props-design.md.
+    std::vector<std::string> mission_hulls;
+    std::vector<std::filesystem::path> mission_hull_archives; // content/missions.big, then the DLC packs
     std::optional<std::filesystem::path> skater_model;
     // Board-only S3SKTR03 rig (v2 legacy direct bindings also readable).
     // Cannot be combined with the legacy static CAS model.
@@ -282,8 +290,15 @@ public:
     std::array<float, 6> extra_actor_bind_bounds(std::size_t instance) const;
     void set_extra_actor_poses(std::size_t instance, std::vector<render::Mat4> poses);
     // Its look: the colourise mask colours (i_colorize_red / i_colorize_blue) and the opacity. Instances of one bundle
-    // share a look; the default is the identity (red, blue, opaque).
+    // share a look; the default is the identity (red, blue, opaque). Ignored while the instance has no pose (not drawn), so a
+    // hidden instance never changes the look of a drawn one of the same bundle: set the pose first.
     void set_extra_actor_look(std::size_t instance, const std::array<float, 3>& red, const std::array<float, 3>& blue, float opacity);
+    // ==== replay editor ==== what the actors are drawn with now, for the replay recording (viewer/examples/replay_host.hpp):
+    // an instance's joint poses (empty while hidden), and every look slot (i_colorize_red, i_colorize_blue, opacity; the
+    // layout set_extra_actor_look writes), which set_extra_actor_looks puts back.
+    const std::vector<render::Mat4>& extra_actor_poses(std::size_t instance) const;
+    std::vector<std::array<float, 12>> extra_actor_looks() const;
+    void set_extra_actor_looks(const std::vector<std::array<float, 12>>& looks);
     // Create-A-Skater: the live i_customGraphic map per stamp zone (FrameParams::cas_graphics), held until changed.
     void set_cas_graphics(const std::array<render::FrameParams::CasGraphic, 5>&);
     // Create-A-Skater (DebugViewerOptions::live_character): the skinned character replaced in the running scene, as TU3 swaps
@@ -337,6 +352,18 @@ public:
     void set_dynamic_collision(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies = {});
     bool move_dynamic_collision(std::uint32_t first, std::span<const Triangle> triangles); // CollisionWorld::move_dynamic
     std::optional<std::uint32_t> dropper_material_base(const std::string& object_name) const;
+    // ==== career story ==== a challenge hull read with the world (DebugViewerOptions::mission_hulls): its geometry in world
+    // space (vertex material ids are the hull's own, one-based: add material_base for the dynamic props), its collision
+    // triangles (world space) and grind rails (world space). nullptr: not loaded / no geometry.
+    struct MissionHull {
+        std::string group;
+        std::vector<assets::SkateVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        std::vector<Triangle> collision;
+        std::vector<assets::SkateRail> rails;
+        std::uint32_t material_base = 0;
+    };
+    const MissionHull* mission_hull(std::string_view group) const;
     // skate.Park palette (DebugViewerOptions::park_palette): a model's geometry (model space, its own material ids) and the visual
     // map material id its first material got (a vertex's material = base + its own material id). nullptr / nullopt when absent.
     const assets::SkateMap* park_model(std::uint64_t arena) const;
@@ -393,7 +420,9 @@ public:
     // Capture the next frame's internal render image to a PNG.
     void request_screenshot(std::filesystem::path);
     // Capture the next frame's internal render image into memory; the callback runs once that frame is drawn.
-    void request_capture(std::function<void(const render::Capture&)>);
+    // `without_ui`: that one frame is drawn (and presented) with no UI layer and no screen blur: the scene alone (the
+    // career photo of a magazine cover challenge; HOST, TU3 renders the photo into its own target).
+    void request_capture(std::function<void(const render::Capture&)>, bool without_ui = false);
     // ==== skater photo ==== (research/CAS_SKATER_PHOTO.md) the next frame also draws TU3's photo OFF SCREEN (its own target at the
     // internal image's size, VulkanRenderer::draw_offscreen; TU3: RenderMan +664): the skater and board only (no map, UI, ribbons,
     // shadows or post effects), cleared to `clear_colour` with `backdrop` (world-space UI-textured triangles) drawn first, with the

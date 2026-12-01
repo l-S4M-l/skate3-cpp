@@ -999,6 +999,12 @@ void FeBlur::update() { // sub_825C08B0
         enabled = true;
         return;
     }
+    if (lit) { // flag B: the radius ramps, the tint is put back to 255 (no darkening)
+        for (int& c : tint) c = 255;
+        for (float& r : radius) r = std::min(r + step, max_radius);
+        enabled = true;
+        return;
+    }
     for (int& c : tint) c += tint_step;
     for (float& r : radius) r -= step;
     for (int& c : tint) if (c >= 255) c = 255;

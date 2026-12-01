@@ -31,6 +31,9 @@ struct ChallengeLines {
     AiPaths lines;                     // every path of the record, in record order
     std::vector<std::uint16_t> serials; // AIPathID serial (bytes 14..15) of each path
     std::vector<std::size_t> route;    // the chain, head first (indices into lines.paths)
+    // ==== career story ==== every chain (one per un-fed head), longest first: each opponent of a race takes one (which path TU3
+    // gives which racer is not recovered: AI.FilterPaths / the PathManager skater mask).
+    std::vector<std::vector<std::size_t>> routes;
 };
 
 namespace challenge_lines_detail {
@@ -82,7 +85,7 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
             n.skater = quat(arena, nb + 28);
             const std::uint32_t ext = be32(arena, nb + 32);
             n.frames = arena.at(nb + 36);
-            n.width = arena.at(nb + 37);
+            n.width = static_cast<std::uint16_t>(arena.at(nb + 37) | (arena.at(nb + 38) << 8)); // width_left | width_right << 8 (1/50 m each)
             n.event = arena.at(nb + 39);
             n.flags = arena.at(nb + 40);
             if (ext) n.trick = static_cast<std::int16_t>((arena.at(nb + ext + 36) << 8) | arena.at(nb + ext + 37));
@@ -120,6 +123,7 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
         return chain;
     };
     float best_seconds = -1.f;
+    std::vector<std::pair<float, std::vector<std::size_t>>> chains;
     for (std::size_t i = 0; i < path_count; ++i) {
         if (!usable(i)) continue;
         bool fed = false;
@@ -128,8 +132,20 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
         auto chain = chain_from(i);
         float seconds = 0.f;
         for (const auto k : chain) seconds += out.lines.paths[k].seconds();
+        chains.emplace_back(seconds, chain);
         if (seconds > best_seconds) { best_seconds = seconds; out.route = std::move(chain); }
     }
+    // ==== career story ==== a file whose paths all feed one another has no head (1up_univ_01: the pro's lines end near one
+    // another's starts, so the search above found no route and the pro never rode): each path is then a route of its own
+    // (HOST: a 1-Up line = one recorded path; which line TU3's FindNewPath gives the pro each turn is not recovered).
+    if (chains.empty())
+        for (std::size_t i = 0; i < path_count; ++i)
+            if (usable(i)) {
+                chains.emplace_back(out.lines.paths[i].seconds(), std::vector<std::size_t>{i});
+                if (out.lines.paths[i].seconds() > best_seconds) { best_seconds = out.lines.paths[i].seconds(); out.route = {i}; }
+            }
+    std::stable_sort(chains.begin(), chains.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (auto& chain : chains) out.routes.push_back(std::move(chain.second));
     return out;
 }
 

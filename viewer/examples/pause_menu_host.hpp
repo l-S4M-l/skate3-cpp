@@ -27,6 +27,7 @@
 #include "skate3/assets/hud_leaderboard.hpp"
 #include "skate3/assets/hud_abd.hpp"
 #include "skate3/assets/hud_party.hpp"
+#include "skate3/assets/hud_dpo.hpp" // ==== career story ==== DpoHudScreen (contest_dpo_)
 #include "skate3/assets/freeskate_options.hpp"
 #include "park_session.hpp" // ==== skate.Park ==== the park backend (SPARK_SKATER saves)
 #include "skate3/assets/jpeg.hpp"
@@ -108,6 +109,7 @@ struct PauseMenuOptions {
     bool goofy=false;              // ==== pause submenus ==== the player's stance (--camera-goofy): gesture art mirroring
     std::string map_stem;          // ==== pause submenus ==== the loaded map (e.g. IndustrialSkatePark): Save Park's park
     bool setup_resources=false; // Explicit startup/setup host only; no gameplay reload overhead.
+    bool boot_screens=false; // ==== startup sequence ==== load bootflow/esrb and bootflow/pressstart (main.cpp's boot before play)
     bool all_skaters=false; // Explicit content inspection only; never normal new-profile admission.
     std::vector<std::string> unlocked_skater_recipes; // Profile producer supplies genuine later unlocks; empty starts from native seeds.
     std::optional<std::filesystem::path> game_big_dir;
@@ -128,15 +130,62 @@ inline std::vector<std::string> completion_character_unlocks(const std::filesyst
     return {earned.begin(),earned.end()};
 }
 
-inline std::vector<std::string> saved_character_unlocks(const assets::NativeUnlockChunk& chunk,const std::filesystem::path& roster){
+// The roster recipes the profile has unlocked (CHARACTERS records of its UnlockablesBackEnd chunk) and, with `dlc`, the ones a
+// mounted DLC pack grants: UnlockablesBackEnd::LoadUnlocksFromFiles 0x82505220 reads data\unlocks\*.unlock from every device
+// (Time is Money's unlckall_attrib.unlock lists 36 roster recipes) and IsUnlocked 0x82503AE0 (fromDLC 1) admits them, as the
+// park editor's catalogue and the Profile screen already do here (assets::CasSources::dlc_granted).
+inline std::vector<std::string> saved_character_unlocks(const assets::NativeUnlockChunk& chunk,const std::filesystem::path& roster,
+                                                        const assets::CasSources* dlc=nullptr){
     skate3::io::ifstream input(roster);std::set<std::string> names;
     for(std::string line;std::getline(input,line);){
         std::istringstream row(line);std::string group,recipe;
         if(!std::getline(row,group,'|')||!std::getline(row,recipe,'|'))continue;
-        if(chunk.contains(1,assets::native_unlock_name_hash(recipe)))names.insert(recipe);
+        const auto id=assets::native_unlock_name_hash(recipe);
+        if(chunk.contains(assets::unlock_characters,id)||(dlc&&dlc->dlc_granted(assets::unlock_characters,id)))names.insert(recipe);
     }
     return {names.begin(),names.end()};
 }
+
+// ==== startup sequence ==== one boot screen movie (bootflow/esrb, bootflow/pressstart) run as the FE ScreenManager runs it
+// (RetailScreen: OnLoaded, intro, IntroComplete); the boot host (main.cpp) sends its SetState values and closes it (the outro).
+class BootScreen : public assets::RetailScreen {
+public:
+    BootScreen(std::shared_ptr<const assets::AptMovieContext> movie, std::string name) : RetailScreen(std::move(movie), std::move(name), {}) {}
+    void send_state(int state) { set_state(state); }
+protected:
+    bool on_input(assets::FeInput) override { return false; } // the boot host reads the pad itself
+};
+// ==== startup sequence ==== the loading tag alone over the boot's black screens (ScreenManager EnableLoadingTag(true) =
+// autosave.Load_EnableTag(true): the control's loadtag.SetLoadingVisible(true)), as the loading screen plays it.
+class BootWheel final : public assets::AptHost {
+public:
+    explicit BootWheel(std::shared_ptr<const assets::AptMovieContext> context) : context_(std::move(context)) {
+        player_ = std::make_unique<assets::AptPlayer>(context_, this);
+        const assets::AptValue tag = player_->variable(player_->root(), "loadtag");
+        const assets::AptValue args[] = {assets::AptValue::of(true)};
+        player_->call_method(tag, "SetLoadingVisible", args);
+        player_->flush_actions();
+    }
+    void update(double seconds) {
+        const double step = std::max(1u, player_->milliseconds_per_frame()) / 1000.0;
+        clock_ += seconds;
+        for (int n = 0; clock_ >= step && n < 16; ++n) { clock_ -= step; player_->advance(); }
+    }
+    void render(std::vector<render::UiVertex>& vertices, std::vector<render::UiBatch>& batches) const { player_->render(vertices, batches); }
+    assets::AptValue global(std::string_view name) override {
+        if (name == "Screen_EdgeOffset") return assets::AptValue::of(assets::apt_screen_edge_offset());
+        for (const char* object : {"ScreenManager", "Game", "Audio"}) if (name == object) return assets::AptValue::path("_global." + std::string(name));
+        return {};
+    }
+    assets::AptValue invoke(const assets::AptValue&, std::string_view method, std::span<const assets::AptValue>) override {
+        if (method == "GetPlatform") return assets::AptValue::path("_global.Platform_XBOX360"); // the control's Xbox 360 wheel
+        return {};
+    }
+private:
+    std::shared_ptr<const assets::AptMovieContext> context_;
+    std::unique_ptr<assets::AptPlayer> player_;
+    double clock_ = 0;
+};
 
 class PauseMenuHost {
 public:
@@ -148,6 +197,17 @@ public:
     void show_now_playing(const std::u16string& title,const std::u16string& artist,const std::u16string& album){
         if(chyron){chyron->display(title,artist,album);std::cout<<"CHYRON display (state "<<static_cast<int>(chyron->state())<<")"<<std::endl;}}
     void queue_fe_sound(std::uint32_t hash){char b[24];std::snprintf(b,sizeof b,"FE sound 0x%08X",hash);native_sounds_.emplace_back(b);}
+    // ==== startup sequence ==== an fe sound record by name (e.g. titlescreen_start), through the FE sound queue
+    void queue_fe_record(std::string_view record){std::string cue="FE_SOUND_";for(const char c:record)cue+=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));native_sounds_.push_back(std::move(cue));}
+    // ==== startup sequence ==== the boot screens (PauseMenuOptions::boot_screens; null when not loaded) and the black screen
+    // they are drawn on, over everything but a movie (the game's world and HUD are not shown during the boot)
+    BootScreen* boot_screen(bool press_start)const{return press_start?boot_press_.get():boot_legal_.get();}
+    BootScreen* boot_language()const{return boot_language_.get();}       // FE state 47 (languages/languageselect)
+    assets::ChoicePopup* boot_warning()const{return boot_warning_.get();} // popup template 0x17 (popup/save_warning)
+    assets::ChoicePopup* boot_scan()const{return boot_scan_.get();}       // the DLC scan's popup (sk8popup, ID_DLC_REGISTERING)
+    void set_boot_wheel(bool on){boot_wheel_on_=on;}                      // EnableLoadingTag: the blue loading wheel, bottom right
+    void set_boot_black(bool on){boot_black_=on;}
+    bool boot_black()const{return boot_black_;}
     // Returns null when no core_menu movie is available (the host runs without a menu).
     static std::unique_ptr<PauseMenuHost> load(PauseMenuOptions o) {
         auto big_dir = o.game_big_dir.value_or(resolve_demo_asset("private/game-data/big/fedata.big").parent_path());
@@ -180,6 +240,18 @@ public:
     // ==== skate.Park ==== the ribbon labels' font (cFont, 0x82809168 by fe_fonts FileName) and text (LocalizerManager::FormatString):
     // the FE font loaded below by its family / AptName (bmpFont metrics, atlas slot in this table, fe_fonts layout), and a label's
     // localised string (nullopt when the key is missing).
+    // ==== career story ==== for the magazine picture (magazine_cover.hpp): the pixels of a named FE image, the player's
+    // team logo image name ("" when none), and the native font of a text layer (TU3 827E41C0: word1 2 = futuraoverprint,
+    // else futuraheavy; 3 = the debug font, which the port does not have: futuraheavy stands in).
+    const assets::SkateTexture* fe_image_pixels(std::string_view name)const{const auto* binding=fe_image(name);return binding?ui_texture(binding->slot):nullptr;}
+    std::string player_team_logo()const{return end_teams_&&end_teams_->team_logo?end_teams_->team_logo(0,std::string{}):std::string{};}
+    const assets::AptFontBinding* magazine_font(std::uint32_t word1)const{
+        const auto bank=pause_fonts.find(word1==2?"Futura Overprint":"Futura Std Medium");
+        if(bank==pause_fonts.end())return nullptr;
+        for(const auto& [alias,binding]:pause_fonts)if(binding.native_layout&&binding.atlas.slot==bank->second.atlas.slot)return &binding;
+        return &bank->second;}
+    // The CPU copy of a UI texture (a font atlas, a team logo ...): for pictures the host composes itself.
+    const assets::SkateTexture* ui_texture(std::uint32_t slot) const { return slot<pause_textures.size()?&pause_textures[slot]:nullptr; }
     const assets::AptFontBinding* fe_font(std::string_view name) const { const auto it=pause_fonts.find(std::string(name)); return it==pause_fonts.end()?nullptr:&it->second; }
     std::optional<std::u16string> localize(std::string_view key) const { return pause_localization?pause_localization->find(key):std::nullopt; }
     // A texture for world passes that share the APT table (visual-indicator ribbons); by name, added once. If this
@@ -199,17 +271,46 @@ public:
     assets::TrickDisplayScreen* trick_display_screen()const{return trick_display.get();}
     assets::HudCentralScreen* hud_central_screen()const{return hud_central.get();}
     assets::KilledItScreen* killed_it_screen()const{return killed_it_.get();} // ==== career chain ==== KilledItHUD (screens/challenge/killedit)
+    assets::KilledItScreen* owned_it_screen()const{return owned_it_.get();}   // ==== career story ==== OwnedItHUD (screens/challenge/ownthespot)
+    assets::KilledItScreen* photo_treatment_screen()const{return photo_treatment_.get();} // ==== career story ==== hudComponents/phototreatment
     assets::HudTutorialScreen* hud_tutorial_screen()const{return hud_tutorial_.get();} // ==== career chain ==== tutorial callouts
     // ==== missions ==== the end-of-challenge screen (hudComponents/endchallenge_small).
     // A loss opens hudComponents/challengefailed_small instead (FrontEndState_EndChallengeOptions screens 42 / 45; same
     // Mission natives, ID_CHALLENGE_FAILED_COMMENT0..4).
-    bool open_end_challenge(std::vector<assets::EndMissionOption> slots,bool won,bool killed_it){
-        auto* screen=won?end_challenge_.get():end_failed_.get();if(!screen)return false;
+    // `tables`: the graph's results tables; a WIN with at least two rows opens the standings screen (TU3
+    // FrontEndState_EndChallengeOptions::OnEnter 825F0CE8: screen 33 hudComponents/endchallengeoptions), which holds the buttons.
+    // `throwdown` 1 (a 1-Up) / 2 (S.K.A.T.E.): the result is challenge/throwdownresults (screen 24), won or lost.
+    // `photos` >= 0: the photo picker challenge/photoselect (screen 89) with that many shots (FrontEnd.OpenPhotoSelection).
+    // `teams`: a team challenge's result, hudComponents/endchallenge_teams (screen 35: TU3 opens it for every dialog of a team
+    // activity, won or lost, a round's or the final one).
+    bool open_end_challenge(std::vector<assets::EndMissionOption> slots,bool won,bool killed_it,std::vector<assets::EndChallengeTable> tables={},int throwdown=0,int photos=-1,
+                            std::optional<assets::EndChallengeTeams> teams=std::nullopt){
+        auto* screen=won?end_challenge_.get():end_failed_.get();
+        if(teams&&end_teams_){screen=end_teams_.get();end_teams_->set_team_results(std::move(*teams));}
+        else if(photos>=0&&end_photo_){screen=end_photo_.get();end_photo_->set_photo_selection(photos,photos>=2,0);
+            photo_slots_=slots;photo_won_=won;magazine_wait_=false;magazine_capture_=false;}
+        else if(throwdown&&end_throwdown_&&!tables.empty()){screen=end_throwdown_.get();end_throwdown_->set_tables(std::move(tables));end_throwdown_->set_throwdown(throwdown);}
+        else if(won&&end_table_&&!tables.empty()&&tables.front().rows.size()>=2){screen=end_table_.get();end_table_->set_tables(std::move(tables));}
+        if(!screen)return false;
+        if(hud_central&&hud_central->showing())hud_central->hide(); // EndChallengeOptions::OnEnter 825F0CE8 clears the central HUD (SetState 5)
         screen->setup(std::move(slots),won,killed_it);screen->open();return true;}
     assets::EndChallengeScreen* open_end_screen()const{
         if(end_challenge_&&end_challenge_->is_open())return end_challenge_.get();
+        if(end_table_&&end_table_->is_open())return end_table_.get();
+        if(end_throwdown_&&end_throwdown_->is_open())return end_throwdown_.get();
+        if(end_photo_&&end_photo_->is_open())return end_photo_.get();
+        if(end_magazine_&&end_magazine_->is_open())return end_magazine_.get();
+        if(end_teams_&&end_teams_->is_open())return end_teams_.get();
         if(end_failed_&&end_failed_->is_open())return end_failed_.get();return nullptr;}
+    // ==== peds ==== Sk8::FE::ChaseArrowMan (Render 825E2B80, the HUD pass): the arrows over the pedestrians angry at the player, screen
+    // sprites the gameplay host places each frame. (x, y): the anchor in UI NDC (y down); `size`: the 64 px quad's side in NDC y units;
+    // `angle`: radians the sprite turns about the anchor (0 on screen; off screen it points at the pedestrian); `aspect` width / height.
+    struct ChaseArrowSprite { float x = 0.f, y = 0.f, size = 0.f, angle = 0.f, aspect = 16.f / 9.f; std::uint32_t texture = 0; };
+    void set_chase_arrows(std::vector<ChaseArrowSprite> sprites){chase_arrows_=std::move(sprites);}
+    std::vector<ChaseArrowSprite> chase_arrows_;
     bool end_challenge_active()const{return open_end_screen()!=nullptr;}
+    bool presentation_locked()const{return presentation_lock_;} // ==== challenge result ==== Progression.LockForPresentation: the game is paused
+    bool presentation_lock_=false;
     // ==== Party Play ==== the versus results (challenge/throwdownresults): rows, letters / ranks and the party's end options.
     bool open_throwdown_results(std::vector<assets::EndMissionOption> slots,int type,std::string title,std::vector<assets::ThrowdownRow> rows,bool won){
         if(!throwdown_results_)return false;throwdown_results_->setup(std::move(slots),type,std::move(title),std::move(rows),won);
@@ -229,6 +330,45 @@ public:
         if(throwdown_results_->input(input)){throwdown_results_->close();return throwdown_results_->take_choice();}
         return std::nullopt;}
     assets::ThrowdownResultsScreen* throwdown_results()const{return throwdown_results_.get();}
+    // ==== career story ==== the profile's teammates' names in roster order (TeamData member record t - 1 is teammate t's
+    // name, TU3 8255A038); empty without a team in the save.
+    std::vector<std::string> teammate_names(){
+        std::vector<std::string> out;
+        try{auto& profile=profile_save();
+            if(const auto* t=profile.leaf(assets::save_tag::career_group,assets::kSaveTeamDataTag)){
+                const auto team=assets::decode_save_team_data(*t);
+                int active=0;for(const auto& member:team.members)active+=member.active?1:0; // GetNumActiveMembers 827CAEE8 (the player counts)
+                for(int i=0;i+1<active;++i)out.push_back(assets::SaveTeamData::text(team.members[static_cast<std::size_t>(i)].name));}}
+        catch(const std::exception&){}
+        // Test hook (hidden runs cannot type in the name popup): SKATE3_TEST_TEAMMATE_NAMES=a,b names the unnamed teammates.
+        {char* test=nullptr;std::size_t test_size=0;
+            if(_dupenv_s(&test,&test_size,"SKATE3_TEST_TEAMMATE_NAMES")==0&&test&&*test){
+                std::string_view rest(test);
+                for(auto& name:out){const auto comma=rest.find(',');if(name.empty())name=std::string(rest.substr(0,comma));if(comma==std::string_view::npos)break;rest.remove_prefix(comma+1);}}
+            std::free(test);}
+        return out;}
+    // ==== career story ==== the photo picker's shot (0-based) while it is open: the held photo scene shows that shot.
+    // (also while the magazine page of that photo is up: the held scene stays behind it)
+    std::optional<int> photo_index()const{return end_photo_&&(end_photo_->is_open()||magazine_open())?std::optional<int>(end_photo_->photo_index()):std::nullopt;}
+    // ==== career story ==== the magazine page after the photo picker (TU3: the picker's confirm 82617FE8 pushes FE state 69
+    // FrontEndState_MagazinePromo for a cover challenge). `state` = the page (the movie's SetState 0..6), -1 = the challenge
+    // is no cover: the picker's A is the choice at once. With a page: A in the picker holds the choice, the host takes the
+    // photo (take_magazine_capture -> a frame without UI -> the "photo:career" image), then show_magazine() swaps the
+    // picker for the page; the page's A / B are the picker's option slots 0 / 1.
+    void set_magazine_page(int state){magazine_state_=state;}
+    bool magazine_open()const{return end_magazine_&&end_magazine_->is_open();}
+    bool magazine_waiting()const{return magazine_wait_;}
+    bool take_magazine_capture(){return std::exchange(magazine_capture_,false);}
+    static constexpr std::uint32_t kCareerPhotoWidth=1280,kCareerPhotoHeight=1280; // (stretched to the page clip: 560:720 .. 1280:648 crops)
+    std::optional<std::uint32_t> career_photo_slot()const{return career_photo_slot_;}
+    void show_magazine(){
+        if(!magazine_wait_||!end_magazine_)return;
+        magazine_wait_=false;
+        if(end_photo_&&end_photo_->is_open())end_photo_->close();
+        end_magazine_->set_magazine(magazine_state_,"photo:career");
+        end_magazine_->setup(photo_slots_,photo_won_,false);end_magazine_->open();
+        queue_fe_sound(0x93A305B8u); // the page appears (FrontEndState_MagazinePromo update 8264E778, phase 2 -> 3)
+        std::cout<<"MISSION_END_SCREEN magazine page "<<magazine_state_<<std::endl;}
     // ==== career chain ==== the rewards overlay (screens/unlock/unlockoverlay, FERewardSummary) after the result screen's Continue.
     bool open_reward_summary(const assets::RewardSummaryModel& model){if(!reward_summary_)return false;reward_summary_->setup(model);reward_summary_->open();return true;}
     bool reward_summary_active()const{return reward_summary_&&reward_summary_->is_open();}
@@ -237,6 +377,46 @@ public:
         if(!reward_summary_active())return false;reward_summary_->input(input);
         if(reward_summary_->done()){reward_summary_->close();return true;}return false;}
     assets::RewardSummaryScreen* reward_summary()const{return reward_summary_.get();}
+    // ==== career story ==== the milestone unlock screen (FE state 65): opened after the rewards overlay when the progression
+    // saved rewards to show; A pages it and closes it after the last page (true then).
+    bool open_milestone_unlock(const assets::MilestoneUnlockModel& model){if(!milestone_unlock_||model.names.empty())return false;milestone_unlock_->setup(model);milestone_unlock_->open();return true;}
+    bool milestone_unlock_active()const{return milestone_unlock_&&milestone_unlock_->is_open();}
+    bool milestone_unlock_input(assets::FeInput input){
+        if(!milestone_unlock_active())return false;milestone_unlock_->input(input);
+        if(milestone_unlock_->done()){milestone_unlock_->close();return true;}return false;}
+    assets::MilestoneUnlockScreen* milestone_unlock()const{return milestone_unlock_.get();}
+    // ==== career story ==== the teammate unlock screen (FE state 66), after the milestone pages; A on any row leaves (true then)
+    bool open_teammate_unlock(assets::TeammateUnlockModel model){
+        if(!teammate_unlock_)return false;
+        if(team_){model.team_name=team_->team_name();model.logo_asset=team_->logo_asset();}
+        teammate_index_=model.index;teammate_named_=false;teammate_row_ran_=false;teammate_name_.reset();
+        teammate_unlock_->setup(std::move(model));teammate_unlock_->open();return true;}
+    bool teammate_unlock_active()const{return teammate_unlock_&&teammate_unlock_->is_open();}
+    // TU3 OnMenuSelect 8264FB90: every row, Continue too, first asks the teammate's name with the keyboard (the entry popup,
+    // text_entry framework); the row runs once a name is accepted (HOST: every row continues), B on the keyboard stays on the
+    // menu. teammate_name_prompt off (scripted hidden runs): the row runs at once and no name is written.
+    bool teammate_name_prompt=true;
+    bool teammate_unlock_input(assets::FeInput input){
+        if(!teammate_unlock_active())return false;
+        if(name_entry_&&name_entry_->is_open()){ // the keyboard owns the pad: A accepts, B cancels (teammate_unlock_poll runs the row)
+            if(name_entry_->input(input))name_entry_->close();
+            return false;
+        }else if(input==assets::FeInput::select&&teammate_name_prompt&&!teammate_named_&&team_
+                 &&team_->open_new_teammate_name_entry([this](const std::string& name){teammate_name_=name;teammate_named_=true;}))return false;
+        teammate_unlock_->input(input);
+        if(teammate_unlock_->done()){teammate_unlock_->close();return true;}return false;}
+    // Each frame while the screen is open: once a name was accepted and the keyboard has left, the chosen row runs (TU3 OnUpdate
+    // 8264F750: +132 "row ready"). True when the screen closed.
+    bool teammate_unlock_poll(){
+        if(!teammate_unlock_active()||!teammate_named_||teammate_row_ran_)return false;
+        if(name_entry_&&name_entry_->is_open()){if(name_entry_->entering())return false;name_entry_->close();}
+        teammate_row_ran_=true;teammate_unlock_->input(assets::FeInput::select);
+        if(teammate_unlock_->done()){teammate_unlock_->close();return true;}return false;}
+    // The name typed for the teammate the screen was showing (his index 1..4), once.
+    std::optional<std::pair<int,std::string>> take_teammate_name(){
+        if(!teammate_name_)return std::nullopt;
+        auto out=std::make_pair(teammate_index_,std::move(*teammate_name_));teammate_name_.reset();return out;}
+    assets::TeammateUnlockScreen* teammate_unlock()const{return teammate_unlock_.get();}
     assets::HudTimerScreen* hud_timer_screen()const{return hud_timer_.get();}
     assets::HudCountdownScreen* hud_countdown_screen()const{return hud_countdown_.get();} // ==== Party Play ==== 3-2-1-GO
     assets::HudSpotFoundScreen* hud_spotfound_screen()const{return hud_spotfound_.get();} // ==== Party Play ==== the spot intro's event banner
@@ -264,10 +444,18 @@ public:
         }catch(const std::exception&){}
         trick_gestures_.emplace(std::string(identifier),out);
         return out;}
+    assets::LeaderboardHudScreen* contest_leaderboard_screen()const{return contest_leaderboard_.get();} // ==== career story ==== hud2/leaderboardhud
+    assets::DpoHudScreen* contest_dpo_screen()const{return contest_dpo_.get();}                         // ==== career story ==== hud2/dpo
     // A pad input for the open end screen; the resolved choice once it is made (the screen then closes).
     std::optional<assets::EndMissionOption> end_challenge_input(assets::FeInput input){
         auto* screen=open_end_screen();if(!screen)return std::nullopt;
-        if(screen->input(input)){screen->close();return screen->take_choice();}
+        if(magazine_wait_)return std::nullopt; // the photo is being taken: the picker takes nothing more
+        if(screen==end_magazine_.get()){ // FrontEndState_MagazinePromo input 8264EA88: A 0xEA167A71, B 0x4CC8B818
+            if(input==assets::FeInput::select)queue_fe_sound(0xEA167A71u);else if(input==assets::FeInput::back)queue_fe_sound(0x4CC8B818u);}
+        if(screen->input(input)){
+            if(screen==end_photo_.get()&&end_photo_->photo_confirmed()&&magazine_state_>=0&&end_magazine_&&career_photo_slot_){
+                (void)screen->take_choice();magazine_wait_=true;magazine_capture_=true;return std::nullopt;} // the page first
+            screen->close();return screen->take_choice();}
         return std::nullopt;}
     // ==== Party Play ==== the option a button would pick on the open end options (throwdown results or end challenge), unpicked.
     std::optional<assets::EndMissionOption> end_option_for(assets::FeInput input)const{
@@ -463,6 +651,19 @@ public:
     // Edit Skaters: the UI slot of the player card's portrait (kPortraitWidth x kPortraitHeight RGBA), filled by the host.
     static constexpr std::uint32_t kPortraitWidth=128,kPortraitHeight=256;
     std::optional<std::uint32_t> portrait_slot()const{return portrait_slot_;}
+    // ==== story movies ==== the movie picture's texture slot and the full-screen overlay that shows it over everything
+    // (black, then the picture fitted to the screen by its aspect; HOST stand-in for FrontEndState_MoviePlayer, FE state 24)
+    static constexpr std::uint32_t kMovieWidth=1280,kMovieHeight=720;
+    std::optional<std::uint32_t> movie_slot()const{return movie_slot_;}
+    void set_movie_overlay(bool on,float movie_aspect=16.f/9.f,float screen_aspect=16.f/9.f){movie_overlay_=on;movie_aspect_=movie_aspect;movie_screen_aspect_=screen_aspect;}
+    bool movie_overlay()const{return movie_overlay_;}
+    // ==== cutscenes ==== while an in-engine cutscene plays the HUD is not drawn (TU3: the Scene takes the HUD; the menus still are)
+    void set_cutscene(bool on){cutscene_=on;}
+    // ==== cutscenes ==== the black screen fade (TU3 ColorFadeTransitionEffect: a full-screen colour + alpha), 0 = none. Under a story movie.
+    // `white`: TU3's BLOOM_TO_WHITE transition (RunReplayNIS 0x8285ECE4 BeginTransition 6 -> presentation 0x82795428: the replay /
+    // photo scenes) as a white quad (HOST: TU3 ramps the post-FX bloom); otherwise BLACK_FADE.
+    void set_screen_fade(float alpha,bool white=false){screen_fade_=alpha<0.f?0.f:alpha>1.f?1.f:alpha;screen_fade_white_=white;}
+    bool cutscene()const{return cutscene_;}
     std::optional<std::uint32_t> photo_backdrop_slot()const{return photo_backdrop_slot_;} // ==== skater photo ==== same size
     // ==== pause submenus ==== the profile settings block (Game Settings, Music Player, On Screen Help); main.cpp carries it
     // across reloads and applies Play Mode as --physics-mode.
@@ -691,12 +892,19 @@ public:
     }
     // ==== replay editor ==== (replay_host.hpp, research/REPLAY_EDITOR.md) The recording runs while the game runs: one sample of
     // the presentation per sim tick, stamped with its presentation time (TU3 DataSysMan, 5400 frames).
-    void replay_capture(double time,bool cut,const render::TransformSnapshot& snapshot,const std::vector<render::Mat4>& joints,const std::optional<render::FreeFlyCamera>& camera,Vec3 hips){
+    // `actors_from`: the viewer whose living-world actors (as drawn this frame) go into the sample too (replay_host.hpp record_actors).
+    void replay_capture(double time,bool cut,const render::TransformSnapshot& snapshot,const std::vector<render::Mat4>& joints,const std::optional<render::FreeFlyCamera>& camera,Vec3 hips,const DebugViewer* actors_from=nullptr){
         if(pause_fe->active())return; // the sim is held (PauseMan) while a pause screen is up
-        replay_rec_.capture(time,cut,snapshot,joints,camera,hips);
+        replay_rec_.capture(time,cut,snapshot,joints,camera,hips,actors_from);
         replay_model_.seconds=replay_rec_.seconds();
     }
     bool replay_active()const{return replay_screen_&&replay_screen_->is_open();}
+    // ==== career story ==== the recording under a highlight reel's scenes (the game replays the run, main.cpp): its last
+    // presentation time, and the presentation at a time (clamped to the recording)
+    bool replay_recorded()const{return !replay_rec_.empty();}
+    double replay_first_time()const{return replay_rec_.first();}
+    double replay_last_time()const{return replay_rec_.first()+replay_rec_.seconds();}
+    ReplaySample replay_sample_at(double time)const{return replay_rec_.sample(time);}
     // Back (AptSelect, FE keycode 1 = Back.pressed; PS Select through the controller layer) opens the editor from play. TU3: not an FE
     // state's input but the FE state manager's global pre-handler 0x825EB998 (called by StateManagerFrontEnd::ReceiveInput 0x825EC0E8
     // before the active state), which sends the Start hub row's Flow message 144. Its refusals, in the port's terms; nullptr = open.
@@ -732,6 +940,7 @@ public:
         const auto s=replay_rec_.sample(replay_rec_.first()+take.param*take.length);
         viewer.publish(s.snapshot);
         viewer.set_character_joint_poses(s.joints);
+        ReplayRecorder::apply_actors(viewer,s.actors); // ==== living world in replays ==== the recorded pedestrians / traffic / AI skaters
         const auto av=replay_rec_.avatars(s);
         const auto pose=replay_screen_->camera_pose(av);
         const auto eye=replay_screen_->resolve_collision(pose,av);
@@ -747,13 +956,13 @@ public:
             if(on(take.saturation))look.saturate=take.saturation.value(p).near_value;
             if(on(take.tint)){const auto k=take.tint.value(p);look.tint=std::array<float,4>{k.near_x,k.near_y,k.far_y,k.far_x};} // 65 66 69 68
             const auto& mode=replay_screen_->replay_mode_flags();
-            look.green_screen=mode[0];look.player_visible=mode[1]; // [2] skaters visible: the port replays no other skater (MISSING)
+            look.green_screen=mode[0];look.player_visible=mode[1]; // [2] skaters visible: the recorded AI skaters are drawn whatever it says (MISSING: not wired)
             viewer.set_replay_look(look);
         }
         ++replay_frames_;
-        if(replay_trace_&&replay_frames_==1)std::cout<<"REPLAY_RECORDING "<<replay_rec_.size()<<" frames, "<<replay_rec_.seconds()<<" s, in time order "<<(replay_rec_.ordered()?"yes":"NO")<<'\n';
+        if(replay_trace_&&replay_frames_==1)std::cout<<"REPLAY_RECORDING "<<replay_rec_.size()<<" frames, "<<replay_rec_.seconds()<<" s, actors "<<(replay_rec_.actor_bytes()>>10)<<" KB, in time order "<<(replay_rec_.ordered()?"yes":"NO")<<'\n';
         if(replay_trace_){
-            std::cout<<"REPLAY_FRAME "<<replay_frames_<<" dt "<<seconds<<" param "<<take.param<<" t "<<(s.time-replay_rec_.first())<<" mode "<<replay_screen_->mode()
+            std::cout<<"REPLAY_FRAME "<<replay_frames_<<" dt "<<seconds<<" param "<<take.param<<" t "<<(s.time-replay_rec_.first())<<" actors "<<s.actors.shown.size()<<" mode "<<replay_screen_->mode()
                 <<" clips "<<take.camera.count()<<" cam "<<static_cast<int>(assets::replay::camera_type(take.camera.intervals[static_cast<std::size_t>(take.camera.at(take.param))].selectors))
                 <<" scale "<<take.time.value(take.param).scale<<" shake "<<take.shake.value(take.param).type<<" heads "<<take.start_head<<','<<take.end_head
                 <<" popup "<<(replay_popup_&&replay_popup_->is_open())<<" help "<<(replay_help_&&replay_help_->is_open())<<" edit "<<replay_screen_->camera_edit_active()
@@ -899,6 +1108,7 @@ public:
         return false;
     }
     bool take_resume_career_request(){return pause_fe->take_resume_career_request();}
+    void request_resume_career(){pause_fe->request_resume_career();} // test hook (SKATE3_SCENE_INPUT resume_career)
     std::string take_challenge_action(){return pause_fe->take_challenge_action();} // ==== career chain ====
     bool in_spawn_skater()const{return pause_fe->in_spawn_skater();}
     bool in_crossbar()const{return pause_fe->in_crossbar();}
@@ -907,6 +1117,11 @@ public:
     void update_for_test(double seconds){pause_fe->update(seconds);}
     void input(assets::FeInput key){pause_fe->input(key); }
     assets::MissionEntryModel& mission_entry_model(){return entry_model;}
+    // An Apt key table code (CrossbarTables::apt_keys: AptUp, AptDown, AptNext ...); 0 when the table has no such key.
+    std::uint32_t apt_key(std::string_view name)const{
+        if(!crossbar_tables)return 0u;
+        const auto found=crossbar_tables->apt_keys.find(name);
+        return found==crossbar_tables->apt_keys.end()?0u:found->second;}
     assets::MissionEntryScreen* mission_entry_screen(){return entry_screen.get();}
     const assets::MissionEntryScreen* mission_entry_screen()const{return entry_screen.get();}
     bool active() const { return pause_fe->active(); }
@@ -1016,24 +1231,33 @@ public:
         if(hud_central){for(const auto& cue:hud_central->sounds)dispatch_sound(cue);hud_central->sounds.clear();}
         if(chyron){for(const auto& cue:chyron->sounds)dispatch_sound(cue);chyron->sounds.clear();}
         if(hud_objective){for(const auto& cue:hud_objective->sounds)dispatch_sound(cue);hud_objective->sounds.clear();}
+        if(owned_it_){for(const auto& cue:owned_it_->sounds)dispatch_sound(cue);owned_it_->sounds.clear();owned_it_->requests.clear();}
+        if(photo_treatment_){for(const auto& cue:photo_treatment_->sounds)dispatch_sound(cue);photo_treatment_->sounds.clear();photo_treatment_->requests.clear();}
         if(killed_it_){for(const auto& cue:killed_it_->sounds)dispatch_sound(cue);killed_it_->sounds.clear();
             for(const auto& r:killed_it_->requests)std::cout<<"KILLED_IT movie request "<<r<<" (render effect / camera shake not ported)\n";killed_it_->requests.clear();}
-        for(auto* screen:{end_challenge_.get(),end_failed_.get()})if(screen){for(const auto& cue:screen->sounds)dispatch_sound(cue);screen->sounds.clear();}
+        for(auto* screen:{end_challenge_.get(),end_failed_.get(),end_table_.get(),end_throwdown_.get(),end_photo_.get(),end_teams_.get(),end_magazine_.get()})if(screen){for(const auto& cue:screen->sounds)dispatch_sound(cue);screen->sounds.clear();}
         if(reward_summary_){for(const auto& cue:reward_summary_->sounds)dispatch_sound(cue);reward_summary_->sounds.clear();}
+        if(milestone_unlock_){for(const auto& cue:milestone_unlock_->sounds)dispatch_sound(cue);milestone_unlock_->sounds.clear();}
+        if(teammate_unlock_){for(const auto& cue:teammate_unlock_->sounds)dispatch_sound(cue);teammate_unlock_->sounds.clear();}
         pause_vertices.clear(); pause_batches.clear();
         // Game Settings > HUD (+0xA4): free skate hides the trick display (StartInGame 0x825D99C8 / 0x825DA2A0); other modes always show it.
         const bool hud=settings_.hud||!crossbar_model->mode().key.starts_with("FreePlay");
         // The in-game HUD is off while an FE state is up over the game: the pause stack, and (INFERRED from the retail capture: no
         // leaderboard behind "Player 2 ready!" though spot_battle never hides it) Party Play's ready screen, FE state 32.
-        const bool hud_off=pause_fe->active()||(party_start_&&party_start_->is_open())||std::exchange(party_nis_,false);
+        // The end-of-challenge result too (FrontEnd.OpenContinueRetryDialog -> PushState(4) FrontEndState_EndChallengeOptions, OnEnter
+        // 825F0CE8 clears the central HUD; the retail capture has no objective card, timer or trick display under the card).
+        const bool hud_off=pause_fe->active()||(party_start_&&party_start_->is_open())||std::exchange(party_nis_,false)||end_challenge_active();
         if(!loading_outro)party_black(party_fade_[0]); // ==== Party Play ==== the challenge effect fade, under the HUD (set_party_fade)
         if(trick_display&&hud&&!hud_off&&!loading_outro&&!trick_display_hidden_){trick_display->update(dt);trick_display->render(pause_vertices,pause_batches);}
         if(hud_central&&!hud_off&&!loading_outro){hud_central->update(dt);hud_central->render(pause_vertices,pause_batches);} // central challenge messages
         if(killed_it_&&!hud_off&&!loading_outro){killed_it_->update(dt);killed_it_->render(pause_vertices,pause_batches);} // ==== career chain ==== KILLED IT stamp
+        if(owned_it_&&!hud_off&&!loading_outro){owned_it_->update(dt);owned_it_->render(pause_vertices,pause_batches);} // ==== career story ==== OWNED crest
         if(hud_objective&&!hud_off&&!loading_outro){hud_objective->update(dt);hud_objective->render(pause_vertices,pause_batches);} // original bottom-right challenge objective card
         if(hud_distance&&!hud_off&&!loading_outro){hud_distance->update(dt);hud_distance->render(pause_vertices,pause_batches);} // original distance meter movie
         if(hud_timer_&&!hud_off&&!loading_outro){hud_timer_->update(dt);hud_timer_->render(pause_vertices,pause_batches);} // original challenge timer movie
         if(hud_leaderboard_&&!hud_off&&!loading_outro){hud_leaderboard_->update(dt);hud_leaderboard_->render(pause_vertices,pause_batches);} // ==== Party Play ==== leaderboard
+        if(contest_leaderboard_&&!hud_off&&!loading_outro){contest_leaderboard_->update(dt);contest_leaderboard_->render(pause_vertices,pause_batches);} // ==== career story ==== the standings box
+        if(contest_dpo_&&!hud_off&&!loading_outro){contest_dpo_->update(dt);contest_dpo_->render(pause_vertices,pause_batches);} // ==== career story ==== the DPO box
         if(hud_abd_&&hud_abd_->showing()&&!hud_off&&!loading_outro){hud_abd_->update(dt);hud_abd_->render(pause_vertices,pause_batches);} // ==== Party Play ==== S.K.A.T.E. column
         if(hud_dpo_&&hud_dpo_->showing()&&!hud_off&&!loading_outro){hud_dpo_->update(dt);hud_dpo_->render(pause_vertices,pause_batches);} // ==== Party Play ==== DPO bar
         if(hud_homscoring_&&!hud_off&&!loading_outro){hud_homscoring_->update(dt);hud_homscoring_->render(pause_vertices,pause_batches);} // ==== Party Play ==== HoM score (plays its outro)
@@ -1043,9 +1267,26 @@ public:
         if(hud_spotfound_){if(!pause_fe->active()&&!loading_outro){hud_spotfound_->update(dt);hud_spotfound_->render(pause_vertices,pause_batches);} // ==== Party Play ==== spot intro banner
             for(const auto& cue:std::exchange(hud_spotfound_->sounds,{}))dispatch_sound(cue);}
         if(hud_tutorial_&&!hud_off&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);} // ==== career chain ==== tutorial callout
+        if(!hud_off&&!loading_outro)for(const auto& a:chase_arrows_){ // ==== peds ==== ChaseArrowMan: RenderOnScreenArrow 825E31F8 / RenderOffScreenArrow 825E2DF0
+            // the quad hangs below its anchor, its corners turned by pi (RotatePoint): the picture upside down (uv turned over)
+            const float hw=a.size*.5f,h=a.size,c=std::cos(a.angle),s=std::sin(a.angle);
+            const float corners[6][4]={{-hw,0.f,1.f,1.f},{hw,0.f,0.f,1.f},{hw,h,0.f,0.f},{-hw,0.f,1.f,1.f},{hw,h,0.f,0.f},{-hw,h,1.f,0.f}};
+            const auto first=static_cast<std::uint32_t>(pause_vertices.size());
+            for(const auto& k:corners){render::UiVertex v;const float rx=k[0]*c-k[1]*s,ry=k[0]*s+k[1]*c;
+                v.position[0]=a.x+rx/a.aspect;v.position[1]=a.y+ry;v.uv[0]=k[2];v.uv[1]=k[3];
+                v.colour[0]=v.colour[1]=v.colour[2]=v.colour[3]=1.f;v.texture=a.texture;pause_vertices.push_back(v);}
+            pause_batches.push_back(render::UiBatch{first,6u,false});
+        }
         if(!loading_outro)party_black(party_fade_[1]); // ==== Party Play ==== the FE loading fader (set_party_fade), over the HUD
         party_fade_={0.f,0.f};
-        for(auto* screen:{end_challenge_.get(),end_failed_.get()})if(screen&&screen->is_open()){screen->update(dt);if(!pause_fe->active()&&!loading_outro)screen->render(pause_vertices,pause_batches);} // end-of-challenge result
+        for(auto* screen:{end_challenge_.get(),end_failed_.get(),end_table_.get(),end_throwdown_.get(),end_photo_.get(),end_teams_.get(),end_magazine_.get()})if(screen&&screen->is_open()){screen->update(dt);if(!pause_fe->active()&&!loading_outro)screen->render(pause_vertices,pause_batches);} // end-of-challenge result
+        { // ==== challenge result ==== Progression.LockForPresentation (the result graph's end_options [9016fb36] -> 82838708 -> sub_827CFBA8,
+          // before OpenContinueRetryDialog): PauseMan::Push(6) pauses the game (main.cpp holds its ticks on presentation_locked()) and FE blur
+          // flag B blurs the frozen frame without darkening it (sub_825D8E68). Not for photo challenges. UnlockFromPresentation (827CFC58)
+          // comes with a retry or with the challenge's exit after the reward / teammate screens (827CD298 ...): HOST, while those screens are open.
+            const bool lock=(end_challenge_active()&&!(end_photo_&&end_photo_->is_open()))||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active();
+            if(lock!=presentation_lock_){presentation_lock_=lock;pause_fe->hold_lit_blur(lock);std::cout<<"PRESENTATION "<<(lock?"locked (game paused, lit blur)":"unlocked")<<'\n';}
+        }
         if(party_start_){ // ==== Party Play ==== the ready screen (partyplay/partyplay_start, FE state 32)
             // The world behind it is the FE background blur at its normal floors (tint 90 / 85 / 81, FeBlur sub_825C08B0, the tint in
             // both blur passes: x0.125 / 0.111 / 0.101). The retail capture (60 fps, research/PARTY_PLAY.md 11) fades down in equal
@@ -1065,6 +1306,9 @@ public:
         if(throwdown_results_){for(const auto& cue:throwdown_results_->sounds)dispatch_sound(cue);throwdown_results_->sounds.clear();}
         if(end_popup_&&end_popup_->is_open()){end_popup_->update(dt);if(!pause_fe->active()&&!loading_outro)end_popup_->render(pause_vertices,pause_batches);} // ==== Party Play ==== 0xD5 / 0xD9
         if(reward_summary_&&reward_summary_->is_open()){reward_summary_->update(dt);if(!pause_fe->active()&&!loading_outro)reward_summary_->render(pause_vertices,pause_batches);} // ==== career chain ==== rewards
+        if(milestone_unlock_&&milestone_unlock_->is_open()){milestone_unlock_->update(dt);if(!pause_fe->active()&&!loading_outro)milestone_unlock_->render(pause_vertices,pause_batches);} // ==== career story ==== milestone unlock
+        if(teammate_unlock_&&teammate_unlock_->is_open()){teammate_unlock_->update(dt);if(!pause_fe->active()&&!loading_outro)teammate_unlock_->render(pause_vertices,pause_batches);
+            if(name_entry_&&name_entry_->is_open()){name_entry_->update(dt);if(!pause_fe->active()&&!loading_outro)name_entry_->render(pause_vertices,pause_batches);}} // ==== career story ==== teammate unlock + its name keyboard
         // On Screen Help (HUDManager2::Update 0x82C0F870: visible &= IsEnabled, OnShow / OnHide on change).
         for(auto* overlay:std::initializer_list<assets::RetailScreen*>{manual_meter_.get(),trick_analyzer_.get()}){
             if(!overlay)continue;
@@ -1074,15 +1318,52 @@ public:
             if(!pause_fe->active()&&!loading_outro&&flag&&hud)overlay->render(pause_vertices,pause_batches);
         }
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
-        if(entry_screen){entry_screen->update(dt);if(!pause_fe->active())entry_screen->render(pause_vertices,pause_batches);}
+        // (the sign-up prompt stays under the reward screens: not drawn while one is open)
+        if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&!teammate_unlock_active())entry_screen->render(pause_vertices,pause_batches);}
+        if(cutscene_){pause_vertices.clear();pause_batches.clear();} // ==== cutscenes ==== nothing of the HUD above
+        // ==== career story ==== the photo scene's snapshot (FrontEndState_NIS's PhotoTreatment screen: part of the scene, over it)
+        if(photo_treatment_&&!loading_outro){photo_treatment_->update(dt);photo_treatment_->render(pause_vertices,pause_batches);}
         pause_fe->render(pause_vertices,pause_batches);
         if(chyron&&!loading_outro){chyron->update(dt);chyron->render(pause_vertices,pause_batches);} // ==== music ==== now playing, over the menus too
+        watch_save_screens();
         update_save_indicator(dt);
         if(loading_outro&&loading_screen){
             if(compact_loading_){if(viewer.character_pose_ready())loading_outro=false;else{loading_screen->update(dt);loading_screen->render_black_transition(pause_vertices,pause_batches);}}
             else{loading_screen->update(dt);loading_screen->render(pause_vertices,pause_batches);if(loading_screen->outro_complete())loading_outro=false;}
         }
         render_save_indicator();save_icon_shot_frame(viewer);
+        if(screen_fade_>0.f&&movie_slot_){ // ==== cutscenes ==== the black fade over the HUD and the menus
+            const auto first=static_cast<std::uint32_t>(pause_vertices.size());
+            const float corners[6][2]={{-1.f,-1.f},{1.f,-1.f},{1.f,1.f},{-1.f,-1.f},{1.f,1.f},{-1.f,1.f}};
+            for(const auto& c:corners){render::UiVertex v;v.position[0]=c[0];v.position[1]=c[1];v.uv[0]=v.uv[1]=.5f;
+                v.colour[0]=v.colour[1]=v.colour[2]=screen_fade_white_?1.f:0.f;v.colour[3]=screen_fade_;v.texture=screen_fade_white_?0xffffffffu:*movie_slot_;pause_vertices.push_back(v);}
+            pause_batches.push_back(render::UiBatch{first,6u,false});
+        }
+        if(boot_black_){ // ==== startup sequence ==== black, then the open boot screen; nothing of the game's own UI under it
+            pause_vertices.clear();pause_batches.clear();
+            if(movie_slot_){
+                const auto first=static_cast<std::uint32_t>(pause_vertices.size());
+                const float corners[6][2]={{-1.f,-1.f},{1.f,-1.f},{1.f,1.f},{-1.f,-1.f},{1.f,1.f},{-1.f,1.f}};
+                for(const auto& c:corners){render::UiVertex v;v.position[0]=c[0];v.position[1]=c[1];v.uv[0]=v.uv[1]=.5f;
+                    v.colour[0]=v.colour[1]=v.colour[2]=0.f;v.colour[3]=1.f;v.texture=*movie_slot_;pause_vertices.push_back(v);}
+                pause_batches.push_back(render::UiBatch{first,6u,false});
+            }
+            const bool past_title=boot_wheel_on_||(boot_warning_&&boot_warning_->is_open())||(boot_scan_&&boot_scan_->is_open()); // FE 22 popped: its outro is cut
+            for(auto* screen:std::initializer_list<assets::RetailScreen*>{boot_language_.get(),boot_legal_.get(),boot_press_.get(),boot_warning_.get(),boot_scan_.get()})
+                if(screen&&screen->is_open()){screen->update(dt);if(!(past_title&&screen==boot_press_.get()))screen->render(pause_vertices,pause_batches);}
+            if(boot_wheel_&&boot_wheel_on_){boot_wheel_->update(dt);boot_wheel_->render(pause_vertices,pause_batches);}
+        }
+        if(movie_overlay_&&movie_slot_){ // ==== story movies ==== last, over the HUD and the menus
+            const auto quad=[&](float half_w,float half_h,float shade){
+                const auto first=static_cast<std::uint32_t>(pause_vertices.size());
+                const float corners[6][4]={{-half_w,-half_h,0.f,0.f},{half_w,-half_h,1.f,0.f},{half_w,half_h,1.f,1.f},{-half_w,-half_h,0.f,0.f},{half_w,half_h,1.f,1.f},{-half_w,half_h,0.f,1.f}};
+                for(const auto& c:corners){render::UiVertex v;v.position[0]=c[0];v.position[1]=c[1];v.uv[0]=c[2];v.uv[1]=c[3];
+                    v.colour[0]=v.colour[1]=v.colour[2]=shade;v.colour[3]=1.f;v.texture=*movie_slot_;pause_vertices.push_back(v);}
+                pause_batches.push_back(render::UiBatch{first,6u,false});};
+            quad(1.f,1.f,0.f); // black behind the picture (its texels are opaque; the colour takes them to black)
+            const float fit=movie_screen_aspect_>0.f?movie_aspect_/movie_screen_aspect_:1.f;
+            quad(fit<1.f?fit:1.f,fit<1.f?1.f:1.f/fit,1.f);
+        }
         viewer.set_ui_frame(pause_vertices,pause_batches);
         const auto& fe_blur=pause_fe->blur();
         render::ScreenBlur screen_blur;
@@ -1126,10 +1407,28 @@ public:
         update_save_indicator(dt);
         if(compact_loading_)loading_screen->render_black_transition(pause_vertices,pause_batches);else loading_screen->render(pause_vertices,pause_batches);
         render_save_indicator();save_icon_shot_frame(viewer);
+        // ==== loading tips ==== test hooks: SKATE3_TEST_LOADING_SHOT=<png> captures the populated loading picture 15 frames after
+        // the intro; with SKATE3_TEST_LOADING_HOLD=<seconds> the first load holds that long (TU3 loads take far longer) and
+        // <png stem>-<second>.png is captured every second.
+        static const std::string loading_shot=[]{char* e=nullptr;std::size_t n=0;std::string s;if(_dupenv_s(&e,&n,"SKATE3_TEST_LOADING_SHOT")==0&&e)s=e;std::free(e);return s;}();
+        static const int loading_hold=[]{char* e=nullptr;std::size_t n=0;int s=0;if(_dupenv_s(&e,&n,"SKATE3_TEST_LOADING_HOLD")==0&&e)s=std::atoi(e);std::free(e);return s;}();
+        static int after_intro=-1;static bool holding=false,held=false;static std::chrono::steady_clock::time_point hold_start;static int hold_shot=-1;
+        if(!loading_shot.empty()&&loading_screen->intro_complete()){
+            ++after_intro;
+            if(loading_hold<=0&&after_intro==15){viewer.request_screenshot(loading_shot);std::cout<<"LOADING_SHOT "<<loading_shot<<'\n';}
+            if(holding){const int second=static_cast<int>(std::chrono::duration<double>(now-hold_start).count());
+                if(second>hold_shot){hold_shot=second;auto p=std::filesystem::path(loading_shot);p.replace_filename(p.stem().string()+"-"+std::to_string(second)+".png");
+                    viewer.request_screenshot(p);std::cout<<"LOADING_SHOT "<<p.string()<<'\n';}}
+        }
         viewer.set_ui_frame(pause_vertices,pause_batches);
         viewer.set_screen_blur(render::ScreenBlur{});
         const bool open=viewer.frame();
         std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        if(open&&loading_hold>0&&!loading_shot.empty()&&!holding&&!held&&after_intro>=0){
+            holding=true;hold_start=std::chrono::steady_clock::now();
+            while(std::chrono::steady_clock::now()-hold_start<std::chrono::seconds(loading_hold))if(!tick_loading(viewer))break;
+            holding=false;held=true;
+        }
         return open;
     }
     // Fade the loading screen out over the world that just finished loading (its own outro timeline).
@@ -1143,7 +1442,10 @@ public:
         seen_writes_=other.seen_writes_;
         if(save_indicator_&&other.save_indicator_)save_indicator_->restore(other.save_indicator_->state());
     }
-    void report_loading() const { std::cout<<"LOADING presentation frames="<<loading_frames<<" max_gap_ms="<<loading_max_gap*1000.0<<'\n'; }
+    void report_loading() const { std::cout<<"LOADING presentation frames="<<loading_frames<<" max_gap_ms="<<loading_max_gap*1000.0;
+        if(loading_screen){std::cout<<" modules=";for(std::size_t i=0;i<loading_screen->shown_modules().size();++i)std::cout<<(i?",":"")<<loading_screen->shown_modules()[i];
+            std::cout<<" coach_frank="<<(loading_screen->last_coach_frank().empty()?"-":loading_screen->last_coach_frank())<<" hint="<<(loading_screen->last_hint().empty()?"-":loading_screen->last_hint());}
+        std::cout<<'\n'; }
     // Legacy blocking presentation (kept for reference): plays the intro for at least `minimum_frames` presented frames.
     bool show_loading(DebugViewer& viewer, unsigned minimum_frames = 72) {
         if(!loading_screen) return true;
@@ -1183,6 +1485,49 @@ private:
     std::filesystem::path db_path_;
     std::optional<assets::ProfileProgression> career_progression_;
 
+    // The FE strings of `language` (LanguageManager::LoadLanguage 82D083D8: data\fe\languages\<language>\LANGUAGE_<Name>_Global /
+    // _HISTOGRAM_skate3ng.BIN from miscboot.big), then every installed DLC pack's strings in that language as fallbacks.
+    static std::shared_ptr<assets::AptLocalization> build_localization(const assets::RetailFrontendFiles& frontend_files,const std::string& language){
+        const auto [global_bytes,histogram_bytes]=frontend_files.language(language);
+        auto localization=std::make_shared<assets::AptLocalization>(assets::AptLocalization::parse(global_bytes,histogram_bytes));
+        std::vector<std::shared_ptr<assets::AptLocalization>> dlc_strings;
+        // ==== DLC ==== every installed pack's strings (TU3 loads dlcbig:data\fe\languages\<lang>\*.BIN, sub_826DAB98), e.g.
+        // the DLC clothing names Edit Skater shows (ID_CAC_PART_...): LANGUAGE_English_<x>_skate3ng-dlc_<x>.BIN + its HISTOGRAM
+        const std::string folder="data/fe/languages/"+language+"/";
+        for(const auto& big:assets::find_dlc_bigs())try{
+            const assets::BigArchive pack(big);
+            const assets::BigEntry* category=nullptr;const assets::BigEntry* histogram=nullptr;
+            for(const auto& e:pack.entries()){
+                std::string p=e.path;for(auto& c:p)c=c=='\\'?'/':static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if(!p.starts_with(folder)||!p.ends_with(".bin"))continue;
+                (p.find("_histogram_")!=std::string::npos?histogram:category)=&e;
+            }
+            if(category&&histogram)dlc_strings.push_back(std::make_shared<assets::AptLocalization>(assets::AptLocalization::parse(pack.read(*category),pack.read(*histogram))));
+        }catch(const std::exception& e){std::cerr<<"DLC strings of "<<big.string()<<" unavailable: "<<e.what()<<'\n';}
+        for(std::size_t k=dlc_strings.size();k-->1;)dlc_strings[k-1]->set_fallback(dlc_strings[k]);
+        if(!dlc_strings.empty())localization->set_fallback(dlc_strings.front());
+        return localization;
+    }
+public:
+    // ==== startup sequence ==== FrontEndManager::ChangeLanguage 825DF1B8 (the boot's language select): the strings of every screen
+    // reloaded in place (the screens keep the pointer), the crossbar's rows named again. Audio and movies stay English (TU3's other
+    // folders are not traced).
+    void set_language(const std::string& language){
+        if(language==assets::apt_language())return;
+        try{
+            const assets::RetailFrontendFiles files(db_path_.parent_path());
+            auto fresh=build_localization(files,language);
+            assets::set_apt_language(language);
+            if(pause_localization)*pause_localization=std::move(*fresh);else pause_localization=fresh;
+            if(crossbar_model&&crossbar_tables){
+                const auto progress=crossbar_model->progression;const auto facts=crossbar_model->facts;const auto mode=crossbar_model->mode().key;
+                *crossbar_model=assets::CrossbarMenuModel(*crossbar_tables,pause_localization.get(),mode);
+                crossbar_model->progression=progress;crossbar_model->facts=facts;
+            }
+            std::cout<<"LANGUAGE "<<language<<" (the front end's strings reloaded)\n";
+        }catch(const std::exception& e){std::cout<<"LANGUAGE "<<language<<" not loaded: "<<e.what()<<" (kept "<<assets::apt_language()<<")\n";}
+    }
+private:
     void build(PauseMenuOptions& o, const assets::RetailFrontendFiles& frontend_files) {
         roster_unlocks_=o.unlocked_skater_recipes;roster_all_=o.all_skaters;
         audio_volume=std::clamp(o.audio_volume,0.f,1.f);mute_audio=o.mute_audio;
@@ -1210,23 +1555,7 @@ private:
         const std::filesystem::path authored_root="data/fe";
         const auto legacy_images=resolve_demo_asset("work/retail-ui/authored/source/images");
         const std::filesystem::path buttons_path=authored_root/"source/images/buttons/xbox360/buttons.rx2";
-        const auto [global_bytes,histogram_bytes]=frontend_files.language("english");
-        pause_localization=std::make_shared<assets::AptLocalization>(assets::AptLocalization::parse(global_bytes,histogram_bytes));
-        std::vector<std::shared_ptr<assets::AptLocalization>> dlc_strings;
-        // ==== DLC ==== every installed pack's English strings (TU3 loads dlcbig:data\fe\languages\<lang>\*.BIN, sub_826DAB98), e.g.
-        // the DLC clothing names Edit Skater shows (ID_CAC_PART_...): LANGUAGE_English_<x>_skate3ng-dlc_<x>.BIN + its HISTOGRAM
-        if(pause_localization)for(const auto& big:assets::find_dlc_bigs())try{
-            const assets::BigArchive pack(big);
-            const assets::BigEntry* category=nullptr;const assets::BigEntry* histogram=nullptr;
-            for(const auto& e:pack.entries()){
-                std::string p=e.path;for(auto& c:p)c=c=='\\'?'/':static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                if(!p.starts_with("data/fe/languages/english/")||!p.ends_with(".bin"))continue;
-                (p.find("_histogram_")!=std::string::npos?histogram:category)=&e;
-            }
-            if(category&&histogram)dlc_strings.push_back(std::make_shared<assets::AptLocalization>(assets::AptLocalization::parse(pack.read(*category),pack.read(*histogram))));
-        }catch(const std::exception& e){std::cerr<<"DLC strings of "<<big.string()<<" unavailable: "<<e.what()<<'\n';}
-        for(std::size_t k=dlc_strings.size();k-->1;)dlc_strings[k-1]->set_fallback(dlc_strings[k]);
-        if(pause_localization&&!dlc_strings.empty())pause_localization->set_fallback(dlc_strings.front());
+        pause_localization=build_localization(frontend_files,assets::apt_language());
         // data/fe/fonts/*.bmpFont, bound by their Family field.
         for(const char* font_stem:{"futuraheavy","futurashadow","futuraoverprint","futuraglow"}) {
             const auto metrics_path=std::filesystem::path("data/fe/fonts")/(std::string(font_stem)+".bmpFont");
@@ -1428,10 +1757,15 @@ private:
             const auto overlay=load_movie("source/screens/hud2/actionoverlay2");
             const auto poster=load_movie("source/screens/challenge/challenge_signup");
             entry_screen=std::make_unique<assets::MissionEntryScreen>(overlay,poster,entry_model,[this](std::string_view name)->const assets::AptTextureBinding*{const auto i=fe_images.find(name);return i==fe_images.end()?nullptr:&i->second;});
+            if(crossbar_tables)entry_screen->set_apt_keys(crossbar_tables->apt_keys); // the chooser menu compares UpdateInput with AptUp / AptDown / AptNext
         }
         if(const auto hud=load_movie("source/screens/hud2/trickdisplay2"))trick_display=std::make_unique<assets::TrickDisplayScreen>(hud);
         if(const auto movie=load_movie("source/screens/main/chyron"))try{chyron=std::make_unique<assets::ChyronScreen>(movie);}catch(const std::exception& e){std::cout<<"CHYRON unavailable: "<<e.what()<<"\n";}
         if(const auto killed=load_movie("source/screens/challenge/killedit"))try{killed_it_=std::make_unique<assets::KilledItScreen>(killed);}catch(const std::exception& e){std::cout<<"KILLED_IT unavailable: "<<e.what()<<"\n";}
+        if(const auto owned=load_movie("source/screens/challenge/ownthespot"))try{owned_it_=std::make_unique<assets::KilledItScreen>(owned,"ownthespot");}catch(const std::exception& e){std::cout<<"OWNED_IT unavailable: "<<e.what()<<"\n";}
+        // ==== career story ==== the photo scene's snapshot (screen 39 PhotoTreatment): SetState(1) = FE_SOUND_PHOTO_FLYTHROUGH + the
+        // `snapshot` flash with the viewfinder frame (photo-viewfinder-report.md)
+        if(const auto photo=load_movie("source/screens/hudComponents/phototreatment"))try{photo_treatment_=std::make_unique<assets::KilledItScreen>(photo,"phototreatment");}catch(const std::exception& e){std::cout<<"PHOTO_TREATMENT unavailable: "<<e.what()<<"\n";}
         if(const auto central=load_movie("source/screens/hud2/hudcentral"))try{hud_central=std::make_unique<assets::HudCentralScreen>(central);}catch(const std::exception& e){std::cout<<"HUD_CENTRAL unavailable: "<<e.what()<<"\n";}
         if(const auto tutorial=load_movie("source/screens/hud2/hudtutorial"))try{hud_tutorial_=std::make_unique<assets::HudTutorialScreen>(tutorial);hud_tutorial_->textures=[this](std::string_view path)->const assets::AptTextureBinding*{const auto it=fe_images.find(path);return it==fe_images.end()?nullptr:&it->second;};}catch(const std::exception& e){std::cout<<"HUD_TUTORIAL unavailable: "<<e.what()<<"\n";}
         if(const auto objective=load_movie("source/screens/hud2/hudobjective2")){
@@ -1476,7 +1810,7 @@ private:
                 const std::string_view name=row;
                 if(name=="TrickGuide"){auto guide=std::make_unique<assets::TrickGuideScreen>(context);trick_guide_=guide.get(); // ==== trick guide ====
                     if(o.game_big_dir)guide->db_big=*o.game_big_dir/"db.big";screen=std::move(guide);}
-                else if(name=="MusicPlayer")screen=std::make_unique<assets::MusicPlayerScreen>(context,settings_,&music_backend);
+                else if(name=="MusicPlayer"){auto player=std::make_unique<assets::MusicPlayerScreen>(context,settings_,&music_backend);music_player_screen_=player.get();screen=std::move(player);}
                 else if(name=="GameSettings"){auto options=std::make_unique<assets::OptionsScreen>(context,*crossbar_tables,settings_);options_=options.get();screen=std::move(options);}
                 else if(name=="SkateProfileOffline"){
                     auto profile = std::make_unique<assets::ProfileScreen>(context, profile_save(), career_progression());
@@ -1531,6 +1865,11 @@ private:
             catch(const std::exception& e){std::cerr<<"HUD Countdown unavailable: "<<e.what()<<std::endl;}
         if(const auto banner=load_movie("source/screens/challenge/spotfound"))try{hud_spotfound_=std::make_unique<assets::HudSpotFoundScreen>(banner);} // ==== Party Play ====
             catch(const std::exception& e){std::cerr<<"HUD SpotFound unavailable: "<<e.what()<<std::endl;}
+        if(const auto dpo=load_movie("source/screens/hud2/dpo"))try{contest_dpo_=std::make_unique<assets::DpoHudScreen>(dpo); // ==== career story ====
+                contest_dpo_->leaderboard_height=[this]{return contest_leaderboard_?contest_leaderboard_->height():0.f;};}
+            catch(const std::exception& error){std::cout<<"HUD dpo movie unavailable: "<<error.what()<<'\n';}
+        if(const auto standings=load_movie("source/screens/hud2/leaderboardhud"))try{contest_leaderboard_=std::make_unique<assets::LeaderboardHudScreen>(standings);} // ==== career story ====
+            catch(const std::exception& error){std::cout<<"HUD leaderboardhud movie unavailable: "<<error.what()<<'\n';}
         if(const auto timer=load_movie("source/screens/hud2/hudtimer"))try{hud_timer_=std::make_unique<assets::HudTimerScreen>(timer);} // ==== missions ====
             catch(const std::exception& e){std::cerr<<"HUD Timer unavailable: "<<e.what()<<'\n';}
         if(const auto context=load_movie("source/screens/hudComponents/challengefailed_small")){
@@ -1538,9 +1877,60 @@ private:
             catch(const std::exception& e){std::cerr<<"HUD ChallengeFailed unavailable: "<<e.what()<<'\n';}
         }
         if(const auto context=load_movie("source/screens/unlock/unlockoverlay")){ // ==== career chain ==== the rewards overlay
-            try{reward_summary_=std::make_unique<assets::RewardSummaryScreen>(context);configure_screen(*reward_summary_);reward_summary_->trace_log=true;}
+            try{reward_summary_=std::make_unique<assets::RewardSummaryScreen>(context);configure_screen(*reward_summary_);reward_summary_->trace_log=true;
+                // the unlock icons are read on demand into the pooled photo slots (prepare_map_images reserves their sizes)
+                reward_summary_->textures=[this](std::string_view name)->const assets::AptTextureBinding*{if(const auto* image=fe_image(name))return image;return map_photo(name);};}
             catch(const std::exception& e){std::cerr<<"Reward summary unavailable: "<<e.what()<<'\n';}
         }
+        if(const auto context=load_movie("source/screens/unlock/unlock_milestone")){ // ==== career story ==== the milestone unlock pages
+            try{milestone_unlock_=std::make_unique<assets::MilestoneUnlockScreen>(context);configure_screen(*milestone_unlock_);milestone_unlock_->trace_log=true;
+                milestone_unlock_->textures=[this](std::string_view name)->const assets::AptTextureBinding*{if(const auto* image=fe_image(name))return image;return map_photo(name);};}
+            catch(const std::exception& e){std::cerr<<"Milestone unlock screen unavailable: "<<e.what()<<'\n';}
+        }
+        if(const auto context=load_movie("source/screens/unlock/unlock_teammate")){ // ==== career story ==== a new teammate
+            try{teammate_unlock_=std::make_unique<assets::TeammateUnlockScreen>(context);configure_screen(*teammate_unlock_);teammate_unlock_->trace_log=true;}
+            catch(const std::exception& e){std::cerr<<"Teammate unlock screen unavailable: "<<e.what()<<'\n';}
+        }
+        if(const auto context=load_movie("source/screens/hudComponents/endchallenge_teams")){ // ==== career story ==== the team result
+            try{end_teams_=std::make_unique<assets::EndChallengeScreen>(context,"EndChallengeTeams");configure_screen(*end_teams_);
+                // ==== career story ==== the result screen's logos: team 0 = the player's own (TeamData logo = attrib_hash64 of a
+                // challenge_team_logos name; the images are the ones the team screens registered). The OPPOSING team: no data
+                // field or native names its logo, but the game has exactly seven opposing team names (D_TEAMNAME_BAKER,
+                // BLACKBOX, CLICHE, DELUXE, GIRL, HESH, PLANB) and exactly seven brand logo files of those names
+                // (logo_object_team_brand_logo_<x>): the logo of the team's name (INFERRED from that one-to-one match).
+                end_teams_->team_logo=[this](int team,const std::string& shown)->std::string{
+                    if(team!=0){
+                        std::string brand;
+                        for(std::size_t i=0;i<shown.size();++i){const auto c=static_cast<unsigned char>(shown[i]);
+                            if(std::isalnum(c))brand.push_back(static_cast<char>(std::tolower(c)));
+                            else if(c==0xC3&&i+1<shown.size()&&(static_cast<unsigned char>(shown[i+1])==0xA9||static_cast<unsigned char>(shown[i+1])==0x89)){brand.push_back('e');++i;}} // e acute (Cliche)
+                        return fe_images.contains("teamlogo:brand_"+brand)?"teamlogo:brand_"+brand:std::string{};}
+                    try{auto& profile=profile_save();
+                        const auto* leaf=profile.leaf(assets::save_tag::career_group,assets::kSaveTeamDataTag);
+                        if(!leaf)return {};
+                        const auto logo=assets::decode_save_team_data(*leaf).logo;
+                        for(const auto& [name,asset]:retail_logos_)if(assets::attrib_hash64(name)==logo)return fe_images.contains("teamlogo:"+asset)?"teamlogo:"+asset:std::string{};
+                        skate3::io::ifstream list(retail_logos_.empty()?resolve_demo_asset("private/menu/teamlogos.txt"):std::filesystem::path{});
+                        for(std::string line;retail_logos_.empty()&&std::getline(list,line);){
+                            std::istringstream in(line);std::string tag,name,asset;
+                            if(!(in>>tag>>name>>asset)||tag!="logo"||assets::attrib_hash64(name)!=logo)continue;
+                            return fe_images.contains("teamlogo:"+asset)?"teamlogo:"+asset:std::string{};}}
+                    catch(const std::exception&){}
+                    return {};};}
+            catch(const std::exception& error){std::cout<<"MISSION_END_SCREEN team result movie unavailable: "<<error.what()<<'\n';}}
+        if(const auto context=load_movie("source/screens/challenge/photoselect")){ // ==== career story ==== the photo picker
+            try{end_photo_=std::make_unique<assets::EndChallengeScreen>(context,"PhotoSelect");configure_screen(*end_photo_);}
+            catch(const std::exception& error){std::cout<<"MISSION_END_SCREEN photo picker movie unavailable: "<<error.what()<<'\n';}}
+        if(const auto context=load_movie("source/screens/mags_promo/mags_promo")){ // ==== career story ==== the magazine page (screen 115)
+            try{end_magazine_=std::make_unique<assets::EndChallengeScreen>(context,"MagazinePromo");configure_screen(*end_magazine_);}
+            catch(const std::exception& error){std::cout<<"MISSION_END_SCREEN magazine movie unavailable: "<<error.what()<<std::endl;}}
+        else std::cout<<"MISSION_END_SCREEN magazine movie not found"<<std::endl;
+        if(const auto context=load_movie("source/screens/challenge/throwdownresults")){ // ==== career story ==== the 1-Up result
+            try{end_throwdown_=std::make_unique<assets::EndChallengeScreen>(context,"ThrowDownEndChallengeOptions");configure_screen(*end_throwdown_);}
+            catch(const std::exception& error){std::cout<<"MISSION_END_SCREEN throw-down movie unavailable: "<<error.what()<<'\n';}}
+        if(const auto context=load_movie("source/screens/hudComponents/endchallengeoptions")){ // ==== career story ==== the standings table + buttons
+            try{end_table_=std::make_unique<assets::EndChallengeScreen>(context,"EndChallengeOptions");configure_screen(*end_table_);}
+            catch(const std::exception& error){std::cout<<"MISSION_END_SCREEN standings movie unavailable: "<<error.what()<<'\n';}}
         if(const auto context=load_movie("source/screens/hudComponents/endchallenge_small")){ // ==== missions ==== end-of-challenge result
             try{end_challenge_=std::make_unique<assets::EndChallengeScreen>(context);configure_screen(*end_challenge_);}
             catch(const std::exception& e){std::cerr<<"HUD EndChallenge unavailable: "<<e.what()<<'\n';}
@@ -1831,10 +2221,33 @@ private:
             phone_list->textures=[this](std::string_view name)->const assets::AptTextureBinding*{const auto i=fe_images.find(name);return i==fe_images.end()?nullptr:&i->second;};
         }
         if(o.setup_resources){if(const auto welcome=load_movie("source/screens/bootflow/welcomescreen"))welcome_setup=std::make_unique<assets::WelcomeSetupScreen>(welcome,welcome_model);}
+        if(o.boot_screens){ // ==== startup sequence ==== the retail boot screens, read from the game's front end like every other movie
+            if(const auto legal=load_movie("source/screens/bootflow/esrb")){boot_legal_=std::make_unique<BootScreen>(legal,"ESRB");configure_screen(*boot_legal_);}
+            else std::cout<<"BOOT no bootflow/esrb movie in the front end\n";
+            if(const auto press=load_movie("source/screens/bootflow/pressstart")){boot_press_=std::make_unique<BootScreen>(press,"PressStart");configure_screen(*boot_press_);}
+            else std::cout<<"BOOT no bootflow/pressstart movie in the front end\n";
+            // FE state 47 FrontEndState_LanguageSelect (screen 94), the autosave warning (popup template 0x17, style 1 = screen 4
+            // Sk8AutoSavePopup), the DLC scan's option-less sk8popup (StateDLCFlow::EnumerateDLC 82702428) and the loading tag.
+            if(const auto language=load_movie("source/screens/languages/languageselect")){boot_language_=std::make_unique<BootScreen>(language,"LanguageSelect");configure_screen(*boot_language_);}
+            else std::cout<<"BOOT no languages/languageselect movie in the front end\n";
+            if(const auto warning=load_movie("source/screens/popup/save_warning"))try{
+                boot_warning_=std::make_unique<assets::ChoicePopup>(warning);configure_screen(*boot_warning_);
+                boot_warning_->title_id="ID_COMMON_WARNING_TITLE";boot_warning_->description_id="MC_AUTOSAVE_WARNING2_PS3";boot_warning_->options={"ID_COMMON_OK"};boot_warning_->cancelable=false;
+            }catch(const std::exception& e){std::cout<<"BOOT autosave warning unavailable: "<<e.what()<<'\n';}
+            if(const auto scan=load_movie("source/screens/popup/sk8popup"))try{
+                boot_scan_=std::make_unique<assets::ChoicePopup>(scan);configure_screen(*boot_scan_);
+                boot_scan_->title_id="ID_MAIN_MENU_DOWNLOADABLE_CONTENT";boot_scan_->description_id="ID_DLC_REGISTERING";boot_scan_->options={};boot_scan_->cancelable=false;
+            }catch(const std::exception& e){std::cout<<"BOOT DLC scan popup unavailable: "<<e.what()<<'\n';}
+            if(const auto wheel=load_movie("source/controls/autosave"))try{boot_wheel_=std::make_unique<BootWheel>(wheel);}
+                catch(const std::exception& e){std::cout<<"BOOT loading tag unavailable: "<<e.what()<<'\n';}
+        }
         if(const auto fso=load_movie("source/screens/main/freeskate_options"))freeskate_options=std::make_unique<assets::FreeSkateOptionsScreen>(fso,freeskate_model);
         if(const auto autosave=load_movie("source/controls/autosave"))try{save_indicator_=std::make_unique<assets::SaveIndicator>(autosave);} // ==== saves ==== the save icon
             catch(const std::exception& error){std::cerr<<"SAVE_ICON "<<error.what()<<'\n';}
         if(const auto loading_context=load_movie("source/screens/main/tiploader")){loading_screen=std::make_unique<assets::LoadingScreen>(loading_context,load_movie("source/controls/autosave"));
+            // ==== loading tips ==== the Coach Frank lines and hints the tiploader movie asks TipsLoader for (db.big tips_loader / default)
+            if(skate3::io::is_regular_file(db_path_))try{const auto db=assets::shared_attrib_database(db_path_);loading_screen->set_tips(assets::read_loading_tips(*db));}
+                catch(const std::exception& e){std::cerr<<"LOADING_TIPS unavailable: "<<e.what()<<'\n';}
         }
         pause_fe=std::make_unique<assets::PauseFrontEnd>(*crossbar,challenge_map.get());
         const auto fe_lookup=[this](std::string_view name)->const assets::AptTextureBinding*{const auto i=fe_images.find(name);return i==fe_images.end()?nullptr:&i->second;};
@@ -1874,10 +2287,58 @@ private:
             team_->portrait_image="portrait:player";
             photo_backdrop_slot_=static_cast<std::uint32_t>(pause_textures.size());
             blank.name="photo:backdrop";
+            pause_textures.push_back(blank);
+            // ==== story movies ==== one reserved slot for the picture of a movie the story plays in the game (kMovieWidth x
+            // kMovieHeight; the frames are fitted to it)
+            movie_slot_=static_cast<std::uint32_t>(pause_textures.size());
+            blank.name="movie:frame";blank.width=kMovieWidth;blank.height=kMovieHeight;
+            blank.rgba.assign(static_cast<std::size_t>(kMovieWidth)*kMovieHeight*4,0);
+            for(std::size_t texel=3;texel<blank.rgba.size();texel+=4)blank.rgba[texel]=255; // opaque black: the screen fade draws it before any movie played
             pause_textures.push_back(std::move(blank));
-            skate3::io::ifstream logos(resolve_demo_asset("private/menu/teamlogos.txt"));
+            // ==== career story ==== the photo of a magazine cover challenge (the page's picture: MagazinePromo.GetPhotoMemcardAsset)
+            {assets::SkateTexture photo;photo.name="photo:career";photo.width=kCareerPhotoWidth;photo.height=kCareerPhotoHeight;
+                photo.rgba.assign(static_cast<std::size_t>(kCareerPhotoWidth)*kCareerPhotoHeight*4,255);
+                career_photo_slot_=static_cast<std::uint32_t>(pause_textures.size());
+                fe_images["photo:career"]={*career_photo_slot_,kCareerPhotoWidth,kCareerPhotoHeight};
+                pause_textures.push_back(std::move(photo));}
+            // ==== career story ==== the team logos from the GAME: the choices are the children of db.big's
+            // challenge_team_logos/predefined (name `logo_<x>`, asset id text in field C25F26D48CEABD7C) and each picture is
+            // data/fe/cas/logos/logo_object_team_logo_<x>_mat.rx2 of fedynamic.big (as the start-up preview reads them). The
+            // converted private/menu/teamlogos list is only the fallback when the archives are not there.
+            if(const auto* logo_db=park_db?park_db:sound_db.get();logo_db&&o.game_big_dir&&skate3::io::is_regular_file(*o.game_big_dir/"fedynamic.big"))try{
+                if(const auto* predefined=logo_db->find_collection("challenge_team_logos","predefined")){
+                    const assets::BigArchive frontend(*o.game_big_dir/"fedynamic.big");
+                    for(const auto& collection:logo_db->collections()){
+                        if(collection.class_key!=predefined->class_key||collection.parent!=predefined->key)continue;
+                        const auto field=logo_db->resolve_field(collection,0xC25F26D48CEABD7Cull);
+                        auto name=logo_db->name(collection.key);
+                        if(!field||!field->value||!field->value->is_text()||!name.starts_with("logo_"))continue;
+                        char asset[32];std::snprintf(asset,sizeof asset,"0x%016llx",std::stoull(field->value->text(),nullptr,0));
+                        const std::string file="data/fe/cas/logos/logo_object_team_logo_"+name.substr(5)+"_mat.rx2";
+                        const auto* entry=frontend.find(file);if(!entry)continue;
+                        const auto rx2_bytes=frontend.read(*entry);
+                        const auto rx2=assets::parse_rx2(rx2_bytes,file);
+                        auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,file);
+                        if(decoded.empty()||rx2.textures.empty())continue;
+                        fe_images[std::string("teamlogo:")+asset]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
+                        pause_textures.push_back(std::move(decoded.front()));
+                        retail_logos_.push_back({name,asset});}
+                    std::size_t brands=0; // the opposing teams' brand logos (the team result screen)
+                    constexpr std::string_view kBrand="data/fe/cas/logos/logo_object_team_brand_logo_";
+                    for(const auto& entry:frontend.entries()){
+                        if(!entry.path.starts_with(kBrand)||!entry.path.ends_with("_mat.rx2"))continue;
+                        const std::string brand=entry.path.substr(kBrand.size(),entry.path.size()-kBrand.size()-8);
+                        const auto rx2_bytes=frontend.read(entry);
+                        const auto rx2=assets::parse_rx2(rx2_bytes,entry.path);
+                        auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,entry.path);
+                        if(decoded.empty()||rx2.textures.empty())continue;
+                        fe_images["teamlogo:brand_"+brand]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
+                        pause_textures.push_back(std::move(decoded.front()));++brands;}
+                    if(!retail_logos_.empty()){std::cout<<"TEAM_LOGOS "<<retail_logos_.size()<<" logos + "<<brands<<" brand logos from db.big + fedynamic.big\n";if(team_)team_->set_logos(retail_logos_);}}
+            }catch(const std::exception& e){std::cout<<"TEAM_LOGOS not read from the game ("<<e.what()<<"): the converted list\n";retail_logos_.clear();}
+            skate3::io::ifstream logos(retail_logos_.empty()?resolve_demo_asset("private/menu/teamlogos.txt"):std::filesystem::path{});
             const auto logo_dir=resolve_demo_asset("private/menu/teamlogos");
-            for(std::string line;std::getline(logos,line);){
+            for(std::string line;retail_logos_.empty()&&std::getline(logos,line);){
                 std::istringstream in(line);std::string tag,name,asset,file;
                 if(!(in>>tag>>name>>asset>>file)||tag!="logo")continue;
                 try{
@@ -1999,6 +2460,7 @@ private:
     void refresh_loading_stats(){
         const auto seed=static_cast<std::uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
         loading_screen->set_stats(profile_save().statistics().loading_rows(16,settings_.units,seed));
+        loading_screen->seed_tips(seed^0x9E3779B9u); // ==== loading tips ==== the pick (TU3: the profile RNG, +244)
     }
     std::unique_ptr<assets::LoadingScreen> loading_screen;
     // ==== saves ==== the game's save icon (autosave control's save tag), shown for each memcard write (profile and content saves
@@ -2006,6 +2468,32 @@ private:
     // the bottom-right corner (assets/save_icon_state.hpp, research/SAVE_ICON.md)
     std::unique_ptr<assets::SaveIndicator> save_indicator_;
     std::uint64_t seen_writes_=assets::save_icon::last_request().serial;
+    // ==== saves ==== the pause screens that save (research/BUGFIX_NOV20B.md 5, RECOVERED): leaving Options (8260D158, changed byte
+    // +80 from the compare 8260E388) or the Music Player (8260BCF8, +84) after a change requests a profile save, as does leaving the
+    // team screen (82651B40, +72) after an edit; the corner icon (Options' OnLeave clears FrontEndManager+0x1A0 first). No other
+    // pause screen saves, and nothing saves when the pause menu closes. Only with a profile save in use (mbIsUsingSavedProfile).
+    const assets::FeScreen* save_watch_screen_=nullptr;
+    assets::GameSettings save_watch_settings_{};
+    std::uint64_t save_watch_writes_=0;
+    assets::MusicPlayerScreen* music_player_screen_=nullptr;
+    void watch_save_screens(){
+        const assets::FeScreen* now=pause_fe->current_screen();
+        if(now==save_watch_screen_)return;
+        const assets::FeScreen* left=save_watch_screen_;
+        const bool settings_screen=left&&(left==static_cast<const assets::FeScreen*>(options_)||left==static_cast<const assets::FeScreen*>(music_player_screen_));
+        auto& profile=profile_save();
+        auto before=save_watch_settings_;before.music_song_index=settings_.music_song_index; // (the song moving on by itself is no change)
+        if(settings_screen&&!(before==settings_)&&!profile.path().empty()){
+            assets::save_icon::set_central(false);
+            try{assets::save_hooks::collect_settings(settings_,profile);profile.write();}catch(const std::exception& e){std::cerr<<"PROFILE_SAVE settings not written: "<<e.what()<<'\n';}
+            assets::save_icon::notify_write();
+            std::cout<<"AUTOSAVE "<<(left==static_cast<const assets::FeScreen*>(options_)?"Options":"Music Player")<<" left with a change\n";
+        }else if(left&&left==static_cast<const assets::FeScreen*>(team_)&&assets::ProfileSave::write_count()!=save_watch_writes_&&!profile.path().empty()){
+            assets::save_icon::notify_write();
+            std::cout<<"AUTOSAVE team screen left with a change\n";
+        }
+        save_watch_screen_=now;save_watch_settings_=settings_;save_watch_writes_=assets::ProfileSave::write_count();
+    }
     void update_save_indicator(double dt){ // before the loading screen draws: the console hides the loading wheel under the save icon
         if(!save_indicator_)return;
         if(const auto request=assets::save_icon::last_request();request.serial!=seen_writes_){
@@ -2038,6 +2526,8 @@ private:
     std::unique_ptr<assets::HudCentralScreen> hud_central;
     std::unique_ptr<assets::ChyronScreen> chyron; // ==== music ==== main/chyron: the now-playing popup
     std::unique_ptr<assets::KilledItScreen> killed_it_;
+    std::unique_ptr<assets::KilledItScreen> owned_it_; // ==== career story ==== OwnedItHUD (screens/challenge/ownthespot)
+    std::unique_ptr<assets::KilledItScreen> photo_treatment_; // ==== career story ==== PhotoTreatment (hudComponents/phototreatment)
     std::unique_ptr<assets::HudTutorialScreen> hud_tutorial_;
     std::unique_ptr<assets::HudObjectiveScreen> hud_objective;
     std::unique_ptr<assets::HudDistanceScreen> hud_distance;
@@ -2055,6 +2545,7 @@ private:
     std::size_t park_thumb_next_=0;
     std::unique_ptr<assets::TextEntryPopup> save_park_;
     std::unique_ptr<assets::TextEntryPopup> cheat_entry_; // ==== cheat codes ==== owned here, opened and drawn by ExtrasScreen (code_popup)
+    int teammate_index_=1;bool teammate_named_=false,teammate_row_ran_=false;std::optional<std::string> teammate_name_; // ==== career story ==== the New Teammate screen's typed name
     std::unique_ptr<assets::TextEntryPopup> name_entry_;  // ==== text entry ==== the team / teammate name, TeamManagementScreen::name_popup
     std::unique_ptr<assets::ChoicePopup> park_popup_;     // ==== skate.Park ==== the TU3 option popups of the park flows
     std::unique_ptr<assets::ChoicePopup> end_popup_;      // ==== Party Play ==== 0xD5 / 0xD9 over the end options (open_end_popup)
@@ -2068,6 +2559,10 @@ private:
     std::function<void()> park_popup_elapsed_;            // PopupWait::elapsed (cleared when the popup is chosen / cancelled)
     std::unique_ptr<assets::ImportSkaterScreen> import_skater_;
     std::optional<std::uint32_t> portrait_slot_;
+    bool cutscene_=false;float screen_fade_=0.f;bool screen_fade_white_=false;
+    std::unique_ptr<BootScreen> boot_legal_,boot_press_;bool boot_black_=false; // ==== startup sequence ====
+    std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;
+    std::optional<std::uint32_t> movie_slot_;bool movie_overlay_=false;float movie_aspect_=16.f/9.f,movie_screen_aspect_=16.f/9.f;
     std::optional<std::uint32_t> photo_backdrop_slot_; // ==== skater photo ==== the photo's background (kPortraitWidth x kPortraitHeight)
     std::unique_ptr<assets::ObjectDropperScreen> object_dropper_;
     std::unique_ptr<assets::CreateSkaterScreen> create_skater_;
@@ -2270,6 +2765,27 @@ public:
             try{const auto rx2=assets::parse_rx2(bytes,name);if(!rx2.textures.empty()){++sizes[{rx2.textures.front().width,rx2.textures.front().height}];++found;}}
             catch(const std::exception& e){std::cout<<"MAP_PHOTO unreadable "<<name<<": "<<e.what()<<'\n';}
         }
+        // ==== career story ==== the reward screens' icons (progression_rewards Icon: "fe\\source\\images\\unlocks\\<name>", read
+        // on demand like the photos): every icon the reward records name is read once for its size, two slots per size.
+        std::size_t icons=0;
+        if(const auto* db=map_database()){
+            std::set<std::string> icon_names;
+            const auto reward_class=assets::attrib_hash64("progression_rewards");
+            for(const auto& c:db->collections())if(c.class_key==reward_class)
+                if(const auto r=db->resolve_field(c,"Icon");r&&r->value&&!r->value->array&&r->value->is_text()){
+                    const auto name=r->value->text();
+                    if(name.starts_with("fe\\")||name.starts_with("fe/"))icon_names.insert(map_photo_key(name));}
+            std::map<std::pair<std::uint32_t,std::uint32_t>,int> icon_sizes;
+            for(const auto& name:icon_names){
+                if(names.contains(name))continue;
+                std::vector<std::uint8_t> bytes;
+                if(!map_photo_bytes(name,bytes))continue;
+                try{const auto rx2=assets::parse_rx2(bytes,name);if(!rx2.textures.empty()){++icon_sizes[{rx2.textures.front().width,rx2.textures.front().height}];++icons;}}
+                catch(const std::exception&){}
+            }
+            for(const auto& [size,count]:icon_sizes)sizes[size]=std::max(sizes[size],std::min(count,2));
+            std::cout<<"REWARD_ICONS "<<icons<<" of "<<icon_names.size()<<" reward icons in the retail archives, "<<icon_sizes.size()<<" size(s)\n";
+        }
         for(const auto& [size,count]:sizes)for(int k=0;k<std::min(count,2);++k){
             assets::SkateTexture blank;blank.width=size.first;blank.height=size.second;blank.name="map_photo_"+std::to_string(map_photo_slots_.size());
             blank.rgba.assign(std::size_t(size.first)*size.second*4,0);
@@ -2300,6 +2816,7 @@ private:
     assets::ParkEditModel park_edit_;
     bool dropper_was_open_=false;
     ReplayRecorder replay_rec_;
+    std::vector<std::pair<std::string,std::string>> retail_logos_; // ==== career story ==== (logo name, asset id text) read from the game
     assets::ReplayModel replay_model_;
     assets::ReplayEditorScreen* replay_screen_=nullptr;
     std::unique_ptr<assets::ReplayHelpScreen> replay_help_;
@@ -2320,7 +2837,17 @@ private:
     std::unique_ptr<assets::ThrowdownResultsScreen> throwdown_results_; // ==== Party Play ==== versus results
     std::unique_ptr<assets::ManualMeterHud> manual_meter_;
     std::unique_ptr<assets::EndChallengeScreen> end_challenge_,end_failed_; // ==== missions ==== won / lost
+    std::unique_ptr<assets::EndChallengeScreen> end_table_;                  // ==== career story ==== the standings table (screen 33)
+    std::unique_ptr<assets::EndChallengeScreen> end_throwdown_;              // ==== career story ==== the 1-Up result (screen 24)
+    std::unique_ptr<assets::EndChallengeScreen> end_photo_;                  // ==== career story ==== the photo picker (screen 89)
+    std::unique_ptr<assets::EndChallengeScreen> end_magazine_;               // ==== career story ==== the magazine page (screen 115)
+    std::vector<assets::EndMissionOption> photo_slots_;bool photo_won_=true; // the picker's options, for the page after it
+    int magazine_state_=-1;bool magazine_wait_=false,magazine_capture_=false;
+    std::optional<std::uint32_t> career_photo_slot_;
+    std::unique_ptr<assets::EndChallengeScreen> end_teams_;                  // ==== career story ==== the team result (screen 35)
     std::unique_ptr<assets::RewardSummaryScreen> reward_summary_; // ==== career chain ==== unlockoverlay
+    std::unique_ptr<assets::MilestoneUnlockScreen> milestone_unlock_; // ==== career story ==== unlock_milestone
+    std::unique_ptr<assets::TeammateUnlockScreen> teammate_unlock_;   // ==== career story ==== unlock_teammate
     std::unique_ptr<assets::HudTimerScreen> hud_timer_;
     std::unique_ptr<assets::HudCountdownScreen> hud_countdown_;
     std::unique_ptr<assets::HudSpotFoundScreen> hud_spotfound_; // ==== Party Play ==== challenge/spotfound
@@ -2331,6 +2858,8 @@ private:
     std::unique_ptr<assets::HudHomScoringScreen> hud_homscoring_; // ==== Party Play ==== hud2/homscoring
     bool trick_display_hidden_=false;                            // ==== Party Play ==== HUD2.Show('main', TrickDisplayHUD, false)
     std::map<std::string,std::string,std::less<>> trick_gestures_; // ==== Party Play ==== trick_gesture's cache
+    std::unique_ptr<assets::LeaderboardHudScreen> contest_leaderboard_; // ==== career story ====
+    std::unique_ptr<assets::DpoHudScreen> contest_dpo_; // ==== career story ====
     std::unique_ptr<assets::TrickAnalyzerHud> trick_analyzer_;
     std::map<std::string,int,std::less<>> analyzer_inputs_; // scoring_trick -> first input (private/menu/analyzer.txt)
     assets::TrickAnalyzerInput analyzer_input_; // ==== trick analyzer ==== GameInputManager + 112

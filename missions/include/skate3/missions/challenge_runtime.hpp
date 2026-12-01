@@ -11,8 +11,9 @@
 //    state's stateenter, and does nothing when the state is already current.
 //  - ChallengeTimer.AddCountdownTimer 0x82D5C230: id = ++counter, frames = (int)(seconds * 60); RemoveCountdownTimer 0x82D5C4E0
 //    marks it removed. An expired timer sends timerexpired { TimerID }.
-// HOST: the chunks are TU3's little-endian 4-byte-size_t / float Lua bytecode widened at load time to the host's size_t / double
-// (host_lua_chunk_from_tu3); numbers therefore compute in double, not TU3's float.
+// HOST: the chunks are TU3's little-endian 4-byte-size_t / float Lua bytecode, rewritten at load time for the host's size_t
+// (host_lua_chunk_from_tu3). Since the career-story merge the shared Lua is built with TU3's float lua_Number (missions/
+// CMakeLists.txt), so numbers compute in float as in TU3 (before: widened to double).
 #pragma once
 #include <cstdint>
 #include <deque>

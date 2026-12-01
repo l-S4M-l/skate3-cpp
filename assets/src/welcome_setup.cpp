@@ -104,7 +104,7 @@ AptValue WelcomeSetupScreen::invoke(const AptValue& object,std::string_view meth
         if(method=="OnMenuGetItemEnabled")return AptValue::of(true);
     }
     if(object.text=="_global.Audio")return {}; // Audio delivery belongs to startup host.
-    if(object.text=="_global.FELanguage"&&method=="GetLanguage")return AptValue::of("english");
+    if(object.text=="_global.FELanguage"&&method=="GetLanguage")return AptValue::of(apt_language());
     if(object.text=="_global.Game"&&method=="OnMenuGetItemEnabled")return AptValue::of(true); // All three authored welcome answers are enabled.
     if(object.text=="_global.Game"&&(method=="OnMenuHilight"||method=="OnMenuSelect"))return {};
     missing_.insert(object.text+"."+std::string(method));return {};

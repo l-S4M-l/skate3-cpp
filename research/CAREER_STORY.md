@@ -1,0 +1,1659 @@
+# Career story: the whole career playable (branch `career-story`)
+
+Started 2026-11-14 (Claude side session). Goal, set by the user that day: the complete Skate 3 career playable in the
+port from a new profile to the ending, every DLC pack included, TU3-faithful, reading the game's own files at run time.
+The full goal text and "done when" list are in the session notes (`career-story/NOTES.md` in the shared notes folder)
+and summarised in `HANDOFF.md` (entry CAREER STORY). This file is the plan, the design and the running log.
+`research/CAREER_CHAIN.md` stays the per-challenge list (goal item 5).
+
+Labels: RECOVERED (read from the user's retail data or the TU3 image), INFERRED, PROVISIONAL (HOST stand-in).
+TU3 addresses are from the partial-symbol database (own copy `research/private/tu3/symbols/sk83_tu3-career-story.i64`,
+dumps under `research/private/tu3/symbols/career-story/`); names there are supplied annotations, checked against code.
+
+## 1. Where the port stood (2026-11-14, main c57eb08)
+
+* Challenge data came from a converted bundle `private/missions/*.s3mission` made offline by
+  `tools/mission_data/prepare_district.py` from a Python export of db.big (`private/mission-data`). On this PC the bundle
+  was S3MIS017 (5 Nov): older than the S3MIS020-022 career-chain work, which had only ever run on Drifty's machine.
+* `MissionHost` (viewer/examples/mission_host.hpp) completes a challenge when every owned objective's Lua predicate has
+  latched. There is no challenge state machine: no countdown, timers, scores, rounds, opponents or fail paths except
+  Follow-the-Leader's. Families with nothing behind them: race / Deathrace, Hall of Meat, Own the Spot / Lot scoring,
+  street / vert contests, 1-Up, Domination, S.K.A.T.E., team challenges, Anywhere films.
+* Completion handlers were "followed" statically by the packer (straight-line calls only); reward unlocks, teammates,
+  brand tiers, NIS and movies were dropped or logged.
+* The deck viewer (the game) plays no movie; only `skate3_startup_viewer` does (viewer/src/startup_movie.hpp).
+
+## 2. What the retail data holds (RECOVERED)
+
+* db.big: 493 `challenges` records (347 single-player candidates: University 95, DownTown 88, Industrial 83, SkateSchool
+  13, Maloof 13, Black Box 11, StartPark 7, no district 37), 114 `challenge_stategraph`, 398 `challenge_states`,
+  955 `challenge_messagehandlers`, 1,369 progression records (280 completion actions). The DLC packs add 190 records
+  (Maloof 41, San Van Party Pack 44, After Dark 18, Skate.Create 6, Danny Way 81).
+* A challenge's behaviour is its state graph: states, each with message handlers; a handler is a Lua 5.1 bytecode blob.
+  Example `objectives_shared` (films, photos, Own the Spot, Follow-the-Leader ...): initial, pin_player, make_objectives,
+  prefilm_display, nis_overview, wait_for_assetload, check_ai, wait, countdown, challenge_running (timerexpired, wipeout,
+  linetimer*, trigger*collision, allobjectivecomplete, objectivecomplete, leftobjectivescoringboundary,
+  didnotgetenoughpoints, objectivefailed, sequencebegin, usemarker), challenge_cleanup, killed_it, highlight_reel,
+  end_options (hudretry, hudcontinue), restarted, global (restartchallenge, abandonchallenge), complete, setup,
+  spawn_player. Other graphs: 1up, contest, contest_shared, domination, hall_of_meat(_sp, _sp_flow_manager),
+  hom_challenge, race, tutorials, teleport, goto, freeskate*, createaspot, the progression graphs.
+* Every handler chunk has one statement: `function h_<handler key>(self, message, vars, sharedvars, globalvars)`
+  (929 of 965 chunks; 36 take `(self, message, vars, globalvars)`; names from the chunks' debug records). Global calls:
+  `ChangeState` (672), `print`, `assert`, `cMsgEnterRealTime`.
+* The bytecode uses 72 Lua modules / 558 distinct members (counts in the notes' `bytecode-natives.json`): HUD2 69,
+  FrontEnd 34, Objectives 33, Online 29, AI 26, Trick 22, Challenge 20, CreateASpot 17, FollowTheLeader 16,
+  VisualIndicators 15, Race 13, GameMode 13, ChallengeTimer 11, DMO 11, Service 11, ChallengeStatus 9, ChallengeSpeech 9,
+  NIS 9, HighlightReel 8, Progression 8, Spline 8, Map 7, ... Unlock (MilestoneEarned, UnlockProgressionReward,
+  UnlockTeammate), Actions.ActivateAction, Events (Defer / ExecuteEventsAndChangeState), TeamBrand, Achievement, SkateFeed.
+* Objectives are Lua SOURCE strings (1,828), compiled by the game's Lua at run time.
+* Lua: 5.1.4 (version string 0x8216EB28), lua_Number = 4-byte float (chunk header 1B 4C 75 61 51 00 01 04 04 04 04 00),
+  number format "%.14g" (0x82FDDE4C).
+
+## 3. How TU3 runs it (RECOVERED unless marked)
+
+* `ChallengeRuntime::cLuaPostOffice::RouteMessage` 0x82D04D48: a message id -> the subscribed `cStateGraph`s; each gets
+  the message (`sub_82D05D38`).
+* `ChallengeRuntime::cMessageHandler::ExecuteScriptedHandler` 0x82D06DF8: formats `h_%016I64X` with the handler's key,
+  fetches that global, pushes five values already on the stack (self, message, vars, sharedvars, globalvars) and calls
+  it with 0 results.
+* `self` is a userdata with the metatable `MultiDataProviderMetaTable`; its `__index`
+  (`cLuaStateManager::MultiDataProviderMetaTable__index` 0x82D9ED98) hashes the key string (Attrib::hash64) and looks the
+  field up in the graph's data containers in order (`cStateGraph::AddDataContainer` 0x8274C820: the challenge's Attrib
+  instances), pushing the first hit through `cLuaAttributes::PushAttributeValue` 0x82D9D420.
+* `vars`: the activity's table, kept in the Lua registry under the activity's name, created with `kActivityID`
+  (`cStateGraph::PushActivityVars` 0x82D057C0); persistent copies go through `PersistentDataSerializer` (0x82E92DB0 /
+  0x82E92F50 / 0x82E93068).
+* Managers behind the modules: `Sk8::Challenge::cActivityManager` (StartMainChallenge 0x82BD0490, RestartMainChallenge
+  0x82BD2008, CompleteChallenge 0x82BD2090), cChallengeObjectivesManager, cChallengeRaceManager, ChallengeHOMManager,
+  ChallengeAIManager, cChallengeCharacterManager, cChallengeDMOManager, cChallengeTimerManager (AddTimer 0x82D57B20),
+  cChallengeCalloutManager, cChallengeCrowdManager, cFilmManager, cHighlightReelManager, cChallengeDLCManager,
+  cChallengePresentationDirector, cVisualIndicatorManager, cChallengeTeleportManager, cChallengeSignUpManager ...;
+  Lua modules are `Lua::Module<Name>`.
+
+## 4. Design
+
+Run the game's own state graphs and progression handlers instead of re-implementing each challenge family or packing
+"followed" operations:
+
+1. **Lua as TU3 builds it** (done): float lua_Number (missions/CMakeLists.txt copies the Lua sources into the build tree
+   with only luaconf.h's number type changed); `missions/src/lua_chunk.cpp` re-emits a retail chunk for the x64 host
+   (size_t 4 -> 8 in string lengths, nothing else).
+2. **Retail challenge database at run time**: db.big's challenge / progression / stategraph banks plus the DLC packs'
+   vaults through `assets::AttribDatabase` (load_attrib_database_with_dlc + add_collections); locators, trigger volumes
+   and props from the world streams and missions.big (readers exist: world_district.cpp, load_group_locations, world
+   DMOs). Replaces `private/missions/*.s3mission`, `private/mission-data/*` and worlds.tsv (research/RETAIL_DIRECT.md).
+3. **State-graph runtime** (`missions/src/state_graph.cpp`): activities, states, the post office, ChangeState, timers,
+   `self` data providers, vars / sharedvars / globalvars, persistent data; natives are registered per module; a native
+   the port does not have yet is reported once (`MISSION_NATIVE missing Module.Function`) so coverage is measurable.
+4. **Managers** behind the natives, each ported from its TU3 manager, reusing what the port has (objective runtime,
+   leader AI, scoring feed, HUD movies, living world, park editor, save hooks).
+5. **Presentation**: HUD2 / FrontEnd natives onto the retail movies the port already loads; NIS from scene.big; movies
+   through viewer/src/startup_movie.hpp in the game exe.
+6. **Progression** by running the progression graphs (Actions / ChallengeStatus / Unlock / TeamBrand / Achievement ...)
+   against SKATER.P through the save hooks, so every completion awards what TU3 awards.
+7. **DLC**: the packs' vaults merged the way TU3 does it (cChallengeDLCManager, LoadUnlocksFromFiles 0x82505220,
+   IsUnlocked 0x82503AE0; to trace), in the dev tree and the playtest layout.
+
+## 5. Order of work
+
+A. Foundation: 1-3 above, a console test that loads every retail chunk and walks every graph. 
+B. `objectives_shared` end to end on University (films, photos, Own the Spot, FTL): setup -> countdown -> running ->
+   fail / retry / kill it -> end options -> complete, with the retail result screens. University playable: tell the user.
+C. The other graphs: tutorials + Skate School, race / Deathrace, Hall of Meat, 1-Up, contests (street / vert), Own the
+   Lot + its activities, S.K.A.T.E., Domination, Anywhere photo / film, team challenges.
+D. Progression: milestones, teammates, sponsors, rewards / unlock screens, save and reload.
+E. NIS and movies up to the ending and credits; new career + Coach Frank + Skate 101.
+F. DownTown, Industrial, the parks; then DLC pack by pack.
+G. The scripted tests: every challenge to completion, and new profile -> ending.
+
+## 6. Log
+
+* 2026-11-14: branch, worktree, test build `.TESTING BUILDS\builds\career-story` (Release, built clean). Surveys of the
+  runtime, the inventory, movies and DLC (notes folder: survey-*.md, inventory.tsv, progression_graph.tsv).
+  Float Lua + chunk loader added.
+* 2026-11-14 (later): `assets::ChallengeDb` (702 vaults, base + DLC, one database per vault), `skate3_challenge` library
+  (`challenge/`): `graph_data` (find_challenge over the main bank and the packs' banks: 679 definitions, 24 graphs),
+  `runtime` (the state-graph runtime, section 7 below), `lua_values` (`self`, arrays, RefSpecs, uint64 ids). Every native
+  TU3 binds is a reporting stub (907 functions / 106 modules, research/TU3_LUA_BINDINGS.tsv); the 64 constant tables are
+  filled (684 constants, research/TU3_LUA_ENUMS.tsv). Tools: `skate3_challenge_db_check` (ctest challenge_db_retail) and
+  `skate3_challenge_run <data> <challenge> [--trace] [--frames N] [--post F:cMsgName[:Field=n]]`.
+  First retail graph running: film_univ_05 (objectives_shared) goes initial -> pin_player -> make_objectives ->
+  prefilm_display with the scripts' own prints and 0 Lua errors, then waits for natives that are not bound yet.
+  Work list: the single-player graphs call 374 native functions in 49 modules (HUD2 52, FrontEnd 26, AI 25, Objectives 23,
+  Online 19, Trick 19, FollowTheLeader 16, VisualIndicators 13, Challenge 12, Race 11, ...); objectives_shared alone ~115.
+* 2026-11-14 (night): the 374 native functions the single-player graphs call were traced in TU3 (arguments, results,
+  messages posted, evidence: session notes `tu3-natives-{ui,objectives,actors,presentation}.md` + `.tsv`).
+  `challenge/offline_natives` (TU3's retail no-op stubs, offline answers of Online / SimulPlay) and `challenge/managers`
+  (section 8) are in. A whole retail challenge now runs headless:
+  `skate3_challenge_run "..\skate 3 data\game\data" film_univ_05 --trace --frames 900 --force 60 --force 90 --post 600:cMsgHUDContinue`
+  goes initial -> pin_player -> make_objectives -> prefilm_display (HUD group, hudloaded) -> nis_overview -> setup ->
+  wait_for_assetload -> spawn_player -> countdown -> challenge_running -> both objectives (forced) -> the 0.5 s
+  Owned-pending timer -> challenge_cleanup -> killed_it -> highlight_reel -> end_options (results + continue / retry
+  dialog) -> complete -> Challenge.CompleteChallenge type 1, with 0 Lua errors.
+  Family sweep, headless, nothing forced: photos (photo_skate2), Anywhere photos, the skate.Park and Skate School
+  tutorials (tutorials) reach challenge_running; Follow-the-Leader waits on its countdown delay; Own the Spot, race,
+  Hall of Meat, street / vert contests and 1-Up stop in their setup state on a handful of natives not bound yet
+  (Challenge.GetGameMode, Online.GetNumOnlineSkaters, Teams.GetName, ChallengeStatus.GetHighScore,
+  Discovery.GetDiscoveryStatus, ChallengeManager.SetResetScoring, ChallengeSFX.PlayChallengeSFX,
+  LivingWorld.ForceCullLivingWorld, SimulPlay.GetBestSimulPlayScore).
+  The constant tables had 113 values read as float bit patterns; repaired (tools/challenge/fix_enum_float_bits.py).
+  Not connected yet: objective EVALUATION (the predicates complete nothing; the dry run forces them), the game exe.
+* 2026-11-14 (late): `challenge::build_retail_catalog` (the offline packer ported to run time; 545 missions, 0
+  differences against a Python-built reference) and the deck viewer now builds its catalogue from the retail archives
+  (`MISSION_CATALOG retail archives:` in the log; `--mission-bundle` keeps the converted bundle). Launcher
+  `.TESTING BUILDS\career-story.bat`. Objective groups made by the retail graphs are evaluated by the challenge's own
+  predicates (`Managers::set_catalog` / `evaluate(frame)` over `missions::ObjectiveRuntime`'s new group API). NIS natives.
+  The progression graphs run (section 9): `skate3_progression_run <data> --start --complete <id>[:killed] ...`.
+  User report: NPCs missing in the first challenge. Cause: the sign-up characters, leaders, sign-up indicators and mission
+  props came from converted sidecars (private/missions/*.tsv, private/npcs/leaders) that exist only on another machine;
+  being replaced by run-time reads (`challenge/retail_npcs`, in progress).
+
+## 9. Progression (challenge/progression.hpp)
+
+RECOVERED (tu3-stategraph-runtime.md section 7): the career is the Observatory's actions plus the progression state
+graphs (`progression_stategraph` / `progression_state` / `progression_handler` in data/db/progressionbanks/main and each
+DLC pack's progression bank: 247 graphs, 529 states, 327 handlers, 284 actions).
+
+* An action (`progression_action`): a trigger list (field 40417FF1EFEFD7DB: `tObservatoryTrigger` {u32 kind, u32, u64
+  target, u64 value}), a bool (EC7A860A5187B15D) and a state-graph reference. `Actions.ActivateAction(name)`
+  (sub_82C1BF50) evaluates it at once (sub_82C1CA48: every trigger must hold) and keeps it in the active list when it
+  does not fire. Trigger kinds: 0 reward counters [0..3] summed >= value (board sales), 1 at least `value` completed
+  challenges of a `progression_group` (members: field EC1C213BBDBF1A68), 2 a challenge completed (status != 2), 3 never
+  (script only), 4 counter [5] >= value, 5 counter [4] >= value, others ignored. A fired action runs its state graph.
+  Re-evaluation: on a challenge status change, the active actions that watch it (sub_82C1C698); all of them
+  (sub_82C1C178).
+* The evaluator (sub_82C1AF88 / sub_82C1B048 / sub_82C1B1A8): graphs run strictly one at a time, first in first out,
+  each until it enters `complete`; then it is reset and destroyed and the next pending one starts. Their handlers get
+  `self` = {}, `vars` per graph, `sharedvars` = {}, `globalvars` = ONE persistent table (the only Lua table in the save).
+* `ChallengeStatus.EChallengeCompletionLevel`: Owned 0, Killed 1; 2 = not completed.
+* `Events.*` work on the current state's own `Events` list (`tChallengePresentationEvent` {type, arg1, arg2, mask}; the
+  args are strings in the vault). Seen in the retail graphs: type 5 = NIS (02_Reda_Passes_Baton, 03_Reda_Leaves_Shingo,
+  04_Meet_Photographers, Create_start_intro), 8 = teleport to a locator in a world, 64 = movie (skate_park_flyby),
+  28 and 68 not named yet. `ExecuteEventsAndChangeState` changes state when the group is released,
+  `DeferEventsAndChangeState` at once (the deferred group is started later by the game).
+* What the port runs today, headless: a new career (`starting_stategraph`) activates tut_sksc_01, the Skate School
+  teleports and ftl_univ_02; each completion fires its retail `*_complete` action: the next challenge, its auto sign-up,
+  the NIS / movie events, `Unlock.UnlockProgressionReward`, `TeamBrand.UnlockTier`, `Unlock.MilestoneEarned` /
+  `UnlockTeammate`, `SkateFeed.SendMessage`. The Kill It branch of photo_univ_05 (sbm_single_photo_kill vs _own) is
+  taken by the script itself. Each DLC pack's `*_starting_stategraph` activates its challenges (INFERRED trigger: the
+  port runs them at career start; what TU3 does is being traced).
+* Not ported yet: what each reward / unlock / tier / teammate IS in the save and on screen (the trace is in progress),
+  the reward counters' feed, the save sections, and the game-side wiring (the deck viewer still uses
+  `missions::CareerProgression` with the catalogue's followed operations).
+
+## 8. Managers and host (challenge/managers.hpp)
+
+The natives' observable state lives in the library; what the game shows or does goes through `Host`:
+`request` (do / show it: HUD2.Show, AI.PinAI, ChallengeSpeech.* ...), `query` (a value only the game knows; without an
+answer the native returns what TU3 returns when there is nothing) and `finished` (whether a HUD group has loaded, a
+presentation group / highlight reel has played, a teleport fade has ended; default: at once). RECOVERED contracts:
+
+* Objective groups are handles (TU3: the cChallengeObjectiveGroup pointer as lightuserdata), the same value as the
+  `ObjectiveGroup` field of every objective message. `MakeObjectives(player = -1, attribName = "Objectives", mask)`
+  reuses the (activity, player) group; `MakeObjectivesFromGroup(player, index (1-based), attribName, mask, flag5, flag6)`
+  always makes one from element `index` of ObjectivesOwned / ObjectivesKilledIt (a challenge_objectives_group whose
+  Objectives are added; its PointRequirement adds the points objective: field name INFERRED); `CreateObjectiveGroup` +
+  `AddObjective(group, RefSpec)`. These natives take no `self`: the activity is the one being delivered to.
+* `ActivateObjectives` 0x82C6D168 by ObjectiveFlow {type, count}: 0 all, 2 the first `count`, else sequential;
+  Disabled -> Active when the objective's activation mode is 0, else Enabled; `objectiveactivate` per objective.
+* Completion (`ForceComplete` 0x82C6F8C0 / evaluation): Complete, `objectivecomplete {ObjectiveGroup, ObjectiveIndex
+  (0-based), RequiresHighlight, IsPointObjective}`, then `allobjectivecomplete {ObjectiveGroup}` when every objective is
+  Complete, then the flow again. All objective messages are queued, never sent immediately.
+  `FailAllObjectiveStatus` only sets Failed; `ResetObjectives` sets Disabled and re-activates; `ResetObjective` does not.
+* HUD groups: `HUD2.CreateGroup(name, count, {eHUDComponent...})`; `cMsgHUDLoaded {GroupHash}` is queued once the
+  group's components have loaded (a group without components never announces itself offline); `HUD2.GetGroupHash(name)`
+  and GroupHash are both float((int32)h), h = 0xFFFFFFFF, h = h * 33 + c.
+* End screen: `FrontEnd.Results_*` and `SetEndChallengeOption(slot, eSk8BEEndMissionOptions)` fill a results model,
+  `OpenContinueRetryDialog` opens it; the answer comes back as `hudcontinue` / `hudretry` (/ `hudcomplete`).
+* Presentation groups: `AddPresentationGroup(self)`, `AddPresentationEvent(group, event struct)`, `StartPresentation`;
+  `cMsgPresentationEventGroupFinished {ChallengePresentationGroup}` queued after the last event.
+* Highlight reels: pins by id; an empty reel completes at once; `cMsgHighlightReelComplete` is sent immediately.
+* `AI.RepositionAI` -> teleport fade -> `cMsgTeleportTransitionFinished` queued; `AI.PinAI / UnpinAI` flag the slot
+  (0 = the career human); `AI.LoadPaths` is a stub returning 0.
+* Simplifications still in managers.cpp (each marked there): fraction objectives are counted like plain ones;
+  RequiresHighlight, the unique-trick group and the failure HAL text come from host queries; the points objective's
+  accumulation is not fed; ActivateChallengeStartObjectives / SetObjectiveStatus do not start the objective's own
+  presentation or indicators.
+
+## 7. The state-graph runtime as ported (RECOVERED rules; trace notes: `tu3-stategraph-runtime.md` in the session notes)
+
+* A state's run-time key is the 64-bit FNV-1 of its Name (`ChangeState` 0x82D05F10, template build 0x82D066E0). Three
+  states are special by name: `global`, `initial`, `complete`.
+* A handler matches a message by the u32 id in its record (6931057318D2132E), never by Name. The id is EventSys::Hash32
+  0x82B92B98 (Bob Jenkins lookup2, a = b = 0x9E3779B9, c = 0xABCDEF00) of the message class name: cMsgStateEnter F0D714B1,
+  cMsgStateExit 67D6355C, cMsgTimerExpired 69572ED6, restartchallenge 1CFE4364, terminatechallenge 112AD959.
+* Delivery (sub_82D05D38): the current state's handlers with that id in array order, then `global`'s; all run. Arguments
+  built once per graph per message: message table, `self`, `vars`, `sharedvars`, `globalvars`; the global `ChangeState` is
+  re-bound to the graph first. TU3 calls unprotected; the port uses pcall and reports `CHALLENGE_LUA error`.
+* A graph is subscribed only to the ids its current state and `global` handle (sub_82D05328); recipients of a message are
+  fixed when routing starts (RouteMessage 0x82D04D48).
+* `ChangeState(name)` is deferred: an event on the same FIFO queue as posted messages (EventSys queue 6), drained once
+  per sim frame after the challenge update, looping until empty (0x82B92890). The transition (sub_82D05980): dropped when
+  the graph is inactive or the state is unchanged; `stateexit` to the old state (synchronous, this graph only, empty
+  message table); unsubscribe; set the key (even when the state does not exist: the graph is then dead until reset);
+  subscribe; `stateenter`; entering `complete` fires the native completion callback.
+* Start (sub_82D051A8): active, queued ChangeState("initial"); a graph that kept a state is only re-subscribed.
+  Reset (sub_82D05250): inactive, unsubscribed, `vars` cleared, no state.
+* `vars`: Lua registry table keyed "0x%016I64x" of the challenge record's key, created with `kActivityID` (that u64 as a
+  float); one per graph; cleared only by reset (not by restart); never saved. For challenge graphs `sharedvars` and
+  `globalvars` are fresh empty tables on every delivery (no retail challenge handler uses them). Progression graphs:
+  `self` = {}, `globalvars` = one persistent table (the only Lua table in the save), one graph at a time, FIFO, each
+  until `complete` (not ported yet).
+* `self` (MultiDataProviderMetaTable__index 0x82D9ED98): the challenges record, then its global data, then its local
+  data; the first whose CLASS defines the field supplies it (absent everywhere: nil). Type table
+  (BuildAttributeTypeTable 0x82D9D100): numbers, booleans, text; enums of the game table as numbers; RefSpec userdata
+  (ClassKey / CollectionKey / IsDynamic, any other name = an attribute of the referenced collection); arrays 1-based with
+  `.Count`; tTriggerVolumeInstanceID as uint64 userdata; struct types as a lightuserdata pointer to the element (natives
+  read them); other types nil.
+* Timers (cChallengeTimerManager 0x82D57960): sim frames (`(int)(seconds * 60.0f)`, times back as frames * 0.016666668f,
+  -1 for an unknown id); a countdown posts `timerexpired {TimerID}` to every subscribed graph on the update that finds it
+  at 0 and is erased at the next update unless ResetCountdownTimer revived it.
+* Activities (cActivityManager): StartMainChallenge 0x82BD0490 (the previous main goes to the pending-reset list; the new
+  graph starts at an update once the host is ready), RestartMainChallenge 0x82BD2008 (`restartchallenge` synchronously at
+  the next update unless told not to), CompleteChallenge 0x82BD2090 (reset pending when global-data field
+  0x122DB7B0F026DBEC is 0 or 3; the host's sub-controllers are told; the graph itself gets no message), terminate
+  (`terminatechallenge` synchronously, then reset). Global activities (the octree of walk-in challenges, suspend / resume
+  around a main challenge) are not ported yet.
+* HOST differences, deliberate: handlers run under pcall; `print` (a no-op in TU3) is shown while tracing; a dispatch
+  that queues more than 100,000 events is cut.
+
+## 10. Rewards, unlocks, the team (challenge/src/progression_rewards.cpp; trace notes `tu3-natives-progression.md`)
+
+All RECOVERED from TU3 (addresses beside each rule in the code and in the trace notes).
+
+* **Completion** (ProgressionManager sub-controller 0x827CDB10, called by cActivityManager::CompleteChallenge with
+  Challenge.EActivityCompletionType: 0 Abandoned, 1 Owned, 2 Killed): `Progression::complete_challenge(id, type)`.
+  Abandoned does nothing. Else 0x827CDDD8 pays: the challenge's global data has two
+  `Observatory::tObservatoryProgressionReward` blocks `{u32 cash, u32 boardSales, RefSpec[] -> progression_rewards}`:
+  block A (field 047ED7FFBB024AB8) on the FIRST completion, block B (67699C4B88712759) for a Killed completion of a
+  challenge that is not Killed yet. Board sales go to RewardData tuples 0 (A) and 1 (B), cash to the balance (tuple 4) and
+  the lifetime total (tuple 5); the board-sales / cash actions are evaluated. Then 0x82C1D878 records the tier
+  (ChallengeStatus level 0 Owned / 1 Killed), evaluates the actions that watch the challenge and takes it off the active
+  list. An Own the Lot activity (global-data field 9233A3E52805D3FC = its parent challenge) pays its parent as Owned when
+  the parent is not completed and every activity of the parent is. Example (data): photo_univ_05 A {0, 7500}, B {0, 1875}.
+* **Unlockables** (Sk8::BE::UnlockablesBackEnd): ONE table for the 13 categories (LOCATIONS 0, CHARACTERS 1, REPLAY 2,
+  EGGS 3, GESTURES 4, CLOTHING_UNLOCK 5, CLOTHING_SPONSOR 6, SKATEPARK_SET 7, ENTITLEMENTS 8, WORLDS 9, CHALLENGES 10,
+  MOVIE 11, DLC_PRODUCT 12), an item = FNV-1 32 of its name. A reward is a `progression_rewards` record (Category and Name
+  through its parent collections): `Unlock(category, FNV(name))`. The saved array (500 slots) is `Progression::unlocks`;
+  the packs' `data/unlocks/*.unlock` lines fill `dlc_unlocks` at every start (never saved).
+* **Natives**: `Unlock.UnlockProgressionReward(name, show)` (unlock + the reward key into the saved "to show" list when
+  `show`, else the transient list of the reward summary), `Unlock.MilestoneEarned()` (a counter that keeps the reward
+  flow pending), `Unlock.UnlockTeammate()` (next team member active; members 1..4 set brand bits 401..404),
+  `TeamBrand.UnlockTier(asset)` (BitIndex of the `challenge_team_brand` record, class in data/db/skatercollections, in the
+  512-bit set), `Notifications101.Show101` (Skate 101 popup; closing it posts cMsgHUDComplete, which the tutorial graphs
+  wait for).
+* **Career start / load**: `game_load()` = SetFlags(4) 0x827CCFA0: every persistent leaf `progression_action` that has not
+  fired is activated (the base `starting_action` and each pack's own starting action), then every active action is
+  evaluated. `activate_unlocked_challenges()` = 0x827CFE50: a `challenges` record whose name is unlocked in category 10
+  becomes active (the presell pack's otl_bbx_01 / 1up_bbpk_01).
+* **Reward screens** (not in the game yet): once a completion set `dirty` and no progression graph runs, a non-empty
+  tracker pins the player and opens FERewardSummary (FE state 64: owned / killed board sales and cash, total, the unlock
+  categories of the transient list); Continue plays the first reward speech, then state 65 (the saved list) and 66 (the
+  teammate popup) while their counters are set.
+* Check: `skate3_progression_run <data> --start --complete tut_sksc_01 --complete ftl_univ_02 ... [--list]` prints what
+  each completion pays and unlocks.
+
+## 11. The game side (viewer/examples/challenge_bridge.hpp, mission_host.hpp)
+
+* `ChallengeBridge` is the deck viewer's `challenge::Host`: it owns the challenge Runtime + Managers, starts the accepted
+  challenge's graph, adopts MissionHost's objective runtime (the predicates keep running on the real telemetry), posts the
+  game's messages (cMsgWipeout; cMsgTriggerEnterCollision for the leader in FTLEndVolume and the player in the boundary
+  volumes; cMsgHUDContinue / RestartMainChallenge + cMsgHUDRetry from the end dialog; cMsgAbandonChallenge from Quit), and
+  exposes what the graph asked for (pins, HUD components, timers, central messages, the end dialog, the result).
+* MissionHost in retail-graph mode: `graph_won` (the result presentation edge: `presented_wins()`), `graph_failed`,
+  `graph_completed` (the career, after the end dialog's Continue reached `complete`), `graph_abandoned`,
+  `graph_reposition` (a restart places the player and leader again through the accept edge).
+* `skate3_challenge_bridge_check <data> <id> [...]` drives both without the renderer; `--all` runs every catalogue
+  challenge (2026-11-14: 100 of 545 end Owned: films, follow, Hall of Meat, tutorials, 1-Up; where the other families stop
+  is in the session notes `bridge-sweep-20261114.tsv`).
+
+## 12. Own the Lot and the DLC templates (2026-11-14 evening)
+
+* The lot (`own_the_lots`, graph `freeskate`) has an empty graph: one `initial` handler that returns. Its activities
+  (`freeskate_activities_*`, graphs `freeskate_ol_gap_tag / accumulation / trick_list / simultaneous_trick / survival`,
+  ChallengeType 42, Global 0) carry the play; the lot is paid as Owned when every activity of its
+  `OnlineFreeSkateActivities` list is completed (0x827CDB10; `Progression::index_lots`). Contracts: session notes
+  `graphs\freeskate-contract.md`, `graphs\freeskate_ol-contract.md`.
+* RECOVERED from the data: an activity's parent field `9233A3E52805D3FC` is a ClassRefSpec (16 bytes, the key FIRST; the key
+  is the hash of the lot's record name). `OTL.GetOTLChallengeParent(self.Name)` (0x82857190) returns the lot's `self`; the
+  scripts read `.Name` and `.OnlineFreeSkateActivities` from it. The survival activities name a lot that does not list them
+  (not offered); `otl_ind_01_*` name no lot at all (the retail script would dereference nil).
+* The activity's objective group is `Objectives.MakeObjectives(0)` over `challenge_global_data.Objectives`; in a one-skater
+  session the simultaneous-trick graph replaces it with `MakeObjectives(0, "ObjectivesSolo")`. The catalogue gives the
+  activity that list as its group (ObjectivesSolo when the record has one).
+* The graphs ask `ChallengeStatus.IsChallengePassed(name)` about the lot and every sibling (progress message
+  `ID_CHALLENGE_OTL_ACTIVITY_PROGRESS` n / count, the More Activities option) and `Trick.GetCompletedSequenceScore(0)` /
+  `GetCompletedSequenceGrindDistance(0)` while handling the objective message of a completed sequence (accumulation,
+  simultaneous trick): the bridge answers from the career and from the player's last sequence.
+* INFERRED (TU3's activity list UI is not traced): the lot's sign-up starts its next not-completed activity (the first when
+  all are done). The end screen's More Activities (option 18, 825F13F8) is the Continue path plus
+  `SignUp.SetAutoSignUp(<lot>)`: the lot's sign-up opens again.
+* RECOVERED from the packs: a DLC record's parent template is in one of its pack's own vaults
+  (`data/db/dlc_mmcn_local_data_framework`, `data/db/dlc_dwgh_local_data_framework`,
+  `data/db/challenge_local_data/dlc_play_freeskate_activities_*`, the packs' banks). `ChallengeDb::parent` searched only the
+  record's vault and the three main vaults, so every DLC challenge lost its inherited fields (TimeLimit read as nothing: the
+  pack's lot activities timed out in the first frame). Now the pack vaults are searched (once per class and key).
+  `skate3_challenge_db_check <data> --challenge <id> --field <Name>` prints where each record gets a field.
+* Headless state: `skate3_challenge_bridge_check <data> --all` 303 of 545 end Owned / Killed (was 180); the full career with
+  every lot activity pays all 17 lots (board sales 2,083,191, 9 milestones, 141 unlocks, no stalled graph).
+
+## 13. Pro 1-Ups, trigger labels, the story's teleports (2026-11-14 evening)
+
+* The career's 1-Ups are the six pro ones (`1up_dwtn_01`, `1up_dwtn_05`, `1up_univ_01`, `1up_sksc_01`, `1up_bbpk_01`,
+  `1up_dwgh_01`: a `Competitors` entry, `ProGoesFirst`); the other 1-Up records are Party Play events. Contract: session notes
+  `graphs\1up-contract.md`. The graph makes one objective group per skater (`Objectives.MakeObjectives(id)`) over the shared
+  list `1up_sequence_anywhere`, whose predicate is `return true`: TU3 evaluates it in the SequenceComplete pass
+  (OnSequenceComplete 0x82C6DB50), so it means "a landed sequence". The port polls predicates every tick, so in the
+  challenges whose graph groups the list itself (`Mission::graph_group`: 1-Ups, Own the Lot activities) an always-true
+  predicate counts only on the tick a sequence is landed without a wipeout (INFERRED).
+* `Objectives.ResetObjective` on a completed objective makes it live again (INFERRED from the 1-Up and Domination graphs,
+  which reset the objective after every `objectivecomplete` and add several sequences up).
+* The pro's run is a SCORE MODEL, a stand-in (INFERRED; TU3 plays a recorded pro path whose tricks score through the trick
+  system, times `AI.SetScoreBiasMultiplier`): three landed sequences across the run whose total is
+  base(level) x bias x (0.92 .. 1.08), base from the challenge's own `AIPathScoreThresholdMedium / Hard / VeryHard / Extreme`
+  (Easy 0.55 M, Medium 0.9 M, Hard (H + V) / 2, VeryHard 1.1 V, Extreme 1.25 X). The graph itself raises the level from the
+  player's last run score. Each landing completes the pro's group and `Trick.GetCompletedSequenceScore(id)` answers it.
+  Headless: `skate3_challenge_bridge_check <data> 1up_dwtn_01 --frames 30000 --sequence-every 500:1400 --choice 29000:continue`
+  ends Owned (the pro takes three letters).
+* `ObjectiveTrigger.EnteredVolume / IsInVolume (guid, "<district>|<name>")`: the label is the editor's; TU3 looks the id up
+  (0x82C65438). Some DLC records carry another district's label, so only the id decides now.
+* Progression `Events` type 8 {locator, world} (the story's teleports: after the baton pass, to the DIY park, back from the
+  park flyby, to a billboard ...): applied when the end screen is left and no auto sign-up follows (the sign-up arrival
+  places the player otherwise): Actor::Teleport in the same world, a world load into another (as the walk-in teleports).
+  The other event types (NIS 5, FMV 64, achievement 28, map tutorial 68) still finish at once.
+
+## 14. Contest AI scores, the score rows, the player's scoring feed (2026-11-14 night)
+
+* Contests (`contest_shared`: street, vert, demos; 29 challenges, 72 rounds; per-round table and message contract: session
+  notes `graphs\contest-ai-scoring-contract.md`). Solo rounds: the script sets each AI's score itself
+  (`Random.GetRandomNumberRange(SoloRunAIScoreMin, SoloRunAIScoreMax)`; several records store the range descending, which
+  TU3's formula handles and the port's clamp did not: every solo AI scored exactly Max; fixed). Rounds where everybody skates:
+  the graph only sees each skater's own `cMsgSequenceBegin / cMsgSequenceComplete / cMsgAirCompleted / cMsgGrindCompleted`
+  and spot-volume trigger messages. The port's challenge riders do no tricks, so `ChallengeBridge` posts those messages from
+  a MODEL (INFERRED, a stand-in): per AI and round 4 sequences (cumulative) or 3 attempts (best single); round total =
+  family rate x RoundTime, the rate (points per second) taken from the solo ranges of the same family (street University /
+  Downtown 22-39, vert 44-67, street Industrial and demos 83-167, vert Industrial 56-94, Maloof 48-68, skate.Park 5 500-686,
+  Danny Way DLC 300-400); best-single rounds 0.45 of that (the tuning knob); the metric rounds (air height / distance,
+  grind length: no number in the data) plain ranges in metres. Posted values are divided by `AIScoreAdjustment` (the script
+  multiplies an AI's points by it). Result rule (script): rank points per round, win = the local total equals the best.
+* RECOVERED from the scripts: `cMsgAirCompleted` / `cMsgGrindCompleted` carry `Wipedout` as a NUMBER (`== 0` in
+  contest_shared, `== 1` in skate), `cMsgSequenceComplete` as a boolean. The port sent a boolean in all three: the player's
+  airs and grinds never counted in the contest's metric rounds. Fixed.
+* The player's answers the contest needs: `Trick.GetNumTrickType(0, type)` from the trick groups of the sequence's tricks
+  (by name; fallback a grind / any air), `Trick.GetCompletedAirHeight(0)` from the scoring telemetry,
+  `Trick.GetCompletedAirHorizontalDistance(0)` from take-off to landing (HOST measure).
+* Score HUD: the DPO HUD (title + one or two numbers) and the leaderboard HUD (value + rank per skater) of the graphs are
+  shown as extra rows of the objective box until their HUD movies are ported (HOST): the 1-Up's leader / run score and
+  letters, an Own the Lot target, contest standings. Central messages with `{0}` / `{1:points}` placeholders are filled from
+  the graph's arguments. Objectives with `DisplayInHUD` false have no row.
+* Seen in the game (hidden runs `oneup1`, `contest2`): a pro 1-Up through two rounds; a street contest's first round.
+
+## 15. The story's movies and the milestone pages in the game (2026-11-14 night)
+
+* Progression `Events` type 64 (FMV, 0x822FFF70: `FrontEndState_MoviePlayer::mMovieKey = hash64(arg1)`, FE state 24).
+  RECOVERED from the data: the key is an `fe_movie` record of `data/db/skatercollections`; its `FileName` is the movie file
+  (`<FileName>_english_ntsc.vp6` under `movies\`), its `volume` the level. The four story movies: `skate_park_flyby` ->
+  `skate_park` (after DIY Skate Park), `create_industrial_intro` (milestone 2), `create_plaza_intro` (milestone 4),
+  `filmer_end_outro` -> `film_ender_outro` (the final milestone: the ending); `create_stadium_intro` with the Monster contest.
+* The game plays them when the end screen is left, before the rewards overlay, the story's teleport and the next sign-up
+  (TU3 runs the progression graph's events before the reward screens): the startup viewer's movie reader
+  (`viewer/src/startup_movie.hpp`: VP6 through FFmpeg on PATH, EA-XA audio), the picture in a reserved UI texture drawn over
+  everything, A / Start skips. HOST stand-in for the FE movie player state. `--play-movie <fe_movie name>` plays one at
+  frame 200 (test hook).
+* FE state 65 (`screens/unlock/unlock_milestone`): one page per reward the progression saved with
+  `Unlock.UnlockProgressionReward(name, true)` (the board-sales milestones); `FERewardSummary.GetMilestoneUnlockInfo()`
+  gives the names / icons / descriptions. It opens after the rewards overlay; A pages it and leaves after the last page,
+  which clears the saved list (0x826504E0 / 0x827CD150). `--test-milestone <reward>` shows one (test hook). The teammate
+  screen (state 66) is not ported.
+
+## 16. The whole career in the game; what the story reaches (2026-11-14 night)
+
+* Test hook `--career-complete all` (or a comma list): at start-up, pass after pass, every challenge the retail career has
+  made available is completed (Killed It) through `Progression::complete_challenge`, as if played: a lot through its listed
+  activities, an Own the Spot once discovery is allowed, never a Domination (it cannot be won). When nothing new opens the
+  hook prints what it never reached, and from presented frame 200 the game presents what the completions queued. On a new
+  profile (hidden run `ending2`): 304 challenges in 8 passes, all 17 lots paid, the five movies in story order
+  (`skate_park_flyby`, `create_industrial_intro`, `create_plaza_intro`, `filmer_end_outro` = the ending,
+  `create_stadium_intro`), the milestone pages, then the story's last teleport by a world load.
+* What the story never reaches (42 catalogue challenges; RECOVERED: no progression action or group activation names them):
+  `film_dwtn_08`, `film_dwtn_cplaza_01`, `hom_dwtn_05_sp / 07_sp / 09_sp`, `photo_dwtn_07`, `race_dwtn_03` (its `_ol` twin is
+  the career's), `race_dwtn_01_ol`, `street_dwtn_04`, `vert_dwtn_03`, the six `*_ind_01` placeholders and `ots_ind_01`,
+  `hom_indu_05 / 06`, `tut_school_01`, `tut_skpk_dwtn_01`, `tut_skpk_indu_01`, `tut_sksc_09`, `tut_univ_02`, `film_univ_06`,
+  `photo_univ_09`, `street_univ_03`, `vert_univ_03`, and the 15 location 1-Ups (Party Play events).
+* RECOVERED: progression group `race` = `race_dwtn_02`, `race_indu_01 / 02 / 03`, `race_univ_02 / 03`, `race_dwtn_03_ol`; the
+  action `race_series_complete` (7 of the group) opens the last race `race_univ_04`. The port had refused every `_ol` id, so
+  the last race could never open. The rule is gone: the other online variants are never made available by the career.
+* Own the Spot: not activated by the progression. TU3 (`cChallengeOtsDiscoveryManager`; session notes
+  `tu3-walkin-activities.md`): `Discovery.AllowDiscovery` (the action after `photo_anyw_11_complete`) enables discovery; a
+  spot is discovered when the player is inside its `OTSTriggerBoundary` with no challenge running; an undiscovered spot has no
+  sign-up and no map row. The port now does this (`Mission::spot_trigger_volume_id`, `RetailCareer::discovery_allowed /
+  discovered / discover`, `MissionHost::career_available`). HOST gap: TU3 saves the map; here "allowed" is also derived from
+  `photo_anyw_11` being completed, a completed spot counts as discovered, the rest lives for the session.
+* The popups a progression graph waits on (`Popup.ShowYesNoPopup`, `Notifications101.Show101`) are shown on the game's popup
+  (popup/sk8popup) when a player is there; a hidden run answers them at once (No / closed). The Skate 101 note on that popup
+  is a HOST stand-in for FE state 30.
+* Save and reload of the whole career (hidden runs `save2`: `--career-complete all` on a new profile, then a second start on
+  the same scratch profile): 321 completed challenges, 165 unlocks, 5 team members, the brand tiers, the rewards still to
+  show and 24 discovered spots are written to SKATER.P / the career file and load back. The Own the Spot discovery map is
+  the save's own `cChallengeDiscoveryManager` section (0x5F4CAD58: challenge key -> 1 Discovered).
+
+## 17. The story's popups and the teammate screen in the game (2026-11-14 night)
+
+* Seen in the game (hidden run `popup1`, `--career-popups on`): the Skate 101 note of `tut_sksc_01` on the game's popup with
+  the game's text; the progression graph waits until it is closed, then shows the next one.
+* FE state 66 (`screens/unlock/unlock_teammate`, "New Teammate!"): shown after the milestone pages when the story signed a
+  teammate (the RewardTracker's teammate counter). Natives: `TeamManagement.GetTeamData / Unlock_GetTeammateToEdit /
+  GetIsUnlockScreenInTransition`, a global `GetPlatform`. Movie states: 1 (set up, intro), 0 (sign team member), 10 (photo).
+  HOST: its three rows (Customize Teammate, Preset Skaters, Continue) all continue: creating or picking the teammate's
+  skater there is not ported (the Team screen does it), and the teammate's photo is not loaded. Leaving it clears the
+  tracker's saved part (0x827CD150). `--test-teammate 1` shows it (test hook). Seen in the game (run `teammate1`).
+
+## 18. Cutscenes (NIS), stage 1: the scene cameras (2026-11-14 night)
+
+Survey with the TU3 code read on a copy of the database: session notes `nis-survey.md` (data layouts, the original player's
+flow, a staged plan).
+
+* RECOVERED: a cutscene is not an attribute-database record. `miscboot.big data/scene/scene_000.bin` is the scene directory
+  (`Sk8::Scene::SceneBinDirectory`: 503 scenes of 104 bytes with name hash, type, location, direction, length, cast count; 1282
+  cast entries of 180 bytes with the character, its category and its clip); `scene.big data/scene/ice_000.bin` holds each
+  scene's camera take and its effect / audio channels by scene hash (`h = -1; h = h * 33 + c`); `scene.big scene/anim/*.abin`
+  the actors' clips. A challenge's `tNISPlaybackDefinition` starts with the scene name.
+* The story's cutscenes (progression Events type 5; TU3 `RunBasicNIS` 0x8285E968): `02_Reda_Passes_Baton` (9 cast),
+  `03_Reda_Leaves_Shingo` (3), `Create_start_intro` (0), `04_Meet_Photographers` (8), `billboard_1..5` (0),
+  `06_Coach_Frank_Intro` (2). Challenge graphs ask for theirs with `NIS.EnterNISUsingDefinition` or as event type 5 of a
+  presentation group (`ChallengePresentation.StartPresentation`): spot / film / photo intros and fly-throughs are
+  camera-only (51 of the 74 scene names the challenges use); race start / end celebrations have a cast.
+* STAGE 1 in the game (HOST player, `main.cpp` StoryNis): the scene's camera take is played (the take reader of the trick
+  guide reads any scene), the HUD is not drawn, the player is pinned, A skips after 2 s, the world streams around the camera.
+  A story cutscene plays in the movie queue's order when the end screen is left; a challenge's cutscene plays when its graph
+  asks and the graph waits for it (`cMsgNISChallengeNotify` / the presentation group's finish) - only when the scene has no
+  cast (the directory says so); a scene with a cast still finishes at once there.
+* NOT YET (stages 2+): the cast (actors posed by the scene's clips; blocker: the clips' face part has scale channels the
+  RAW decoder does not read), the ICE audio / speech / letterbox / fade channels. So the four story scenes with a cast play
+  as their camera move without the actors.
+* Seen in the game (hidden runs): `nis1` `billboard_1` (7 s, the Hartley Stadium billboard), `nis3` accepting `ots_univ_01`
+  plays `ots_univ_01_intro` (7 s) and the graph goes on. Test hook: `--play-movie nis:<scene>`.
+
+## 19. Every catalogue challenge accounted for: story or not (2026-11-14 late)
+
+* The story's challenge list is `research/career_story_ids.txt`: the 304 `CAREER completed <id>` lines of a game run with
+  `--career-complete all` on a new profile (every challenge the progression makes available, pass after pass). With the 17
+  lots (paid through their activities) that is 321 of the 545 catalogue records.
+* `research/CAREER_CHAIN.md` now has a Story column and a summary (`tools/challenge/career_chain_table.py sweep.tsv doc
+  research/career_story_ids.txt`). All 321 story records run start to finish in the headless sweep. The other 224 are not part
+  of the career: Party Play / online events (spot battles, Hall of Meat battles, S.K.A.T.E., 1-Up and domination online
+  twins), free-skate locations and teleporters (walk-in records with no result), survival activities no lot offers, and
+  records no progression action ever activates.
+* RECOVERED game fix: the career's Downtown race `race_dwtn_03_ol` had no trigger volumes in the port's catalogue (its
+  trigger group is filed under the single-player twin's name). An `_ol` record now takes its twin group's volumes, so the
+  race's gates and finish exist in the game.
+* Sweep test player (tool only): rides a race's gates in number order then the finish; scores any accumulation-graph
+  activity, a grind length included (`otl_indu_03_tag_01`); in a timed-run contest round (`Contest.eRunType` 3 / 4, where
+  TU3 voids the score if the round timer ends before the run's end volume) visits the challenge's volumes after 20 s
+  (`vert_univ_04`).
+
+## 20. Cutscenes, stage 2: the cast (2026-11-14 late)
+
+Map of the port's character pipeline for this: session notes `nis-actors-pipeline.md`.
+
+* RECOVERED (scene_000.bin, read at run time): after the 503 scene rows come 1282 cast entries of 180 bytes: character name
+  (`current_player`, a marquee.big recipe, a livingworld entity or prop), category, the clip file under `data/` in
+  scene.big, the clip name, an offset and a clip start time. The scene row holds the scene's location.
+* RECOVERED (the clip files): a clip is a delta over the bind pose record named after the character (`GIOVANNI_REDA_PROP`,
+  `CAC_MALE` ...), every rig has the same bind, the units are metres; the hips carry the motion (TRAJECTORY is identity).
+* INFERRED, checked by eye: an actor's world = translation to the scene's location x the clip as authored (no turn): the
+  scene camera then frames the actors (`02_Reda_Passes_Baton`: Reda 3.4 m in front of the camera's first position).
+* In the game (HOST player, `main.cpp` StoryNis / NisActor / CutsceneActor):
+  * a marquee cast member is its own model instance, built from marquee.big like the challenge leaders, loaded with the
+    world for the story scenes still ahead (`film_univ_05` -> `02_Reda_Passes_Baton`, `ftl_univ_03` ->
+    `03_Reda_Leaves_Shingo`, `film_skpk_univ_01` -> `04_Meet_Photographers`: 8 models on a new profile) and for the
+    `--play-movie nis:<scene>` hook; posed each frame by `lw::ClipBank` (from the clip file's bytes) + `lw::Binding`;
+    hidden when the scene ends;
+  * `current_player` is the live skater (TU3 `InstanceCharacter` 8282C9A0 borrows his presentation entity): his skin
+    follows the CAC clip, his board the clip's `SKATEBOARD_ROOT` bone.
+* A female created skater plays the scene's `_Female` file (TU3 828248E8 swaps `_Player` / `_Male` in the file name).
+* NOT YET: the pedestrians
+  and props of a cast (`livingworld`: 4 distant passers-by in 02, the props of 04), the procedural twist joints, speech
+  (EALayer3 not ported), the cutscenes a CHALLENGE asks for when they have a cast (race start / end celebrations with
+  `dynamic` members still finish at once).
+* Fades (RECOVERED, session notes `nis-fade.md`; in the game): every fade is 1.0 s, linear (`StartTransition`
+  0x82795720). `RunBasicNIS` fades to black, the scene fades up while it already plays; `StopNIS` 82820978 fades to black,
+  unloads the scene at full black, gameplay fades up; a skip takes the same path; PHOTO_OUTRO scenes have no fade. HOST:
+  replay / film scenes bloom to white in TU3, the port fades them to black too.
+* Letterbox (RECOVERED): bar height = 0.125 x the take's LETTERBOX element (`ICEUserChannelLetterBox` 0x82677BA8), and NO
+  take of ice_000.bin keys it (scan of every take), so no scene has bars; `FrontEndState_NIS` loads no movie.
+
+## 21. The story's presentations keep their order across teleports (2026-11-14 late)
+
+* RECOVERED (the progression graphs' deferred event lists, in firing order): `film_univ_05/trigger_baton_pass` = cutscene 02
+  then a teleport in University; `ftl_univ_03/trigger_reda_leave` = cutscene 03 then a teleport to the training park
+  (`dist_startpark_progression`); `ftl_univ_03/trigger_startpark_intro` = cutscene `Create_start_intro`;
+  `tut_skpk_univ_01/initial` = the movie `skate_park_flyby` then a teleport back to University;
+  `tut_skpk_univ_01/meet_photographers` = cutscene 04, an achievement, a teleport in University. So a teleport sits BETWEEN
+  presentations: `Create_start_intro` plays in the training park, 04 plays in University.
+* In the game: `RetailCareer` keeps the teleports in the presentation queue; a pass of the Continue tail plays the movies /
+  cutscenes up to the next teleport, the teleport is applied (in place or by a world load), and the rest plays after the
+  arrival (HOST timing: one second of idle gameplay, no reward screen open; TU3 goes on under its load fade). The cast of
+  the cutscenes still queued is loaded with the new world.
+
+## 22. Unlock accounting, the teammates, and the first playtest (2026-11-14 night)
+
+* UNLOCKS, every one accounted for: `research/UNLOCK_ACCOUNTING.md` + `research/unlock_accounting.tsv` (survey of the retail
+  data against a full story run). 261 named unlockables in 13 categories; the story grants 162 (+3 reward-display
+  placeholders = the 165 of the full-career check). The other 99: 43 are TU3's NEW-PROFILE seeds (reset routine 0x825046B0:
+  7 characters, 36 gestures), 28 come only from DLC pack `.unlock` files, 3 from DLC or a graph the story never fires, 10 are
+  cheat / promo / online, 15 are referenced by data and granted by nothing found (dev / test tags, promo park pieces, four
+  location names). Nothing the career grants is unreferenced.
+* DONE from it: a new profile (no UnlockablesBackEnd in SKATER.P) now gets the 43 starting unlocks, as TU3 seeds them when a
+  profile is created (`main.cpp`, UNLOCK_SAVE new profile). INFERRED: the records' "new" byte.
+* OPEN from it (not traced in TU3): the actions `otl_complete` (reward `skate_ambassador`), `tutorial_unlock_complete`
+  (`cac_path_tutorial`) and `branding_level_10_complete` (logo tier 10) never become active in the port; `cac_path_adfilm`
+  needs the ten team films below; `filmpack` / `SKATE_SHARE_PACK` / world and location locks are granted but nothing in the
+  port reads them; `cac_shoe_emerica_promo` is granted as CLOTHING_UNLOCK while the part gates on CLOTHING_SPONSOR.
+* THE TEAM FILMS: the catalogue left out the ten `film_anyw_*` records (template `anywhere_films`, no world stream), the
+  teammates' films the progression activates when teammates join. They are in the catalogue now (555 challenges); they start
+  and run headless (`challenge_running`, no missing native). NOT YET: played or completed anywhere, and
+  `research/career_story_ids.txt` / CAREER_CHAIN.md predate them. `skate3_retail_catalog_check --left-out` lists every
+  challenge row the catalogue does not hold (138 of 683: class templates, the DLC rows whose world stream no archive ships).
+* A NEW TEAMMATE'S SKATER (TU3 state 66, session notes `tu3-teammate-unlock.md`): when the "New Teammate!" screen is ready
+  and the teammate's Create-A-Skater slot is empty, TU3 installs a random one of ten presets
+  (`data/cacrecipes/SavedRecipe<0..9>.bin` in miscload.big). The port does that when the screen opens and writes SKATER.P.
+  NOT YET: the name keyboard every row opens first, Customize Teammate (Create-A-Skater on slot t), the Preset Skaters list,
+  the portrait.
+* FIRST PLAYTEST (the user, PCU Tour `ftl_univ_02`, 2026-11-14 22:30): "Reda's animations are extremely jittery and buggy
+  and the distance is completely off; if you go back to the start he bugs out". Found: the challenge code took the DECK as the
+  player's position for the follow distance, the leader's rubber band, the trigger volumes and the world view, and the
+  board lay behind the on-foot player. Now the skater's own position (hips less the bind hip height) while he is off the
+  board. The Challenge Map row showed the raw `{0:distance.1}`; it is formatted now. NOT CONFIRMED by the user yet; Reda's
+  animation while he waits, the restart, and the board left on the ground after a dismount are still to be looked at.
+* A cutscene take authored around the player (the race win highlight, SPACE 2 / PlayerHips) now gets the skater's position.
+
+## 23. The unfired unlock actions are retail's, the team films, the teammate's name (2026-11-15)
+
+* THE THREE UNLOCK ACTIONS THAT NEVER FIRE (session notes `tu3-unfired-actions.md`; TU3 82C1CA48 / 82C1BF50 / 827CEA60 /
+  82C1C178 / 82C1C698 / 82C1D878 decompiled and compared): the port's activation and trigger evaluation MATCH TU3, and the
+  three do not fire in the original either.
+  * RECOVERED: only 5 actions carry the persistent flag (`starting_action` and the four DLC starting actions); TU3 activates
+    an action by that flag, by a Lua `ActivateAction` (all 173 call sites use literal names), by the saved pending list,
+    or by one native hard-code (`public_starting_action`, the demo). A new career has 25 active actions in the port = the 25
+    pending actions of real fresh-career saves. Trigger kinds 0..5 match (the data uses 0, 1, 2, 5).
+  * `otl_complete` (reward `skate_ambassador`): never activated, and unsatisfiable: seven of its eleven kind-1 thresholds
+    exceed the size of the pool they count.
+  * `tutorial_unlock_complete` (`cac_path_tutorial`): never activated by anything (INFERRED: a retail omission).
+  * `branding_level_10_complete` (logo tier 10): activated, but its trigger is kind 5 = the CASH balance (the other twenty
+    levels are kind 0 = board sales): a retail data typo; `research/SAVE_CAREER.md` has it pending in 257 of 259 real saves.
+  * So these stay as they are (TU3 is the truth). The other never-fired actions with a graph belong to the demo, press and
+    public chains, the Danny Way test actions, or waited on the team films (below).
+* THE TEAM FILMS are startable: `MissionHost::anywhere()` covers `anywhere_films` like the Anywhere photos (no location,
+  started in place from the Challenge Map). A new-profile whole-career run completes 314 challenges, the ten team films
+  included, which lets `team_film_unlock_complete` / the completionist actions count them. Story = 331 of 555 records
+  (`research/career_story_ids.txt`, CAREER_CHAIN.md).
+  * Their objectives (RECOVERED, session notes `team-films-diagnosis.md`): each sub objective is one landed sequence with a
+    `multi_trick` trick (a bail, going off the board or using the session marker resets it); a master "Do any N tricks"
+    (N = 2..6) counts them; `film_anyw_11` is a single "Do any trick". No teammate, filmer, volume or locator.
+  * Two defects kept them from completing, both fixed: their `challenge_objectives_group` record lives only in the vault
+    `data/db/skatercollections`, which `ChallengeDb::follow` did not search (the graph's group was empty); and seven films
+    list the same objective record several times, which the catalogue de-duplicated (each repeat is now its own objective,
+    named `<name>@<n>`). All ten complete in the sweep (all 331 story records do), `team_film_unlock_complete` fires in the
+    full-career check and grants `cac_path_adfilm` (166 unlocks), and `film_anyw_11` runs in the game (hidden run tfilm1:
+    the objective box "Team Film Part 01 / Do any trick").
+* THE NEW TEAMMATE'S NAME: every row of the "New Teammate!" screen first opens the keyboard "Enter Skater's Name" (TU3
+  OnMenuSelect 8264FB90), the entry popup of the Team Management names; the accepted name goes to the TeamData member record
+  t-1 (OnUpdate 8264F750) and the row then runs (HOST: every row continues). A scripted hidden run is not asked.
+  FIXED with it: `save_hooks::read_team / collect_team` treated member record 0's name as the player's and wrote the
+  player's name there; in TU3 record t-1 is teammate t's name (825C38F0; 146 of 148 real saves, research/CALL_SKATER.md)
+  and the player's name is ProfileData's only. The team screen no longer overwrites teammate 1's name.
+
+## 24. Contest win celebrations, first cut (2026-11-15)
+
+Trace: session notes `tu3-celebration-scenes.md`.
+
+* RECOVERED: a won single-player contest with an `OutroNIS` (28 story challenges: `Sk3_Win_Med_3_Stoked`,
+  `Sk3_Win_Med_2_Surprised`, `Sk3_Win_Big_2_Number1`, `Online_Celeb_*`) submits the standings' characters and plays the
+  scene at the definition's LocationOverride. The scene's frame is `ComputeTransform` 0x825316E8: Z = -normalize(direction),
+  X = normalize(up x Z), Y = Z x X with up = (0,1,0), translation = location; the default direction (0,0,-1) is the
+  identity (what the story scenes already used). A take keyed in the scene frame (ICE SPACE 3: every celebration take) and
+  every actor are carried into the world by that frame. `dynamic` cast entry k is the k-th submitted character (standings
+  order: entry 0 is the winner); entries past the submitted count are not shown; the entry's own name is unused. The crowd
+  is 19-20 `livingworld` entries with their own offsets, orientations and start times. Black fade, skippable at once,
+  the end sends `cMsgNISChallengeNotify {1}` and the graph completes the contest without a dialog.
+* In the game: `NIS.EnterNISUsingDefinition` hands the override to the game (`ChallengeBridge::nis_override`), `main.cpp`
+  builds the frame (`career_story_scene_matrix`), carries a SPACE 3 take by it, and the PLAYER plays the winner's clip
+  (the scene's first `dynamic` entry; the clip files' bind pose record is `SK83_TPOSE`). Seen (hidden run celeb1,
+  `--play-movie nis:Sk3_Win_Med_3_Stoked`, which plays a celebration where the skater stands): the camera frames the
+  winner's celebration; all 103 skin joints bound.
+* NOT YET: the other standings' skaters (TU3 spawns the contest opponents as visible AI skaters, the port scores them
+  as models; their names are `ai_characters` records, 24 distinct pros), the crowd, the entries' own offsets, the
+  immediate skip of scene type 27. `Win_Med_3_Stoked` / `Win_Med_2_Surprised` (race_indu_01 / 02) are not in the scene
+  directory at all (RECOVERED) and finish at once, as in retail data.
+
+## 25. The contest standings box and results table are the game's movies (2026-11-15)
+
+Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's data objects; dumps beside it).
+
+* RECOVERED: the Leaderboard HUD (HUD2 component 10) is `screens/hud2/leaderboardhud` (screen 49), the DPO HUD (component
+  15) `screens/hud2/dpo` (52); the results table with the Continue / Retry buttons is `hudComponents/endchallengeoptions`
+  (screen 33: a WIN with at least two rows; a loss opens `challengefailed_small`, a 1-Up `challenge/throwdownresults`,
+  teams `endchallenge_teams`). TU3's leaderboard state object always exists, so `FrontEnd.Results_*` always write; rows go
+  into the block that is active at the call (final standings / a round's results); the contest graph fills Final and then
+  Round, so the screen opens on the round's table and Next shows the final standings. The table IS the dialog.
+* In the game:
+  * `LeaderboardHudScreen` (assets/hud_leaderboard) runs the retail standings movie from the graph's
+    `LeaderboardHUDInit / SetInt / SetFloat / SetRank / SetVariantString` values (title, variant, ranked rows, the player's
+    row highlighted); the text rows in the objective box are gone.
+  * `ChallengeBridge` keeps the two results blocks (`Results_SetActiveResultsMenu / SetNumPlayers / SetMainTitle /
+    SetResultsMenuType / SetColTitle / SetPlayerData / SetPlayerStatus / SetPlayerTime`); a won dialog with two or more rows
+    opens `EndChallengeScreen` on the table movie (`set_tables`; Next / Previous page between the round and the final table).
+  * A contest's opponents are named after their pros (the 8-byte `Competitors` items are string offsets of `ai_characters`
+    names; HOST: the name without its variant suffix).
+  * Test flag: `--challenge-test-sequence FRAME:SCORE[,..]` lands scripted sequences (to win rounds in hidden runs).
+* Seen (hidden runs lbhud1 / lbhud2 / table1, `street_univ_01`): the standings box "Carverton Shredathon / Solo Run" with
+  Kalis, Reynolds, Puig and the player; after the round the table "Round Results" (Rank / Name / Score; Player 5,000,
+  Kalis 3,374, Reynolds 3,077, Puig 2,706) with A Next and B Highlight Reel.
+* The DPO HUD (HUD2 component 15) is the retail `hud2/dpo` movie too (`DpoHudScreen`, assets/hud_dpo): title, "a / b"
+  texts by `eDPOFormat`, the status states, stacked above the standings box by `_global.LeaderboardHUD_Height`. Seen (hidden
+  run dpo1, `1up_univ_01`): "Cardiel 1,133 / 0 pts" above "John Cardiel - 1-Up" with the 1-UP letter strips. The local
+  player's row carries the profile name (the Team Management screen's player name).
+* WHOLE CONTEST in the game (hidden run contest1, `street_univ_01`, scripted scores and accepts): round intro fly-through,
+  two rounds each ending on the results table, the win, the celebration `Sk3_Win_Med_3_Stoked` at the definition's
+  LocationOverride with the player as the winner, completion with the reward (board sales 10,000). HOST deviation seen:
+  after the celebration the host still opens its small Continue / Retry screen (TU3 completes without a dialog).
+* INFERRED / HOST: the number grouping (commas), the no-variant text, `NumberToDistance` without a unit, the DPO distance
+  text. NOT YET: the 1-Up result screen (24), the team result screen (35), Highlight Reel; paging from the round table to
+  the final standings was not confirmed by eye.
+
+## 26. The user's second playtest: eleven reports (2026-11-15, commit db20743)
+
+The user played `career-story.bat` (build 437d925) and reported eleven things. Causes and changes; everything below was
+checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..moa4).
+
+* **Movin' On Up (`film_univ_09`, Start Park) arrived as a T-pose, "no menu"** (REPRODUCED, run moa1: 0 physics ticks in the
+  scene). The auto sign-up's arrival opened the poster on frame 0 while the story's presentations behind the teleport
+  (`Create_start_intro`) were still queued. The poster is modal, the simulation is held, the skater never got a pose, and
+  the scene then played over the hidden poster (pad presses reached the poster). Now the arrival's sign-up waits until the
+  presentation queue is empty and gameplay has faded up (`RetailCareer::events_pending`, `deferred_signup` in main.cpp).
+  The poster's view is the challenge's own sign-up camera (the gap between the ramps), not the skater.
+* **No outline / arrows for the dumpster** (RECOVERED, session notes mission-pres-report.md). `tut_univ_01` has no
+  presentation geometry. The visuals are objective-level VisualIndicators of the challenge's objective records: two
+  `left_chevron` ribbons, the kind-1 box spline `2C7017070026004F` around `tut_univ_01_target_volume_01`, an `arrow` over
+  dumpster 1002, and an `arrow` over the target for the next objective. The port already draws these, but
+  `retail_catalog.cpp` looked the group's volumes, locators and splines up under the challenge id while the missions.big
+  group is the ASSET GROUP of the challenge's Location (`film_univ_09` -> `tut_univ_01`; also `film_skpk_univ_01`,
+  `tut_skpk_01..05`, `hom_*_sp`), so all were dropped. The asset group is now the fallback. Run moa4: 5 spline indicators,
+  the box (34 segments), chevrons and arrow on screen, both dumpsters spawned.
+* **The dumpsters**: the placement reader was right (2 x `bc_DMO_UN_DumpsterClosed`); the join was wrong:
+  `DMOs.AddDMOVolumeTester(guid)` took the k-th placed prop for the k-th distinct GUID, which swapped them. The GUID is
+  the placement's id (+0x60 of the group's DMO table, `MissionDmo::script_guid`); the tester now matches it.
+* **No voice lines in cutscenes** (RECOVERED, session notes nis-speech-report.md). A scene's ICE take carries its audio on
+  channels 32 (AUDIO_SPEECH) / 33 (AUDIO_POST): command + speech id. The id names a stream of
+  `data/audio/<language>/nis.big` (`TT_IIII_TAG_N.sns`, 8-byte headers in the nested `nisresident.big`), EA-XMA, 48 kHz;
+  the story scenes' `99_60xx` streams are the scene's whole 5-channel mix. `assets::trick_guide::CameraTrack::audio` reads
+  the events; `tools/deck_viewer/nis_speech.hpp` indexes the bank, decodes the stream with the port's own decoder on a
+  worker and plays it on the audio engine at the scene's clock (HOST: a host source, not SndPlayer1 + a stream pool),
+  with the Dialogue slider. Seen: `99_6013` (02_Reda_Passes_Baton, 25.0 s), `99_6020` (03, 50.1 s), `40_8756`
+  (Create_start_intro). INFERRED: the 5-channel order L C R Ls Rs. Scenes that are movies (01, 06, 08) have their sound in
+  the movie. Not heard by a person yet.
+* **Pause menu / controls in cutscenes**: the menu's pad, the LB quick menu / marker shortcuts and the sign-up input are
+  off while a scene, a story movie or its fade runs (A still skips).
+* **Follow character flicker**: the AI skaters advanced and were posed only on physics ticks. Their palettes of the last
+  two simulation steps are now blended at the frame's tick fraction (`lw::System::pose(viewer, alpha, steps)`,
+  `pose_between`), as the player's poses are.
+* **Can't collide with the leader**: the AI skaters' capsules were in the solve (trunk only, 60 kg) but nothing reacted.
+  The body capsule now covers the whole skater (75 kg) and a touch of the player's skeleton at a closing speed of 2.5 m/s
+  or more bails the player through the living-world push (HOST threshold, INFERRED; TU3: both are full actors and the
+  ordinary impact feedback bails). The AI skater itself rides on (no AI bail yet).
+* **Challenge start teleport "bugs out sometimes"**: an accept on the board used the host deck drop (it only replaced the
+  deck's transform). It now uses the game's teleport (Teleporting 702 -> 100), as the story's teleports and the session
+  marker do. Not reproduced before the change; not exercised on the board by a scripted run (the scripted player is off
+  the board at the accept).
+* **First Thrasher photo (`photo_univ_05`), the photographer is missing before and after**: the photographer is the
+  world's sign-up character (michael_burnette, OnStart 2) and the port removed him when his challenge started. TU3
+  `IsAllowedToSpawnWithCurrentChallengeState` 82556A68 removes only OnStart 0. He now stays at his sign-up spot (his
+  alternate locator `photo_univ_05_photographer` is not read yet). The PHOTO_INTRO / PHOTO_OUTRO scenes are camera-only.
+  NOT YET: the outro scene is never requested (PlayHighlightReel, `NIS.GetPhotoNISCount`, `FrontEnd.OpenPhotoSelection`).
+* **Killed Its don't exist** (session notes killedit-contesttype-photo-report.md, poster-killit-report.md): the Killed path
+  worked, but nothing showed that a Kill It goal exists. The poster and the Challenge Map detail are the same control
+  (`controls/challenge_info`); it reads `SignUp_GetNumObjectives(killed)` / `SignUp_GetObjectiveTitle(i, killed)` (map:
+  `FEChallengeMap` twins) and `Mission.IsChallengeKillable / IsChallengeOwned / IsChallengeKilled`: killable and not owned
+  -> the Own it and Kill it lists cross-fade, killable and owned -> the Kill it list. The models now carry both lists and
+  the standing; map rows get the `owned` / `killed` icon. Facts: only some challenges are killable (photo 27 of 38, film 25
+  of 38, no follow challenge, no contest; races by time, Own the Spot by score). NOT YET: the reward lines on the poster
+  (`AreRewardsShownForChallenge` + `GetBoardSalesReward`). A completed challenge has no walk-in sign-up (user request
+  2026-11-11), so a Kill It replay starts from the Challenge Map.
+* **Street contests, the type line (bottom right of the standings box)**: only `LeaderboardHUDSetVariantString` was
+  handled. `HUD2.LeaderboardHUDSetVariantType(group, Contest.eContestType, normal)` now gives the string id (RECOVERED TU3
+  0x828519E8: `ID_CONTEST_VARIANT_` + SEQUENCE, SEQUENCE_GRAB, SEQUENCE_GRIND, SEQUENCE_FLIP, SEQUENCE_FOOTPLANT,
+  SEQUENCE_HANDPLANT, SEQUENCE_HIPPYJUMP, GRIND_LENGTH, SPEED, AIR_DISTANCE, AIR_GRAB_TIME, AIR_HEIGHT, AIR_SPIN; `_JAM`
+  when not normal); the variant is cleared by LeaderboardHUDInit. Not seen in a run.
+* **"Shingo in Shingo's Turn is Reda"**: NOT changed. The retail record of `ftl_univ_03` names Giovanni Reda as the leader
+  (HostCharacter 104, the same competitor record as PCU Tour) and its description says Shingo films the player following
+  Reda. Shingo would be the filmer, which the port does not spawn. To settle against retail footage.
+* Found on the way, NOT done: 44 of 401 challenge groups hold real static geometry in `cPres_Global.xsf` (contest props:
+  `street_univ_01`, `street_dtwn_01`, `street_indu_*_props`, `vert_*`, `promo_jump_shark_hull_*`, some photo / film / otl /
+  hom groups); the port loads a group's Sim only, and the viewer has no run-time world-mesh add.
+
+## 27. Poster rewards, the 1-Up result, challenge hulls, the photo ending (2026-11-15 evening)
+
+Commits 434a23c, fe63156, a6fa250, e616f35. Checked in hidden scripted runs only.
+
+* **Poster reward lines** (434a23c): `Mission.AreRewardsShownForChallenge` / `GetBoardSalesReward(isMap, killedBlock)` are
+  answered from the challenge's BlockOwned / BlockKilled board sales (`Progression::reward_preview`); the movie's
+  InitRewards shows them. Seen: First Thrasher Photo "Own it ... Reward 7500" cross-fading with "Kill it ... Reward 9375".
+* **Street contest type line**: seen in a run ("Campus Competition / Jam", `street_univ_02`). That contest is a TEAM contest
+  (`LeaderboardHUDInit(..., 4, teams = true)`, two Competitors): the fourth name is the player's teammate and the box
+  should be the team layout. NOT YET.
+* **The 1-Up result screen** (fe63156; `challenge/throwdownresults`, FE screen 24). The freeze was the UI player, not the
+  movie: frame 0's action constructs the screen and the constructor ends with `gotoAndPlay('intro')` = frame 0;
+  `AptInstance::goto_frame` queued the frame's actions again for a goto to the current frame, so the constructor ran for
+  ever (REPRODUCED in a standalone harness, session notes throwdown-hang-report.md). A goto to the frame whose own action
+  is running no longer queues it (`AptPlayer::running_action_of`). `String.slice` was missing. Seen: a lost 1-Up ends on
+  the game's panel (names, letter strips, Retry / Quit). Full test suite 193 of 194 (anim_stock_collections fails on a
+  vault vs json comparison this branch does not touch).
+* **Challenge hulls** (a6fa250; session notes challenge-props-design.md). RECOVERED: 44 of the 401 asset groups of
+  missions.big hold real static geometry in `cPres_Global.xsf` (world space, own textures) with collision (clustered
+  meshes) and grind rails (0xEB0004) in `cSim_Global.xsf`: the contests' ramps and props. The link is data:
+  `challenge_global_data` field 876BF0819AA58858 (tRequiredChallengeHull: the challenge's own group, then an extra props
+  hull) and `challenge_contest_round.RequiredChallengeHulls` (per-round props, loaded by
+  `ChallengeAsset.LoadAdditionalChallengeHull` in setup_round, unloaded in cleanup_round). The port has no run-time world
+  mesh streaming, so: the viewer reads the world's challenge groups with the world (`DebugViewerOptions::mission_hulls`,
+  `assets::load_district` on the group's directory; materials and textures join the visual map before the native world
+  step) and the game switches a hull on through the dynamic props, the dynamic collision and the placed grind splines
+  (`dropper_live::active_hulls`): own hulls from the accept to the end, a round's props on the graph's calls.
+  `skate3_mission_hull_check <data> <group>` reads one group; `--challenge-hull GROUP` switches one on without its
+  challenge. Seen: University reads 31 groups, 11 with geometry (199,592 vertices, 108,385 collision triangles, 383
+  rails) in 64 ms; `street_univ_01` shows its bleachers, barriers and course; `street_univ_02` loads
+  `street_univ_02_round_01_props` when the graph asks. NOT checked: riding the collision, the rails, other worlds and the
+  DLC parks, blend materials in the dynamic pass, z-fight with the district floor.
+* **The photo challenges' ending** (e616f35; session notes photo-outro-flow.md). RECOVERED: the "outro" is a highlight:
+  on completion the graph adds one highlight from the objective record's HighlightDefinition (field 928F9D693922D585: two
+  tNISPlaybackDefinitions, +16 success / +80 failure), `display_photo` plays the reel = the photo scene
+  (`photo_univ_05`: `photo_generic_mid`, 5 s, at its LocationOverride, the camera at that point looking at the skater),
+  then `NIS.GetPhotoNISCount` (the take's FREEZE_CMD token-4 PhotoShot marks, 8) and `FrontEnd.OpenPhotoSelection(n)`:
+  the picker's picture is the held scene itself, Continue / Retry live in the picker, `NIS.KillNIS` ends it. The port
+  now answers the definition and the count, plays the reel's scene (not skippable) and holds its last frame under the
+  result until Continue / Retry. NOT YET: the picker screen `challenge/photoselect` (the stand-in result shows), the
+  replayed trick under the scene, the magazine page (FE state 69). Also RECOVERED: `<challenge>_photographer` is the
+  sign-up character's AlternateLocation (OnStart 2); not read yet.
+
+## 28. The photo picker, opponents, teams, voice lines, and the user's third / fourth reports (2026-11-15 night)
+
+Commits fdbfb23 .. 461a885 and the one after them on `career-story`. Session notes: photoselect-report.md,
+contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md, reda-apose-report.md.
+
+* **The photo picker** (fdbfb23, 6b358af). The result of a photo challenge is the game's `challenge/photoselect` movie
+  over the held photo scene: RT / LT step the shot (the take's FREEZE_CMD token-4 PhotoShot marks; the scene stands at
+  that mark), the brightness and saturation rows drive the replay look. NOT YET: contrast, depth of field, the camera
+  sticks, the magazine page (FE state 69).
+* **A sign-up character's second spot** (1c95113). An OnStart 2 character (the photographers) stands at his
+  `<challenge>_photographer` AlternateLocation while his challenge runs.
+* **Opponents are the challenge's own competitors** (992fa33, b7c5f10). RECOVERED: `Competitors` -> `ai_characters` ->
+  field 4B60FF565334CCD6 -> a `characters_marquee` recipe. Contest, race and 1-Up riders take the competitor's own model
+  (at most 9 recipes built per world) and `AI.RepositionAI(id != 0)` puts a rider on the nearest chain head of its round
+  start slot. HOST: a rider follows one chain; its score is the bridge's timer model, not its tricks.
+* **Team challenges** (461a885 and the result screen after it). The Competitors list is the OPPOSING team; `Online.SetTeam`
+  / `Teams.SetName` give the sides and names; the standings box uses the movie's team layout; the result is screen 35
+  `hudComponents/endchallenge_teams` (both panels, team scores). NOT YET: team logos, the teammate picker, the teammate's
+  own model (he rides as an ambient skater).
+* **Voice lines.** RECOVERED: every ChallengeSpeech native ends in `AudioSystem::PlayMissionSpeech(character, id, param)`.
+  An id of 5000 or more is a stream of `nis.big` (one line at a time; played through `nis_speech`: seen
+  `challenge line 30/8575` at the start of Shingo's Turn). A lower id is an SPCH event of one of four projects:
+  `spch_speech.hpp` reads `<project>_Events.evt` and the banks from the game's archives (`skate3_spch_check <data>
+  --mission ID --parm I:MASK` prints the draw and decodes it; parameter indices are 1-based). The game plays the camera
+  man's lines (character 40; parameter 1 = who hosts: camera man 1, Reda 2, Skate Coach 4) and the announcers' (35 Cuz /
+  36 Cyrus; parameter 1 = the announcer, parameter 2 = bit `1 << (param - 1)` of the call's own parameter) as 2D voices
+  at the Dialogue volume, the phrases of a sentence joined and brought to 48 kHz. Seen: the Maloof round start
+  `403_35_Start + 497_35_Silence_10 + 401_35_RoundStartMeh_rnd2`. NOT YET: sentences that need the leading pro's mask
+  (`aud_characteristics`) or the player's (parameter 4: the new-leader line 411), the main cast (EALayer3: the port has
+  no decoder), living-world voices, the tuning gates (probability, repeat times), subtitles.
+
+### The user's third and fourth reports
+
+* **"points just aren't counting" (the Maloof jam).** `contest_shared` gives a sequence its points only when the
+  competitor has `hitSpotVol`, which a `triggerentercollision` of one of the round's SpotVolumes sets. Rounds 1 and 2 of
+  `street_mmcn_01` score inside sections of the course; ROUND 3 has one spot volume over the whole park and the round
+  starts inside it. The bridge's volume watch only recorded where the player first stood, and the graph's
+  `Trigger.ResetTriggerVolumeState(spot)` (run_round's state enter) was not acted on: no enter, so every line of the
+  final round scored 0. Now the reset forgets who is inside that volume and the player standing in it enters it on the
+  next test (INFERRED from the script's use; the native is not traced). Seen headless
+  (`skate3_challenge_bridge_check <data> street_mmcn_01 --frames 13200 --choice 5800:continue --choice 12300:continue`):
+  `[12636] player enters volume 0x2c701706003d093a`, then `ChallengeManager.SetManualsAreConnectors(true, 0)`. The
+  check's `--sequence` posted the enter itself, which is why it always scored.
+* **A round's section markers.** RECOVERED: `setup_round` adds `CurRound.VisualIndicators[i]`, the same 80-byte
+  tVisualIndicator records as an objective's (round 1 of the Maloof jam: one kind-1 arena spline around the section and
+  six ribbon indicators over its rails). The catalogue now follows `ContestRounds` through the game's database and gives
+  a round's indicators the tag `Mission::kRoundIndicator + round`; the game draws them from the round's set-up to its
+  end. Seen: the blue outline and the six arrows in an overhead shot of round 1. Without them a player could not tell
+  where a line scores. NOT checked: other contests' rounds in play (4 kind-1 splines of `street_dwtn_03` are not in its
+  arena group).
+* **"characters are still missing in the cutscene" (04_Meet_Photographers).** The look slot (colourise + opacity)
+  belongs to a model's bundle and is shared by its instances; the living world writes opacity 0 for a sign-up character
+  that is not shown, and the cast member of the same model (Atiba, the ambassador) then drew at opacity 0 while still
+  casting a shadow. The scene's cast now writes opacity 1 after the living-world pass. Not culling (same picture with
+  `--no-frustum-cull` and `--no-anti-frustums`). Seen: Burnette and Atiba in `--play-movie nis:04_Meet_Photographers`.
+* **"ending playback ... shows the current game".** A highlight reel's scenes (HIGHLIGHT type 4, PHOTO type 6) now show
+  the recorded run: the skater's joints and the board come from the Replay Editor's recording (`ReplayRecorder`, 5400
+  frames), the camera's player avatar is the recorded hips, and nothing is recorded while a reel scene plays. INFERRED
+  alignment: the scene's last instant is the recording's last frame when the reel began (TU3 plays the pinned highlight
+  frames `HighlightStart .. ChallengeReplay.GetLastFrameNumberWritten`; the pins are not carried to the host). Checked
+  only for not breaking the photo ending (a hidden run's player never moves, so the picture is the same).
+* **"Reda is sliding while off his board" (Shingo's Turn).** RECOVERED from the route: `ftl_univ_03`'s only off-board
+  nodes are the last 1.9 s (path serial 11, nodes 25 to 40), starting 0.35 s after a landing. The graph was still in
+  `BLEND_LAND / Straight`, which has no off-board exit, so he held the landing frame while the root went on, then stood
+  frozen in it at the end. HOST: the ground-riding observation goes on until the graph has left the landing, then the
+  off-board one (line replay: `BLEND_LAND -> NB_SPRINT_FWD_CYC -> NB_RUN_FWD_CYC -> NB_WALK_FWD_CYC`); held at the end
+  of the route the graph gets speed 0; a leader placed again (a retry) gets a new graph. TU3's own switch
+  (ResolveOffBoardStatus 824712E0: a 5-frame debounce, then ToggleOffBoardState) is NOT ported. The "A-pose" half of the
+  report has no found cause (no bind-pose source in the pose path; the held landing frame and a stale graph after a
+  retry were the candidates).
+
+## 29. Main cast voices, the 1-Up pro and camera, and two items closed (2026-11-15 late night)
+
+Commits 08c83c2 and the one after it on `career-story`. Session notes: filmer-report.md, NOTES.md.
+
+* **The main cast speaks** (EALayer3). `viewer/src/rwac/ealayer3.hpp` is a C++ port of the Rust engine's
+  `rwac/ealayer3` (the Skate 2 port's decoder, itself checked against the 2009 debug executable); `CodecDecoder::create`
+  now answers codecs 5 / 6 / 7. Every sample of a 1561-sample sweep of `maincastspeech.big` decodes to its declared
+  length (all mono 44.1 kHz but ten stereo samples of `1016_30_wrap_idea`); NOT checked bit for bit against the Rust.
+  The game plays a main cast line by SPEAKER: `Project::pick_speaker` takes the sentences of the mission line whose
+  first bank is named `<id>_<speaker>_...` (HOST: TU3 selects by the speaker's Pro_ID / IP_ID masks of
+  `aud_characteristics`; the bank names carry the same speaker). Presentation events of type 3
+  (`Objectives.PresentationEvent(.., 3, "Reda", "308")`: Reda = 30, SkateCoach = 31) feed the same path. HOST gates in
+  place of the per-event tuning (`aud_speecheventtuning`, NOT read): the same (speaker, line) not again within 12 s and
+  3 s of quiet after a line. Seen with the audio engine on a null device: `308_30_follow_chatter` and
+  `309_30_follow_behind` in Shingo's Turn, `1307_37_Burn_start` and `1011_37_burn_succ_PC` in a photo challenge. NOT
+  heard by anyone yet (levels, timing). Living-world voices are still not wired.
+* **The announcer's new-leader line** (08c83c2). `PlayNPCSpeechUsingAttributeAndSkaterIndex(rec, index)` is bound; the
+  player (index 0) is SPCH parameter 4 = 1 (`411_35_Newlead_Plyr`); a pro's line needs his `pro_id_ANN` mask: silent.
+* **The 1-Up pro rides and the camera goes to him.** `1up_univ_01` found "0 AI path chains" although its AIPATH file has
+  12 paths: every path is fed by another, so the head search found none. A file without a head now gives each path as
+  its own route (HOST: which line TU3 gives the pro each turn is not recovered). `Online.SwitchCamera(id)` /
+  `ChallengeManager.SwitchCamera(id)` put a trailing camera on that rider (HOST: 4 m behind, 1.2 m up; TU3 uses the
+  skater's own gameplay camera). A record names a locator that begins with a digit with a leading underscore
+  (`_1up_univ_01_startlocator_round_1`); both spellings are tried for `AI.RepositionAI`, but that locator is still not
+  found in the challenge's group (OPEN: the pro starts on the first line, not at the round's own start). Seen: Cardiel rides the pool
+  on his turn with the camera on him, his score counts up, "The Legend, your turn!" brings the camera back.
+* **The photo picker's contrast** (D-pad left / right, the Replay Editor's contrast value; neutral 0 INFERRED).
+* **Closed: the filmer.** The retail scripts and data never spawn one: no filmer / camera-man / follow-player native
+  exists, the films without `Competitors` spawn nothing, and Shingo's Turn's one AI is Reda. "Shingo films you" is text
+  and the camera man's voice (character 40). A visible filmer would be a port invention.
+* **Closed: `1up_dwmc_01`.** The headless sweep over all 555 challenges ends this DLC 1-Up early with a Lua error: none
+  of its records has a `Competitors` field ("No NPC found for single-player challenge!"), so it is an online / party
+  1-Up without a pro in the retail data.
+
+## 30. The 1-Ups' own data, teammates as themselves, the photo picker's tables (2026-11-15, after 0bdcdef)
+
+Session notes: teammate-report.md, photo-picker-rest-report.md.
+
+* **A challenge whose id begins with a digit keeps its missions.big group under `_<id>`** (`_1up_univ_01`, locators
+  `_1up_univ_01_startlocator_round_1`). The catalogue looked the group up by the id, so none of the fifteen 1-Ups had a
+  trigger volume, a locator or a start slot (the catalogue's volume count goes from 3253 to 3275). `own_group` is now
+  `_<id>` when only that spelling exists. Seen: the pro is placed at each round's own start locator and rides the
+  recorded line that begins there (round 1: 0.84 m from the locator; round 2 at another spot, 1.34 m).
+* **A teammate rides a team challenge as himself.** RECOVERED from the port's own save code: teammate t is
+  Create-A-Skater slot t of the profile and TeamData member t - 1; `Online.SetTeam` puts AI id 1 on the player's side.
+  The first two teammates' models are built from their CAC records when the world loads (`call_skater_model`, the Call
+  Skater path) and load beside the leader; `ChallengeBridge::teammate_index(id)` gives the rider his model. HOST: two
+  at most; which teammate comes along is always the first (the retail picker `controls/pick_teammate` and its
+  `TeammateSelect.*` natives sit on the poster and the map, their bodies are not decompiled). Team logos are asked only
+  by the result screen (`Game.ImageRenderer_LoadTeamLogo`) and exist only as converted files: left out (the
+  never-convert rule).
+* **The photo picker's effects are steps of the game's tables.** RECOVERED (TU3 input handler sub_82617458): each
+  effect is an index into a float table of the Attrib collection `nis_custom_photo` (class 5CFA2765DFA23B43,
+  data/db/skatercollections): brightness -0.2 .. 0.2 (9 steps), contrast -0.5 .. 1.0 (9), saturation -1 .. 1 (9),
+  clamped at the ends and starting at the 0 entry; Y resets; RT / LT wrap round the shots. The game reads the tables
+  from db.big at run time (the retail values stand in when the collection is missing). INFERRED: which table belongs
+  to which effect. NOT done: depth of field (X; a 5-step table, the port has no depth-of-field pass), the camera
+  sticks (their input code is not recovered), the magazine page (`screens/mags_promo/mags_promo`, FE state 69, shown
+  only for cover challenges; the class test and the page's data are not recovered).
+* **Living-world voices.** A mission line whose speaker has no sentence in the main cast bank is looked up in
+  `livingworldspeech.big` by the same speaker rule (not seen in a run yet).
+
+## 31. The A-pose after a retry, the announcer's names, the speech tuning records (2026-11-15, after f82ca1d)
+
+Session notes: speech-tuning-report.md, team-logo-report.md.
+
+* **"Sliding along in A pose": found.** After a retry the leader stood on his board with his arms straight out through
+  the countdown. `place_leader` called `ride()`, which hands the skater the graph's pose when the graph is "ready"; a
+  graph that has not been evaluated yet (the skater is pinned until the countdown ends) still holds its reference pose.
+  At the first start the skater had no clip yet, so the clip path ran and he stood normally; a retry (and any placed
+  rider that had ridden before) took the graph path. A placed skater now starts the idle ride CLIP and the graph's pose
+  takes over with its first update. Seen in a hidden fail + retry run with the leader camera (runs ftlretry): arms out
+  before, a normal stance after. The landing frame held over the last two seconds of the route (section 28) was the
+  other half of the report.
+* **The announcer names the pro who takes the lead** (e3b0d96). A line about a skater that finds no sentence by the
+  SPCH parameters is picked by NAME: `Project::pick_named` takes the sentences whose first bank is
+  `<line>_<announcer>_..._<Abbr>`, where Abbr abbreviates the pro's recipe name (a start of the first name followed by a
+  start of the last: `Kost`, `Dnav`, `LizK`, `Chas`). HOST: TU3 selects by the pro's `pro_id_ANN` mask. Seen:
+  `411_35_Newlead_Buse` and `411_35_Newlead_LizK` in a Maloof run.
+* **The speech tuning is the game's.** RECOVERED: Attrib class `aud_speecheventtuning` (9C1F48F5D637E275,
+  data/db/skatercollections), one record per event (not per speaker), read through the inheritance chain;
+  `tSpeechTuning` is 64 bytes: +8 the speaker's minimum gap, +20 probability %, +24 the minimum repeat of the event by
+  that speaker, +32 / +36 the player's speed window (km/h), +52 / +56 the repeat when the Skate Coach / Reda speaks
+  (TU3 sub_824A8C78, then sub_824A75F0: repeat, gap, probability, speed). `spch_speech::TuningTable` reads the 242
+  event records from db.big and the game applies those four gates in that order; the 12 s / 3 s stand-ins are gone.
+  E.g. Reda's follow chatter 308: repeat 10 s, gap 13 s, speed of 21 km/h or more; 309 / 310: repeat 10 s, gap 4 s,
+  10 km/h or more; the announcer's 411: repeat 15 s. Seen: with a standing test player the follow chatter stays silent
+  (the speed gate) and the wrap line 1010 and the announcer's lines play. INFERRED: +0 as a start delay (applied,
+  clamped to 3 s). NOT read: the NotFollow lists, the challenge-type block list, the clock gates (+40 / +44),
+  priority and interrupts.
+* **The player's team logo on the team result screen.** `Game.ImageRenderer_LoadTeamLogo(0, slot)` loads the player's
+  own logo (TeamData logo = attrib_hash64 of a `challenge_team_logos` name) through the image the team screens
+  registered. NOT seen in a run (the test save has the default logo). The opposing team's logo is not bound: no data
+  field or native names it. STILL CONVERTED: the logo images come from `private/menu/teamlogos`; the retail files are
+  `data/fe/cas/logos/logo_object_team_logo_<name>_mat.rx2` in fedynamic.big (the start-up preview already reads them
+  there): moving the menu host to that reader is on the RETAIL_DIRECT list.
+
+## 32. Team logos from the game (2026-11-15, after 1c1b73c)
+
+Commits f3168c1 and the next. Session notes: team-logo-report.md.
+
+* **The logo pictures are read from the game.** The menu host takes the logo choices from db.big's
+  `challenge_team_logos/predefined` (the children: name `logo_<x>`, asset id text in field C25F26D48CEABD7C) and each
+  picture from `data/fe/cas/logos/logo_object_team_logo_<x>_mat.rx2` of fedynamic.big, as the start-up preview already
+  did; the team screen gets that list (`TeamManagementScreen::set_logos`). The converted `private/menu/teamlogos` list
+  is only the fallback when the archives are not there. Seen at start-up: `TEAM_LOGOS 42 logos + 7 brand logos`.
+* **The opposing team's logo.** No data field or native names it. RECOVERED from the data: the game has exactly seven
+  opposing team names (`D_TEAMNAME_BAKER`, `BLACKBOX`, `CLICHE`, `DELUXE`, `GIRL`, `HESH`, `PLANB`) and fedynamic.big
+  has exactly seven `logo_object_team_brand_logo_<x>_mat.rx2` files with those names. INFERRED from that one-to-one
+  match: the opposing team's logo is the brand logo of its name (the shown name, lower case, letters and digits only).
+  Seen: the team result of `street_univ_02` shows the Girl logo over the opposing panel.
+* The player's own logo (TeamData logo -> the predefined list) is bound the same way; NOT seen (the test save has the
+  default logo and no team name).
+
+## 33. The poster's teammates (2026-11-15, commit ae508c9)
+
+Session notes: pick-teammate-report.md (the control `controls/pick_teammate` disassembled in full).
+
+* RECOVERED from the movies: the poster (`screens/challenge/challenge_signup`) and the Challenge Map import the control;
+  `challenge_info` shows the chosen teammates when `Mission.ShowCareerTeammates(isMap)` is true (`InitTeammates`: the
+  "Teammates:" block). The natives' shapes: `TeammateSelect.GetSelectedTeammates()` / `GetAvailableTeammates()` =
+  `[count, name ...]` (plain names), `GetNumTeammatesForChallenge()` = 1 or 2 (the control has two slots),
+  `GetTeamName()`, `Mission.HasUnlockedEnoughTeammatesForChallenge(isMap)`, `Mission.GetTeammateSelectionIndex(isMap)`,
+  `Mission.SetTeammateMenuIndex(isMap, index)`; the pick itself arrives as `Game.OnMenuSelect(menu, value, text)` with
+  value = the teammate's index + 1. The chooser is the poster's state 30 and the map's state 22.
+* The port answers the poster's natives from data: a challenge is a team challenge when its global record has `Teams`;
+  the teammates needed = `Competitors.Count - 1` (INFERRED: no field holds the number; the native bodies are not
+  decompiled); the names are the profile's roster; the ones who come along are the first of it. Seen: the Campus
+  Competition poster shows the Teammates block for a profile with one teammate.
+* NOT done: the interactive chooser (which host event sends state 30 / 22, and when the pick is final, are not in the
+  movies), the same natives on the Challenge Map, gating Accept on the count.
+
+## 34. The NPC animation review (2026-11-15, after 700e54c)
+
+Session notes: npc-animation-review.md (a review of ambient skaters, challenge riders and pedestrians with the living
+world's telemetry: `SKATE3_LW_DIAG=snaps=1;events=1;telemetry=<csv>`). The user's words: "in general the animations that
+the npc are doing is just really ass".
+
+* **A skater stayed off his board for good** (the review's finding 1; 3 of 6 ambient runs and the contest run). After
+  an off-board stretch of a line (node flag 8: he runs beside the board) the next riding node found the graph still in
+  a no-board tree, and he slid along the line, through grinds and airs, as a standing figure until he unspawned. The
+  port never writes TU3's mount (ResolveOffBoardStatus 824712E0 -> ToggleOffBoardState: NOT ported). HOST: on a riding
+  node with the graph in an `NB_` tree the skater gets a new graph, which starts riding (a cut, no mount animation).
+  Seen (telemetry of a 6300-frame team contest): 843 rows of `NB_RUN / NB_SPRINT` on flag-8 nodes over four skaters and
+  no row of an `NB_` clip on a riding node; each went on riding.
+* **Challenge riders turned 90 to 180 degrees at flip-trick landings** (finding 2). A rider (a contest / 1-Up / race
+  opponent) had the follow leader's root rule (the board frame on the ground, the skater frame in the air), but a rider
+  is any pro on a line another skater recorded, as an ambient skater is: he now takes the ambient root rule (the
+  recorded skater frame, his own facing kept). Seen in the same contest scenario: pose snaps of the riders 25 before
+  (Koston 12, Carroll 9, Cole 4), 2 after (Koston 2), over a longer ride.
+* **A contest rider on a one-path chain stood still when it ended** (finding 3). A contest rider's route now goes on
+  with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's FindNewPath search
+  (another path first, else the same one), up to 150 s. HOST: TU3's AI picks among the round's FilterPaths set. (The
+  graph also puts a rider back on his start locator during the round: seen at about 63 s.)
+* NOT changed (the review's lower findings): a 90-degree facing pop on the first pose of a placed rider; an ambient
+  skater that finds no line to join stands at the end of his line; AI skaters unspawn at 120 m at full opacity;
+  pedestrians' stand-turn clips pivot with a little foot slide. No reference pose (A / T pose) was seen on ambient
+  skaters or pedestrians; the leader's two cases are sections 28 and 31.
+* Also: the Challenge Map answers the teammate natives as the poster does (section 33). NOT seen in a run.
+
+## 35. Contest scores land with the riders; what is left and why (2026-11-15, after f180fca)
+
+* **A contestant's modelled sequence lands with his rider.** The living world reports a rider's landed line (tricks
+  since the last landing, then 0.4 s on the ground off any rail: `take_rider_landings`); the bridge's contest score
+  model lands that contestant's next sequence on such a landing, from 6 s before the model's time, or 8 s after it when
+  no line was landed. A contestant without a rider (the DLC parks have no AI paths) keeps the timer. The AMOUNTS are
+  still the model's (the round's data ranges). NOT done: TU3 scores the AI's own tricks through the trick system (the
+  scoring vault has `BaseScore` by `ScorableID`, and the path nodes carry scorable ids; a sum of base scores would
+  leave out the modifiers and under-score the pros, so it was not used). Seen: the team contest's round still lands
+  nine model sequences. A solo-run round (`street_univ_01` round 1) has no model: the script draws the AI scores.
+
+### Left open on this branch, and why
+
+* The interactive teammate chooser (poster state 30, map state 22): the natives' shapes are known (section 33), but
+  which host event opens it and when the pick is final are not in the movies, and the natives' bodies are not
+  decompiled. Today the first teammates of the roster come along.
+* Photo picker: depth of field (the port has no depth-of-field pass), the camera sticks (the input code is not
+  recovered), the magazine page (`screens/mags_promo/mags_promo`, shown only for cover challenges: the class test and
+  the page's data are not recovered).
+* Folding in the party-play branch: the user's decision (that branch waits for his own test).
+* Everything here is checked in hidden scripted runs, telemetry and headless tools only; the user has not played it.
+
+## 36. The poster's teammate chooser (2026-11-15, after 726d63c)
+
+A team challenge's poster (`screens/challenge/challenge_signup`) has a second body, state 30
+(`mState_Teammate_Selection`): the control `controls/pick_teammate` in its sign-up mode, with a `controls/menu_picker`
+list of the profile's teammates and one "N." row per teammate slot of the challenge. The port now runs it.
+
+What comes from the game:
+
+- The screen, its list, the highlight, the slot rows and the "Pick Teammates" header are the retail movie's own
+  ActionScript. The host only answers its natives: `TeammateSelect.GetAvailableTeammates` / `GetSelectedTeammates`
+  (`[count, name ...]`), `GetNumTeammatesForChallenge`, `GetTeamName`, `Mission.GetTeammateSelectionIndex` (the number
+  picked so far), `Mission.SetTeammateMenuIndex(isMap, index)` (the menu reports its highlight after every input) and
+  `Game.OnMenuSelect(menu, value, text)` (value = teammate + 1).
+- Input is `UpdateInput(key, controller)` on the screen. `menu_picker` compares the key with the globals `AptUp`,
+  `AptDown` and `AptNext`, so the poster's movies now answer the Apt key table (`CrossbarTables::apt_keys`, read from
+  the TU3 image: AptUp 0xE, AptDown 0xF, AptNext 0x12E) through `MissionEntryScreen::set_apt_keys`. Without those
+  globals the menu ignored every key (the first version's "down does nothing").
+- Teammate names are the save's TeamData member names; the slot count is the challenge's `Teams` / `Competitors` data
+  (section 33).
+
+INFERRED (the movies only react to `SetState`; the native side that drives the state was not traced in TU3):
+
+- When the chooser appears: A on the poster of a team challenge, only when the profile has MORE teammates than the
+  challenge has teammate slots. With as many or fewer there is nothing to choose and A accepts as before.
+- Up / down move the highlight, A picks the highlighted teammate (a teammate cannot be picked twice), B takes the last
+  pick back or, with none, returns to the poster body. When every slot is filled the challenge is accepted.
+- The picks are roster indices. The rider that the graph calls teammate k takes the model of pick k, and the
+  standings' teammate rows take the picked names in pick order.
+
+Host state lives in `tools/deck_viewer/main.cpp` statics (`team_picking`, `team_picks`, `team_choice`, ...), because
+`MissionHost::fill` rebuilds the poster model every frame; the screen's answers (`picked`, `menu_index`) are read at
+input time on the next frame.
+
+Test hooks: `--test-teammate N` unlocks N teammates at once; `SKATE3_TEST_TEAMMATE_NAMES=a,b` names unnamed teammates
+(a hidden run cannot type in the name popup); `--mission-entry-input` takes `up` / `down` / `accept` / `decline`; the
+log prints `MISSION_ENTRY teammate chooser opened`, `chooser key N (highlight M)`, `teammate K picked`, `teammates
+chosen: ...`.
+
+Checked in hidden runs (street_univ_02, one teammate slot):
+
+| profile | input | result |
+|---|---|---|
+| 2 teammates | A, down, A | list shows both names, highlight moves, `teammates chosen: 2`, rider 1 is `teammate_02_...` |
+| 2 teammates | A, B, A, A | B returns to the poster body, second A re-opens, `teammates chosen: 1`, rider 1 is `teammate_01_...` |
+| 1 teammate | A | no chooser, the challenge starts with `teammate_01_...` |
+| 2 teammates, ftl_univ_01 (no team) | A | no chooser, the challenge starts |
+| 3 teammates, race_univ_02 (2 slots) | A, A, A, down, A | first pick 1, the same again is refused, `teammates chosen: 1 2`, riders 1 and 2 are `teammate_01_...` and `teammate_02_...` |
+
+Not done: the Challenge Map's own chooser (state 22, `mMode_ChallengeMap`) is not entered. A challenge picked on the
+map still reaches this poster (the map's sign-up teleports and opens the confirmation: `MissionHost::map_signup`), so
+the poster's chooser applies there too (by reading the code, not seen in a run).
+
+## 37. The magazine page of a cover photo challenge (2026-11-16, after 0faa67c)
+
+After the photo picker of a cover challenge retail shows the photo on a magazine page or a billboard. The port now does
+too. Evidence: session notes `magazine-cover-report.md` and `magazine-layers-report.md` (TU3 decompiles), and the
+game data itself.
+
+What TU3 does (RECOVERED unless marked):
+
+- The picker's confirm (A, `sub_82617FE8`) tests the challenge: its `photo_effects` collection (Attrib class
+  `0x60510D20032AEBE9`; the collection has the challenge's own key, i.e. its name) must descend from `magazine`
+  (`sub_8264EB48`) or `billboard` (`sub_8264EC18`). No such record: the plain continue.
+- The page class (`sub_8264ECE8`, first ancestor found in this order): `magazine_singlepage_fullpage` 0,
+  `magazine_singlepage_thrasher` 1, `magazine_singlepage_sbm` 2, `magazine_twopage` 3 (4 widescreen), `billboard` 5
+  (6 widescreen). It is the SetState value of the movie `screens/mags_promo/mags_promo` (FE state 69
+  `FrontEndState_MagazinePromo`, screen 115).
+- The picture: the render thread draws the collection's layer array (field `0x0D381BFD790DB130`, 64-byte
+  `Sk8::Render::PhotoEffectLayer`, a challenge's own array replaces its parent's: INFERRED) over the captured scene
+  frame in array order, then cuts the crop rectangle out. Rectangles are in a 1280 x 720 frame. Layer types: 1 crop, 2
+  a picture by name (`data\fe\source\images\magazine\<name>.rx2`, the whole texture stretched to the rectangle, tinted),
+  3 a colour rectangle, 4 a fixed text, 5 the player's team logo, 6 the team name, 7 a skater's name, 8 an output size.
+- Type 7's name: the challenge's `challenge_global_data` Int8 `0x0AF3F024F18EAB9D`, 0 (or absent) = the profile name, N =
+  teammate N. In the data it is N for `photo_anyw_N1` / `photo_anyw_N2` (and the team films `film_anyw_N1` / `_N2`).
+- Text: word +4 picks the font (2 futuraoverprint, 3 the debug font, else futuraheavy), word +8 the alignment (2 right,
+  3 centre, else left), +12 a shadow flag, +52 a rotation in degrees. The font's own drawing code was not read, so the
+  anchor ((x, y) = top left of the line), the size (w = h = text height) and the pivot ((x, y)) are INFERRED; in the
+  runs the names land inside the caption bands of the page art, tilted like the bands.
+- The movie loads the picture with `MagazinePromo.GetPhotoMemcardAsset()` and shows button help Y Edit / B Retry /
+  A Continue. Offline input: A and Y finish, B opens a confirm popup (217) and then retries.
+
+The cover list, read from db.big (`skate3_magazine_check <data dir>`): 29 challenges.
+
+| page | challenges |
+|---|---|
+| 0 full page | photo_anyw_02 / 12 / 22 / 32 / 42, photo_dwtn_03 / 05 / 06, photo_indu_01 / 03, photo_univ_01 / 02 / 03 / 05 / 06 / 08 |
+| 1 Thrasher | photo_univ_04 |
+| 2 SBM | photo_indu_06 |
+| 3 / 4 two pages | photo_dwtn_01 / 02 / 04, photo_indu_02 / 04 / 05 |
+| 5 / 6 billboard | photo_anyw_01 / 11 / 21 / 31 / 41 |
+
+Not covers (no record): photo_dwtn_07, photo_ind_01, photo_univ_07, photo_univ_09. The DLC photo challenges' records sit
+below `dlc_*_photos`, not below magazine / billboard (their chains were not followed to the end: INFERRED not covers).
+
+The port:
+
+- `tools/deck_viewer/magazine_cover.hpp`: `read_cover` (page class and layers from the skatercollections vault at run
+  time) and `compose` (the layers over a frame, on the CPU). HOST: TU3 composes on the GPU into its own photo target;
+  the port captures ONE presented frame without the UI layer (`DebugViewer::request_capture(cb, true)`, with the
+  picker's brightness / contrast / saturation look on it) and composes at that frame's resolution, on the centred 16:9
+  part of it.
+- Page art is read from the retail `fedynamic.big` when the photo is taken. The team logo is the port's FE copy of
+  the logo picture (retail uses the Create-A-Character texture of the same logo: HOST substitution). Texts use the
+  front end's bitmap fonts with the fe_fonts row scale, as the menus do. The debug font (word 3) does not exist in the
+  port: futuraheavy stands in (no record uses it on a cover).
+- `EndChallengeScreen::set_magazine` hosts the movie; `PauseMenuHost` keeps the picker up until the picture is ready,
+  then swaps it for the page (`set_magazine_page`, `take_magazine_capture`, `show_magazine`); the picture is the FE
+  image `photo:career`. The held photo scene stays behind the page. The port renders widescreen: pages 4 and 6.
+- Sounds: page shown 0x93A305B8, A 0xEA167A71, B 0x4CC8B818 (the state's own).
+- Differences left: B retries at once (no confirm popup 217); Y (Edit) does nothing; the saved career photo
+  (a JPEG of the composite in the profile) is not written.
+
+Checked:
+
+- `skate3_magazine_cover_tests` (ctest `magazine_cover`): crop, picture, colour and text layers on synthetic frames, and
+  the page classes of six challenges from the user's db.big.
+- Hidden runs (scratchpad `run_mag1.ps1`, `run_mag4.ps1`; force_complete, then the picker):
+  photo_univ_05 -> `MAGAZINE photo_univ_05: a cover, page 0`, the page with the Thrasher art, the photo and the profile
+  name "The Legend" in the caption band, A -> `ID_COMMON_CONTINUE`; photo_univ_04 -> page 1; photo_anyw_11 (teammate 1's
+  billboard, a three-teammate profile) -> page 6 with the teammate's name in the band.
+- Not seen in a run: the team name and team logo layers (the test profiles have no team name or logo), a two page
+  spread in the game (only as a composite from the check tool), the picker's look values on a page.
+
+## 38. The photo picker's camera rotate and zoom (2026-11-16, after 8f0451d)
+
+The picker movie shows the hints "LS Rotate camera" and "RS Zoom camera". Until now the sticks did nothing.
+
+- TU3 (session notes `photo-picker-rest-report.md`): the photo camera has the messages `cMsgNISPhotoAvatarMove {MoveX,
+  MoveY}` and `cMsgNISPhotoAdjustLens {FOVDelta}`. The picker's own input handler (`sub_82617458`) has no stick case, so
+  the sticks are read somewhere else; who reads them, the rates and the limits are NOT RECOVERED.
+- HOST (all values are the port's own): the left stick turns the held photo's camera about the skater, 60 degrees per
+  second within +-60 degrees sideways and 30 degrees per second within +-30 degrees up / down, keeping its distance; the
+  right stick narrows or widens the lens between 0.4 and 1.5 of the shot's field of view. Y (reset) and stepping to
+  another shot put both back. The magazine page keeps what was set (the photo behind and on the page is the same view).
+- Test hook: `--mission-entry-input F:photo_rotate` and `F:photo_zoom` (one step each). Run `sticks1`
+  (scratchpad `run_sticks.ps1`, photo_univ_05): the view turns after photo_rotate, closes in after each photo_zoom,
+  and is the plain shot again on the next photo.
+
+Still not done in the picker: depth of field (X). TU3 cycles 0, 0.05, 0.1, 0.15, 0.2 and posts
+`cMsgNISPhotoAdjustDOFIntensity`; the port's renderer has no depth-of-field pass.
+
+## 39. The follow leader against retail: feet, body, start, trail, end countdown (2026-11-16, user report 5)
+
+The user played Shingo's Turn (`ftl_univ_03`, the leader is Reda) in the port and in retail and sent both clips
+(`M:\videos\Videos\our version.mp4`, `M:\videos\Videos\2026-11-16 18-52-34.mp4`). Their words: "the shingos turn
+animations are soo off man / the feet keep clipping in the board / the tricks are wrong / angles of the skater is off",
+then "the line has like smoothing it fades on the bit thats close to me / the ender timer is different its like the
+normal countdown / the start is really buggy in our in retail he just starts like on his board / i think you need to
+add the same shit you do for the player character to fix this".
+
+### What was wrong (measured)
+
+The leader replays a recorded line. His deck is drawn at the line's recorded orientation; his body is the stock graph's
+pose. Two things the player's skater has were missing for him:
+
+1. Nothing put his feet on the drawn deck. `SKATE3_LW_DIAG=board_gap=1` prints the angle between the drawn deck and
+   the pose's own deck joint per graph tree: 5 degrees in plain riding and pushing (constant), salad grind 10,
+   noseslide 16, 50-50 8 (peaks of 58), ollie 20 (peaks of 50). The feet stand on the pose's deck, so they cut through
+   the drawn one.
+2. His body was rooted in the recorded BOARD frame at the line point. So the body leaned with every pitch and roll of
+   the deck (a salad grind's nose-up, a 50-50's tilt) and took the deck's turn in slides on top of the turn the slide
+   pose already holds.
+
+The constant 5 degrees came from the deck's rest rotation being captured once from the live pose, at a tick where the
+pose was still blending out of the placement clip `R_IDLE_RIDE_N_0_CYC`, whose deck joint points the other way round
+than the graph poses' (measured: 175 degrees apart).
+
+### What retail does, and the port's version of it
+
+- RECOVERED (the player's port, `tools/deck_viewer/skeleton_root.hpp`, TU3 `Skeleton::UpdateRootTransforms` 82BE0318):
+  `animation -> world = T(board position) x reckoning x heading alignment x T(-animation board translation)`. The
+  animation's deck joint sits on the board; the heading alignment turns the animation so its deck points along the
+  real deck (re-derived every ground tick, kept in the air); the attitude is the reckoning frame's, not the deck's.
+- RECOVERED (the player's port, `foot_ik.hpp`, TU3 foot IK 82BEDCF8 ...): the feet are solved onto the physical deck.
+- Retail's AI skater is a physical skater, so both apply to it. The port's leader has no physics, so:
+  - `living_world_system.hpp`: the leader's root follows the same formula. HOST stand-in for the reckoning: the up of
+    the line's recorded SKATER frame and the facing of the earlier rule. The heading comes from the pose's deck joint
+    (the nearer of its two half-turns); the air keeps the last heading and deck offset. The drawn board sits at the
+    line point. `leader_root=board` restores the old root.
+  - `npc_feet.hpp` (HOST model of the foot IK, not a port of the physical solve): a foot standing on the pose's deck
+    (inside the deck's outline, near its top) is carried by the rotation pose-deck -> drawn-deck and its leg is bent
+    with a two-bone solve that keeps the knee's side; eased out over the first 0.08 s of an air and in over 0.12 s
+    on the ground. `leader_feet=off` disables it. ctest `npc_feet`.
+  - The deck's rest rotation comes from the bank's riding pose (turned half round to match the graph pose's deck).
+- After: the gap is 3.4 degrees riding, 2.3 pushing, 2.6 in the noseslide; on the 50-50 ledge grind by the bookstore
+  he stands upright, sideways, with both feet on the board, as in the retail clip (before: bent over, tilted with the
+  board). Session notes `runs\rootA\compare3.jpg`.
+
+### The start
+
+- Retail: the screen comes back with Reda standing on his board about 10 ft ahead; he waits about 1.5 s and pushes off.
+- The port: the ambient spawn's 1 s fade-in left him a ghost through the countdown: a challenge's skater now starts
+  at full opacity. His start slot floats 0.13 m over the ground (the locator's height): he now stands at the line's
+  deck height. Seen in a hidden run: visible and standing from the first frame.
+- NOT fixed: after a RESTART the player's camera frames the player left of centre and the player's own body hides
+  Reda for the countdown (he is there: the leader camera shows him). Retail frames the player right of centre. That
+  is the player camera's framing after a teleport, not the leader.
+
+### The trail
+
+Retail's trail is a short pale streak behind the leader's board, a few metres long, gone before it reaches a follower
+who is close. The port drew all 71 points (about 17 m) as a solid blue band. HOST (guided by the clip; the follow
+indicator's own visual record and its fade graph were never read): opacity falls from the newest point to nothing
+over 4.5 m, the alpha pass under the additive band is weak, the band is 0.6 of the `smallarrow` width
+(`tools/deck_viewer/follow_trail.hpp`).
+
+### The end
+
+- Retail shows the end countdown as a plain number of seconds, red, where the distance readout was ("10", "9" ...).
+  The port showed hud2/hudtimer's `0:09.58`. Now `HudDistanceModel::countdown` puts the whole seconds in the distance
+  readout (INFERRED the same movie; the native that feeds it was not traced).
+- The finish ARROW: retail shows the large down arrow at the end from the start of the challenge. The graph runs
+  presentation event 66 (`race_final`, the indicator `ftl_univ_03_vi_01`) on the first objective's activation; the port
+  logged it as "not run" and showed its endpoint arrow only once the leader had arrived. Event 66 now shows it
+  (`MissionHost::endpoint_shown`). Seen in a hidden run: the arrow over the finish, the red "9" of the countdown.
+- NOT done: the OWNED emblem animation (the port shows "Challenge Complete!" first), and Reda's bench grind at the
+  very end of the route (the port's leader ends beside the bench).
+
+### Not looked at yet
+
+- Flip tricks in the air: the board spins from the record, the body plays the graph's flip clip; whether each recorded
+  trick is the one retail shows was not compared frame by frame.
+- Contest / 1-Up riders and ambient skaters do not have the feet step or the new root (only the follow leader).
+
+### Method
+
+Hidden runs of `ftl_univ_03` with `--mission-leader-cam --mission-follow-diag 0.5` (under 1 s the stand-in is put
+on the leader's trail every 40 frames, so the challenge does not fail) and `--mission-shot-at`; presented frame = the
+log's "graph grind ... at frame N" + about 75. The user had the test build open, so the exe was linked beside it as
+`skate3_deck_viewer_dev.exe` (session scratchpad `build_dev.ps1`; `run_hidden.ps1` takes `SKATE3_TEST_EXE_NAME`).
+
+## 40. Riders, the OWNED crest, the leader's ride-out, the restart framing (2026-11-17, after 7a3f3d0)
+
+Follow-ups of user report 5 (section 39).
+
+### Challenge riders get the leader's rules (ae8305b)
+
+- Contest / 1-Up / race riders are leader slots, so they already had the feet step; now they also take the leader's
+  root (Skeleton::UpdateRootTransforms placement, section 39).
+- New for all of them: on the ground the drawn deck is the recorded deck or the same deck turned half round about its
+  up axis, whichever is nearer the pose's own deck; the choice is kept through the air. A rider rides any pro's
+  recorded line, often switch / fakie, and the recorded deck pointed against the pose's for about a third of the ride
+  (1-Up, Cardiel, `board_gap=1`: 180 degrees), so the feet step would have carried the feet to the other ends. Retail's
+  effective deck turns half round the same way on the fakie flag (82453A58). Ground riding 39 -> 8 degrees mean.
+- Air: the gap stays large (60 to 110 degrees during flips, 75 on the air cycle of the 1-Up's vert airs): the drawn
+  board spins with the recorded trick while the body plays the graph's own flip / air clip. Not addressed.
+- street_univ_02 with `snaps=1`: rider pose snaps unchanged (2 each, all at placements and repositions).
+
+### The OWNED crest (ff234c8)
+
+Retail (the user's clip) shows a large crest with "OWNED" over the skater when a challenge is won; the port showed the
+plain "Challenge Complete!" text. RECOVERED (session notes `owned-emblem-report.md`, Sonnet, one IDA run on a fresh
+copy): HUD2 component 24 OwnedItHUD = `screens/challenge/ownthespot` (screen 26), component 25 KilledItHUD =
+`screens/challenge/killedit` (screen 27); one native class (vtable 82305F38): Show 8266A520 sends `SetState(0)` then
+`SetState(1)` (the movie's "Start": visible, gotoAndPlay), Hide 8266A588 `SetState(0)`; the word is fixed in each movie
+(ID_COMMON_OWNED / ID_CELEBRATE_KILLED). The port now shows ownthespot for a win (3.1 s, OwnedItHUDDisplayTime) and
+drives killedit the same way (it used the constant `kIntro_TopLeft`, which is 1 by value: same effect).
+`screens/nis/owned` is a different thing (a left-side banner with the spot owner's name).
+
+### The follow leader rides out his line (ff234c8)
+
+Retail: after entering the end volume Reda keeps rolling, finishes the bench grind and stops a few metres on. The port
+pinned him on entry, which froze him in that tick's pose (arms out, mid-landing) for the whole countdown. He now
+rides the rest of his line (path serial 11 ends 10 m past the end volume) and the route end stands him still.
+
+### The restart framing: not a port bug
+
+After a restart the player camera framed the player left of centre and the player's body hid Reda; retail frames the
+player right of centre. The test profile's skater is goofy (log: `CAS_RECORD ... stance goofy`); the user's retail
+character rides regular. The camera's side follows the stance, so the framing mirrors. Not changed.
+
+### "The tricks are wrong"
+
+The leader's tricks are the recorded line's (resolved through the TU3 scorable table). Comparing the user's two clips
+trick by trick is not reliable (different player paths, rubber band, a bail in the retail one). What was visibly wrong
+in the tricks was the feet and body against the board (section 39). Still different: in the air the board follows the
+record while the body plays the graph's clip (see Riders above).
+
+### The board in the air is the animation's (2026-11-17 later)
+
+In the air the leader's and riders' board is now the pose's own deck (the flip clip's board), not the recorded board
+quaternion: retail places an airborne skater's board on the animation's board part (the hook target,
+SkeletonRootFrames::animated_board_target 82BDDA5C; the player's port does the same). Drawn from the record the board
+spun its own way while the body did the graph's flip (runs `flipR` / `flipP`, Shingo's Turn kickflip and varial
+kickflip: before, the board stood on end a foot away from the feet; now it flips under them and is caught). The
+2026-11-03 "dark catch" that made the record the choice came from the clip bridge's time-fitted pop clips; the graph's
+flip trees run INTO / OUT and the catch completes. `SKATE3_LW_DIAG=leader_air_board=record` restores the old board.
+Not changed: on the 1-Up's vert airs Cardiel goes nearly upside down over the coping (the root follows the recorded
+skater frame); not compared with retail.
+
+## 41. Challenge natives the game now acts on (2026-11-17, after de2172c)
+
+The user's "keep going, test it yourself": run logs of the career challenges listed `CHALLENGE_HOST not acted on: ...`
+for natives whose effect the player would see. These are now acted on (each checked in a hidden run):
+
+* **`--mission-leader-cam` on races** (8fd1411): with no follow leader the camera takes challenge rider 1.
+* **`HUD2.ShowTeamCentralMessage`** (0403850): the args are s1..s4 (the team names, `#` stripped; the fallback is the
+  team's own name), so the banner no longer shows a raw `{0:s}`. **`HUD2.ShowCustomTeamCentralMessage`** (d28d20b) too.
+* **SessionMarker overrides** (02c467e): `Disable/EnableSetSessionMarker` and `Disable/EnableUseSessionMarker`
+  (0x82D4E4E0 / 488, 0x82D4E590 / 538: the challenge teleport manager's per-activity overrides) block the player's own
+  marker set / use while on; `SetSessionMarker` (0x82D4E3D8) sets one at the player; `ClearSessionMarker` (0x82D4E400)
+  clears it. Reset at each challenge start. Checked on photo_anyw_11 (log `MARKER set refused`).
+* **Race position** (479676a): `Race.GetEstimatedTimeToFinish(0)` answered 1 s, so the player was always first. Now
+  the player's ETA = the recorded seconds left on the longest AI chain from the node nearest the player (the riders'
+  `rider_seconds_left` is the same measure on their own chains; HOST: retail estimates it from the racer's gate
+  progress, not traced). The DPO position = 1 + the riders with a smaller ETA. Standing at the start: 6 / 6.
+* **`ChallengeSpeech.PlaySkaterSpeech(index, id)`** (b73bc50, RECOVERED 0x82843C58 -> ChallengeAudioManager::
+  PlaySkaterSpeech 82D54658): index 0 is the player (character 0), else the rider's characters_marquee record field
+  117BF4CD5C49C4C5 (eSk8Characters; vault data/db/skatercollections; Cardiel 18, Busenitz 15), Unknown 0x27 without
+  one, then PlayMissionSpeech(character, id). The race's pass taunt plays (`908_18_Card_AiPssPc started`).
+* **Race gates and the race's chevrons** (7980e72). The race graph adds its gates with
+  `VisualIndicators.AddTriggerIndicator(group, GateVolume, IndicatorType, RibbonInstance)` (mode 2 a gate, 4 the
+  finish with `self.RaceFinalGateRibbon`) and its own `self.VisualIndicators` (8 chevrons on race_univ_02) with
+  `AddIndicator`. RECOVERED (session notes race-gate-indicators-report.md, Sonnet IDA pass):
+  - tTriggerIndicator: +0 the trigger instance, +4 mode, +8 ribbon_indicator key (extra +8), +0x10 ribbon_spline_colour
+    key (extra +0x20), +0x18 enabled. The extra record is a tSplineBankObject (two RefSpecs).
+  - Drawing: AddIndicatorsFromGroup 0x82D4FB48 -> GetVisibleIndicators<tTriggerIndicator> 0x82D5D858 ->
+    VDWriter::AddRaceGate 0x827A9F48 (32 slots; modes 1 / 2 / 4) -> VIPresentation::UpdateGateSplines 0x827AF4E0. The
+    shape is the ribbon_indicator's ribbon_spline (racegate 0x0001AE2703E38707 in miscload.big
+    visual_indicators_sk82.rx2, flags 2), placed at the volume's centre in the volume's orientation, each axis scaled
+    by 2 x the volume extent / the spline's bounding-box size (GetTransformMatrix 0x827AF330): the gate fills the box.
+    Not billboarded, no range limit or sort (unlike location ribbons: 400 m, nearest 22). The colour key picks the
+    ribbon_spline_colour front / back textures.
+  - RemoveTriggerIndicator / RemoveByType / DeleteGroup take gates away; nothing hides a gate on pass by itself.
+  Port: the bridge keeps the trigger nodes by volume (`trigger_indicators()`), each gate's style from the gate record's
+  RibbonInstance (local data RaceHeats[] -> Legs[] -> Gates[]; the finish RaceFinalGateRibbon); main.cpp draws them
+  with the sign-up emblems' SplineBlock path at the mission volume's box. The challenge's own VisualIndicators are a
+  new catalogue list (`kChallengeIndicator`, with the ribbon_indicator key) shown while a group holds an AddIndicator.
+  Every ribbon_spline_colour texture pair is read from miscboot.big vitextures.rx2 (8 load; the finish is red).
+  race_univ_02: 10 gates + the finish drawn (blue gate frames across the ditch, the red finish), 8 chevrons.
+  HOST / not ported: SplineIndicator::Update's own distance cull; what flag bits 29 / 30 (gate / finish) change in
+  the renderer; the minimap race icons (`Map.AddRaceGate` / `AddRaceCheckPoint`).
+
+Checked and not a bug: in leader-cam runs a racer 700 m from the player seems to crouch with no board. The world
+there is drawn at the far LOD (streaming centres on the player) whose ground lies above the real surface; telemetry
+has him riding (BTREE_RIDING, flags 0 / 2) the whole time.
+
+Still not acted on in a race (no visible effect yet, or a larger task): `ChallengeMusic.PlayMusic` (race music),
+`Map.AddRaceGate` / `AddRaceCheckPoint` (minimap), `HUD2.DPO*` icon / colour, `HUD2.LeaderboardHUDSetShowPlayers`,
+`NIS.PreloadNIS` / player indexes, `ChallengeReplay.ResetReplayBuffer`, `AI.FilterPaths` / `StartLapPaths`.
+
+## 42. Challenge music from the graphs; race music on game.mpf (2026-11-17, 80275ee)
+
+`ChallengeMusic.PlayMusic(self, trigger)` (0x82845670 -> AudioInterface vtbl[13], Lua TriggerMissionMusic 8248B198) was
+not acted on; the port started a challenge song itself for every non-race challenge. RECOVERED (side-session notes
+sounds-music-tu3.md 1.1 / 1.3, sounds-music-modes-tu3.md 1.2, sounds-pathfinder-events.md):
+
+* Only two retail graphs call it (graph-natives.tsv): **contest_shared** (Countdown, Start, AlmostOver, Over, Abort)
+  and **race_shared** (Start in run_heat, Win or Lose in end_heat). Every other challenge (follow, photo, film, 1-Up,
+  OTS ...) keeps the world music. The port now does the same: the bridge queues the calls
+  (`take_music_triggers()`, `race` = the calling graph is race_shared) and main.cpp maps them through
+  TriggerMissionMusic's table (8248B258): Countdown -> COUNTDOWN, Start -> START, Abort -> ABORT, AlmostOver ->
+  ENDROUND, Over -> OVER, Win -> WIN, Lose -> LOSE. EXIT (back to the default music) is the host's, 3 s after the
+  challenge stops. The old host rule stays only for runs without the challenge bridge.
+* Contests: ChallengeTrigger 8249E1E8 (state 8, ipod project): unchanged port code (`challenge_playlist`). HOST:
+  which playlist the state-8 handler picks per contest type (best_trick / jam / contest_playlists exist) is not
+  recovered.
+* **Races**: RaceTrigger 8249E498, state 6 on the game project (track 0x12000001), volume type Race (1):
+  - COUNTDOWN, or START with no node playing: the initial controller 75 (aud_race layout +4), event 0x23BE42D = one
+    of the 8 race songs (section 5 + RANDOMSHORT % 8), its 1st start marker (the intro). The intro's end marker
+    leads to the 2nd start (the body). The body is two parallel chains (the controller <= 70 mix A, > 70 mix B);
+    its last node is index **0xFFFC** (a sample-less hop the reader did not accept: game.mpf failed to load with
+    "node sample out of range") into a section-63 0xFFFE node that jumps back to one of six points of the body at
+    random, so a race song loops for as long as the race runs.
+  - WIN -> event 0x2C17631 = the 3rd start (win ending), LOSE / ABORT -> 0x288B48E = the 4th (lose ending); soft
+    (after the queued samples); the ending's end marker stops the track. ENDROUND / OVER = PATH_stop.
+  - The controller every update (CalculateRaceIntensity 8249E9B8, speed mode, aud_race `default`): held 5 s at 75,
+    then 127 x the 8-point graph of clamp(speed km/h / 77, 0, 1), slew-limited 1.0 up / 1.7 down per update (order
+    UNCONFIRMED), 0 while bailed.
+  - End markers with branches on game.mpf follow them; a marker with repeat R decides by a counter loaded with R
+    (INFERRED: once per stay on that marker). The ipod / world projects keep stopping at end markers.
+  HOST: the overlay samples (`raceoverlay`, overlays.big) are not played; the aud_race values are the recovered
+  defaults written in the code, not read from db.big.
+
+* The music stream is kept 3.5 s ahead by time (TU3: the next sample once less than the 3 s track latency is left,
+  PATHI_seeknextnode 829582A0; stream buffer 3.5 s), not two pieces: race samples are 1.2-1.6 s and the two-piece
+  queue ran dry on frame hitches (a whole race: 1.39M underrun frames, ~8 %; now 0).
+
+Checked (hidden runs, `--audio-out null`, race_univ_02): START -> `MUSIC race song: game.mpf section 6 controller 75`,
+volume type 1 (Race); the player standing -> controller 69 (mix A) after the hold; the race lost on time ->
+`MUSIC race 7` / `lose ending`; a whole race with 0 underruns (run music5). Not heard by a person yet; the win
+ending (the 3rd start) was not reached in a run. Contest street_univ_01 (run music6): countdown -> `MUSIC challenge 1`
+(music off), run_round -> `MUSIC challenge 2`, a challenge_playlist song, volume type 2 (Contest). ctest 195 / 196 (the
+unrelated anim_stock_collections).
+
+## 43. Shingo's Turn report 6: the nose manual, the start, pedestrians, the finish arrow (2026-11-17, after 01d9335)
+
+User (2026-11-17): "redas nose manual near the end is still really broken his animations are still off on alot of tricks",
+"the start is still off reda like bugs tf out then starts skating", "red is not colliding with peds", "the ending arrow doesnt
+dissapear after the mission is over". Checked in hidden runs of ftl_univ_03 (base1 before, fix1 / fix2 after; leader cam,
+`--mission-follow-diag 0.5`).
+
+* **Manuals (trick class 8).** The route has one: scorable `nosemanual`, about 34 s in (run base1 frame 2343), 30 frames
+  after an ollie. The port did nothing with class 8, so Reda rolled on in the riding pose while the line held the wheelie.
+  RECOVERED (doc 26 sec. 3, ai_skater default): state 8 writes `Manual = +836` every update until EndTrick; the value is
+  `AI::CalculateManualIntentValue 82469338` = 0.5 (`742E1EE3337D654E`). The stock motion graph reads `Manual > 0` as the nose
+  manual and `< 0` as the tail manual and engages only after `ManualEngageTime > 0.2` (MotionGraphIncludes/ground.xml
+  Turning.Manual; the graph derives it from the held intent). Now: `Manual = +-0.5` (sign from the name: INFERRED) from the
+  manual node to event 2 / the next StartTrick; while the manual is impending and the skater is airborne or landed under 5
+  frames ago the value already goes out, and in the air `BoardAdjustAngle` 0.257 (tail) / -2.677 (nose) with `BoardAdjustMag`
+  0.5 tips the board for it (GenerateTurnIntentsAir 8246B358 -> SetBoardAdjust; values from the Skate 2 Rust port's
+  path_controller.rs, same engine: INFERRED equal in TU3). No push / brake / anticipation / crouch while it is held.
+  The board adjust matters: the graph lands straight in a manual only from InAir.BoardAdjusts (air.xml, priority med
+  beside Land); without it Reda took the normal landing and reached the manual 20 frames later (run fix1), with it he
+  tips the nose in the air (BLEND_ADJUST_NOSE) and lands in B_NOSE_MANUAL / RollingForwards until the line drops off the
+  ledge (run fix2). Smoke: `SMOKE_MANUAL=nose|tail|ground` in npc_graph_smoke (ctest npc_graph_smoke_manual; HoldPattern
+  in the air blocks the board adjust, and the leader never sends it). Log `MISSION_LEADER graph manual nose`,
+  telemetry sig `M`.
+* **Start.** Telemetry base1: slot 1 (118.15, -231.35) is 6.7 m from the line's first node, straight ahead of Reda; the
+  generic 0.5 s join slid him over it at 13 m/s while B_PUSH_INTO started ("bugs out then starts skating"). Retail's leader
+  is a physical skater that AttemptToJoinPath / BlendToPath steer onto the line as he pushes off (the line is followed in
+  space). HOST: the leader's start join takes the gap at 2.5 m/s on top of the line's motion, smoothstep (at rest at both
+  ends), and the graph gets the speed he is shown moving at during it. Run fix1: 0 -> 9 m/s over 2 s, pushing, no jump.
+* **Pedestrians.** Pedestrians only reacted to the player. TU3's AI skaters are physical skaters, so SkaterAvoidance and
+  PedestrianColliding (8269DA00) answer them too (the Rust port: pedestrian_collision_contacts.rs, the same contact path).
+  Now every active AI skater (leader, riders, ambient) gets the pedestrians' avoid step / jump and, inside the contact radius,
+  the stumble / knockdown (HOST: radius test, the AI is not in the port's physics solve; the AI skater does not bail).
+  Log `LIVING_WORLD AI skater hit pedestrian` (run fix2: Reda into male_ambassadors_big at 5.2 m/s).
+* **Finish arrow.** The completion and fail paths of MissionHost did not clear `leader_end_volume_reached_` /
+  `endpoint_event_` (event 66), so the endpoint arrow stayed drawn after the challenge (through the OWNED crest, the end
+  screen and free skate afterwards). Now `MissionHost::finish_arrow_shown()`: drawn from event 66 / the leader's arrival
+  until the graph shows its result (graph_won / graph_failed set `result_in_`), and never without a running challenge
+  (INFERRED: retail's indicator lives in the challenge's asset group and goes with the challenge's end).
+* Rust comparison (session notes rust-npc-animation-report.md, Sonnet): the Rust port runs AI skaters as full physical
+  skaters (PathController port + a capped physics nudge), catches grinds with physics, toggles off-board with
+  ToggleOffBoardState pulses and recovers a lost AI by a teleport to a safe node + settle frames. The port's leader stays a
+  kinematic replay with a graph-driven pose (R6 not done): the remaining "tricks look off" gap is there.
+
+## 44. The follow leader as a physical skater (2026-11-17, after 70fca09)
+
+User (after report 6): "Physical Reda now". Retail's AI skater is an ordinary skater actor: its own board physics and Action /
+Motion graphs, fed the intents a pad would write by AI::PathController (Actor::GenerateActionGraphIntents 82594310 ->
+PathController::Update 8246FA30), plus a small per-tick pull of the board toward the recorded line. The port's leader was a
+replay of the recorded line with a graph-driven pose; that is the cause of most "his tricks look off" reports.
+
+Sources (session notes): rust-ai-controller-spec.md (the Skate 2 Rust port's PathController, read as a porting spec),
+tu3-ai-path-physics.md (TU3: UpdateAIPathFollowing 82C05EC0, BlendToPath 8246DB50 / GeneratePhysicsInput 8246DE38 /
+AddTrajectory 8246DA18, AIPathIsUseable 82D67B50 / LaunchAIPath 82D67A00, the physics_ai and ai_skater default records of
+db.big), physical-skater-survey.md (what the port's player skater is made of), rust-challenge-reading-report.md.
+
+* `tools/deck_viewer/physical_leader.hpp` (`Leader`, built by main.cpp after the player's graph; on by default,
+  `SKATE3_PHYSICAL_LEADER=0` keeps the replay leader): a second DeckLab (board only: no SkaterAssembly, no DMO pool) on the
+  shared collision world, a second GraphSkater whose pad intents are replaced by the controller's
+  (`GraphSkater::set_intent_override`, `pose_sqt`), SkeletonRootFrames (82BE0318) for the body on the simulated board, the
+  board animation blend for the air. The living world talks to it through `lw::PhysicalLeaderIo` (`System::set_physical_leader`,
+  `physical_update`): the slot shows its pose on its root and its simulated deck (`AiSlot::physical_deck`; the feet are planted
+  on it as before) and keeps the route link / seconds the mission code reads.
+* Controller (RECOVERED structure, Rust spec sections 1-4; TU3 values): the spatial projection of the deck onto the line (the
+  approximated point), the predicted point one frame ahead at the rubber-banded speed, look-aheads 2 / 30 / 45 frames; join
+  inside the width or 0.5 m, leave outside the width and over 1.0 m; deviation = the mean of the angle to the line's heading and
+  to the 45-frame point (the latter alone over 1.0 m, hard-coded in TU3); Turn = BodySpin = KickTurn = -sign(dev) min(1, |dev| /
+  18 deg); push (Right / LeftPush + NewPush + Pushing) below 0.95 of the desired speed (0.3 near a trick, x 0.3 downhill), brake
+  above 3.3x, both inside 40 deg; OffPathMinimumSpeed 4 m/s past 2 m; AnticMag / AnticAngle the whole impending window of a pop;
+  Crouch from node flag 2; the pop as one tick of Trick + gesture + GestureSpeed + TrickHeight + DontMirrorTrick; grabs and slides
+  held to EndTrick; reverts as one tick; Manual +-0.5 held, early in the air with BoardAdjust; 30 settle ticks at the start
+  (no intents, no pull).
+* The line pull (UpdateAIPathFollowing 82C05EC0, RECOVERED values): velocity every grounded joined tick (blend 0.5, cap
+  0.2 m/s) unless off the path (not comfortable and over 0.4 m); position (blend 1.0, cap 0.02 m) and heading (blend 0.5, cap
+  2 deg) only outside 0.6 of the width; none in the air. HOST: applied before the tick's solve (retail: after the ground solve),
+  horizontal only, the heading turned about world up.
+* HOST stand-ins (marked in the code): the pop is the viewer's --host-air-owner path (PrepareJump opens the takeoff, `jump`
+  launches through 82D93618, landing on wheel contact), the launch velocity then set to the line's recorded one and the pop
+  started 13 ticks before the recording's first airborne node (TU3's selector takes the recorded trajectory: AIPathIsUseable
+  within |error|^2 < 5.04, speed ratio 1/3..3); the ground uses the graph's truck targets and push velocity (not yet the game's
+  ground riding owner, so the board does not tip in a manual); grinds publish state 400 with the grind's name and a rail-heading
+  reckoning call to the graph while the board is carried along the recorded rail (not retail's grind physics); no wipeouts,
+  no off-board walking yet.
+
+Checked (hidden runs, ftl_univ_03, leader cam): phys2: the whole route, 13 pops all landed, the challenge Owned It; phys3:
+BS_SALAD, BS_NOSESLIDE, FS_50_50 grinds (upright 50-50 on the grass ledge by the Cove), the nose manual started; phys4:
+the whole route with every grind (incl. the BS 5-0 / 50-50 / 5-0 at the end), Owned It; phys6: the nose manual held from the
+landing (BLEND_ADJUST_NOSE in the air -> B_NOSE_MANUAL RollingForwards), the early Manual now held to the manual node. The
+path width is width_left byte 37 | width_right byte 38 (challenge_ai_lines.hpp read only the left byte), the side the deck is
+on and the narrowest of the next four nodes decide the comfortable zone (path_controller.rs calculate_path_width_ratio).
+OPEN: the game's ground riding owner (manual pitch, propulsion, carving), retail grind physics, wipeouts and their respawn
+(FindSafeNodeIndex(current + 2), 8 settle ticks, 0.5 x node velocity), off-board stretches, the riders and ambient skaters
+(still replays).
+* 2026-11-18: the GAME's ground riding owner on the leader's board (PhysicsGround Update 82D37C88: ground_riding.hpp
+  update_after_steering with the player's settings, ground enter / exit, the ProcessInput subset it reads: flags 2468 / 2472 /
+  2476 / 2488, wheel-contact bits, the ground timers, the effective animation Z) instead of the graph's push velocity; the board
+  force queue is cleared every tick (GeneralUpdate 82C02360; it was never cleared). HOST: no wall-ride record, collision
+  response, hang-ups or wipeout requests. Runs ground1..3: the route Owned It, 4 line leaves (was 7), the nose manual tips the
+  board (manual target -13..-14 deg, measured -15 deg against the reckoning ground; -32 deg world pitch down the plaza bank) and
+  holds 5.2..6.2 m/s like the recording.
+* 2026-11-18: the GAME's grind owner on the leader (physical_leader.hpp select_state / grind_update; main.cpp attach_grinds
+  after the player's ViewerGrind): his own ViewerGrind on the map's static rails and his own TrajectoryWorld, GrindManager
+  PreUpdate 82D8A828 / PostUpdate 82D8AB08, PostInput 82DB5588 (run_post_input: the jump edge filter and latches),
+  CalcSuggestedState 82D8ADE8 (state_selector.hpp) choosing grind states 400..405 / Nonspecific 701 from the manager's
+  investigation, the grind Enter / Exit / Update (common 82D3F4E8, Nonspecific 82D42DF0) with the lab adapters, Fill 82D40EA0,
+  the chromosome 82DEE508 / contact conditioner 82DF0640 and the Grinds PhysOut to his graph, Grinds 318 / 322 -> 2468 bits 9 / 8.
+  Grind nodes no longer force a grind (Rust PC: "grind entry is physics"); the recorded grind name only shows in the log.
+  HOST: (1) no trajectory selector / KnownAir for the leader: a pop is aimed (LaunchAIPath / AIPathIsUseable stand-in, take-off
+  within 2.245 m of the recorded one) at the recorded flight's end (first non-airborne node or grind start) in the recorded
+  flight time and the deck is kept on that ballistic path until then (the animated board's hook otherwise lifted it ~0.6 m
+  over the first ledge); the same for a grind pop once the state leaves for the air; (2) a pop crossed while airborne waits
+  until 8 ticks on a rail / 3 on the ground (dropped after 0.6 s); (3) ground <-> air changes stay the leader's own (only the
+  grind / 701 results of the selector are taken); (4) no wipeout owner (requests logged), no foot volumes, no placed park rails.
+  Runs grind1..5 (ftl_univ_03): BS_SALAD -> FS 5-0 15 ticks then the ollie out (recording: 15), FS_50_50 on the Cove ledge
+  50 ticks then the kickflip out (recording: 50), the closing BS 5-0 / 50-50 / 5-0 run by the grind owner itself; Owned It,
+  3 line leaves. Missed: BS_NOSESLIDE (the board comes in straight: a slide needs the air spin across the ledge that retail's
+  KnownAir grind targeting / the trick's intent tuples give; the manager then offers a nosegrind for 3 ticks).
+* 2026-11-18: wipeouts and respawn on the leader (PathController, RECOVERED in the session notes tu3-ai-path-physics.md 5):
+  WipeoutBegin 8246EE30 (the follow challenge's 3.0 s + the frames to the respawn node, clamped [1.5, 7.9]), UpdateWipingOut
+  8246EA90, FindRespawnNode 8246ED68 (current node + 2 -> Path::FindSafeNodeIndex, ported from the Skate 2 port's path.rs),
+  TeleportToNode 8246E558 (+ FullReset, settle 8, the node velocity x 0.5 at settle 1 when within 5 cm), the stuck counters
+  (update_approximated_node: < 2.5 % of the expected advance; > 300 requests a wipeout, > 360 respawns; 150 before the path start;
+  none at the route's end). Triggers: stuck, the grind owner's wipeout requests, SKATE3_LEADER_BAIL_AT=<tick> (test). The graph
+  runs its wipeout phase with PhysOut state 300 (B_WIPEOUT_FLAIL_GESTURES) and gets one Teleporting 702 tick after the teleport
+  (TELEPORT tree -> riding; without it the graph stayed in the flail tree and he never rode off). HOST until the ragdoll (next): no
+  physical body, the body stays at the bail point while the board goes free; no physics bail rules (wo::check_*) yet.
+  Runs wipe1..3: forced bail at 1500 -> respawn 2 nodes ahead after 3.7 s, rides on, Owned It; unforced run unchanged.
+* 2026-11-18: the leader's PHYSICAL BODY and RAGDOLL bails (physical_leader.hpp attach_body / place_skater / wiping_tick /
+  wipeout_post_physics / ragdoll_pose; main.cpp calls attach_body under --physical-skater with the player's skater-rig /
+  skater-parents files; the session notes' ragdoll-wiring-map.md maps the player's wiring):
+  - his own SkaterAssembly on his board lab (main.cpp lab.attach_skater: normal self-collision table), driven toward his graph's
+    pose every riding tick (place_skater / target_clip_skater: carrier, animation world pose, fractional-weight COM, targets);
+    the teleport / start places it with the deck (drop_at) and snaps it onto that tick's animation (reset_skater_to_animation);
+  - the player's wipeout owner (wipeout_owner.hpp: StockSettings, verify_normal_limits) with its Processed filled from his tick,
+    the post-physics BoardGround / SkeletonCollision feedback (observe_contacts), observations and the state's checks (Ground
+    82D8F9E0, GroundAnimation 82D8F918, PhysicsAir 82D90358, grind Post 82D43098), the IsWipeout / IsRunout publication to his
+    graph, the Wipeout attribute -> Processed2468 bit 18 -> WipeoutGround (Enter 82D3B5E8, Update 82D3B9C8 = wpo::advance, the
+    ragdoll; Fill 82D3EEE8; the recovery's State69 ends the AI wipeout early); the teleport restores the normal body
+    (restore_normal, requests reset / teleport);
+  - drawing: while ragdolling his pose's 24 mapped bones come from the physical parts in animation space (the player's render pose
+    82DB95E8: part x inverse physics frame, mapped locals against the nearest physical ancestor), foot planting off.
+  HOST: no foot IK (mapped parts drive directly, as --host-foot-ik), no board offset owner, Processed496 = the deck position, no
+  KnownAir checks (he has no KnownAir), no random AI landing bails (profile odds not recovered).
+  Runs body1, rag1..4, cam2: with the body the route still rides (3 grind spots, Owned It, 3 line leaves); the bail rules raise
+  nothing on the whole route once the body starts on the animation (rag1 found the start bail: pose error 240 before that snap);
+  a forced bail ragdolls (group 6, B_WIPEOUT_FLAIL -> BRACE, head from 65.6 to 63.9 m below the hips, lying still), respawns
+  after 3.6 s and the route ends Owned It; cam2 (fixed camera) shows the ragdoll falling with the arms up.
+* 2026-11-18: the player's FOOT IK on the leader's body (main.cpp foot_ik_drive_words / foot_ik_post_physics / the skeleton line
+  tests: fik::FootIk on his graph's skeleton, the drive frames from FootIk::update with Skeleton12496 = the deck on the ground /
+  the hooked board target in the air, the two foot line tests started from the physical toes and ended before the solve
+  (fat_line_query), PostWipeoutCheck's IK passes writing the parts / record, the next graph tick's FootIkObservation), and his
+  render pose now always comes from the physical parts (the player's render pose 82DB95E8; the npc_feet planting is off for him).
+  Runs fik1 (route Owned It, 3 grind spots, no bail requests, 3 line leaves), cam3 (fixed camera at the Cove ledge: the pop onto
+  the ledge with the board under the feet, the 50-50, rolling away).
+* 2026-11-18: air turning on the leader (TurnInAir 82471188: the root's Z against the recorded skater orientation two frames ahead,
+  AirTurnDeadZone 2 deg, AirFullTurn 10 deg, Turn = BodySpin = KickTurn; HOST: relative to the take-off, from the launch on). Runs
+  spin1..3: the root follows the recorded turn within a few degrees on most airs; three airs (the first kickflip, the ollie out of the
+  salad, the ollie at tick ~3240) still end 70..90 deg off the recording (cause open: not the air turn, which starts after the launch);
+  the noseslide spot now gives a 50-tick FS willy grind (still no slide); closing ledge FS instead of BS. Owned It.
+  --mission-leader-chase (HOST capture camera, main.cpp): a trailing camera on the follow leader; with --record and a neutral
+  --script-input it records his run (scratchpad run_video.ps1 / encode_video.py; video1: the whole challenge, Owned It).
+* 2026-11-18: the leader's AIR ROTATIONS (user: "look into why your rotations are off"). SKATE3_LEADER_AIR_TRACE=1 (per-tick root /
+  deck / recorded skater and board yaw, Turn / BodySpin, Processed2640, the air spin speed; and the airborne nodes at the start).
+  Findings: (1) the recording itself spins: the first kickflip's nodes 10..18 turn the recorded skater 360 deg upright (34 -> 132 ->
+  -166 -> -48 -> 12 deg), the ollie out of the salad -107 deg, the ollie at ~3240 -53 deg (the recorded player's spins, not the AI's);
+  (2) TurnInAir chased that turn, but in PhysicsAir the BodySpin attribute becomes the auto-spin target clamped to +-2 rad/s
+  (air_reckoning.hpp body_spin update_air), so he turned 70..90 deg and landed that far off; (3) retail's AI flies its pop in KnownAir
+  on the AI path's trajectory (LaunchAIPath), where calculate_body_spin_speed ignores the BodySpin input unless Processed2472 bit 28
+  (never set) and otherwise auto-spins the heading to the trajectory's landing travel direction. Fix: the aimed flights now give the
+  graph KnownAir's Reckoning call (enter_known_air / known_air_reckoning: contact time = the flight time, landing normal up (HOST),
+  landing heading = the flight's horizontal velocity at contact, ka::calculate_body_spin_speed, alignment 1 / max(frames - 5, 2)), and
+  TurnOnGround now also runs through the pop's wind-up (the board is still on the ground). Runs rot1..6: the root holds within ~5 deg of
+  its take-off heading through every air (was 70..90 deg off on three), Owned It. OPEN: the noseslide ledge now ends in an air body
+  contact bail (request 0) because the board is not turned across the ledge: retail's KnownAir grind lock (TRAJECTORY_ENTERS_GRIND) starts
+  GrindAirAdjust 82D34FE8, which needs the trajectory selector's LaunchAIPath (not ported) and its grind acquisition; the Cove ledge comes
+  out BS 50-50 and the closing ledge FS (recording: FS / BS).
+* 2026-11-20 (user: "figure out why redas bailing / when reda bails he should respawn there ... and will fail u / sometimes in a
+  challenge it spawns me in switch"; the user's playtest last_run.log, 903107):
+  - The fail: Reda's body bump bailed the PLAYER (living-world HOST bump rule, closing 3.4 m/s >= 2.5) and while the player was in
+    WipeoutGround "the player" for the challenge code was the board, which the bump had thrown 999 m: the retail graph's distance
+    failure (Shingo >= 50 m) fired at once. Fix (main.cpp player_at): the skeleton root also in WipeoutGround / Teleporting
+    (path_relative_position, Actor 110). Run take1: 18 player wipeouts during the follow, the distance never over 42 m, no failure.
+    Test switch SKATE3_PLAYER_TAKEDOWN_AT=<tick> (the bump's takedown on the player, once a challenge runs).
+  - Reda's own bail (the noseslide ledge, air body contact request 0): CalculateRequiredBoardAdjustForLanding 0x824be6f8 (at take-off,
+    the landing node's board vs skater heading folded to +-90 deg; over 18 deg BoardAdjustAngle +-pi/2, Mag |d| x 2/pi), the grind lock
+    for flights whose path leads to a grind (DoesNextTrajectoryLeadToGrind 0x824c1090 port; the flight's world query 82E099A0 and the
+    grind evaluator's acquisition -> GrindAirAdjust 82D34FE8 started, activated at the apex / FramesForGrindAirAssist, its board
+    offset applied to drive frame 0). Run fix23: BS_NOSESLIDE on the noseslide ledge (the recording's trick), no bails, Owned It.
+  - His respawn: the route position is held while he wipes out (the projection had advanced him onto the next link, so node 35 of
+    the WRONG link put him ~55 m ahead: the distance failure) and FindRespawnNode's link is the one he bailed on; the skeleton root
+    starts at the placed deck (an identity root drew him at the world origin for the teleport tick: ~390 m, the failure again).
+  - Switch spawns: the on-board accept teleported with leading foot 1 (= regular, switch for a goofy skater); both accept teleports now
+    use natural_checkpoint_stance() (1 regular, 0 goofy), as the map's Location teleport (the profile stance).
+
+## 45. Cutscene boards and props (2026-11-20; user: "shingo is missing his board bro in the cutscenes ... your missing a decent amount of assets")
+
+RECOVERED (TU3, session notes `nis-props-report.md`): a cutscene has no prop or board attach code and no per-scene set-piece list.
+`SceneBinDirectory::AddLoaders` 0x82823EA8 loads one character + one clip per cast entry; `SceneCharacterLoader::Load` 0x82824610
+maps the category (`Character::gCategoryMapping`: marquee / livingworld / vehicle; `dynamic` loads nothing) to the recipe
+`data/content/recipe/<category>/<schema>` (`Character::GetRecipeFileName` 0x82C21F40), and `CreateCharacterRenderable` 0x8282D1F0
+builds every recipe component (body, SkateBoard, Accessory / WristItem / Hat) skinned BY NAME to the clip file's hierarchy
+(`RemapBones(..., "Hips")`). So a cast member's board follows the clip's SKATEBOARD_ROOT, the `_prop` recipes' camera is their own
+Accessory part on the clip's PROP bones, and a `livingworld` entry (pedestrian or `zprop_*`) is its livingworld.big recipe posed by
+its clip. No hide code was found: the board is always drawn (INFERRED from its absence).
+
+Census of the story scenes (scene_000.bin; `current_player` counted as placed), before -> after:
+| scene | cast | placed before | after | boards after |
+|---|---|---|---|---|
+| 02_Reda_Passes_Baton | 9 | 5 (Reda, Shingo, ai_skater_03/04, player; 4 pedestrians missing) | 9 | 4 + the player's |
+| 03_Reda_Leaves_Shingo | 3 | 3 | 3 | 2 + the player's |
+| 04_Meet_Photographers | 8 | 4 (zprop dumpster / garbage can / picnic table / rail missing) | 8 | 3 + the player's |
+| 06_Coach_Frank_Intro | 2 | 0 (the cast was never loaded: camera only) | 2 | 2 |
+Boards before: only the player's. The `_prop` cameras were already drawn (parts of the marquee build).
+
+In the game (`main.cpp` cutscene cast): each marquee cast member's own recipe board (`<recipe>.board.s3skater`, built with him from
+marquee.big) is a model instance posed rigidly on the clip's SKATEBOARD_ROOT (HOST simplification of the by-name skinning: the
+wheel bones are not driven), the living world's way of carrying an AI skater's board; pedestrians take the living world's
+pedestrian bundles (still the converted `private/livingworld/peds`, RETAIL_DIRECT list), each cast entry its own instance; a
+`zprop_*` is built at run time from livingworld.big (`build_marquee_skater(..., "livingworld")`, cached with the marquee builds in private/cas/marquee;
+the rail and garbage can have no translated `livingworld_stamp_defaultPS`: approximate shading from their diffuse); the Skate
+School map loads 06_Coach_Frank_Intro's cast. Checks: hidden runs `nisprops02/03/04/06` (`--play-movie nis:<scene>`), boards traced
+with `SKATE3_NIS_BOARD_TRACE=1` (every board within ~1 m of its rider's hips; Reda's lies on the ground beside him in 02, one leans
+on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome, 07_*, 08_*, Dwnnt_Hotel_*, Memorial_*,
+00_JumpTheShark_*), vehicles.
+
+## 46. The photo result as retail plays it (2026-11-21; the user's clips our.mp4 / retail animation.mp4 of First Thrasher Photo)
+
+* Objective card on a Retry: objectives_shared make_objectives (bcdc99d4) stores the completion type and 8090c369 binds the
+  Owned group 1 when it is Abandoned, else the Killed group 1 (RECOVERED, session notes hud-objective-killit-report.md); one
+  group per attempt, never both. The port re-picks it in MissionHost::graph_reposition: after this session's Owned / Killed
+  result the Retry lists the Kill It rows (the graph records the career result only at Continue).
+* OWNED / KILLED stamp: the movie was right, the host hid it after 186 / 198 PRESENTED FRAMES (3.1 / 3.3 s only at 60 fps; about
+  0.5 s at the game's real rate). HUD display timers now run on seconds (hud_clock), also the central messages and Party Play's.
+* The photo scene (photo-viewfinder-report.md; all RECOVERED unless marked):
+  * RunReplayNIS 0x8285EC08 BeginTransition(6) -> presentation 0x82795428 BLOOM_TO_WHITE: 1 s up over the game, 1 s down while the
+    scene plays. Port: a white quad (HOST for the bloom ramp) on every replay scene (types 4 / 6 with a recording).
+  * Each PhotoShot key of the scene's FREEZE channel (the track's photo_marks; photo_generic_mid: 8 at 1.338 .. 3.675 s) runs
+    ICEUserChannelFreeze::FireEvent 0x8267F168: the scene stands FREEZE_TIME 10 frames (INFERRED 1/3 s), sub_8267F778 installs the
+    photo grade (saturate -1, contrast 2.0, midpoint 0.4; the brightness block 1.0 / 0.2 read as neutral, INFERRED: +0.2 burnt the
+    picture white), kept to the picker, and cMsgNISFEEvent shows hudComponents/phototreatment (screen 39): SetState(1) =
+    FE_SOUND_PHOTO_FLYTHROUGH + the `snapshot` flash (focus rectangle, corner brackets, focus circle; ~0.31 s).
+  * The round dark lens edge is TU3's NIS final pass (PostFX 4414 fisheye + vignette, as Party Play's intro): on for the photo scene
+    and the held frame under the picker; off for the magazine page's capture frame (HOST).
+* Open: retail's two short colour wide shots between the B&W shots and the picker (not resolved in the trace); the picker's
+  darkened left / right thirds; other story cutscenes do not take the NIS fisheye pass yet.

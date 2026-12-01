@@ -74,6 +74,13 @@ public:
         frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
         rest_ = named_pose(rest_pose);
     }
+    // The same from a bank file's bytes (a cutscene actor's clip file inside scene.big).
+    ClipBank(std::vector<std::uint8_t> bytes, std::string name, std::string_view rest_pose) {
+        auto bank = std::make_shared<anim::abin::Bank>(anim::abin::Bank::parse(std::move(bytes)));
+        banks_ = std::make_unique<anim::AnimationBanks>(anim::AnimationBanks{{bank}, {std::move(name)}});
+        frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
+        rest_ = named_pose(rest_pose);
+    }
     const std::vector<anim::Sqt>& rest_locals() const { return rest_; }
     const std::vector<std::string>& bone_names() const { return frames_->bone_names; }
     const std::vector<std::int32_t>& parents() const { return frames_->parents; }
@@ -281,6 +288,7 @@ struct Binding {
     std::vector<int> bone;            // per joint: bank bone, -1 none
     std::vector<int> rigid_ancestor;  // per unbound joint: bound skin ancestor, -1 none
     std::vector<bool> face_follow_head; // validated Reda face joints without matching OnBoard bones
+    std::vector<bool> model_local;    // per joint: a root joint posed by its bank bone's local transform (needs the locals in palette)
     int face_head_joint = -1;
     std::vector<Mat4> inverse_bind;   // per joint (bundle)
     Mat4 alignment{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -301,6 +309,26 @@ struct Binding {
             if (only && std::none_of(only->begin(), only->end(), [&](const std::string& n) { return lower(n) == key; })) continue;
             for (std::size_t k = 0; k < names.size(); ++k)
                 if (lower(names[k]) == key) { b.bone[j] = static_cast<int>(k); ++b.bound; break; }
+            // ==== career story ==== a skater-rig bundle on the pedestrian rig (`only` given): its prop joints Left_Prop / Right_Prop
+            // (the `_prop` recipes' Accessory, Atiba's camera, is skinned to them) take the pedestrian rig's hand-prop bones
+            // LEFTHANDPROP / RIGHTHANDPROP, the only prop bones that rig has (INFERRED pairing; research/CHALLENGE_SIGNUP_CHARACTERS.md 4).
+            if (only && b.bone[j] < 0) {
+                const char* alias = key == "left_prop" ? "lefthandprop" : key == "right_prop" ? "righthandprop" : nullptr;
+                if (alias)
+                    for (std::size_t k = 0; k < names.size(); ++k)
+                        if (lower(names[k]) == alias) {
+                            b.bone[j] = static_cast<int>(k); ++b.bound;
+                            // The idle clips carry the hand-prop channel as a model-space placement (PHOT_STAND_IDLE: RIGHTHANDPROP local
+                            // translation (-0.04, 1.06, 0.24), at the hands; the rest pose's is hand-relative, 7.5 cm along the hand), and the
+                            // skater rig's prop joints are roots: a root joint takes the bone's local transform as its own (retargeting by
+                            // name onto that hierarchy, INFERRED). Through the bank's hand parent it landed about 1 m beside the body.
+                            if (joint_parents.size() == joint_names.size() && joint_parents[j] < 0) {
+                                if (b.model_local.empty()) b.model_local.assign(joint_names.size(), false);
+                                b.model_local[j] = true;
+                            }
+                            break;
+                        }
+            }
         }
         b.rigid_ancestor.assign(joint_names.size(), -1);
         for (std::size_t j = 0; j < joint_names.size() && joint_parents.size() == joint_names.size(); ++j) {
@@ -395,12 +423,15 @@ struct Binding {
         return b;
     }
     // Skin palette: world placement x alignment x the bone's model-space matrix x the joint's inverse bind.
-    std::vector<Mat4> palette(const Mat4& world, const std::vector<Mat4>& globals) const {
+    std::vector<Mat4> palette(const Mat4& world, const std::vector<Mat4>& globals, const std::vector<anim::Sqt>* locals = nullptr) const {
         std::vector<Mat4> joints(bone.size());
         const Mat4 base = render::multiply(world, alignment);
         for (std::size_t j = 0; j < bone.size(); ++j)
-            if (bone[j] >= 0 && static_cast<std::size_t>(bone[j]) < globals.size())
-                joints[j] = render::multiply(base, render::multiply(globals[static_cast<std::size_t>(bone[j])], inverse_bind[j]));
+            if (bone[j] >= 0 && static_cast<std::size_t>(bone[j]) < globals.size()) {
+                const auto k = static_cast<std::size_t>(bone[j]);
+                const Mat4 g = locals && j < model_local.size() && model_local[j] && k < locals->size() ? to_mat4(anim::sqt_to_matrix((*locals)[k])) : globals[k];
+                joints[j] = render::multiply(base, render::multiply(g, inverse_bind[j]));
+            }
         for (std::size_t j = 0; j < bone.size(); ++j)
             if (bone[j] < 0) {
                 if (j < face_follow_head.size() && face_follow_head[j] && face_head_joint >= 0)
@@ -560,7 +591,8 @@ struct Pedestrian {
     }
     std::vector<Mat4> palette(const ClipBank& bank) const {
         if (!clip) return {};
-        return binding.palette(world, bank.globals(locals(bank)));
+        const auto pose = locals(bank);
+        return binding.palette(world, bank.globals(pose), &pose);
     }
     // An attached rigid prop (an AI skater's board): every body of the prop rides on one bank bone
     // (SKATEBOARD_ROOT), placed like the body (world x alignment x the bone's model-space matrix).

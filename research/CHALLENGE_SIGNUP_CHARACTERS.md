@@ -53,7 +53,10 @@ and TU3 image; no retail bytes committed. No game run for the audit.
 ## 4. Not done (PROVISIONAL / gaps)
 
 * `ProTrackSkater` (turn toward the skater within 6 m and 1.4 rad, `IP_HRL_*` / `PHOT_HRL_*` clips) and `ProWaitingForSkater`.
-* Photographer shooting / reviewing; held props (board for marquee_board, horn, camera: hand-prop bones `LEFTHANDPROP` / `RIGHTHANDPROP`,
+* Held camera DONE 2026-11-20: a `_prop` recipe's Accessory is skinned to the skater rig's root joints Left_Prop / Right_Prop; the sign-up
+  binding maps them to LEFTHANDPROP / RIGHTHANDPROP (INFERRED pairing) and poses them by the bone's LOCAL transform as a model-space
+  placement (PHOT_STAND_IDLE RIGHTHANDPROP local t (-0.04, 1.06, 0.24) = in the hands; through the bank's hand parent it sat 1 m out).
+* Photographer shooting / reviewing; held props (board for marquee_board, horn: hand-prop bones `LEFTHANDPROP` / `RIGHTHANDPROP`,
   `ip_with_skateboard` post-adjust).
 * Collision reactions and speech; the +10 m box for model category 1 (the category lookup through the model's inherited fields is not
   resolved: every row exports 0).
@@ -96,7 +99,12 @@ style instead of SplineIndicator's three crossed strips and the indicator's ribb
   (`park_editor::ribbon_settings_of`), i_clipvalues fade (4.2 -> 13.4 m fade-in, hard cut at 100 m: Xenos rcp(0)), crossed strips,
   blue ribbon_spline_colour (colour key -1). Selection RECOVERED: GetVisibleIndicators 82D5D478 / AddIndicatorsFromGroup 82D4F8A8 =
   active indicators within 400 m (constants 400.0 / 0.0), nearest first, max 22; while a challenge runs only groups with byte +8777.
-  The billboard flag is the spline header bit 0 (all 14 emblem splines); PROVISIONAL yaw-only turn toward the camera.
+  The billboard flag is the spline header bit 0 (all 14 emblem splines). RECOVERED (2026-11-20, career-story billboard-report.md):
+  only SplineIndicator::Cull 0x827B1A00 reads it (Spline +0x96A, set by InitFromSplineHeader 0x827B0728) and rebuilds the rows
+  before SetLocalToWorldMatrix from the camera view direction (CameraPresentation::GetMatrix row 2) with its y set to 0.0 (lfs 0x82165A10): N = normalize(-forward.x, 0, -forward.z),
+  X = (N.z, 0, -N.x), Y kept (with its scale), Z = N, translation kept: a yaw only, upright at any pitch; every billboard turns in parallel, the X / Z scale is
+  dropped. CPU only (i_matWorld), nothing in spline_defaultVS. Per spline asset: gates (flag 2) never turn; the PCU Tour follow
+  arrow 1ae2203e38707 does. Port: viewer::billboard_axes for emblems, location ribbons, Party Play ribbons, objective / endpoint arrows.
 * Retail RemapAnim 82E39FA8 picks a variant with Random % count per play: matches the random idle per spawn.
 * ProTrackSkater 826A2C80: within 6 m / FOV 1.4 it plays the entity's `GreetChannel` channel anim every RecTimer (16 s); the marquee motion
   graph has no turn states, so these characters never turn. GreetChannel has no remap / clip in the pedestrian bank: not playable.

@@ -142,6 +142,13 @@ public:
     void clear() { std::lock_guard lock(mutex_); pieces_.clear(); position_ = 0; fraction_ = 0.0; }
     // Pieces not yet finished, including the one playing.
     std::size_t queued() const { std::lock_guard lock(mutex_); return pieces_.size(); }
+    // ==== career story ==== frames still to play (the rest of the playing piece and every queued one), at the stream rate
+    std::size_t frames_ahead() const {
+        std::lock_guard lock(mutex_);
+        std::size_t n = 0;
+        for (const auto& p : pieces_) n += p.pcm->frames();
+        return n > position_ ? n - position_ : 0;
+    }
     // Tag of the piece playing now (0 when idle) and its position in frames.
     std::uint64_t playing_tag() const { std::lock_guard lock(mutex_); return pieces_.empty() ? 0 : pieces_.front().tag; }
     std::size_t playing_frame() const { std::lock_guard lock(mutex_); return position_; }
