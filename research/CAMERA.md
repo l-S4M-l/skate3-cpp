@@ -171,3 +171,69 @@ Publication validation (2026-10-27): isolated camera-only changes on main
 CTest passes 46/46, including camera_rig_retail_profile, camera_rig_vs_rust,
 and camera_sweep_vs_rust. These are candidate/reference comparisons; native
 hardware behavior and the HOST subject publisher remain unverified.
+
+## Manual sharp turns (camera parity audit), 2026-11-30
+
+User report: "when turning sharply in a manual the camera lags behind wrong" (suspected Skate 2 camera code). Video frames
+(scratchpad, from `D:\vid clip\Skate 3 CE GPU Limit 2026.11.30 - 20.21.35.04.DVR - Trim.mp4`): the skater lands a BS 180 in a
+manual (~1.8 s), turns hard from ~2.4 s, the camera's heading trails by roughly 90-100 deg, the skater passes close beside the
+camera at the left of the frame (2.7-3.4 s), and the camera swings back behind by ~3.8 s. Method: TU3 image
+`research/private/tu3/tu3-mapped.bin` disassembled with capstone (VMX128 words left undecoded), retail `private/camera.s3cam`,
+retail `private/stock/data/camera/cameragraph_low.xml`, and a standalone rig harness (scratchpad) driving `CameraRig` with a
+synthetic 4 m/s, 150-180 deg/s turn.
+
+### No Skate 2 camera in the path
+The rig is the TU3 port (`571bc6f`, from 82DF..82E0 listings; the early Skate 2-based pass was withdrawn then), the profile is
+Skate 3's `db.big` camera classes, the graph is Skate 3's `cameragraph_low.xml`. Nothing camera-side changes on the Skate 2 maps.
+
+### The rig matches TU3 (RECOVERED, checked instruction by instruction)
+- Angle tracker 82E08B18 = `ScalarTracker::update_angle`: struct +0 target, +4 position, +8 velocity, +0xC acceleration, +0x10
+  clamp, +0x14 smoothing, +0x1C/+0x20 umbra/penumbra, +0x24 speed, +0x28/+0x2C acceleration min/max, +0x30/+0x34 smoothing
+  min/max, +0x38 overshoot flag. The velocity is integrated unsmoothed; only the position step is scaled by (1 - smoothing).
+- Heading update 82E03C18: smoothing s = 1 - Rig+0x1D0, capped at 0.8, blended to the cap below 45 deg of error
+  (pi/4 at 821A9C28, 4/pi at 822F92AC); the error is measured against tracker position + Rig+0x170 (82E030C0).
+  Limits: camera params +0x204/+0x208/+0x20C x deg (8206D110) = SpeedClamp 800 / AccelerationClampMin 1000 / Max 300
+  (ReadAttribs 8252F2C8..F2F0), penumbra 30 deg; x2 (82060C50) while the avoidance weight is up.
+- BindShot 82DFF7F0..F804: Rig+0x1D0 = (1 - shot+0x44)^2; the shot loader 82CA478C..47A8 fills +0x44 from SmoothingDirection
+  (0x64), +0x48 Elevation, +0x4C Yaw, +0x50 Pitch; reference weights in the port's order. Rig update order 82E03300: mode,
+  avoidance 82E04C20, height 82E03F20, heading, elevation 82E03E28 (as the port).
+- ShotManager 82E06370: on SetShot (82E064B0) the bound shot (+0x140) is copied to the previous shot (+0x3E0, plain copy
+  82E066A0) and the transition blends previous -> current (82E06980); the leaf arm is world-space (82E06CB8 -> 82E00D70 adds the
+  compass north). So during a transition the heading blends from the heading the camera had when the state changed.
+Consequence: with retail data (close_manual direction smoothing 0.8 -> s = 0.96 near / 0.8 beyond 45 deg) the camera can only
+turn about 20% of its tracker step per tick, and the tracker velocity has to build up at 1000 deg/s^2. A 180 deg/s turn held for
+0.8 s trails by ~110 deg at its end and recovers within ~1.5 s. That lag is TU3's own camera, not a port error
+(test `camera_rig_retail_profile`, "TU3 heading dynamics").
+
+### What the port did differently (fixed)
+1. **IsInManual was never published.** `CameraSubject::manual` existed and `choose()` had the Low graph's `Ground.Manual`
+   (IsInManual and LaunchInclineAngle < 45 -> `bl_manual`, transitionIn 2.0), but the viewer never set it. A manual therefore ran
+   the plain riding states, and a full stick switched Forwards -> Turning (`bl_turning`, 1.0 s transition) at the start of every
+   sharp turn. Each switch restarts the transition from the heading the camera had at that moment, so the camera was held back
+   at the start of the turn, and on release Turning -> Forwards restarted it again. TU3 (RECOVERED): Subject+580 is published at
+   82DF6E0C..6E30 as PhysOut State+60 (written at 82DB7518..7528 = Processed2720 != 0, the manual balance) and not PhysOut+52
+   byte 51 (animation-output intents bit 28, 82DB7D4C..7D58). Fix: `s.manual = balance_2720 != 0`. The intents bit is a one-tick
+   animation event the port does not produce (PROVISIONAL 0, as the Rust candidate). Now a manual uses `bl_manual`:
+   `bl_manual_close` (< 5 m/s) / `bl_manual_far` (> 12 m/s) blended by turn (type 13, +-0.5) into `close_manual_left/right`
+   (straight behind, direction smoothing 0.6) and stays in Ground.Manual however hard the stick is held (Manual is checked
+   before Turning).
+2. **Steering words were the raw stick in all four slots** (`{steer, steer, steer, 0}`). TU3's subject steering is PhysOutAnimation
+   +48 / +44 (conditioned turn [4] / [3], turn conditioner 82DEFF38), +64 (Processed2676, 82DB7A0C) and +68 (Processed2672, the
+   kickturn spin, 82DB7A20) (producers RECOVERED; the publisher's read of these four slots INFERRED from the Rust candidate's
+   publication.rs, its record layout agrees: +0xA0 = running out). They feed TurningCentredTime (dead zone 0.9) and blend types
+   12 / 13. Fix: the graph owner publishes `{conditioned_turn[4], conditioned_turn[3], turn_2676, spin_2672}`; the HOST
+   (no-graph) path keeps the stick.
+
+Code: `tools/deck_viewer/main.cpp` (`camera_graph_steering`, `s.manual`, `s.steering` in the TU3 subject block). Tests:
+`tests/camera_rig_tests.cpp` "manual sharp turns" block (shot data / loader mapping, tracker step from 82E08B18, Manual held
+under full steering, Turning without IsInManual, the TU3 lag band 85..120 deg and the recovery).
+
+### Other differences found (listed, not changed)
+- The subject is still the HOST stand-in for the on-board categories (COM = deck + 0.95 m up, head/feet from it, flat-floor
+  ballistic trajectory). TU3 publishes the reckoned COM, the CentreOfMassFilter damped COM and the KnownAir trajectory.
+- DeathRace / Volume / Skitching / NPC_Security graph states are not reachable (no world-painter regions, no skitching).
+- FXBlurShot / FXSubjectOpacity are computed but have no renderer hook.
+- The Hall of Meat FastSpeedClamp distance branch (Subject+688) is not ported (bail-only).
+- If manual turns still feel too lazy after this, compare the manual turn rate itself (physics: spin / heading in a manual)
+  with retail; at TU3's camera dynamics the lag grows with the turn rate.
+Not checked in game (no viewer runs, per the standing rule).

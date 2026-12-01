@@ -6184,6 +6184,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         };
         float audio_steering_turn{},audio_deck_tilt{};
         bool audio_manual_balance{};
+        // ==== camera parity ==== this graph tick's camera steering, PhysOutAnimation +48 / +44 (conditioned turn [4] / [3], turn
+        // conditioner 82DEFF38) / +64 (Processed2676, 82DB7A0C) / +68 (Processed2672, 82DB7A20); research/CAMERA.md "Manual sharp turns".
+        std::array<float,4> camera_graph_steering{};
         bool audio_braking{},audio_special{},audio_trick_active{},audio_push_contact{};
         float audio_deck_impact{};
         bool audio_is_dark{}; // Processed2484 IsDark 0x00200000 (graph attribute kIsDark)
@@ -6254,6 +6257,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 audio_braking=out.ground.brake_2728>0.f||(out.ground.flags_2468&0x2000'0000u)!=0u;
                 audio_special=(out.ground.flags_2468&0x2000'0000u)!=0u||out.ground.balance_2720!=0.f||out.doing_trick;
                 audio_manual_balance=out.ground.balance_2720!=0.f;
+                camera_graph_steering={out.conditioned_turn[4],out.conditioned_turn[3],out.ground.turn_2676,out.ground.spin_2672}; // ==== camera parity ====
                 // Retail's +343 tests either scoring packet bit 24 or bit 25
                 // (skate_events.rs). The physics DoingTrick flag is a separate
                 // signal and must not extend the audio trick lifetime.
@@ -7955,6 +7959,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 s.look={camera_invert_x?-camera_look[0]:camera_look[0],camera_invert_y?-camera_look[1]:camera_look[1]};
                 s.running_out=(flags_2480&4u)!=0u; // Processed2480 bit 2 (IsOffboard also holds while running out)
                 s.onboard_air=category==200u;
+                // ==== camera parity ==== IsInManual = Subject+580: 82DF6E0C..6E30 publishes PhysOut State+60 (82DB7518..7528: Processed2720,
+                // the manual balance, != 0) unless PhysOut+52 byte 51 (the animation-output intents bit 28, 82DB7D4C..7D58) is set; that
+                // one-tick animation event bit is not produced by the port (PROVISIONAL 0, as in the Rust candidate). Without it the Low
+                // graph never reached Ground.Manual (bl_manual, transitionIn 2.0), so a manual ran the chase / Turning shots.
+                s.manual=audio_manual_balance;
+                // ==== camera parity ==== the four steering words (Subject steering, CameraSubject::steering): the conditioned turn
+                // [4] / [3], the processed turn and the kickturn spin, not the raw stick in all four (the Turning state's 0.9 dead zone
+                // and blend type 13 read them).
+                s.steering=camera_graph_steering;
                 s.footplant=state==PS::FootPlant;s.boneless=(flags_2480&0x800u)!=0u; // ==== skate3-offboard ==== 601; Processed2480 bit 11 (PushTricking)
                 if(category==500u||state==PS::HandPlant){
                     ref_subject=true;

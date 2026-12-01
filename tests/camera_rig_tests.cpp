@@ -211,6 +211,63 @@ int main(int argc, char** argv) {
         std::printf("WALL camera %.3f m behind the rider (free camera would be 1.7 m)\n", behind_wall);
         check(behind_wall < 1.05f && behind_wall > 0.5f, "a wall 1 m behind the rider pulls the camera in front of it");
     }
+    { // ==== camera parity ==== manual sharp turns (research/CAMERA.md "Manual sharp turns", TU3 addresses there).
+        // Shot loader 82CA478C..47A8: runtime +0x44 (the heading smoothing BindShot squares at 82DFF7F0..F804) = SmoothingDirection.
+        const auto& close = profile.shots.at("close_manual").shot;
+        const auto& close_left = profile.shots.at("close_manual_left").shot;
+        check(std::fabs(close.smoothing[0] - .8f) < 1e-6f && std::fabs(close_left.smoothing[0] - .6f) < 1e-6f && std::fabs(close_left.smoothing[2] - .3f) < 1e-6f,
+              "close_manual direction smoothing 0.8, close_manual_left 0.6 (yaw 0.3 is the pan's)");
+        check(std::fabs(close.distance - 1.1f) < 1e-6f && std::fabs(close_left.heading - 3.14159265f) < 1e-5f, "close_manual 1.1 m; the turn leaf sits straight behind (180 deg)");
+        const auto& bm = profile.shots.at("bl_manual");
+        check(bm.blend_type == 1 && bm.blend_points[0] == 5.f && bm.blend_points[1] == 12.f && bm.children[0] == "bl_manual_close" &&
+              profile.shots.at("bl_manual_close").blend_type == 13, "bl_manual: close / far by speed (5..12 m/s), each by turn (type 13)");
+        const CameraSettings& cs = profile.settings;
+        check(cs.heading.speed == 800.f && cs.heading.accel_min == 1000.f && cs.heading.accel_max == 300.f && cs.heading.penumbra == 30.f,
+              "camera_tracker/heading: SpeedClamp 800, AccelerationClampMin 1000 / Max 300, DeltaPenumbra 30 (ReadAttribs 8252F2C8..F2F0)");
+        // Angle tracker 82E08B18: the velocity is integrated unsmoothed and only the position step is scaled by (1 - smoothing).
+        TrackerLimits p; const float deg = 0.0174532925f;
+        p.speed = 800.f * deg; p.accel_min = 1000.f * deg; p.accel_max = 300.f * deg; p.penumbra = 30.f * deg; p.smooth_min = p.smooth_max = .8f;
+        p.overshoot_zeroes_velocity = false;
+        ScalarTracker t;
+        t.update_angle(1.f / 60.f, 60.f * deg, p);
+        check(std::fabs(t.velocity - 1000.f * deg / 60.f) < 1e-6f && std::fabs(t.position - 1000.f * deg / 3600.f * .2f) < 1e-7f,
+              "82E08B18 one step to a 60 deg target: velocity 1000 deg/s^2 x dt, position 20% of the velocity step");
+
+        // A 180 deg/s turn held for 0.8 s at 4 m/s, as the video in research/CAMERA.md. Subject: deck and velocity turn together.
+        const auto turn_ride = [&](bool manual, float start, float& peak, float& settled, std::string& during) {
+            CameraRig r(profile);
+            float th = 0.f, x = 0.f, z = 0.f; peak = 0.f; settled = 0.f;
+            for (int i = 0; i < 60 * 9; ++i) {
+                const float time = i / 60.f;
+                const bool turning = time >= start && time < start + .8f;
+                if (turning) th += 3.f * deg;
+                const float fx = std::sin(th), fz = std::cos(th);
+                x += fx * 4.f / 60.f; z += fz * 4.f / 60.f;
+                CameraSubject s; s.deck_position = {x, 0, z}; s.board = s.deck_position; s.velocity = {fx * 4.f, 0, fz * 4.f};
+                s.deck_z = {fx, 0, fz}; s.deck_x = {fz, 0, -fx};
+                s.com = {x, .95f, z}; s.damped_com = s.com; s.hips = s.com; s.head = {x, 1.6f, z}; s.left_foot = s.right_foot = s.deck_position;
+                const float st = turning ? 1.f : 0.f; s.steering = {st, st, st, 0.f};
+                s.manual = manual;
+                r.update(s, 1.f / 60.f);
+                const auto& v = r.view();
+                float e = th / deg - std::atan2(x - v.position[0], z - v.position[2]) / deg; // board heading - camera-to-board bearing
+                while (e > 180.f) e -= 360.f; while (e < -180.f) e += 360.f;
+                if (turning || (time >= start + .8f && time < start + 1.f)) peak = std::max(peak, std::fabs(e));
+                if (time >= start + 2.3f && time < start + 2.32f) settled = std::fabs(e);
+                if (turning && i % 12 == 0) during += r.state() + ";";
+            }
+        };
+        float peak = 0.f, settled = 0.f; std::string states;
+        turn_ride(true, 4.f, peak, settled, states);
+        std::printf("MANUAL TURN peak %.1f deg settled %.1f deg states %s\n", peak, settled, states.c_str());
+        check(states.find("Turning") == std::string::npos && states.find("Ground.Manual") != std::string::npos,
+              "IsInManual comes before Turning: full steering in a manual keeps Ground.Manual (no re-transition)");
+        check(peak > 85.f && peak < 120.f, "TU3 heading dynamics: a 0.8 s 180 deg/s manual turn trails by 85..120 deg around its end (measured 110)");
+        check(settled < 22.f, "1.5 s after the turn the camera is back behind (the 15..20 deg framing / shot offset remains)");
+        std::string chase_states;
+        turn_ride(false, 4.f, peak, settled, chase_states);
+        check(chase_states.find("Ground.Turning") != std::string::npos, "without IsInManual full steering selects Ground.Turning (bl_turning)");
+    }
     std::puts(failures ? "FAILED" : "All camera rig checks passed");
     return failures ? 1 : 0;
 }
