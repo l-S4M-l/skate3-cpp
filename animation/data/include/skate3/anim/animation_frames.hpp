@@ -83,6 +83,9 @@ public:
     // Lookups are ASCII case-insensitive. Missing names and decode failures
     // throw std::runtime_error (a failed decode is cached and rethrown).
     const ClipFrames& clip(std::string_view name) const;
+    // HOST performance: decodes `name` afresh and hands the result over, leaving the cache alone (StockAnimation keeps its own
+    // copy; caching here too held every clip twice). Throws as clip() does; clip() still caches a failure.
+    ClipFrames decode(std::string_view name) const;
     // Explicit source-record lookup in bank 0, for auditing original bank data.
     const ReferencePose& reference_pose(std::uint64_t source_offset) const;
     const ReferencePose& reference_pose_in(std::size_t bank, std::uint64_t source_offset) const;

@@ -1,6 +1,8 @@
 // Horus joint pass candidate tests. Analytic oracles below are independent of
 // the Rust reference; the corpus commands feed tools/compare_joint_reference.
 #include "skate3/joint_solver.hpp"
+#include "skate3/contact_solver.hpp"
+#include <random>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -161,6 +163,64 @@ void write_new(const std::string& p, const std::vector<std::uint8_t>& bytes) {
 }
 } // namespace
 
+// HOST performance (research/PERFORMANCE.md): the reference passes' inline SSE / FMA3 path must give the same words as the per-lane
+// backend calls. Random rows over normal values, zeros, denormals (flushed), infinities and NaNs (the fallback), several rows per pass
+// sharing reactions (later rows see earlier writes).
+void fast_path_identical() {
+    if (!reference_fast_path_active()) { std::cout << "fast path unavailable (no FMA3): identity check skipped\n"; return; }
+    std::mt19937_64 g(0x5EEDF00Dull);
+    const auto word = [&](unsigned special_per_1000) -> std::uint32_t {
+        const std::uint32_t r = static_cast<std::uint32_t>(g());
+        const unsigned pick = static_cast<unsigned>(g() % 1000);
+        if (pick < special_per_1000) {
+            switch (g() % 6) {
+            case 0: return r & 0x807FFFFFu;                       // denormal / zero
+            case 1: return r & 0x80000000u;                       // signed zero
+            case 2: return (r & 0x80000000u) | 0x7F800000u;       // infinity
+            case 3: return 0x7F800000u | (r & 0x807FFFFFu) | 1u;  // NaN
+            case 4: return 0x00800000u | (r & 0x807FFFFFu);       // smallest normals
+            default: return r;                                    // any bits
+            }
+        }
+        const std::uint32_t e = 112 + (r >> 9) % 30;              // 2^-15 .. 2^14
+        return (r & 0x807FFFFFu) | (e << 23);
+    };
+    std::size_t compared = 0;
+    for (int trial = 0; trial < 6000; ++trial) {
+        const unsigned special = trial % 3 == 0 ? 0u : trial % 3 == 1 ? 20u : 200u;
+        std::vector<ReactionWords> reactions(5);
+        for (auto& r : reactions) for (auto& w : r) w = word(special);
+        std::vector<JointConstraint> joints(4);
+        std::vector<ContactConstraint> contacts(3);
+        for (auto& c : joints) {
+            for (auto& w : c.words) w = word(special);
+            c.reaction_a = g() % 5; do c.reaction_b = g() % 5; while (c.reaction_b == c.reaction_a);
+        }
+        for (auto& c : contacts) {
+            for (auto& w : c.words) w = word(special);
+            c.reaction_a = g() % 5; do c.reaction_b = g() % 5; while (c.reaction_b == c.reaction_a);
+        }
+        for (int pass = 0; pass < 3; ++pass) {
+            auto r_slow = reactions, r_fast = reactions;
+            auto j_slow = joints, j_fast = joints;
+            auto c_slow = contacts, c_fast = contacts;
+            set_reference_fast_path(false);
+            if (pass == 0) solve_joint_pass(j_slow, r_slow, reference_joint_candidate());
+            else if (pass == 1) solve_drive_pass(j_slow, r_slow, reference_joint_candidate());
+            else solve_contact_pass(c_slow, r_slow, reference_contact_candidate());
+            set_reference_fast_path(true);
+            if (pass == 0) solve_joint_pass(j_fast, r_fast, reference_joint_candidate());
+            else if (pass == 1) solve_drive_pass(j_fast, r_fast, reference_joint_candidate());
+            else solve_contact_pass(c_fast, r_fast, reference_contact_candidate());
+            require(r_slow == r_fast, "fast reference pass: reaction words identical");
+            for (std::size_t k = 0; k < joints.size(); ++k) require(j_slow[k].words == j_fast[k].words, "fast reference pass: joint / drive words identical");
+            for (std::size_t k = 0; k < contacts.size(); ++k) require(c_slow[k].words == c_fast[k].words, "fast reference pass: contact words identical");
+            compared += reactions.size() * 16 + (pass < 2 ? joints.size() * 96 : contacts.size() * 64);
+        }
+    }
+    std::cout << "fast reference passes identical to the per-lane backend: " << compared << " words\n";
+}
+
 int main(int argc, char** argv) {
     try {
         const std::string mode = argc > 1 ? argv[1] : "";
@@ -171,6 +231,7 @@ int main(int argc, char** argv) {
         if (argc != 1) { std::cerr << "Usage: skate3_joint_tests [--export-corpus NEW | --evaluate-corpus[-rust-policy] IN NEW]\n"; return 2; }
         analytic(reference_joint_candidate()); analytic(rust_policy_joint_candidate());
         drives(reference_joint_candidate()); drives(rust_policy_joint_candidate());
+        fast_path_identical();
         std::cout << "PASS " << checks << " joint/drive-pass checks (synthetic; not Xbox captures)\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; return 1; }

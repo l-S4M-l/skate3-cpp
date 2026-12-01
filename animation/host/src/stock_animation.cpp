@@ -2,7 +2,19 @@
 #include <algorithm>
 #include <bit>
 #include <cctype>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <set>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 namespace skate3::anim {
 namespace {
@@ -85,6 +97,21 @@ PlaybackTree build(const AnimationMetadata& metadata, const std::string& name,
                     child = source.children.at(i);
                     break;
                 }
+        // ==== nate pop ==== SKATE3_SELECTOR_TRACE=1 (HOST diagnostic): every selector a tree is built through, once per selector.
+        static const bool selector_trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_SELECTOR_TRACE") == 0 && v && *v == '1'; std::free(v); return on; }();
+        if (selector_trace) {
+            static std::mutex trace_mutex;
+            static std::set<std::string> seen;
+            std::lock_guard trace_lock(trace_mutex);
+            std::string trace_key = source.name + "|" + child;
+            if (seen.insert(trace_key).second) {
+                std::string line = "SELECTOR " + source.name + " parameter " + source.parameter + " (construction value " + (value ? "present" : "absent") + ") -> " + child + " | default " + source.default_child + " | values:";
+                for (std::size_t i = 0; i < source.values.size(); ++i) line += " " + source.values[i] + "=" + source.children.at(i);
+                line += " | under";
+                for (const auto& p : parents) line += " " + p;
+                std::fprintf(stdout, "%s\n", line.c_str());
+            }
+        }
         result = build(metadata, child, construction, parents);
     }
     parents.pop_back();
@@ -115,17 +142,81 @@ TreeFactory StockAnimation::tree_factory() const {
     };
 }
 
+std::shared_ptr<const StockAnimation> StockAnimation::shared(const std::filesystem::path& asset_root) {
+    static std::mutex mutex;
+    static std::map<std::filesystem::path, std::weak_ptr<const StockAnimation>> loaded;
+    std::lock_guard lock(mutex); // a second user of the same root waits for the first load instead of loading it again
+    auto& slot = loaded[asset_root.lexically_normal()];
+    if (auto held = slot.lock()) return held;
+    auto made = std::make_shared<const StockAnimation>(asset_root);
+    slot = made;
+    return made;
+}
+
 const ClipSamples& StockAnimation::clip(const std::string& name) const {
-    std::lock_guard lock(mutex_);
-    if (const auto it = samples_.find(name); it != samples_.end()) return it->second;
-    const auto& frames = frames_->clip(name);
+    std::string key;
+    {
+        std::lock_guard lock(mutex_);
+        if (const auto it = by_name_.find(name); it != by_name_.end()) return *it->second;
+        key = abin::to_ascii_upper(name);
+        if (const auto it = samples_.find(key); it != samples_.end()) return *by_name_.try_emplace(name, &it->second).first->second;
+    }
+    // Decoded outside the lock, so a lookup of a prepared clip never waits for another clip's preparation (start_warming). Two
+    // threads preparing one clip decode the same samples; the first one inserted stays.
+    ClipFrames frames;
+    try {
+        frames = frames_->decode(name);
+    } catch (const std::exception&) {
+        (void)frames_->clip(name); // the bank's cached failure, thrown as before
+        throw;
+    }
     ClipSamples samples;
     samples.fps_bits = frames.fps_bits;
-    samples.frames = frames.frames;
-    samples.channel_weights = frames.channel_weights;
+    samples.frames = std::move(frames.frames);
+    samples.channel_weights = std::move(frames.channel_weights);
     samples.loop_rotation_bits = frames.loop_rotation_bits;
     samples.loop_translation_bits = frames.loop_translation_bits;
-    return samples_.emplace(name, std::move(samples)).first->second;
+    std::lock_guard lock(mutex_);
+    const auto& kept = samples_.try_emplace(std::move(key), std::move(samples)).first->second;
+    by_name_.try_emplace(name, &kept);
+    return kept;
+}
+
+void StockAnimation::start_warming() const {
+    {
+        std::lock_guard lock(mutex_); // the source is shared: the first caller starts the worker, later ones return
+        if (warming_) return;
+        warming_ = true;
+    }
+    { // SKATE3_ANIM_WARM=0: no warm-up (each clip prepared on its first use, the old way: ~150 MB less held, first-use spikes back)
+        char* v = nullptr; std::size_t n = 0;
+        const bool off = _dupenv_s(&v, &n, "SKATE3_ANIM_WARM") == 0 && v && std::string_view(v) == "0";
+        std::free(v);
+        if (off) return;
+    }
+    warmer_ = std::jthread([this](std::stop_token stop) {
+#ifdef _WIN32
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+        const auto started = std::chrono::steady_clock::now();
+        std::size_t clips = 0, samples = 0;
+        for (const auto name : frames_->clip_names()) {
+            if (stop.stop_requested()) return;
+            try { // a failed decode is cached: its user gets the error
+                const auto& c = clip(std::string(name));
+                ++clips;
+                for (const auto& f : c.frames) samples += f.size();
+            } catch (const std::exception&) {}
+        }
+        // Diagnostic (research/PERFORMANCE.md): SKATE3_ANIM_WARM_TRACE=1 reports the warm-up's time and the samples it holds.
+        char* v = nullptr; std::size_t n = 0;
+        const bool trace = _dupenv_s(&v, &n, "SKATE3_ANIM_WARM_TRACE") == 0 && v && *v && *v != '0';
+        std::free(v);
+        if (trace)
+            std::printf("ANIM_WARM %zu clips, %zu samples (%.1f MB) in %.0f ms\n", clips, samples,
+                        static_cast<double>(samples * sizeof(SqtWords)) / (1024.0 * 1024.0),
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+    });
 }
 
 const std::vector<BlendPoseTrack>& StockAnimation::blend_pose_tracks(const std::string& name) const {

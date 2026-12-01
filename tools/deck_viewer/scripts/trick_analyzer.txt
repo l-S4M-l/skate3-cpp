@@ -1,0 +1,9 @@
+# Deck viewer scripted input (HOST automation, see script_input.hpp).
+# ==== trick analyzer ==== Learn > On Screen Help > Trick Analyzer check (research/TRICK_ANALYZER.md): run with
+# --on-screen-help analyzer --trick-analyzer-trace and --record DIR (live: the HUD needs presented frames);
+# --natural-stance regular|goofy picks the skater's stance. Push, crouch, kickflip riding normal (trail ~tick 166..184).
+# trick_analyzer_switch.txt does the same riding switch.
+0    hold A 90
+120  right 0 -1 30
+150  flick Kickflip
+300  end

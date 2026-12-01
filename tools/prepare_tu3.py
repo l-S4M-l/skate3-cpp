@@ -13,10 +13,11 @@ Steps:
      documentation) and extract default.xexp; check its SHA-256.
   3. Stage <private>/tu3/game/{default.xex, default.xexp} for the image dumper. The user's
      game folder is never modified.
-  4. If skate3_xex_dump is available (SKATE3_XEX_DUMP, or any build folder; it needs the
-     optional ReXGlue SDK, CMake option SKATE3_BUILD_REX_DUMP), dump the patched image to
-     <private>/menu/tu3-mapped.bin and check its SHA-256. Otherwise verify an existing
+  4. If skate3_xex_dump is available (SKATE3_XEX_DUMP, or any build folder: every build makes it, xex/), dump the
+     patched image to <private>/menu/tu3-mapped.bin and check its SHA-256. Otherwise verify an existing
      tu3-mapped.bin against the recorded hash and report that the dumper is not built.
+     RESEARCH ONLY: the game maps default.xex + TU3 itself (tools/deck_viewer/retail_tu3.cpp, research/XEX_READER.md)
+     and never reads this image.
   5. Write <private>/tu3/prepare-tu3.json.
 """
 from __future__ import annotations
@@ -38,7 +39,9 @@ ROOT = TOOLS.parent
 BASE_XEX_SHA = "c4872d721a21bbb50b78551f75cd44b0fd3dbccd9611a337d18da449fc2e3ada"
 TU_PACKAGE_SHA = "a3fcff1e0b6059d307e9877063e50a99aca8ac41c93ca054de653f7bf16bca0e"
 XEXP_SHA = "eb9ef9109dfa6d940df2e156e7eaeda4603d2b2319ca6451f324b1c27f2b1f4c"
-MAPPED_IMAGE_SHA = "740f1780533a9513fc0645a9d31dd960df7633a294b4ce759cd6d725b133ec40"
+# The raw image (the in-repo reader and ReXGlue 0.10.0). Older ReXGlue dumps wrote loader values into the kernel
+# variable-import slots of the header page (740f1780...): the body hash still matches those.
+MAPPED_IMAGE_SHA = "f4aa113eb541bfba03dbc108cf5ab43f58c965b20fa3b82f9c40938a0ad841c4"
 # SHA-256 of the image from 0x82001000 on. The first page holds loader-written header
 # fields that differ between ReXGlue builds (SDK 0.10.0 vs the earlier fork build differ
 # in 34 bytes at 0x820005E4..0x820007EF only); code and data are identical.
@@ -213,9 +216,9 @@ def main() -> int:
         report["image"] = "dumped"
     elif image.is_file():
         check_image(image, True, report)
-        report["image"] = "existing (dumper not built: configure with -DSKATE3_BUILD_REX_DUMP=ON and a ReXGlue SDK)"
+        report["image"] = "existing (dumper not built: build any preset, target skate3_xex_dump)"
     else:
-        report["image"] = "missing (dumper not built: configure with -DSKATE3_BUILD_REX_DUMP=ON and a ReXGlue SDK)"
+        report["image"] = "missing (dumper not built: build any preset, target skate3_xex_dump)"
     print(f"PREPARE_TU3 image: {report['image']}")
 
     (private / "tu3").mkdir(parents=True, exist_ok=True)

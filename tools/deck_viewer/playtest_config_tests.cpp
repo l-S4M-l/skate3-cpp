@@ -38,6 +38,14 @@ int main() {
         auto config = pc::load(fresh);
         require(config.exposure_ev && *config.exposure_ev == 0.f, "default file has exposure_ev = 0");
         require(lf(read_bytes(fresh)).find("\nexposure_ev = 0\n") != std::string::npos, "default text has the key");
+        require(config.discord_status && *config.discord_status, "default file has discord_status = on"); // ==== discord ====
+        require(config.living_world && !*config.living_world, "default file has living_world = off"); // ==== iso playtest ====
+        {
+            const auto on = dir / "living.ini";
+            write_bytes(on, "living_world = on\n");
+            const auto lw = pc::load(on);
+            require(lw.living_world && *lw.living_world, "living_world = on reads");
+        }
 
         // Saving into the default file changes that one line only (and keeps its line endings).
         const std::string before = read_bytes(fresh);
@@ -100,6 +108,77 @@ int main() {
         config = pc::load(range);
         require(!config.exposure_ev, "a bad value is ignored");
         require(!pc::save_exposure_ev(dir / "missing" / "config.ini", 1.f), "no file, no save");
+
+        // ==== speed wobble ==== [dev] tuning: the default file carries the TU3 values (1 / 0 / 1); values read, clamp to their
+        // ranges and a bad value is ignored; a file without the keys leaves them unset (TU3).
+        config = pc::load(fresh);
+        require(config.speed_wobble_strength && *config.speed_wobble_strength == 1.f && config.speed_wobble_start && *config.speed_wobble_start == 0.f &&
+                    config.speed_camera_shake && *config.speed_camera_shake == 1.f, "default file has the TU3 speed wobble values");
+        const auto wobble = dir / "wobble.ini";
+        write_bytes(wobble, "[dev]\nspeed_wobble_strength = 0.5\nspeed_wobble_start = -3.5  # earlier\nspeed_camera_shake = 0\n");
+        config = pc::load(wobble);
+        require(config.speed_wobble_strength && *config.speed_wobble_strength == 0.5f && config.speed_wobble_start && *config.speed_wobble_start == -3.5f &&
+                    config.speed_camera_shake && *config.speed_camera_shake == 0.f, "speed wobble values read");
+        write_bytes(wobble, "speed_wobble_strength = 9\nspeed_wobble_start = -40\nspeed_camera_shake = -1\n");
+        config = pc::load(wobble);
+        require(config.speed_wobble_strength && *config.speed_wobble_strength == pc::speed_wobble_strength_max && config.speed_wobble_start &&
+                    *config.speed_wobble_start == pc::speed_wobble_start_min && config.speed_camera_shake && *config.speed_camera_shake == 0.f,
+                "speed wobble values clamp");
+        write_bytes(wobble, "speed_wobble_strength = lots\nspeed_camera_shake = 1x\n");
+        config = pc::load(wobble);
+        require(!config.speed_wobble_strength && !config.speed_camera_shake && !config.speed_wobble_start, "bad / missing speed wobble values stay unset");
+
+        // ==== input delay ==== [dev] input_delay_ms: the default file has 0; a value reads, clamps to 0..500, a bad one is ignored.
+        config = pc::load(fresh);
+        require(config.input_delay_ms && *config.input_delay_ms == 0.f, "default file has no input delay");
+        const auto delay = dir / "delay.ini";
+        write_bytes(delay, "[dev]\ninput_delay_ms = 33.5  # a TV\n");
+        config = pc::load(delay);
+        require(config.input_delay_ms && *config.input_delay_ms == 33.5f, "input delay read");
+        write_bytes(delay, "input_delay_ms = 9000\n");
+        config = pc::load(delay);
+        require(config.input_delay_ms && *config.input_delay_ms == pc::input_delay_ms_max, "input delay clamps to 500");
+        write_bytes(delay, "input_delay_ms = -5\n");
+        config = pc::load(delay);
+        require(config.input_delay_ms && *config.input_delay_ms == 0.f, "input delay clamps to 0");
+        write_bytes(delay, "input_delay_ms = slow\n");
+        config = pc::load(delay);
+        require(!config.input_delay_ms, "a bad input delay is ignored");
+
+        // ==== startup sequence ==== [dev] startup_sequence: on in the default file, off read, a bad value ignored (unset).
+        config = pc::load(fresh);
+        require(config.startup_sequence && *config.startup_sequence, "default file shows the startup sequence");
+        const auto boot = dir / "boot.ini";
+        write_bytes(boot, "[dev]\nstartup_sequence = off\n");
+        config = pc::load(boot);
+        require(config.startup_sequence && !*config.startup_sequence, "startup_sequence off read");
+        write_bytes(boot, "startup_sequence = maybe\n");
+        config = pc::load(boot);
+        require(!config.startup_sequence, "a bad startup_sequence is ignored");
+
+        // ==== pad poll rate ==== [dev] pad_poll_hz: the default file has 60 (one read per game tick); 0 = every frame reads;
+        // a value reads, rounds to a whole number, clamps to 0..1000; a bad one is ignored (unset = 60 in main.cpp).
+        config = pc::load(fresh);
+        require(config.pad_poll_hz && *config.pad_poll_hz == 60 && pc::default_pad_poll_hz == 60, "default file reads the pad 60 times a second");
+        const auto poll = dir / "poll.ini";
+        write_bytes(poll, "[dev]\npad_poll_hz = 0  # every frame\n");
+        config = pc::load(poll);
+        require(config.pad_poll_hz && *config.pad_poll_hz == 0, "pad poll every frame read");
+        write_bytes(poll, "pad_poll_hz = 120\n");
+        config = pc::load(poll);
+        require(config.pad_poll_hz && *config.pad_poll_hz == 120, "pad poll rate read");
+        write_bytes(poll, "pad_poll_hz = 59.6\n");
+        config = pc::load(poll);
+        require(config.pad_poll_hz && *config.pad_poll_hz == 60, "pad poll rate rounds");
+        write_bytes(poll, "pad_poll_hz = 5000\n");
+        config = pc::load(poll);
+        require(config.pad_poll_hz && *config.pad_poll_hz == pc::pad_poll_hz_max, "pad poll rate clamps to 1000");
+        write_bytes(poll, "pad_poll_hz = -3\n");
+        config = pc::load(poll);
+        require(config.pad_poll_hz && *config.pad_poll_hz == 0, "pad poll rate clamps to 0");
+        write_bytes(poll, "pad_poll_hz = fast\n");
+        config = pc::load(poll);
+        require(!config.pad_poll_hz, "a bad pad poll rate is ignored");
 
         std::filesystem::remove_all(dir);
         std::cout << "playtest_config_tests: " << checks << " checks passed\n";

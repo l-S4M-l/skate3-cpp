@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <functional>
+#include <sstream>
+#include <string>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -539,6 +542,49 @@ public:
         if (it == by_key_.end()) return;
         auto& word = controllers_[it->second].outputs[mixmap_keys::ENABLE_WORD];
         word = (word & ~1u) | static_cast<std::uint32_t>(enabled);
+    }
+    // Diagnostics: the node tree feeding output `id` of controller `key`, with the values of the last tick.
+    std::string explain(std::uint32_t key, std::size_t id, int depth = 5) const {
+        std::ostringstream s;
+        const auto it = by_key_.find(key & mixmap_keys::KEY_MASK);
+        if (it == by_key_.end()) return "no controller";
+        const auto ref_name = [&](const Ref& r) -> std::string {
+            std::ostringstream n;
+            switch (r.kind) {
+            case Ref::Kind::controller: n << "ctl " << std::hex << controllers_[r.index].key << std::dec << " in" << r.input << '=' << controllers_[r.index].inputs[r.input]; break;
+            case Ref::Kind::product: { const auto& p = products_[r.index]; const auto& e = entries_[p.input];
+                n << "product#" << r.index << " mb=" << p.mb << " entry " << std::hex << e.key << std::dec << " linear=" << e.linear; break; }
+            case Ref::Kind::lookup: n << "lookup#" << r.index << " mb=" << lookups_[r.index].mb << " linear=" << lookups_[r.index].linear; break;
+            case Ref::Kind::envelope: { const auto& f = envelopes_[r.index];
+                n << "envelope#" << r.index << " kind=" << f.kind << " stage=" << f.stage << " level=" << f.level << " mb=" << f.mb
+                  << " adhr_ms=" << f.ms[0] << '/' << f.ms[1] << '/' << f.ms[2] << '/' << f.ms[3] << " gated=" << f.gated
+                  << " linear=" << f.linear << " retrigger=" << f.retrigger << " curves=" << f.curves[0] << ',' << f.curves[1] << ',' << f.curves[2]
+                  << " depth=" << f.depth << " offset=" << f.offset; break; }
+            case Ref::Kind::sum: n << "sum#" << r.index << " value=" << sums_[r.index].value << " [" << sums_[r.index].min << ',' << sums_[r.index].max << ']'; break;
+            case Ref::Kind::output: n << "output#" << r.index << " value=" << outputs_[r.index].value; break;
+            default: n << "missing"; break;
+            }
+            return n.str();
+        };
+        std::function<void(const Ref&, int)> walk = [&](const Ref& r, int d) {
+            s << std::string(static_cast<std::size_t>(2 * (6 - d)), ' ') << ref_name(r) << '\n';
+            if (d <= 0) return;
+            const std::vector<Ref>* kids = nullptr;
+            if (r.kind == Ref::Kind::product) { const auto& p = products_[r.index]; walk(entries_[p.input].source, d - 1); kids = &p.refs; }
+            else if (r.kind == Ref::Kind::envelope) { walk(envelopes_[r.index].trigger, d - 1); kids = &envelopes_[r.index].refs; }
+            else if (r.kind == Ref::Kind::sum) kids = &sums_[r.index].refs;
+            else if (r.kind == Ref::Kind::output) kids = &outputs_[r.index].refs;
+            if (kids) for (const auto& k : *kids) walk(k, d - 1);
+        };
+        for (std::size_t e = 0; e < outputs_.size(); ++e) {
+            const auto& o = outputs_[e];
+            if (o.dest != it->second) continue;
+            for (const auto& w : o.outs) if (w.id == id) {
+                s << "output#" << e << " kind=" << o.kind << " base=" << o.base << " value=" << o.value << " enabled=" << (controllers_[o.dest].outputs[mixmap_keys::ENABLE_WORD] & 1) << '\n';
+                for (const auto& r : o.refs) walk(r, depth);
+            }
+        }
+        return s.str();
     }
     std::int32_t half(std::uint32_t key, std::size_t id) const {
         const auto it = by_key_.find(key & mixmap_keys::KEY_MASK);

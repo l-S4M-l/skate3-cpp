@@ -1,4 +1,5 @@
 #include "skate3/assets/skater_model.hpp"
+#include "skate3/io/long_path.hpp"
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -36,7 +37,7 @@ public:
     }
     std::uint64_t remaining() const { return remaining_; }
 private:
-    std::ifstream in_;
+    skate3::io::ifstream in_;
     std::uint64_t remaining_{};
 };
 
@@ -202,6 +203,12 @@ void attach_material_maps(SkaterModel& model, const std::vector<MaterialMap>& ma
             const auto get=[&](unsigned word){std::uint32_t value=0;for(unsigned byte=0;byte<4;++byte)value|=std::uint32_t(profile.rgba[word*4+byte])<<(byte*8);return value;};
             if(get(8)!=0x53334e31u||get(7)==0u||get(9)!=15u||(get(10)&~63u)||get(11)>1u)throw std::runtime_error("Invalid native character input profile");
             material.hair_passes=get(11)==1u;
+            // TU3 cac_alpha (the Glasses parts' "character.alpha" effect) draws its default pass with its own blend state 8307DE98:
+            // SrcAlpha / InvSrcAlpha on colour and alpha (Sk8ProgramStateFactory 82CF5A10, RB_BLENDCONTROL 0x07060706), depth test +
+            // write 8307DDAC, cull CW (research/CHARACTER_BLEND.md). Every other character effect is opaque (8307DE80); hair has its
+            // own passes. Bank word 7 = generate_character_shader.program_id("cac_alpha_defaultPS") (SHA-256 first word, LE).
+            // Not the 0.5 alpha-map cutoff the old pipeline's glb_to_skater gave every part with an alpha map.
+            if(get(7)==3829058586u){material.alpha_mode=2;material.blend_depth_write=true;}
             for(unsigned i=0;i<6;++i)if((get(10)&(1u<<i))&&(native_textures[i]==0u||native_textures[i]>model.textures.size()))throw std::runtime_error("Missing native character texture");
             const auto put=[&](unsigned word,std::uint32_t value){for(unsigned byte=0;byte<4;++byte)profile.rgba[word*4+byte]=static_cast<std::uint8_t>(value>>(byte*8));};
             for(unsigned i=0;i<6;++i)put(i,native_textures[i]);

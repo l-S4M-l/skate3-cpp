@@ -11,6 +11,7 @@
 //
 // Intent names are the Action-graph names the pad path emits (animation/input/src/intentions.cpp): Pushing, NewPush, LeftPush,
 // RightPush, Brake, Turn, KickTurn, BodySpin, PhysBodySpin.
+#include "skate3/io/long_path.hpp"
 #include "skate3/anim/input/intent_map.hpp"
 #include "skate3/anim/hand_animation.hpp"
 #include "skate3/anim/skater_animation.hpp"
@@ -79,24 +80,67 @@ inline std::string anticipation_for_gesture(const std::string& gesture) {
     return nollie ? "NollieAnticipation" : "OllieAnticipation";
 }
 
+// The flip / shuvit gestures (the stock gesture table without the plain ollie and nollie), regular or nollie: the pool an ambient
+// skater's RandomSwap draws from (WeightGroup::GetRandomTrick 8245FE58).
+inline const std::vector<std::string>& flip_gestures(bool nollie) {
+    static const std::vector<std::string> regular{"PopShuvit", "FSPopShuvit", "VarialKickflip", "VarialHeelflip", "Hardflip", "InwardHeelflip", "360PopShuvit",
+                                                  "FS360PopShuvit", "360Flip", "Laserflip", "360Hardflip", "360InwardHeelflip", "Kickflip", "Heelflip"};
+    static const std::vector<std::string> nollies = [] { std::vector<std::string> v; for (const auto& g : regular) v.push_back("N_" + g); return v; }();
+    return nollie ? nollies : regular;
+}
+
+// The stock inputs every graph-driven skater shares: db.big's collections, the Action / Motion graphs and the animation banks. Loaded
+// once; each GraphDriver keeps its own SkaterAnimation (controllers, state, pose) on top of them (the living world runs one driver per
+// AI skater, as every retail AI skater is an actor of its own on the shared graphs).
+struct GraphAssets {
+    std::optional<anim::StockCollections> collections;
+    std::optional<anim::StockGraphs> graphs;
+    std::shared_ptr<const anim::StockAnimation> source;
+    std::filesystem::path asset_root;
+    float push_slope_limit = 0.f;
+    bool hand_banks = false;
+    // asset_root: the folder holding private/stock/data/{anim,state}; game_data: the folder holding big/db.big. nullptr + why on failure.
+    static std::shared_ptr<const GraphAssets> load(const std::filesystem::path& asset_root, const std::filesystem::path& game_data, std::string& why) {
+        try {
+            auto a = std::make_shared<GraphAssets>();
+            a->collections.emplace(anim::StockCollections::load(game_data / "big" / "db.big"));
+            a->graphs.emplace(anim::StockGraphs::load(asset_root));
+            // ==== performance ==== the player's banks when loaded (one set per process), every clip prepared on a worker
+            a->source = anim::StockAnimation::shared(asset_root);
+            a->source->start_warming();
+            a->asset_root = asset_root;
+            a->push_slope_limit = a->collections->real("anim_motion", "pushing", "disable_push_brake_at_slope");
+            a->hand_banks = skate3::io::exists(asset_root / "private/stock/data/anim/SkaterLeftHand.abin") && skate3::io::exists(asset_root / "private/stock/data/anim/SkaterRightHand.abin");
+            return a;
+        } catch (const std::exception& e) {
+            why = e.what();
+            return nullptr;
+        }
+    }
+};
+
 class GraphDriver {
 public:
     // asset_root: the folder holding private/stock/data/{anim,state}; game_data: the folder holding big/db.big. nullptr + why on failure.
     // regular: the skater's natural stance (retail GetCACSettings 82590B50: the character record's regular byte; Reda is regular, doc 22 sec. 9).
     // AnimationState is constructed GOOFY; set_natural_stance(0) also toggles the stance flag bits, so the initial mirrored state is read AFTER it.
     static std::unique_ptr<GraphDriver> load(const std::filesystem::path& asset_root, const std::filesystem::path& game_data, std::string& why, bool regular = true) {
+        auto assets = GraphAssets::load(asset_root, game_data, why);
+        return assets ? create(std::move(assets), why, regular) : nullptr;
+    }
+    // One skater on shared assets. `hands`: evaluate the finger poses too (the follow leader's model has finger joints; the ambient
+    // skaters' models do not).
+    static std::unique_ptr<GraphDriver> create(std::shared_ptr<const GraphAssets> assets, std::string& why, bool regular = true, bool hands = true) {
         try {
             auto d = std::unique_ptr<GraphDriver>(new GraphDriver);
-            d->collections_.emplace(anim::StockCollections::load(game_data / "big" / "db.big"));
-            d->graphs_.emplace(anim::StockGraphs::load(asset_root));
-            d->source_ = std::make_shared<const anim::StockAnimation>(asset_root);
-            d->skater_ = std::make_unique<anim::SkaterAnimation>(d->source_, *d->graphs_, *d->collections_,
-                                                                  anim::motion::load_motion_settings(*d->collections_, d->source_->metadata()), "",
+            d->assets_ = std::move(assets);
+            const auto& s = *d->assets_;
+            d->skater_ = std::make_unique<anim::SkaterAnimation>(s.source, *s.graphs, *s.collections,
+                                                                  anim::motion::load_motion_settings(*s.collections, s.source->metadata()), "",
                                                                   anim::KeySampling::VbrBlockBoundary, anim::graph::ControllerSemantics::Tu3Generated);
             // Retail hands (research/HAND_ANIMATION.md): the clip's LEFTHAND / RIGHTHAND blend-pose streams pick finger poses (62 registered POSES) every frame.
-            if (std::filesystem::exists(asset_root / "private/stock/data/anim/SkaterLeftHand.abin") && std::filesystem::exists(asset_root / "private/stock/data/anim/SkaterRightHand.abin"))
-                try { d->hands_.emplace(anim::HandAnimation::load(asset_root)); } catch (const std::exception&) { d->hands_.reset(); }
-            d->push_slope_limit_ = d->collections_->real("anim_motion", "pushing", "disable_push_brake_at_slope");
+            if (hands && s.hand_banks)
+                try { d->hands_.emplace(anim::HandAnimation::load(s.asset_root)); } catch (const std::exception&) { d->hands_.reset(); }
             d->skater_->set_natural_stance(regular ? 0u : 1u);
             d->initial_mirrored_ = d->skater_->state.mirrored();
             d->skater_->evaluate_initial_pose();
@@ -233,11 +277,11 @@ public:
         // The actor's fakie flag is owned by the graph's UpdateRidingFakie from the signed velocities above (as in the repo's smoke test).
         physical.conditions.riding_fakie = skater.state.fakie();
         // DisablePushBrake 82BA5150: ground normal Y (flat = 1), skeleton support (no failure), db.big anim_motion/pushing slope limit.
-        physical.conditions.push_brake = anim::motion::PushBrakeInputs{1.f, false, push_slope_limit_};
+        physical.conditions.push_brake = anim::motion::PushBrakeInputs{1.f, false, assets_->push_slope_limit};
         physical.board_present = !off;
         anim::AdditionalResetFields reset{};
-        skater.advance(*graphs_, dt, intents_, physical, reset);
-        if (hands_) try { hands_->dispatch(skater.motion.animation, *source_); } catch (const std::exception&) { hands_.reset(); }
+        skater.advance(*assets_->graphs, dt, intents_, physical, reset);
+        if (hands_) try { hands_->dispatch(skater.motion.animation, *assets_->source); } catch (const std::exception&) { hands_.reset(); }
         ++ticks_;
     }
 
@@ -265,20 +309,17 @@ public:
     const std::vector<anim::Sqt>& locals() const { return skater_->pose; }
     std::string state_name() const {
         const auto& frame = skater_->motion_controller.frame;
-        return frame.current ? graphs_->motion.binding.states[*frame.current].name : "(none)";
+        return frame.current ? assets_->graphs->motion.binding.states[*frame.current].name : "(none)";
     }
     std::string tree_name() const { return skater_->motion.animation.current_name().value_or("(none)"); }
     std::uint64_t ticks() const { return ticks_; }
 
 private:
     GraphDriver() = default;
-    std::optional<anim::StockCollections> collections_;
+    std::shared_ptr<const GraphAssets> assets_;
     std::optional<anim::HandAnimation> hands_;
-    std::optional<anim::StockGraphs> graphs_;
-    std::shared_ptr<const anim::StockAnimation> source_;
     std::unique_ptr<anim::SkaterAnimation> skater_;
     anim::input::IntentMap intents_;
-    float push_slope_limit_ = 0.f;
     bool initial_mirrored_ = false;
     std::uint64_t ticks_ = 0;
     float cadence_phase_ = 0.f;

@@ -11,12 +11,15 @@
 //  - Dictionary/subreference resolution, material per-entry table and type-word decoding
 //    are new here; layouts and evidence in docs/rendering/RX2_WORLD.md.
 #include "skate3/assets/rx2_world.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/big_archive.hpp"
 #include <algorithm>
 #include <bit>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
+#include <future>
 #include <stdexcept>
 
 namespace skate3::assets {
@@ -710,17 +713,33 @@ std::vector<StreamAsset> WorldArchive::load_cell(std::string_view cell) {
 }
 
 DistrictLoadStats WorldArchive::for_each_asset(std::string_view stream, std::uint32_t type_filter,
-                                               const std::function<void(const StreamAsset&)>& visit) {
+                                               const std::function<void(const StreamAsset&)>& visit, bool conflict_stats) {
     DistrictLoadStats st;
     const AtocTable& t = table(stream);
     const auto& idx = index_for(stream);
     struct Seen { std::uint64_t hash; std::optional<std::uint64_t> first_data_hash; };
     std::unordered_map<std::uint64_t, Seen> seen;
-    for (const std::string& cell : cells(stream)) {
+    // ==== performance ==== (research/PERFORMANCE.md) each cell's file found, read and decompressed on a worker, up to `ahead`
+    // cells in flight; taken in cell order here (a missing cell throws where the serial loop threw, after the earlier visits).
+    const std::vector<std::string> names = cells(stream);
+    const auto fetch = [this](const std::string& cell) -> std::optional<std::vector<std::uint8_t>> {
         const BigEntry* be = big_->find(entry_key(cell + ".xsf"));
-        // nullptr when a bare cell name is ambiguous (legacy mode on a multi-stream archive).
-        if (!be) throw std::runtime_error("World: no unique cell " + cell + " in " + big_->path().string());
-        const auto bytes = big_->read(*be);
+        if (!be) return std::nullopt;
+        return big_->read(*be);
+    };
+    constexpr std::size_t ahead = 8;
+    std::deque<std::future<std::optional<std::vector<std::uint8_t>>>> pending;
+    std::size_t next = 0;
+    const auto top_up = [&] {
+        while (next < names.size() && pending.size() < ahead) pending.push_back(std::async(std::launch::async, fetch, std::cref(names[next++])));
+    };
+    for (const std::string& cell : names) {
+        top_up();
+        auto fetched = pending.front().get();
+        pending.pop_front();
+        // nullopt when a bare cell name is ambiguous (legacy mode on a multi-stream archive).
+        if (!fetched) throw std::runtime_error("World: no unique cell " + cell + " in " + big_->path().string());
+        const auto bytes = std::move(*fetched);
         const SfilCell c = parse_sfil(bytes);
         if (c.table_id != t.table_id) throw std::runtime_error("World: cell " + cell + " belongs to another table");
         ++st.cells;
@@ -732,11 +751,11 @@ DistrictLoadStats WorldArchive::for_each_asset(std::string_view stream, std::uin
             const std::uint64_t span_len = std::uint64_t(e.header_size) + e.stored_size;
             if (e.offset + span_len > bytes.size()) throw std::runtime_error("World: slot exceeds cell " + cell);
             // Hash only the payload: slot headers may differ per cell (stride/padding).
-            const std::uint64_t h = fnv1a(std::span(bytes).subspan(static_cast<std::size_t>(e.offset + 20), static_cast<std::size_t>(span_len - 20)));
+            const std::uint64_t h = conflict_stats ? fnv1a(std::span(bytes).subspan(static_cast<std::size_t>(e.offset + 20), static_cast<std::size_t>(span_len - 20))) : 0;
             auto s = seen.find(e.asset_id);
             if (s != seen.end()) {
                 ++st.duplicate_slots;
-                if (s->second.hash == h || !s->second.first_data_hash) continue;
+                if (!conflict_stats || s->second.hash == h || !s->second.first_data_hash) continue;
                 const auto dec = decode_sfil_asset(bytes, e, rec.total_size);
                 if (fnv1a(dec) != s->second.first_data_hash) ++st.conflicting_copies;
                 continue;
@@ -749,7 +768,7 @@ DistrictLoadStats WorldArchive::for_each_asset(std::string_view stream, std::uin
             a.cell_offset = e.offset;
             a.data = decode_sfil_asset(bytes, e, rec.total_size, &a.cpu_size);
             st.decoded_bytes += a.data.size();
-            seen.emplace(e.asset_id, Seen{h, fnv1a(a.data)});
+            seen.emplace(e.asset_id, Seen{h, conflict_stats ? std::optional<std::uint64_t>(fnv1a(a.data)) : std::nullopt});
             ++st.unique_assets;
             visit(a);
         }
@@ -766,7 +785,7 @@ float bef(const std::uint8_t* p) { return std::bit_cast<float>(be32(p)); }
 
 // One open handle for a batch of range reads of stored entries.
 struct RangeReader {
-    std::ifstream in;
+    skate3::io::ifstream in;
     explicit RangeReader(const std::filesystem::path& p) : in(p, std::ios::binary) {
         if (!in) throw std::runtime_error("World: cannot open " + p.string());
     }

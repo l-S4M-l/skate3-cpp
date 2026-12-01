@@ -30,6 +30,9 @@ struct RetailShadowData {
     std::array<float, 4> deck_params{};      // rendering/deck_ao (f_DeckAO_Params)
     std::array<float, 4> deck_colour{};      // f_DeckAO_Colour (827F1710 b <= 0 branch: zero)
     std::optional<assets::SkateTexture> board_occlusion; // globaltextures.rx2 board_occlusion.Texture
+    // ==== Party Play ==== the fisheye pass's f_vignette_texture: globaltextures.rx2 vignette_gradient.Texture (PostFX::SetTexturePointers
+    // 827ED6A0 binds it at PostFX+3048, research/PARTY_PLAY.md section 13); none when the archive lacks it.
+    std::optional<assets::SkateTexture> vignette_gradient;
 };
 
 // `big_dir` holds db.big and miscboot.big. Throws std::runtime_error on missing data. `map_stream` (the converted map's name, e.g.

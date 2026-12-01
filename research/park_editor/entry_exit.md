@@ -82,7 +82,7 @@ once, immediately before state 53 is pushed; E.OnEnter (825C79E0) consumes it.
 
 ### 2.2 Flow state 8270A5F0 (message 122, open world)
 ```
-phase 0:  PinPlayer(1)  // msg 0x7949DAC1, size 0x14, arg byte = 1   (the skater is held still)
+phase 0:  PinPlayer(1)  // msg 0x7949DAC1, size 0x14, arg byte = 1   (Actor+0x770 bit 0x04000000: no pad intents, ForceBrake = 1; OBJECT_DROPPER.md 2026-11-17 evening)
           FrontEndManager.EnableLoadingTag(true, FE);  FE(+200 obj).flags |= 0x10;  this+216 = 1;  this+212 = 0.0
 phase 1:  this+212 += 1/60;  if (this+212 > 4.0) TransitionToExit()          // 4 s timeout
           D = UI input device; if (D != 0 && D.subobj(D+60)->vt[+0x18]() == 0)  {   // device is "ready"

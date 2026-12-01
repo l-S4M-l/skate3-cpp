@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -68,7 +69,13 @@ public:
     // count differs.
     bool move_dynamic(std::uint32_t first, std::span<const Triangle> triangles);
     std::size_t static_count() const { return static_count_; }
+    // HOST check (research/PERFORMANCE.md): rebuilds the static tree with the one-thread recursive build and compares every node and
+    // the triangle order with the tree the constructor built (in parallel when large). True when identical.
+    bool static_tree_matches_serial_build() const;
+    // Counts set_dynamic / move_dynamic calls: a copy of asset() taken on another thread is still current while it is unchanged.
+    std::uint64_t generation() const { return generation_; }
 private:
+    std::uint64_t generation_ = 0;
     struct Bounds { Vec3 minimum, maximum; };
     struct Node { Bounds bounds; std::uint32_t first{}, count{}, left{}, right{}; };
     struct Tree { std::vector<std::uint32_t> order; std::vector<Node> nodes; };
@@ -78,7 +85,11 @@ private:
     std::vector<Body> bodies_;
     std::size_t static_count_{};
     Bounds bounds_of(std::uint32_t first, std::uint32_t end) const;
-    std::uint32_t build(Tree&, std::uint32_t begin, std::uint32_t end);
+    std::uint32_t build(Tree&, std::uint32_t begin, std::uint32_t end); // the one-thread recursive build (node order = pre-order)
+    // The same tree, written into nodes pre-sized for it (node_index = this subtree's root); large subtrees run on other threads.
+    void build_into(Tree&, std::uint32_t begin, std::uint32_t end, std::uint32_t node_index, unsigned depth,
+                    const std::map<std::uint32_t, std::uint32_t>& subtree_nodes) const;
+    void build_tree(Tree&);
     void query(const Tree&, Vec3 low, Vec3 high, std::vector<std::uint32_t>& out) const;
 };
 } // namespace skate3

@@ -6,6 +6,7 @@
 #endif
 // SPDX-License-Identifier: GPL-3.0-only
 #include "skate3/assets/native_unlock_save.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/memcard_save.hpp"
 #include "skate3/assets/native_challenge_status_save.hpp"
 #include <stdexcept>
@@ -27,7 +28,7 @@ void store_word(std::vector<std::uint8_t>& bytes,std::size_t at,std::uint32_t va
     for(unsigned i=0;i<4;++i)bytes.at(at+i)=static_cast<std::uint8_t>(value>>(24-8*i));
 }
 std::vector<std::uint8_t> read_component_bytes(const std::filesystem::path& path){
-    std::ifstream file(path,std::ios::binary|std::ios::ate);
+    skate3::io::ifstream file(path,std::ios::binary|std::ios::ate);
     if(!file)throw std::runtime_error("Native save: cannot open payload");
     const auto size=file.tellg();
     if(size<16||size>4*1024*1024)throw std::runtime_error("Native save: invalid payload length");
@@ -136,7 +137,7 @@ NativeChallengeStatusChunk read_native_challenge_status_chunk(const std::filesys
 }
 void write_native_challenge_status_chunk(const std::filesystem::path& path,const NativeChallengeStatusChunk& chunk){
     auto bytes=encode_native_challenge_status_chunk(chunk);
-    if(std::filesystem::exists(path)){
+    if(skate3::io::exists(path)){
         const auto original=read_component_bytes(path);
         if(original.size()==0x280004)bytes=replace_native_profile_challenge_status(original,chunk);
         else (void)decode_native_challenge_status_chunk(original);
@@ -149,7 +150,7 @@ NativeUnlockChunk read_native_unlock_chunk(const std::filesystem::path& path){
 }
 void write_native_unlock_chunk(const std::filesystem::path& path,const NativeUnlockChunk& chunk){
     auto bytes=encode_native_unlock_chunk(chunk);
-    if(std::filesystem::exists(path)){
+    if(skate3::io::exists(path)){
         const auto original=read_component_bytes(path);
         if(original.size()==0x280004)bytes=replace_native_profile_unlocks(original,chunk);
         else (void)decode_native_unlock_chunk(original);

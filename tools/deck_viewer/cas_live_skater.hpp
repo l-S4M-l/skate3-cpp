@@ -7,6 +7,7 @@
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/cas_parts.hpp"
 #include "skate3/assets/cas_sources.hpp"
+#include "skate3/assets/ropa.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -91,6 +92,7 @@ public:
         }
     }
     bool ready() const { return db_ && banks_; }
+    const assets::CasBankContext* banks() const { return banks_.get(); } // ==== Free Play characters ==== marquee_skater.hpp builds pros with them
     bool busy() const { return job_.valid(); }
     std::shared_ptr<const assets::CasDb> db() const { return db_; } // ==== saves ==== Edit Skater's recipe rebuild (CasSession::recipe_db)
 
@@ -125,6 +127,7 @@ public:
         try {
             auto built = build(r, nullptr);
             assets::save_skater_model(built.model, out);
+            assets::ropa::save_cloth_sidecar(built.model, out); // ==== cloth / hair ==== its ROPA parts (ropa.hpp)
             const auto base = (out.parent_path() / out.stem()).string();
             assets::save_material_maps(built.maps, base + ".native.s3matx");
             assets::save_material_maps({}, base + ".materials.s3matx");
@@ -150,7 +153,32 @@ private:
         }
         const auto model = db_->models.find(p.asset);
         if (model == db_->models.end()) throw std::runtime_error("cas_db has no model " + std::to_string(p.asset));
-        auto g = std::make_shared<assets::CasPartGeometry>(assets::read_cas_part_geometry(read(assets::cas_model_path(model->second)), p.slot));
+        const auto bytes = read(assets::cas_model_path(model->second));
+        auto g = std::make_shared<assets::CasPartGeometry>(assets::read_cas_part_geometry(bytes, p.slot));
+        static const bool trace = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_CAS_TRACE") == 0 && e; std::free(e); return on; }();
+        if (trace) { // diagnostic (SKATE3_CAS_TRACE=1): what a part's model and material hold
+            std::ostringstream o;
+            o << "CAS_TRACE " << p.slot << " model " << std::hex << p.asset << " material " << p.material << std::dec << " variant "
+              << g->shader_variant << " matinst " << model->second.material_loops.size() << " character strings:";
+            const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            for (auto at = text.find("character."); at != std::string_view::npos; at = text.find("character.", at + 1)) {
+                auto end = at + 10;
+                while (end < text.size() && ((text[end] >= 'a' && text[end] <= 'z') || (text[end] >= '0' && text[end] <= '9') || text[end] == '_')) ++end;
+                o << ' ' << text.substr(at + 10, end - at - 10) << '@' << at;
+            }
+            for (std::size_t k = 0; k < model->second.material_loops.size(); ++k) {
+                o << " | matinst " << k << ':';
+                for (const auto id : model->second.material_loops[k]) {
+                    o << ' ' << std::hex << id << std::dec;
+                    if (const auto m = db_->materials.find(id); m != db_->materials.end()) {
+                        o << '(' << m->second.shader;
+                        for (const auto& [channel, tid] : m->second.textures) o << ' ' << channel;
+                        o << ')';
+                    }
+                }
+            }
+            std::cout << o.str() << '\n';
+        }
         std::lock_guard lock(cache_mutex_);
         return geometry_.emplace(p.asset, std::move(g)).first->second;
     }
@@ -199,6 +227,7 @@ private:
         std::vector<assets::MaterialMap> maps;
         std::vector<std::pair<std::string, assets::SkateTexture>> albedo;
         std::vector<std::string> masked; // Retail_<slot> whose material binds an alpha map: MASK at 0.5 (glb_to_skater alphaMode)
+        std::vector<std::uint8_t> ropa;  // ==== cloth / hair ==== per raw part: its material is a *_ropa effect (TU3 InitCloth)
         auto order = r.parts; // the old pipeline emitted the parts in slot-name order (its joint table follows it)
         std::sort(order.begin(), order.end(), [](const Request::Part& a, const Request::Part& b) { return a.slot < b.slot; });
         for (const auto& p : order) {
@@ -217,10 +246,12 @@ private:
                 maps.insert(maps.end(), m->maps.begin(), m->maps.end());
                 albedo.emplace_back("Retail_" + p.slot, m->albedo);
             } catch (const std::exception& e) { std::cout << "CAS material " << p.slot << ": " << e.what() << " (approximate shading)\n"; }
+            const auto cm = db_->materials.find(p.material);
+            ropa.push_back(cm != db_->materials.end() && cm->second.shader.size() > 5 && cm->second.shader.ends_with("_ropa"));
             raw.push_back(g.get());
             parts.push_back(std::move(g));
         }
-        Built out{assets::compose_cas_skater(raw, r.morphs), std::move(maps), r.key, r.revision};
+        Built out{assets::compose_cas_skater(raw, r.morphs, {}, ropa), std::move(maps), r.key, r.revision};
         for (auto& m : out.model.materials)
             if (std::find(masked.begin(), masked.end(), m.name) != masked.end()) { m.alpha_mode = 1; m.alpha_cutoff = .5f; }
         for (auto& [name, texture] : albedo) // the approximate path's base colour (the native path reads the banks)

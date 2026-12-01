@@ -1,5 +1,6 @@
 #include "skate3/contact_solver.hpp"
 #include "skate3/rotation_probe.hpp"
+#include "vmx_reference_fast.hpp"
 #include <bit>
 #include <stdexcept>
 
@@ -23,6 +24,7 @@ struct Ops {
     float sub(float a,float b)const{return add(a,f(u(b)^0x80000000));}
     float madd(float a,float b,float c)const{return ops.vector.fused_multiply_add(a,b,c);}
     float nmsub(float a,float b,float c)const{return ops.negative_multiply_subtract(a,b,c);}
+    bool ge(float a,float b)const{return ops.greater_equal(a,b);}
     V point(V arm,V linear,V angular)const{
         V out{};
         for(unsigned i=0;i<4;++i){
@@ -33,6 +35,35 @@ struct Ops {
         return out;
     }
 };
+// HOST performance (vmx_reference_fast.hpp, research/PERFORMANCE.md): the reference backend's operations inline (no per-lane calls
+// through function pointers); NaN operands take the backend's own functions. Bit-identical to Ops over reference_contact_candidate().
+struct FastOps {
+    ContactOps ops;
+    fast::Scalar<ContactOps> s{ops};
+    FastOps(ContactOps o):ops(o){}
+    FastOps(const FastOps&)=delete; // s refers to this object's ops
+    float add(float a,float b)const{return s.add(a,b);}
+    float sub(float a,float b)const{return add(a,f(u(b)^0x80000000));}
+    float madd(float a,float b,float c)const{return s.fused(a,b,c);}
+    float nmsub(float a,float b,float c)const{return s.nmsub(a,b,c);}
+    bool ge(float a,float b)const{return flush(a)>=flush(b);}
+    V point(V arm,V linear,V angular)const{
+        V out{};
+        for(unsigned i=0;i<4;++i){
+            const auto next=i==3?3:(i+1)%3,previous=i==3?3:(i+2)%3;
+            const float first=madd(f(angular[next]),f(arm[previous]),f(linear[i]));
+            out[i]=u(nmsub(f(angular[previous]),f(arm[next]),first));
+        }
+        return out;
+    }
+};
+template<class O> ContactTrace contact_iteration(const O& op,ContactWords& record,ReactionWords& a,ReactionWords& b);
+bool fast_reference(const ContactOps& o){
+    if(!fast::active())return false;
+    static const ContactOps r=reference_contact_candidate();
+    return o.vector.add==r.vector.add && o.vector.multiply==r.vector.multiply && o.vector.fused_multiply_add==r.vector.fused_multiply_add &&
+           o.negative_multiply_subtract==r.negative_multiply_subtract && o.greater_equal==r.greater_equal;
+}
 }
 ContactOps reference_contact_candidate(){
     const auto reference=reference_rotation_candidate();
@@ -41,7 +72,10 @@ ContactOps reference_contact_candidate(){
 ContactTrace contact_iteration_candidate(ContactWords& record,ReactionWords& a,ReactionWords& b,ContactOps backend){
     validate(backend);
     if(&a==&b)throw std::invalid_argument("Aliased contact reaction binding is unsupported by host API");
-    const Ops op{backend};
+    return contact_iteration(Ops{backend},record,a,b);
+}
+namespace {
+template<class O> ContactTrace contact_iteration(const O& op,ContactWords& record,ReactionWords& a,ReactionWords& b){
     const V arm_a=load(record,0),arm_b=load(record,1),old=load(record,5),target=load(record,6);
     const auto position_a=op.point(arm_a,load(a,1),load(a,3));
     const auto position_b=op.point(arm_b,load(b,1),load(b,3));
@@ -69,8 +103,8 @@ ContactTrace contact_iteration_candidate(ContactWords& record,ReactionWords& a,R
         trace.static_high[lane]=u(op.madd(f(record[15]),normal,upper));
         trace.dynamic_low[lane]=u(op.nmsub(f(record[19]),normal,0.f));
         trace.dynamic_high[lane]=u(op.madd(f(record[19]),normal,upper));
-        const auto low=backend.greater_equal(impulse,f(trace.static_low[lane]))?trace.candidate[lane]:trace.dynamic_low[lane];
-        trace.next[lane]=backend.greater_equal(f(trace.static_high[lane]),impulse)?low:trace.dynamic_high[lane];
+        const auto low=op.ge(impulse,f(trace.static_low[lane]))?trace.candidate[lane]:trace.dynamic_low[lane];
+        trace.next[lane]=op.ge(f(trace.static_high[lane]),impulse)?low:trace.dynamic_high[lane];
         trace.change[lane]=u(op.sub(f(trace.next[lane]),f(old[lane])));
     }
     store(record,5,trace.next);
@@ -97,11 +131,17 @@ ContactTrace contact_iteration_candidate(ContactWords& record,ReactionWords& a,R
     apply(a,true);apply(b,false);
     return trace;
 }
+}
 void solve_contact_pass(std::span<ContactConstraint> contacts,std::span<ReactionWords> reactions,ContactOps ops){
     validate(ops);
     for(const auto& contact:contacts)
         if(contact.reaction_a>=reactions.size() || contact.reaction_b>=reactions.size() || contact.reaction_a==contact.reaction_b)
             throw std::invalid_argument("Invalid host contact reaction binding");
+    if(fast_reference(ops)){
+        const FastOps op{ops};
+        for(auto& contact:contacts)contact_iteration(op,contact.words,reactions[contact.reaction_a],reactions[contact.reaction_b]);
+        return;
+    }
     for(auto& contact:contacts)
         contact_iteration_candidate(contact.words,reactions[contact.reaction_a],reactions[contact.reaction_b],ops);
 }

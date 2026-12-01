@@ -85,8 +85,8 @@ def main():
     p.add_argument('bundle', type=Path)
     p.add_argument('include', type=Path)
     a = p.parse_args()
-    if a.include.resolve().parent.parts[-2:] != ('src', 'generated') or a.include.suffix != '.glsl':
-        raise ValueError('Game shader code must stay in src/generated/*.glsl')
+    if a.include.resolve().parent.name != 'generated' or a.include.suffix != '.glsl':
+        raise ValueError('Game shader code must stay in an ignored generated/*.glsl (a build folder or src/generated)')
     intrinsics, code, proof = set(), [], []
     for name in PROGRAMS:
         meta = json.loads((a.bundle / (name + '.bindings.json')).read_text())

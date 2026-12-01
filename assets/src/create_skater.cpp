@@ -2,6 +2,7 @@
 // Create-A-Skater: a port of TU3's Sk8::FE::FrontEndState_CaC (FE state 15) and the part database / record / filters it reads.
 // Every rule names its TU3 function; research/CREATE_A_SKATER.md has the evidence. HOST stand-ins are marked.
 #include "skate3/assets/create_skater.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/cas_parts.hpp"
@@ -12,12 +13,15 @@
 #include "skate3/assets/save_cac_recipe.hpp"
 #include "skate3/assets/save_icon_state.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
+#include <tuple>
 
 namespace skate3::assets::cac {
 namespace {
@@ -174,8 +178,141 @@ bool PartDb::load(const CasDb& db, std::vector<int> mounted, int loaded) {
     }
     return !parts.empty();
 }
+namespace {
+// Big-endian, bounds-checked reads over the cas_db .recipe.
+struct RecipeIn {
+    std::span<const std::uint8_t> b;
+    std::size_t at = 0;
+    void need(std::size_t o, std::size_t n) const {
+        if (o > b.size() || b.size() - o < n) throw std::runtime_error("cas_db recipe: truncated at " + std::to_string(o));
+    }
+    std::uint32_t u32_at(std::size_t o) const {
+        need(o, 4);
+        return std::uint32_t(b[o]) << 24 | std::uint32_t(b[o + 1]) << 16 | std::uint32_t(b[o + 2]) << 8 | b[o + 3];
+    }
+    std::uint16_t u16_at(std::size_t o) const { need(o, 2); return static_cast<std::uint16_t>(b[o] << 8 | b[o + 1]); }
+    std::uint64_t u64_at(std::size_t o) const { return std::uint64_t(u32_at(o)) << 32 | u32_at(o + 4); }
+    std::uint8_t u8() { need(at, 1); return b[at++]; }
+    std::uint32_t u32() { const auto v = u32_at(at); at += 4; return v; }
+    void skip(std::size_t n) { need(at, n); at += n; }
+    void skip_str() { skip(u32()); }
+    static std::size_t align16(std::size_t o) { return (o + 15) & ~std::size_t(15); }
+};
+} // namespace
+bool PartDb::load_recipe(std::span<const std::uint8_t> recipe, std::vector<int> mounted, int loaded) {
+    clear();
+    mounted_ = std::move(mounted);
+    loaded_ = loaded;
+    RecipeIn in{recipe};
+    // CharacterEntity::Unpack 0x82C277B0 (via LoadSchemaFromByteStream 0x82C2A1D8): the schema - the lists CharacterEntity::Pack
+    // writes (save_cac_recipe.cpp): version, name, type, two words, then per component slot its models, LODs, material groups and
+    // textures; hasCustomizations (0 in the database), padding to 4 and the byte count before it.
+    in.u32();
+    in.skip_str();
+    in.skip(12);
+    for (std::uint32_t lists = in.u32(); lists--;) {
+        in.skip_str();
+        for (std::uint32_t assets = in.u32(); assets--;) {
+            in.skip(8);
+            for (std::uint32_t lods = in.u32(); lods--;) {
+                in.skip(17);
+                for (std::uint32_t groups = in.u32(); groups--;)
+                    for (std::uint32_t mats = in.u32(); mats--;) {
+                        in.skip(8);
+                        for (std::uint32_t tex = in.u32(); tex--;) { in.skip_str(); in.skip(8); }
+                    }
+            }
+        }
+    }
+    if (in.u8() != 0) throw std::runtime_error("cas_db recipe: the database carries customizations");
+    while (in.at % 4) in.skip(1);
+    if (const auto size = in.u32(); size != in.at - 4) throw std::runtime_error("cas_db recipe: schema size mismatch");
+    // CACPartDB::Initialize 0x82DDC668: the string container at the next 16-byte boundary (CACDBStringContainer::Init
+    // 0x82DDD6E8: u32 count, count u32 file offsets - one below the container start is +0x10000 - and the NUL-terminated strings).
+    const std::size_t strings_at = RecipeIn::align16(in.at);
+    const auto count = in.u32_at(strings_at);
+    if (count >= missing16) throw std::runtime_error("cas_db recipe: bad string count");
+    std::size_t last = strings_at;
+    strings_.reserve(count);
+    for (std::uint32_t k = 0; k < count; ++k) {
+        std::size_t o = in.u32_at(strings_at + 4 + 4 * std::size_t(k));
+        if (o < strings_at) o += 0x10000;
+        in.need(o, 1);
+        const auto end = std::find(recipe.begin() + static_cast<std::ptrdiff_t>(o), recipe.end(), std::uint8_t{0});
+        if (end == recipe.end()) throw std::runtime_error("cas_db recipe: unterminated string");
+        strings_.emplace_back(recipe.begin() + static_cast<std::ptrdiff_t>(o), end);
+        ids_.try_emplace(strings_.back(), static_cast<std::uint16_t>(k)); // the reverse lookup keeps the first (GetIndex 0x82DDD7D8)
+        last = std::max(last, static_cast<std::size_t>(end - recipe.begin()));
+    }
+    // ... then the part container at the next 16-byte boundary: u32 count, u32 version (9: RawPartDataV6, Init_V6 0x82DDD178;
+    // 8 is the older V5 layout, not in the retail files), the InternalPartsFileHeader (26 u32 per-PARTSLOT counts, 26 u32 first
+    // indices; GetParts 0x82DDB830 walks [first, first + count)) and, at the next 16-byte boundary, the 208-byte records.
+    const std::size_t container = RecipeIn::align16(last + 1);
+    const auto n = in.u32_at(container), version = in.u32_at(container + 4);
+    if (version != 9) throw std::runtime_error("cas_db recipe: part container version " + std::to_string(version) + " (only 9 is read)");
+    std::array<std::uint32_t, slot_count> slot_count_of{}, slot_first{};
+    std::uint64_t total = 0;
+    for (std::size_t s = 0; s < slot_count; ++s) {
+        slot_count_of[s] = in.u32_at(container + 8 + 4 * s);
+        slot_first[s] = in.u32_at(container + 8 + 4 * (slot_count + s));
+        total += slot_count_of[s];
+        if (std::uint64_t(slot_first[s]) + slot_count_of[s] > n) throw std::runtime_error("cas_db recipe: bad part header");
+    }
+    if (total != n) throw std::runtime_error("cas_db recipe: part header counts do not add up");
+    const std::size_t raw = RecipeIn::align16(container + 8 + 8 * slot_count);
+    in.need(raw, std::size_t(n) * 208);
+    // RawPartDataV6 (CACPart::SetUp 0x82DDE1B8): u64 model +0, u64 material +8, u32 cost +16, five float4 +20 (StampBorder-
+    // Constraint, StampUVConstraintQ1..Q4), u8 ComponentType +100, nine u8 flags +101, 44 u16 string ids +110.
+    std::vector<std::array<std::uint16_t, field_count>> fields(n);
+    for (std::uint32_t k = 0; k < n; ++k)
+        for (int f = 0; f < field_count; ++f) fields[k][static_cast<std::size_t>(f)] = in.u16_at(raw + 208 * std::size_t(k) + 110 + 2 * std::size_t(f));
+    const auto index_of = [&](std::string_view s) { return index(s); };
+    // The part hacks Init_V6 applies (applyPartHacks: CASSimManager 0x82543AE8 passes true; sub_82DDD2F8), per the header's slot ranges.
+    const auto each = [&](int slot, auto&& f) {
+        for (std::uint32_t k = slot_first[static_cast<std::size_t>(slot)], e = k + slot_count_of[static_cast<std::size_t>(slot)]; k < e; ++k)
+            f(k, raw + 208 * std::size_t(k));
+    };
+    each(hair, [&](std::uint32_t k, std::size_t) { // a hair with no RequiresHairlineShadowStyle asks for "0"
+        if (fields[k][requires_hairline_shadow_style] == missing16) fields[k][requires_hairline_shadow_style] = index_of("0");
+    });
+    each(rostral, [&](std::uint32_t k, std::size_t) { // a head with no HairlineShadowStyle has "0"
+        if (fields[k][hairline_shadow_style] == missing16) fields[k][hairline_shadow_style] = index_of("0");
+    });
+    each(skate_board, [&](std::uint32_t k, std::size_t r) { // the After Dark Bloodshed deck: the dark clothing pack's unlock
+        if (in.u32_at(r + 12) == 0x00080127u && in.u32_at(r + 4) == 0x8B8359DAu) {
+            auto id = index_of("cac_dlc_unlock_dark_clothing_pack"); // AddExtaSring 0x82DDD990: the existing id, else a new one
+            if (id == missing16) { strings_.emplace_back("cac_dlc_unlock_dark_clothing_pack"); id = static_cast<std::uint16_t>(strings_.size() - 1); ids_.try_emplace(strings_.back(), id); }
+            fields[k][unlock] = id;
+        }
+    });
+    each(outer_torso, [&](std::uint32_t k, std::size_t r) { // the Holborn long-sleeve tees: brand "analog"
+        const auto material_low = in.u32_at(r + 12);
+        if (material_low == 1521031u || material_low == 132646u) fields[k][manufacturer_id] = index_of("analog");
+    });
+    for (std::uint32_t k = 0; k < n; ++k) {
+        const std::size_t r = raw + 208 * std::size_t(k);
+        Part p;
+        p.slot = recipe[r + 100];
+        if (p.slot >= slot_count) throw std::runtime_error("cas_db recipe: bad ComponentType");
+        p.model = hex16_id(in.u64_at(r));
+        p.material = hex16_id(in.u64_at(r + 8));
+        p.cost = in.u32_at(r + 16);
+        for (std::size_t s = 0; s < p.stamp.size(); ++s)
+            for (std::size_t c = 0; c < 4; ++c) p.stamp[s][c] = std::bit_cast<float>(in.u32_at(r + 20 + 16 * s + 4 * c));
+        for (std::size_t f = 0; f < flag_count; ++f) p.flags[f] = recipe[r + 101 + f];
+        p.fields = fields[k];
+        // GetThumbnailPath 0x82604958: "<gender>\<slot>\<ModelName>_<MaterialVariantName>" lower case; feet take the skater's gender
+        const auto& g = text(p, Field::gender);
+        std::string thumb = (p.slot == feet ? std::string("*/") : g == "male" || g == "female" ? g + "/" : std::string()) + kSlotNames[static_cast<std::size_t>(p.slot)] +
+                            "/" + text(p, model_name) + "_" + text(p, material_variant_name);
+        for (auto& c : thumb) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        p.thumbnail = std::move(thumb);
+        add(std::move(p));
+    }
+    return !parts.empty();
+}
 bool PartDb::load(const std::filesystem::path& file) {
-    std::ifstream in(file);
+    skate3::io::ifstream in(file);
     if (!in) return false;
     clear();
     std::string line;
@@ -201,7 +338,7 @@ bool PartDb::load(const std::filesystem::path& file) {
 }
 
 bool AttribDb::load(const std::filesystem::path& file) {
-    std::ifstream in(file);
+    skate3::io::ifstream in(file);
     if (!in) return false;
     all_.clear();
     std::string line;
@@ -250,7 +387,7 @@ std::string AttribDb::field(const Collection& c, std::string_view name) const {
 }
 
 bool Record::load(const std::filesystem::path& file, const PartDb& db) {
-    std::ifstream in(file);
+    skate3::io::ifstream in(file);
     if (!in) return false;
     installed.fill(-1);
     stamps.clear();
@@ -282,8 +419,8 @@ bool Record::load(const std::filesystem::path& file, const PartDb& db) {
     return true;
 }
 void Record::save(const std::filesystem::path& file, const PartDb& db) const {
-    std::filesystem::create_directories(file.parent_path());
-    std::ofstream out(file);
+    skate3::io::create_directories(file.parent_path());
+    skate3::io::ofstream out(file);
     out << "male\t" << (male ? 1 : 0) << '\n';
     for (int s = 0; s < slot_count; ++s)
         if (const int i = installed[static_cast<std::size_t>(s)]; i >= 0)
@@ -971,7 +1108,7 @@ bool cac::record_to_save(const Record& r, CacRecordData& d, const PartDb& db, co
 
 bool CasSession::saved() const {
     std::error_code ec;
-    if (from_save || std::filesystem::exists(record_path, ec)) return true;
+    if (from_save || skate3::io::exists(record_path, ec)) return true;
     if (!profile) return false;
     try {
         const auto cac = profile->skaters();
@@ -1010,8 +1147,13 @@ void CasSession::save_record() {
         const auto board_count = slot->owned[skate_board].size() + (slot->installed[skate_board].valid() ? 1u : 0u);
         stats.set(Statistic::boards_owned, static_cast<float>(board_count));
         profile->write();
+        // CASShutdownOperation::OnCompleteImpl 82544828 requests the profile save only when the CAS record changed (+29 from
+        // the record's changed byte, CASSimManager::Shutdown 825361A0): the centred icon only then.
+        const bool edited = look || prior_gender != slot->male;
+        if (edited) save_icon::notify_write();
         from_save = true;
-        std::cout << "CAS_SAVE slot 0 written to " << profile->path().string() << " (recipe " << recipe << ")\n";
+        std::cout << "CAS_SAVE slot 0 written to " << profile->path().string() << " (recipe " << recipe << ")"
+                  << (edited ? "" : ", unchanged: no save icon") << '\n';
     } catch (const std::exception& e) {
         std::cout << "CAS_SAVE not written to the profile save: " << e.what() << '\n';
     }
@@ -1034,11 +1176,21 @@ bool CasSession::ensure_loaded() {
     if (sources && sources->db) {
         std::vector<int> mounted;
         for (const auto& r : sources->recipes) mounted.push_back(r.version);
-        from_db = parts.load(*sources->db, std::move(mounted), sources->version());
+        // CACPartDB::Initialize: the part table of the .recipe the game loads; its .xml twin only if that file cannot be read
+        const auto& name = sources->recipes[static_cast<std::size_t>(sources->chosen)].name;
+        const char* from = ".recipe";
+        try {
+            if (!sources->part_recipe) throw std::runtime_error("not found");
+            from_db = parts.load_recipe(*sources->part_recipe, mounted, sources->version());
+        } catch (const std::exception& e) {
+            std::cout << "CAS_PARTS " << name << ".recipe unreadable (" << e.what() << "): the part rows of its .xml twin instead\n";
+            from_db = parts.load(*sources->db, mounted, sources->version());
+            from = ".xml";
+        }
         if (!recipe_db) recipe_db = sources->db;
         std::size_t dlc = 0, listed = 0;
         for (const auto& p : parts.parts) if (!parts.text(p, dlc_id).empty()) { ++dlc; listed += parts.dlc_owned(p) ? 1 : 0; }
-        std::cout << "CAS_PARTS part database " << sources->recipes[static_cast<std::size_t>(sources->chosen)].name << ": " << parts.parts.size()
+        std::cout << "CAS_PARTS part database " << name << from << ": " << parts.parts.size()
                   << " parts, " << dlc << " DLC parts (" << listed << " of installed packs)\n";
     }
     // the game's own data only: the part database from createacharacter.big (+ DLC), the Attrib collections from db.big (no
@@ -1073,20 +1225,54 @@ bool CasSession::ensure_loaded() {
             if (z < defaults.morphs.size()) defaults.morphs[z] = field_float(attrib, *m, kMorphDefault);
         }
     }
+    default_morphs = defaults.morphs; // ==== gender switch ==== InitializePlayer's
     bool have = false; // ==== saves ==== the profile's skater first (CAC slot 0 of SKATER.P)
+    std::vector<std::tuple<int, std::string, std::string>> saved_parts; // slot, model, material as the record names them
     if (profile) try {
         if (const auto cac = profile->skaters(); cac && cac->records[0] && cac->records[0]->unparsed.empty()) {
             record = record_from_save(*cac->records[0], parts, attrib, defaults);
             have = from_save = true;
+            for (int s = 0; s < slot_count; ++s)
+                if (const auto& id = cac->records[0]->installed[static_cast<std::size_t>(s)]; id.valid())
+                    saved_parts.emplace_back(s, hex16_id(id.model), hex16_id(id.material));
             std::cout << "CAS_SAVE skater read from " << profile->path().string() << " (CAC slot 0)\n";
         }
     } catch (const std::exception& e) {
         std::cout << "CAS_SAVE the profile's skater is not used: " << e.what() << '\n';
     }
+    if (!have && record.load(record_path, parts)) {
+        skate3::io::ifstream txt(record_path);
+        for (std::string line; std::getline(txt, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const auto c = split(line, '\t');
+            if (c.size() < 4 || c[0] != "part") continue;
+            const auto s = std::find(kSlotNames.begin(), kSlotNames.end(), c[1]) - kSlotNames.begin();
+            if (s < slot_count) saved_parts.emplace_back(static_cast<int>(s), c[2], c[3]);
+        }
+        have = true;
+    }
+    // PORT POLICY (not TU3): a part the .xml lists but TU3's part table has not (the two pedestrian_low variants,
+    // research/CAS_PART_TABLE.md) can only come from a record an older port build saved while it listed them. The slot takes its
+    // default part (GetDefaultPartID, as a new player's), so the skater keeps a torso; Finish writes it into the save.
+    for (const auto& [s, model, material] : saved_parts) {
+        if (record.installed[static_cast<std::size_t>(s)] >= 0 || parts.find(model, material) || !sources || !sources->db) continue;
+        const auto m = sources->db->models.find(std::strtoull(model.c_str(), nullptr, 16));
+        if (m == sources->db->models.end()) continue;
+        const auto want = std::strtoull(material.c_str(), nullptr, 16);
+        bool listed = false;
+        for (const auto& l : m->second.lods)
+            if (l.index == 0)
+                for (const auto& inst : l.instances)
+                    for (const auto& v : inst) listed = listed || v.first == want;
+        if (!listed) continue;
+        record.installed[static_cast<std::size_t>(s)] = Assembler{parts}.default_part(s, record.male);
+        std::cout << "CAS_RECORD " << slot_name(s) << " " << m->second.name << " / " << material
+                  << " is not in TU3's part table (an older build listed it): the slot's default part instead\n";
+    }
     // The default skater (private/cas/profile.txt: the retail SavedRecipeFallbackMale preset's parts, cas_setup.py).
     Record fallback = defaults;
     {
-        std::ifstream profile_txt(record_path.parent_path() / "profile.txt");
+        skate3::io::ifstream profile_txt(record_path.parent_path() / "profile.txt");
         for (std::string line; std::getline(profile_txt, line);) {
             std::istringstream in(line);
             std::string tag, slot, model, material;
@@ -1095,7 +1281,7 @@ bool CasSession::ensure_loaded() {
         }
         if (fallback.installed[rostral] >= 0) fallback.male = parts.gender(parts.parts[static_cast<std::size_t>(fallback.installed[rostral])]) != PartDb::female;
     }
-    if (!have && !record.load(record_path, parts)) record = fallback; // first run: the default skater
+    if (!have) record = fallback; // first run: the default skater (the saved record, when there is one, was read above)
     // ==== saves ==== A record missing a body part (a fresh profile's empty CAC slot 0, edited from nothing: only the worn clothes
     // listed) would build without a head, arms, skin or feet; a TU3 record always holds them (it starts from the fallback recipe).
     // Fill each empty body slot from the default skater (INFERRED: CACRecord::Init's own defaults are not recovered).
@@ -1136,21 +1322,56 @@ std::string CasSession::colour_value(int colour_slot) const {
     const auto* c = attrib.find("cac_colour", name);
     return c ? attrib.field(*c, kColourValue) : std::string();
 }
-cac::Record CasSession::built(bool going_into_game) const {
-    auto r = record;
-    if (preview >= 0) r.installed[static_cast<std::size_t>(parts.parts[static_cast<std::size_t>(preview)].slot)] = preview;
+namespace {
+// CasSession::colour_value for any record (the session's own record, or another CAC slot's: slot_profile_text)
+std::string record_colour_value(const AttribDb& attrib, const Record& r, int colour_slot) {
+    if (colour_slot < 0 || static_cast<std::size_t>(colour_slot) >= r.colours.size()) return {};
+    const auto& name = r.colours[static_cast<std::size_t>(colour_slot)];
+    if (name.empty()) return {};
+    const auto* c = attrib.find("cac_colour", name);
+    return c ? attrib.field(*c, kColourValue) : std::string();
+}
+// built()'s correction of a record: CASAssembler::Correct 0x8253F648 (HAIR / SKIN colours), then Correct's stamp tail
+// (sub_8253F9D0): a hat / shirt / board graphic needs its slot's part, and that part IsLogoable
+Record corrected_record(const PartDb& parts, const AttribDb& attrib, Record r, bool going_into_game) {
     Player pl = r.installed;
-    Assembler{parts}.correct(pl, r, parts.index(colour_value(1)), parts.index(colour_value(2)), going_into_game); // HAIR / SKIN colours
+    Assembler{parts}.correct(pl, r, parts.index(record_colour_value(attrib, r, 1)), parts.index(record_colour_value(attrib, r, 2)), going_into_game);
     r.installed = pl;
-    // Correct's stamp tail (sub_8253F9D0): a hat / shirt / board graphic needs its slot's part, and that part IsLogoable
     for (const int key : {0, 1, 2}) {
         const int i = r.installed[static_cast<std::size_t>(key == 0 ? hat : key == 1 ? outer_torso : skate_board)];
         if (i < 0 || !parts.parts[static_cast<std::size_t>(i)].flag(is_logoable)) r.remove_stamp(key);
     }
     return r;
 }
-std::string CasSession::profile_text(bool going_into_game) const {
-    const auto r = built(going_into_game);
+} // namespace
+
+cac::Record CasSession::built(bool going_into_game) const {
+    auto r = record;
+    if (preview >= 0) r.installed[static_cast<std::size_t>(parts.parts[static_cast<std::size_t>(preview)].slot)] = preview;
+    return corrected_record(parts, attrib, std::move(r), going_into_game);
+}
+namespace {
+std::string record_profile_text(const PartDb& parts, const AttribDb& attrib, const Record& r);
+} // namespace
+std::string CasSession::profile_text(bool going_into_game) const { return record_profile_text(parts, attrib, built(going_into_game)); }
+std::optional<std::string> CasSession::slot_profile_text(int slot) const {
+    if (!loaded || !profile || slot < 0 || slot > 4) return std::nullopt;
+    std::optional<CacBackEndData> cac;
+    try { cac = profile->skaters(); } catch (const std::exception&) { return std::nullopt; }
+    const auto& data = cac ? cac->records[static_cast<std::size_t>(slot)] : std::optional<CacRecordData>{};
+    if (!data || !data->unparsed.empty() || !cac_record_valid(*data)) return std::nullopt;
+    Record defaults; // the authored morph defaults, as ensure_loaded (zones the save does not carry keep them)
+    for (const auto* m : attrib.of_class("cac_morph_params")) {
+        const auto zone = attrib.field(*m, kMorphZone);
+        if (!m->parent.empty() && !zone.empty()) {
+            const auto z = static_cast<std::size_t>(std::atoi(zone.c_str()));
+            if (z < defaults.morphs.size()) defaults.morphs[z] = field_float(attrib, *m, kMorphDefault);
+        }
+    }
+    return record_profile_text(parts, attrib, corrected_record(parts, attrib, record_from_save(*data, parts, attrib, defaults), true));
+}
+namespace {
+std::string record_profile_text(const PartDb& parts, const AttribDb& attrib, const Record& r) {
     std::ostringstream out;
     for (int s = 0; s < slot_count; ++s)
         if (const int i = r.installed[static_cast<std::size_t>(s)]; i >= 0)
@@ -1185,6 +1406,7 @@ std::string CasSession::profile_text(bool going_into_game) const {
     out << "male\t" << (r.male ? 1 : 0) << "\ncorrected\n"; // tools/cas/cas_build.py builds these parts as they are
     return out.str();
 }
+} // namespace
 std::vector<cac::Colour> CasSession::colours_for_zone(int colour_slot) const {
     // CASColourHelper::GetColoursAvailableForZone: the cac_colour family under the zone's default colour, by sort order.
     std::vector<Colour> out;
@@ -1210,6 +1432,16 @@ std::vector<cac::Colour> CasSession::colours_for_zone(int colour_slot) const {
     }
     std::stable_sort(out.begin(), out.end(), [](const Colour& a, const Colour& b) { return a.order < b.order; });
     return out;
+}
+std::string CasSession::default_colour(int colour_slot) const {
+    const int zone = colour_slot >= 3 && colour_slot <= 5 ? 2 : colour_slot;
+    for (const auto* z : attrib.of_class("cac_colour_zone"))
+        if (std::atoi(attrib.field(*z, kZoneSlot).c_str()) == zone) {
+            const auto d = attrib.field(*z, kZoneColour);
+            const auto colon = d.rfind(':');
+            return colon == std::string::npos ? d : d.substr(colon + 1);
+        }
+    return {};
 }
 void CasSession::set_colour(int colour_slot, const std::string& name) {
     record.colours[static_cast<std::size_t>(colour_slot)] = name;
@@ -1702,7 +1934,8 @@ std::string CreateSkaterScreen::description(int index) const { // GetDescription
         // WearStyleHandler::GetCASPartDescriptionHALID 0x82605528: the first ID_CAC_PART_<MODEL>_<MATERIAL> of the part's wear-style
         // group that is localized, else ID_CAC_COMPONENT_TYPE_<SLOT>
         const auto& part = s_.parts.parts[static_cast<std::size_t>(p)];
-        const auto low = part.model.size() >= 8 ? std::strtoul(part.model.substr(part.model.size() - 8).c_str(), nullptr, 16) : 0ul;
+        // 0x825FF160: the material id's low word (CACPart +4 -> pMaterialID) of the Holborn long-sleeve tees
+        const auto low = part.material.size() >= 8 ? std::strtoul(part.material.substr(part.material.size() - 8).c_str(), nullptr, 16) : 0ul;
         if (low == 1521031ul || low == 132646ul) return "#Bryant";
         const auto upper = [](std::string t) { for (auto& c : t) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return t; };
         for (const int g : s_.parts.wear_style_parts(part)) {
@@ -2007,22 +2240,45 @@ void CreateSkaterScreen::select(int index) { // OnMenuSelect 0x825FE3C0
     if (o == 56) { // Gender: ID_CAC_GENDERSWITCH_CONFIRMATION, then CASSimManager::SwitchGender
         show_popup(Popup{"ID_COMMON_WARNING_TITLE", "ID_CAC_GENDERSWITCH_CONFIRMATION", {"ID_COMMON_YES", "ID_COMMON_NO"}, [this](int choice) {
             if (choice != 0) return;
-            s_.record.male = !s_.record.male;
-            // SwitchGender: the other gender's default parts (CACPartDB::GetDefaultPartID) - the build corrects the rest
-            for (int slot = 0; slot < slot_count; ++slot) {
-                auto& worn = s_.record.installed[static_cast<std::size_t>(slot)];
-                if (worn < 0) continue;
-                const auto g = s_.parts.gender(s_.parts.parts[static_cast<std::size_t>(worn)]);
-                if (g == PartDb::unisex) continue;
-                int pick = -1;
-                for (const int i : s_.parts.by_slot[static_cast<std::size_t>(slot)]) {
-                    const auto& p = s_.parts.parts[static_cast<std::size_t>(i)];
-                    if (p.flag(is_used_in_game) || s_.parts.gender(p) != (s_.record.male ? PartDb::male : PartDb::female)) continue;
-                    if (pick < 0 || p.flag(is_default)) pick = i;
-                    if (p.flag(is_default)) break;
+            // ==== gender switch ==== CASSwitchGenderOperation's record step 0x82546418 (RECOVERED, research/BUGFIX_NOV20.md 5):
+            // StoreCurrentOutfitInCloset(male ? 0 : 1); the other gender's closet outfit back (SwitchToOutfit) when it holds one,
+            // else CASPlayerInitializer::InitializePlayer 0x8253D470 for that gender (GetDefaultPartID for every slot - the board
+            // too -, every colour zone at its default, the authored morphs, truck / wheel 0.7), stored in its slot. So the skin
+            // colour, the board and the clothes change with the gender, and switching back gives the first outfit again.
+            auto& rec = s_.record;
+            const std::size_t from = rec.male ? 0 : 1, to = 1 - from;
+            s_.closet[from] = rec;
+            const bool male = !rec.male;
+            if (const auto& stored = s_.closet[to]) { // SwitchToOutfit: the outfit's look; truck / wheel / gestures / posture stay
+                rec.installed = stored->installed;
+                rec.colours = stored->colours;
+                rec.morphs = stored->morphs;
+                rec.body = stored->body;
+                rec.stamps = stored->stamps;
+                rec.locations = stored->locations;
+                rec.placements = stored->placements;
+                rec.topless = stored->topless;
+                rec.stance = stored->stance;
+                rec.style = stored->style;
+                rec.male = male;
+            } else {
+                rec.male = male;
+                const Assembler a{s_.parts};
+                for (int slot = 0; slot < slot_count; ++slot) rec.installed[static_cast<std::size_t>(slot)] = a.default_part(slot, male);
+                for (std::size_t c = 0; c < rec.colours.size(); ++c) rec.colours[c] = s_.default_colour(static_cast<int>(c)); // each zone's default
+                rec.morphs = s_.default_morphs;
+                rec.truck = rec.wheel = .7f;
+                rec.stamps.clear(); // I: a new player carries no stamps
+                rec.locations.fill(-1);
+                rec.topless = false;
+                rec.body = "average";
+                if (const int arm_part = rec.installed[arm]; arm_part >= 0) { // the body name SetSkinNormal keeps (ensure_loaded's rule)
+                    const auto& body = s_.parts.text(s_.parts.parts[static_cast<std::size_t>(arm_part)], skin_normal);
+                    if (!body.empty()) rec.body = body;
                 }
-                worn = pick;
+                s_.closet[to] = rec;
             }
+            s_.preview = -1;
             changed();
             set_screen_state(top());
         }});
@@ -2366,7 +2622,7 @@ void CreateSkaterScreen::update(double seconds) {
 }
 
 std::optional<AptValue> CreateSkaterScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
-    if (object == "Audio") return AptValue{};
+    if (object == "Audio") { if (method == "PlaySound" && !args.empty()) play_sound(args[0].to_string()); return AptValue{}; }
     if (object != "Game") return std::nullopt;
     if (method == "SwatchRenderer_SetColour" && args.size() >= 4) { // swatch_renderer.apt: (ImageIndex, red, green, blue), 0..1
         const auto byte = [&](std::size_t i) { return static_cast<std::uint32_t>(std::clamp(args[i].to_number(), 0.0, 1.0) * 255.0 + .5); };

@@ -53,23 +53,37 @@ private:
     std::set<std::string> missing_;
 };
 
-// Call Skater (crossbar row SkateWith): the same movie in eScreenMode_SkateWith (100). TU3 SpawnSkater FE state 62
-// (OnMenuSelect 8264DB30, ReceiveInput 8264DF18): A calls the highlighted pro unless the 3 living-world SkateWith slots
-// are full (then the ID_CALL_SKATER_LIMIT_REACHED popup; not shown here), X dismisses a spawned one, B backs out.
+// Call Skater (crossbar row SkateWith): the same movie in eScreenMode_SkateWith (100), research/CALL_SKATER.md. The row (StartHub
+// OnMenuSelect 8261BC30 kind 37) sends Flow message 82, as the Free Play row does: StateCAC's picker sub-state (82706138 ->
+// 827061D8) pauses the game and loads the DIST_CreateSakter set, and each highlight (OnMenuHilight 8264DD68, message 0x8D)
+// loads that skater's preview there (82705E88 -> 82706370). TU3 SpawnSkater FE state 62: A (OnMenuSelect 8264DB30) calls the
+// highlighted skater (827C5C50: nothing for one already called) unless the 3 living-world SkateWith slots are taken (then the
+// ID_CALL_SKATER_LIMIT_REACHED popup, and the screen stays); X (ReceiveInput 8264DF18 key 5) dismisses a called one; A, X and B
+// (key 3) all end in Flow message 140 (8264E3A8): 827064D8 pops state 62, unloads the set and the crossbar re-enters.
+class ChoicePopup;
 class SkateWithScreen final : public FeScreen {
 public:
     static constexpr int kMaxCalled = 3;
     SkateWithScreen(std::shared_ptr<const AptMovieContext>, SpawnSkaterModel&);
-    void open() override { model_.chosen = model_.dismissed = -1; screen_.open(); }
+    void open() override;
     void close() override { screen_.close(); }
     bool input(FeInput) override;
-    void update(double seconds) override { screen_.update(seconds); }
-    void render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const override { screen_.render(v, b); }
+    void update(double seconds) override;
+    void render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const override;
     bool is_open() const override { return screen_.is_open(); }
     SpawnSkaterScreen& screen() { return screen_; }
     std::vector<std::string> events;
+    // The popup movie (popup/sk8popup) for ID_CALL_SKATER_LIMIT_REACHED (sPopupInfo: title ID_CROSSBAR_SKATE_WITH, one option
+    // ID_COMMON_CONTINUE, no select callback); without one the limit only logs.
+    ChoicePopup* popup = nullptr;
+    // The living world's SkateWith slots in use (LivingMan SkateWith slots, 3), set by the host; -1 counts the spawned rows.
+    int called = -1;
+    // Run on every open before the movie reads GetSkatersData (the host refreshes the rows: unlocks, teammates).
+    std::function<void(SpawnSkaterModel&)> refresh;
+    bool left() const { return left_; } // the last close was A / X / B (Flow message 140), not the host's
 private:
     SpawnSkaterModel& model_;
     SpawnSkaterScreen screen_;
+    bool left_ = false;
 };
 }

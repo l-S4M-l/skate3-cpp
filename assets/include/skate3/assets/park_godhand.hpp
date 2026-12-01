@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 // ==== skate.Park editor: the GodHand simulation object ==== TU3 (Xbox 360, title update 3): ctor 0x8288B2E8, per-frame Update
-// 0x8288BAF0 (fixed dt 1/60, every speed is "per tick"). The cursor sub-object (GodHand+5200), the editor camera (GodHand+5728),
+// 0x8288BAF0 (fixed dt 1/60, every speed is "per tick": the host calls tick() from a 60 Hz clock, never once per drawn frame,
+// or the editor runs at frame rate / 60 speed). The cursor sub-object (GodHand+5200), the editor camera (GodHand+5728),
 // picking, holding / moving / rotating / placing items, the park-volume bounds and the snapping pass, as a pure library: no
 // renderer, window or collision dependency. The host owns the items and the world and answers through GodHandWorld callbacks
 // (the three TU3 item providers GodHand+8/+12/+16 and the collision manager).

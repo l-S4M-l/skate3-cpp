@@ -140,7 +140,17 @@ ticks (default: the script length) before presentation, then prints
 `script_input.hpp`; `scripts/ride_ollie_kickflip.txt` pushes, ollies and
 kickflips; `scripts/air_body_spin.txt` ollies with the left stick held (body
 spin, see Air reckoning). Flicks replay the stock PAT coordinates the same way the input
-module's reference corpus does. `--hidden` creates the window without ever
+module's reference corpus does. `TICK launch SPEED [HEADING]` (HOST test start) sets every
+board body and skater part's horizontal velocity to SPEED along HEADING degrees
+(atan2(vx, vz), a TU3 trace row's travel) or the deck's forward, so a script can start at a
+TU3 recording's speed; with `--spawn` on a rail or ledge it starts a grind at a known speed
+(`research/grind_friction/`: `make_replay.py` cuts TU3 recordings that way, `sweep.py`
+launches along University's grind runs). `--grind-friction-trace` prints a `GRIND_FRICTION`
+line for each grind friction op (TU3 82D3FD88: family, kind, material and its multiplier,
+curb bit, strength, load, FrictionVsTime, speed, force, board mass, and the board's contact materials;
+research/GRIND_FRICTION.md). The grind material mode (82D89DC0, every on-board tick) replaces the released board's
+material, as TU3's write does, so a caveman into a grind no longer scrapes with SkateboardFriction;
+`--host-caveman-materials` keeps the old path (the released material on top of the grind triplets). `--hidden` creates the window without ever
 showing it (no pop-up, no focus change; screenshots and `--record` frames are
 byte-identical to a visible run), for scripted runs in the background. Combine
 with `--start-paused --frames 5 --screenshot PNG` to capture the scripted state,
@@ -422,8 +432,10 @@ services / settings; main.cpp `ground_update`, called from `game_owner_tick`):
    UpdateSkateboard, advances the ground time (2648).
 2. UpdateSkateboard 82D38800. Its steering prefix runs in the graph skater
    (`ground::steer`): SteeringTilt 82D92440 -> **SpeedWobble 82C0DBE8** (COM
-   height 82D38838 = |Skeleton11008|, signed speed 2612, truck tightness 0.7,
-   physics_mode easy activation / amplitude) -> truck targets 82C040F0. The
+   height 82D38838 = |Skeleton11008|, signed speed 2612, the CAS record's truck
+   tightness (0.7 without one), the selected physics_mode's activation /
+   amplitude; checked against TU3 recordings in research/SPEED_WOBBLE.md,
+   `--wobble-trace` prints one WOBBLE line per ground tick) -> truck targets 82C040F0. The
    rest (`ground::update_after_steering`): wheel materials (the selected
    surface's WheelStatic / DynamicFriction), the wall-ride contact response
    82D93DF0, the ground body torque 82D389DC, the collision response 82D944E8,
@@ -1387,7 +1399,12 @@ request and keep its state. `plants.hpp` holds the pure updates, main.cpp's
   four Hash_CCB95A83C78B4FF9 curves turn the prepared jump velocity (Processed704)
   into the start velocity (10 m/s change limit, 1.92 m/s forward floor along
   Processed224) from the toe height + 0.25 m, then the trajectory selector
-  Launch + Update -> KnownAir 201.
+  Launch + Update -> KnownAir 201. The root pins this tick's animated toe
+  (`out.parts[toe]`: ProcessData 82BD8918 refills Skeleton+12624 before the state
+  update, 82BDEEB8 reads it), not last tick's IK'd drive frame, so the entry tick
+  jumps the board and skater like TU3 (the Bean Plant = BS Boneless ledge pop,
+  research/BEANPLANT_LEDGE_POP.md); `--host-plant-drive-bone` keeps the old anchor,
+  `--plants-trace` prints PLANTS_ROOT.
 - **FootPlant 601**: KnownAir's update_footplant 82D36728 (OneFootAir 2480 bit
   26, no body flip, more than 0.1 s in state) runs the FootPlantManager
   prediction 82D6FD60 (a physical toe outside DeckBB), lock 82D6F5F0 (the launch
@@ -1893,6 +1910,28 @@ bounce 200 -> 100 at 283). With both HOST flags the 37 logs are identical to the
 `--host-board-own-contacts` and `--host-air-collision-request` restore the previous behaviour. `--offboard-trace` now
 also prints a `POSSESSION` line per tick while the controller runs and for 60 ticks after it stops: 448, mounting,
 the retrieval progress, deck position and velocity, skater group and partial ragdoll, and the board part contacts.
+
+The carried board's hook target in BipedGround (2026-11-13, research/MOUNT_STANCE.md): TU3's skeleton update 82BDE060
+retains Skeleton12624, drive frame 0 after ProcessData has applied the off-board hand adjust (UpdateOffboardAdjust
+82BD8F10 + UpdateSkateboardOffsetTransform 82BDD630), so the hook target is the board in the IK hand. `update_ground`
+now passes that frame (`o.drive_frames[0]`, as 501 / 503 and the hand drives did) instead of the mapped record board;
+before, the deck followed a level hook target out of the hand from the drop clip on, left the hand flat and fast, and a
+run + jump next to it passed the landing assist 82D78D30 and went 501 -> 503. `--host-ground-record-board` restores the
+old argument. While the board is held (448 = 1) `--offboard-trace` also prints `HELD_BOARD tick N`: the hook target, the
+deck frame the hand HardDrive asks for (physical hand x inverse parent frame), the deck, the drive words, the unblended
+target (TU3Trace `target_z*` / `target_p*`) and the BoardAnimation blend state.
+
+Pose dump for the held-board target (`--board-offset-trace`, diagnostic only; nothing extra is evaluated without the
+flag): `BOARD_FRAME tick N` prints drive frame 0 before and after the board offset, the offset and the root;
+`GraphSkater::set_pose_trace` prints `POSE_SKELETON` once (the bone chains of the board's record bone, both hands and
+both Hand_Reparented IK targets) and per tick `POSE_CMDS` (the pose command list: clips with their times, blend and
+channel weights), `POSE_BONES` (those five bones of the evaluated pose) and the same bones for variants of the command
+list: `POSE_FROM` / `POSE_TO` (the first Blend's weight forced to 0 / 1: the transition's operands), `POSE_CHk_OFF`
+(channel k's weight 0), `POSE_BASE` (no channels), `POSE_SWAP` (the other foot's BR_LF_ / BR_RF_AIR_INTO_MOUNT_* clip).
+The target is root x board bone x inverse(hand target bone) x hand bone, so the notes-folder tools (`pose.py`,
+`variants.py`) rebuild it for every variant and compare it with a TU3Trace recording's `target_*` columns. When
+replaying a TU3 recording, pass the recorded player's gesture slots (`--gesture-selections U,D,L,R`): a D-pad press
+in the off-board air plays a gesture on the arm that carries the board and moves the target by 0.1 - 0.2 m.
 
 #### Mirrored stance (Processed2476 bit 2)
 
@@ -2443,8 +2482,11 @@ present. Geometry, textures and provenance remain ignored/private. See
 `--living-world` adds the population: census pedestrians, traffic on the RAIN roads and ambient AI skaters on the
 district's recorded lines, at the Free Play sliders' density (pause menu > Free Play > X Settings). Inputs, TU3 rules,
 what is still HOST, verification and the other `--lw-*` flags: research/LIVING_WORLD.md "Port (deck viewer)".
-Regenerate the inputs with tools/livingworld/convert_{peds,vehicles,aiskaters}.py, pack_population.py and pack_aipaths.py
-(research/LIVING_WORLD.md "Data" / "Models"). `--lw-list-clips` prints the pedestrian and skater bank clip names (to check
+Regenerate the inputs with tools/livingworld/convert_{peds,vehicles}.py, pack_population.py and pack_aipaths.py
+(research/LIVING_WORLD.md "Data" / "Models"). The ambient AI skaters need no converted input: their characters are the
+game's usable `characters_marquee` records (db.big: the pros, Cuz, Seb), a cast of 5 drawn at start-up and built from
+`content/marquee.big` at run time into the cache `private/cas/marquee` (`--lw-ai-cast a,b,c` fixes the cast for a test;
+research/LIVING_WORLD.md "Third request 2026-11-12c"). `--lw-list-clips` prints the pedestrian and skater bank clip names (to check
 the clip names the population plays). Each spawn draws its clothing / paint colours from the model's colour lists (the
 S3CENSUS2 `model` lines) and fades with the camera distance (pedestrians 45 -> 55 m, vehicles 65 -> 75 m; dithered, HOST);
 AI skaters fade in over a second and join another line within 4 m at the end of theirs. The `LIVING_WORLD tick` trace
@@ -2468,8 +2510,28 @@ a hidden run cannot push the graph skater, `--test-push` is HOST-only and `--scr
 `ped_toward=D` (while the skater is stopped, a pedestrian walks at it from D m away every 15 s; prints the closest approach),
 `freeze=ai_air|ai_flip|ai_push|ai_grab|ped_avoid|ped_fall|ped_down|ped_getup|car_stop` (the population stops at that moment
 for a still screenshot; the player keeps going, so keep `--frames` short). Example (a knockdown):
+Second pass (2026-11-12b) keys: `float=1` (`LIVING_WORLD_FLOAT`: pedestrian feet against TU3's ground line test), `ground=old` (the previous
+height rule, to compare), `ai_graph=off` (ambient AI skaters on the clip state machine instead of the stock-graph pose), `freeze=ai_grind|ai_land|
+ped_attack`, `freeze_after=N` (skip the first N AI moments); with `zombie=1` the trace counts chases and takedowns and `events=1` prints each one.
 `SKATE3_LW_DIAG="follow=ped;ped_ahead=2;stand_in=6;freeze=ped_fall"` with `--living-world --hidden --standard-camera
 --no-retail-camera --advance-ticks 1 --no-controller --frames 3000 --screenshot out.png`.
+
+Since the 2026-11-12 bug pass (research/LIVING_WORLD.md "Bug pass 2026-11-12"): pedestrians start, stop and turn with the
+game's transition clips (TU3's IntentGen and pedestrian motion graph, living_world_locomotion.hpp; the clips, branch windows
+and speed rows come from db.big `livingworld_entity_animation` at run time: the `LIVING_WORLD animation set` lines), cross the
+navmesh's tile borders (`navmesh N polygons (M tile-border bridges)`), give way by TU3's rules of the road; vehicles are solid
+boxes in the board / skater solve (collision group 8: a hit over 9 m/s bails, a slower one bumps) and AI skaters solid
+capsules; a contact staggers a pedestrian under a 3 m/s closing speed and knocks it down above; in zombie mode the
+pedestrians take the `zombie` animation set with the zombie arm layer, run at the skater beyond 15 m and walk within.
+More diagnostics keys: `snaps=1` (a `LIVING_WORLD_SNAP` line whenever a pedestrian's or AI skater's pose or placement jumps
+between two updates, with the clips, and a `LIVING_WORLD_SNAPS` summary every 600 updates; limits `snap_bone` m/s,
+`snap_turn` deg/s, `snap_root` m/s), `zombie=1` (zombie mode without the cheat code or Free Play), `car_ahead=D` (a census
+car parked D m ahead of the moving skater, side on); `events=1` also prints `stuck pedestrian` lines (the HOST safety net)
+and the update's cost. Two more environment probes: `SKATE3_LW_CLIP_PROBE=<clip>[,<bone>...]` (every stored frame's trajectory
+and bone positions of a pedestrian clip) and `SKATE3_LW_CLIP_LINKS=<clip>,<clip>,...` (for every ordered pair, how far the
+first clip's last frame is from the second's first, and its nearest frame: which clips chain). A hidden run that needs the
+population to react to live input plays its script with `--script-input FILE --script-live` (one tick a frame).
+The `LIVING_WORLD tick` trace also counts `vehicles hit`, `AI skater contacts` and the contact shapes in the solve.
 
 ## Session marker
 
@@ -2505,8 +2567,15 @@ The pause crossbar rows open the game's own screens (research/PAUSE_SUBMENUS.md 
   The **HUD** setting (free skate video settings) hides the trick display. Other values are kept for the session only.
 - **Options > Music Player**: volume, Interactive / Playlist mode and the song list (Down enters the list, X turns a song
   on / off, A marks it playing). Song names are not decoded yet and there is no music playback.
-- **Options > Extras**: Enter Cheat Code (type the code on the keyboard, Enter to submit, Backspace to erase, Esc to cancel;
-  the game's message is shown, the cheat itself is not applied yet), Credits, Videos list.
+- **Options > Extras**: Enter Cheat Code opens an entry popup over Extras (the game's `popup/sk8popup` movie, titled with TU3's
+  `ID_EXTRA_CHEAT_CODE`; HOST: it stands in for the console keyboard TU3 pushes there, research/CHEAT_CODES.md 1a). Type the code
+  on the keyboard (codes are case-sensitive as in TU3; the keys are under **Typing** below), Enter or A accepts, Esc or B cancels
+  and leaves Extras as it was. After the popup has closed TU3's result popup shows and the cheat is applied (research/CHEAT_CODES.md):
+  `streetsweeper` (moved world objects back, their SKATER.P records cleared), `zombie` (Free Play only: pedestrians chase you,
+  needs `--living-world`), `miniskaters` / `mcfly` (Free Play only: small big-headed skater / board without trucks and wheels;
+  enter again to switch off; leaving Free Play switches them off), `deadspacetoo` (Isaac Clarke unlocked), `dontbesomayo`
+  (Miracle Whip park objects and clothing unlocked). Unlocks are saved to the profile; the switches last the session. Credits,
+  Videos list.
 
 - **Create > Replay Editor**: the last 3 minutes of play are recorded (30 fps). RB plays / pauses, LT / RT scrub, D-pad
   left / right jump to the start / end, A opens the Pro Edit Menu (Follow / Tripod / Game camera, Speed, Shake), B leaves.
@@ -2529,13 +2598,21 @@ old recomp project's package-venv python, `python tools/menus/prepare_party_play
 strings from the extracted DLC), then `python tools/menus/export_menu_data.py`.
 
 - **SinglePlayer > Edit Skaters**: your card shows a picture of your skater (taken from one frame about 1.5 s after a map
-  loads, so you may see a one-frame camera cut then). X names the team (type on the keyboard, Enter accepts, Esc cancels), Y picks a team logo,
-  Change Name renames your skater, Import Skater shows the import list (empty: there are no other profiles' saves). Kept in
+  loads, so you may see a one-frame camera cut then). X names the team and Change Name renames your skater: each opens the name
+  popup over the screen (TU3's titles `ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME` / `..._TEAMMATE_NAME`, the current name to start
+  from, 16 characters; **Typing** below). Y picks a team logo, Import Skater shows the import list (empty: there are no other profiles' saves). Kept in
   `private/cas/team.txt`.
-- **Create > Save Park** (in a park): type a name for the park (Enter saves, Esc cancels); My Parks then lists it under that
-  name. **Create > skate.Reel > My Replays / My Photos** open the game's browser (empty: replays and photos are not saved yet).
+- **Create > Save Park** (in a park): type a name for the park in the name popup (Enter saves, Esc cancels; **Typing** below);
+  My Parks then lists it under that name. **Create > skate.Reel > My Replays / My Photos** open the game's browser (empty: replays and photos are not saved yet).
 - **Create > skate.Park > My Parks** lists the parks you have placed objects in (A loads one); **Tutorial** takes you to the
   park tutorial's sign-up spot in StartPark.
+- **Typing** (the cheat code, the team and skater names, a park's name): every text entry is the same popup over the screen
+  that asked (HOST: TU3 shows the console keyboard there), and they all take the same keys. `|` is the caret; a selection
+  shows between `[` and `]`. Characters type as your keyboard layout gives them, and a held key repeats at your Windows rate.
+  Backspace and Delete erase, Left / Right / Home / End move the caret (hold Shift to select), Ctrl+A selects all, Ctrl+C
+  copies and Ctrl+X cuts the selection, Ctrl+V pastes (only the characters the entry takes, as many as fit; Ctrl+Insert,
+  Shift+Delete and Shift+Insert work too). Enter or A accepts, Esc or B cancels. The pad itself only has A and B. A new text
+  entry must use this popup (AGENTS.md, PROJECT_MEMORY.md "Text entry").
 
 Not available: the Party Play rounds, the park tutorial's challenge, Community parks, and the online rows.
 
@@ -2561,7 +2638,15 @@ deck, reckoning and root headings).
 
 Test flags: `--menu-screen ROW` opens a row's screen at start and prints its missing native calls at exit;
 `--menu-input "frame:action,..."` sends FE inputs (up down left right select back option legend tab_next tab_previous pause
-type=TEXT enter_code); `--menu-trace` adds the movies' trace output and the live clip tree; `--on-screen-help analyzer|meter`
+type=TEXT key=NAME paste=TEXT enter_code screen=ROW spawn_picker; a `career/`, `picker/` or `freeplay/` prefix runs a token only
+in that mode, so one script survives the Free Play picker's trip through the character-creator set). `type=TEXT` types into the
+open text entry (a team / skater name or Save Park's name, where `_` is a space, or the cheat code popup, where the characters go
+in as given), `key=NAME` sends it an editing key (`backspace delete left right home end`, with `shift+` before the last four to
+select, `selectall copy cut paste`; each prints the text with its caret), `paste=TEXT` pastes TEXT and `enter_code` presses A
+on it. `copy` / `cut` / `paste` use a clipboard of the script's own: a script never reads or writes the system clipboard. For
+a cheat code: `screen=Extras`, `select` (the Enter Cheat Code row opens the popup), `type=zombie`, `enter_code` once the popup's
+intro has played (about 30 frames after the row's `select`; earlier it is ignored with a `MENU_INPUT ... still opening` line),
+then `select` on the result popup; `back` instead of `enter_code` cancels. `--menu-trace` adds the movies' trace output and the live clip tree; `--on-screen-help analyzer|meter`
 presets On Screen Help. Menu data comes from `python tools/menus/export_menu_data.py` (writes `private/menu/*.txt`).
 
 ## Controls and automation
@@ -2608,7 +2693,26 @@ presets On Screen Help. Menu data comes from `python tools/menus/export_menu_dat
   sets the game timer to 62 Hz with another player in the session (each tick still 1/60 s), so 62 / 60 = 3.33% faster: game
   time runs `online_speed_percent` (default 3.33) faster than the clock. Flags after `--config` override it. CONFIG lines in
   the log report what was read. The `[dev]` section ("do not touch", testing settings): `online_speed_percent = 3.33` (default,
-  TU3's 62 / 60; also `--online-speed-percent P`) and `debug_camera = on / off` (also `--debug-camera`).
+  TU3's 62 / 60; also `--online-speed-percent P`), `debug_camera = on / off` (also `--debug-camera`) and the speed wobble
+  tuning (HOST, 2026-11-12, research/SPEED_WOBBLE.md; defaults are TU3 and leave the run bit for bit as before):
+  `speed_wobble_strength = 1` (0..5, also `--speed-wobble-strength X`: x on the mode's amplitude multiplier, so on the trucks'
+  wobble, and on the SpeedWobble+36 the turn conditioner reads; 0 = no shake, though above the start speed the steering tilt is
+  still halved as SpeedWobble 82C0DBE8 does), `speed_wobble_start = 0` (-20..50 m/s, also `--speed-wobble-start M`: added to
+  the mode's activation term, so it moves the start and end speed) and `speed_camera_shake = 1` (0..5, also
+  `--speed-camera-shake X`: x on camera_shake/default AmplitudeMin / Max, the Iris::ShakeEffect speed shake; the landing impulse
+  keeps its size). A changed value logs a `SPEED_WOBBLE tuning` / `Camera shake: speed shake` line.
+- **Input delay (config.ini [dev] `input_delay_ms`, `--input-delay-ms MS`; HOST test setting, 2026-11-18):** the game reads each
+  controller poll that many milliseconds late (0..500, 0 = none): every frame takes the newest pad-manager poll that is at least
+  that old (until the scene's first poll is, the oldest one), for every slot and the menus. Scripted input is not delayed. A
+  non-zero value logs `INPUT_DELAY <ms> ms on every controller`.
+- **Pad poll rate (config.ini [dev] `pad_poll_hz`, `--pad-poll-hz N`; 2026-11-18, research/PAD_POLL_RATE.md):** how often the
+  scene loop reads the pad manager. `60` (default) = once per game tick, as TU3 reads the pad once per timer tick (RECOVERED:
+  XamInputGetState's only caller chain ends in Sk8AppMan::TimerCallback 826D6098 on the timer thread): a frame that will run a
+  tick reads first, so each tick gets a fresh read (60 a second; 62 with online_speed; fewer in slow motion), and while the
+  game is held (menus, pause, the Free Play picker, the debug camera) a clock at the timer rate reads. `0` = every presented
+  frame (the old behaviour: up to max_fps). Other values = that many reads a second on a plain clock (0..1000). Frames between
+  reads keep the last read, so menus see each read once. The input delay line holds these reads; `--virtual-pad` scripts and
+  `PAD_STATE frame=` count them; with `--pad-trace` a `PAD_POLL` line a second gives reads / frames / game ticks per second.
 - **Exposure (config.ini `exposure_ev`, `--exposure-ev N`, Up / Down arrow in play; HOST, 2026-11-11):** picture brightness in EV
   stops, -3..3, default 0 = the retail image bit for bit. The scale 2^EV multiplies the frame exposure the game feeds its lit
   programs (`g_envattributes[2].x` = world exposure x basic exposure, push constant `extra.z` x `extra.y`): every native world
@@ -2631,11 +2735,22 @@ presets On Screen Help. Menu data comes from `python tools/menus/export_menu_dat
   no brightness row (Video Calibration is three static pages), so there is no pause-menu slider: a row there would be an
   invented label in a retail screen. `--exposure-key-test FRAME,STEPS` (hidden tests) makes STEPS Up (+) / Down (-) presses
   from that presented frame, one a frame, through the same path. ctest `playtest_config_exposure` covers the read / write.
-- **Debug camera (`[dev] debug_camera = on`, HOST tool):** F2 freezes the game and flies a free camera on the controller (left
-  stick moves along the view, right stick looks, RT / LT up / down, hold A x4, hold X x0.25). B or Esc spawns the skater on board
-  below the camera, facing its heading, through the game's spawn-at-position path (the park editor exit's: AdjustSpawnPosition
-  82598428, SpawnPlayer 82598748); F2 again goes back without moving. While it flies the menus, marker and skater see a neutral
-  pad. `--debug-camera-test ON,SPAWN` (hidden tests) presses F2 / B at those presented frames with the stick held forward.
+- **Discord status (HOST, 2026-11-14, `discord_presence.hpp`; config.ini `discord_status = on / off`, unset = on):** while the
+  game runs, the player's Discord profile shows "Playing Skate 3" with the game icon and the time played; a playtest build
+  (launch.bat's `BUILD_ID` environment variable, or `--build-id N`) adds "Playtest build N" and a "Join the playtest Discord"
+  button (`playtest_invite_url`). No library: Discord's local RPC over `\\.\pipe\discord-ipc-0..9` (handshake, SET_ACTIVITY,
+  ping / pong), on a background thread that retries every 15 s while Discord is closed; the status clears when the game
+  exits. The name, icon and the `icon` art asset belong to the Discord application whose Application ID is
+  `discord_presence::application_id` (empty = no status; the art is `private/branding/skate3-discord-1024.png`, made from
+  skate3.ico). `--no-discord` turns it off; a `--hidden` run never sets it unless `--discord`. One `DISCORD` line in the
+  log says what happened. ctest `discord_presence` runs the client against a stand-in Discord on a private pipe.
+- **Debug camera (`[dev] debug_camera = on`):** F2 freezes the game and flies TU3's own Manual Cam (`manual_cam.hpp`,
+  CameraPresentation::UpdateManualCam 827A0490, a retail leftover: research/RETAIL_DEBUG_LEFTOVERS.md) with its Vault tuning
+  (debugmanager D7EDBD362D7D2152): left stick flies (RT faster), right stick looks, D-pad up / down rises / sinks, D-pad left /
+  right zooms. B or Esc spawns the skater on board below the camera, facing its heading, through the game's spawn-at-position
+  path (AdjustSpawnPosition 82598428; TU3's Manual Cam B sends the same Flow TeleportToPosition); F2 again goes back without
+  moving. While it flies the menus, marker and skater see a neutral pad. `--debug-camera-test ON,SPAWN` (hidden tests) presses
+  F2 / B at those presented frames with the left stick forward and half RT.
 - **Steering (REF, `steering.hpp`):** with the graph skater the truck targets
   come from the game's ground steering, not the raw stick: SteeringTilt
   82D92440 on the animation's Turn (the ActionGraph's FakieTurn intent through

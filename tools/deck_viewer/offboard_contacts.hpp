@@ -1239,6 +1239,11 @@ class BoardWorld {
 public:
     // Validates like QueryMetadata::validate (throws std::runtime_error with its message).
     BoardWorld(std::vector<WorldTriangle> triangles, QueryMetadata metadata);
+    // HOST performance A/B (research/PERFORMANCE.md): false builds every table on the calling thread (SKATE3_BOARD_BUILD=serial at
+    // start-up); the built world is the same either way (skate3_board_world_split_tests compares structure_fingerprint()).
+    static void set_parallel_build(bool on);
+    // HOST test: a hash over every built table (triangles, bounds, both hierarchies and their orders, the margins).
+    std::uint64_t structure_fingerprint() const;
     const QueryMetadata& query_metadata() const { return metadata_; }
     const std::vector<WorldTriangle>& triangles() const { return triangles_; }
     const QueryMesh& mesh_for_triangle(std::size_t index) const { return metadata_.meshes[triangle_mesh_[index]]; }
@@ -1282,14 +1287,25 @@ private:
     // every triangle of each overlapping cluster; the off-board toolkit issues ~100 such queries per tick (~1.7 ms on foot).
     std::vector<Node> triangle_nodes_;
     std::vector<std::uint32_t> triangle_order_, triangle_mesh_;
-    std::size_t build_triangles(std::size_t begin, std::size_t end, const std::vector<float>& centres);
+    // HOST performance (research/PERFORMANCE.md): builds node `id` and its subtree into the pre-sized triangle_nodes_ in the serial
+    // build's pre-order numbering (left subtree from id + 1, right after it); the top levels' halves build on their own threads.
+    void build_triangles(std::size_t id, std::size_t begin, std::size_t end, const std::vector<float>& centres, int depth);
     GrindBoxTest grind_box_test_;
 };
 // skate-game skate_world.rs retail_collision_world over the viewer's RWCM decode: one Ground
 // query mesh per run of one unit group inside one cluster (canonical cluster order), matching
 // group -1, no rejection, geometry 0, identity transforms, no authored static edges, island
-// flags 0. Throws like the Rust Err for an invalid triangle.
-BoardWorld retail_collision_world(const CollisionAsset& asset);
+// flags 0. Throws like the Rust Err for an invalid triangle (triangle_from_volume 82AC75B8 rejects it), unless `invalid` is given:
+// then such triangles are left out and counted there (HOST: for the host's world copies, whose park / DMO soups are not retail RWCM).
+BoardWorld retail_collision_world(const CollisionAsset& asset, std::size_t* invalid = nullptr);
+// HOST (frame rate, dmo-frame-drops 2026-11-17): renumbers the `mesh` ids (cluster 0) of triangles [first, end) so that
+// retail_collision_world makes their query meshes at most `max_triangles` consecutive triangles whose bounds stay within `max_extent` on
+// every axis, starting a new one wherever the source (mesh, cluster, group) changes. Meant for the triangle soups appended to a world
+// copy without retail clusters: placed DMOs (each instance keeps its model's local ids, so neighbours in the list merged into one query
+// mesh spanning the district) and the fused skate.Park (one mesh 0 / cluster 0). The ground geometry search tests every triangle of each
+// query mesh its line bounds overlap; TU3 culls each DMO by its own volume (the DMOPool line batch) and the fused park by its 255-vertex
+// clusters. The order is kept, so every query returns the same triangles in the same order; only the per-mesh bounds get tighter.
+void split_query_runs(std::vector<Triangle>& triangles, std::size_t first, std::size_t max_triangles, float max_extent);
 } // namespace board_world
 
 // ================================================================ skate-game StaticScene

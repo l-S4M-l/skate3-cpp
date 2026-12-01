@@ -132,3 +132,11 @@ New living_world_regions C++ module reads authored S3LWR001 interchange, retains
 IMPORTANT actual University WorldPainter vehicle keyCF4DF7676CDC60DE resolves census **univ**, not the similarly named district_university01_vehicles_census. Native census univ has SpawnMinCount10; the unlabelledFFE5E258BD468196 field is5 and is not assigned a guessed cap meaning. Pedestrian tiles select campus/observatory. Initial optional original-data test incorrectly expected the similarly named census and failed check33; corrected against the extracted map key, then full focused4/4 PASS. This was an expectation error, not a change to game data.
 
 Population exporter now decodes original32-byte tLWGroupEntry (category RefSpec24 +SpawnProbability float +opaque padding), validated against TIL field names. District provenance follows selected census ->group ->weighted categories ->entity definitions including original model/vehicle characteristic/driver/state references. No probability renormalization or random selection algorithm is invented. Traffic still requires native scheduling, RAIN path acquisition/driving, vehicle model/collision/render actors and live integration. The new tested census module is a runtime dependency, NOT visible moving traffic yet. Profile SKATER_PROFILE save82500428 was also traced; its known subcomponent calls do not establish that transient Free Play density globals are serialized, so no guessed density save chunk was added.
+
+## Back from the picker returns to the pause menu (2026-11-11)
+
+RECOVERED: B in the picker (8264DF18 key 3) plays 0x4CC8B818 and sends Flow message 140; the CAC flow state's Back transition
+827064D8 pops FE state 62, so the crossbar that was under it re-enters (OnEnter 8261ACA8 keeps its tab and row) over the gameplay
+world the set was loaded over, paused, after a fade through black while the set is unloaded. Entry is crossbar row dispatch
+8261BC30 (mode 200, Flow message 82, PushState(62) over the crossbar). The port now lands on the pause menu at the Free Play row
+instead of live gameplay. Details, addresses and the remaining HOST gaps: [FREEPLAY_BACK.md](FREEPLAY_BACK.md).

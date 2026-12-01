@@ -1,4 +1,5 @@
 #include "skate3/ollie_graph.hpp"
+#include "skate3/io/long_path.hpp"
 #include <bit>
 #include <fstream>
 #include <sstream>
@@ -79,7 +80,7 @@ TrickHeightSettings trick_height_settings(const AnimMotionLayout& w) {
 }
 
 ClipLibrary ClipLibrary::read(const std::string& path) {
-    std::ifstream in(path);
+    skate3::io::ifstream in(path);
     if (!in) throw std::runtime_error("Cannot read clip library " + path);
     std::string line;
     if (!std::getline(in, line) || line != "S3CLIPS1") throw std::runtime_error("Bad clip library header");

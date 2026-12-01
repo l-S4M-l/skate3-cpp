@@ -1,4 +1,5 @@
 #include "skate3/render/png_writer.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -69,7 +70,7 @@ std::vector<std::uint8_t> encode_png_rgba(std::span<const std::uint8_t> rgba, st
 
 void write_png_rgba(const std::filesystem::path& path, std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height) {
     const auto bytes = encode_png_rgba(rgba, width, height);
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    skate3::io::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file) throw std::runtime_error("PNG: cannot open " + path.string());
     file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     if (!file) throw std::runtime_error("PNG: write failed for " + path.string());

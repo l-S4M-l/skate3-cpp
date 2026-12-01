@@ -541,9 +541,13 @@ class Gen:
 
 
 def main():
+    # transcribe.py CONFIG OUT [--root DIR]: --root replaces the config's listing folder
+    # (research/private/tu3), e.g. a build folder's own listings (tools/prepare_generated_code.py --work).
     cfg_path, out = Path(sys.argv[1]), Path(sys.argv[2])
     cfg = json.loads(cfg_path.read_text())
     root = cfg_path.parent if not cfg.get('root') else (cfg_path.parent / cfg['root']).resolve()
+    if len(sys.argv) == 5 and sys.argv[3] == '--root':
+        root = Path(sys.argv[4]).resolve()
     gen = Gen(cfg, root)
     try:
         gen.run(root / cfg['listing'], gen.fresh_state())

@@ -9,6 +9,8 @@
 // (skate-game physics/animation_phase.rs) or as a labelled HOST stand-in.
 // The per-field decisions are tabulated in tools/deck_viewer/README.md.
 #include "skate3/anim/playback_tree.hpp"
+#include "skate3/anim/input/intent_map.hpp"
+#include "skate3/anim/sqt.hpp"
 #include "skate3/deck_lab.hpp"
 #include "skate3/ollie_graph.hpp"
 #include "skate3/skater_profile.hpp"
@@ -16,6 +18,8 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -246,6 +250,17 @@ struct KnownAirReckoning {
     std::optional<bool> begin_flip; // side
     std::array<float, 4> landing_normal{};
     float alignment_weight{}, body_spin_speed{}, body_flip_speed{};
+    // ==== nate pop ==== already run by apply_known_air_reckoning inside the KnownAir update (TU3's order, 82D35C58): the
+    // graph tick does not repeat it.
+    bool applied{};
+};
+// ==== nate pop ==== the reckoning values after an in-update KnownAir reckoning (the TickOutput fields it changes).
+struct KnownAirReckoningFrames {
+    std::array<std::array<float, 4>, 4> system{};
+    std::array<float, 3> up{};
+    std::array<float, 4> heading{};
+    float spin_angle{}, spin_speed{}, flip_requested_speed{};
+    bool body_flipping{};
 };
 
 // One XInput slot as the native pad converter 8296D5F8 receives it.
@@ -277,6 +292,10 @@ struct TickOutput {
     research::JumpAttributes jump;               // ProcessAnimAttributes jump subset of this tick
     std::vector<std::string> attribute_names;    // ordered AnimOutPhysIn attribute list (MG then tree)
     std::vector<std::string> gestures;           // flick recognitions this tick ("name stick strength")
+    // ==== trick analyzer ==== GameInputManager 82696030 / UpdateInput 826962D8 for the On Screen Help analyzer: the right stick
+    // as the recognisers saw it this tick (Y negated, dead zone) and the right-stick patterns they matched (FindMatch).
+    std::array<float, 2> right_stick_sample{};
+    std::vector<std::string> right_stick_matches;
     std::vector<std::string> intents;            // AG intents published this tick (name=value)
     std::string state, tree;                     // MotionGraph current state path and current tree
     std::string action_state;                    // ActionGraph current state path (--action-trace)
@@ -347,6 +366,7 @@ struct TickOutput {
     OffboardAttributes offboard; // ==== offboard ====
     bool riding_fakie{}; // the completed packet's byte 10372 (grind chromosome fakie 155)
     bool riding_switch{}; // ==== scoring ==== the completed packet's riding_switch (PhysicalStance second word)
+    bool regular_stance{}; // ==== trick analyzer ==== the packet's regular_stance (animation PhysOut +0x9E is_regular_stance)
     // Processed2640: -BodySpin attribute of this tick (KnownAir body spin input).
     float body_spin_2640{};
     std::array<float, 4> reckoning_heading{}; // ReckoningFrames heading (Reckoning1200)
@@ -357,6 +377,8 @@ struct TickOutput {
     std::array<float, 4> wheel_normal{0.f, 1.f, 0.f, 0.f};
     std::array<std::array<float, 4>, 4> reckoning_ground{};
     bool body_flipping{}; // Air 441 (air reckoning flip_active)
+    bool body_flip_side{}; // Air 445 = reckoning +0x63D, BeginBodyFlip 82D8EAB0's side latched at the flip start
+                           // (Processed2468 bit 7, CalculateBodyFlipSpeed 82D36038); published by 82DB70CC
     // Ground propulsion 82D948B8 for the next physics tick: the reference speed
     // change along the effective deck forward, requested by the graph's
     // push_contact event (strength 1). The viewer applies it with lab.add_velocity.
@@ -367,6 +389,9 @@ struct TickOutput {
     float lateral_tilt{}, target_lean{}, pump_acceleration{};
     bool bumped{};
     std::array<float, 3> reckoning_up{}, reckoning_ground_normal{};
+    // ==== nate pop ==== this graph tick ran a ground reckoning update, so reckoning_up is THIS tick's (TU3's Processed544
+    // holds the previous tick's: the viewer swaps it in, main.cpp game_owner_tick)
+    bool ground_reckoning_this_tick{};
     // Reckoning system frame (PhysOutSystemReckoning, columns X, Y, Z, translation):
     // the ground reckoning's output on the ground and in the takeoff, the air
     // reckoning's (UpdateAirStates 82D8DBD8, body spins included) in the air.
@@ -421,6 +446,10 @@ struct TickOutput {
         bool mirrored_2476_bit2{};      // packet flag 10370 (effective animation transform 82DB4xxx)
         float wobble_tilt{};            // tilt after SpeedWobble (diagnostic)
         bool wobble_active{};
+        // --wobble-trace diagnostics: SpeedWobble 82C0DBE8's inputs (tilt before it, Processed2612, the 82D38838 COM height)
+        // and the activation threshold it compares the speed with.
+        float wobble_tilt_in{}, wobble_speed{}, wobble_com_height{}, wobble_threshold{};
+        float wobble_time{}, wobble_amplitude{}, wobble_displacement{}; // SpeedWobble +16 / +36 / +40 after the update
     } ground;
 };
 
@@ -471,6 +500,15 @@ public:
     // ==== hands ==== the retail hand banks (SkaterLeftHand / SkaterRightHand.abin) were found and loaded;
     // side 0 left, 1 right: hand hierarchy bone names (LEFTHANDTHUMB1, ...) and parents (-1: the body hand bone).
     bool has_hands() const;
+    // ==== Party Play ==== the ActionGraph intent ForceBrake for the next ticks (ActionGraphIncludes/onboardgeneral.xml ForceBrake:
+    // MG intents Brake + ForceBrake -> Brake.Stationary B_STAND_* -> MotionGraphIncludes/forcebrake.xml R_STAND_IDLE2_N_0_CYC, the
+    // stand with a foot down). TU3 raises it for a pinned player (cMsgPinPlayer: AI.PinAI, ForceLocalPlayerStop; INFERRED link).
+    void set_force_brake(bool on);
+    // ==== score parity ==== the landing grade the scoring module reads (out.landing_*; research/SCORE_PARITY_CLIPS.md
+    // "Round 3"). true (default): graded on the first ground tick AFTER the touchdown tick, with that tick's deck velocity,
+    // deck forward and contact normal and the touchdown tick's air spin, which matches the retail recording's touchdowns
+    // (the deck velocity has already turned toward the board). false: the touchdown tick itself (the animation's copy).
+    void set_landing_grade_next_tick(bool on);
     const std::vector<std::string>& hand_bone_names(std::size_t side) const;
     const std::vector<std::int32_t>& hand_bone_parents(std::size_t side) const;
     std::vector<std::array<std::array<float, 4>, 4>> hand_rest_locals(std::size_t side) const; // the hand bank RIG_TPOSE
@@ -491,10 +529,25 @@ public:
     // fakie board axis and the off-board analog input; before the first root
     // they fall back to the effective deck (HOST).
     void set_skeleton_root(const std::array<std::array<float, 4>, 4>& animation_to_world);
+    // ==== shove ==== (user 2026-11-21: RB off board hits a pedestrian with the board in hand, pushes him without) TU3's shove probe
+    // (PhysicalPlayerHiLOD 82DB3CE8 -> 82D7A440 / 82D7A670 / 82D7A770, research bugfix-nov20b-rbhit.md): while state flag 86 holds
+    // (RB with no grabbable prop) the host answers `shove_query` with the first pedestrian in reach of the point 0.8 m ahead
+    // (LivingWorld::Manager 826BED80); a strike in the clip's Shoving window gives a hit (82DB7E38 / 82DB7FC0) the host takes.
+    struct ShoveTarget { std::uint32_t id = 0; std::array<float, 3> position{}, velocity{}; };
+    struct ShoveHit { std::uint32_t id = 0; std::array<float, 3> velocity{}; };
+    std::function<std::optional<ShoveTarget>(const std::array<float, 3>& point)> shove_query;
+    std::optional<ShoveHit> take_shove_hit();
     // ==== skate3-phys ==== a marker / location return's board target while its reset ticks run (the Skate 2 port's
     // Skate 3 animation_phase.rs / controls.rs graph_offboard): the off-board byte State75 the graph, the gestures and
     // the stick remap read comes from it instead of the published category. nullopt: the published category.
     void set_manual_board_target(std::optional<bool> on_board);
+    // ==== mount-stance DIAGNOSTIC ==== POSE_CMDS / POSE_BONES / POSE_FROM / POSE_TO lines on stdout every tick: the pose
+    // commands and the bones the off-board hand adjust reads (--board-offset-trace).
+    void set_pose_trace(bool on);
+    // ==== career story ==== an AI skater (the physical follow leader, physical_leader.hpp): these Action-graph intents replace the
+    // pad's for the next tick only (PathController::GenerateActionGraphIntents writes the intents a pad would, Actor 82594310).
+    void set_intent_override(std::optional<anim::input::IntentMap> intents);
+    const std::vector<anim::Sqt>& pose_sqt() const; // ==== career story ==== the evaluated animation locals (SQT) of the last tick
     // Foot IK observations for the next tick (nullopt, --host-foot-ik: the old
     // HOST values, support false and the record's toe-part translations).
     void set_foot_ik(std::optional<FootIkObservation> observation);
@@ -503,10 +556,17 @@ public:
     // ==== nocomply-speed ==== --host-reckoning-order: keep the viewer's extra ground reckoning update at a
     // 103 -> 601 / 602 entry (the old behaviour; diagnostic A/B).
     void set_host_reckoning_order(bool host);
+    // ==== nate pop ==== --host-reckoning-attributes: run the ground reckoning on the previous tick's animation attributes
+    // (Balance, coffin) instead of this tick's (the old order; diagnostic A/B).
+    void set_host_reckoning_attributes(bool host);
     // The completed presentation camera frame's basis columns (right, up, forward) for PlayerUI's
     // off-board left-stick remap 82898D20 (skate-game physics/controls.rs). nullopt: no camera rig
     // (HOST: the raw stick reaches the off-board intents).
     void set_camera_basis(std::optional<std::array<std::array<float, 3>, 3>> basis);
+    // The player is pinned (TU3 Actor+0x770 bit 0x04000000, cMsgPinPlayer 0x7949DAC1 -> PlayerUI::ReceivePinMsg 82899C90 ->
+    // SkaterManager::OnCommand 82597A70 case 7): Actor::GenerateActionGraphIntents 82594310 then skips the pad Fill and sets
+    // ForceBrake = 1 (the open-world dropper's flow 122 waits for the skater to stop under it).
+    void set_pinned(bool pinned);
     // Scripted flick: the stock pattern's coordinates (controller Y, i.e. the
     // authored Y negated) from the loaded PAT file, nullopt when absent.
     std::optional<std::vector<std::array<float, 2>>> pattern(const std::string& file, const std::string& name) const;
@@ -514,6 +574,13 @@ public:
     // is not ported); only the HOST trackers (filtered state, time-to-land
     // plane, ground normal) restart.
     void reset_host_trackers();
+    // ==== teleport-respawn ==== ResetSystems 82DB92D0's reckoning part, run by TeleportPlayerNow 82DB8998 (82DB8D38) after
+    // Skateboard::TeleportReset placed the board: Reckoning::Reset 82D8C3A8 (+1136 / 1152 / 1168 / 1216 = J, +1184 / 1248 / 1264 = 0,
+    // the spin pair 1568..1580 = 0; the filters keep their history), then the board root part's transform re-seeds it
+    // (GetTransform 82DB9310): +1136 = J (the dynamic up, 82DB9344) and +1200 = the board's Z axis (the heading, 82DB9348), and UpdateGroundStatesFixedHeading
+    // 82D8C8F0 runs on 82D8E5C0's inputs. The heading is kept (fixed), so the frames' CalculateTransform faces the new board.
+    // Returns the system frame the skeleton root then reads (UpdateGroundSkateboard 82BDF7C0 -> UpdateRootTransforms 82BE0318).
+    std::array<std::array<float, 4>, 4> reset_reckoning(const std::array<float, 4>& board_forward);
     // ==== wipeout: WipeoutGround Enter 82D3B5E8 zeroes the ground steering targets ====
     void zero_truck_steering();
     // ==== plants: the HandPlant Update's Reckoning::update_plant 82D8E1C0 call (plant up, heading) of the
@@ -532,15 +599,35 @@ public:
     // grind/advance.rs reckon(): first for 400..405, last for 701), so the same tick's substate and ground skeleton
     // update (82BDF530) read this tick's reckoning, as in TU3; returns the frames for the caller's TickOutput copy.
     GrindReckoningFrames apply_grind_reckoning(const GrindReckoningCall& call);
+    // ==== nate pop ==== KnownAir Update 82D35C58 runs BeginBodyFlip / UpdateAirStates (82D35C9C, 82D35E20) before its
+    // trajectory follow and skeleton update (82D35E28, 82D35E38): the viewer's KnownAir update calls this right after
+    // known_air::update so this tick's root, board target and post-physics checks read the turned reckoning, as in TU3.
+    KnownAirReckoningFrames apply_known_air_reckoning(const KnownAirReckoning& call, float dt);
+    // ==== nate pop ==== The landing tick's ground reckoning. TU3 selects PhysicsGround in the tick the air ends: the old
+    // state's Exit (KnownAir 82D35920: ResetFlipping, the spin clear), the Enter 82D37538, then PhysicsGround's Update runs
+    // the ground reckoning in that same tick, before the skeleton root is placed. The graph tick runs the reckoning of the
+    // state the tick STARTED in, so the first ground update came one tick late (MEASURED: after every landing the root's
+    // lean followed TU3's one tick behind). The viewer calls this right after a selection that leaves 200 / 201 for a
+    // ground state; `exit_call` = the pending KnownAir Exit resets (applied here, as TU3's Exit). Returns the frames for
+    // the caller's TickOutput copy (system / up / heading; `applied` false when this graph tick kept no ground input).
+    KnownAirReckoningFrames apply_ground_entry_reckoning(const KnownAirReckoning* exit_call, bool* applied = nullptr);
     void set_truck_tightness(float tightness);      // Processed2760: the record's truck tightness (+8196)
+    // ==== speed wobble ==== HOST tuning (config.ini [dev], research/SPEED_WOBBLE.md): strength x the mode's amplitude multiplier
+    // and the SpeedWobble+36 the turn conditioner reads (0 = no wobble), start_offset m/s added to the mode's activation term.
+    // 1 / 0 = TU3.
+    void set_speed_wobble_tuning(float strength, float start_offset);
     void set_gesture_selections(const std::array<std::uint32_t, 4>& up_down_left_right); // the record's D-pad gestures (+8220..+8232)
     std::uint32_t checkpoint_stance() const;
+    std::uint32_t natural_checkpoint_stance() const; // ==== Party Play ==== the natural stance's leading foot (1 regular, 0 goofy)
     void request_checkpoint_stance(std::uint32_t foot);
     // ==== end respawn ====
 
 private:
     struct Impl;
     static void run_grind_reckoning(Impl& I, const GrindReckoningCall* grind); // ==== skate3-phys ==== G6
+    static void run_known_air_reckoning(Impl& I, const KnownAirReckoning& call, bool flipped, float body_spin_2640,
+                                        float physical_body_spin_2812, const std::array<float, 4>& com_to_deck, float dt); // ==== nate pop ====
+    static void run_known_air_resets(Impl& I, const KnownAirReckoning& call); // ==== nate pop ====
     explicit GraphSkater(std::unique_ptr<Impl>);
     std::unique_ptr<Impl> impl_;
 };

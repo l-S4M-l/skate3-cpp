@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include "skate3/io/long_path.hpp"
 #include <array>
 #include <bit>
 #include <cmath>
@@ -30,9 +31,9 @@ struct PcmMono {
     float duration{};
 
     static std::shared_ptr<PcmMono> load_pcm16_wav(const std::filesystem::path& path, float source_duration = 0.f) {
-        std::ifstream file(path, std::ios::binary);
+        skate3::io::ifstream file(path, std::ios::binary);
         if (!file) throw std::runtime_error("Cannot open game audio WAV: " + path.string());
-        const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
+        const std::vector<std::uint8_t> bytes = skate3::io::read_rest(file);
         if (bytes.size() < 12 || std::memcmp(bytes.data(), "RIFF", 4) != 0 || std::memcmp(bytes.data() + 8, "WAVE", 4) != 0)
             throw std::runtime_error("Invalid PCM WAV: " + path.string());
         auto le16 = [&](std::size_t at) -> std::uint16_t {

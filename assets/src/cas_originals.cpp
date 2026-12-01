@@ -10,6 +10,8 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <functional>
@@ -19,6 +21,8 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <map>
+#include <tuple>
 
 namespace skate3::assets {
 namespace {
@@ -91,10 +95,74 @@ std::vector<Job> make_jobs(SkaterModel* model, std::vector<MaterialMap>* maps,
     return jobs;
 }
 
+// ==== loading times ==== The match of one bundle texture is a pure function of the sources, its slot / channel / name (the
+// candidates) and its level-0 RGBA (the comparison): every scene load (the character-creator set, each district return, each
+// rebuilt skater) matched the same character and material maps again (0.45 - 1.4 s a load, 852 - 1388 candidate files). The
+// result (the original, or none) is kept per process, keyed by the sources' identity, the job's candidate inputs and two
+// independent 64-bit hashes of the RGBA; a later load with the same texture takes it without reading a candidate. HOST: the same
+// originals are attached as the search attaches them (the search's first match in candidate order is deterministic).
+struct MatchKey {
+    std::string scope, material, channel, name;
+    std::uint32_t width = 0, height = 0;
+    std::uint64_t h1 = 0, h2 = 0;
+    bool operator<(const MatchKey& o) const {
+        return std::tie(scope, material, channel, name, width, height, h1, h2) < std::tie(o.scope, o.material, o.channel, o.name, o.width, o.height, o.h1, o.h2);
+    }
+};
+struct MatchMemo {
+    std::mutex mutex;
+    std::map<MatchKey, std::shared_ptr<const GpuTexture>> results; // null: no original (the texture keeps its RGBA)
+    std::uint64_t original_bytes = 0;
+};
+MatchMemo& match_memo() { static MatchMemo memo; return memo; }
+constexpr std::uint64_t match_memo_limit = 1024ull << 20; // stored bytes of the originals kept; past it the memo starts again
+
+std::pair<std::uint64_t, std::uint64_t> rgba_hashes(const std::vector<std::uint8_t>& rgba) {
+    std::uint64_t a = 14695981039346656037ull, b = 0x9E3779B97F4A7C15ull ^ rgba.size();
+    std::size_t i = 0;
+    for (; i + 8 <= rgba.size(); i += 8) {
+        std::uint64_t w;
+        std::memcpy(&w, rgba.data() + i, 8);
+        a = (a ^ w) * 1099511628211ull;
+        b = (b + w) * 0xC2B2AE3D27D4EB4Full;
+        b ^= b >> 29;
+    }
+    for (; i < rgba.size(); ++i) { a = (a ^ rgba[i]) * 1099511628211ull; b = (b + rgba[i]) * 0xC2B2AE3D27D4EB4Full; }
+    return {a, b};
+}
+
 // Matches the jobs on worker threads: a candidate is read at most once per job and skipped once its sizes are known not to fit,
-// two blocks are compared before the full level-0 comparison.
-void run_jobs(std::vector<Job>& jobs, const std::function<std::optional<std::vector<std::uint8_t>>(std::uint64_t)>& read, CasOriginalStats& st) {
+// two blocks are compared before the full level-0 comparison. `scope` (non-empty): the sources' identity for the match memo.
+void run_jobs(std::vector<Job>& jobs, const std::function<std::optional<std::vector<std::uint8_t>>(std::uint64_t)>& read, CasOriginalStats& st,
+              const std::string& scope = {}) {
     st.textures += jobs.size();
+    std::vector<MatchKey> keys;
+    if (!scope.empty()) { // ==== loading times ==== textures matched (or not) by an earlier load of this process
+        auto& memo = match_memo();
+        std::vector<Job> searched;
+        std::vector<MatchKey> searched_keys;
+        std::lock_guard lock(memo.mutex);
+        for (auto& job : jobs) {
+            SkateTexture& t = *job.texture;
+            const auto [h1, h2] = rgba_hashes(t.rgba);
+            MatchKey key{scope, job.material, job.channel, t.name, t.width, t.height, h1, h2};
+            const auto found = memo.results.find(key);
+            if (found == memo.results.end()) { searched.push_back(std::move(job)); searched_keys.push_back(std::move(key)); continue; }
+            ++st.memo;
+            if (!found->second) {
+                st.unmatched.push_back(job.material + " " + job.channel + " " + std::to_string(t.width) + "x" + std::to_string(t.height));
+                continue;
+            }
+            ++st.matched;
+            st.rgba_bytes += t.rgba.size();
+            st.original_bytes += found->second->data.size();
+            t.original = found->second;
+            t.rgba.clear();
+            t.rgba.shrink_to_fit();
+        }
+        jobs = std::move(searched);
+        keys = std::move(searched_keys);
+    }
     std::mutex mutex; // guards `sizes` and the stats
     std::unordered_map<std::uint64_t, std::vector<std::array<std::uint32_t, 2>>> sizes; // candidate -> its 2D textures' sizes
     std::atomic<std::size_t> next{0};
@@ -154,6 +222,16 @@ void run_jobs(std::vector<Job>& jobs, const std::function<std::optional<std::vec
     for (unsigned k = 1; k < n && k < jobs.size(); ++k) pool.emplace_back(work);
     work();
     for (auto& th : pool) th.join();
+    if (!keys.empty()) {
+        auto& memo = match_memo();
+        std::lock_guard lock(memo.mutex);
+        for (std::size_t j = 0; j < jobs.size(); ++j) {
+            const auto& original = jobs[j].texture->original;
+            if (original) memo.original_bytes += original->data.size();
+            memo.results[std::move(keys[j])] = original;
+        }
+        if (memo.original_bytes > match_memo_limit) { memo.results.clear(); memo.original_bytes = 0; }
+    }
     std::sort(st.unmatched.begin(), st.unmatched.end());
 }
 
@@ -190,7 +268,16 @@ CasOriginalStats attach_cas_originals(const CasSources& src, SkaterModel* model,
             if (const auto c = s->second.find(channel); c != s->second.end()) ids.assign(c->second.begin(), c->second.end());
         return ids;
     });
-    run_jobs(jobs, [&](std::uint64_t id) { return src.read(cas_texture_path(id)); }, st);
+    char scope[48];
+    std::snprintf(scope, sizeof scope, "cas:%p", static_cast<const void*>(&src));
+    static const bool ab_old = [] { // SKATE3_LOADING_AB=old (HOST A/B): every load searches again, as before
+        char* v = nullptr; std::size_t n = 0;
+        const bool old = _dupenv_s(&v, &n, "SKATE3_LOADING_AB") == 0 && v && std::strcmp(v, "old") == 0;
+        std::free(v);
+        return old;
+    }();
+    if (ab_old) scope[0] = '\0';
+    run_jobs(jobs, [&](std::uint64_t id) { return src.read(cas_texture_path(id)); }, st, scope);
     st.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
     return st;
 }

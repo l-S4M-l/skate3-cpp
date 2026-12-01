@@ -1,4 +1,5 @@
 #include "skate3/assets/world_frames.hpp"
+#include "skate3/io/long_path.hpp"
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -29,7 +30,7 @@ std::size_t apply_world_frames(SkateMap& map,std::span<const std::uint8_t> data)
     }return count;
 }
 std::size_t load_world_frames(SkateMap& map,const std::filesystem::path& path){
-    std::ifstream f(path,std::ios::binary|std::ios::ate);if(!f)throw std::runtime_error("world frames: cannot open sidecar");
+    skate3::io::ifstream f(path,std::ios::binary|std::ios::ate);if(!f)throw std::runtime_error("world frames: cannot open sidecar");
     const auto size=f.tellg();if(size<0||size>std::streamoff(1ull<<30))throw std::runtime_error("world frames: invalid file size");
     std::vector<std::uint8_t> data(static_cast<std::size_t>(size));f.seekg(0);f.read(reinterpret_cast<char*>(data.data()),size);
     if(!f)throw std::runtime_error("world frames: truncated read");return apply_world_frames(map,data);

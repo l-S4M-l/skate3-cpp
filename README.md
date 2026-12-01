@@ -13,22 +13,43 @@ Current milestone is collision plus native body-update and contact-iteration can
 There is deliberately no invented pushing/steering/landing model presented as
 retail physics. Rendering and custom UI are not priorities.
 
-## Current viewer / teammate setup
+## Developer setup (from a fresh clone)
 
-For the current renderer and board/skater viewer, follow
-[teammate setup](docs/TEAM_SETUP.md). Import the private build-input bundle,
-run `BUILD_VIEWER.cmd`, then `VIEW_SKATER.cmd`. `SETUP_NATIVE_SHADERS.cmd`
-regenerates shaders from owned data. Generated code/data remain ignored.
-Older physics milestone notes below are historical; HANDOFF.md is current.
+Everything you need is in git except the game itself: you bring your own Skate 3 files, and setup and the build make the
+rest from them. Nobody shares files outside GitHub. Details and the reasons: [research/DEV_SETUP.md](research/DEV_SETUP.md).
+
+1. Install: Visual Studio 2022 (or its Build Tools) with *Desktop development with C++*, the
+   [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) 1.3+ and [Python](https://www.python.org/downloads/) 3.10+
+   (no packages). `ffmpeg.exe` on PATH plays the intro movies (optional).
+2. Put your own game files in `skate 3 files\` (see its README):
+   - `ISO\`: your Skate 3 Xbox 360 disc image (`.iso`), or an extracted disc folder with `default.xex`;
+   - `Title Update\`: the Title Update 3 package `TU_12K2276_000000C000000.00000000000O3`, or a bare `default.xexp`;
+   - `DLC\` (optional): the Xbox DLC packages (the files named by a long hash), or extracted DLC `.big` folders.
+3. Run `SETUP.cmd`. It checks your files against the retail hashes (`tools/setup/known_files.json`), takes them out of
+   the ISO / TU / DLC containers unchanged into `skate 3 files\prepared\`, downloads the pinned ReXGlue SDK and
+   disassembler source into `.deps\`, then configures, builds and tests the `game` preset (`build\game`).
+4. Afterwards: `cmake --preset game`, `cmake --build --preset game`, `ctest --preset game` (or `BUILD_VIEWER.cmd`), and
+   `VIEW_SKATER.cmd` to play.
+
+The build makes the game-derived code itself (the TU3 physics transcriptions and the native world / shadow shaders, in
+`build\game\generated`), and the game builds its stock animation tree and skater / board / camera profiles from your
+`db.big` / `miscload.big` at startup (`local\cacheetail`). Your own files (saves, profile, config, the online release
+key) live in `local\`, which git ignores. Several checkouts or worktrees can share one copy of the game files: set the
+environment variable `SKATE3_FILES` to the `skate 3 files` folder. An older checkout's `private\` folder: run
+`python -B tools/setup/migrate_private.py` once to copy your own files into `local\`.
+
+Still made by hand from converted files and not yet part of a clean clone (DEV_SETUP.md "Tier 3"): the visible default
+skater, board and character shading, missions and career data, the living world, menu lists, music and ambience. The
+ctest `no_new_private_reads` keeps that list from growing.
 
 ## Build
 
-Use Visual Studio 2022 C++ tools and CMake 3.24 or newer:
+The `lab` preset builds the physics core and its tests without game files or the Vulkan SDK:
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --parallel
-ctest --test-dir build -C Release --output-on-failure
+cmake --preset lab
+cmake --build --preset lab
+ctest --preset lab
 ```
 
 The runtime and tests are C++20, with no Rust/Bevy dependency and no downloaded

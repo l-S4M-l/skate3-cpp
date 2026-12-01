@@ -365,9 +365,11 @@ public:
     std::vector<StreamAsset> load_cell(std::string_view cell);
     // District-wide: visits every unique asset of a stream once (first copy; later copies whose
     // stored bytes hash identically are skipped, differing copies are decoded, compared and
-    // counted as conflicts). `type_filter` 0 = all types.
+    // counted as conflicts). `type_filter` 0 = all types. `conflict_stats` false: later copies are skipped without hashing or
+    // decoding them (the same visits; duplicate_slots still counted, conflicting_copies 0) for callers that drop the stats.
+    // Cells are read and decompressed ahead on workers; visits stay in cell order on the calling thread.
     DistrictLoadStats for_each_asset(std::string_view stream, std::uint32_t type_filter,
-                                     const std::function<void(const StreamAsset&)>& visit);
+                                     const std::function<void(const StreamAsset&)>& visit, bool conflict_stats = true);
 
     // ---- world streaming (read only what is needed; thread-safe after table(stream) was called once)
     // Every cell's slot list from the slot headers alone (range reads; the payloads are not read).

@@ -9,6 +9,7 @@
 // (828D3800 + 828D3B58), root motion through FetchSys' trajectory delta 82D178D8, and the binding of
 // a skinned bundle's joints (RX2 names, inverse binds) to the bank's bones.
 #include "skate3/anim/abin.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/anim/animation_banks.hpp"
 #include "skate3/anim/animation_frames.hpp"
 #include "skate3/anim/pose_math.hpp"
@@ -21,6 +22,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <array>
 #include <memory>
 #include <optional>
@@ -72,6 +74,13 @@ public:
         frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
         rest_ = named_pose(rest_pose);
     }
+    // The same from a bank file's bytes (a cutscene actor's clip file inside scene.big).
+    ClipBank(std::vector<std::uint8_t> bytes, std::string name, std::string_view rest_pose) {
+        auto bank = std::make_shared<anim::abin::Bank>(anim::abin::Bank::parse(std::move(bytes)));
+        banks_ = std::make_unique<anim::AnimationBanks>(anim::AnimationBanks{{bank}, {std::move(name)}});
+        frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
+        rest_ = named_pose(rest_pose);
+    }
     const std::vector<anim::Sqt>& rest_locals() const { return rest_; }
     const std::vector<std::string>& bone_names() const { return frames_->bone_names; }
     const std::vector<std::int32_t>& parents() const { return frames_->parents; }
@@ -105,23 +114,87 @@ public:
     static float duration(const anim::ClipFrames& c) {
         return c.frames.size() > 1 ? static_cast<float>(c.frames.size() - 1) / fps(c) : 0.f;
     }
-    // Local SQTs at `seconds` into the clip (the caller wraps looping clips); `mirrored` swaps left and right.
-    std::vector<anim::Sqt> sample(const anim::ClipFrames& c, float seconds, bool mirrored = false) const {
+    // How a clip closes when it loops. Most cycles end on a copy of their first frame. Others store one frame per step of the
+    // cycle with nothing repeated: NPC_WNDR_WLK_N_0_CYC has 34 frames, its last pose is one step before its first (the left
+    // toe 10.8 cm short, exactly the frame 0 -> 1 step), its branch windows run to 1.134 s = 34 / 30, and its loop transform
+    // is the trajectory's first-to-last frame change (33 steps). Wrapped at (frames - 1) / fps such a cycle jumps one step
+    // of pose with no root motion: the feet pop once a cycle (measured 2026-11-12: a 10 m/s toe on every wrap). HOST: an open
+    // cycle plays over frames / fps, its last interval blending the last stored frame into the first while the trajectory
+    // goes on by its last step (TU3's handling of that interval is not traced).
+    struct Loop { bool open = false; anim::Sqt step{}; };
+    const Loop& loop_of(const anim::ClipFrames& c) const {
+        if (const auto it = loops_.find(&c); it != loops_.end()) return it->second;
+        Loop info;
+        const auto n = c.frames.size();
+        if (n >= 4) {
+            const auto g0 = globals(sample_key(c, 0)), g1 = globals(sample_key(c, 1)), gl = globals(sample_key(c, n - 1));
+            float wrap = 0.f, step = 0.f;
+            for (std::size_t b = 1; b < g0.size(); ++b) {
+                wrap = std::max(wrap, std::hypot(gl[b][12] - g0[b][12], gl[b][13] - g0[b][13], gl[b][14] - g0[b][14]));
+                step = std::max(step, std::hypot(g1[b][12] - g0[b][12], g1[b][13] - g0[b][13], g1[b][14] - g0[b][14]));
+            }
+            info.open = wrap > 0.01f && wrap > 0.5f * step;
+            if (info.open && has_trajectory()) info.step = anim::trajectory_delta(anim::sqt_from_words(c.frames[n - 1][0]), anim::sqt_from_words(c.frames[n - 2][0]), nullptr);
+        }
+        return loops_.emplace(&c, info).first->second;
+    }
+    // How far apart two model-space poses' legs are (the feet, toes and shins: the sum of squared distances): which point
+    // of a cycle, or which side of a clip, continues a pose best.
+    float leg_distance(const std::vector<Mat4>& a, const std::vector<Mat4>& b) const {
+        if (legs_.empty())
+            for (const char* name : {"LEFTFOOT", "RIGHTFOOT", "LEFTTOEBASE", "RIGHTTOEBASE", "LEFTLEG", "RIGHTLEG"})
+                for (std::size_t k = 0; k < bone_names().size(); ++k)
+                    if (lower(bone_names()[k]) == lower(name)) legs_.push_back(k);
+        float d = 0.f;
+        for (const auto k : legs_)
+            if (k < a.size() && k < b.size())
+                for (unsigned c = 12; c < 15; ++c) d += (a[k][c] - b[k][c]) * (a[k][c] - b[k][c]);
+        return d;
+    }
+    // The stored frame of `c` whose legs are nearest the pose `from` (seconds into the clip).
+    float nearest_phase(const anim::ClipFrames& c, const std::vector<Mat4>& from) const {
+        std::size_t best = 0;
+        float best_d = std::numeric_limits<float>::max();
+        for (std::size_t f = 0; f < c.frames.size(); ++f) {
+            const float d = leg_distance(from, globals(sample_key(c, f)));
+            if (d < best_d) { best_d = d; best = f; }
+        }
+        return static_cast<float>(best) / fps(c);
+    }
+    // The time a clip takes to come round when it loops (duration() for a clip that ends on its first frame).
+    float period(const anim::ClipFrames& c) const { return loop_of(c).open ? static_cast<float>(c.frames.size()) / fps(c) : duration(c); }
+    // Local SQTs at `seconds` into the clip (the caller wraps looping clips); `mirrored` swaps left and right; `looping`
+    // lets `seconds` run past the last stored frame of an open cycle (loop_of), toward the first.
+    std::vector<anim::Sqt> sample(const anim::ClipFrames& c, float seconds, bool mirrored = false, bool looping = false) const {
         if (c.frames.empty()) throw std::runtime_error("living world: clip without frames " + c.name);
         const auto selection = anim::select_frames(std::max(0.f, seconds), fps(c), c.frames.size(), true, 0.f);
         const std::size_t bones = c.frames[0].size();
+        const float tail = looping && seconds > duration(c) && loop_of(c).open ? std::clamp((seconds - duration(c)) * fps(c), 0.f, 1.f) : -1.f;
         std::vector<anim::Sqt> pose(bones);
         for (std::size_t b = 0; b < bones; ++b) {
             if (!c.animated.empty() && !c.animated[b]) { pose[b] = b < rest_.size() ? rest_[b] : anim::Sqt{}; continue; }
             const auto first = anim::sqt_from_words(c.frames[selection.first][b]);
             const auto second = anim::sqt_from_words(c.frames[selection.second][b]);
-            pose[b] = anim::sample_key_vbr(first, second, selection);
+            pose[b] = tail >= 0.f && b != 0 ? anim::blend_sample(anim::sqt_from_words(c.frames.back()[b]), anim::sqt_from_words(c.frames.front()[b]), tail)
+                                            : anim::sample_key_vbr(first, second, selection);
             if (b < c.channel_weights.size()) pose[b].translation[3] = std::bit_cast<float>(c.channel_weights[b]);
             // The clips are deltas over the bind pose: the evaluator's Add command with the bind pose
             // (AddBindPose 82B98118; PoseEvaluator Kind::Add flag set: add(motion, bind, true)).
             if (b < rest_.size()) pose[b] = anim::add(pose[b], rest_[b], true);
         }
         if (mirrored) anim::mirror(pose, parents(), mirrors(), lateral_x_ ? 1u : 2u);
+        return pose;
+    }
+    // One stored frame's local SQTs (the key itself, no blended or block-boundary key), the bind pose added like sample().
+    std::vector<anim::Sqt> sample_key(const anim::ClipFrames& c, std::size_t frame) const {
+        const std::size_t bones = c.frames.at(frame).size();
+        std::vector<anim::Sqt> pose(bones);
+        for (std::size_t b = 0; b < bones; ++b) {
+            if (!c.animated.empty() && !c.animated[b]) { pose[b] = b < rest_.size() ? rest_[b] : anim::Sqt{}; continue; }
+            pose[b] = anim::sqt_from_words(c.frames[frame][b]);
+            if (b < c.channel_weights.size()) pose[b].translation[3] = std::bit_cast<float>(c.channel_weights[b]);
+            if (b < rest_.size()) pose[b] = anim::add(pose[b], rest_[b], true);
+        }
         return pose;
     }
     // Root motion from `from` to `to` seconds (FetchSys trajectory delta 82D178D8): the trajectory's change
@@ -145,6 +218,47 @@ public:
         }
         return delta;
     }
+    // root_motion() as a placement change (world x this), for a clip played with `looping`: an open cycle's last
+    // interval (loop_of) carries the trajectory on by its last step, and its wrap runs from the last stored frame.
+    Mat4 root_matrix(const anim::ClipFrames& c, float from, float to, bool wrapped, bool mirrored, bool looping) const {
+        Mat4 m{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        if (!has_trajectory() || c.frames.empty()) return m;
+        const bool open = looping && loop_of(c).open;
+        if (!open) m = to_mat4(anim::sqt_to_matrix(root_motion(c, from, to, wrapped, false)));
+        else {
+            const float last = duration(c);
+            const auto at = [&](float t) {
+                const auto selection = anim::select_frames(std::max(0.f, t), fps(c), c.frames.size(), true, 0.f);
+                return anim::sample_key_vbr(anim::sqt_from_words(c.frames[selection.first][0]), anim::sqt_from_words(c.frames[selection.second][0]), selection);
+            };
+            // one pass over the clip from a to b (a <= b): the stored frames, then the last step scaled over the closing interval
+            const auto pass = [&](float a, float b) {
+                Mat4 p{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                if (a < last) p = to_mat4(anim::sqt_to_matrix(anim::trajectory_delta(at(std::min(b, last)), at(a), nullptr)));
+                if (b > last) {
+                    const float f = (b - std::max(a, last)) * fps(c);
+                    anim::Sqt part = anim::blend_sample(anim::Sqt{}, loop_of(c).step, std::clamp(f, 0.f, 1.f));
+                    for (unsigned k = 0; k < 3; ++k) part.translation[k] = loop_of(c).step.translation[k] * f;
+                    p = render::multiply(p, to_mat4(anim::sqt_to_matrix(part)));
+                }
+                return p;
+            };
+            if (!wrapped) m = pass(from, to);
+            else {
+                anim::LoopTransform loop;
+                for (unsigned k = 0; k < 4; ++k) loop.rotation[k] = std::bit_cast<float>(c.loop_rotation_bits[k]);
+                for (unsigned k = 0; k < 3; ++k) loop.translation[k] = std::bit_cast<float>(c.loop_translation_bits[k]);
+                m = render::multiply(pass(from, period(c)), to_mat4(anim::sqt_to_matrix(anim::trajectory_delta(at(to), at(last), &loop))));
+            }
+        }
+        if (mirrored) { // reflected across the trajectory's forward / up plane
+            const unsigned side = lateral_x_ ? 0u : 2u;
+            for (unsigned col = 0; col < 4; ++col)
+                for (unsigned row = 0; row < 3; ++row)
+                    if ((col == side) != (row == side)) m[col * 4 + row] = -m[col * 4 + row];
+        }
+        return m;
+    }
     // Model-space matrices with the trajectory (bone 0 when the hierarchy has one) detached: the body
     // bones stay relative to the trajectory, which the caller places in the world (root motion).
     std::vector<Mat4> globals(const std::vector<anim::Sqt>& locals) const {
@@ -162,6 +276,8 @@ private:
     std::unique_ptr<anim::AnimationFrames> frames_;
     std::vector<anim::Sqt> rest_;
     bool lateral_x_ = true;
+    mutable std::unordered_map<const anim::ClipFrames*, Loop> loops_;
+    mutable std::vector<std::size_t> legs_;
 };
 
 // A skinned bundle bound to a bank: each joint drives from the bank bone of the same name; joints
@@ -172,6 +288,7 @@ struct Binding {
     std::vector<int> bone;            // per joint: bank bone, -1 none
     std::vector<int> rigid_ancestor;  // per unbound joint: bound skin ancestor, -1 none
     std::vector<bool> face_follow_head; // validated Reda face joints without matching OnBoard bones
+    std::vector<bool> model_local;    // per joint: a root joint posed by its bank bone's local transform (needs the locals in palette)
     int face_head_joint = -1;
     std::vector<Mat4> inverse_bind;   // per joint (bundle)
     Mat4 alignment{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -192,6 +309,26 @@ struct Binding {
             if (only && std::none_of(only->begin(), only->end(), [&](const std::string& n) { return lower(n) == key; })) continue;
             for (std::size_t k = 0; k < names.size(); ++k)
                 if (lower(names[k]) == key) { b.bone[j] = static_cast<int>(k); ++b.bound; break; }
+            // ==== career story ==== a skater-rig bundle on the pedestrian rig (`only` given): its prop joints Left_Prop / Right_Prop
+            // (the `_prop` recipes' Accessory, Atiba's camera, is skinned to them) take the pedestrian rig's hand-prop bones
+            // LEFTHANDPROP / RIGHTHANDPROP, the only prop bones that rig has (INFERRED pairing; research/CHALLENGE_SIGNUP_CHARACTERS.md 4).
+            if (only && b.bone[j] < 0) {
+                const char* alias = key == "left_prop" ? "lefthandprop" : key == "right_prop" ? "righthandprop" : nullptr;
+                if (alias)
+                    for (std::size_t k = 0; k < names.size(); ++k)
+                        if (lower(names[k]) == alias) {
+                            b.bone[j] = static_cast<int>(k); ++b.bound;
+                            // The idle clips carry the hand-prop channel as a model-space placement (PHOT_STAND_IDLE: RIGHTHANDPROP local
+                            // translation (-0.04, 1.06, 0.24), at the hands; the rest pose's is hand-relative, 7.5 cm along the hand), and the
+                            // skater rig's prop joints are roots: a root joint takes the bone's local transform as its own (retargeting by
+                            // name onto that hierarchy, INFERRED). Through the bank's hand parent it landed about 1 m beside the body.
+                            if (joint_parents.size() == joint_names.size() && joint_parents[j] < 0) {
+                                if (b.model_local.empty()) b.model_local.assign(joint_names.size(), false);
+                                b.model_local[j] = true;
+                            }
+                            break;
+                        }
+            }
         }
         b.rigid_ancestor.assign(joint_names.size(), -1);
         for (std::size_t j = 0; j < joint_names.size() && joint_parents.size() == joint_names.size(); ++j) {
@@ -286,12 +423,15 @@ struct Binding {
         return b;
     }
     // Skin palette: world placement x alignment x the bone's model-space matrix x the joint's inverse bind.
-    std::vector<Mat4> palette(const Mat4& world, const std::vector<Mat4>& globals) const {
+    std::vector<Mat4> palette(const Mat4& world, const std::vector<Mat4>& globals, const std::vector<anim::Sqt>* locals = nullptr) const {
         std::vector<Mat4> joints(bone.size());
         const Mat4 base = render::multiply(world, alignment);
         for (std::size_t j = 0; j < bone.size(); ++j)
-            if (bone[j] >= 0 && static_cast<std::size_t>(bone[j]) < globals.size())
-                joints[j] = render::multiply(base, render::multiply(globals[static_cast<std::size_t>(bone[j])], inverse_bind[j]));
+            if (bone[j] >= 0 && static_cast<std::size_t>(bone[j]) < globals.size()) {
+                const auto k = static_cast<std::size_t>(bone[j]);
+                const Mat4 g = locals && j < model_local.size() && model_local[j] && k < locals->size() ? to_mat4(anim::sqt_to_matrix((*locals)[k])) : globals[k];
+                joints[j] = render::multiply(base, render::multiply(g, inverse_bind[j]));
+            }
         for (std::size_t j = 0; j < bone.size(); ++j)
             if (bone[j] < 0) {
                 if (j < face_follow_head.size() && face_follow_head[j] && face_head_joint >= 0)
@@ -310,68 +450,149 @@ struct Pedestrian {
     const anim::ClipFrames* clip = nullptr;
     float time = 0.f;
     bool loop = true, mirrored = false;
-    bool base_mirror = false; // every clip of this actor is played mirrored (a REGULAR rider on the goofy-authored clip bank); the external graph pose is not affected
-    std::vector<anim::Sqt> from; // the pose a clip change blends out of (HOST: TU3 blends in its motion graph)
-    float blend = 1.f, blend_rate = 0.f;
     float rate = 1.f; // clip playback rate (HOST: AI air clips are fitted to the line's air time)
+    // A clip change blends over `blend_seconds` (TU3: a blend transition of its animation tree, PlayRemappedAnimation
+    // transType blend). The clip being left keeps playing while it fades (pose and root motion are both blended), so a
+    // walker eases into its stop instead of freezing mid-stride; a change during a blend fades from the pose shown at
+    // that moment instead (`from`).
+    struct Fading { const anim::ClipFrames* clip = nullptr; float time = 0.f; bool loop = true, mirrored = false; float rate = 1.f; };
+    Fading fading;
+    std::vector<anim::Sqt> from;
+    float blend = 1.f, blend_rate = 0.f;
+    // A channel animation layered over the base pose (TU3 Pedestrian::PlayChannelAnim 82E3A418 -> cPedAnimData::
+    // TransitionChannelAnim): every bone the channel clip animates blends toward it by the layer's weight x the clip's
+    // channel weight for that bone (the stock ChannelBlend, pose_math channel_blend_sample).
+    struct Channel { const anim::ClipFrames* clip = nullptr; float time = 0.f, weight = 0.f, target = 0.f, rate = 0.f; };
+    Channel channel;
+    void play_channel(const ClipBank& bank, std::string_view name, float blend_in) {
+        const auto* c = &bank.clip(name);
+        if (channel.clip != c) { channel.clip = c; channel.time = 0.f; }
+        channel.target = 1.f;
+        channel.rate = blend_in > 0.f ? 1.f / blend_in : 1e6f;
+    }
+    void stop_channel(float blend_out) { channel.target = 0.f; channel.rate = blend_out > 0.f ? 1.f / blend_out : 1e6f; }
+    bool base_mirror = false; // every clip of this actor is played mirrored (a REGULAR rider on the goofy-authored clip bank); the external graph pose is not affected
     // A pose supplied by another evaluator (the stock-graph NPC driver, npc_graph_skater.hpp) instead of the clip: set_external()
-    // crossfades from the current pose, play() returns to clip playback.
+    // crossfades from the pose shown at that moment, play() returns to clip playback.
     bool external = false;
     std::vector<anim::Sqt> ext_pose;
     void set_external(const ClipBank& bank, const std::vector<anim::Sqt>& pose, float blend_seconds) {
-        if (!external && clip && blend_seconds > 0.f) { from = locals(bank); blend = 0.f; blend_rate = 1.f / blend_seconds; }
+        if (!external && clip && blend_seconds > 0.f) { from = base_locals(bank); fading.clip = nullptr; blend = 0.f; blend_rate = 1.f / blend_seconds; }
         ext_pose = pose;
         external = true;
     }
 
     // Start a clip; a looping clip wraps, a one-shot holds its last frame (finished()). `blend_seconds` crossfades from
-    // the current pose.
+    // what is playing.
     void play(const ClipBank& bank, std::string_view name, float start = 0.f, bool looping = true, bool mirror = false, float blend_seconds = 0.f) {
-        if (clip && blend_seconds > 0.f) { from = locals(bank); blend = 0.f; blend_rate = 1.f / blend_seconds; }
-        else blend = 1.f;
+        const auto* next = &bank.clip(name);
+        if (clip && blend_seconds > 0.f) {
+            if (external || blend < 1.f) { from = base_locals(bank); fading.clip = nullptr; }
+            else { fading = Fading{clip, time, loop, mirrored, rate}; from.clear(); }
+            blend = 0.f;
+            blend_rate = 1.f / blend_seconds;
+        } else { blend = 1.f; fading.clip = nullptr; from.clear(); }
         external = false;
-        clip = &bank.clip(name);
+        clip = next;
         rate = 1.f;
         time = start;
         loop = looping;
         mirrored = mirror;
     }
     bool finished() const { return clip && !loop && time >= ClipBank::duration(*clip); }
+    // Seconds left of a one-shot clip at its playback rate (0 when finished or looping).
+    float remaining() const { return clip && !loop && rate > 0.f ? std::max(0.f, ClipBank::duration(*clip) - time) / rate : 0.f; }
     // Advance the clip by dt and carry the trajectory by its root motion (looping clips wrap).
     void advance(const ClipBank& bank, float dt) {
         if (!clip) return;
         blend = std::min(1.f, blend + dt * blend_rate);
-        const float length = ClipBank::duration(*clip);
+        Mat4 delta = step(bank, *clip, time, loop, mirrored != base_mirror, rate, dt);
+        if (blend < 1.f && fading.clip)
+            delta = mix(step(bank, *fading.clip, fading.time, fading.loop, fading.mirrored != base_mirror, fading.rate, dt), delta, weight());
+        if (blend >= 1.f) { fading.clip = nullptr; from.clear(); }
+        world = render::multiply(world, delta);
+        if (channel.clip) {
+            channel.weight = channel.weight < channel.target ? std::min(channel.target, channel.weight + dt * channel.rate) : std::max(channel.target, channel.weight - dt * channel.rate);
+            const float length = bank.period(*channel.clip);
+            channel.time = length > 0.f ? std::fmod(channel.time + dt, length) : 0.f;
+            if (channel.weight <= 0.f && channel.target <= 0.f) channel.clip = nullptr;
+        }
+    }
+    std::vector<anim::Sqt> locals(const ClipBank& bank) const {
+        auto pose = base_locals(bank);
+        if (channel.clip && channel.weight > 0.f) {
+            const auto& c = *channel.clip;
+            const auto layer = bank.sample(c, channel.time, false, true);
+            for (std::size_t b = 1; b < pose.size() && b < layer.size(); ++b) {
+                if (!c.animated.empty() && !c.animated[b]) continue;
+                const float w = b < c.channel_weights.size() ? std::clamp(channel.weight * std::bit_cast<float>(c.channel_weights[b]), 0.f, 1.f) : 0.f;
+                if (w > 0.f) pose[b] = anim::blend_sample(pose[b], layer[b], w);
+            }
+        }
+        return pose;
+    }
+    // The pose without the channel layer: the clip playing (or the external pose), blended from the clip (or the pose) being left.
+    std::vector<anim::Sqt> base_locals(const ClipBank& bank) const {
+        auto pose = external ? ext_pose : bank.sample(*clip, time, mirrored != base_mirror, loop);
+        if (blend < 1.f) {
+            const float w = weight();
+            if (fading.clip) {
+                const auto old = bank.sample(*fading.clip, fading.time, fading.mirrored != base_mirror, fading.loop);
+                for (std::size_t b = 0; b < pose.size() && b < old.size(); ++b) pose[b] = anim::blend_sample(old[b], pose[b], w);
+            } else if (from.size() == pose.size())
+                for (std::size_t b = 0; b < pose.size(); ++b) pose[b] = anim::blend_sample(from[b], pose[b], w);
+        }
+        return pose;
+    }
+    float weight() const { return blend * blend * (3.f - 2.f * blend); }
+    // One clip's step: its time moved on by dt (wrapping a looping clip, holding a one-shot at its end), its root motion returned.
+    static Mat4 step(const ClipBank& bank, const anim::ClipFrames& c, float& time, bool looping, bool mirror, float rate, float dt) {
+        const float length = looping ? bank.period(c) : ClipBank::duration(c);
         float to = time + dt * rate;
         bool wrapped = false;
         if (length > 0.f && to > length) {
-            if (loop && clip->frames.size() > 1) { to = std::fmod(to, length); wrapped = true; }
+            if (looping && c.frames.size() > 1) { to = std::fmod(to, length); wrapped = true; }
             else to = length;
         }
-        const anim::Sqt delta = bank.root_motion(*clip, time, to, wrapped, mirrored != base_mirror);
-        world = render::multiply(world, to_mat4(anim::sqt_to_matrix(delta)));
+        const Mat4 m = bank.root_matrix(c, std::min(time, length), to, wrapped, mirror, looping);
         time = to;
+        return m;
+    }
+    // Two root-motion steps blended (w toward b): the translation, and the rotation by its quaternion.
+    static Mat4 mix(const Mat4& a, const Mat4& b, float w) {
+        const auto quaternion = [](const Mat4& m) {
+            std::array<float, 4> q{};
+            const float trace = m[0] + m[5] + m[10];
+            if (trace > 0.f) { const float s = std::sqrt(trace + 1.f) * 2.f; q = {(m[6] - m[9]) / s, (m[8] - m[2]) / s, (m[1] - m[4]) / s, 0.25f * s}; }
+            else if (m[0] > m[5] && m[0] > m[10]) { const float s = std::sqrt(1.f + m[0] - m[5] - m[10]) * 2.f; q = {0.25f * s, (m[4] + m[1]) / s, (m[8] + m[2]) / s, (m[6] - m[9]) / s}; }
+            else if (m[5] > m[10]) { const float s = std::sqrt(1.f + m[5] - m[0] - m[10]) * 2.f; q = {(m[4] + m[1]) / s, 0.25f * s, (m[9] + m[6]) / s, (m[8] - m[2]) / s}; }
+            else { const float s = std::sqrt(1.f + m[10] - m[0] - m[5]) * 2.f; q = {(m[8] + m[2]) / s, (m[9] + m[6]) / s, 0.25f * s, (m[1] - m[4]) / s}; }
+            return q;
+        };
+        const auto qa = quaternion(a), qb = quaternion(b);
+        const float sign = qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3] < 0.f ? -1.f : 1.f;
+        anim::Sqt s;
+        float len = 0.f;
+        for (unsigned k = 0; k < 4; ++k) { s.rotation[k] = qa[k] + (sign * qb[k] - qa[k]) * w; len += s.rotation[k] * s.rotation[k]; }
+        for (auto& v : s.rotation) v /= std::sqrt(std::max(len, 1e-12f));
+        for (unsigned k = 0; k < 3; ++k) s.translation[k] = a[12 + k] + (b[12 + k] - a[12 + k]) * w;
+        s.translation[3] = 1.f;
+        return to_mat4(anim::sqt_to_matrix(s));
     }
     // Advance the clip time only (no root motion): an entity locked to its position (marquee.xml LockToCurrentPosition).
     void advance_in_place(float dt) {
         if (!clip) return;
         blend = std::min(1.f, blend + dt * blend_rate);
+        if (blend >= 1.f) { fading.clip = nullptr; from.clear(); }
         const float length = ClipBank::duration(*clip);
         float to = time + dt * rate;
         if (length > 0.f && to > length) to = loop && clip->frames.size() > 1 ? std::fmod(to, length) : length;
         time = to;
     }
-    std::vector<anim::Sqt> locals(const ClipBank& bank) const {
-        auto pose = external ? ext_pose : bank.sample(*clip, time, mirrored != base_mirror);
-        if (blend < 1.f && from.size() == pose.size()) {
-            const float w = blend * blend * (3.f - 2.f * blend);
-            for (std::size_t b = 0; b < pose.size(); ++b) pose[b] = anim::blend_sample(from[b], pose[b], w);
-        }
-        return pose;
-    }
     std::vector<Mat4> palette(const ClipBank& bank) const {
         if (!clip) return {};
-        return binding.palette(world, bank.globals(locals(bank)));
+        const auto pose = locals(bank);
+        return binding.palette(world, bank.globals(pose), &pose);
     }
     // An attached rigid prop (an AI skater's board): every body of the prop rides on one bank bone
     // (SKATEBOARD_ROOT), placed like the body (world x alignment x the bone's model-space matrix).
@@ -390,6 +611,15 @@ struct Pedestrian {
     std::pair<std::vector<Mat4>, std::vector<Mat4>> palettes(const ClipBank& bank) const {
         if (!clip) return {};
         const auto globals = bank.globals(locals(bank));
+        return {binding.palette(world, globals), attachment_palette(globals)};
+    }
+    // The same with the local pose edited first (the cheat codes' per-skater pose pass 0x8278E270).
+    template <class Edit>
+    std::pair<std::vector<Mat4>, std::vector<Mat4>> palettes(const ClipBank& bank, Edit&& edit) const {
+        if (!clip) return {};
+        auto pose = locals(bank);
+        edit(pose);
+        const auto globals = bank.globals(pose);
         return {binding.palette(world, globals), attachment_palette(globals)};
     }
 };
@@ -416,12 +646,19 @@ struct AiPath {
     std::vector<AiPathNode> nodes;
     std::vector<float> time; // seconds at each node from the path start
     std::array<float, 3> aabb_min{}, aabb_max{};
+    // The first stored copy of this recording. The Sim streams hold a path once per 100 m cell its polyline enters (University:
+    // 1411 copies of 508 recordings); TU3 keys them by AIPathID (PathManager::AddPathToDatabase 824586E0: a hash_map of
+    // AIPathID -> AIPathAlias holding up to 9 copies), so the copies are one path. The packed file carries no id: copies
+    // are told by their node count and their first and last nodes (DERIVED).
+    std::uint32_t alias = 0;
     float seconds() const { return time.empty() ? 0.f : time.back(); }
 };
 struct AiPaths {
     std::vector<AiPath> paths;
+    std::size_t recordings = 0; // distinct recordings (AiPath::alias)
+    bool first_copy(const AiPath& p) const { return &paths[p.alias] == &p; }
     static AiPaths load(const std::filesystem::path& file) {
-        std::ifstream in(file, std::ios::binary);
+        skate3::io::ifstream in(file, std::ios::binary);
         if (!in) throw std::runtime_error("living world: cannot open " + file.string());
         const auto u32 = [&] { std::uint32_t v{}; in.read(reinterpret_cast<char*>(&v), 4); return v; };
         const auto f32 = [&] { float v{}; in.read(reinterpret_cast<char*>(&v), 4); return v; };
@@ -452,6 +689,17 @@ struct AiPaths {
                 p.time.push_back(t);
             }
             if (!in) throw std::runtime_error("living world: truncated AI path file " + file.string());
+        }
+        for (std::uint32_t i = 0; i < out.paths.size(); ++i) {
+            auto& p = out.paths[i];
+            p.alias = i;
+            if (p.nodes.empty()) continue;
+            for (std::uint32_t j = 0; j < i; ++j) {
+                const auto& q = out.paths[j];
+                if (q.alias == j && q.nodes.size() == p.nodes.size() && q.nodes.front().position == p.nodes.front().position &&
+                    q.nodes.back().position == p.nodes.back().position && q.nodes.back().frames == p.nodes.back().frames) { p.alias = j; break; }
+            }
+            if (p.alias == i) ++out.recordings;
         }
         return out;
     }
@@ -541,7 +789,7 @@ struct Census {
         return it == looks.end() ? nullptr : &it->second;
     }
     static Census load(const std::filesystem::path& file) {
-        std::ifstream in(file);
+        skate3::io::ifstream in(file);
         std::string word;
         if (!(in >> word) || (word != "S3CENSUS1" && word != "S3CENSUS2" && word != "S3CENSUS3")) throw std::runtime_error("living world: bad census file " + file.string());
         Census out;
@@ -662,7 +910,7 @@ struct Road {
 struct Roads {
     std::vector<Road> roads;
     static Roads load(const std::filesystem::path& file) {
-        std::ifstream in(file);
+        skate3::io::ifstream in(file);
         std::string word;
         std::size_t count = 0;
         if (!(in >> word >> count) || (word != "S3RAIN1" && word != "S3RAIN2")) throw std::runtime_error("living world: bad road file " + file.string());
@@ -750,6 +998,14 @@ struct Vehicle {
     Mat4 world{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     float speed = 0.f, travelled = 0.f;
     float length = 4.5f; // body length: the wheelbase plus a HOST 0.9 m overhang each end (TU3 reads the vehicle box)
+    // The model's bounds in vehicle space (+X left, +Y up, +Z front; the tyres on y = 0): the collision box.
+    std::array<float, 3> box_min{-0.95f, 0.f, -2.25f}, box_max{0.95f, 1.45f, 2.25f};
+    void set_bounds(const std::array<float, 6>& b) {
+        if (!(b[3] - b[0] > 0.5f) || !(b[4] - b[1] > 0.5f) || !(b[5] - b[2] > 1.f)) return;
+        box_min = {b[0], b[1], b[2]};
+        box_max = {b[3], b[4], b[5]};
+        length = b[5] - b[2]; // the vehicle box's length (TU3 UpdateFrontVehicleParams 82C41120 reads the model's dimensions)
+    }
 
     void bind(const std::vector<std::string>& names, std::vector<Mat4> inverse) {
         inverse_bind = std::move(inverse);

@@ -20,3 +20,18 @@ __pycache__/
 /build-*.log
 # Test builds and their launchers (PROJECT_MEMORY.md)
 /.TESTING BUILDS/
+# Your own game files and what SETUP makes from them (research/DEV_SETUP.md). Only the README and the
+# three empty input folders are in git.
+/skate 3 files/*
+!/skate 3 files/README.md
+!/skate 3 files/ISO/
+!/skate 3 files/Title Update/
+!/skate 3 files/DLC/
+/skate 3 files/ISO/*
+/skate 3 files/Title Update/*
+/skate 3 files/DLC/*
+!/skate 3 files/*/README.txt
+# Your own machine's files: saves, profile, config, caches, the online release key.
+/local/
+# Pinned third-party downloads made by SETUP (ReXGlue SDK, its disassembler source).
+/.deps/

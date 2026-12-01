@@ -1,0 +1,10 @@
+{
+ "comment": "Third-party downloads SETUP fetches into .deps/ (never committed). Each is pinned: a zip by its SHA-256, a source folder by the SHA-256 of its file list (path + file SHA-256, sorted), since GitHub may re-compress source archives. research/DEV_SETUP.md.",
+ "rexglue-disasm": {
+  "why": "ReXGlue's binutils-derived PowerPC / VMX128 disassembler source (GPL), built into skate3_ppc_listing for the TU3 listings the physics transcriptions are made from.",
+  "url": "https://github.com/rexglue/rexglue-sdk/archive/refs/tags/v0.10.0.zip",
+  "subfolder": "thirdparty/disasm",
+  "content_sha256": "4a3606f46aa7d8e7d475a099d26744c12b9d084caffdaa0dd81d06c88ed0c01f",
+  "dest": "rexglue-disasm-0.10.0"
+ }
+}

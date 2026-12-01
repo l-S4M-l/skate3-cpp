@@ -89,16 +89,16 @@
         {
           "path": "default.xex + original TU3 STFS package (or retail default.xexp)",
           "status": "retail-direct",
-          "producer": "Owner's Xbox 360 disc and TU3 package; tools/deck_viewer/retail_tu3.cpp maps original bytes at runtime via ReXGlue SDK 0.10.0 and the native STFS reader",
-          "used_by": "Career profile stats and personal-best table, loading stats, crossbar, ScoreModule",
-          "verification": "Release skate3_retail_stats_tests with original default.xex, TU3 package and BIG directory passed; see research/RETAIL_STATS.md. Legacy explicit mapped image and other consumers remain."
+          "producer": "Owner's Xbox 360 disc and TU3 package; tools/deck_viewer/retail_tu3.cpp maps the original bytes at run time with the in-repo XEX2 reader (xex/, research/XEX_READER.md) and the native STFS reader",
+          "used_by": "Career profile stats and personal-best table, loading stats, crossbar, ScoreModule, the living-world / FTL leader scorable names, the iPod / DJ song tables, the water colours",
+          "verification": "ctest xex_reader_tu3_image (image SHA-256 f4aa113e / body 2a7153dd from tools/setup/known_files.json, byte-identical to ReXGlue 0.10.0) and retail_stats_tu3 (stats, crossbar, frontend files from the mapped image); research/XEX_READER.md"
         },
         {
           "path": "private/menu/tu3-mapped.bin",
           "status": "scripted",
-          "producer": "tools/prepare_tu3.py -> skate3_xex_dump (ReXGlue SDK v0.10.0 win-amd64, sha256 ad4485da853fbe932e9f5dbb643f9b5fe85dc73775ebbad4df6879fe6df0c11b, in private/tools/rexglue-sdk; build: cmake -S . -B work/rex-dump-build -DSKATE3_BUILD_REX_DUMP=ON -Drexglue_DIR=<sdk>/win-amd64/lib/cmake/rexglue, target skate3_xex_dump)",
-          "verification": "body SHA-256 from 0x82001000 matches the recorded image; the first page holds loader header fields that differ between ReXGlue builds (34 bytes)",
-          "used_by": "tools/deck_viewer/challenge_ai_lines.hpp load_scorables: the FTL leader's recorded trick class / name (scorable table 0x820862A8) at mission accept; tools/deck_viewer/scoring_retail.hpp load_scorable_catalog: the TU3 ScoreModule port's gScorableInfo (ids, convert links, categories, trick types, names; research/SCORING_1TO1.md); scoring is off when the image is missing"
+          "producer": "tools/prepare_tu3.py -> skate3_xex_dump (the in-repo XEX2 reader, every build makes it); the build's own copy is build/<preset>/generated/tu3/tu3-mapped.bin (cmake/Skate3GameFiles.cmake)",
+          "verification": "SHA-256 f4aa113e and body 2a7153dd (tools/setup/known_files.json); older ReXGlue dumps differ in 34 bytes of the first page (kernel variable-import slots), research/XEX_READER.md",
+          "used_by": "Nothing in the game since branch xex-reader (it maps default.xex + TU3 itself). Research tools that take an image file: tools/menus/export_menu_data.py, tools/cas/export_freeplay_roster.py, tools/livingworld/aipath_data.py, tools/listing_interpreter, the build's TU3 code generation and the scoring / grind tests (the build's copy)"
         },
         {
           "path": "src/generated/*.inc (9 transcribed TU3 functions)",
@@ -259,6 +259,16 @@
           "producer": "tools/prepare_retail_water.py"
         },
         {
+          "path": "data/content/marquee.big (recipe/marquee/<recipe>.xml, marquee/model/<recipe>/<Slot>/*.rx2, marquee/texture/*.rx2), data/big/db.big + shaders_final.big (native banks)",
+          "status": "retail-direct",
+          "used_by": "the Free Play / pro skaters: tools/deck_viewer/marquee_skater.hpp builds each one (parts, textures, native banks, his own S3SKTR09 board) at run time into the cache private/cas/marquee/<recipe>.* (rebuilt when marquee.big changes); replaces private/npcs/pros_f, npcs/native-inputs and npcs/boards (tools/cas/convert_fingers.py, export_pro_materials.py, export_pro_boards.py) for the picker and gameplay; check: marquee_skater_tests (all 41 roster recipes)"
+        },
+        {
+          "path": "src/generated/character_native.glsl + private/character-native-programs.json (16 programs: the 12 Edit Skater ones + defaulthair, defaulthair_ropa, defaultcharacter_ropa, defaultcharacter_light for the pros)",
+          "status": "manual",
+          "producer": "tools/generate_character_shader.py <shader-math bundle> private/character-native-inputs.json src/generated/character_native.glsl <scratch>/private/x.s3matx --extra-programs cac_alpha,cac_cloth,cac_cloth_ropa,cac_face,cac_hair,cac_hair_ropa,cacstamp_cloth,cacstamp_cloth_ropa,cacstamp_shift,cacstamp_skin,character_skin,defaultcharacter,defaulthair,defaulthair_ropa,defaultcharacter_ropa,defaultcharacter_light --programs-meta <scratch>/private/character-native-programs.json (research/FREEPLAY_CHARACTERS.md)"
+        },
+        {
           "path": "src/generated/{character,world,shadow}_native.glsl",
           "status": "manual",
           "producer": "tools/generate_*_shader.py"
@@ -290,6 +300,21 @@
           "used_by": "the Create-A-Skater part thumbnails (viewer/examples/pause_menu_host.hpp cas_image_bytes; replaces private/menu/cas/thumbs from tools/cas/cas_export.py)"
         },
         {
+          "path": "the Skate.Create pack creator_00000000.big: data/unlocks/creator0_product00000000.unlock (DLC_PRODUCT,CCF0007) and data/fe/source/screens/replay2/replay_editor3.* / replay_help2.*",
+          "status": "retail-direct",
+          "used_by": "the Replay Editor's Skate.Create variant (TU3 screens 71 / 74): assets::dlc_unlock_granted, the DLC fallback of PauseMenuHost's movie loader, assets/src/replay_editor.cpp (research/REPLAY_EDITOR_SKATE_CREATE.md)"
+        },
+        {
+          "path": "data/big/db.big (fe_locations field 786A2D24F475342B, with the DLC packs' vaults) and data/big/fedynamic.big (data/fe/source/images/locations/*.rx2), then the DLC packs' data/fe/source/images/locations",
+          "status": "retail-direct",
+          "used_by": "the Challenge Map details panel's location photo (assets/src/challenge_map.cpp challenge_map_location_image, viewer/examples/pause_menu_host.hpp map_photo; research/CHALLENGE_MAP_PANEL.md)"
+        },
+        {
+          "path": "data/big/fedynamic.big (data/fe/source/images/skatepark/*.rx2) and the DLC packs' data/fe/source/images/skatepark",
+          "status": "retail-direct",
+          "used_by": "the skate.Park > New Park (Park Setup) template pictures, DLC lots included (viewer/examples/pause_menu_host.hpp load_park_setup_pictures; research/PARK_SETUP_PICTURES.md; replaces work/retail-ui/authored/source/images/skatepark)"
+        },
+        {
           "path": "work/retail-ui/*",
           "status": "scripted-external",
           "producer": "tools/prepare_pause_menu.py (imports tools.owned_game.big.BigArchive from sibling Rust reference)",
@@ -298,15 +323,27 @@
           "used_by": "mission UI movies: hud2/actionoverlay2 and challenge/challenge_signup (required mission entry), hud2/trickdisplay2, hudcentral, hudobjective2, huddistance, hudtimer, and hudComponents/endchallenge_small/challengefailed_small (results)"
         },
         {
+          "path": "Learn > Trick Guide: data/big/db.big (scoring_trickcategory / scoring_tricksubcategory / scoring_trick, trickbook_camera_tracks), data/big/miscload.big (data/content/world/models/DIST_TrickGuide.rx2 + _Textures.rx2), data/big/scene.big (data/scene/ice_000.bin ViewScene camera takes, data/scene/trickguide/*.abin clips)",
+          "status": "retail-direct",
+          "used_by": "assets/src/pause_submenus.cpp (TrickGuideScreen: the menu, clips and camera tracks; private/menu/trickguide.txt is only the HOST fallback without db.big), assets/src/trick_guide.cpp (the stage, the camera tracks), tools/deck_viewer/main.cpp (the demonstration on the stage). research/TRICK_GUIDE.md",
+          "verification": "skate3_trick_guide_tests: 21 ViewScene tracks (lens, TIME_SCALE, TrickGuideLoop boundaries, selectors), the stage (7 materials, 1122 triangles), the clip entries"
+        },
+        {
           "path": "private/menu/*",
           "status": "manual",
           "producer": "tools/menus, tools/cas/export_freeplay_roster.py"
         },
         {
-          "path": "Edit Skater / Create-A-Skater: data/big/db.big (skatercollections cac_* / sponsor / camera_shots classes), data/big/miscload.big (data/content/world/models/DIST_CreateSakter.rx2 + _Textures.rx2; data/anim/gesture/cac_<gender>_<gesture>.abin), data/anim/cac_edit_male.abin + cac_edit_female.abin (else the same retail file under --anim-assets private/stock/data/anim), data/content/createacharacter.big + DLC packs",
+          "path": "Edit Skater / Create-A-Skater: data/big/db.big (skatercollections cac_* / sponsor / camera_shots classes), data/big/miscload.big (data/content/world/models/DIST_CreateSakter.rx2 + _Textures.rx2; data/anim/gesture/cac_<gender>_<gesture>.abin), data/anim/cac_edit_male.abin + cac_edit_female.abin (else the same retail file under --anim-assets private/stock/data/anim), data/content/createacharacter.big + DLC packs (the part table from the chosen cas_db_*.recipe, as CACPartDB::Initialize; models / LODs / material textures from its .xml twin)",
           "status": "retail-direct",
           "used_by": "assets/src/cas_attrib.cpp (AttribDb), assets/src/cas_set.cpp (the set), tools/deck_viewer/cas_bank.hpp (waiting / posture loops, gestures, posture poses), cas_sources.cpp / cas_live_skater.hpp (parts). Replaces private/menu/cas/attrib.txt + parts.txt + gestures/, private/cas/CreateSkater.skate, private/cas/*.clip (tools/cas/cas_export.py, pack_createskater.py, bake_*.py); the runtime no longer runs tools/cas/cas_build.py",
-          "verification": "skate3_cas_retail_tests: 612 collections / 13496 fields identical to attrib.txt, the set field-identical to CreateSkater.skate (7 materials, 17 textures' texels, 170 vertices bit-identical); skate3_cas_bank_tests: 8 loops, 88 gesture clips, 2 posture tables bit-identical to the baked files. research/CREATE_A_SKATER.md 'Runtime data'"
+          "verification": "skate3_cas_retail_tests: 612 collections / 13496 fields identical to attrib.txt, the set field-identical to CreateSkater.skate (7 materials, 17 textures' texels, 170 vertices bit-identical); skate3_cas_bank_tests: 8 loops, 88 gesture clips, 2 posture tables bit-identical to the baked files. research/CREATE_A_SKATER.md 'Runtime data'; skate3_cas_dlc_tests: the .recipe part tables (4593 / 5094 records) equal the .xml rows minus the two pedestrian_low variants, spellings and part hacks aside (research/CAS_PART_TABLE.md)"
+        },
+        {
+          "path": "Cloth / hair (TU3 ROPA): data/big/miscload.big (data/ropa2/0x<part model id>.r2b, ROPA2FILE_0.5), data/big/db.big (skatercollections animation 'ropa' tuning curves), the part models' RX2 (0x00EB000D model id, the position's w, the 11:11:10 normal) from createacharacter.big / marquee.big; runtime cache <bundle stem>.ropa (S3ROPA02) beside the built .s3skater bundles",
+          "status": "retail-direct",
+          "used_by": "assets/src/ropa.cpp (parse_r2b, load_tuning, SkaterCloth, the sidecar), assets/src/cas_part_geometry.cpp, tools/deck_viewer/cas_live_skater.hpp + marquee_skater.hpp (write the sidecar), viewer/src/debug_viewer.cpp (apply_character_cloth). The sidecar is a cache the game writes itself from the retail files when it builds a skater; without it the builders rebuild (research/CLOTH_HAIR.md)",
+          "verification": "skate3_ropa_tests: all 141 r2b parse to their exact size, every particle pair packed once with no particle twice per octet, the db.big curves, all 47 createacharacter + 44 marquee *_ropa parts map every particle, a simulated shirt stays on the skater, the sidecar round-trips and is ignored for another build"
         },
         {
           "path": "private/mission-data/*",
@@ -339,6 +376,21 @@
           "path": "private/livingworld/*",
           "status": "manual",
           "producer": "tools/livingworld/*"
+        },
+        {
+          "path": "data/big/db.big class livingworld_entity_animation (collections default, female, bum, zombie: the tLocomotionSpeedIntentMapping rows 9C9A4F2CB1CC45DE, the clip keys with their Anim::tAnimAttributes branch windows, the recovery time A062915263CE2BEC)",
+          "status": "retail-direct",
+          "used_by": "tools/deck_viewer/living_world_locomotion.hpp AnimSet::load via living_world_system.hpp System::load_animation_sets (main.cpp, with --living-world): the pedestrians' locomotion and reaction clips, read at startup; without db.big AnimSet::builtin (a copy of the default rows and core keys) is used. The pedestrian motion graph (miscload.big data/state/livingworldentities/pedestrian/MotionGraph_Pedestrian.xml) is ported as code, not read (research/LIVING_WORLD.md \"Bug pass 2026-11-12\")."
+        },
+        {
+          "path": "data/big/db.big classes livingworld_entity_takedown (zombie: the Anim::tAnimTakedown records 76AC331FBD5803FF, lagTime 98DA4760B3C62ED7, pedWidth 8B45CA8123AD04D4), livingworld_entities_chase (zombie, pedestrians: escape distance 240EB11A0CB469C3, takedown limit 78E2E1B19721FD4E), livingworld_moodeventcategories (zombiemode: audibility D16BF47CF5417C44), post_fx (colour_matrix_zombiemode)",
+          "status": "retail-direct",
+          "used_by": "zombie mode (research/LIVING_WORLD.md \"Second pass 2026-11-12b\"): tools/deck_viewer/living_world_system.hpp System::load_chase_data (the zombies' chase and takedown), viewer/src/debug_viewer.cpp load_park_postfx / set_zombie_look (the yellow grade); read at startup, the chase rows fall back to the retail values and the takedown / grade are off when db.big lacks them. The attack states of miscload.big data/state/livingworldentities/pedestrian/motiongraph/motiongraph_takedown.xml and template/attack.xml are ported as code (kAttackStates)."
+        },
+        {
+          "path": "data/big/db.big class characters_marquee (every leaf record: layout byte +9 Hash_9A19F602E62EC9E0 = usable as an ambient AI skater, Hash_46437782A3CDBAEA teammate, Hash_31A41CDD1EE6C5AC community skater, recipe 6C9F05D8DBE7A492, Hash_A43E91B7F8380244 regular stance) + data/content/marquee.big (the cast's recipes, part models, textures, boards)",
+          "status": "retail-direct",
+          "used_by": "the living world's ambient AI skaters and Call Skater's pros (research/LIVING_WORLD.md \"Third request 2026-11-12c\"): tools/deck_viewer/main.cpp ambient_skater_pool reads the pool at startup (31 pros, Cuz, Seb), marquee_recipe_model builds a cast of 5 through tools/deck_viewer/marquee_skater.hpp into the cache private/cas/marquee/<recipe>.* (model, native banks, own board); viewer/src/debug_viewer.cpp attaches each built skater's own maps. Replaces private/livingworld/aiskaters (tools/livingworld/convert_aiskaters.py), which only the --lw-test-ai test flag still reads; without db.big or marquee.big no ambient AI skater spawns (logged)."
         },
         {
           "path": "data/big/scene.big",

@@ -181,8 +181,12 @@ public:
 
     const std::vector<std::pair<unsigned, GestureRecognizer>>& recognizers() const { return recognizers_; }
     const std::optional<std::string>& held_pattern() const { return held_pattern_; }
+    // ==== trick analyzer ==== the last publish's samples per stick ([0] left, [1] right): Y negated, dead zone applied, as
+    // PlayerInput::UpdateInput 826962D8 push_fronts them into mSticksInputHistory.
+    const std::array<std::array<float, 2>, 2>& samples() const { return samples_; }
 
 private:
+    std::array<std::array<float, 2>, 2> samples_{};
     std::vector<std::pair<unsigned, GestureRecognizer>> recognizers_;
     std::array<std::uint8_t, 2> maximum_misses_;
     // Only Kickflip/Heelflip/N_Kickflip/N_Heelflip are retained; never cleared.

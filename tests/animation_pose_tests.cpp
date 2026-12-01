@@ -7,6 +7,7 @@
 #include <iostream>
 #include <sstream>
 #include <iomanip>
+#include <random>
 using namespace skate3;using namespace skate3::research;
 namespace {
 unsigned checks{};float f(std::uint32_t w){return std::bit_cast<float>(w);}std::uint32_t u(float x){return std::bit_cast<std::uint32_t>(x);}
@@ -14,7 +15,8 @@ void require(bool b,const char* name){++checks;if(!b)throw std::runtime_error(na
 template<class F>void rejects(F action,const char* name){bool bad=false;try{action();}catch(const std::exception&){bad=true;}require(bad,name);}
 BoardPose identity(){return {VectorWords{u(1),0,0,0},VectorWords{0,u(1),0,0},VectorWords{0,0,u(1),0},VectorWords{}};}
 void unit(){
-    const auto path=std::filesystem::temp_directory_path()/"skate3-animation-pose-tests.txt";
+    // One file per run: animation_pose_candidate and animation_pose_stock run this exe in parallel under ctest -j.
+    const auto path=std::filesystem::temp_directory_path()/("skate3-animation-pose-tests-"+std::to_string(std::random_device{}())+".txt");
     const auto save=[&](const std::string& text){std::ofstream out(path);out<<text;};
     const std::string header="S3POSE02\nREFERENCE RIG_TPOSE\nSOURCE "+std::string(64,'a')+"\n";
     std::ostringstream sample;sample<<"FRAME ";

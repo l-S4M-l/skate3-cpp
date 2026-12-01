@@ -10,8 +10,27 @@
 
 using namespace skate3;
 using namespace skate3::research;
+// ==== water ==== the camera positioner's surface mask {0, 0, 0, 0x1000} (research/WATER.md): a water sheet (type 12) over a type-1
+// floor; the masked line passes the water and stops on the floor, the plain query (drop predictor, avoidance) stops on the water.
+int water_mask_check() {
+    const auto tri = [](float y, std::uint16_t surface) { Triangle t; t.points = {Vec3{-5, y, -5}, Vec3{-5, y, 5}, Vec3{5, y, -5}}; t.surface = surface; t.has_surface = true; return t; };
+    CollisionAsset asset;
+    asset.triangles = {tri(0.f, static_cast<std::uint16_t>((12u << 7) | 0x37u)), tri(-1.f, static_cast<std::uint16_t>((1u << 7) | 0x04u))};
+    const CollisionWorld world(std::move(asset));
+    const auto plain = fat_line_query(world, {-1, 2, -1}, {-1, -3, -1}, 0.1f);
+    const auto masked = fat_line_query(world, {-1, 2, -1}, {-1, -3, -1}, 0.1f, &kCameraPositionerSurfaceMask);
+    int fail = 0;
+    if (!plain || plain->triangle != 0) { std::puts("water mask: the plain query must stop on the water"); ++fail; }
+    if (!masked || masked->triangle != 1) { std::puts("water mask: the camera positioner query must pass the water"); ++fail; }
+    for (std::uint32_t type = 0; type < 32; ++type)
+        if (line_surface_masked(kCameraPositionerSurfaceMask, static_cast<std::uint16_t>((type << 7) | 0x04u)) != (type == 12u)) { std::printf("water mask: type %u\n", type); ++fail; }
+    std::printf("camera water mask: %s\n", fail ? "FAILED" : "ok");
+    return fail;
+}
+
 int main(int argc, char** argv) {
-    if (argc < 2) { std::puts("need SWEEP_RUST.txt"); return 2; }
+    if (water_mask_check() != 0) return 1;
+    if (argc < 2) { std::puts("need SWEEP_RUST.txt for the Rust comparison"); return 0; }
     std::ifstream in(argv[1]);
     std::string line;
     std::size_t cases = 0, hit_cases = 0, flag_mismatch = 0, value_mismatch = 0;

@@ -1,0 +1,1664 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// ==== career story ==== (research/CAREER_STORY.md) The running challenge's RETAIL state graph in the game.
+//
+// TU3's challenge is its state graph (db.big `challenge_stategraph`, Lua 5.1 handlers): setup, countdown, the running state,
+// result, the end dialog, cleanup, Challenge.CompleteChallenge. challenge::Runtime runs that graph and challenge::Managers
+// keeps what its natives can observe; this class is the game side (challenge::Host): it starts the graph when the mission
+// host accepts a challenge, feeds it the game's messages (wipeout, trigger volumes, the end dialog's answer), and turns what
+// the graph asks for into what the deck viewer already has (MissionHost's objective HUD / callouts / result edges, and the
+// state main.cpp reads below).
+//
+// The objective predicates keep running in MissionHost's own missions::ObjectiveRuntime on the real telemetry; Managers
+// adopts that runtime, so the graph sees objectiveactivate / objectivecomplete / allobjectivecomplete / objectivefailed
+// exactly as it does headless (skate3_challenge_run).
+//
+// What is not acted on yet is logged once per native as `CHALLENGE_HOST not acted on: Module.Function`.
+#pragma once
+#include "mission_host.hpp"
+#include "skate3/assets/challenge_db.hpp"
+#include "skate3/challenge/managers.hpp"
+#include "skate3/challenge/natives.hpp"
+#include "skate3/challenge/runtime.hpp"
+#include <algorithm>
+#include "skate3/assets/hud_leaderboard.hpp"
+#include "skate3/assets/hud_dpo.hpp"
+#include "skate3/assets/end_challenge.hpp"
+#include "skate3/assets/hud_timer.hpp"
+#include <array>
+#include <cstring>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace skate3::viewer::host {
+
+class ChallengeBridge final : public challenge::Host {
+public:
+    // HUD2.Show*CentralMessage: the HAL key, HUD2.eMessageColour (White 0, Red 1, Green 2), HUD2.eMessageAudioHook (Default 0,
+    // Fail 1, Success 2, Owned 3).
+    // `args`: the values for the text's {0..} placeholders (ShowCentralMessage / ShowModifiedCentralMessage pass them one by
+    // one, ShowCustomCentralMessage as one comma list).
+    struct Central { std::string key; int colour{}; int audio{}; bool modified{}; std::vector<std::string> args; };
+    // FrontEnd.OpenContinueRetryDialog(won, killed) with the slots FrontEnd.SetEndChallengeOption stored (eSk8BEEndMissionOptions).
+    struct EndDialog { bool won{}, killed{}; std::vector<int> options; std::string title;
+                       int photos{-1}; }; // >= 0: FrontEnd.OpenPhotoSelection(n), the photo picker with n shots
+    enum class Choice { continue_, retry, quit };
+
+    ChallengeBridge(const assets::ChallengeDb& db, const missions::Catalog& catalog, MissionHost& host, bool trace = false)
+        : db_(db), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), trace_(trace) {
+        managers_.set_catalog(&catalog);
+        host_.set_graph_flow(true);
+        runtime_.trace = trace;
+        runtime_.log = [this](std::string_view text) { std::cout << "CHALLENGE_GRAPH [" << runtime_.frame() << "] " << text << std::endl; };
+        runtime_.on_shutdown = [this](challenge::Activity& gone) {
+            managers_.shutdown(gone);
+            if (&gone == activity_) activity_ = nullptr;
+        };
+        runtime_.on_complete = [this](challenge::Activity& activity, int type, bool is_main) {
+            if (is_main && &activity == activity_) finished_ = type; // handled after this update (the handler is still running)
+        };
+        seen_accepts_ = host_.accepts();
+        host_.set_accept_hook([this] { watch_accepts(); }); // the graph starts before the host evaluates the accepted challenge
+    }
+    ~ChallengeBridge() override { host_.set_accept_hook({}); }
+
+    // The career's stored completion of a challenge (0 none, 1 Owned, 2 Killed), for Progression.GetChallengeCompletionType.
+    std::function<int(std::string_view)> completion_type;
+    // ==== career story ==== ChallengeSpeech.PlaySkaterSpeech: the speech character (eSk8Characters) of skater `index` (0 the player)
+    std::function<int(int)> skater_speech_character;
+    // The state graphs (by name: "objectives_shared", "tutorials" ...) the bridge runs; empty = every graph.
+    void set_driven_graphs(std::set<std::string> names) { driven_ = std::move(names); }
+    bool running() const { return running_; }
+    const std::string& id() const { return id_; }
+    std::string state() const { return activity_ ? activity_->graph.state_name() : std::string{}; }
+    challenge::Runtime& runtime() { return runtime_; }
+    challenge::Managers& managers() { return managers_; }
+
+    // Real time since the last call: the challenge system runs at 60 Hz (timers count sim frames), also while the end dialog
+    // has the simulation paused (the dialog's answer is a message). Call once per presented frame, after MissionHost::step.
+    void advance(float seconds) {
+        watch_accepts();
+        if (!running_) return;
+        accumulator_ += seconds;
+        int steps = 0;
+        while (accumulator_ >= kStep && steps < 4 && running_) {
+            accumulator_ -= kStep;
+            ++steps;
+            tick();
+        }
+        if (accumulator_ > 4 * kStep) accumulator_ = 0.f; // a hitch: drop the backlog
+    }
+
+    // The same on the simulation's clock: one challenge tick per simulation tick (`sim_ticks` is the simulation's running
+    // 60 Hz tick count), so timers agree with the game however long a frame takes; while the simulation stands still (the
+    // graph's own pause under the end dialog) real time carries it.
+    void advance(std::uint64_t sim_ticks, float seconds) {
+        watch_accepts();
+        const std::uint64_t passed = ticks_known_ && sim_ticks > seen_ticks_ ? sim_ticks - seen_ticks_ : 0;
+        seen_ticks_ = sim_ticks;
+        ticks_known_ = true;
+        if (!running_) return;
+        if (passed == 0) {
+            accumulator_ += seconds;
+            for (int steps = 0; accumulator_ >= kStep && steps < 4 && running_; ++steps) {
+                accumulator_ -= kStep;
+                tick();
+            }
+            if (accumulator_ > 4 * kStep) accumulator_ = 0.f;
+            return;
+        }
+        accumulator_ = 0.f;
+        for (std::uint64_t i = 0; i < passed && i < 8 && running_; ++i) tick();
+    }
+
+    // ---- the game's answers ---------------------------------------------------------------------------------------------
+    // The end dialog's choice. Continue / Quit: EndChallengeOptions::OnOutroDone posts cMsgHUDContinue (the graph maps a lost
+    // result to Abandoned). Retry: cActivityManager::RestartMainChallenge, then cMsgHUDRetry (825F1A08).
+    void end_choice(Choice choice) {
+        if (!running_) return;
+        std::cout << "CHALLENGE_HOST end dialog: " << (choice == Choice::retry ? "Retry" : choice == Choice::quit ? "Quit" : "Continue") << std::endl;
+        if (choice == Choice::retry) {
+            runtime_.restart_main();
+            runtime_.post(challenge::Message{challenge::hash32("cMsgHUDRetry"), {}});
+            new_attempt();
+        } else {
+            runtime_.post(challenge::Message{challenge::hash32("cMsgHUDContinue"), {}});
+        }
+    }
+    // The pause menu's Quit Challenge: cMsgAbandonChallenge (global/abandonchallenge: quit speech, `complete` as Abandoned).
+    bool quit() {
+        if (!running_) return false;
+        std::cout << "CHALLENGE_HOST Quit Challenge: abandonchallenge" << std::endl;
+        runtime_.post(challenge::Message{challenge::hash32("cMsgAbandonChallenge"), {}});
+        return true;
+    }
+    // The pause menu's Restart Challenge: RestartMainChallenge (restartchallenge).
+    bool restart() {
+        if (!running_) return false;
+        std::cout << "CHALLENGE_HOST Restart Challenge: restartchallenge" << std::endl;
+        runtime_.restart_main();
+        new_attempt();
+        return true;
+    }
+
+    // A challenge AI skater (slot 1..: the leader, race opponents): where it is this tick and how long it still needs to
+    // the end of its path. Its trigger-volume crossings are posted like the player's (TU3 tests every skater), and
+    // Race.GetEstimatedTimeToFinish answers from `seconds_to_finish`.
+    void set_rider(int player, missions::Point position, float seconds_to_finish) {
+        if (player > 0) riders_[player] = {position, seconds_to_finish};
+    }
+    void clear_riders() { riders_.clear(); player_eta_.reset(); }
+    // ==== career story ==== the player's estimated time to finish (Race.GetEstimatedTimeToFinish(0)): the race graph ranks every
+    // racer by it every 1.5 s (RacePassTimerUpdate; the position HUD). Unset it answered 1 s, so the player was always first.
+    void set_player_eta(std::optional<float> seconds) { player_eta_ = seconds; }
+
+    // ---- what the game reads --------------------------------------------------------------------------------------------
+    bool pinned(int player) const { return pinned_.contains(player); }           // AI.PinAI / UnpinAI (0 = the player)
+    bool spawned(int player) const { return spawned_.contains(player); }         // AI.SpawnAIAtLocation / UnspawnAI
+    bool path_started(int player) const { return started_.contains(player); }    // AI.StartPath
+    bool simulation_paused() const { return running_ && sim_paused_; }           // Pause.PauseSimulation
+    bool pause_menu_enabled() const { return !running_ || pause_menu_; }         // Pause.Enable / DisablePauseMenuAndBackpack
+    // ==== career story ==== SessionMarker.Disable / EnableSetSessionMarker and Disable / EnableUseSessionMarker (0x82D4E4E0 / 488,
+    // 0x82D4E590 / 538, RECOVERED: the challenge teleport manager's per-activity overrides: while one is on the player can not set /
+    // use a marker); SetSessionMarker (0x82D4E3D8: a marker at the player as he stands) and ClearSessionMarker (0x82D4E400).
+    bool marker_set_allowed() const { return !running_ || !marker_set_blocked_; }
+    bool marker_use_allowed() const { return !running_ || !marker_use_blocked_; }
+    bool take_marker_set() { return std::exchange(marker_set_request_, false); }
+    bool take_marker_clear() { return std::exchange(marker_clear_request_, false); }
+    bool component_visible(int component) const { // HUD2.Show (HUD2.eHUDComponent)
+        const auto it = components_.find(component);
+        return it != components_.end() && it->second;
+    }
+    std::optional<float> timer_seconds() const { return seconds_of(hud_timer_); }         // HUD2.StartTimer
+    std::optional<float> countdown_seconds() const { return seconds_of(hud_countdown_); } // HUD2.StartCountdown
+    std::optional<Central> take_central() {
+        if (centrals_.empty()) return std::nullopt;
+        auto out = std::move(centrals_.front());
+        centrals_.pop_front();
+        return out;
+    }
+    std::optional<EndDialog> take_end_dialog() { return std::exchange(end_dialog_, std::nullopt); }
+    // Personal bests the graph stored since the last call (ChallengeStatus.SetHighScore).
+    std::vector<std::pair<std::string, float>> take_high_scores() { return std::exchange(high_scores_, {}); }
+    // The challenge ended through the graph's `complete` state since the last call: 1 Owned, 2 Killed, 0 Abandoned
+    // (Challenge.EActivityCompletionType).
+    std::optional<int> take_finished() { return std::exchange(reported_, std::nullopt); }
+    // The check tool's stand-in for the player's scoring feed: the score Trick.GetCompletedSequenceScore(0) answers next.
+    void test_sequence(float score) {
+        last_sequence_score_ = score;
+        last_sequence_grind_ = last_grind_ = score; // (a grind-distance accumulation reads the sequence's grind length)
+        // the simulation's messages of a landed sequence (a contest scores the player through these, inside a spot volume)
+        const float frame = static_cast<float>(runtime_.frame());
+        const bool spot = activity_ && activity_->graph.name == "contest_shared" && !contest_spots_.empty();
+        if (spot) runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerEnterCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", 0.f}}});
+        sequence_grinds_ = sequence_airs_ = 1;
+        runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", 0.f}}});
+        runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
+                                         {{"PlayerID", 0.f}, {"SequenceScore", score}, {"StartVisualGameTick", frame}, {"StartTick", frame}, {"TotalTrickCount", 3.f},
+                                          {"StoredTrickCount", 3.f}, {"Wipedout", false}, {"UsedSessionMarker", false}, {"StartSimGameTick", frame}}});
+        if (activity_ && activity_->graph.name == "contest_shared") { // the metric rounds: an air and a grind of that size
+            last_air_height_ = last_air_distance_ = score;
+            runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
+            runtime_.post(challenge::Message{challenge::hash32("cMsgGrindCompleted"),
+                                             {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", score}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
+        }
+        if (spot) runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerExitCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", 0.f}}});
+    }
+
+    // ---- challenge::Host ------------------------------------------------------------------------------------------------
+    void request(const challenge::Request& r) override {
+        if (trace_) print(r);
+        const std::string& n = r.name;
+        if (n == "AI.PinAI") {
+            pinned_.insert(integer(r, 0));
+            if (pro_run_ && pro_run_->id == integer(r, 0)) pro_run_.reset(); // end_run pins the skater whose turn it was
+            return;
+        }
+        // The 1-Up graph only SETS the opponent's strength: which recorded path set it follows and a multiplier on its scores.
+        if (n == "AI.SetPreferredAIPathSkillLevel") { ai_level_[integer(r, 0)] = integer(r, 1); return; }
+        if (n == "AI.SetScoreBiasMultiplier") { ai_bias_[integer(r, 0)] = real(r, 1, 1.f); return; }
+        if (n == "AI.UnpinAI") { pinned_.erase(integer(r, 0)); return; }
+        if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); return; }
+        if (n == "NIS.EnterNISUsingDefinition" && presents_nis) {
+            nis_queue_.push_back({-1, text(r, 0)});
+            nis_kill_ = false;
+            if (r.args.size() >= 11) nis_overrides_[text(r, 0)] = {real(r, 5), real(r, 6), real(r, 7), real(r, 8), real(r, 9), real(r, 10)};
+            else nis_overrides_.erase(text(r, 0));
+            return;
+        }
+        if (n == "NIS.KillNIS" && presents_nis) { nis_kill_ = true; return; }
+        // ChallengePresentation.StartPresentation(group id, event...): each event is a tChallengePresentationEvent {type, arg1,
+        // arg2} (argument words into the record's string pool). Type 5 is a cutscene (arg1 = the scene name): it is queued and
+        // ==== career story ==== a challenge voice line (Managers: every ChallengeSpeech native ends here): character, id, param
+        // ==== career story ==== Trigger.ResetTriggerVolumeState(volume): the volume forgets who is inside, so a skater who
+        // already stands in it enters it again on the next test (contest_shared run_round calls it for every spot volume: a
+        // sequence scores only after triggerentercollision set hitSpotVol, and at the Maloof park the round starts inside
+        // the spot). INFERRED from the script's use; the native itself is not traced.
+        // ==== career story ==== Online.SwitchCamera(id) / ChallengeManager.SwitchCamera(id): the gameplay camera goes to that
+        // skater (a 1-Up: the competitor whose turn it is; the local player's id gives it back)
+        if (n == "Online.SwitchCamera" || n == "ChallengeManager.SwitchCamera") {
+            camera_skater_ = integer(r, 0);
+            return;
+        }
+        if (n == "Trigger.ResetTriggerVolumeState") {
+            if (!r.args.empty() && std::holds_alternative<challenge::U64>(r.args[0])) {
+                const auto volume = std::get<challenge::U64>(r.args[0]).value;
+                for (auto it = inside_.begin(); it != inside_.end();) it = it->first.second == volume ? inside_.erase(it) : std::next(it);
+                reset_volumes_.insert(volume);
+            }
+            return;
+        }
+        // RECOVERED (0x82843C58 -> ChallengeAudioManager::PlaySkaterSpeech 82D54658): PlaySkaterSpeech(index, id): index 0 the
+        // player (eSk8Character_Player 0), else the skater's characters_marquee eSk8Characters (+12; Unknown 0x27 without one);
+        // then PlayMissionSpeech(character, id). E.g. the race's pass taunt (ChallengeSpeech.PlaySkaterSpeech(5, 908)).
+        if (n == "ChallengeSpeech.PlaySkaterSpeech") {
+            const int index = integer(r, 0);
+            const int character = index == 0 ? 0 : skater_speech_character ? skater_speech_character(index) : 0x27;
+            speech_requests_.push_back({character, integer(r, 1), -1, 104});
+            return;
+        }
+        if (n == "ChallengeSpeech.PlayMissionSpeech") {
+            speech_requests_.push_back({integer(r, 0), integer(r, 1), integer(r, 2), r.args.size() > 3 ? integer(r, 3) : 104});
+            return;
+        }
+        // ==== career story ==== a highlight reel's scene (Managers: HighlightReel.PlayScene before PlayHighlightReel): the photo
+        // challenges' photo scene at the objective's LocationOverride. It joins the cutscene queue under the reel's group; the
+        // reel's wait ("reel:<id>") lasts until it has played.
+        if (n == "HighlightReel.PlayScene" && presents_nis) {
+            const int reel = integer(r, 0);
+            const std::string scene = text(r, 1);
+            if (!scene.empty()) {
+                if (r.args.size() >= 9 && boolean(r, 2)) nis_overrides_[scene] = {real(r, 3), real(r, 4), real(r, 5), real(r, 6), real(r, 7), real(r, 8)};
+                nis_queue_.emplace_back(-(1000 + reel), scene);
+                if (trace_) std::cout << "CHALLENGE_BRIDGE reel " << reel << " scene " << scene << std::endl;
+            }
+            return;
+        }
+        if (n == "HighlightReel.PlayScene") return;
+        // ==== career story ==== a contest round's props hull (contest_shared setup_round / cleanup_round): the argument points at
+        // a tRequiredChallengeHull element, a heap string = the missions.big group. The game switches it on / off
+        // (take_hull_requests); the completion message is posted by Managers at the call.
+        if (n == "ChallengeAsset.LoadAdditionalChallengeHull" || n == "ChallengeAsset.UnloadAdditionalChallengeHull") {
+            const bool load = n == "ChallengeAsset.LoadAdditionalChallengeHull";
+            for (const auto& arg : r.args)
+                if (const auto* pointer = std::get_if<challenge::LightPointer>(&arg)) {
+                    const auto element = runtime_.element(pointer->pointer);
+                    if (element.bytes.size() < 4) continue;
+                    const std::size_t at = std::size_t(element.bytes[0]) << 24 | std::size_t(element.bytes[1]) << 16 | std::size_t(element.bytes[2]) << 8 | element.bytes[3];
+                    if (!at || at >= element.heap.size()) continue;
+                    const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
+                    const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
+                    std::string group(begin, std::find(begin, end, '\0'));
+                    for (auto& c : group) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    if (group.empty()) continue;
+                    if (trace_) std::cout << "CHALLENGE_BRIDGE " << (load ? "load" : "unload") << " additional hull " << group << std::endl;
+                    hull_requests_.push_back({std::move(group), load});
+                }
+            return;
+        }
+        // the group's wait ("presentation:<id>") lasts until its cutscenes are done. The other events are not presented here.
+        if (n == "ChallengePresentation.StartPresentation" && presents_nis) {
+            const int group = integer(r, 0);
+            for (std::size_t i = 1; i < r.args.size(); ++i)
+                if (const auto* pointer = std::get_if<challenge::LightPointer>(&r.args[i])) {
+                    const auto element = runtime_.element(pointer->pointer);
+                    if (element.bytes.size() < 8) continue;
+                    const auto word = [&](std::size_t at) { return std::uint32_t(element.bytes[at]) << 24 | std::uint32_t(element.bytes[at + 1]) << 16 | std::uint32_t(element.bytes[at + 2]) << 8 | element.bytes[at + 3]; };
+                    if (trace_) std::cout << "CHALLENGE_BRIDGE presentation group " << group << " event type " << word(0) << std::endl;
+                    if (word(0) != 5) continue;
+                    const auto at = word(4);
+                    if (!at || at >= element.heap.size()) continue;
+                    const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
+                    const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
+                    const std::string scene(begin, std::find(begin, end, '\0'));
+                    if (!scene.empty()) nis_queue_.push_back({group, scene});
+                }
+            return note(n);
+        }
+        if (n == "AI.UnspawnAI") { spawned_.erase(integer(r, 0)); started_.erase(integer(r, 0)); pinned_.erase(integer(r, 0)); return; }
+        if (n == "AI.StartPath") {
+            started_.insert(integer(r, 0));
+            if (integer(r, 0) > 0 && activity_ && activity_->graph.name == "1up") start_pro_run(integer(r, 0));
+            return;
+        }
+        if (n == "AI.RepositionAI") {
+            // ==== career story ==== (id, location, position, ...) for an AI skater: the game places its rider at slot `position`
+            // of the named locator (the round's start / wait locator); its path starts again with the next AI.StartPath.
+            if (const int id = integer(r, 0); id != 0) {
+                std::string name;
+                if (r.args.size() > 1)
+                    if (const auto* pointer = std::get_if<challenge::LightPointer>(&r.args[1])) {
+                        const auto element = runtime_.element(pointer->pointer);
+                        if (element.bytes.size() >= 4) {
+                            const std::size_t at = std::size_t(element.bytes[0]) << 24 | std::size_t(element.bytes[1]) << 16 | std::size_t(element.bytes[2]) << 8 | element.bytes[3];
+                            if (at && at < element.heap.size()) {
+                                const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
+                                const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
+                                name.assign(begin, std::find(begin, end, '\0'));
+                            }
+                        }
+                    }
+                for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                started_.erase(id);
+                if (!name.empty()) ai_teleports_.push_back({id, std::move(name), integer(r, 2)});
+                else note(n);
+                return;
+            }
+            // The accept (or a host restart) already placed the player and the leader for this attempt.
+            if (std::exchange(placed_, false)) return;
+            host_.graph_reposition();
+            seen_accepts_ = host_.accepts();
+            return;
+        }
+        if (n == "HUD2.CreateGroup" || n == "HUD2.SetActiveGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
+        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); board_.clear(); return; }
+        // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
+        // the objective box shows (graph_rows).
+        if (n == "HUD2.DPOSetTitle") { dpo_title_ = text(r, 1); return; }
+        if (n == "HUD2.DPOSetFormatType") { dpo_format_ = integer(r, 1); return; } // eDPOFormat: Ints 0, Points 1, Time 2, Distance 3, Players 4
+        if (n == "HUD2.DPOSetStatus") { dpo_status_ = integer(r, 1); return; }     // eDPOStatus: None 0, Close 1, Failed 2, Success 3, Off 4
+        if (n == "HUD2.DPOSetParams") {
+            dpo_a_ = r.args.size() > 1 ? std::optional<float>(real(r, 1)) : std::nullopt;
+            dpo_b_ = r.args.size() > 2 ? std::optional<float>(real(r, 2)) : std::nullopt;
+            return;
+        }
+        if (n == "HUD2.LeaderboardHUDReset") { board_.clear(); return; }
+        // LeaderboardHUDInit(group, menuType, numPlayers, teams = false); LeaderboardHUDSetVariantString(group, key)
+        if (n == "HUD2.LeaderboardHUDInit") {
+            board_.clear(); board_variant_.clear(); board_type_ = integer(r, 1); board_players_ = integer(r, 2);
+            board_teams_ = r.args.size() > 3 && boolean(r, 3); // ==== career story ==== a team challenge's two team rows
+            team_rows_ = {};
+            return;
+        }
+        // ==== career story ==== team challenges (session notes team-contests-report.md): Online.SetTeam(id, 1 | 2) puts a skater
+        // on a team (team 1 = the player's: the player and his teammates; team 2 = the challenge's Competitors);
+        // Teams.SetName(team, name); LeaderboardHUDSetTeamScore / SetTeamRank / SetTeamHighlight(group, team, value).
+        if (n == "Online.SetTeam") { teams_[integer(r, 0)] = integer(r, 1) - 1; return; }
+        if (n == "Teams.SetName") {
+            const int team = integer(r, 0);
+            std::string name = text(r, 1);
+            if (!name.empty() && name.front() == '#') name.erase(0, 1);
+            if (team >= 1 && team <= 2) team_names_[static_cast<std::size_t>(team - 1)] = std::move(name);
+            return;
+        }
+        if (n == "HUD2.LeaderboardHUDSetTeamScore" || n == "HUD2.LeaderboardHUDSetTeamRank" || n == "HUD2.LeaderboardHUDSetTeamHighlight") {
+            const int team = integer(r, 1);
+            if (team < 1 || team > 2) return;
+            auto& row = team_rows_[static_cast<std::size_t>(team - 1)];
+            if (n == "HUD2.LeaderboardHUDSetTeamScore") row.value = real(r, 2);
+            else if (n == "HUD2.LeaderboardHUDSetTeamRank") row.rank = integer(r, 2);
+            else row.highlight = boolean(r, 2);
+            return;
+        }
+        if (n == "HUD2.LeaderboardHUDSetVariantString") { board_variant_ = text(r, 1); return; }
+        // LeaderboardHUDSetVariantType(group, Contest.eContestType, normal): the round's type line at the bottom right of the box
+        // (user play 2026-11-15: "on street contests the challenge type doesn't show up"). RECOVERED TU3 0x828519E8: the string id
+        // is table[type] (normal: 0x83025D30), the jam table's ids being the same with "_JAM" (session notes tu3-natives-ui.md).
+        if (n == "HUD2.LeaderboardHUDSetVariantType") {
+            static constexpr std::array<const char*, 13> kTypes{"SEQUENCE", "SEQUENCE_GRAB", "SEQUENCE_GRIND", "SEQUENCE_FLIP", "SEQUENCE_FOOTPLANT",
+                "SEQUENCE_HANDPLANT", "SEQUENCE_HIPPYJUMP", "GRIND_LENGTH", "SPEED", "AIR_DISTANCE", "AIR_GRAB_TIME", "AIR_HEIGHT", "AIR_SPIN"};
+            const int type = integer(r, 1);
+            board_variant_.clear();
+            if (type >= 0 && type < static_cast<int>(kTypes.size()))
+                board_variant_ = std::string("ID_CONTEST_VARIANT_") + kTypes[static_cast<std::size_t>(type)] + (r.args.size() > 2 && !boolean(r, 2) ? "_JAM" : "");
+            return;
+        }
+        if (n == "HUD2.LeaderboardHUDSetInt" || n == "HUD2.LeaderboardHUDSetFloat") { board_[integer(r, 1)].value = real(r, 2); return; }
+        if (n == "HUD2.LeaderboardHUDSetRank") { board_[integer(r, 1)].rank = integer(r, 2); return; }
+        if (n == "HUD2.Show") {
+            const int component = integer(r, 1);
+            const bool on = boolean(r, 2);
+            components_[component] = on;
+            if (on && (component == kOwnedItHud || component == kKilledItHud) && !won_presented_) {
+                won_presented_ = true;
+                killed_presented_ = component == kKilledItHud;
+                host_.graph_won(component == kKilledItHud);
+            }
+            return;
+        }
+        if (n == "ChallengeMusic.PlayMusic") {
+            music_triggers_.push_back({integer(r, 0), r.activity && r.activity->graph.name == "race_shared"});
+            return;
+        }
+        if (n.starts_with("VisualIndicators.")) {
+            const auto pointer = [&](std::size_t i) -> const void* {
+                if (i < r.args.size()) if (const auto* p = std::get_if<challenge::LightPointer>(&r.args[i])) return p->pointer;
+                return nullptr; };
+            const auto volume = [&](std::size_t i) -> std::uint64_t {
+                if (i < r.args.size()) if (const auto* v = std::get_if<challenge::U64>(&r.args[i])) return v->value;
+                return 0; };
+            const void* group = pointer(0);
+            if (n == "VisualIndicators.AddIndicator") { indicator_groups_[group] = true; return; }
+            if (n == "VisualIndicators.AddTriggerIndicator") { if (const auto id = volume(1)) trigger_indicators_[id] = {group, integer(r, 2)}; return; }
+            if (n == "VisualIndicators.RemoveTriggerIndicator") { trigger_indicators_.erase(volume(1)); return; }
+            if (n == "VisualIndicators.RemoveByType") {
+                const int type = integer(r, 1);
+                if (type != 0) std::erase_if(trigger_indicators_, [&](const auto& t) { return t.second.group == group && t.second.mode == type; });
+                return;
+            }
+            if (n == "VisualIndicators.DeleteGroup" || n == "VisualIndicators.ClearAllIndicators") {
+                indicator_groups_.erase(group);
+                std::erase_if(trigger_indicators_, [&](const auto& t) { return t.second.group == group; });
+                return;
+            }
+        }
+        if (n == "SessionMarker.DisableSetSessionMarker") { marker_set_blocked_ = true; return; }
+        if (n == "SessionMarker.EnableSetSessionMarker") { marker_set_blocked_ = false; return; }
+        if (n == "SessionMarker.DisableUseSessionMarker") { marker_use_blocked_ = true; return; }
+        if (n == "SessionMarker.EnableUseSessionMarker") { marker_use_blocked_ = false; return; }
+        if (n == "SessionMarker.SetSessionMarker") { marker_set_request_ = true; return; }
+        if (n == "SessionMarker.ClearSessionMarker") { marker_clear_request_ = true; return; }
+        if (n == "HUD2.StartTimer") { hud_timer_ = integer(r, 1); components_[kTimerHud] = true; return; }
+        if (n == "HUD2.StartCountdown") { hud_countdown_ = integer(r, 1); components_[kCountdownHud] = true; return; }
+        if (n == "HUD2.ShowCentralMessage" || n == "HUD2.ShowCustomCentralMessage") {
+            Central message{text(r, 0), integer(r, 1), integer(r, n == "HUD2.ShowCentralMessage" ? 6 : 3), false, {}};
+            if (n == "HUD2.ShowCentralMessage") {
+                for (std::size_t i = 2; i < 6 && i < r.args.size(); ++i) message.args.push_back(shown(r, i));
+                while (!message.args.empty() && message.args.back().empty()) message.args.pop_back();
+                // the contest's round number message is the round the next run_round plays
+                if (message.key == "ID_CONTEST_CENTRALMESSAGE_ROUNDNUMBER" && !message.args.empty() && std::atoi(message.args.front().c_str()) > 0)
+                    contest_round_ = std::atoi(message.args.front().c_str()) - 1;
+            } else {
+                std::string list = shown(r, 2), item;
+                for (const char c : list) { if (c == ',') { message.args.push_back(item); item.clear(); } else item.push_back(c); }
+                if (!list.empty()) message.args.push_back(item);
+            }
+            centrals_.push_back(std::move(message));
+            return;
+        }
+        // HUD2.ShowTeamCentralMessage(key, colour, team, ...): the team contests' round banner (the team colour is not shown).
+        // RECOVERED (0x82850AF0): (key, colour, teamType, s1..s4, audioHook): FormatString(key, s1..s4). The team contests pass
+        // the local team's name as s1 ("You are on {0:s}"); it is nil when the graph's Teams table has no name yet, then the
+        // name the host knows for that team stands in (arg 2 = local team - 1: 0 the player's team, 1 the other; INFERRED).
+        if (n == "HUD2.ShowTeamCentralMessage") {
+            Central message{text(r, 0), integer(r, 1), 0, false, {}};
+            for (std::size_t i = 3; i < 7 && i < r.args.size(); ++i) {
+                auto arg = shown(r, i);
+                if (!arg.empty() && arg.front() == '#') arg.erase(0, 1); // (a '#' literal name)
+                message.args.push_back(std::move(arg));
+            }
+            while (!message.args.empty() && message.args.back().empty()) message.args.pop_back();
+            const int team = integer(r, 1);
+            if (message.args.empty() && team >= 0 && team <= 1) {
+                const std::string fallback = !team_names_[static_cast<std::size_t>(team)].empty() ? team_names_[static_cast<std::size_t>(team)] : team == 0 ? team_name : std::string();
+                if (!fallback.empty()) message.args.push_back(fallback);
+            }
+            if (message.args.empty()) message.args.push_back(" "); // (never the raw {0:s})
+            centrals_.push_back(std::move(message));
+            return;
+        }
+        // RECOVERED (0x82850C58): HUD2.ShowCustomTeamCentralMessage(key, colour, teamType, params, audioHook): as the team message
+        // with the comma-separated params string of ShowCustomCentralMessage (1 retail graph). Not handled before: never shown.
+        if (n == "HUD2.ShowCustomTeamCentralMessage") {
+            Central message{text(r, 0), integer(r, 1), integer(r, 4), false, {}};
+            std::string list = shown(r, 3), item;
+            for (const char c : list) { if (c == ',') { message.args.push_back(item); item.clear(); } else item.push_back(c); }
+            if (!list.empty()) message.args.push_back(item);
+            if (message.args.empty()) message.args.push_back(" ");
+            centrals_.push_back(std::move(message));
+            return;
+        }
+        if (n == "HUD2.ShowModifiedCentralMessage") {
+            Central message{text(r, 0), integer(r, 1), 0, true, {}};
+            for (std::size_t i = 2; i < 6 && i < r.args.size(); ++i) message.args.push_back(shown(r, i));
+            while (!message.args.empty() && message.args.back().empty()) message.args.pop_back();
+            centrals_.push_back(std::move(message));
+            last_modified_ = text(r, 0);
+            return;
+        }
+        if (n == "HUD2.ShowChallengeFailedMessage") { centrals_.push_back({text(r, 0), 1, 1, false}); return; }
+        if (n == "HUD2.ClearModifiedCentralMessage") { last_modified_.clear(); return; }
+        if (n == "FrontEnd.OpenContinueRetryDialog") {
+            EndDialog dialog;
+            dialog.won = boolean(r, 0);
+            dialog.killed = boolean(r, 1);
+            dialog.options = managers_.results().end_options;
+            dialog.title = managers_.results().title;
+            // A contest's round results (first slot Next 13) are not the challenge's result: no win / loss presentation yet.
+            // ==== career story ==== a team contest's round dialog has Continue (0) first: it is the round's while the
+            // script has not set Results_SetIsFinalResults(true).
+            const bool team_round = !teams_.empty() && results_round_active_ && !results_is_final_;
+            const bool intermediate = team_round || (!dialog.options.empty() && dialog.options.front() == 13);
+            if (!intermediate && dialog.won && !won_presented_) { // a family without the Owned It / Killed It HUD
+                won_presented_ = true;
+                killed_presented_ = dialog.killed;
+                host_.graph_won(dialog.killed);
+            }
+            if (!intermediate && !dialog.won && !lost_reported_) {
+                lost_reported_ = true;
+                host_.graph_failed(last_modified_);
+            }
+            // HOST: the round results table is not ported, and the script opens this dialog with `true` after every round. The
+            // banner of the stand-in end screen then says whether the player leads the round (the leaderboard HUD's ranks).
+            if (intermediate && board_.contains(0)) {
+                const int mine = board_.at(0).rank;
+                dialog.won = std::none_of(board_.begin(), board_.end(), [&](const auto& entry) { return entry.first != 0 && entry.second.rank < mine; });
+            }
+            end_dialog_ = std::move(dialog);
+            return;
+        }
+        if (n == "FrontEnd.OpenPhotoSelection") { // (count): the photo challenges' result screen (pick a shot; Continue / Retry as stored)
+            // The picker (challenge/photoselect) carries the graph's slots: A = slot 0 (Continue), B = slot 1 (Retry).
+            EndDialog dialog;
+            dialog.photos = integer(r, 0);
+            dialog.won = won_presented_;
+            dialog.killed = killed_presented_;
+            dialog.options = managers_.results().end_options;
+            dialog.title = managers_.results().title;
+            if (!dialog.won && !lost_reported_) {
+                lost_reported_ = true;
+                host_.graph_failed(last_modified_);
+            }
+            end_dialog_ = std::move(dialog);
+            note(n);
+            return;
+        }
+        // The results tables (TU3 FrontEndState_LeaderBoard, always allocated: Results_* always write). Two blocks, the final
+        // standings and a round's results; rows go into the block that is active at the call (SetActiveResultsMenu 0 / 1).
+        if (n == "FrontEnd.Results_SetActiveResultsMenu") { results_round_active_ = integer(r, 0) == 1; (results_round_active_ ? results_round_ : results_final_) = ResultsBlock{}; return; }
+        if (n.starts_with("FrontEnd.Results_")) {
+            auto& block = results_round_active_ ? results_round_ : results_final_;
+            // ==== career story ==== the team result's second table (the other team's members) and the final flag
+            if (n == "FrontEnd.Results_SetIsFinalResults") { results_is_final_ = boolean(r, 0); return; }
+            if (n == "FrontEnd.Results_SetSecondLBNumPlayers") { block.second_players = integer(r, 0); return; }
+            if (n == "FrontEnd.Results_SetSecondLBPlayerData") { // (player, row, place, score = 0, float = 0)
+                auto& row = block.second[static_cast<std::size_t>(std::clamp(integer(r, 1), 0, 11))];
+                row.set = true; row.player = integer(r, 0); row.place = integer(r, 2);
+                row.score = r.args.size() > 3 ? integer(r, 3) : 0;
+                row.number = r.args.size() > 4 ? real(r, 4) : 0.f;
+                return;
+            }
+            if (n == "FrontEnd.Results_SetNumPlayers") block.players = integer(r, 0);
+            else if (n == "FrontEnd.Results_SetMainTitle") block.title = text(r, 0);
+            else if (n == "FrontEnd.Results_SetResultsMenuType") block.menu_type = integer(r, 0);
+            else if (n == "FrontEnd.Results_SetColTitle") { const auto column = static_cast<std::size_t>(std::clamp(integer(r, 0), 0, 8)); if (block.columns.size() <= column) block.columns.resize(column + 1); block.columns[column] = text(r, 1); }
+            else if (n == "FrontEnd.Results_SetPlayerData") { // (player, place, score = 0, float = 0, bonus = 0, row = player, arg7 = 0): the row slot is `row`
+                const int player = integer(r, 0);
+                const auto slot = static_cast<std::size_t>(std::clamp(r.args.size() > 5 ? integer(r, 5) : player, 0, 11));
+                auto& row = block.rows[slot];
+                row.set = true; row.player = player; row.place = integer(r, 1);
+                row.score = r.args.size() > 2 ? integer(r, 2) : 0;
+                row.number = r.args.size() > 3 ? real(r, 3) : 0.f;
+                row.extra = r.args.size() > 6 ? integer(r, 6) : 0; // (a team row: the team's rounds won)
+                if (player == 0) block.self_rank = row.place;
+            }
+            else if (n == "FrontEnd.Results_SetPlayerStatus") { for (auto& row : block.rows) if (row.set && row.player == integer(r, 0)) row.status = text(r, 1); }
+            else if (n == "FrontEnd.Results_SetPlayerTime") { for (auto& row : block.rows) if (row.set && row.player == integer(r, 0)) row.time = real(r, 1); }
+            return;
+        }
+        if (n == "FrontEnd.SetEndChallengeOption") return; // kept by Managers::results()
+        if (n == "ChallengeStatus.SetHighScore") { // (name, score): the personal best, for the save's ChallengeStatusData score map
+            float score = 0.f;
+            if (r.args.size() > 1)
+                if (const auto* value = std::get_if<float>(&r.args[1])) score = *value;
+            high_scores_.emplace_back(text(r, 0), score);
+            return;
+        }
+        if (n == "Pause.PauseSimulation") { sim_paused_ = true; return; }
+        if (n == "Pause.UnpauseSimulation") { sim_paused_ = false; return; }
+        if (n == "Pause.DisablePauseMenuAndBackpack") { pause_menu_ = false; return; }
+        if (n == "Pause.EnablePauseMenuAndBackpack") { pause_menu_ = true; return; }
+        if (n == "Objectives.PresentationEvent") { // (objective, source, type, arg1, arg2): an activation event or a hint
+            host_.push_presentation(text(r, 0), text(r, 1), missions::PresentationEvent{static_cast<std::uint32_t>(integer(r, 2)), text(r, 3), text(r, 4)});
+            return;
+        }
+        note(n);
+    }
+
+    std::optional<challenge::Value> query(const challenge::Request& r) override {
+        if (r.name == "FollowTheLeader.GetDistance") {
+            if (const auto distance = host_.leader_distance()) return challenge::Value{*distance};
+            return std::nullopt;
+        }
+        if (r.name == "Entity.DoesSkaterExist") {
+            const int player = integer(r, 0);
+            return challenge::Value{player == 0 || spawned_.contains(player)};
+        }
+        if (r.name == "NIS.Skipped") return challenge::Value{false};
+        if (r.name == "NIS.GetPhotoNISCount") return challenge::Value{static_cast<float>(photo_shots ? photo_shots(text(r, 0)) : 0)};
+        // ==== career story ==== team challenges: the save's team name; a skater's team (1 | 2); a string id's text as the
+        // scripts expect it from Localize.ConvertText(key) with no format arguments ('#' + the text: they strip the '#')
+        if (r.name == "Progression.GetTeamName" && !team_name.empty()) return challenge::Value{team_name};
+        if (r.name == "Online.GetTeam")
+            if (const auto it = teams_.find(integer(r, 0)); it != teams_.end()) return challenge::Value{static_cast<float>(it->second + 1)};
+        if (r.name == "Localize.ConvertText" && r.args.size() == 1 && localize)
+            if (const auto words = localize(text(r, 0))) return challenge::Value{"#" + *words};
+        // Race.GetEstimatedTimeToFinish(id): seconds the racer still needs; strictly positive for an unfinished racer (the race
+        // graph sorts unfinished AIs behind the player by countup + this).
+        if (r.name == "Race.GetEstimatedTimeToFinish") {
+            const int racer = integer(r, 0);
+            if (racer == 0 && player_eta_) return challenge::Value{std::max(0.1f, *player_eta_)};
+            const auto it = riders_.find(racer);
+            return challenge::Value{it == riders_.end() ? 1.f : std::max(0.1f, it->second.second)};
+        }
+        // Progression.GetChallengeCompletionType(self): the stored completion of the running challenge (Challenge.EActivityCompletionType:
+        // 0 not completed, 1 Owned, 2 Killed); a replay of an Owned challenge then targets its Kill It objectives.
+        if (r.name == "Progression.GetChallengeCompletionType") return challenge::Value{static_cast<float>(completion_type ? completion_type(id_) : 0)};
+        if (r.name == "Trick.GetCompletedSequenceScore") {
+            const int skater = integer(r, 0);
+            if (skater <= 0) return challenge::Value{last_sequence_score_};
+            const auto it = ai_sequence_score_.find(skater);
+            return challenge::Value{it == ai_sequence_score_.end() ? 0.f : it->second};
+        }
+        if (r.name == "Trick.GetCompletedSequenceGrindDistance") return challenge::Value{last_sequence_grind_};
+        // Trick.GetNumTrickType(id, Trick.eTrickType): how many tricks of that type the skater's sequence holds (the contest's
+        // grind / grab rounds zero a sequence without one). A model contestant's sequence is of the round's type. The player:
+        // the sequence's trick groups by name (grab, flip, grind ...); when no group name matches, a grind for the grind types
+        // and any air for the others (lenient HOST fallback).
+        if (r.name == "Trick.GetNumTrickType") {
+            const int skater = integer(r, 0), type = integer(r, 1);
+            if (skater > 0) return challenge::Value{contest_ai_.contains(skater) ? 1.f : 0.f};
+            // Trick.eTrickType -> a word of the scoring module's trick group names
+            static const char* const words[] = {"", "air", "flip", "fingerflip", "grab", "grind", "handplant", "nocomply", "manual", "slide", "hippy", "revert", "boneless", "footplant"};
+            int named = 0;
+            if (type > 0 && type < static_cast<int>(std::size(words)))
+                for (const auto& [group, count] : sequence_groups_)
+                    if (group.find(words[type]) != std::string::npos) named += count;
+            if (named > 0) return challenge::Value{static_cast<float>(named)};
+            if (type == 5 || type == 9) return challenge::Value{static_cast<float>(sequence_grinds_)}; // Grind, Slide
+            return challenge::Value{static_cast<float>(sequence_airs_)};
+        }
+        // The last completed air of a skater (metres).
+        if (r.name == "Trick.GetCompletedAirHeight") {
+            const int skater = integer(r, 0);
+            if (skater <= 0) return challenge::Value{last_air_height_};
+            const auto it = ai_metric_.find(skater);
+            return challenge::Value{it == ai_metric_.end() ? 0.f : it->second};
+        }
+        if (r.name == "Trick.GetCompletedAirHorizontalDistance") {
+            const int skater = integer(r, 0);
+            if (skater <= 0) return last_air_distance_ > 0.f ? std::optional<challenge::Value>(challenge::Value{last_air_distance_}) : std::nullopt;
+            const auto it = ai_metric_.find(skater);
+            return challenge::Value{it == ai_metric_.end() ? 0.f : it->second};
+        }
+        if (r.name == "Trick.GetCompletedGrindDistance") return challenge::Value{last_grind_};
+        // Challenge.GetGameMode: Challenge.GameMode.SinglePlayer (1). Online.GetSkaterName(id): the HUD name of a skater.
+        if (r.name == "Challenge.GetGameMode") return challenge::Value{1.f};
+        if (r.name == "Online.GetSkaterName") return challenge::Value{skater_name(integer(r, 0))};
+        // ChallengeStatus.IsChallengePassed(name) / GetChallengeCompletionLevel(name): the same store, for any challenge.
+        if (r.name == "ChallengeStatus.IsChallengePassed") return challenge::Value{completion_type && completion_type(text(r, 0)) != 0};
+        if (r.name == "ChallengeStatus.GetChallengeCompletionLevel") {
+            const int type = completion_type ? completion_type(text(r, 0)) : 0;
+            return challenge::Value{static_cast<float>(type == 1 ? 0 : type == 2 ? 1 : 2)};
+        }
+        if (r.name == "Challenge.IsReplayingChallenge" || r.name == "Objectives.IsTrackedUniqueTrickGroup" || r.name == "ChallengeAsset.IsChallengeAssetLoadComplete")
+            return std::nullopt; // the natives' own answers with nothing there (false / false / true)
+        if (unanswered_.insert(r.name).second) std::cout << "CHALLENGE_HOST not answered: " << r.name << std::endl;
+        return std::nullopt;
+    }
+
+    // ==== cutscenes ==== a challenge graph's cutscene (NIS.EnterNISUsingDefinition: the scene name of its
+    // tNISPlaybackDefinition). With `presents_nis` (the game) the request is handed over (take_nis_request) and the graph's
+    // wait ("nis") lasts until nis_finished(); without (the headless tools) it finishes at once.
+    // The running contest round's Contest.eRunType (3 TimedRunSingle / 4 TimedRunMulti: the run must reach its end volume).
+    int contest_run_type() const { return contest_run_type_; }
+    bool presents_nis = false;
+    // The definition's LocationOverride of a requested cutscene (position x y z, direction x y z), when it has one.
+    std::optional<std::array<float, 6>> nis_override(const std::string& scene) const {
+        const auto it = nis_overrides_.find(scene);
+        return it == nis_overrides_.end() ? std::nullopt : std::optional<std::array<float, 6>>(it->second);
+    }
+    // ==== career story ==== which entry of the challenge's Competitors list AI skater `id` is: id - 1, except in a team
+    // challenge, where the list is the opposing team in id order and the player's teammates are not in it (nullopt).
+    std::optional<int> competitor_index(int id) const {
+        if (id <= 0) return std::nullopt;
+        if (teams_.empty()) return id - 1;
+        const auto mine = teams_.find(0);
+        const int my_team = mine != teams_.end() ? mine->second : 0;
+        const auto its = teams_.find(id);
+        if (its == teams_.end()) return id - 1;
+        if (its->second == my_team) return std::nullopt;
+        int before = 0;
+        for (const auto& [other, team] : teams_)
+            if (other > 0 && other < id && team != my_team) ++before;
+        return before;
+    }
+    // The additional hulls the graph asked to load (true) / unload (false) since the last call, in order.
+    std::vector<std::pair<std::string, bool>> take_hull_requests() { return std::exchange(hull_requests_, {}); }
+    std::optional<std::string> take_nis_request() { // the next queued cutscene, once the one before it is done
+        if (nis_playing_ || nis_queue_.empty()) return std::nullopt;
+        nis_playing_ = true;
+        return nis_queue_.front().second;
+    }
+    void nis_finished() {
+        nis_playing_ = false;
+        if (!nis_queue_.empty()) {
+            if (nis_queue_.front().first <= -1000) reels_played_.insert(-nis_queue_.front().first - 1000);
+            nis_queue_.pop_front();
+        }
+    }
+    // The number of PhotoShot marks of a scene's take (NIS.GetPhotoNISCount); set by the game (it reads scene.big).
+    std::function<int(const std::string& scene)> photo_shots;
+    bool take_nis_kill() { return std::exchange(nis_kill_, false); }
+    bool finished(std::string_view what) override {
+        if (presents_nis) { // a wait ends when no cutscene of it is queued or playing
+            const auto waits = [&](int group) { return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.first == group; }); };
+            if (what == "nis") return !waits(-1);
+            if (what.starts_with("presentation:") && waits(std::atoi(std::string(what.substr(13)).c_str()))) return false;
+            if (what.starts_with("reel:")) { // a reel whose scenes the game plays (HighlightReel.PlayScene); one without is finished at once
+                const int reel = std::atoi(std::string(what.substr(5)).c_str());
+                if (waits(-(1000 + reel))) return false;
+                if (reels_played_.contains(reel)) return true;
+            }
+        }
+        // Nothing the graph waits for is presented by the game yet (cutscenes, presentation groups, highlight reels, the
+        // teleport fade): each finishes at once.
+        if ((what == "nis" || what.starts_with("presentation:") || what.starts_with("reel:")) && skipped_.insert(std::string(what.substr(0, what.find(':')))).second)
+            std::cout << "CHALLENGE_HOST not presented, finished at once: " << what.substr(0, what.find(':')) << std::endl;
+        return true;
+    }
+
+private:
+    static constexpr float kStep = 1.f / 60.f;
+    static constexpr int kDpoHud = 15, kLeaderboardHud = 10;
+    static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
+
+    const assets::ChallengeDb& db_;
+    MissionHost& host_;
+    challenge::Runtime runtime_;
+    challenge::Managers managers_;
+    bool trace_{};
+
+    bool running_{};
+    std::string id_;
+    challenge::Activity* activity_{};
+    missions::ObjectiveRuntime* adopted_{};
+    std::uint64_t seen_accepts_{};
+    float accumulator_{};
+    std::uint64_t seen_ticks_{};
+    bool ticks_known_{};
+    std::optional<int> finished_, reported_;
+
+    // per attempt
+    std::set<int> pinned_, spawned_, started_;
+    std::map<int, bool> components_;
+    std::optional<int> hud_timer_, hud_countdown_;
+    std::deque<Central> centrals_;
+    std::vector<std::pair<std::string, float>> high_scores_;
+    std::optional<EndDialog> end_dialog_;
+    std::string last_modified_;
+    bool sim_paused_{}, pause_menu_{true}, placed_{}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
+    std::map<std::pair<int, std::uint64_t>, bool> inside_; // (skater, volume): inside the challenge's trigger volumes
+    int camera_skater_{};
+    std::set<int> rider_landed_, contest_ridden_; // riders that landed a line this tick / in this round
+    std::set<std::uint64_t> reset_volumes_; // volumes the graph reset (Trigger.ResetTriggerVolumeState): the player standing inside enters
+    float last_sequence_score_{}, last_sequence_grind_{}, sequence_grind_{}, last_grind_{};
+    struct ProRun { int id{}; std::vector<std::pair<std::uint64_t, float>> landings; std::size_t next{}; }; // frame, sequence score
+    std::optional<ProRun> pro_run_;
+    std::map<int, int> ai_level_;
+    std::map<int, float> ai_bias_, ai_sequence_score_;
+    std::uint32_t pro_seed_{0x53334B38u};
+    struct ContestEvent { std::uint64_t frame{}; int kind{}; float value{}; };
+    struct ContestAi { std::vector<ContestEvent> events; std::size_t next{}; };
+    std::map<int, ContestAi> contest_ai_;
+    std::map<int, float> ai_metric_;
+    std::vector<std::uint64_t> contest_spots_;
+    std::string contest_state_;
+    int contest_round_{}, contest_run_type_{}, sequence_grinds_{}, sequence_airs_{};
+    float last_air_height_{}, last_air_distance_{};
+    std::map<std::string, int> sequence_groups_; // lower-case trick group name -> tricks of the running / last sequence
+    std::deque<std::pair<int, std::string>> nis_queue_; // (presentation group id, or -1 for NIS.EnterNISUsingDefinition; scene name)
+    std::map<std::string, std::array<float, 6>> nis_overrides_;
+    bool nis_playing_ = false, nis_kill_ = false;
+    std::string dpo_title_;
+    std::optional<float> dpo_a_, dpo_b_;
+    int dpo_format_ = 0, dpo_status_ = 0;
+    struct BoardEntry { float value{}; int rank{}; };
+    std::map<int, BoardEntry> board_;
+    struct ResultsRow { bool set = false; int player = 0, place = 0, score = 0, extra = 0; float number = 0.f, time = -1.f; std::string status; };
+    struct ResultsBlock { int players = 0, menu_type = 5, self_rank = 0; std::string title; std::vector<std::string> columns; std::array<ResultsRow, 12> rows;
+                          int second_players = 0; std::array<ResultsRow, 12> second; }; // (second: Results_SetSecondLB*, the other team's members)
+    bool results_is_final_ = false; // Results_SetIsFinalResults
+    ResultsBlock results_final_, results_round_;
+    bool results_round_active_ = false;
+    int board_type_ = 14, board_players_ = 0; // HUD2.eLeaderboardHUDMenuType (14 = undefined), LeaderboardHUDInit's player count
+    std::string board_variant_;
+    std::vector<std::pair<std::string, bool>> hull_requests_; // (group, load) in call order
+public:
+    struct AiTeleport { int id{}; std::string locator; int position{}; }; // AI.RepositionAI of an AI skater
+    std::vector<AiTeleport> take_ai_teleports() { return std::exchange(ai_teleports_, {}); }
+    // The contest round whose indicators are up (1-based; 0 none): the graph adds them in setup_round and removes them when
+    // the round is cleaned up, so the coming round counts from its set-up and the results screen shows none.
+    // ==== career story ==== VisualIndicators the graph keeps in its groups (RECOVERED natives: AddIndicator 0x82D500A8 group,
+    // tVisualIndicator; AddTriggerIndicator 0x82D50418 group, volume id, mode (eChallengeIndicators: a race gate 2, the finish 4),
+    // ribbon record; RemoveTriggerIndicator 0x82D504E0; RemoveByType 0x82D50678 (every member of that type); DeleteGroup).
+    // The challenge's own indicators are shown while a group holds one (HOST: which record a pointer names is not resolved: the
+    // catalogue's list of the challenge's own field is shown whole).
+    bool challenge_indicators_shown() const {
+        for (const auto& [group, added] : indicator_groups_) if (added) return true;
+        return false;
+    }
+    // ==== career story ==== ChallengeMusic.PlayMusic(self, trigger) (0x82845670 -> AudioInterface vtbl[13]: Lua TriggerMissionMusic
+    // 8248B198): eSk8MissionMusicTrigger 0 Countdown, 1 Start, 2 HalfWay, 3 ThreeQuarters, 4 StraightAway, 5 Abort, 6 AlmostOver,
+    // 7 Over, 8 Win, 9 Lose, 10 JumpShort. Only contest_shared and race_shared call it (graph-natives.tsv): the other challenges
+    // leave the world music playing. `race`: the calling graph is race_shared (RaceTrigger on the game project), else the
+    // challenge song (ChallengeTrigger on the ipod project).
+    struct MusicTrigger { int trigger{}; bool race{}; };
+    std::vector<MusicTrigger> take_music_triggers() { return std::exchange(music_triggers_, {}); }
+    struct TriggerIndicator { const void* group{}; int mode{}; };
+    // A race gate's ribbon (Sk8::Challenge::tSplineBankObject: a ribbon_indicator RefSpec, key +8, and a ribbon_spline_colour
+    // RefSpec, key +0x20; AddTriggerIndicator copies exactly those two words, RECOVERED 82D4F390): the gate record's
+    // RibbonInstance (local data RaceHeats[] -> Legs[] -> Gates[]: GateVolume, IndicatorType, RibbonInstance); the finish
+    // (mode 4) the local data's RaceFinalGateRibbon, as race_shared's setup_heat passes them.
+    struct GateStyle { std::uint64_t ribbon{}, colour{}; };
+    std::optional<GateStyle> gate_style(std::uint64_t volume, int mode) const {
+        if (!activity_ || !activity_->records.local_data) return std::nullopt;
+        const auto& local = activity_->records.local_data;
+        const auto be64 = [](std::span<const std::uint8_t> raw, std::size_t at) { std::uint64_t v = 0; for (std::size_t i = 0; i < 8 && at + i < raw.size(); ++i) v = v << 8 | raw[at + i]; return v; };
+        const auto bank = [&](const auto* v) -> std::optional<GateStyle> {
+            if (!v || v->array || v->raw.size() < 0x28) return std::nullopt;
+            return GateStyle{be64(v->raw, 8), be64(v->raw, 0x20)};
+        };
+        if (mode == 4) return bank(db_.field(local, "RaceFinalGateRibbon"));
+        const auto* heats = db_.field(local, "RaceHeats");
+        if (!heats || !heats->array) return std::nullopt;
+        for (const auto& heat : db_.follow_all(local, *heats)) {
+            const auto* legs = heat ? db_.field(heat, "Legs") : nullptr;
+            if (!legs || !legs->array) continue;
+            for (const auto& leg : db_.follow_all(heat, *legs)) {
+                const auto* gates = leg ? db_.field(leg, "Gates") : nullptr;
+                if (!gates || !gates->array) continue;
+                for (const auto& gate : db_.follow_all(leg, *gates)) {
+                    const auto* v = gate ? db_.field(gate, "GateVolume") : nullptr;
+                    if (!v || v->array) continue;
+                    const std::uint64_t id = v->raw.size() >= 16 ? be64(v->raw, 8) : be64(v->raw, 0); // (a tTriggerID: the id at +8)
+                    if (id == volume) return bank(db_.field(gate, "RibbonInstance"));
+                }
+            }
+        }
+        return std::nullopt;
+    }
+    const std::map<std::uint64_t, TriggerIndicator>& trigger_indicators() const { return trigger_indicators_; }
+    int contest_round() const {
+        if (contest_state_ == "run_round") return contest_round_;
+        if (contest_state_ == "setup_round" || contest_state_ == "countdown") return contest_round_ + 1;
+        return 0;
+    }
+    // An AI skater on the player's side (Online.SetTeam): his index among the player's teammates (0-based, by id).
+    std::optional<int> teammate_index(int id) const {
+        if (id <= 0 || teams_.empty()) return std::nullopt;
+        const auto mine = teams_.find(0);
+        const int my_team = mine != teams_.end() ? mine->second : 0;
+        const auto its = teams_.find(id);
+        if (its == teams_.end() || its->second != my_team) return std::nullopt;
+        int before = 0;
+        for (const auto& [other, team] : teams_)
+            if (other > 0 && other < id && team == my_team) ++before;
+        return before;
+    }
+    std::string hud_name(int id) const { return skater_name(id); } // a skater's name as the standings show it
+    // A challenge rider landed a line (the living world's take_rider_landings): the contest's score model lands with him.
+    void rider_landed(int id) { rider_landed_.insert(id); contest_ridden_.insert(id); }
+    int camera_skater() const { return camera_skater_; } // the skater the challenge's camera follows (0: the local player)
+    struct MissionSpeech { int character{}, id{}, param{}, host{104}; }; // AudioSystem::PlayMissionSpeech requests, in call order (host: the challenge's HostCharacter)
+    std::vector<MissionSpeech> take_speech_requests() { return std::exchange(speech_requests_, {}); }
+private:
+    std::vector<AiTeleport> ai_teleports_;
+    std::vector<MissionSpeech> speech_requests_;
+    std::set<int> reels_played_;                              // the highlight reels whose scenes the game has played
+    std::map<int, int> teams_;                                // ==== career story ==== skater id -> team 0 | 1 (Online.SetTeam)
+    struct TeamRow { float value = 0.f; int rank = 1; bool highlight = false; };
+    std::array<TeamRow, 2> team_rows_;
+    std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
+    std::optional<float> player_eta_;                         // set_player_eta
+    bool marker_set_blocked_ = false, marker_use_blocked_ = false, marker_set_request_ = false, marker_clear_request_ = false; // SessionMarker.*
+    std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
+    std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic
+    std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
+    bool board_teams_ = false;
+    std::vector<std::string> shown_rows_;
+    std::map<int, std::pair<missions::Point, float>> riders_; // challenge AI skaters: position, seconds to the end of the path
+    std::map<int, missions::Point> last_points_;               // each skater's point at the last trigger test
+    std::vector<std::uint64_t> player_volumes_;
+    std::set<std::string> not_acted_, unanswered_, skipped_, driven_;
+
+    static challenge::Runtime& with_offline_natives(challenge::Runtime& runtime) {
+        challenge::bind_offline_natives(runtime);
+        return runtime;
+    }
+    static int integer(const challenge::Request& r, std::size_t index) {
+        if (index >= r.args.size()) return 0;
+        if (const auto* n = std::get_if<float>(&r.args[index])) return static_cast<int>(*n);
+        if (const auto* b = std::get_if<bool>(&r.args[index])) return *b ? 1 : 0;
+        return 0;
+    }
+    // The HUD name of a skater: the player; an opponent: the challenge's Competitors entry (the character record's name, e.g.
+    // joey_brezinski), else what the title names ("Joey Brezinski - 1-Up"), else a numbered label.
+    std::string skater_name(int id) const {
+        if (id <= 0) return local_player_name.empty() ? std::string("Player") : local_player_name;
+        // ==== career story ==== a team challenge: the Competitors list is the OPPOSING team in id order; the player's own team is
+        // the player and his teammates (TeamData member names; TU3's default "Teammate N")
+        if (!teams_.empty()) {
+            const auto mine = teams_.find(0);
+            const int my_team = mine != teams_.end() ? mine->second : 0;
+            if (const auto its = teams_.find(id); its != teams_.end()) {
+                int before = 0; // skaters of the same side with a lower id (the player not counted)
+                for (const auto& [other, team] : teams_)
+                    if (other > 0 && other < id && (team == my_team) == (its->second == my_team)) ++before;
+                if (its->second == my_team)
+                    return static_cast<std::size_t>(before) < teammate_names.size() && !teammate_names[static_cast<std::size_t>(before)].empty()
+                               ? teammate_names[static_cast<std::size_t>(before)] : "Teammate " + std::to_string(before + 1);
+                id = before + 1; // the k-th opponent = Competitors[k]
+            }
+        }
+        if (activity_)
+            for (const auto* records : {&activity_->records.global_data, &activity_->records.local_data})
+                if (*records)
+                    if (const auto* list = db_.field(*records, assets::attrib_hash64("Competitors")); list && list->array && static_cast<std::size_t>(id - 1) < list->array->items.size()) {
+                        const auto& item = list->array->items[static_cast<std::size_t>(id - 1)];
+                        const auto word = [&](std::size_t at) { return std::uint64_t(item[at]) << 24 | std::uint64_t(item[at + 1]) << 16 | std::uint64_t(item[at + 2]) << 8 | item[at + 3]; };
+                        // A contest's Competitors item is 8 bytes: a string-pool offset of an `ai_characters` record name
+                        // (`puig_contests`, `reynolds_race`: a pro's variant record, session notes tu3-celebration-scenes.md).
+                        // HOST: the pro's name is that name without its variant suffix (TU3 shows the character's own name).
+                        if (item.size() == 8 && word(0) < list->heap.size()) {
+                            const auto* begin = reinterpret_cast<const char*>(list->heap.data()) + word(0);
+                            const auto* end = reinterpret_cast<const char*>(list->heap.data()) + list->heap.size();
+                            std::string name(begin, std::find(begin, end, '\0'));
+                            for (const char* suffix : {"_contests", "_contest", "_race", "_races", "_vert", "_street", "_demo", "_1up"})
+                                if (name.size() > std::strlen(suffix) && name.ends_with(suffix)) { name.resize(name.size() - std::strlen(suffix)); break; }
+                            if (!name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; })) {
+                                bool start = true;
+                                for (auto& c : name) {
+                                    if (c == '_') { c = ' '; start = true; continue; }
+                                    if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                                    start = false;
+                                }
+                                return name;
+                            }
+                        }
+                        const std::size_t at = item.size() >= 24 ? 8 : 0;
+                        if (item.size() >= at + 8 && records->db) {
+                            std::string name = records->db->name(word(at) << 32 | word(at + 4));
+                            if (!name.empty() && !name.starts_with("Hash_")) {
+                                bool start = true;
+                                for (auto& c : name) {
+                                    if (c == '_') { c = ' '; start = true; continue; }
+                                    if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                                    start = false;
+                                }
+                                return name;
+                            }
+                        }
+                    }
+        if (const auto* mission = host_.active_mission())
+            if (const auto dash = mission->title.find(" - "); dash != std::string::npos && dash > 0 && id == 1) return mission->title.substr(0, dash);
+        return "Skater " + std::to_string(id + 1);
+    }
+    // The score rows of the objective box: the DPO HUD's title and numbers, then the leaderboard HUD by rank.
+public:
+    // The results tables for the standings screen (hudComponents/endchallengeoptions): the round's results first when the
+    // graph filled them last, then the final standings (TU3: the screen opens on the active block, Next shows the other).
+    // ==== career story ==== a team challenge's result (hudComponents/endchallenge_teams, screen 35; session notes
+    // team-contests-report.md 4): the FinalResults block's rows 0 / 1 are the TEAMS (place, round score, rounds won), the
+    // RoundResults block's rows the player's team's members and its second table the other team's. nullopt: not a team dialog.
+    std::optional<assets::EndChallengeTeams> team_results() const {
+        if (teams_.empty() || !results_round_active_ || !results_final_.rows[0].set || !results_final_.rows[1].set) return std::nullopt;
+        assets::EndChallengeTeams out;
+        out.final_results = results_is_final_;
+        out.type = results_round_.menu_type;
+        const auto members = [&](const std::array<ResultsRow, 12>& rows) {
+            std::vector<const ResultsRow*> sorted;
+            for (const auto& row : rows) if (row.set) sorted.push_back(&row);
+            std::stable_sort(sorted.begin(), sorted.end(), [](const ResultsRow* a, const ResultsRow* b) { return a->place < b->place; });
+            return sorted;
+        };
+        const auto number = [&](const ResultsRow& row) {
+            if (out.type == 11) { char text[32]; std::snprintf(text, sizeof text, "#%.1f", static_cast<double>(row.number)); return std::string(text); }
+            return assets::leaderboard_hud_value(0, row.score, 0.f);
+        };
+        for (std::size_t t = 0; t < 2; ++t) {
+            auto& team = out.teams[t];
+            const auto& summary = results_final_.rows[t];
+            team.name = "#" + (!team_names_[t].empty() ? team_names_[t] : t == 0 ? team_name : std::string());
+            team.place = summary.place;
+            team.score = assets::leaderboard_hud_value(0, summary.score, 0.f);
+            team.second = "#" + std::to_string(summary.extra);
+            int index = 0;
+            for (const auto* row : members(t == 0 ? results_round_.rows : results_round_.second)) {
+                std::vector<std::string> cells{"#" + std::to_string(row->place), "#" + skater_name(row->player)};
+                if (out.type != 13) cells.push_back(number(*row));
+                team.rows.push_back(std::move(cells));
+                if (row->player == 0) { out.local_team = static_cast<int>(t); out.local_row = index; }
+                ++index;
+            }
+        }
+        return out;
+    }
+    std::vector<assets::EndChallengeTable> results_tables() const {
+        std::vector<assets::EndChallengeTable> tables;
+        const auto add = [&](const ResultsBlock& block, int group) {
+            assets::EndChallengeTable table;
+            table.type = block.menu_type; table.group = group; table.self_rank = block.self_rank; table.title = block.title.empty() ? std::string("#") : block.title;
+            table.columns = block.columns;
+            for (const auto& row : block.rows)
+                if (row.set) {
+                    assets::EndChallengeTable::Row out;
+                    out.place = row.place; out.name = "#" + skater_name(row.player); out.number = row.number;
+                    out.score = row.score < 0 ? std::string("#DNF") : assets::leaderboard_hud_value(0, row.score, 0.f);
+                    out.status = row.status;
+                    if (row.time >= 0.f) out.time = "#" + assets::timer_hud_text(row.time);
+                    table.rows.push_back(std::move(out));
+                }
+            std::stable_sort(table.rows.begin(), table.rows.end(), [](const auto& a, const auto& b) { return a.place < b.place; });
+            if (!table.rows.empty()) tables.push_back(std::move(table));
+        };
+        if (results_round_active_) { add(results_round_, 1); add(results_final_, 0); }
+        else add(results_final_, 0);
+        return tables;
+    }
+    // The Leaderboard HUD's data (HUD2 component 10) for the game's hud2/leaderboardhud movie; nullopt while it is not shown.
+    // `leaderboard_movie`: the game shows that movie, so graph_rows leaves the standings out of the objective box.
+    // A 1-Up (the graph `1up`): its result is the throw-down screen (Mission.GetEndMissionThrowDownType 1).
+    bool throwdown() const { return activity_ && activity_->graph.name == "1up"; }
+    // The DPO HUD's data (HUD2 component 15) for the game's hud2/dpo movie; `dpo_movie`: the game shows it (no text rows).
+    bool dpo_movie = false;
+    std::optional<assets::DpoHudModel> dpo_model() const {
+        if (!component_visible(kDpoHud) || (!dpo_a_ && dpo_title_.empty())) return std::nullopt;
+        assets::DpoHudModel model;
+        model.title = dpo_title_;
+        model.format = dpo_format_;
+        model.status = dpo_status_;
+        model.first = dpo_a_.value_or(-1.f);
+        model.second = dpo_b_.value_or(-1.f);
+        // ==== career story ==== the race's position DPO: the graph sets it once (DPOSetParams(1, NumCompetitors)) and the native
+        // race manager keeps the place current from the racers' estimated times to finish (it sorts on them:
+        // SortPlayerInfoOnEstimatedTimeToFinish; INFERRED that the DPO shows that rank). The player's place = 1 + the racers who
+        // need less time (finished racers need none).
+        if (dpo_title_ == "ID_DPO_POSITION" && player_eta_ && !riders_.empty()) {
+            int ahead = 0;
+            for (const auto& [id, rider] : riders_) ahead += rider.second < *player_eta_ ? 1 : 0;
+            model.first = static_cast<float>(1 + ahead);
+        }
+        return model;
+    }
+    bool leaderboard_movie = false;
+    std::string local_player_name; // the profile name (TU3 PlayersBackEnd name of the local player); empty: "Player"
+    // ==== career story ==== team challenges: the save's team name (Progression.GetTeamName), the teammates' names in roster
+    // order (TeamData member records), and the game's string table for Localize.ConvertText (key -> text, UTF-8)
+    std::string team_name;
+    std::vector<std::string> teammate_names;
+    std::function<std::optional<std::string>(const std::string& key)> localize;
+    std::optional<assets::LeaderboardHudModel> leaderboard_model() const {
+        if (!component_visible(kLeaderboardHud) || board_.empty()) return std::nullopt;
+        assets::LeaderboardHudModel model;
+        model.menu_type = board_type_;
+        model.variant = board_variant_; // a string id: the game localizes it
+        model.teams = board_teams_ && !teams_.empty();
+        if (model.teams)
+            for (std::size_t t = 0; t < 2; ++t) {
+                auto& team = model.team[t];
+                team.number = team_rows_[t].value;
+                team.value = static_cast<int>(team.number);
+                team.rank = team_rows_[t].rank;
+                team.highlight = team_rows_[t].highlight;
+                team.name = !team_names_[t].empty() ? team_names_[t] : t == 0 ? team_name : std::string();
+            }
+        const int players = std::max(board_players_, board_.rbegin()->first + 1);
+        for (int id = 0; id < players && id < 8; ++id) { // MAX_PLAYERS_AVAILABLE = 8
+            assets::LeaderboardHudModel::Row row;
+            const auto it = board_.find(id);
+            row.rank = it != board_.end() && it->second.rank > 0 ? it->second.rank : id + 1; // TU3 default rank: slot + 1
+            row.number = it != board_.end() ? it->second.value : 0.f;
+            row.value = static_cast<int>(row.number);
+            row.name = skater_name(id);
+            row.highlight = id == 0; // LeaderboardHUDInit: the local player's row
+            row.slot = id;
+            if (model.teams)
+                if (const auto team = teams_.find(id); team != teams_.end()) row.team = team->second;
+            model.rows.push_back(std::move(row));
+        }
+        return model;
+    }
+private:
+    std::vector<std::string> graph_rows() const {
+        std::vector<std::string> rows;
+        const auto number = [](float value) {
+            const float rounded = std::round(value);
+            if (std::abs(value - rounded) < 0.005f) return std::to_string(static_cast<long long>(rounded));
+            char text[32];
+            std::snprintf(text, sizeof text, "%.2f", value);
+            return std::string(text);
+        };
+        if (component_visible(kDpoHud) && (dpo_a_ || !dpo_title_.empty()) && !dpo_movie) {
+            std::string value = dpo_a_ ? number(*dpo_a_) : std::string();
+            if (dpo_b_) value += " / " + number(*dpo_b_);
+            if (dpo_title_.starts_with('#')) rows.push_back(dpo_title_.substr(1) + (value.empty() ? std::string() : ": " + value));
+            else { // a HAL id: the label localizes it when it is the whole text
+                if (!dpo_title_.empty()) rows.push_back(dpo_title_);
+                if (!value.empty()) rows.push_back(value);
+            }
+        }
+        if (component_visible(kLeaderboardHud) && !board_.empty() && !leaderboard_movie) {
+            std::vector<std::pair<int, int>> order; // rank, skater
+            for (const auto& [skater, entry] : board_) order.push_back({entry.rank, skater});
+            std::sort(order.begin(), order.end());
+            const bool letters = activity_ && activity_->graph.name == "1up"; // the value is the number of letters
+            for (const auto& [rank, skater] : order) {
+                const float value = board_.at(skater).value;
+                rows.push_back(skater_name(skater) + ": " + (letters ? std::string("1UP").substr(0, static_cast<std::size_t>(std::clamp(value, 0.f, 3.f))) + std::string(3 - static_cast<std::size_t>(std::clamp(value, 0.f, 3.f)), '-') : number(value)));
+            }
+        }
+        return rows;
+    }
+    // An argument as the text a message shows: a string as it is, a number without a fraction when it has none.
+    static std::string shown(const challenge::Request& r, std::size_t index) {
+        if (index >= r.args.size()) return {};
+        if (const auto* t = std::get_if<std::string>(&r.args[index])) return *t;
+        if (const auto* n = std::get_if<float>(&r.args[index])) {
+            if (std::abs(*n - std::round(*n)) < 0.005f) return std::to_string(static_cast<long long>(std::round(*n)));
+            char buffer[32];
+            std::snprintf(buffer, sizeof buffer, "%.2f", *n);
+            return buffer;
+        }
+        return {};
+    }
+    static float real(const challenge::Request& r, std::size_t index, float fallback = 0.f) {
+        if (index >= r.args.size()) return fallback;
+        if (const auto* n = std::get_if<float>(&r.args[index])) return *n;
+        return fallback;
+    }
+    // ==== contests ==== the AI contestants' scores in the rounds where everybody skates at once. TU3: the AI skaters ride their
+    // paths and their tricks score through the trick system, i.e. the graph only ever sees each skater's own cMsgSequenceBegin /
+    // cMsgSequenceComplete / cMsgAirCompleted / cMsgGrindCompleted and spot-volume trigger messages (contract: session notes
+    // graphs\contest-ai-scoring-contract.md). The port's challenge riders do no tricks yet, so the scores are a MODEL (INFERRED,
+    // a stand-in) that posts exactly those messages. Scale: the only retail numbers for an AI's round score are the solo rounds'
+    // SoloRunAIScoreMin / Max (the script assigns them itself); per second of round time they give a rate per contest family,
+    // and a model contestant's round total is rate x RoundTime (best-single rounds: its best sequence). The metric rounds
+    // (air height / distance, grind length, metres) have no number in the data: plain plausible ranges.
+    struct ContestRound { int variant{}, run_type{}; float time{90.f}, adjust{1.f}; bool cumulative{}; std::vector<std::uint64_t> spots;
+        std::vector<std::array<std::uint64_t, 5>> indicators; }; // (size, kind, GUID, class, key) of each VisualIndicators element
+    std::optional<ContestRound> contest_round(int number) const { // 1-based: ContestRounds[number] of the challenge's local data
+        if (!activity_ || !activity_->records.local_data || number < 1) return std::nullopt;
+        const auto* list = db_.field(activity_->records.local_data, assets::attrib_hash64("ContestRounds"));
+        if (!list || !list->array) return std::nullopt;
+        const auto rounds = db_.follow_all(activity_->records.local_data, *list);
+        if (static_cast<std::size_t>(number) > rounds.size() || !rounds[static_cast<std::size_t>(number - 1)]) return std::nullopt;
+        const auto& record = rounds[static_cast<std::size_t>(number - 1)];
+        const auto value = [&](const char* name) { const auto* v = db_.field(record, assets::attrib_hash64(name)); return v && !v->array && !v->raw.empty() ? v : nullptr; };
+        // A 4-byte field is an enum / integer when its word is small, else an IEEE float (90.0 = 0x42B40000).
+        const auto number_of = [&](const char* name, float fallback) {
+            const auto* v = value(name);
+            if (!v || v->raw.size() < 4) return fallback;
+            // (also a 16-bit value in the high half: RoundTime 90 is stored 00 5A 00 00)
+            const auto word = v->as_u32();
+            if (word < 0x00100000u) return static_cast<float>(word);
+            return (word >> 24) == 0 ? static_cast<float>(word >> 16) : v->as_float();
+        };
+        ContestRound out;
+        out.variant = static_cast<int>(number_of("ContestVariant", 0.f));
+        out.run_type = static_cast<int>(number_of("RunType", 0.f));
+        out.time = number_of("RoundTime", 90.f);
+        out.adjust = number_of("AIScoreAdjustment", 1.f);
+        if (out.adjust <= 0.f) out.adjust = 1.f;
+        if (const auto* v = value("CumulativeScoring")) out.cumulative = std::any_of(v->raw.begin(), v->raw.end(), [](std::uint8_t b) { return b != 0; });
+        if (const auto* spots = db_.field(record, assets::attrib_hash64("SpotVolumes")); spots && spots->array)
+            for (const auto& item : spots->array->items)
+                if (item.size() >= 16) {
+                    std::uint64_t id = 0;
+                    for (std::size_t i = 8; i < 16; ++i) id = id << 8 | item[i];
+                    if (id) out.spots.push_back(id);
+                }
+        // the round's VisualIndicators (setup_round: VisualIndicators.AddIndicator(group, CurRound.VisualIndicators[i])): the
+        // 80-byte tVisualIndicator records as the objectives' (kind, spline GUID at +16, indicator class / key at +32 / +40)
+        if (const auto* shown = db_.field(record, assets::attrib_hash64("VisualIndicators")); shown && shown->array)
+            for (const auto& item : shown->array->items) {
+                const auto word = [&](std::size_t at) { std::uint64_t v = 0; for (std::size_t i = 0; i < 8 && at + i < item.size(); ++i) v = v << 8 | item[at + i]; return v; };
+                out.indicators.push_back({item.size(), item.size() >= 4 ? word(0) >> 32 : 0, word(16), word(32), word(40)});
+            }
+        return out;
+    }
+    // Points per second of round time a model contestant totals (low, high), by the challenge's family and district.
+    std::pair<float, float> contest_rate() const {
+        const std::string& id = id_;
+        const auto has = [&](const char* part) { return id.find(part) != std::string::npos; };
+        if (has("skp5")) return {500.f, 686.f};
+        if (has("dwmc")) return {300.f, 400.f};
+        if (has("mmcp") || has("mmcn")) return {48.3f, 68.3f};
+        if (has("vert_ind")) return {55.6f, 94.4f};
+        if (has("street_ind") || has("demo")) return {83.3f, 166.7f};
+        if (has("vert_")) return {44.4f, 66.7f};
+        return {22.2f, 38.9f};
+    }
+    // The round counter follows the graph's states (the bridge sees a state once per tick): a new run_round is the next round;
+    // the end states and a new attempt start over.
+    void watch_contest_round() {
+        if (!activity_ || activity_->graph.name != "contest_shared") return;
+        const auto state = activity_->graph.state_name();
+        if (state == contest_state_) return;
+        contest_state_ = state;
+        if (state == "run_round") {
+            ++contest_round_;
+            start_contest_ai();
+        } else {
+            contest_ai_.clear();
+            // (results_screen also shows between rounds: it does not end the count)
+            if (state == "end_options" || state == "photo" || state == "end_challenge" || state == "initial" || state == "setup_code" || state == "complete")
+                contest_round_ = 0;
+        }
+    }
+    void start_contest_ai() {
+        contest_ridden_.clear();
+        contest_ai_.clear();
+        contest_spots_.clear();
+        const auto round = contest_round(contest_round_);
+        contest_run_type_ = round ? round->run_type : 0;
+        if (round) contest_spots_ = round->spots;
+        if (!round || round->run_type == 1 || round->run_type == 2) return; // solo rounds: the script sets the AI scores itself
+        const auto random = [&] { pro_seed_ = pro_seed_ * 1664525u + 1013904223u; return static_cast<float>(pro_seed_ >> 8) / 16777216.f; };
+        const auto [low, high] = contest_rate();
+        const std::uint64_t start = runtime_.frame();
+        const float frames = std::max(10.f, round->time) * 60.f;
+        for (const int skater : spawned_) {
+            if (skater <= 0) continue;
+            ContestAi ai;
+            const int kind = round->variant == 9 || round->variant == 11 ? 1 : round->variant == 7 ? 2 : 0; // air metres, grind metres, sequence points
+            if (kind == 0) {
+                // posted values are multiplied by AIScoreAdjustment; a best-single round counts one sequence, taken as 0.45 of what
+                // a cumulative round of that length totals (INFERRED; the tuning knob of these rounds)
+                const float total = (low + (high - low) * random()) * round->time / round->adjust * (round->cumulative ? 1.f : 0.45f);
+                const int count = round->cumulative ? 4 : 3;
+                float best_at = std::floor(random() * static_cast<float>(count));
+                for (int i = 0; i < count; ++i) {
+                    const float share = round->cumulative ? (0.8f + 0.4f * random()) / static_cast<float>(count) : (static_cast<float>(i) == best_at ? 1.f : 0.45f + 0.4f * random());
+                    ai.events.push_back({start + static_cast<std::uint64_t>(frames * ((static_cast<float>(i) + 0.35f + 0.5f * random()) / static_cast<float>(count))), kind, std::round(total * share)});
+                }
+            } else {
+                // metres: air height 1.2 .. 2.6, air distance 3 .. 7, grind length 6 .. 18 (no retail number exists)
+                const float lo = round->variant == 11 ? 1.2f : round->variant == 9 ? 3.f : 6.f, hi = round->variant == 11 ? 2.6f : round->variant == 9 ? 7.f : 18.f;
+                for (int i = 0; i < 3; ++i)
+                    ai.events.push_back({start + static_cast<std::uint64_t>(frames * ((static_cast<float>(i) + 0.35f + 0.5f * random()) / 3.f)), kind, lo + (hi - lo) * random()});
+            }
+            contest_ai_[skater] = std::move(ai);
+        }
+        if (!contest_ai_.empty())
+            std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest round " << contest_round_ << ": " << contest_ai_.size() << " model contestant(s), variant " << round->variant
+                      << (round->cumulative ? " cumulative" : " best single") << ", " << round->time << " s, AI adjustment " << round->adjust << " (score model; a contestant whose rider is on screen lands it with the rider)" << std::endl;
+        for (const auto& i : round->indicators)
+            std::cout << "CHALLENGE_BRIDGE contest round " << contest_round_ << " indicator: " << i[0] << " bytes, kind " << i[1] << ", guid 0x" << std::hex << i[2] << " class 0x" << i[3] << " key 0x"
+                      << i[4] << std::dec << std::endl;
+        // the round's spot volumes (a sequence scores only after the skater entered one): how many the volume watch can test
+        if (const auto* mission = host_.active_mission(); mission && !contest_spots_.empty()) {
+            std::size_t known = 0, testable = 0, inside = 0;
+            const auto at = host_.last_point();
+            for (const auto spot : contest_spots_)
+                for (const auto& volume : mission->volumes)
+                    if (volume.id == spot) {
+                        ++known;
+                        if (!volume.supported) continue;
+                        ++testable;
+                        if (volume.overlaps(at, at, 0.3f, 0.5f, 1.74f)) ++inside;
+                        std::cout << "CHALLENGE_BRIDGE spot volume 0x" << std::hex << spot << std::dec << ' ' << volume.name << " centre " << volume.center[0] << ',' << volume.center[1] << ','
+                                  << volume.center[2] << " half " << volume.half[0] << ',' << volume.half[1] << ',' << volume.half[2] << " | player " << at[0] << ',' << at[1] << ',' << at[2] << std::endl;
+                    }
+            std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest round " << contest_round_ << ": " << contest_spots_.size() << " spot volume(s), " << known
+                      << " in the catalogue, " << testable << " testable, the player inside " << inside << std::endl;
+        }
+    }
+    void tick_contest_ai() {
+        for (auto& [skater, ai] : contest_ai_) {
+            if (ai.next >= ai.events.size()) continue;
+            // ==== career story ==== a contestant whose rider is on screen lands his modelled sequence WITH the rider: on a
+            // landed line from 6 s before the model's time, or 8 s after it when no line was landed. The amounts stay the
+            // model's (the round's data ranges). TU3 scores the AI's own tricks through the trick system: NOT done.
+            if (const auto due = ai.events[ai.next].frame; contest_ridden_.contains(skater) && ai.events[ai.next].kind == 0) {
+                if (!(rider_landed_.contains(skater) && runtime_.frame() + 360 >= due) && runtime_.frame() < due + 480) continue;
+            } else if (runtime_.frame() < due) continue;
+            const auto event = ai.events[ai.next++];
+            const float id = static_cast<float>(skater);
+            if (trace_) std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest skater " << skater << (event.kind == 0 ? " lands a sequence: " : event.kind == 1 ? " lands an air: " : " ends a grind: ") << event.value << std::endl;
+            if (event.kind == 0) {
+                const float frame = static_cast<float>(runtime_.frame());
+                if (!contest_spots_.empty())
+                    runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerEnterCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", id}}});
+                runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", id}}});
+                runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
+                                                 {{"PlayerID", id}, {"SequenceScore", event.value}, {"StartVisualGameTick", frame}, {"StartTick", frame}, {"TotalTrickCount", 3.f},
+                                                  {"StoredTrickCount", 3.f}, {"Wipedout", false}, {"UsedSessionMarker", false}, {"StartSimGameTick", frame}}});
+                if (!contest_spots_.empty())
+                    runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerExitCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", id}}});
+            } else if (event.kind == 1) {
+                ai_metric_[skater] = event.value;
+                runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", id}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
+            } else {
+                runtime_.post(challenge::Message{challenge::hash32("cMsgGrindCompleted"),
+                                                 {{"PlayerID", id}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", event.value}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
+            }
+        }
+        rider_landed_.clear();
+    }
+    // ==== 1-Up ==== the pro's run. TU3 plays a recorded pro path (AI.StartPath; the path set by skill level) whose tricks score
+    // through the trick system like the player's, times the score bias. The port has no recorded pro lines yet, so the run is
+    // a SCORE MODEL (INFERRED, a stand-in): three landed sequences across the run's TimeLimit whose total follows the
+    // challenge's own AIPathScoreThreshold* fields (the player's run score above which the graph raises the pro to that level)
+    // and the bias the graph set. Each landing completes the pro's objective group (cMsgObjectiveComplete), and
+    // Trick.GetCompletedSequenceScore(id) answers with that sequence's score: exactly what the graph reads for the player.
+    void start_pro_run(int id) {
+        const auto field = [&](const char* name, float fallback) {
+            if (!activity_) return fallback;
+            for (const auto* records : {&activity_->records.local_data, &activity_->records.global_data})
+                if (*records)
+                    if (const auto* value = db_.field(*records, assets::attrib_hash64(name)); value && !value->array && value->raw.size() >= 4)
+                        return name == std::string_view("TimeLimit") ? value->as_float() : static_cast<float>(value->as_u32());
+            return fallback;
+        };
+        const auto positive = [&](const char* name, float fallback) { const float v = field(name, fallback); return v > 0.f ? v : fallback; };
+        const float medium = positive("AIPathScoreThresholdMedium", 750.f), hard = positive("AIPathScoreThresholdHard", 750.f);
+        const float very_hard = positive("AIPathScoreThresholdVeryHard", 1300.f), extreme = positive("AIPathScoreThresholdExtreme", 1300.f);
+        const int level = ai_level_.contains(id) ? ai_level_[id] : 2;
+        const float base = level <= 0 ? 0.55f * medium : level == 1 ? 0.9f * medium : level == 2 ? 0.5f * (hard + very_hard) : level == 3 ? 1.1f * very_hard : 1.25f * extreme;
+        const float bias = ai_bias_.contains(id) ? ai_bias_[id] : 1.f;
+        const auto random = [&] { pro_seed_ = pro_seed_ * 1664525u + 1013904223u; return static_cast<float>(pro_seed_ >> 8) / 16777216.f; }; // 0..1
+        const float total = base * bias * (0.92f + 0.16f * random());
+        const float limit = positive("TimeLimit", 20.f);
+        ProRun run;
+        run.id = id;
+        const float share[3] = {0.28f + 0.06f * random(), 0.30f + 0.06f * random(), 0.f};
+        const float at[3] = {0.24f, 0.52f, 0.80f};
+        for (int i = 0; i < 3; ++i) {
+            const float part = i < 2 ? share[i] : 1.f - share[0] - share[1];
+            run.landings.push_back({runtime_.frame() + static_cast<std::uint64_t>((at[i] + 0.04f * random()) * limit * 60.f), std::round(total * part)});
+        }
+        pro_run_ = std::move(run);
+        std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] 1-Up opponent " << id << " run: level " << level << " bias " << bias << " target " << std::round(total)
+                  << " (score model: no recorded pro lines yet)" << std::endl;
+    }
+    void tick_pro_run() {
+        if (!pro_run_ || pro_run_->next >= pro_run_->landings.size() || runtime_.frame() < pro_run_->landings[pro_run_->next].first) return;
+        const float score = pro_run_->landings[pro_run_->next++].second;
+        ai_sequence_score_[pro_run_->id] = score;
+        for (const auto& group : managers_.groups())
+            if (group->activity == activity_ && group->player == pro_run_->id && !group->objectives.empty()) {
+                if (trace_) std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] 1-Up opponent " << pro_run_->id << " lands a sequence: " << score << std::endl;
+                managers_.complete(*group, 0);
+                break;
+            }
+    }
+    static bool boolean(const challenge::Request& r, std::size_t index) {
+        if (index >= r.args.size()) return false;
+        if (const auto* b = std::get_if<bool>(&r.args[index])) return *b;
+        if (const auto* n = std::get_if<float>(&r.args[index])) return *n != 0.f;
+        return false;
+    }
+    static std::string text(const challenge::Request& r, std::size_t index) {
+        if (index >= r.args.size()) return {};
+        if (const auto* t = std::get_if<std::string>(&r.args[index])) return *t;
+        return {};
+    }
+    void note(const std::string& name) {
+        if (not_acted_.insert(name).second) std::cout << "CHALLENGE_HOST not acted on: " << name << std::endl;
+    }
+    void print(const challenge::Request& r) const {
+        std::cout << "CHALLENGE_HOST [" << runtime_.frame() << "] " << r.name << '(';
+        bool first = true;
+        for (const auto& arg : r.args) {
+            if (!first) std::cout << ", ";
+            first = false;
+            if (const auto* b = std::get_if<bool>(&arg)) std::cout << (*b ? "true" : "false");
+            else if (const auto* n = std::get_if<float>(&arg)) std::cout << *n;
+            else if (const auto* t = std::get_if<std::string>(&arg)) std::cout << '"' << *t << '"';
+            else if (std::holds_alternative<challenge::U64>(arg)) std::cout << "0x" << std::hex << std::get<challenge::U64>(arg).value << std::dec;
+            else if (std::holds_alternative<challenge::LightPointer>(arg)) std::cout << "<ptr>";
+            else std::cout << "nil";
+        }
+        std::cout << ')' << std::endl;
+    }
+    std::optional<float> seconds_of(std::optional<int> timer) const {
+        if (!running_ || !timer) return std::nullopt;
+        const auto it = runtime_.timers().find(*timer);
+        if (it == runtime_.timers().end()) return std::nullopt;
+        return static_cast<float>(it->second.frames) * kStep;
+    }
+    // A 64-bit attribute of the challenge (`self`: the challenges record, its global data, its local data).
+    std::optional<std::uint64_t> self_u64(std::string_view name) const {
+        if (!activity_) return std::nullopt;
+        for (const auto* ref : {&activity_->records.definition, &activity_->records.global_data, &activity_->records.local_data}) {
+            if (!*ref) continue;
+            const auto* value = db_.field(*ref, name);
+            if (!value || value->array || value->raw.size() < 8) continue;
+            std::uint64_t out = 0;
+            for (int k = 0; k < 8; ++k) out = (out << 8) | value->raw[static_cast<std::size_t>(k)];
+            if (out) return out;
+        }
+        return std::nullopt;
+    }
+
+    void new_attempt() {
+        centrals_.clear();
+        end_dialog_.reset();
+        last_modified_.clear();
+        won_presented_ = lost_reported_ = killed_presented_ = false;
+        sim_paused_ = false;
+        inside_.clear();
+        camera_skater_ = 0;
+        reset_volumes_.clear();
+        last_points_.clear();
+        nis_queue_.clear();
+        nis_playing_ = nis_kill_ = false;
+        pro_run_.reset();
+        contest_ai_.clear();
+        contest_round_ = 0;
+        contest_state_.clear();
+    }
+
+    // An accept the bridge did not cause: a new challenge starts its graph; the same challenge again (the host's own restart)
+    // restarts it.
+    void watch_accepts() {
+        if (running_ && !host_.active_mission()) return abandon("the mission host left the challenge");
+        if (host_.accepts() == seen_accepts_) return;
+        seen_accepts_ = host_.accepts();
+        const auto* mission = host_.active_mission();
+        if (!mission) return;
+        if (running_ && activity_ && id_ == mission->id) {
+            adopt();
+            placed_ = true;
+            runtime_.restart_main();
+            new_attempt();
+            std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
+            return;
+        }
+        if (running_) abandon("another challenge was accepted");
+        start(mission->id);
+    }
+
+    void start(const std::string& id) {
+        marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = marker_clear_request_ = false; // (the overrides are the activity's)
+        indicator_groups_.clear();
+        trigger_indicators_.clear();
+        // The graph families the game can answer so far (set_driven_graphs): the others stop where they wait for a message
+        // nothing sends yet (a photo's NIS, a race's gates, contest rounds ...), so the host's own flow keeps running them.
+        if (const auto* candidate = runtime_.activity(id); candidate && !driven_.empty() && !driven_.contains(candidate->graph.name)) {
+            std::cout << "CHALLENGE_HOST " << id << ": retail state graph " << candidate->graph.name << " is not driven by the game yet; the host's own challenge flow runs" << std::endl;
+            host_.set_retail_graph(false);
+            return;
+        }
+        if (!runtime_.start_main(id)) {
+            std::cout << "CHALLENGE_HOST " << id << ": no retail state graph; the host's own challenge flow runs" << std::endl;
+            host_.set_retail_graph(false);
+            return;
+        }
+        activity_ = runtime_.activity(id);
+        if (!activity_) return;
+        id_ = id;
+        running_ = true;
+        finished_.reset();
+        accumulator_ = 0.f;
+        pinned_.clear();
+        spawned_.clear();
+        started_.clear();
+        teams_.clear(); team_rows_ = {}; team_names_ = {}; board_teams_ = false; results_is_final_ = false;
+        components_.clear();
+        hud_timer_.reset();
+        hud_countdown_.reset();
+        pause_menu_ = true;
+        was_wiping_ = false;
+        new_attempt();
+        placed_ = true; // the accept placed the player at the challenge's start
+        // TU3 (cTriggerVolumeMessageGroup::Update 0x82DD70E8) tests the player against EVERY trigger volume of the "Challenge"
+        // group of the loaded arenas, whatever challenge runs; the graphs compare VolumeID with their own fields
+        // (ChallengeBoundary, PhotoChallengeBoundary, OTSTriggerBoundary, FTLEndVolume ...). Here: the volumes the catalogue
+        // holds for this challenge (the ones its records reference).
+        player_volumes_.clear();
+        if (const auto* mission = host_.active_mission())
+            for (const auto& volume : mission->volumes)
+                if (volume.supported && volume.id) player_volumes_.push_back(volume.id);
+        host_.set_retail_graph(true);
+        adopt();
+        std::cout << "CHALLENGE_HOST " << id << ": retail state graph " << activity_->graph.name << " started" << std::endl;
+    }
+
+    void adopt() {
+        adopted_ = host_.objective_runtime();
+        if (activity_) managers_.adopt(*activity_, adopted_);
+    }
+
+    // The game left the challenge without the graph (a map teleport, travel): terminatechallenge, no result.
+    void abandon(std::string_view why) {
+        std::cout << "CHALLENGE_HOST " << id_ << ": " << why << " (terminatechallenge)" << std::endl;
+        if (activity_) {
+            managers_.adopt(*activity_, nullptr);
+            runtime_.terminate(*activity_);
+            runtime_.update(); // the pending reset
+        }
+        stop();
+    }
+
+    void stop() {
+        running_ = false;
+        adopted_ = nullptr;
+        finished_.reset();
+        host_.set_graph_timer(std::nullopt);
+        host_.set_retail_graph(false);
+        pinned_.clear();
+        components_.clear();
+        sim_paused_ = false;
+        pause_menu_ = true;
+    }
+
+    void tick() {
+        if (!activity_) return stop();
+        if (host_.objective_runtime() != adopted_) adopt();
+        // ---- the game's messages ----
+        // cMsgWipeout {PlayerID, IsAPhysicsTeleport} (7BC66040): the local player bailed.
+        const bool wiping = host_.wiping();
+        if (wiping && !was_wiping_)
+            runtime_.post(challenge::Message{challenge::hash32("cMsgWipeout"), {{"PlayerID", 0.f}, {"IsAPhysicsTeleport", false}}});
+        was_wiping_ = wiping;
+        // The player's scoring events (the simulation's messages; fields as the exporters name them). cMsgSequenceComplete's
+        // Wipedout and every UsedSessionMarker are booleans (the scripts test them for truth); cMsgAirCompleted's and
+        // cMsgGrindCompleted's Wipedout is a NUMBER (contest_shared tests `== 0`, skate `== 1`).
+        const auto feed = host_.take_graph_feed();
+        const float sim_frame = static_cast<float>(runtime_.frame());
+        if (feed.sequence_begin) runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", 0.f}}});
+        if (feed.air_completed)
+            runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
+        if (feed.grind_completed)
+            runtime_.post(challenge::Message{challenge::hash32("cMsgGrindCompleted"),
+                                             {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", feed.grind_length}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
+        // Trick.GetCompletedSequenceScore / grind distance: the totals of the sequence that just ended (the Own the Lot
+        // accumulation and simultaneous-trick graphs read them while handling the objective message of the same tick).
+        if (feed.sequence_begin) { sequence_grind_ = 0.f; sequence_grinds_ = sequence_airs_ = 0; sequence_groups_.clear(); }
+        if (feed.grind_completed) ++sequence_grinds_;
+        if (feed.air_completed) { ++sequence_airs_; last_air_height_ = feed.air_height; last_air_distance_ = feed.air_distance; }
+        for (auto group : feed.trick_groups) {
+            for (auto& c : group) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            ++sequence_groups_[group];
+        }
+        if (feed.grind_completed) { sequence_grind_ += feed.grind_length; last_grind_ = feed.grind_length; }
+        if (feed.sequence_complete) { last_sequence_score_ = feed.sequence_wiped ? 0.f : feed.sequence_score; last_sequence_grind_ = sequence_grind_; }
+        if (feed.sequence_complete)
+            runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
+                                             {{"PlayerID", 0.f}, {"SequenceScore", feed.sequence_score}, {"StartVisualGameTick", sim_frame}, {"StartTick", sim_frame},
+                                              {"TotalTrickCount", static_cast<float>(feed.sequence_tricks)}, {"StoredTrickCount", static_cast<float>(feed.sequence_tricks)},
+                                              {"Wipedout", feed.sequence_wiped}, {"UsedSessionMarker", false}, {"StartSimGameTick", sim_frame}}});
+        if (feed.wipeout_over) runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", 0.f}}});
+        if (feed.set_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgSetMarker"), {{"PlayerID", 0.f}}});
+        if (feed.use_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgUseMarker"), {{"PlayerID", 0.f}}});
+        // cMsgTriggerEnterCollision / cMsgTriggerExitCollision {VolumeID, PlayerID}: the leader (AI 1) reaching FTLEndVolume, the
+        // player crossing the challenge's boundary volumes (a point in the authored box stands in for the physics trigger).
+        const auto* mission = host_.active_mission();
+        if (host_.take_leader_arrival() && mission && mission->follow_end_volume_id)
+            runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerEnterCollision"), {{"VolumeID", challenge::U64{*mission->follow_end_volume_id}}, {"PlayerID", 1.f}}});
+        if (mission) {
+            // TU3's tester is the skater's box (0.29 m wide, 1.74 m tall from the feet), not a point: a point at deck height
+                        // drops out of a volume whose floor is at ground level. HOST stand-in: the same swept capsule the objective
+                        // predicates use (radius 0.3 m, 0.5 m under to 1.74 m over the tracked point).
+            const auto test = [&](int player, const missions::Point& at) {
+                const auto before = last_points_.find(player);
+                missions::Point from = before == last_points_.end() ? at : before->second;
+                const float jump[3]{at[0] - from[0], at[1] - from[1], at[2] - from[2]};
+                if (jump[0] * jump[0] + jump[1] * jump[1] + jump[2] * jump[2] > 25.f) from = at; // a teleport is not a path through the volumes between
+                last_points_[player] = at;
+                for (const auto id : player_volumes_)
+                    for (const auto& volume : mission->volumes) {
+                        if (volume.id != id || !volume.supported) continue;
+                        const bool inside = volume.overlaps(from, at, 0.3f, 0.5f, 1.74f);
+                        const auto key = std::make_pair(player, id);
+                        const auto known = inside_.find(key);
+                        if (known == inside_.end()) {
+                            inside_[key] = inside;
+                            // the player's first sample only records where he stands, but not in a volume the graph reset
+                            if (!inside || (player == 0 && !reset_volumes_.count(id))) continue;
+                        } else if (known->second == inside) {
+                            continue;
+                        } else {
+                            known->second = inside;
+                        }
+                        if (player == 0)
+                            std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] player " << (inside ? "enters" : "leaves") << " volume 0x" << std::hex << id << std::dec << std::endl;
+                        runtime_.post(challenge::Message{challenge::hash32(inside ? "cMsgTriggerEnterCollision" : "cMsgTriggerExitCollision"),
+                                                         {{"VolumeID", challenge::U64{id}}, {"PlayerID", static_cast<float>(player)}}});
+                    }
+            };
+            test(0, host_.last_point());
+            for (const auto& [player, rider] : riders_) test(player, rider.first);
+        }
+        // ---- one frame of the challenge system ----
+        managers_.sync();
+        managers_.update();
+        tick_pro_run();
+        tick_contest_ai();
+        runtime_.update();
+        watch_contest_round();
+        if (state_logged_ != activity_->graph.current) {
+            state_logged_ = activity_->graph.current;
+            std::cout << "CHALLENGE_GRAPH [" << runtime_.frame() << "] " << id_ << " state " << activity_->graph.state_name() << std::endl;
+        }
+        host_.set_graph_timer(component_visible(kTimerHud) ? timer_seconds() : std::nullopt);
+        {
+            auto rows = graph_rows();
+            if (trace_ && rows != shown_rows_) {
+                std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] score rows:";
+                for (const auto& row : rows) std::cout << " [" << row << ']';
+                std::cout << std::endl;
+                shown_rows_ = rows;
+            }
+            host_.set_graph_rows(std::move(rows));
+        }
+        host_.set_graph_distance_meter(component_visible(kDistanceMeter));
+        if (finished_) {
+            const int type = *finished_;
+            managers_.adopt(*activity_, nullptr);
+            if (type == 1 || type == 2) {
+                if (!won_presented_) host_.graph_won(type == 2);
+                host_.graph_completed(type == 2);
+            } else {
+                host_.graph_abandoned();
+            }
+            reported_ = type;
+            std::cout << "CHALLENGE_HOST " << id_ << ": Challenge.CompleteChallenge " << (type == 2 ? "Killed" : type == 1 ? "Owned" : "Abandoned") << std::endl;
+            stop();
+        }
+    }
+    std::uint64_t state_logged_{};
+};
+
+} // namespace skate3::viewer::host

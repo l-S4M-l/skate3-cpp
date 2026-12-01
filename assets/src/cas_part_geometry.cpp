@@ -9,6 +9,7 @@
 // The same inputs are refused as that path refuses them. HOST: the glTF step evaluated each vertex through joint world x
 // inverse bind, which is the identity up to float32 rounding (< 1e-6 m), so positions / frames are taken as decoded.
 #include "skate3/assets/cas_parts.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/rx2_world.hpp"
 #include <algorithm>
 #include <bit>
@@ -21,11 +22,12 @@ namespace skate3::assets {
 namespace {
 
 constexpr std::uint32_t kModelData = 0x00EB0001; // pegasus::tRModelData (rx2_skeleton TYPE_MODEL_DATA)
+constexpr std::uint32_t kModelHeader = 0x00EB000D; // the model's header: its own 64-bit id at +0x80 (the ROPA r2b key, 0x82C2B930)
 constexpr std::uint32_t kMorphDesc = 0x00EB000E; // retail_character TYPE_MORPH_DESC
 // renderengine::VertexFormat codes rx2_skeleton.VTX_FORMATS decodes (anything else is skipped as it skips it).
 constexpr std::uint32_t kShort4 = 0x001A215A, kUbyte4 = 0x001A2286, kShort2N = 0x002C2159, kFloat2 = 0x002C23A5,
                         kPacked111110 = 0x002A2190, kMorphFactor = 0x002C83A4;
-enum Usage : std::uint8_t { position = 0, blend_weight = 1, blend_indices = 2, texcoord = 5, tangent = 6, binormal = 7 };
+enum Usage : std::uint8_t { position = 0, blend_weight = 1, blend_indices = 2, normal = 3, texcoord = 5, tangent = 6, binormal = 7 };
 
 std::runtime_error fail(std::string_view slot, const std::string& what) {
     return std::runtime_error("CAS part " + std::string(slot) + ": " + what);
@@ -197,7 +199,7 @@ void bake_positions(std::span<SkateVertex> out, const CasPartGeometry& part, con
 
 } // namespace
 
-CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::string_view slot) {
+CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::string_view slot, bool hair_uv2) {
     const Be be{rx2};
     static constexpr std::uint8_t kMagic[12]{0x89, 'R', 'W', '4', 'x', 'b', '2', 0, '\r', '\n', 0x1a, '\n'};
     if (rx2.size() < 0x60 || std::memcmp(rx2.data(), kMagic, sizeof kMagic) != 0) throw fail(slot, "not an RW4 .rx2 file");
@@ -264,7 +266,7 @@ CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::s
         if (!vb_s || !ib_s) throw std::runtime_error("mesh vertex / index buffer not found");
         const auto count = vb_bytes / vdesc.stride;
 
-        Stream positions, weights, joints, uvs, uvs2, tangents, binormals;
+        Stream positions, weights, joints, uvs, uvs2, tangents, binormals, normals;
         for (const auto& e : vdesc.elements) { // a repeated usage keeps the last element, as the dict assignment does
             Stream* target = e.usage_index == 0 && e.usage == position        ? &positions
                              : e.usage_index == 0 && e.usage == blend_weight  ? &weights
@@ -272,9 +274,26 @@ CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::s
                              : e.usage == texcoord && e.usage_index < 2       ? (e.usage_index ? &uvs2 : &uvs)
                              : e.usage_index == 0 && e.usage == tangent       ? &tangents
                              : e.usage_index == 0 && e.usage == binormal      ? &binormals
+                             : e.usage_index == 0 && e.usage == normal        ? &normals
                                                                               : nullptr;
             if (target) decode_stream(be, vb_s->file_offset, count, vdesc.stride, e, *target);
+            // ==== cloth / hair ==== the short4 position's w: ClothInit 0x827829B8 reads it (GetUncompressedVector, component 3)
+            // as the vertex's ROPA particle.
+            if (e.usage_index == 0 && e.usage == position && e.format == kShort4) {
+                if (count) be.need(vb_s->file_offset + std::uint64_t(count - 1) * vdesc.stride + e.offset, 8);
+                out.coord_index.resize(count);
+                for (std::uint32_t v = 0; v < count; ++v)
+                    out.coord_index[v] = be.s16(vb_s->file_offset + std::uint64_t(v) * vdesc.stride + e.offset + 6);
+            }
         }
+        if (normals.width == 3) {
+            out.authored_normal.resize(count);
+            for (std::uint32_t v = 0; v < count; ++v)
+                for (unsigned k = 0; k < 3; ++k) out.authored_normal[v][k] = static_cast<float>(normals.v[v][k]);
+        }
+        if (const auto header = std::find_if(sections.begin(), sections.end(), [](const Section& s) { return s.type == kModelHeader; });
+            header != sections.end() && header->size >= 0x88)
+            out.model_key = std::uint64_t{be.u32(header->file_offset + 0x80)} << 32 | be.u32(header->file_offset + 0x84);
         be.need(ib_s->file_offset, 2ull * index_count);
         out.model.indices.resize(index_count);
         for (std::uint32_t i = 0; i < index_count; ++i) out.model.indices[i] = be.u16(ib_s->file_offset + 2ull * i);
@@ -285,7 +304,7 @@ CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::s
             throw std::runtime_error("triangle list does not cover the index buffer (RX2 topology mismatch)");
         if (uvs.width != 2) throw std::runtime_error("mesh has no TEXCOORD0");
         if (uvs2.width && uvs2.width != 2) throw std::runtime_error("malformed secondary UV stream");
-        if (!uvs2.width && slot == "Hair") throw std::runtime_error("Retail_Hair requires TEXCOORD_1"); // secondary_uvs
+        if (!uvs2.width && slot == "Hair" && hair_uv2) throw std::runtime_error("Retail_Hair requires TEXCOORD_1"); // secondary_uvs
         if (tangents.width != 3 || binormals.width != 3) throw std::runtime_error("Missing authored frame Retail_" + out.slot);
         if (weights.width != 4 || joints.width != 4 || palette.empty() || joints.v.size() < count)
             throw std::runtime_error("Missing authored RX2 skin Retail_" + out.slot);
@@ -406,7 +425,8 @@ float cas_morph_weight(std::string_view target, const CasMorphValues& values) {
 }
 
 SkaterModel compose_cas_skater(std::span<const CasPartGeometry* const> parts, const CasMorphValues& values,
-                               std::span<const std::string> joint_order) {
+                               std::span<const std::string> joint_order, std::span<const std::uint8_t> ropa_material) {
+    if (!ropa_material.empty() && ropa_material.size() != parts.size()) throw std::invalid_argument("CAS skater: one ropa flag per part");
     SkaterModel out;
     out.native_frames = true;
     auto& skin = out.skin.emplace();
@@ -429,7 +449,8 @@ SkaterModel compose_cas_skater(std::span<const CasPartGeometry* const> parts, co
     out.indices.reserve(index_total);
     skin.joints.reserve(vertex_total);
     skin.weights.reserve(vertex_total);
-    for (const auto* part : parts) {
+    for (std::size_t part_index = 0; part_index < parts.size(); ++part_index) {
+        const auto* part = parts[part_index];
         if (!part || board_slot(part->slot)) continue;
         const auto& m = part->model;
         if (!m.skin || m.skin->joints.size() != m.vertices.size() || m.skin->weights.size() != m.vertices.size() ||
@@ -456,6 +477,17 @@ SkaterModel compose_cas_skater(std::span<const CasPartGeometry* const> parts, co
             out.vertices.push_back(v);
         }
         for (const auto i : m.indices) out.indices.push_back(i + vertex_base);
+        const bool ropa = ropa_material.empty() ? part->ropa() : ropa_material[part_index] != 0;
+        if (ropa && part->coord_index.size() == m.vertices.size() && part->authored_normal.size() == m.vertices.size()) {
+            SkaterModel::ClothPart c; // ==== cloth / hair ==== (ropa.hpp: SkaterCloth takes up to four, as InitCloth does)
+            c.key = part->model_key;
+            c.first_vertex = vertex_base;
+            c.vertex_count = static_cast<std::uint32_t>(m.vertices.size());
+            c.particle.reserve(m.vertices.size());
+            for (const auto ci : part->coord_index) c.particle.push_back(ci < 0 ? std::uint16_t{0xFFFF} : static_cast<std::uint16_t>(ci));
+            c.normal = part->authored_normal;
+            out.cloth.push_back(std::move(c));
+        }
         for (std::size_t i = 0; i < m.vertices.size(); ++i) {
             const auto& w = m.skin->weights[i];
             auto j = m.skin->joints[i];
@@ -526,12 +558,12 @@ void save_skater_model(const SkaterModel& model, const std::filesystem::path& pa
     auto temporary = path;
     temporary += ".partial";
     {
-        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+        skate3::io::ofstream file(temporary, std::ios::binary | std::ios::trunc);
         if (!file) throw std::runtime_error("S3SKTR06: cannot write " + temporary.string());
         file.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
         if (!file) throw std::runtime_error("S3SKTR06: write failed " + temporary.string());
     }
-    std::filesystem::rename(temporary, path);
+    skate3::io::rename(temporary, path);
 }
 
 } // namespace skate3::assets

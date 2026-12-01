@@ -389,6 +389,7 @@ struct ModuleImpl {
         s.begun = true;
         s.score = base_points(s) + s.score;
         emit(EventType::trick_begun, s.valid_id(), base_points(s), 0, false, s.name());
+        m.events_.back().switched = s.switched; // ==== trick analyzer ==== GenerateScoringMessages 82DF0B7C reads it
         return true;
     }
     // UpdateActiveScorable 82DA5EF0.
@@ -410,6 +411,7 @@ struct ModuleImpl {
         if (!s.settings || !scorable_in_range(s.settings->id)) return;
         if (!s.begun) { s.tap = true; s.score = s.score + base_points(s); }
         s.ended = true;
+        emit(EventType::trick_cancelled, s.valid_id(), s.score, 0, s.tap, s.name()); // pushed on TricksCancelled (holder +0xCD8)
     }
     // AnnounceTrickConverted 82DA6320.
     void convert(Scorable& from, Scorable& to) {
@@ -427,6 +429,7 @@ struct ModuleImpl {
         // during the reward delay leaves the previous flags. tap carries just_landed for the HUD.
         if (just_landed) { m.state_.landing_clean = clean; m.state_.landing_sketchy = sketchy; }
         emit(EventType::air_rewarded, kInvalidId, seq - before, scalar, just_landed);
+        m.events_.back().landed_ok = landed_ok; // the output's +0x2686 (cMsgAirCompleted Wipedout = !landed_ok)
         reward_pending = false; reward_frames = 0; air = 0.f; pending = 0.f;
     }
     // Wipeout (CheckSequence 82DA3840..38A0) / ScoreHolder::OffboardRunout 82DA6408: a pending air reward is lost.
@@ -656,8 +659,11 @@ struct ModuleImpl {
     }
     // RotationTracker (82DAC880 Update / 82DAC9D0 CalculateRotation, yaw): the new Z projected on the previous Y plane
     // (two unguarded VMX normalisations); a step whose cosine to the previous Z is negative (more than a quarter turn per
-    // tick) adds nothing; the signed angle (AngleBetweenVectors) is wrapped into [-pi, pi] and accumulated. The angle
-    // itself is host atan2 (INFERRED precision: TU3's AngleBetweenVectors VMX path is not transcribed).
+    // tick) adds nothing; the signed angle (AngleBetweenVectors) is wrapped into [-pi, pi] and accumulated.
+    // Sign (RECOVERED, asm): CalculateRotation calls Math::AngleBetweenVectors(v0 = new projected Z, v1 = last Z,
+    // axis = last Y) 8296EC98, which returns acos(v0.v1) when dot(cross(v0, v1), axis) >= 0 and 2pi (821647F0) - acos
+    // otherwise; Update wraps that to -acos. So a positive (right-handed) yaw about Y gives a NEGATIVE angle. The
+    // magnitude is host atan2 (INFERRED precision: TU3's normalise + XMVectorACos VMX path is not transcribed).
     static Vec3 cross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
     static Vec3 vnormalize(Vec3 v) {
         const auto& o = vmx();
@@ -672,7 +678,9 @@ struct ModuleImpl {
         const Vec3 proj = vnormalize(cross(side, axis));
         const float cosine = vdot3(proj, old_ref);
         if (kZero > cosine) return kZero;
-        return std::atan2(vdot3(cross(old_ref, proj), axis), cosine);
+        const float sine = vdot3(cross(proj, old_ref), axis); // dot(cross(v0, v1), axis): >= 0 -> +acos (8296EC98)
+        const float angle = std::atan2(std::fabs(sine), cosine);
+        return sine >= kZero ? angle : -angle;
     }
     static void tracker_update(Tracker& tr, const Basis& m) {
         constexpr float kPi = std::bit_cast<float>(0x40490FDBu), kTau = std::bit_cast<float>(0x40C90FDBu); // 0x82060C44, 0x820B411C
@@ -804,7 +812,7 @@ struct ModuleImpl {
         // which also holds the landing flags; its wiped-out byte is the filtered state == wipeout.
         just_landed = sketchy = clean = went_offboard = ran_out = landed_ok = false;
         wiped_out = in.filtered == FilteredState::wipeout;
-        reward_pending = true; reward_frames = 2;
+        reward_pending = true; reward_frames = 2 + std::max(0, in.reward_delay_extra);
     }
 
     // ================================================================ Grind collector
@@ -1153,6 +1161,8 @@ struct ModuleImpl {
             return;
         }
         just_entered_wipeout = next == CollectorState::wipeout;
+        // Scoring2 +0x3930 (82DA4090): entering the wipeout collector while the old one was sequence worthy.
+        m.state_.hud.wipeout_in_sequence = just_entered_wipeout && worthy(seq_in);
         const bool score = !(next == CollectorState::wipeout || next == CollectorState::teleport || next == CollectorState::offboard);
         exit_collector(score);
         kind = next;
@@ -1327,6 +1337,7 @@ struct ModuleImpl {
         global_takeoff_normal = in.on_ground_category ? in.ground_normal : in.on_grind_category ? in.grind_normal : Vec3{0, 1, 0};
         // per-tick holder clears
         held = in.air_locked;
+        m.state_.hud = {}; // PhysOut is copied from its default every tick (sub_82DE53F0)
         seq_active.clear();
         trick = 0.f; banked = 0.f; initial_sequence = fctiwz(seq);
         manage_collector();
@@ -1378,6 +1389,14 @@ struct ModuleImpl {
         s.ground_powerslide_distance = ground_fill ? power_arc.distance : 0.f;
         s.grinding = kind == CollectorState::grind; s.grind_length = s.grinding ? grind_arc.distance : 0.f;
         if (kind != CollectorState::air) s.air_spin_degrees = 0.f;
+        // The Scoring2 fields the HUD's trick-name feed reads (PhysOutModule_Hud::Update 82775328).
+        auto& h = s.hud;
+        h.air_filled = kind == CollectorState::air;   // AirCollector::FillPhysOut 82DA9A18: +0x392C = 1
+        if (h.air_filled) { h.air_spin_180 = spin180; h.air_body_flips = num_flips; } // FillAirPeriodData: +0x3018 / +0x301C
+        h.hippy_jumping = kind == CollectorState::offboard && hippy_jumping;    // UpdateHippyJumps 82DAC170: +0x393C = 1
+        h.hippy_spin_180 = h.hippy_jumping ? hippy180 : 0;                       // 82DAC088: +0xD4 (0 on the starting tick)
+        h.sequence_begun = seq_begun; h.sequence_completed = seq_completed;      // Sequence::FillPhysOut 82DA4AA8 / 82DA4A94
+        h.just_entered_wipeout = just_entered_wipeout;                           // ScoreModule::FillPhysOut 82DA43C4
     }
 };
 

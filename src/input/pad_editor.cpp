@@ -1,5 +1,6 @@
 // HOST input: the controller config app's model. See include/skate3/input/pad_editor.hpp.
 #include "skate3/input/pad_editor.hpp"
+#include "skate3/io/long_path.hpp"
 
 #include "skate3/input/ps_pads.hpp"
 
@@ -44,7 +45,7 @@ bool default_for_handler(const PlayerConfig& p) {
 }
 
 std::string read_text(const std::filesystem::path& path, bool& ok) {
-    std::ifstream in(path, std::ios::binary);
+    skate3::io::ifstream in(path, std::ios::binary);
     ok = static_cast<bool>(in);
     std::ostringstream text;
     if (ok) text << in.rdbuf();
@@ -59,12 +60,12 @@ bool write_whole_file(const std::filesystem::path& file, const std::string& text
     auto temp = file;
     temp += ".tmp";
     {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        skate3::io::ofstream out(temp, std::ios::binary | std::ios::trunc);
         if (!out || !(out << text) || !out.flush()) return false;
     }
     std::error_code ec;
-    std::filesystem::rename(temp, file, ec);
-    if (ec) std::filesystem::remove(temp, ec);
+    skate3::io::rename(temp, file, ec);
+    if (ec) skate3::io::remove(temp, ec);
     return !ec;
 }
 
@@ -157,7 +158,7 @@ void Editor::refresh_profiles() {
     if (std::find(profiles_.begin(), profiles_.end(), "Default") == profiles_.end()) profiles_.insert(profiles_.begin(), "Default");
     std::error_code ec;
     for (const auto title : skate3_title_ids)
-        if (std::filesystem::is_regular_file(dir_ / std::string(title) / "Default.yml", ec)) profiles_.emplace_back(title);
+        if (skate3::io::is_regular_file(dir_ / std::string(title) / "Default.yml", ec)) profiles_.emplace_back(title);
     lone_file_.clear();
     const auto resolved = resolve_profile(dir_);
     if (resolved.how == "the only .yml in input_configs") {
@@ -176,7 +177,7 @@ void Editor::select_profile(const std::string& name) {
         title_id_ = name; // the per-game config: <title id>\Default.yml, the active file is left alone
         file_ = dir_ / name / "Default.yml";
         active_key_.clear();
-    } else if (!lone_file_.empty() && lone_file_.stem().string() == name && !std::filesystem::exists(dir_ / "global" / (name + ".yml"))) {
+    } else if (!lone_file_.empty() && lone_file_.stem().string() == name && !skate3::io::exists(dir_ / "global" / (name + ".yml"))) {
         file_ = lone_file_;
         active_key_.clear();
     } else {
@@ -188,7 +189,7 @@ void Editor::select_profile(const std::string& name) {
 
 void Editor::load() {
     std::error_code ec;
-    file_exists_ = std::filesystem::is_regular_file(file_, ec);
+    file_exists_ = skate3::io::is_regular_file(file_, ec);
     status.clear();
     if (file_exists_) {
         bool ok = false;
@@ -247,8 +248,8 @@ bool Editor::add_profile(const std::string& raw_name, std::string* error) {
     else if (std::any_of(profiles_.begin(), profiles_.end(), [&](const std::string& p) { return same_name(p, name); })) problem = "\"" + name + "\" already exists.";
     std::error_code ec;
     if (problem.empty()) {
-        std::filesystem::create_directories(dir_ / "global", ec);
-        std::ofstream out(dir_ / "global" / (name + ".yml"), std::ios::binary | std::ios::trunc); // RPCS3 creates an empty file
+        skate3::io::create_directories(dir_ / "global", ec);
+        skate3::io::ofstream out(dir_ / "global" / (name + ".yml"), std::ios::binary | std::ios::trunc); // RPCS3 creates an empty file
         if (!out) problem = "Could not create " + shown_path(dir_ / "global" / (name + ".yml"), dir_) + ".";
     }
     if (!problem.empty()) {
@@ -269,7 +270,7 @@ bool Editor::remove_profile(std::string* error) {
         return false;
     }
     std::error_code ec;
-    std::filesystem::remove(file_, ec);
+    skate3::io::remove(file_, ec);
     if (ec) {
         status = "Could not remove " + shown_path(file_, dir_) + ".";
         if (error) *error = status;
@@ -471,7 +472,7 @@ void Editor::update(double seconds) {
             game_status_ = "The game has no config file yet: automatic mode (Xbox pads as always, PlayStation pads with RPCS3's defaults).";
         else
             game_status_ = "The game reads " + shown_path(resolved.file, dir_) +
-                           (std::filesystem::equivalent(resolved.file, file_, ec) ? std::string(".") : std::string(", not the file shown here."));
+                           (skate3::io::equivalent(resolved.file, file_, ec) ? std::string(".") : std::string(", not the file shown here."));
     }
 
     const Handler h = native_handler();

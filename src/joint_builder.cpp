@@ -21,7 +21,7 @@ std::uint32_t rust_max(std::uint32_t a, std::uint32_t b) { return listing::w32(s
 
 void run_82AE3BC8(listing::Machine& m, const JointBuildInputs& in, JointWords& out) {
     auto& v = m.v; auto& r = m.r; auto& f = m.f;
-#include "generated/joint_build_82AE3BC8.inc"
+#include "joint_build_82AE3BC8.inc"
 }
 } // namespace
 

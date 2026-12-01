@@ -16,6 +16,10 @@
 #include "surfaces.hpp"
 #include "skate3/assets/skate_map.hpp"
 #include "skate3/collision.hpp"
+#include "skate3/assets/game_data.hpp"
+#include "skate3/assets/world_district.hpp"
+#include "skate3/assets/big_archive.hpp"
+#include <optional>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -534,6 +538,131 @@ int survey_line(const std::filesystem::path& map, float x0, float z0, float x1, 
     }
     return 0;
 }
+// ==== water ==== Every drawn water / ocean triangle of a district (its own stream and the world row's water model) against the
+// district's collision: one vertical debug ray at the triangle's centroid from 1 m above. Water that the player can fall into
+// without TU3's water path is where the first hit is not a type-12 sheet at the drawn height. Diagnostic only (research/WATER.md).
+int survey_water(const std::filesystem::path& data_dir, const std::string& district, const std::array<float, 4>* box = nullptr, bool box_all = false) {
+    std::map<std::string, std::pair<std::size_t, double>> shader_hist;
+    struct BoxRow { float x, y, z, x0, x1, z0, z1; std::string shader, hit; };
+    std::vector<BoxRow> box_rows;
+    namespace sa = skate3::assets;
+    sa::WorldArchive archive(data_dir, district);
+    sa::DistrictLoadOptions o;
+    o.textures = false;
+    const sa::District d = sa::load_district(archive, o);
+    const auto rwcm = std::find_if(d.map.extensions.begin(), d.map.extensions.end(),
+                                   [](const auto& e) { return std::string_view(e.tag.data(), 4) == "RWCM" && e.schema == 1; });
+    if (rwcm == d.map.extensions.end()) throw std::runtime_error("district has no RWCM collision");
+    const skate3::CollisionWorld world(skate3::decode_rwcmset(rwcm->payload));
+    struct Source { std::string label; const sa::SkateMap* map; };
+    std::vector<Source> sources{{"district", &d.map}};
+    std::optional<sa::WorldWater> water;
+    try {
+        const auto db = sa::load_attrib_database(data_dir / "big" / "db.big");
+        water = sa::load_world_water(db, data_dir / "big", archive.district());
+    } catch (const std::exception& e) { std::printf("world water model not read: %s\n", e.what()); }
+    if (water) sources.push_back({"water model " + water->model, &water->map});
+    struct Cell { std::size_t triangles{}, sheet{}, other{}, none{}; float y{}, hit_y{}; std::map<std::uint32_t, std::size_t> types; std::string shader; };
+    std::map<std::pair<int, int>, Cell> cells;
+    std::size_t total = 0, on_sheet = 0;
+    for (const auto& source : sources) {
+        const auto& m = *source.map;
+        const auto& v = m.geometry.vertices;
+        const auto& ix = m.geometry.indices;
+        for (std::size_t t = 0; t + 2 < ix.size(); t += 3) {
+            const auto& a = v[ix[t]];
+            const auto mi = a.material;
+            if (!mi || mi > m.materials.size() || !m.materials[mi - 1].retail) continue;
+            const std::string& shader = m.materials[mi - 1].retail->shader;
+            if (box && box_all) { // --survey-shaders: every drawn material in the box
+                const float cx = (a.position[0] + v[ix[t + 1]].position[0] + v[ix[t + 2]].position[0]) / 3.f, cz = (a.position[2] + v[ix[t + 1]].position[2] + v[ix[t + 2]].position[2]) / 3.f;
+                if (cx >= (*box)[0] && cx <= (*box)[1] && cz >= (*box)[2] && cz <= (*box)[3]) {
+                    auto& s = shader_hist[source.label + " " + shader + " / " + m.materials[mi - 1].name];
+                    ++s.first; s.second += (a.position[1] + v[ix[t + 1]].position[1] + v[ix[t + 2]].position[1]) / 3.f;
+                }
+                continue;
+            }
+            if (!shader.starts_with("water.") && !shader.starts_with("ocean.")) continue;
+            if (shader.starts_with("ocean.reflection")) continue; // the building reflection cards on the sea, not a surface
+            const auto& b = v[ix[t + 1]];
+            const auto& c = v[ix[t + 2]];
+            const float x = (a.position[0] + b.position[0] + c.position[0]) / 3.f, y = (a.position[1] + b.position[1] + c.position[1]) / 3.f,
+                        z = (a.position[2] + b.position[2] + c.position[2]) / 3.f;
+            ++total;
+            auto& cell = cells[{static_cast<int>(std::floor(x / 20.f)), static_cast<int>(std::floor(z / 20.f))}];
+            ++cell.triangles;
+            cell.y = y;
+            cell.shader = source.label + " " + shader;
+            const auto hit = world.debug_raycast({x, y + 1.f, z}, {0.f, -1.f, 0.f}, 3.f, false);
+            if (box && x >= (*box)[0] && x <= (*box)[1] && z >= (*box)[2] && z <= (*box)[3]) {
+                char h[96] = "none within 3 m";
+                if (hit) std::snprintf(h, sizeof h, "type %u y %.2f", (static_cast<std::uint32_t>(world.asset().triangles[hit->triangle].surface) >> 7) & 31u, hit->point.y);
+                box_rows.push_back({x, y, z, std::min({a.position[0], b.position[0], c.position[0]}), std::max({a.position[0], b.position[0], c.position[0]}),
+                                    std::min({a.position[2], b.position[2], c.position[2]}), std::max({a.position[2], b.position[2], c.position[2]}), source.label + " " + shader, h});
+            }
+            if (!hit) { ++cell.none; continue; }
+            const std::uint32_t type = (static_cast<std::uint32_t>(world.asset().triangles[hit->triangle].surface) >> 7) & 31u;
+            if (type == 12u && std::fabs(hit->point.y - y) < 0.5f) { ++cell.sheet; ++on_sheet; }
+            else { ++cell.other; ++cell.types[type]; }
+        }
+    }
+    std::printf("SURVEY_WATER %s: %zu drawn water triangles, %zu over a type-12 sheet within 0.5 m; 20 m cells without one:\n", district.c_str(), total, on_sheet);
+    std::size_t bad = 0;
+    for (const auto& [key, cell] : cells) {
+        if (cell.sheet == cell.triangles) continue;
+        ++bad;
+        std::printf("  cell x %6d..%6d z %6d..%6d y %8.2f  %4zu tris: sheet %zu, no hit %zu, other %zu", key.first * 20, key.first * 20 + 20, key.second * 20,
+                    key.second * 20 + 20, cell.y, cell.triangles, cell.sheet, cell.none, cell.other);
+        for (const auto& [type, n] : cell.types) std::printf(" [type %u x%zu]", type, n);
+        std::printf("  %s\n", cell.shader.c_str());
+    }
+    for (const auto& [name, s] : shader_hist) std::printf("  SHADER %-70s %6zu tris, mean y %.2f\n", name.c_str(), s.first, s.second / static_cast<double>(s.first));
+    for (const auto& r : box_rows)
+        std::printf("  BOX tri (%.2f %.2f %.2f) x %.2f..%.2f z %.2f..%.2f  %s  hit %s\n", r.x, r.y, r.z, r.x0, r.x1, r.z0, r.z1, r.shader.c_str(), r.hit.c_str());
+    std::printf("%zu of %zu cells incomplete\n", bad, cells.size());
+    return 0;
+}
+// ==== water ==== The world row's water model RX2 (miscload.big data/content/<model>.rx2): its ClusteredMesh collision sections (RW4
+// dictionary type 0x00080006), decoded like the district's (RWCMSET1), with a histogram of physics types and the y range. Diagnostic.
+int survey_water_model(const std::filesystem::path& data_dir, const std::string& model) {
+    const skate3::assets::BigArchive misc(data_dir / "big" / "miscload.big");
+    const auto* e = misc.find("data/content/" + model + ".rx2");
+    if (!e) throw std::runtime_error("no data/content/" + model + ".rx2 in miscload.big");
+    const auto b = misc.read(*e);
+    const auto be = [&](std::size_t at) { return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3]; };
+    const std::uint32_t n = be(0x20), table = be(0x30);
+    std::vector<std::uint8_t> p{'R', 'W', 'C', 'M', 'S', 'E', 'T', '1'};
+    const auto le = [&](std::uint32_t v) { for (int k = 0; k < 32; k += 8) p.push_back(static_cast<std::uint8_t>(v >> k)); };
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> meshes;
+    for (std::uint32_t i = 0; i < n; ++i)
+        if (be(table + 24 * i + 20) == 0x00080006u) meshes.push_back({be(table + 24 * i), be(table + 24 * i + 8)});
+    le(static_cast<std::uint32_t>(meshes.size()));
+    for (std::size_t k = 0; k < meshes.size(); ++k) {
+        const std::string name = model + "#" + std::to_string(k);
+        le(static_cast<std::uint32_t>(name.size()));
+        p.insert(p.end(), name.begin(), name.end());
+        le(meshes[k].second);
+        p.insert(p.end(), b.begin() + meshes[k].first, b.begin() + meshes[k].first + meshes[k].second);
+    }
+    const auto asset = skate3::decode_rwcmset(p);
+    std::map<std::uint32_t, std::size_t> types;
+    std::map<std::uint32_t, std::pair<float, float>> y;
+    float lo[3]{1e9f, 1e9f, 1e9f}, hi[3]{-1e9f, -1e9f, -1e9f};
+    for (const auto& t : asset.triangles) {
+        const std::uint32_t type = (static_cast<std::uint32_t>(t.surface) >> 7) & 31u;
+        ++types[type];
+        auto& r = y.try_emplace(type, 1e9f, -1e9f).first->second;
+        for (const auto& q : t.points) {
+            r.first = std::min(r.first, q.y); r.second = std::max(r.second, q.y);
+            const float c[3]{q.x, q.y, q.z};
+            for (int k = 0; k < 3; ++k) { lo[k] = std::min(lo[k], c[k]); hi[k] = std::max(hi[k], c[k]); }
+        }
+    }
+    std::printf("WATER_MODEL %s: %zu ClusteredMesh sections, %zu triangles, bounds %.1f %.1f %.1f .. %.1f %.1f %.1f\n", model.c_str(), meshes.size(),
+                asset.triangles.size(), lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    for (const auto& [type, count] : types) std::printf("  type %2u: %zu triangles, y %.2f..%.2f\n", type, count, y[type].first, y[type].second);
+    return 0;
+}
 int survey(const std::filesystem::path& map) {
     const auto asset = survey_asset(map);
     std::array<std::size_t, 32> histogram{};
@@ -630,6 +759,27 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc >= 3 && std::strcmp(argv[1], "--vs-rust") == 0) return vs_rust(argv[2], argc >= 4 ? argv[3] : "");
+        if (argc >= 10 && std::strcmp(argv[1], "--survey-ray") == 0) { // MAP X Y Z DX DY DZ LENGTH: one debug ray (any direction)
+            auto asset = survey_asset(argv[2]);
+            const skate3::CollisionWorld world(std::move(asset));
+            const skate3::Vec3 o{std::stof(argv[3]), std::stof(argv[4]), std::stof(argv[5])}, d{std::stof(argv[6]), std::stof(argv[7]), std::stof(argv[8])};
+            const auto hit = world.debug_raycast(o, d, std::stof(argv[9]), false);
+            if (!hit) { std::printf("no hit\n"); return 0; }
+            const auto& t = world.asset().triangles[hit->triangle];
+            std::printf("hit %.3f %.3f %.3f normal %.3f %.3f %.3f type %u tag %04X mesh %u\n", hit->point.x, hit->point.y, hit->point.z, hit->normal.x,
+                        hit->normal.y, hit->normal.z, (static_cast<std::uint32_t>(t.surface) >> 7) & 31u, t.surface, t.mesh);
+            return 0;
+        }
+        if (argc >= 4 && std::strcmp(argv[1], "--survey-water-model") == 0) return survey_water_model(argv[2], argv[3]); // DATA_DIR world/models/X
+        if (argc >= 8 && std::strcmp(argv[1], "--survey-water-box") == 0) { // DATA_DIR District X0 X1 Z0 Z1: also list each drawn water triangle in the box
+            const std::array<float, 4> box{std::stof(argv[4]), std::stof(argv[5]), std::stof(argv[6]), std::stof(argv[7])};
+            return survey_water(argv[2], argv[3], &box);
+        }
+        if (argc >= 8 && std::strcmp(argv[1], "--survey-shaders") == 0) { // DATA_DIR District X0 X1 Z0 Z1: drawn materials in the box
+            const std::array<float, 4> box{std::stof(argv[4]), std::stof(argv[5]), std::stof(argv[6]), std::stof(argv[7])};
+            return survey_water(argv[2], argv[3], &box, true);
+        }
+        if (argc >= 4 && std::strcmp(argv[1], "--survey-water") == 0) return survey_water(argv[2], argv[3]); // DATA_DIR District
         if (argc >= 3 && std::strcmp(argv[1], "--survey") == 0) return survey(argv[2]);
         if (argc >= 8 && std::strcmp(argv[1], "--survey-grid") == 0) // MAP X Z HALF STEP TOP
             return survey_grid(argv[2], std::stof(argv[3]), std::stof(argv[4]), std::stof(argv[5]), std::stof(argv[6]), std::stof(argv[7]));

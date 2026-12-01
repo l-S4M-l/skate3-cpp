@@ -58,10 +58,18 @@ public:
     const std::string& name() const { return name_; }
     std::vector<std::string> tree() const; // the live instance tree (name, depth, character, frame, visibility, position), for --menu-trace
     std::function<const AptTextureBinding*(std::string_view)> textures; // FE images and button glyphs (host lookup)
+    // swatch_renderer.apt (SwatchRenderComponent): Game.SwatchRenderer_SetColour(ImageIndex, red, green, blue) asks the host for
+    // a UI texture of that one colour (RGBA8, 0xRRGGBBAA; the host's pooled slots) and binds it to the index; AptRenderer draws
+    // it in the component's bounds. Unset = no swatch is drawn. Used by Create-A-Skater's colour rows and the park editor's
+    // Properties box (objectdropper.apt mAppearance.mSwatch).
+    std::function<const AptTextureBinding*(std::uint32_t)> solid_texture;
     AptKeys keys;
     std::function<std::u16string(std::string_view)> localize; // ID_... -> text (the host's localization table)
     std::filesystem::path data_dir = "private/menu";          // tools/menus/export_menu_data.py output
     std::vector<std::string> events; // what the screen did, for diagnostics
+    std::vector<std::string> audio_cues; // Audio.PlaySound names (FE_SOUND_*) the movie asked for, when no sound_sink is set
+    std::function<void(const std::string&)> sound_sink; // the host's FE sound queue (set by PauseMenuHost::configure_screen)
+    void play_sound(const std::string& cue) { if (sound_sink) sound_sink(cue); else audio_cues.push_back(cue); }
     bool trace_log = false;          // record the movie's trace() output in events (--menu-trace)
     // HUDComponents.PlayerStance_IsRegular (controller-profile byte +120). gesture_item mirrors the gesture art (_xscale -100)
     // when it is true; the kickflip art points to the goofy heelside, so a regular player needs true.

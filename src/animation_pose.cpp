@@ -1,4 +1,5 @@
 #include "skate3/animation_pose.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/hook_drive.hpp"
 #include "feature_vmx.hpp"
 #include <fstream>
@@ -16,7 +17,7 @@ std::uint32_t word(std::istream& in) {
 void end(std::istream& in){std::string extra;if(in>>extra)throw std::runtime_error("Trailing pose fields");}
 }
 AnimationPoseLibrary AnimationPoseLibrary::read(const std::filesystem::path& path) {
-    std::ifstream in(path);std::string line;
+    skate3::io::ifstream in(path);std::string line;
     if(!std::getline(in,line)||(line!="S3POSE02"&&line!="S3POSE03"))throw std::runtime_error("Pose export requires bind-composed S3POSE02/03");
     const bool with_parts=line=="S3POSE03";
     if(!std::getline(in,line)||line!="REFERENCE RIG_TPOSE")throw std::runtime_error("Missing RIG_TPOSE composition provenance");

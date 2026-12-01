@@ -2,6 +2,7 @@
 // ==== saves ==== Profile load hooks (skate3/assets/save_hooks.hpp). Empty bodies are deliberate: the system that consumes the
 // data does not exist in the port yet; see each declaration's comment and the component's research file before filling one in.
 #include "skate3/assets/save_hooks.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <iostream>
@@ -60,8 +61,17 @@ void on_settings(const SaveSettings& s, GameSettings* into) {
 }
 void on_profile_data(const SaveProfileData& p) { log("profile_data", "name \"" + p.name.text() + "\" (no port system: not applied)"); }
 void on_music_player(const SaveMusicPlayer& m, GameSettings* into) {
-    log("music_player", "mode " + std::to_string(m.mode) + ", " + std::to_string(m.count) + " songs (mode applied; playlist: no port model)");
-    if (into && m.mode >= 0 && m.mode <= 2) into->music_mode = m.mode;
+    std::vector<std::uint32_t> ids;
+    for (const auto id : m.songs) if (id) ids.push_back(id);
+    log("music_player", "mode " + std::to_string(m.mode) + ", " + std::to_string(m.count) + " of " + std::to_string(ids.size()) +
+                        " songs enabled, song index " + std::to_string(m.song_index) + " (applied: mode and playlist)");
+    if (!into) return;
+    if (m.mode >= 0 && m.mode <= 2) into->music_mode = m.mode;
+    if (!ids.empty()) { // the music system checks it against the soundtrack and falls back to the default when it differs
+        into->music_playlist = std::move(ids);
+        into->music_count = std::clamp(m.count, 1, static_cast<int>(into->music_playlist.size()));
+        into->music_song_index = std::clamp(m.song_index, 0, static_cast<int>(into->music_playlist.size()) - 1);
+    }
 }
 void on_god_hand(const SaveGodHand&) { log("god_hand", "8 bytes (consumer NF: not applied)"); }
 void on_online(const SaveOnline& o) { log("online", "flags " + std::to_string(o.flags) + " (inert offline)"); }
@@ -128,13 +138,13 @@ void on_saved_photos(const ContentContainer& c) {
 }
 void apply_content_saves(const std::filesystem::path& dir) {
     std::error_code ec;
-    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+    for (skate3::io::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         const auto u8 = it->path().filename().u8string(); // string() throws on names outside the code page
         const std::string name(reinterpret_cast<const char*>(u8.data()), u8.size());
         const auto kind = content_kind_of(name);
         if (!kind) continue;
         try {
-            const auto c = ContentContainer::open(it->path(), *kind);
+            const auto c = ContentContainer::open(dir / it->path().filename(), *kind);
             if (*kind == ContentKind::park) {
                 std::vector<SavedParkInfo> infos;
                 std::vector<SavedPark> parks;
@@ -207,7 +217,10 @@ std::optional<TeamProfile> read_team(const ProfileSave& save) {
     const auto* team = save.leaf(save_tag::career_group, kSaveTeamDataTag);
     if (!team) return std::nullopt;
     const auto t = decode_save_team_data(*team);
-    TeamProfile p{SaveTeamData::text(t.name), SaveTeamData::text(t.members[0].name), t.logo};
+    // The player's name is ProfileData's only: TeamData member record m holds TEAMMATE m+1's name (TU3 GetSelectedTeammateData
+    // 825C38F0: index 0 = the profile name, index t = record t-1; 146 of 148 real saves: records 0..3 = the four teammates,
+    // research/CALL_SKATER.md), so record 0 is not read as the player's.
+    TeamProfile p{SaveTeamData::text(t.name), std::string(), t.logo};
     if (const auto* data = save.leaf(save_tag::profile_group, kSaveProfileDataTag))
         if (const auto name = decode_save_profile_data(*data).name.text(); !name.empty()) p.player_name = name;
     return p;
@@ -244,7 +257,7 @@ void collect_team(const TeamProfile& p, ProfileSave& save) {
         }
         SaveTeamData::set_text(t.name, p.team_name);
         if (p.logo) t.logo = p.logo;
-        if (!p.player_name.empty()) SaveTeamData::set_text(t.members[0].name, p.player_name);
+        // (the player's name goes to ProfileData below, never to member record 0: that is teammate 1's name)
         encode_save_team_data(t, team);
         changed = team.tuples != before;
     }
@@ -324,12 +337,19 @@ void collect_settings(const GameSettings& g, ProfileSave& save) {
     s.feed_status = g.skatefeed[4];
     encode_save_settings(s, leaf);
     bool changed = leaf.tuples != before;
-    // MusicPlayer: only the mode, and only in a leaf the game wrote (a new one would need the soundtrack's default playlist)
+    // MusicPlayer: the mode and the playlist, in a leaf the game wrote
     if (auto* music = const_cast<MemcardChunk*>(save.leaf(save_tag::profile_group, kSaveMusicPlayerTag))) {
         auto m = decode_save_music_player(*music);
-        if (m.mode != g.music_mode) {
-            m.mode = g.music_mode;
-            encode_save_music_player(m, *music);
+        auto next = m;
+        next.mode = g.music_mode;
+        if (!g.music_playlist.empty() && g.music_playlist.size() <= next.songs.size()) { // the playlist the Music Player edits
+            next.songs.fill(0);
+            std::copy(g.music_playlist.begin(), g.music_playlist.end(), next.songs.begin());
+            next.count = g.music_count;
+            next.song_index = g.music_song_index;
+        }
+        if (next.mode != m.mode || next.songs != m.songs || next.count != m.count || next.song_index != m.song_index) {
+            encode_save_music_player(next, *music);
             changed = true;
         }
     }

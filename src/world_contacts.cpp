@@ -1,7 +1,10 @@
 #include "skate3/world_contacts.hpp"
 #include "feature_vmx.hpp"
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <vector>
 
@@ -11,6 +14,28 @@ using namespace vmx;
 V load(const std::uint32_t* p) { return {p[0],p[1],p[2],p[3]}; }
 void store(std::uint32_t* p, const V& v) { std::copy(v.begin(),v.end(),p); }
 void valid_count(std::uint32_t n) { if (n > 50) throw std::out_of_range("TempContactBuffer count exceeds physical storage"); }
+// ==== nate pop ==== SKATE3_WORLD_GATE_TRACE=1: print every world pair query whose separation is under 3 cm: the volume's tag,
+// its body's velocity, the separation gate (limit = predicted approach + padding) and whether a contact came out (HOST diagnostic).
+bool world_gate_trace() {
+    static const bool on = [] {
+        char* e = nullptr; std::size_t n = 0;
+        const bool v = _dupenv_s(&e, &n, "SKATE3_WORLD_GATE_TRACE") == 0 && e && *e == '1';
+        std::free(e);
+        return v;
+    }();
+    return on;
+}
+// ==== nate pop ==== SKATE3_WORLD_FIXUP_TRACE=1: print every accepted world contact whose normal is more than 45 degrees off
+// its triangle's face normal, with the fix-up's decision (HOST diagnostic).
+bool world_fixup_trace() {
+    static const bool on = [] {
+        char* e = nullptr; std::size_t n = 0;
+        const bool v = _dupenv_s(&e, &n, "SKATE3_WORLD_FIXUP_TRACE") == 0 && e && *e == '1';
+        std::free(e);
+        return v;
+    }();
+    return on;
+}
 void validate(FeatureOps o) {
     if (!o.vector.add || !o.vector.multiply || !o.vector.fused_multiply_add || !o.negative_multiply_subtract ||
         !o.dot3 || !o.reciprocal_sqrt_estimate || !o.greater || !o.greater_equal || !o.scalar.add)
@@ -196,6 +221,14 @@ bool overlaps(const WorldQueryBox& box,const GpInstance& triangle,QueryOps backe
     return true;
 }
 }
+const WorldExclusionTable& native_surface_culling_table(){ // ==== water ==== sub_82767D60 (82767E54..82767EF4)
+    static const auto words=[]{
+        std::array<std::uint32_t,(kSurfaceCullGroups*kSurfaceCullSurfaces+31)/32> w{};
+        for(const std::uint32_t group:{7u,16u}){const std::uint32_t index=group*kSurfaceCullSurfaces+kWaterSurface;w[index>>5]|=1u<<(index&31u);}
+        return w;}();
+    static const WorldExclusionTable table{kSurfaceCullSurfaces,words};
+    return table;
+}
 WorldDispatchResult dispatch_world_triangles_candidate(std::span<const WorldTriangleInput> triangles,
     std::span<const WorldMovingVolume> volumes,std::span<const ContactBodyInput> bodies,const WorldDispatchSettings& settings,
     TempContactBuffer& buffer,const ContactSink& sink,QueryOps backend){
@@ -213,7 +246,16 @@ WorldDispatchResult dispatch_world_triangles_candidate(std::span<const WorldTria
             if(volume.body>=bodies.size())throw std::out_of_range("Moving volume body binding missing");
             const auto& body=bodies[volume.body];
             if(body.words[35]==1||(!volume.eligible&&volumes.size()!=1)){++result.filtered;continue;}
-            if(!overlaps(volume.query_box,triangle.gp,backend)){++result.box_rejected;continue;}
+            if(!overlaps(volume.query_box,triangle.gp,backend)){++result.box_rejected;
+                if(world_gate_trace()){ // HOST diagnostic: the swept box missed a triangle that lies under / over it (x and z overlap, y within 5 cm)
+                    const auto& t=triangle.gp.words;const auto lo=[&](unsigned k){return std::min(f(t[k]),std::min(f(t[8+k]),f(t[12+k])));};
+                    const auto hi=[&](unsigned k){return std::max(f(t[k]),std::max(f(t[8+k]),f(t[12+k])));};
+                    const auto& b=volume.query_box;
+                    if(lo(0)<=f(b.maximum[0])&&hi(0)>=f(b.minimum[0])&&lo(2)<=f(b.maximum[2])&&hi(2)>=f(b.minimum[2])&&hi(1)>f(b.minimum[1])-0.05f&&lo(1)<f(b.maximum[1])+0.05f)
+                        std::printf("WORLD_GATE_BOX tag %u type %u body %u v y %g | box y %g .. %g | tri y %g .. %g (miss %g)\n",volume.tag,volume.native_type,
+                                    static_cast<unsigned>(volume.body),f(body.words[9]),f(b.minimum[1]),f(b.maximum[1]),lo(1),hi(1),f(b.minimum[1])-hi(1));
+                }
+                continue;}
             const ContactMaterialWords material{
                 scalar_store(f(volume.material.static_friction)>f(settings.world_material.static_friction)?volume.material.static_friction:settings.world_material.static_friction),
                 scalar_store(f(volume.material.dynamic_friction)>f(settings.world_material.dynamic_friction)?volume.material.dynamic_friction:settings.world_material.dynamic_friction),
@@ -224,6 +266,24 @@ WorldDispatchResult dispatch_world_triangles_candidate(std::span<const WorldTria
             auto scratch=volume.scratch;
             const auto query=world_pair_query_candidate(volume.gp,triangle.gp,limit,settings.fixup,settings.normal_threshold,pairs,backend,&scratch);
             result.accepted_pairs+=query.native_return;
+            if(world_gate_trace()&&f(query.trace.separation)-f(volume.gp.words[32])-f(triangle.gp.words[32])<0.03f) // HOST diagnostic: gap under 3 cm
+                std::printf("WORLD_GATE tag %u type %u body %u v %g %g %g | tri n %g %g %g | sep %g gap %g limit %g (padding %g max %g) fat %g / %g | rejected %d prism %u fixup %d ret %u path %u | contacts %u\n",
+                            volume.tag,volume.native_type,static_cast<unsigned>(volume.body),f(body.words[8]),f(body.words[9]),f(body.words[10]),
+                            f(triangle.gp.words[4]),f(triangle.gp.words[5]),f(triangle.gp.words[6]),f(query.trace.separation),
+                            f(query.trace.separation)-f(volume.gp.words[32])-f(triangle.gp.words[32]),f(limit),f(volume.padding),
+                            f(settings.maximum_separating_distance),f(volume.gp.words[32]),f(triangle.gp.words[32]),int(query.trace.separation_rejected),
+                            query.trace.prism_return,int(query.trace.fixup_called),query.trace.fixup.native_return,unsigned(query.trace.fixup.trace.path),query.native_return);
+            if(query.native_return&&world_fixup_trace()){ // HOST diagnostic (SKATE3_WORLD_FIXUP_TRACE=1): accepted contacts whose normal leaves the triangle's
+                const auto& t=triangle.gp.words;const auto& tr=query.trace;const auto& n=tr.final_normal;
+                const float along=f(n[0])*f(t[4])+f(n[1])*f(t[5])+f(n[2])*f(t[6]);
+                if((along>-0.7f&&along<0.7f)||(f(t[5])>-0.5f&&f(t[5])<0.5f)) // ... or whose triangle is steeper than 60 degrees
+                    std::printf("WORLD_FIXUP tag %u pairs %u | tri n %g %g %g flags %08X cos %g %g %g fat %g v0 %g %g %g v1 %g %g %g v2 %g %g %g | sep %g limit %g init n %g %g %g prism %u refined %d | "
+                                "fixup called %d ret %u region %u classified %d path %u proj %g bent %d toward %g %g %g | final n %g %g %g\n",
+                                volume.tag,query.native_return,f(t[4]),f(t[5]),f(t[6]),t[37],f(t[38]),f(t[39]),f(t[40]),f(t[32]),f(t[0]),f(t[1]),f(t[2]),f(t[8]),f(t[9]),f(t[10]),
+                                f(t[12]),f(t[13]),f(t[14]),f(tr.separation),f(limit),f(tr.initial_normal[0]),f(tr.initial_normal[1]),f(tr.initial_normal[2]),tr.prism_return,int(tr.refined),
+                                int(tr.fixup_called),tr.fixup.native_return,unsigned(tr.fixup.trace.region),int(tr.fixup.trace.classified),unsigned(tr.fixup.trace.path),
+                                f(tr.fixup.trace.projection),int(tr.fixup.trace.bent),f(tr.fixup.trace.toward[0]),f(tr.fixup.trace.toward[1]),f(tr.fixup.trace.toward[2]),f(n[0]),f(n[1]),f(n[2]));
+            }
             for(std::uint32_t i=0;i<query.native_return;++i){
                 const auto slot=buffer.allocate(sink,backend.feature);
                 if(!slot){result.buffer_exhausted=true;return result;}

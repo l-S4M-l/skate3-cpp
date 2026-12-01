@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Merged into skate3_deck_viewer.exe and skate3_controller_config.exe (CMake passes .manifest sources to mt.exe).
+     longPathAware lets Windows open paths over 260 characters without the "\\?\" prefix, but only on a machine whose
+     LongPathsEnabled registry switch is on; the game does not rely on it: it opens files through skate3::io's "\\?\"
+     paths (platform/include/skate3/io/long_path.hpp, research/LONG_PATHS.md). -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings xmlns:ws2="http://schemas.microsoft.com/SMI/2016/WindowsSettings">
+      <ws2:longPathAware>true</ws2:longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>

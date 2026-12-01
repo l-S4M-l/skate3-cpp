@@ -12,28 +12,41 @@ add_library(skate3_assets STATIC
   src/stats_backend.cpp
   src/bail_damage.cpp
   src/profile_progression.cpp
+  src/challenge_db.cpp
   src/retail_frontend_files.cpp
   src/trick_display.cpp
   src/hud_central.cpp
   src/end_challenge.cpp
   src/reward_summary.cpp
   src/hud_timer.cpp
+  src/hud_countdown.cpp
+  src/hud_spotfound.cpp
+  src/hud_leaderboard.cpp
+  src/hud_leaderboard_contest.cpp
+  src/hud_abd.cpp
+  src/hud_party.cpp
+  src/hud_dpo.cpp
   src/welcome_setup.cpp
   src/freeskate_options.cpp
   src/phone_list.cpp
   src/retail_screen.cpp
   src/pause_submenus.cpp
+  src/trick_analyzer.cpp
+  src/cheat_codes.cpp
   src/replay_editor.cpp
   src/create_skater.cpp
   src/cas_attrib.cpp
   src/cas_set.cpp
+  src/trick_guide.cpp
   src/cas_db.cpp
   src/cas_sources.cpp
   src/cas_part_geometry.cpp
   src/cas_part_material.cpp
+  src/ropa.cpp
   src/cas_originals.cpp
   src/memcard_save.cpp
   src/stfs_package.cpp
+  src/game_volume.cpp
   src/profile_save.cpp
   src/save_components.cpp
   src/save_cac.cpp
@@ -101,6 +114,13 @@ if(MSVC)
   target_compile_options(skate3_rx2_inspect PRIVATE /W4 /WX /permissive-)
 endif()
 
+# Read-only check of a challenge asset group (content/missions.big) through the district loader (geometry, collision, rails).
+add_executable(skate3_mission_hull_check tools/mission_hull_check.cpp)
+target_link_libraries(skate3_mission_hull_check PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_mission_hull_check PRIVATE /W4 /WX /permissive-)
+endif()
+
 # Read-only inventory of extracted character-creator RX2 arenas.
 add_executable(skate3_cas_inspect tools/cas_inspect.cpp)
 # ==== saves ==== read-only: the saved skaters (part ids per slot) of profile folders
@@ -156,10 +176,7 @@ endif()
 
 # ==== Create-A-Skater ==== parts read from createacharacter.big (cas_parts.hpp): geometry / morphs and materials / banks,
 # checked against the old Python pipeline's outputs when the owned game data and those outputs are present.
-set(_cas_game_data "${SKATE3_GAME_DATA_DIR}")
-if(NOT _cas_game_data AND EXISTS "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data/content/createacharacter.big")
-  get_filename_component(_cas_game_data "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data" ABSOLUTE)
-endif()
+set(_cas_game_data "${SKATE3_GAME_DATA_DIR}") # skate 3 files/prepared/game/data (cmake/Skate3GameFiles.cmake)
 foreach(cas_test cas_geometry_tests cas_material_tests)
   add_executable(skate3_${cas_test} tests/${cas_test}.cpp)
   target_link_libraries(skate3_${cas_test} PRIVATE skate3_assets)
@@ -170,6 +187,18 @@ foreach(cas_test cas_geometry_tests cas_material_tests)
     add_test(NAME ${cas_test} COMMAND skate3_${cas_test} "${_cas_game_data}" "${CMAKE_SOURCE_DIR}")
   endif()
 endforeach()
+# ==== cloth / hair ==== TU3 ROPA (skate3/assets/ropa.hpp): every retail r2b, the db.big tuning, the CAS / marquee cloth parts and a
+# simulated shirt; the synthetic checks run without game data.
+add_executable(skate3_ropa_tests tests/ropa_tests.cpp)
+target_link_libraries(skate3_ropa_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_ropa_tests PRIVATE /W4 /WX /permissive-)
+endif()
+if(_cas_game_data)
+  add_test(NAME ropa_tests COMMAND skate3_ropa_tests "${_cas_game_data}")
+else()
+  add_test(NAME ropa_tests COMMAND skate3_ropa_tests)
+endif()
 # ==== Create-A-Skater ==== the screen's attribute collections (db.big) and the character-creator set (miscload.big) read at run time,
 # compared with the converted files they replace (private/menu/cas/attrib.txt, private/cas/CreateSkater.skate) when present.
 add_executable(skate3_cas_retail_tests tests/cas_retail_tests.cpp)
@@ -180,13 +209,19 @@ endif()
 if(_cas_game_data)
   add_test(NAME cas_retail_tests COMMAND skate3_cas_retail_tests "${_cas_game_data}" "${CMAKE_SOURCE_DIR}")
 endif()
+# ==== trick guide ==== the stage, the ViewScene camera tracks and the clip entries from the user's game data (research/TRICK_GUIDE.md)
+add_executable(skate3_trick_guide_tests tests/trick_guide_tests.cpp)
+target_link_libraries(skate3_trick_guide_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_trick_guide_tests PRIVATE /W4 /WX /permissive-)
+endif()
+if(_cas_game_data)
+  add_test(NAME trick_guide_tests COMMAND skate3_trick_guide_tests "${_cas_game_data}")
+endif()
 # ==== Create-A-Skater / DLC ==== the DLC packs' part data (cas_sources.hpp) and the code-gated unlock policy; the packs as Xenia
 # installs them (SKATE3_DLC_DIR, else the user's Xenia extraction beside the workspace)
 set(SKATE3_DLC_DIR "" CACHE PATH "Folder of the Skate 3 DLC packs' .big files (Xenia content layout) for the CAS DLC test")
-set(_cas_dlc_dir "${SKATE3_DLC_DIR}")
-if(NOT _cas_dlc_dir AND EXISTS "${CMAKE_SOURCE_DIR}/../../xbox modding/Skate_3_DLC_(Xenia)/0000000000000000/454108E6/00000002")
-  get_filename_component(_cas_dlc_dir "${CMAKE_SOURCE_DIR}/../../xbox modding/Skate_3_DLC_(Xenia)/0000000000000000/454108E6/00000002" ABSOLUTE)
-endif()
+set(_cas_dlc_dir "${SKATE3_DLC_DIR}") # skate 3 files/prepared/dlc (cmake/Skate3GameFiles.cmake)
 add_executable(skate3_cas_dlc_tests tests/cas_dlc_tests.cpp)
 target_link_libraries(skate3_cas_dlc_tests PRIVATE skate3_assets)
 if(MSVC)
@@ -205,13 +240,32 @@ if(MSVC)
 endif()
 add_test(NAME skater_photo_tests COMMAND skate3_skater_photo_tests "${_cas_game_data}")
 
+# ==== trick analyzer ==== Learn > On Screen Help > Trick Analyzer (trick_analyzer.hpp, research/TRICK_ANALYZER.md): the trail
+# sampler, quad list and match slots always; the trail colour from the user's db.big when present.
+add_executable(skate3_trick_analyzer_tests tests/trick_analyzer_tests.cpp)
+target_link_libraries(skate3_trick_analyzer_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_trick_analyzer_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME trick_analyzer_tests COMMAND skate3_trick_analyzer_tests "${_cas_game_data}")
+
+# ==== loading tips ==== the loading screen's one-module-per-load choice (TU3 sub_82608598) always; the Coach Frank / hint texts
+# from the user's db.big when present (research/BUGFIX_NOV20.md section 8).
+add_executable(skate3_loading_tips_tests tests/loading_tips_tests.cpp)
+target_link_libraries(skate3_loading_tips_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_loading_tips_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME loading_tips_tests COMMAND skate3_loading_tips_tests "${_cas_game_data}")
+
 # ==== saves ==== SKATER.P round trips over the user's real saves (skipped when the folders are absent).
 add_executable(skate3_memcard_save_tests tests/memcard_save_tests.cpp)
 target_link_libraries(skate3_memcard_save_tests PRIVATE skate3_assets)
 if(MSVC)
   target_compile_options(skate3_memcard_save_tests PRIVATE /W4 /WX /permissive-)
 endif()
-set(_save_samples "${CMAKE_SOURCE_DIR}/../../logos/THE NEW WEBSITE/saves" "${CMAKE_SOURCE_DIR}/../../xbox modding" "${CMAKE_SOURCE_DIR}/../../ps3 modding")
+# Your own save files to check against (Xbox / PS3 memory-card saves): local/saves (git-ignored, research/DEV_SETUP.md).
+set(_save_samples "${CMAKE_SOURCE_DIR}/local/saves")
 set(_save_sample_args)
 foreach(_dir IN LISTS _save_samples)
   if(EXISTS "${_dir}")
@@ -220,7 +274,7 @@ foreach(_dir IN LISTS _save_samples)
   endif()
 endforeach()
 # the recipe rebuild check: the cumulative DLC cas_db (every part the samples use) when present, else the base game's
-set(_cas_db_dlc "${CMAKE_SOURCE_DIR}/../skate 3 map file/work/skate3_dlc_backlotparkdlc/raw/data/content/recipe/createacharacter/cas_db_xfd1ca62f_015.xml")
+set(_cas_db_dlc "${CMAKE_SOURCE_DIR}/local/saves/cas_db_xfd1ca62f_015.xml") # optional: the DLC recipe database, exported by hand
 set(_cas_db_base "${CMAKE_SOURCE_DIR}/private/customisation/source/data/content/recipe/createacharacter/cas_db_xfd1ca62f_000.xml")
 if(EXISTS "${_cas_db_dlc}")
   get_filename_component(_cas_db "${_cas_db_dlc}" ABSOLUTE)
@@ -237,6 +291,39 @@ endif()
 if(_save_sample_args)
   add_test(NAME memcard_save_tests COMMAND skate3_memcard_save_tests ${_save_sample_args})
 endif()
+
+# ==== iso playtest ==== disc images and STFS packages read in place through skate3::io (game_volume.hpp): synthetic images
+# always; with your own files (SETUP.cmd) the ISO and DLC packages are checked against SETUP's extraction of them.
+add_executable(skate3_game_volume_tests tests/game_volume_tests.cpp)
+target_link_libraries(skate3_game_volume_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_game_volume_tests PRIVATE /W4 /WX /permissive-)
+endif()
+set(_game_volume_args)
+if(SKATE3_HAVE_GAME_FILES)
+  file(GLOB _game_volume_iso LIST_DIRECTORIES false "${SKATE3_FILES}/ISO/*.iso")
+  list(LENGTH _game_volume_iso _game_volume_iso_count)
+  if(_game_volume_iso_count EQUAL 1)
+    set(_game_volume_args "${_game_volume_iso}" "${SKATE3_PREPARED}/game" "${SKATE3_FILES}/DLC" "${SKATE3_PREPARED}/dlc")
+  endif()
+endif()
+add_test(NAME game_volume COMMAND skate3_game_volume_tests ${_game_volume_args})
+
+# ==== cheat codes ==== the TU3 cheat table 0x83025F00 / compare 0x82656080 / handler 0x82656198 (cheat_codes.hpp); no data needed.
+add_executable(skate3_cheat_codes_tests tests/cheat_codes_tests.cpp)
+target_link_libraries(skate3_cheat_codes_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_cheat_codes_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME cheat_codes_tests COMMAND skate3_cheat_codes_tests)
+
+# ==== text entry ==== the editor behind every typed entry (text_edit.hpp: caret, selection, clipboard); no data needed.
+add_executable(skate3_text_edit_tests tests/text_edit_tests.cpp)
+target_link_libraries(skate3_text_edit_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_text_edit_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME text_edit_tests COMMAND skate3_text_edit_tests)
 
 # ==== saves ==== the baseline JPEG codec (jpeg.hpp): synthetic round trips always; then the save samples' thumbnails and park
 # screenshots (the same folder list; it skips the --cas-db / --cas options and the real-save part when no folder is present).
@@ -257,8 +344,6 @@ endif()
 set(_godhand_db "")
 if(_cas_game_data AND EXISTS "${_cas_game_data}/big/db.big")
   set(_godhand_db "${_cas_game_data}/big/db.big")
-elseif(EXISTS "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data/big/db.big")
-  get_filename_component(_godhand_db "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data/big/db.big" ABSOLUTE)
 endif()
 add_test(NAME park_godhand_tests COMMAND skate3_park_godhand_tests ${_godhand_db})
 
@@ -280,8 +365,6 @@ endif()
 set(_park_snap_data "")
 if(_cas_game_data AND EXISTS "${_cas_game_data}/content/parkassets.big")
   set(_park_snap_data "${_cas_game_data}")
-elseif(EXISTS "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data/content/parkassets.big")
-  get_filename_component(_park_snap_data "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data" ABSOLUTE)
 endif()
 add_test(NAME park_snap_tests COMMAND skate3_park_snap_tests ${_park_snap_data})
 
@@ -312,8 +395,6 @@ if(TARGET skate3_core)
   set(_park_validity_data "")
   if(_cas_game_data AND EXISTS "${_cas_game_data}/content/parkassets.big")
     set(_park_validity_data "${_cas_game_data}")
-  elseif(EXISTS "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data/content/parkassets.big")
-    get_filename_component(_park_validity_data "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data" ABSOLUTE)
   endif()
   add_test(NAME park_validity_tests COMMAND skate3_park_validity_tests ${_park_validity_data})
 endif()
@@ -330,8 +411,6 @@ endif()
 set(_park_world_data "-")
 if(_cas_game_data AND EXISTS "${_cas_game_data}/content/missions.big")
   set(_park_world_data "${_cas_game_data}")
-elseif(EXISTS "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data/content/missions.big")
-  get_filename_component(_park_world_data "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data" ABSOLUTE)
 endif()
 set(_park_world_args "${_park_world_data}" "${CMAKE_SOURCE_DIR}")
 if(_cas_dlc_dir)
@@ -351,8 +430,6 @@ endif()
 set(_park_budget_data "-")
 if(_cas_game_data AND EXISTS "${_cas_game_data}/content/parkassets.big")
   set(_park_budget_data "${_cas_game_data}")
-elseif(EXISTS "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data/content/parkassets.big")
-  get_filename_component(_park_budget_data "${CMAKE_SOURCE_DIR}/../skate 3 data/game/data" ABSOLUTE)
 endif()
 set(_park_budget_args "${_park_budget_data}")
 if(_cas_dlc_dir)

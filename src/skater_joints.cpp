@@ -1,4 +1,5 @@
 #include "skate3/skater_joints.hpp"
+#include "skate3/io/long_path.hpp"
 #include "listing_machine.hpp"
 #include "feature_vmx.hpp"
 #include "skater_frames.hpp"
@@ -43,7 +44,7 @@ void validate(const SkaterJointTopology& t){
 }
 }
 SkaterJointTopology SkaterJointTopology::read(const std::filesystem::path& path,const SkaterProfile& profile){
-    std::ifstream in(path);std::string line;SkaterJointTopology out;
+    skate3::io::ifstream in(path);std::string line;SkaterJointTopology out;
     if(!std::getline(in,line)||line!="S3PAREN01")throw std::runtime_error("Bad skater joint topology header");
     if(!std::getline(in,line)||line.rfind("SOURCE ",0)!=0)throw std::runtime_error("Topology needs bank provenance");
     out.source_sha256=line.substr(7);

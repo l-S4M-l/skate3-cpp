@@ -3,10 +3,16 @@
 // The pause crossbar's offline submenus, each the retail movie run by RetailScreen with the native side TU3's FE state
 // gives it (research/PAUSE_SUBMENUS.md has the evidence: FE states, natives, return shapes).
 #include "skate3/assets/retail_screen.hpp"
+#include "skate3/assets/text_edit.hpp"
+#include "skate3/assets/trick_analyzer.hpp"
 #include "skate3/assets/stats_backend.hpp"
 #include "skate3/assets/profile_progression.hpp"
 #include "skate3/assets/native_challenge_status_save.hpp"
 #include <array>
+#include <functional>
+#include <optional>
+#include <span>
+#include <vector>
 
 namespace skate3::assets {
 
@@ -31,7 +37,13 @@ struct GameSettings {
     bool auto_sign_in = true;    // +0xC2
     bool grind_transparency = false;         // +0xC3
     std::array<bool, 5> skatefeed{true, true, true, true, true}; // +0xC4..+0xC8 boot flow, chyron, incoming, outgoing, status
-    int music_mode = 1;          // settings+212: 1 Interactive, 2 Playlist (Music Player)
+    int music_mode = 1;          // settings+212: 0 Off, 1 World (interactive), 2 Music Player (ProfileBackEnd::eMusicMode)
+    // The Music Player playlist (FE data +248 ids / +648 count / +208 index; ProfileBackEnd::MusicPlayer v3): every song
+    // id once, slots [0, music_count) the enabled songs in play order, the rest the disabled ones. Empty = not set yet
+    // (the music system fills in the default: all 46 songs in the static order, profile init 825009F0).
+    std::vector<std::uint32_t> music_playlist;
+    int music_count = 0, music_song_index = 0;
+    bool music_shuffle = false;  // GetIsShuffle / SetIsShuffle (FE data; not in the save chunk as far as recovered)
     bool operator==(const GameSettings&) const = default;
 };
 
@@ -40,8 +52,19 @@ struct GameSettings {
 class TrickGuideScreen final : public RetailScreen {
 public:
     explicit TrickGuideScreen(std::shared_ptr<const AptMovieContext>);
-    struct Item { std::string title, desc; bool has_tricks = false; std::array<int, 12> slots{}; std::vector<Item> children; };
+    // anim: the demonstration clip (Hash_3B71EA27D53D7C4F, "trickguide_<x>_01"); camera: its trickbook_camera_tracks number
+    // (Hash_3D3A79F16DCB54BB -> Hash_FB37E863C5C1700D), -1 none (SetNewTrickName 0x82619D38).
+    struct Item { std::string title, desc; bool has_tricks = false; std::array<int, 12> slots{}; std::vector<Item> children; std::string anim; int camera = -1; };
     const std::vector<Item>& categories() const { return categories_; }
+    // ==== trick guide ==== the game's db.big (set by the host): the menu, clips and camera tracks are read from it at run time
+    // (scoring_trickcategory / scoring_tricksubcategory / scoring_trick); private/menu/trickguide.txt is the HOST fallback without it.
+    std::filesystem::path db_big;
+    // The demonstration the scene plays (NISManager::SetTrickGuideAnim 0x8285F628): OnEnter (0x82618A40) starts
+    // trickguide_fs_noseblunt_01 on camera track 1; a highlighted trick (or a sub-category without tricks) is sent once 60 ms
+    // (OnUpdate_CC 0x82619A20, 16 ms FE ticks) have passed since the previous send. `serial` counts the sends.
+    struct Demo { std::string anim; int camera = 1; std::uint64_t serial = 0; };
+    const Demo& demo() const { return demo_; }
+    void update(double seconds) override;
 protected:
     void on_prepare() override { if (categories_.empty()) load(); }
     void on_open() override;
@@ -58,40 +81,53 @@ private:
     std::array<int, 2> history_{};
     bool skipped_level1_ = false;                     // a category with one sub-category lists its tricks directly
     std::array<int, 12> slots_{};                     // SetNewTrickName 0x82619D38
+    bool load_db();                                   // the db.big path of load()
+    std::string shown(const std::string& key) const;  // a menu Text as the movie shows it (non-ID_ keys localized here)
+    Demo demo_, selected_;                            // mLastSelectedTrickName / mSelectedTrickName (+ camera track +8)
+    double send_delay_ms_ = 60.0;                     // this + 332
 };
 
-// Options > Extras: main/extras.swf, FrontEndState_Extras (18). Cheat codes are typed on the PC keyboard (TU3 pushes the
-// system keyboard, state 46); Credits pushes CreditsScreen (state 25); videos lists the fe_movie entries.
+// Options > Extras: main/extras.swf, FrontEndState_Extras (18). Enter Cheat Code pushes the keyboard state 46 in TU3 (the
+// console's keyboard); the port's stand-in is the host's TextEntryPopup on popup/sk8popup, drawn over this screen. Credits
+// pushes CreditsScreen (state 25); videos lists the fe_movie entries.
 class CreditsScreen;
+class TextEntryPopup;
 class ExtrasScreen final : public RetailScreen {
 public:
     explicit ExtrasScreen(std::shared_ptr<const AptMovieContext>);
     void set_credits(CreditsScreen* credits) { credits_ = credits; }
+    void close() override;
     bool input(FeInput) override;
     void update(double seconds) override;
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const override;
     bool is_open() const override;
-    // Cheat code entry (option 0): the host feeds typed characters while entering() is true.
-    bool entering() const { return entering_ && RetailScreen::is_open(); }
-    bool code_empty() const { return code_.empty(); }
-    void type(char c);
-    void erase();
-    void submit();
-    std::string last_result; // the TU3 popup text of the last code (English), for the host to show
+    // Cheat code entry (option 0, OnMenuSelect 0x826558E8): Keyboard::SetData 0x826397D8 with the title Localizer(GetOptionTitle(0))
+    // = ID_EXTRA_CHEAT_CODE, the default text "" (0x820627D7), KeyboardAcceptCallback, no cancel callback, mask 0, length 0x200 and
+    // "an empty text is accepted" (+0x64D), then PushState(46). The host's sk8popup entry (as CreateSkaterScreen::popup_screen): the
+    // code is typed there, A accepts, B cancels (TU3: the keyboard pops, nothing else). Null: the row reports that it cannot open.
+    TextEntryPopup* code_popup = nullptr;
+    // The accepted text (KeyboardAcceptCallback 0x82655F98 keeps at most 32 bytes) goes to the host once the entry popup has closed
+    // (TU3: the callback posts FE event 0x416E18F6, handled after the keyboard state popped). The host runs the compare and the
+    // effect handler (cheat_codes.hpp: they need the game mode, the profile and the world) and shows TU3's popup. Unset (screen-only
+    // use): the compare runs here with free skate assumed and the popup text goes to the header.
+    std::function<void(const std::string& code)> on_code;
+    std::string last_result; // the popup text id of the last code (cheats::Outcome::text when the host leaves on_code unset)
 protected:
-    void on_open() override { entering_ = videos_ = false; code_.clear(); }
+    void on_open() override { videos_ = false; accepted_code_.reset(); }
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
-    void show_code();
+    void open_code_entry();
+    void run_code(const std::string& code);
     CreditsScreen* credits_ = nullptr;
-    bool videos_ = false, entering_ = false;
-    std::string code_;
+    bool videos_ = false;
+    std::optional<std::string> accepted_code_; // waits for the entry popup's outro
 };
 
-// Extras > Credits: extras/credits.swf (FE state 25) rolling the retail data/credits/credits.txt (FECredits natives).
+// Extras > Credits: extras/credits.swf (FE state 25) rolling the port's own credits (FECredits natives; CreditsScreen::load).
 class CreditsScreen final : public RetailScreen {
 public:
     explicit CreditsScreen(std::shared_ptr<const AptMovieContext>);
+    void update(double seconds) override; // the roll stops with the port's credits centred (HOST)
 protected:
     void on_prepare() override { load(); }
     void on_open() override;
@@ -124,20 +160,32 @@ private:
 
 // Options > Music Player: musicplayer/musicplayertest.swf (FE state 26): volume, Interactive / Playlist mode, the song
 // list with on/off and the playing song. No audio plays yet: it edits the settings the music system reads.
+// The music system's side of the Music Player (MusicPlayerCmdTranslator natives that reach Sk8::Audio::MusicSystem),
+// supplied by the host. Any member may be empty (no music system): the screen then only edits GameSettings.
+struct MusicPlayerBackend {
+    std::function<std::vector<std::uint32_t>()> default_songs;           // GetDefaultSongList: the static IPOD order
+    std::function<std::array<std::u16string, 3>(std::uint32_t)> song_info; // GetSongInfo: [artist, title, album]
+    std::function<void(std::uint32_t)> play;                            // Play: cMsgStartMusicPlayerSong
+    std::function<void(int)> step;                                      // PlayNextSong (+1) / PlayPrevSong (-1)
+    std::function<std::uint32_t()> current_song;                        // GetCurrentSongId (0 outside the player state)
+};
 class MusicPlayerScreen final : public RetailScreen {
 public:
-    MusicPlayerScreen(std::shared_ptr<const AptMovieContext>, GameSettings&);
-    int current = 0;       // the playing song (index)
-    std::vector<std::uint32_t> songs;
-    std::vector<bool> enabled;
+    // `backend` is the host's (it may be filled in after the screen exists; null = settings only).
+    MusicPlayerScreen(std::shared_ptr<const AptMovieContext>, GameSettings&, const MusicPlayerBackend* backend = nullptr);
+    std::vector<std::uint32_t> songs; // GetDefaultSongList order (the static IPOD list)
+    bool enabled(std::size_t song) const;  // IsSongInPlayList: in the first music_count playlist slots
 protected:
-    void on_prepare() override { if (!loaded_) load(); }
+    void on_prepare() override { load(); } // every open: the song list comes from the music system once it exists
     void on_open() override;
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
     void load();
-    GameSettings& settings_; // music_volume (settings+136 = +0x88) and music_mode
+    void toggle(std::size_t song);   // ToggleSongInPlayList 0x8260B5D0: across the enabled boundary (the last stays on)
+    void restore();                  // RestorePlaylist 0x825AD160: every song, default order
+    GameSettings& settings_; // music_volume (settings+136 = +0x88), music_mode, the playlist
+    const MusicPlayerBackend* backend_;
     bool loaded_ = false;
     int tab_ = 0, highlighted_ = 0;
     bool edit_ = false;
@@ -186,15 +234,18 @@ private:
 // and logos are career-save data; without a save the team is the player alone with the empty team name.
 // TeamManagement is FE state 63 (vtable 0x82305898, OnEnter 0x82651900 opens screen 108, ReceiveInput 0x82651EE0, OnMenuSelect
 // 0x82651C70). X / Change Name push the keyboard state 46 (team name / the selected teammate's name); Y shows the logo grid
-// (SetState 20); Import Skater pushes state 68. HOST: the PC keyboard types the name in place (Enter accepts, Esc / B cancels);
-// the team name, logo and player name are kept in `save_path` (the port has no career save).
+// (SetState 20); Import Skater pushes state 68. HOST: the keyboard's stand-in is the host's TextEntryPopup on popup/sk8popup,
+// drawn over this screen (name_popup, as ExtrasScreen::code_popup); the team name, logo and player name are kept in
+// `save_path` (the port has no career save).
 class ImportSkaterScreen;
+class TextEntryPopup;
 class TeamManagementScreen final : public RetailScreen {
 public:
     explicit TeamManagementScreen(std::shared_ptr<const AptMovieContext>);
     std::function<void()> edit_skater;   // "Edit Skater": the host pushes Create-A-Skater
     // "Import Skater" pushes state 68 over this one; B there pops back here.
     void set_import(ImportSkaterScreen* screen) { import_ = screen; }
+    void close() override;
     bool is_open() const override;
     bool input(FeInput) override;
     void update(double seconds) override;
@@ -207,26 +258,38 @@ public:
     // The player card's portrait: TU3 renders each teammate's profile photo (FrontEndState_TeamManagement_Profile_%d.Texture,
     // 0x82640EB0); HOST: an image the host captures (empty: no portrait).
     std::string portrait_image;
-    // Name entry (the keyboard state 46): the host feeds typed characters while entering().
-    bool entering() const { return entry_ != Entry::none && RetailScreen::is_open(); }
-    void type(char c);
-    void erase();
-    void submit();
-    void cancel();
-    static constexpr std::size_t kMaxName = 16; // the 17-byte name buffers (0x827C7418)
+    // Name entry (RECOVERED: X 0x82652118 / Change Name 0x82651D80.. call Keyboard::SetData 0x826397D8 with the title
+    // ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME / ..._TEAMMATE_NAME, the current name as the text, callbacks 0x826521E0 / 0x826522A0,
+    // mask 0, length 0x10 and "an empty text is accepted", then PushState(46)). The host's sk8popup entry: the name is typed
+    // there, A accepts (HOST: an empty name keeps the old one), B cancels. Null: the name cannot be changed.
+    TextEntryPopup* name_popup = nullptr;
+    static constexpr std::size_t kMaxName = 16; // the 17-byte name buffers (0x827C7418); the keyboard's length 0x10
 protected:
     void on_prepare() override;
     void on_open() override;
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
+public:
+    // ==== career story ==== the "New Teammate!" screen's keyboard (TU3 state 66, OnMenuSelect 8264FB90: Keyboard::SetData titled
+    // ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME with an empty text; an empty accepted name is accepted). The same entry popup
+    // as this screen's names; the host draws it over the teammate screen. False: no popup movie.
+    bool open_new_teammate_name_entry(std::function<void(const std::string&)> accepted);
+    // ==== career story ==== the logo choices read from the game (db.big challenge_team_logos/predefined: name, asset id)
+    // instead of the converted list; set before the screen first opens.
+    void set_logos(const std::vector<std::pair<std::string, std::string>>& named_assets) {
+        logos_.clear();
+        for (const auto& [name, asset] : named_assets) logos_.push_back({name, asset});
+    }
 private:
-    enum class Entry { none, team, teammate };
     struct Logo { std::string name, asset; };
     void save() const;
-    void refresh_entry();
+    void open_name_entry(bool team);
     std::vector<Logo> logos_;   // private/menu/teamlogos.txt
-    std::string team_name_, logo_asset_, typed_;
-    Entry entry_ = Entry::none;
+    std::string team_name_, logo_asset_;
+public:
+    const std::string& team_name() const { return team_name_; }   // ==== career story ==== for the teammate unlock screen
+    const std::string& logo_asset() const { return logo_asset_; }
+private:
     int selected_ = 0;          // dword_83083A04
     int mode_ = 0;              // +68: 0 teammates, 1 logos
     ImportSkaterScreen* import_ = nullptr;
@@ -275,6 +338,13 @@ public:
     struct Location { std::string challenge, title, world, start; }; // start: "x,y,z" of its start locator
     // A on a location: TU3 0x8260F838 sets GM_PartyPlay and starts that challenge in its world (the rounds are challenges).
     std::function<void(const Location&, int players)> start;
+    // The lists, read from the game data at run time by the host (db.big characters_marquee, the challenges and missions.big
+    // locators). Unset or empty: the old converted private/menu/partyplay.txt (only when the game data is missing).
+    struct Skater { std::string recipe, name_id; };
+    std::function<std::vector<Skater>()> load_skaters;
+    std::function<std::array<std::vector<Location>, 4>()> load_locations;
+    // The players' skaters (marquee recipe names, e.g. "mike_carroll"), in player order: what vt[4] 0x8260ED48 loads.
+    std::vector<std::string> player_recipes() const;
 protected:
     void on_prepare() override;
     void on_open() override;
@@ -283,11 +353,31 @@ protected:
 private:
     const std::vector<Location>& locations() const { return locations_[static_cast<std::size_t>(event_)]; }
     std::vector<std::string> skaters_;          // name ids, the marquee list 0x830C1220 (usable entries)
+    std::vector<std::string> recipes_;          // the same rows' recipe names
     std::array<std::vector<Location>, 4> locations_;
     int page_ = 0, players_ = 2, player_ = 0;  // +96 page, +100 player count, +120 player being edited
     std::array<int, 4> skater_{};               // +64.. each player's marquee index
     int event_ = 0, location_ = 0;              // PartyPlayBackEnd +12 event, +20 location
     bool started_ = false;                      // +124: input ignored once the challenge is starting
+};
+
+// ==== Party Play ==== the "ready" screen between turns: partyplay/partyplay_start (DLC movie; FE state 32, screen 68 PartyPlayPress_Start).
+// RECOVERED: FrontEnd.OpenPressADialog 0x828545D0 stores (player, round) at state 32 +60 / +64 and pushes it unless it is up; the
+// movie's OnLoaded shows FEPartyPlay.GetRoundText 0x825BACB0 (ID_PARTY_PLAY_ROUND with the round) and GetPlayerReadyText 0x825BAD18
+// (ID_PARTY_PLAY_PLAYER_READY with the player). INFERRED (the graphs wait for it in round_setup / prepare_follower / countdown):
+// A closes it and the challenge gets hudcomplete.
+class PartyPlayStartScreen final : public RetailScreen {
+public:
+    explicit PartyPlayStartScreen(std::shared_ptr<const AptMovieContext>);
+    void setup(int player, int round) { player_ = player; round_ = round; accepted_ = false; }
+    bool take_accepted() { return std::exchange(accepted_, false); }
+    std::function<std::string(std::string_view key, int value)> format; // the host's localizer (FormatString with one value)
+protected:
+    bool on_input(FeInput) override;
+    std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
+private:
+    int player_ = 1, round_ = 1;
+    bool accepted_ = false;
 };
 
 // The local browsers on browser/browser (CommonBrowser, screen 1; FE state 59, vtable 0x82304260; natives 825B75C0), one row of
@@ -320,9 +410,13 @@ private:
     int index_ = 0, window_ = 0; // +80 selected item, +96 window of 8
 };
 
-// A typed name over popup/sk8popup (the Popup natives: GetDescription, GetNumOptions, GetOption, IsPopupCancelable): the port's
+// A typed text over popup/sk8popup (the Popup natives: GetDescription, GetNumOptions, GetOption, IsPopupCancelable): the port's
 // stand-in for TU3's keyboard state 46, which shows the console's keyboard. The description is the title and the text typed so
-// far; A accepts, B cancels. Used by Save Park (0x8270A278: ID_SKATEPARK_NAME_PARK, alphanumeric, the park's current name).
+// far; A accepts, B cancels. EVERY typed entry of the front end is one of these (a new one included: recover the title id TU3
+// gives Keyboard::SetData 0x826397D8 and open this popup over the screen that asked, never type on the screen itself): Save
+// Park (0x8270A278: ID_SKATEPARK_NAME_PARK, the park's current name), Extras' cheat code (ExtrasScreen::code_popup) and Edit
+// Skaters' team / teammate names (TeamManagementScreen::name_popup). The editing is TextEdit (text_edit.hpp): a caret, a
+// selection and the clipboard, fed by the host's key queue (HOST: the console keyboard does its own editing).
 // How a TU3 popup ends besides its options (sPopupInfo, StateManagerFrontEndBase::OpenPopup 82D0A8D0): B when mIsCancellable
 // (the select callback with -1, e.g. StateOnlineSignIn::CancelPopupCallback 826EF678), or its owner closing it after an event
 // (ClosePopup 82D0A628 from the owner's update; the host runs `elapsed` after `after_ms` of frames while it is shown).
@@ -333,8 +427,10 @@ struct PopupWait {
     std::function<void()> elapsed;
 };
 // A TU3 option popup over popup/sk8popup (FE popup templates: a title, a description and 0..n option ids, e.g.
-// ID_SKATEPARK_ALREADY_EXISTS with [ID_COMMON_YES, ID_COMMON_NO]). The movie's menu picker moves the highlight; the host keeps
-// the same index (up / down, clamped: INFERRED) and reports A as chosen(index), B (when cancelable) as cancelled(). A popup
+// ID_SKATEPARK_ALREADY_EXISTS with [ID_COMMON_YES, ID_COMMON_NO]). The movie's menu picker moves the highlight (sk8popup's
+// UpdateInput hands every key but a cancelling B to mcPanel.mMenuPicker.UpdateInput, R) and reports the row with
+// Game.OnMenuHilight(menu, row); the host keeps that index (stepped and clamped first, INFERRED, for a picker that reports
+// nothing) and reports A as chosen(index), B (when cancelable) as cancelled(). A popup
 // without options (0x26 ID_ONLINE_SIGNING_IN) has nothing for A to choose (INFERRED: the movie offers no button).
 class ChoicePopup final : public RetailScreen {
 public:
@@ -360,15 +456,22 @@ public:
     std::function<std::string()> initial_text;     // asked on every open
     std::function<void(const std::string&)> accepted;
     std::size_t max_length = 16;
-    bool entering() const { return RetailScreen::is_open(); }
-    void type(char c);
-    void erase();
+    // The characters type() takes; empty = letters, digits and space (Save Park). TU3's keyboard state checks an accepted text of
+    // mask 0 / 1 against the localized ALL_VALID_ALPHANUMERIC_CHARACTERS (0x82639590; a miss opens popup 0x107 and the keyboard
+    // again): an owner that sets that string here gets the same texts through, checked per key (HOST) instead of after accept.
+    std::string valid_characters;
+    bool entering() const { return RetailScreen::is_open() && !done_; } // false once A / B has been taken (the outro)
+    void type(char c) { key(TextKey{TextKey::Kind::character, c}); }
+    // One typed key (a character, an editing key, a clipboard key): ignored unless entering().
+    void key(const TextKey&, const TextClipboard& = {});
+    const TextEdit& edit() const { return edit_; }
 protected:
     void on_open() override;
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
-    std::string text_;
+    TextEdit edit_;
+    bool done_ = false;
 };
 
 // Edit Skaters > Edit Skater (Create-A-Skater, FE state 15): assets/create_skater.hpp.
@@ -453,7 +556,6 @@ struct ParkEditModel {
     // The locked-item popups' callbacks (state 53: 825CAC08 0xC2 / 825CAA38 0xC1 / 825CAB28 0xC0; state 55: 825CAC08 / 825C6280 /
     // 825C6378): option 0 of 0xC0 / 0xC1 = input_on = false (E+708 / S+90 = 0), fe_paused kept; anything else fe_paused = false.
     void locked_popup_choice(int id, int option);
-    bool popup_resume = false;      // E+52: a popup interrupted state 53 (HOST: the movie reopens after the choice and resumes E+68)
     // The two input gates of FE states 53 / 55 (remaining.md 1.6, R). fe_paused = FrontEndStateBase+52 (E+52 / S+52): set when the
     // editor opens a locked-item popup (825CAC18 / 825C6C68); while set the FE input dispatcher 825EC0E8 calls neither the state's
     // ReceiveInput (slot 10) nor SetScreenInput for its movie. Cleared by UpdateOnEnter 82D09998, SetActive(1) 82D09480 (a state
@@ -553,6 +655,7 @@ public:
     AptValue global(std::string_view) override; // _global.FEObjectQuickMenuScreenMode_* (table 0x8302C4B8, value = index)
     std::function<void()> closed;                // after PopState: the editor's SetMode(E+528)
     int submenu() const { return sub_; }         // ==== career chain ==== Q+112 (ObjectDropper.IsInVisualCustomization)
+    bool strict_field_text() const override { return true; } // ==== FE text ==== its natives return ids / '#' literals as TU3's
 protected:
     void on_open() override;
     bool on_input(FeInput) override;
@@ -569,6 +672,15 @@ private:
     bool row_enabled(int) const;        // 825D02C0
     void send_row();                    // 825CE5E0
     void send_option();                 // 825CE718
+    // The Branding / Style lists are the movie's menu_picker (mbAllowMenuPickerInput): it moves the highlight itself and
+    // reports through Game.OnMenuHilight / OnMenuSelect (state vtable 82301C58 slots 17 / 16).
+    void apply_style(int type, bool all); // 825D0B20: the catalogue's type (825CCA18) or the selection's (825D0A98)
+    void menu_hilight(int row);           // 825D0288
+    void menu_select(int row);            // 825D0120
+    // HOST guard: the picker's reports count once the player has pressed a key in the list. menu_picker.Update() reports its
+    // current row every time it runs, also while the list is being filled (before the movie's SetValue(current) call), and
+    // that first report must not restyle the piece (whether TU3's handler sees it before SetValue is not read).
+    bool picker_armed_ = false;
 };
 
 class ObjectDropperScreen final : public RetailScreen {
@@ -576,6 +688,9 @@ public:
     ObjectDropperScreen(std::shared_ptr<const AptMovieContext>, ParkEditModel&);
     AptValue global(std::string_view) override; // _global.FEObjectDropperScreenMode_* (registered natively)
     std::optional<std::array<float, 2>> feng_shui_bar(bool dynamic) const override;
+    // ==== FE text ==== TU3's text rule for everything the editor's movie shows (AptHost::strict_field_text): its natives return
+    // what TU3's return, GetCurrentItemSizeInfo's unmarked text included, which is therefore not drawn, as in retail.
+    bool strict_field_text() const override { return true; }
 protected:
     void on_prepare() override;
     void on_open() override;
@@ -600,19 +715,49 @@ private:
     int state_ = 0, sent_ = -1;  // ManualMeterHUDData +16; the last SetScreenState
     double timer_ = 0.0;
 };
-// hud2/trickanalyser.swf (screen 42): after a trick, the gesture of its first input (gFETrickGuideGestures) animates in.
+// hud2/trickanalyser.swf (screen 42): TrickAnalyzerHUD (component 82669700, vtable 82305E7C) + TrickAnalyzerHUDData (hud_data
+// 0x1C bytes, vtable 823060F4). The component draws the stick trail in the movie's `trickanalyzer` custom control (mTrickAnalyzer),
+// one more quad every second render frame; once the whole trail is drawn the movie shows the gesture of the trick's first
+// input (SetScreenState 3 -> UpdateGesture -> TrickAnalyzer_GetTrickData). research/TRICK_ANALYZER.md.
 class TrickAnalyzerHud final : public RetailScreen {
 public:
     explicit TrickAnalyzerHud(std::shared_ptr<const AptMovieContext>);
-    void set_enabled(bool on);   // OnShow 0x82669878 SetScreenState(42, 1) / OnHide 0x826698D8 SetScreenState(42, 2)
-    void show_trick(std::string gesture, bool regular); // TrickAnalyzerHUDData::SetTrick 0x8266B560, then SetScreenState(42, 3)
+    void set_enabled(bool on);   // OnShow 0x82669878 SetScreenState(42, 1) / OnHide 0x826698D8 SetScreenState(42, 2); both restart the reveal
+    // TrickAnalyzerHUDData::SetTrick 0x8266B560: isRegular (+24); the gesture art of the trick's first input (nullopt: the trick
+    // has no scoring_trick record, the art stays); the trail's quad list when it has 2 samples or more (else the old one stays);
+    // then MakeDirty.
+    void set_trick(std::span<const std::array<float, 2>> samples_newest_first, std::optional<std::string> gesture, bool regular);
+    void reset_data();           // 0x8266B4D8 (no quads, no gesture, isRegular false) then MakeDirty: GameInputManager reset 82694A30
+    // One game tick: the component Tick 0x82669950 (new data restarts the reveal and, when the previous trail had been drawn
+    // completely, shows the new gesture at once), then one TU3 render frame of 0x82669A08: TU3 presents every vblank
+    // (PresentationInterval 1, 60 Hz) and runs one 1/60 sim tick per presented frame, so a frame per tick and one more quad
+    // every second tick.
+    void game_tick();
+    // player_tool_colours.trick_analyzer_user_gesture Hash_5CCF6D6EB3511F3D (0..255; the component divides by 255).
+    void set_colour(const std::array<float, 3>& rgb255);
     static std::string gesture_name(int input); // gFETrickGuideGestures (TU3 0x830273C8): 58 / 59 -> ""
     bool enabled() const { return enabled_; }
+    std::size_t trail_vertices() const { return quads_.size(); }  // data + 12
+    std::size_t drawn_vertices() const { return drawn_; }
+    bool trail_complete() const { return done_; }                // component + 60
+    const std::string& gesture() const { return gesture_; }
+    bool regular() const { return regular_; }
 protected:
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
+    bool custom_control(std::string_view type, const CustomControlDraw&) const override;
 private:
-    bool enabled_ = false, regular_ = true, pending_ = false; // pending: data arrived while hidden (Tick sends 3 once shown)
-    std::string gesture_;
+    void render_frame();         // 0x82669A08's counters (the drawing itself is custom_control)
+    // TrickAnalyzerHUDData
+    bool dirty_ = false;                       // + 4 (IsDirty 0x8281DE48, Reset 0x82659410, MakeDirty 0x82510C00)
+    std::vector<std::array<float, 4>> quads_;  // + 12 count, + 16 vertices
+    std::string gesture_;                      // + 20
+    bool regular_ = false;                     // + 24
+    // TrickAnalyzerHUD
+    bool enabled_ = false;                     // + 16
+    int revealed_ = 1, phase_ = 0;             // + 52 quads to draw, + 56 frame toggle
+    bool done_ = false;                        // + 60
+    std::size_t drawn_ = 0;                    // vertices the last render frame drew
+    std::optional<std::array<float, 4>> colour_; // + 64..+ 72 and alpha 1.0
 };
 
 } // namespace skate3::assets

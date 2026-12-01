@@ -29,6 +29,10 @@ Win32Window::Win32Window(const std::wstring& title, int client_width, int client
     wc.lpfnWndProc = window_procedure;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    // The exe's icon resource 1 (tools/deck_viewer/CMakeLists.txt) for the title bar and the taskbar, each at the system's size
+    // (no LR_SHARED: its cache returns the first size loaded). An exe without one keeps Windows' default icon.
+    wc.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+    wc.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     wc.lpszClassName = class_name;
     RegisterClassExW(&wc); // a repeat registration fails harmlessly
     HWND parent = static_cast<HWND>(parent_window);
@@ -128,27 +132,80 @@ std::wstring Win32Window::consume_text() {
     return text;
 }
 
-void Win32Window::begin_text_entry(std::wstring_view initial, std::size_t max_characters,
-                                   std::wstring_view) {
-    end_text_entry();
-    text_entry_limit_ = max_characters;
-    text_entry_buffer_.assign(initial.substr(0, max_characters));
-    text_entry_active_ = true;
-    SetFocus(static_cast<HWND>(hwnd_));
+void Win32Window::set_text_keys(bool enabled) {
+    if (enabled == text_keys_enabled_) return;
+    text_keys_.clear();
+    text_keys_enabled_ = enabled;
+    // The keys must reach this window (as the removed begin_text_entry did). Not for a hidden window: a test run takes no focus.
+    if (enabled && hwnd_ && IsWindowVisible(static_cast<HWND>(hwnd_))) SetFocus(static_cast<HWND>(hwnd_));
 }
 
-std::wstring Win32Window::text_entry_value() const {
-    return text_entry_active_ ? text_entry_buffer_ : std::wstring{};
+std::vector<assets::TextKey> Win32Window::consume_text_keys() {
+    std::vector<assets::TextKey> keys;
+    keys.swap(text_keys_);
+    return keys;
 }
 
-void Win32Window::end_text_entry() {
-    text_entry_active_ = false;
-    text_entry_limit_ = 0;
-    text_entry_buffer_.clear();
-    if (hwnd_) SetFocus(static_cast<HWND>(hwnd_));
+// An editing key of a text entry (WM_KEYDOWN, repeats included); the characters come from WM_CHAR.
+void Win32Window::queue_text_key(unsigned long long vk) {
+    if (!text_keys_enabled_ || text_keys_.size() >= 1024) return;
+    using Kind = assets::TextKey::Kind;
+    const bool shift = GetKeyState(VK_SHIFT) < 0, control = GetKeyState(VK_CONTROL) < 0, alt = GetKeyState(VK_MENU) < 0;
+    std::optional<Kind> kind;
+    if (control && !alt) { // not AltGr (Ctrl+Alt), which types characters
+        if (vk == 'A') kind = Kind::select_all;
+        else if (vk == 'C' || vk == VK_INSERT) kind = Kind::copy;
+        else if (vk == 'X') kind = Kind::cut;
+        else if (vk == 'V') kind = Kind::paste;
+    } else if (shift && vk == VK_INSERT) kind = Kind::paste;
+    else if (shift && vk == VK_DELETE) kind = Kind::cut;
+    if (!kind) switch (vk) {
+        case VK_BACK: kind = Kind::backspace; break;
+        case VK_DELETE: kind = Kind::del; break;
+        case VK_LEFT: kind = Kind::left; break;
+        case VK_RIGHT: kind = Kind::right; break;
+        case VK_HOME: kind = Kind::home; break;
+        case VK_END: kind = Kind::end; break;
+        default: return;
+    }
+    text_keys_.push_back({*kind, 0, shift});
 }
 
-void Win32Window::layout_text_entry() {
+assets::TextClipboard Win32Window::text_clipboard() {
+    const auto hwnd = static_cast<HWND>(hwnd_);
+    assets::TextClipboard clipboard;
+    clipboard.get = [hwnd] {
+        std::string text;
+        if (!IsClipboardFormatAvailable(CF_UNICODETEXT) || !OpenClipboard(hwnd)) return text;
+        if (const HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
+            if (const auto* wide = static_cast<const wchar_t*>(GlobalLock(data))) {
+                const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr); // with the terminator
+                if (bytes > 1) {
+                    text.resize(static_cast<std::size_t>(bytes));
+                    WideCharToMultiByte(CP_UTF8, 0, wide, -1, text.data(), bytes, nullptr, nullptr);
+                    text.resize(static_cast<std::size_t>(bytes) - 1);
+                }
+                GlobalUnlock(data);
+            }
+        }
+        CloseClipboard();
+        return text;
+    };
+    clipboard.set = [hwnd](const std::string& text) {
+        const int length = text.empty() ? 0 : MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (static_cast<std::size_t>(length) + 1) * sizeof(wchar_t));
+        if (!memory) return;
+        auto* wide = static_cast<wchar_t*>(GlobalLock(memory));
+        if (!wide) { GlobalFree(memory); return; }
+        if (length > 0) MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide, length);
+        wide[length] = L'\0';
+        GlobalUnlock(memory);
+        if (!OpenClipboard(hwnd)) { GlobalFree(memory); return; }
+        EmptyClipboard();
+        if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory); // on success the clipboard owns the memory
+        CloseClipboard();
+    };
+    return clipboard;
 }
 
 void Win32Window::set_title(const std::wstring& title) { SetWindowTextW(static_cast<HWND>(hwnd_), title.c_str()); }
@@ -197,11 +254,11 @@ long long Win32Window::handle(void* window, unsigned message, unsigned long long
         width_ = LOWORD(lparam);
         height_ = HIWORD(lparam);
         resized_ = true;
-        layout_text_entry();
         return 0;
     case WM_KILLFOCUS:
         down_.fill(false);
         text_input_.clear();
+        text_keys_.clear();
         right_button_ = false;
         ReleaseCapture();
         return 0;
@@ -216,6 +273,7 @@ long long Win32Window::handle(void* window, unsigned message, unsigned long long
             down_[wparam] = true;
         }
         if (message == WM_SYSKEYDOWN) break; // keep Alt+F4 working
+        queue_text_key(wparam); // every WM_KEYDOWN, the auto-repeat ones too
         return 0;
     case WM_SYSCHAR:
         if (wparam == VK_RETURN) return 0; // Alt+Enter: no menu beep
@@ -226,12 +284,9 @@ long long Win32Window::handle(void* window, unsigned message, unsigned long long
         if (message == WM_SYSKEYUP) break;
         return 0;
     case WM_CHAR:
-        if (text_entry_active_) {
-            if (wparam == VK_BACK) { if (!text_entry_buffer_.empty()) text_entry_buffer_.pop_back(); return 0; }
-            if (wparam >= 0x20 && wparam != 0x7f && text_entry_buffer_.size() < text_entry_limit_) {
-                text_entry_buffer_.push_back(static_cast<wchar_t>(wparam));
-                return 0;
-            }
+        if (text_keys_enabled_) { // a text entry is up: the character goes to its queue (ASCII: the names and codes are byte strings)
+            if (wparam >= 0x20 && wparam < 0x7f && text_keys_.size() < 1024)
+                text_keys_.push_back({assets::TextKey::Kind::character, static_cast<char>(wparam), false});
             return 0;
         }
         if (wparam >= 0x20 && wparam != 0x7f && text_input_.size() < 1024)

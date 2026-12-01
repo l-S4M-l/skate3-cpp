@@ -1,0 +1,522 @@
+{
+ "comment": "Hashes and names of the retail Skate 3 (Xbox 360, title 454108E6) files SETUP accepts. No game data: sizes and SHA-256 only. tools/setup/setup.py checks your files against this; research/DEV_SETUP.md.",
+ "title_id": "454108E6",
+ "editions": {
+  "c4872d721a21bbb50b78551f75cd44b0fd3dbccd9611a337d18da449fc2e3ada": {
+   "media_id": "1488D4E4",
+   "version": 5,
+   "note": "The base the TU3 image, generated code and research/PARITY_STATUS.md were first made from (media ID warning recorded there). With TU3: the recorded image.",
+   "files": {
+    "$SystemUpdate/su2008d200_00000000": [
+     8421376,
+     "2fb57326a6e68420875c922afd83bba4b904e4395f1fd5c2fc2387680a103eda"
+    ],
+    "data/webkit/EAWebkit.xex": [
+     4923392,
+     "34ed2075c0e5b3d14a899bc6e5a2c9203ad6c672c34f97abdcc0470bd1893674"
+    ],
+    "default.xex": [
+     6615040,
+     "c4872d721a21bbb50b78551f75cd44b0fd3dbccd9611a337d18da449fc2e3ada"
+    ],
+    "nxeart": [
+     614400,
+     "c1951fe04a6dc0dbe3aa6398d0c05ae0398bfdb22f1491d4bfc6e30f6b597470"
+    ]
+   }
+  },
+  "1db39496585c521d17a2137804f42cf73ebed2b32cac166ec42dbf772f4dcf7f": {
+   "media_id": "5C087C2C",
+   "version": 3,
+   "note": "The media ID the public TU3 reference names. Same game data as 1488D4E4. With TU3: the same mapped image body (checked 2026-11-17 with skate3_xex_dump, ReXGlue SDK 0.10.0).",
+   "files": {
+    "data/webkit/EAWebkit.xex": [
+     4923392,
+     "0ee66b9558c888147f4ffdfd748cfc28950e80e46a97321da2de2afdb068523f"
+    ],
+    "default.xex": [
+     6615040,
+     "1db39496585c521d17a2137804f42cf73ebed2b32cac166ec42dbf772f4dcf7f"
+    ],
+    "nxeart": [
+     614400,
+     "3005bb39ba6c416ce90b17f2b2ae46ba08411e29948268cec9f31cd8f7687d17"
+    ]
+   }
+  }
+ },
+ "tu3_verified": [
+  "c4872d721a21bbb50b78551f75cd44b0fd3dbccd9611a337d18da449fc2e3ada",
+  "1db39496585c521d17a2137804f42cf73ebed2b32cac166ec42dbf772f4dcf7f"
+ ],
+ "title_update": {
+  "name": "Skate 3 Title Update #3",
+  "package_sha256": "a3fcff1e0b6059d307e9877063e50a99aca8ac41c93ca054de653f7bf16bca0e",
+  "default.xexp": "eb9ef9109dfa6d940df2e156e7eaeda4603d2b2319ca6451f324b1c27f2b1f4c"
+ },
+ "tu3_image": {
+  "sha256": "f4aa113eb541bfba03dbc108cf5ab43f58c965b20fa3b82f9c40938a0ad841c4",
+  "body_from": 4096,
+  "body_sha256": "2a7153ddae54d06b9b79fca45364c2607e48a1a6b240562fdbdbeec6d544eb84",
+  "note": "the raw image the in-repo XEX2 reader maps (xex/, research/XEX_READER.md), byte-identical to ReXGlue 0.10.0's; older ReXGlue dumps wrote loader values into the kernel variable-import slots of the first page (740f1780...), so the body hash is the check that holds for both"
+ },
+ "game_data": {
+  "data/anim/cac_edit_female.abin": [
+   3165904,
+   "1a4d5511a6a40be6e0bec386fe853cbf54cd187b02f7b6a74a66d88dfca934d4"
+  ],
+  "data/anim/cac_edit_male.abin": [
+   3191520,
+   "9a0e7d015ec28ef1b0b29991906806064c066f369ea9b94debe7ce42b4854b78"
+  ],
+  "data/audio/MixMapSK8.mxb": [
+   25252,
+   "105f46bbc4ae25cf51bafc8524e00b0aef608a3aa91424e3d39bbc57fff305c2"
+  ],
+  "data/audio/ambience.big": [
+   143708256,
+   "30f089774a16ca375d2a3bbaee2921dbaa3d916bae2003e23f1c9bba862270ec"
+  ],
+  "data/audio/ambienceresident.big": [
+   1568,
+   "97a7ab5f5e32ea67bdeff74600909853103e91a80f51edce890306a7c0c9a761"
+  ],
+  "data/audio/audiofiles.big": [
+   104748800,
+   "650a64b31783e710bb073fccf1fa66e16fca4d8c881ea655b1b6ba4d370faa94"
+  ],
+  "data/audio/english/announcerspeech.big": [
+   71081488,
+   "55b66648aa58b0e508ad7332beaddcd687d761974463912b5ec20eede566ed1c"
+  ],
+  "data/audio/english/cameramanspeech.big": [
+   37312384,
+   "1308edd641b4e2c4f18078d27fa3e51d25da8f5310498d53b2f18b5ff0c68a8f"
+  ],
+  "data/audio/english/livingworldspeech.big": [
+   342752832,
+   "2b93f72a5a30823011034f4e63f5e8c507d9d62a3dc0d6d9f5c6ff32a384024a"
+  ],
+  "data/audio/english/maincastspeech.big": [
+   162622352,
+   "1344f36fd44e24f66ced91a3e1bbd15d7a23e79df30925cdcf83e125e4eb9c5f"
+  ],
+  "data/audio/english/nis.big": [
+   77985456,
+   "d3f4f2e2b0cf3b9d96c7fdef2875be033e00f95f520c479b928e5ddc3aecfb1a"
+  ],
+  "data/audio/french/announcerspeech.big": [
+   30439456,
+   "fbdf4277b5964408edf9772b24a6c0b860eb21b59360fbf8e0dc55dd9c56ebf3"
+  ],
+  "data/audio/french/cameramanspeech.big": [
+   13197728,
+   "a2f9cb7f7919ca890d173563880b3d9a0bde43687f9917e00f978bb06e0d7d36"
+  ],
+  "data/audio/french/livingworldspeech.big": [
+   110227280,
+   "37075b9c19b5747b560797ee901efeda07019d32da0840e84b5578bb9f772e5d"
+  ],
+  "data/audio/french/maincastspeech.big": [
+   59269936,
+   "b2f539e9424d9a2039cb41830c7b16152b71e866db46f92a655394953cf80268"
+  ],
+  "data/audio/french/nis.big": [
+   73723392,
+   "a7b5f5558f73789e4f79ab7d66c20015c2823016e5d3bafb6dc701ec9c84734d"
+  ],
+  "data/audio/german/announcerspeech.big": [
+   34875328,
+   "51fb36c5827f2fd338ce44131e63b6acf38aca605f34df84ee7b9489ee4d10bf"
+  ],
+  "data/audio/german/cameramanspeech.big": [
+   12877600,
+   "92a7dbb429df84cc57ca5a8226f13a7f5d4973ede3b4abee1803676074b45b59"
+  ],
+  "data/audio/german/livingworldspeech.big": [
+   121050768,
+   "daabdb16642446aa3d1c3657857b57b7d2c95ec31533ec942650b99ed7778cf6"
+  ],
+  "data/audio/german/maincastspeech.big": [
+   61164144,
+   "2c6d76287436147a0d184d068a2d0c59ddc34583e58a3b1f4d3a3c3fbe970683"
+  ],
+  "data/audio/german/nis.big": [
+   75830256,
+   "756d57076387653bc317ae6ad662c73c7269507ff731dd492bb31ce1f852013f"
+  ],
+  "data/audio/grains.big": [
+   3446976,
+   "4d517b1624d62cab9256dd647c721292d7c90487c0ac2b7d840abc3b2e9efaad"
+  ],
+  "data/audio/music/Game_Stream.mus": [
+   28052480,
+   "6ba1b6e407a44dc2a0261411240319b00981a9b17a1abead63c80c8cc8d3b812"
+  ],
+  "data/audio/music/Ipod_Stream.mus": [
+   180580480,
+   "8b8be6eff062223fbe178944fb0bacd5faa625f2d76b44a42ecd7a0b3e6cd341"
+  ],
+  "data/audio/music/World_Stream.mus": [
+   220346880,
+   "213fbfa1dac84dba9854c741b33b0075a7903b249c186a009c36829f2ff2a77f"
+  ],
+  "data/audio/music/game.mpf": [
+   39160,
+   "12fb207bc411421d909f7bff99e5f0aea79c4437d3721891d2d34d4d7b74e08d"
+  ],
+  "data/audio/music/ipod.mpf": [
+   57560,
+   "8843fdb5c2dd3c436bd81669efb277092dea32d85daad335abea852e1d14a9b8"
+  ],
+  "data/audio/music/overlays.bh": [
+   336,
+   "334a0ff499e708daaceaf76733d2909eb9100bbca60b259a52080c776ab9294e"
+  ],
+  "data/audio/music/overlays.big": [
+   333236,
+   "e33ddb51de149dbd87ee2b5cffa6b3cf39e9275f35e1e91de2328a12398a263c"
+  ],
+  "data/audio/music/world.mpf": [
+   198860,
+   "ae8146c2ff0fe5f4b0f78744bb80426eb873ae2425254c60f3b2ae726882d036"
+  ],
+  "data/audio/post.big": [
+   16821296,
+   "0836e44f30d75acb49be8e39e652ce554c171d137b22f95fe816a64a859035a7"
+  ],
+  "data/audio/wheels.big": [
+   256304,
+   "d17db54193e3864ef3568c94fba6e5b64d65ac78ed01572de7abddf43af049f6"
+  ],
+  "data/big/db.big": [
+   2615040,
+   "b5c5967a2b31b28b4a03b1232061228d3d2c5a84dfc3e27e19e28f8da53ba87a"
+  ],
+  "data/big/fedata.big": [
+   1050624,
+   "dedc38588165a7deb2733a1b311db6732982795652d9ac57cc1f7f49ee669c7a"
+  ],
+  "data/big/fedynamic.big": [
+   28716480,
+   "3b8031820836a8147ea46c8e4f021514a56715007e554024c8dd48b52b003408"
+  ],
+  "data/big/fetexture.big": [
+   2170368,
+   "7fd3c82f1fa950d7c6484c47f5e45e0d5a809102ed74a463b463c12d91b2ed30"
+  ],
+  "data/big/miscboot.big": [
+   4347200,
+   "f3a212f9218d5bb0b96f67d6b64e1cf5e01833339e74a8a08fa267bbd5c44f45"
+  ],
+  "data/big/miscload.big": [
+   44920384,
+   "3673fdc0ca3b6daa72260350dd9263f068ec5999d9604b3c11bfe4f4248942ec"
+  ],
+  "data/big/scene.big": [
+   276683968,
+   "d99288136f19050fae34de1b65f53bff1c18f9f59654a4a3332471bcb414ccb9"
+  ],
+  "data/big/shaders_final.big": [
+   533184,
+   "aac10b1fd571b0a6a874e7c25dbcdad42ab85a42bb06f6941677172e3fa652ba"
+  ],
+  "data/content/createacharacter.big": [
+   472328128,
+   "b87e9e01d446df37d707d0f2ac2ab872baf29bba91eeae5fd08997c7d475d4eb"
+  ],
+  "data/content/global_locators/BAM/DIST_BlackBoxPark/DIST_BlackBo_[0x5d330daf3d22bc79].rx2": [
+   1124,
+   "95514359eaab345d4e05a8feb37bbeffe75dfaa2311489df67a4df97d9a8a603"
+  ],
+  "data/content/global_locators/BAM/DIST_BlackBoxPark/DIST_BlackBo_[0x70ff3e686b15552e].rx2": [
+   15308,
+   "9f8cee99f8497b0c6fa30d0dc7531041644af41ea5742338c71f0b7d11a4a796"
+  ],
+  "data/content/global_locators/BAM/DIST_DownTown/DIST_DownTow_[0x71ff8817a4de4033].rx2": [
+   123948,
+   "3321fb3a4a51751160dc97cef07061674619e6e9a8ab4217ee0f316ab6564d6d"
+  ],
+  "data/content/global_locators/BAM/DIST_DownTown/DIST_DownTow_[0x8927ff0fa1ae5f27].rx2": [
+   28220,
+   "208e95785eda33cd77e9259c98dbed2de7564ac9cc24bf3a414a258bd7ae6379"
+  ],
+  "data/content/global_locators/BAM/DIST_Industrial/DIST_Industr_[0x468f25c970048ddc].rx2": [
+   39692,
+   "a9589a771d8005ed03780c35465eb06680e15653f09671a07d61b5ebc4d0795d"
+  ],
+  "data/content/global_locators/BAM/DIST_Industrial/DIST_Industr_[0xa5cc938d0194a85d].rx2": [
+   121228,
+   "e40479a60b247d466f78b72c9ee19440443814447c87b44fe10565aeed98a9c8"
+  ],
+  "data/content/global_locators/BAM/DIST_University/DIST_Univers_[0x0f7a42a9282864ac].rx2": [
+   133908,
+   "31c340b03b06942f5d048381ca2ddbd39b9078f1b989f0661288445a01d7368d"
+  ],
+  "data/content/global_locators/BAM/DIST_University/DIST_Univers_[0xa4559629f882658f].rx2": [
+   44548,
+   "a80bd8c94c2e9e51dabd91375d98a8254945d7ed511e7ca4b77c4f06ef8c1d31"
+  ],
+  "data/content/global_locators/BAM/DIST_University/DIST_Univers_[0xa86e159463e1e83b].rx2": [
+   1340,
+   "5270f4ca278558b31f6123877b016d3e3310d1bd17100ed022b5ee0a27a7740e"
+  ],
+  "data/content/global_locators/DYRDEK_FANTASY_PLAZA_PACK/DLC_Rob_Fantasy_Plaza/DLC_Rob_Fant_[0x2a2c7864e22311ee].loc": [
+   9363,
+   "64dfbcd9faa20555024b25c3f63a44044af1e17ca983cd025f86ca81b1e94d69"
+  ],
+  "data/content/global_locators/DYRDEK_FANTASY_PLAZA_PACK/DLC_Rob_Fantasy_Plaza/DLC_Rob_Fant_[0x2a2c7864e22311ee].rx2": [
+   26692,
+   "ddaee30d274cf1f018258a28cc71845d96373322aa97f63d6226b6afdf189fd7"
+  ],
+  "data/content/global_locators/DYRDEK_FANTASY_PLAZA_PACK/DLC_Rob_Fantasy_Plaza/DLC_Rob_Fant_[0xa8d9acfc91645a51].loc": [
+   338,
+   "35a5ea0d918bcb186cac1458e034672e75088b36e092645d423bc6154a98b47f"
+  ],
+  "data/content/global_locators/DYRDEK_FANTASY_PLAZA_PACK/DLC_Rob_Fantasy_Plaza/DLC_Rob_Fant_[0xa8d9acfc91645a51].rx2": [
+   1092,
+   "a539c211d00aae64c6733308039d13a459101a1807769dacf2e83fa79eb17f48"
+  ],
+  "data/content/global_locators/PARK/DIST_DownTownSkatePark/DIST_DownTow_[0x4a711835c131688c].rx2": [
+   5044,
+   "5da4d05135e119d25b599174cf022b3b553f5d3d3d9f0bf107b2f80c646b4bb7"
+  ],
+  "data/content/global_locators/PARK/DIST_DownTownSkatePark/DIST_DownTow_[0x78e95157d9628868].rx2": [
+   2572,
+   "a1bf335077c93b64b17d4ecaa91b525b16ba5f2eed956390eb760ba614f42d3e"
+  ],
+  "data/content/global_locators/PARK/DIST_IndustrialSkatePark/DIST_Industr_[0x78cfdc08494b5d10].rx2": [
+   2636,
+   "9fc199d09e03e8fea7ec657734336adc2e33f7733932bc4557de87af222bb0a4"
+  ],
+  "data/content/global_locators/PARK/DIST_IndustrialSkatePark/DIST_Industr_[0xa67b50e3de238af8].rx2": [
+   2692,
+   "e3460c170f95a9774c33b719d1889cae9702952c4248fae6a504493ea2ece049"
+  ],
+  "data/content/global_locators/PARK/DIST_MaloofMoneyCup/DIST_MaloofM_[0xb4028543cd9b301f].rx2": [
+   1324,
+   "141f1dfabf6dad3db3c6475f4404c21ae0f0fcce2897a54850fd103dd4f195c9"
+  ],
+  "data/content/global_locators/PARK/DIST_MaloofMoneyCup/DIST_MaloofM_[0xc878a97cee8114fb].rx2": [
+   19644,
+   "fd558314d923e3f55dded28880eb1d97d6b90bcc64ba5471467905b607d77720"
+  ],
+  "data/content/global_locators/PARK/DIST_MegaPark/DIST_MegaPar_[0xa38a90e48e59656a].rx2": [
+   2964,
+   "9dd28cd526f755609565c4f538b31cba21fbde93fb7d1330c7abe3c8010a34b6"
+  ],
+  "data/content/global_locators/PARK/DIST_MegaPark/DIST_MegaPar_[0xc0eb00ffefbfeae4].rx2": [
+   1124,
+   "69f59e31bef30cc9657cdae86e56b034ca377c2fc083baaeebc36a5ce521fdac"
+  ],
+  "data/content/global_locators/PARK/DIST_SkateSchool/DIST_SkateSc_[0x54d11766c4a11cd8].rx2": [
+   10492,
+   "f2cb1f7f505df52d21450514f56e627afb97ba81a41b0c8bc5539c2590b1decc"
+  ],
+  "data/content/global_locators/PARK/DIST_SkateSchool/DIST_SkateSc_[0x6f5440986f22c2ee].rx2": [
+   1852,
+   "ae2a9cdf1b72ba26773eb3ec1d520610e956fd673da5c882b1a2306ff868336f"
+  ],
+  "data/content/global_locators/PARK/DIST_StartPark/DIST_StartPa_[0x18f5bf0dd72c75c8].rx2": [
+   2692,
+   "ca9366b92c55a6e83c3503c49236d05612a5a9bdcb13c566c1cf28493a10e159"
+  ],
+  "data/content/global_locators/PARK/DIST_StartPark/DIST_StartPa_[0x2d6ee7cbd96c117c].rx2": [
+   7764,
+   "fd08d3fdb250a9aa3369513033bfd36cf230ab91f7329d49e1cff1c0de7ef152"
+  ],
+  "data/content/livingworld.big": [
+   27549248,
+   "47aac8f5e63219aa5e4c6e28d473e4a68fcb440c8a3fc8cc5d9e35e9c3e6bd57"
+  ],
+  "data/content/marquee.big": [
+   142019712,
+   "0e12660e22c33239d9f28a708d09b2e3f291276012c0c6296c42ae20b6b41acc"
+  ],
+  "data/content/missions.big": [
+   64577152,
+   "b1354c3cfd5c653b338ae6016a91f136913d38456f0387cf68bff9f935c828cd"
+  ],
+  "data/content/parkassets.big": [
+   35185728,
+   "db390a97294da9293bdb80dbd424aa24473e3f964490199b964d29a8c6d1af9c"
+  ],
+  "data/content/proxyDowntown_100_Proxy.big": [
+   10271328,
+   "abfbc17b4aba2f706f01b3192a99f4dfb0d99f7bd47f36af3d13ac6e7e3d3e2c"
+  ],
+  "data/content/proxyIndustrial_100_Proxy.big": [
+   11181664,
+   "52112fff3d461fbb706cabd634285443d046afa38812558ee911b82a6f9eb291"
+  ],
+  "data/content/proxyUniversity_100_Proxy.big": [
+   12034240,
+   "1a9e66c58d0b1befe2271bbd92152fe61b8cd59d59c364bc869a5491559d9fba"
+  ],
+  "data/content/world/AssetList_AdInventory.bin": [
+   239,
+   "58f5468c8378b9e732eb4bc3a66e91bfb8437308f8597abeaa266e8b8ffe1a09"
+  ],
+  "data/content/worldDIST_BlackBoxPark.big": [
+   5339184,
+   "735468fbfdbd1e6d070cb71588f9a19eb3204dd4d3bdf5cbca13e0db716d31ff"
+  ],
+  "data/content/worldDIST_DownTown.big": [
+   843137744,
+   "a8a9a56e34ed82aa64fe592b57e37a61fed7b5b1f829328e540ba28bf7624fba"
+  ],
+  "data/content/worldDIST_DownTownSkatePark.big": [
+   11066304,
+   "415ce8441cd127ff60f3aeccd8efe6f6d24d4a922b74f23e5f562a1be2a5175d"
+  ],
+  "data/content/worldDIST_Industrial.big": [
+   477452272,
+   "0263a5631b36410d3d867a707d6d51e00a110a496a06902ceb0910be72fe014c"
+  ],
+  "data/content/worldDIST_IndustrialSkatePark.big": [
+   5846640,
+   "2f68c94952075c936504da70b572bf9c87969562032eb28456d5a61e0bd602d0"
+  ],
+  "data/content/worldDIST_MaloofMoneyCup.big": [
+   14546800,
+   "77524428d3c9608d631f7d9c5b3903d3f58a4d3bcc88c9c67f2dcb88a0e44ed2"
+  ],
+  "data/content/worldDIST_MegaPark.big": [
+   3593232,
+   "421e89ff426b9a549586ffc267b7b74815ff4c453f352ebb8c2cc8b9609c576a"
+  ],
+  "data/content/worldDIST_SkateSchool.big": [
+   18202656,
+   "19013875b0345e373c41a82a5a15a4c63a7a2e6b9601002cab567c705083c433"
+  ],
+  "data/content/worldDIST_StartPark.big": [
+   2581520,
+   "3f4682097fae29fa22f5c022ac0cdb6bd42cba48a7a3f323f56070c3bbc29f48"
+  ],
+  "data/content/worldDIST_University.big": [
+   798165184,
+   "37d6a4517bd0a5e25f493f18409edfbd3b3d74229f12f1ab6c15598aa3240091"
+  ],
+  "data/content/worlddmo.big": [
+   9917056,
+   "4cee5536c4eec4483697c6c6b587b3e6ddeb7e0cade49aeb99e3c9862ca31089"
+  ],
+  "data/content/worldmisc.big": [
+   9917056,
+   "4cee5536c4eec4483697c6c6b587b3e6ddeb7e0cade49aeb99e3c9862ca31089"
+  ],
+  "data/fe/subtitles/subtitles.big": [
+   22592,
+   "050a6a0f1bdfd97fca920f181328fac3b7257238f5849af52f8f5c453eb861cb"
+  ],
+  "data/movies/Attract_english_ntsc.vp6": [
+   185003612,
+   "c322336d2f527b2f7a0c176d204182861bedb7c9fd618af99686e2655f651ea2"
+  ],
+  "data/movies/Coach_frank_intro_english_ntsc.vp6": [
+   42392672,
+   "6a67054bfd5caafadaf724b3f95e8a1d1af4388b516d8eafbce464e20cd9f99d"
+  ],
+  "data/movies/EA_Blackbox_english_ntsc.vp6": [
+   14001720,
+   "dbd9f89b8c44d48d613b290b11da6f8a757bc3d2cfd0d36272bfefdfc11a6d6a"
+  ],
+  "data/movies/cameraHigh_english_ntsc.vp6": [
+   4863320,
+   "b907902f4dbde9e7553552977d8ea6dcbfc6b871a79b0a1c95879a1e0a012e8a"
+  ],
+  "data/movies/cameraLow_english_ntsc.vp6": [
+   4536488,
+   "65908a2747fe2f3a373fff838cb35246f17e71531f3269997d8d44a43fdaf82f"
+  ],
+  "data/movies/create_industrial_intro_english_ntsc.vp6": [
+   15937176,
+   "731bdf159641e4f506f7c4b9927c0e05d4bd54feebb3d8430c6b40d64b085016"
+  ],
+  "data/movies/create_plaza_intro_english_ntsc.vp6": [
+   16852372,
+   "1190ed2660118aa9756bc6518e3ef487da4d6961b6812b99bd6d0776da913584"
+  ],
+  "data/movies/create_stadium_intro_english_ntsc.vp6": [
+   16936008,
+   "fb43f87889da340e31a8cdac01336a19706f639623990266067c5a730f4dac6b"
+  ],
+  "data/movies/film_ender_outro_english_ntsc.vp6": [
+   78204928,
+   "e590a99875d2f941d2ff223f8b6f9fbfa597402e1b60fea9727c31946223adda"
+  ],
+  "data/movies/intro_movie_english_ntsc.vp6": [
+   647557372,
+   "420d80e845305835f207da54b8afaa52db06409bb913740567cf27174b122c9c"
+  ],
+  "data/movies/skate_park_english_ntsc.vp6": [
+   32551148,
+   "4ac328df713b51e2a7c71f73019f28f32c040890764ee1e96adcea25fd75e5d5"
+  ]
+ },
+ "dlc": [
+  {
+   "package": "0165E5B906309F63ACA64BC2DF01667B9930C47D45",
+   "name": "Maloof Money Cup 2010 NYC",
+   "big": "maloof_money_cup_00000000.big",
+   "size": 66980480,
+   "sha256": "b0cf566134eb46e2742b1f8264daf0477ae7a3acfbcf492db1e075b36a55c307"
+  },
+  {
+   "package": "20CA648716CBD7F24D85E9314A3532F9CC158D4F45",
+   "name": "San Van Party Pack",
+   "big": "play_00000000.big",
+   "size": 488889216,
+   "sha256": "1f1c43841aefd4326a93d935158a9eb7f7dcf7562b824106baeaf97526eea383"
+  },
+  {
+   "package": "8B9253EB484205AF32CBDF9590152657CE6C99DF45",
+   "name": "Time is Money",
+   "big": "unlockall_00000000.big",
+   "size": 67520,
+   "sha256": "2b95aeff7e791f163bdea38f0ba97ca7cf89eff7d00ebf7e674f244845bcf412"
+  },
+  {
+   "package": "9E0AE0179E642E066A06D867B1B2B918B629154A45",
+   "name": "Filmer Pack",
+   "big": "filmer_00000000.big",
+   "size": 62592,
+   "sha256": "f11402231e3949baca247c2955f402cc4ea037acf41a649f679920b11b5637ff"
+  },
+  {
+   "package": "B6B9066330A7A2E23BA51669D0AF30842776D2AF45",
+   "name": "After Dark",
+   "big": "player1p_00000000.big",
+   "size": 225043520,
+   "sha256": "4992cb4c6c31575562b872522708d29d4d145ecb7ecdc7c75c632f26c5d700af"
+  },
+  {
+   "package": "D0F772D88E2BE883A46AA1DD10918D95D5BC8DC145",
+   "name": "Skate Share Pack",
+   "big": "project10_00000000.big",
+   "size": 63936,
+   "sha256": "8ef9ee6cb17fc539c3603ec028dd55d9c7d8f7bca72e10bf1f79d1ff511385c7"
+  },
+  {
+   "package": "D1472E11CFD502BC1AFD05CFC2BBEFF0C059E1DB45",
+   "name": "Black Box Distribution Skate Park",
+   "big": "presell_00000000.big",
+   "size": 62144,
+   "sha256": "4a2d7f7b3e5d3ad95483c7aaad97a4f5059b232bb7b576552b2f5f0235042d19"
+  },
+  {
+   "package": "E33EB431DFAEDEFFB8CAA1543FB78EC6F9FC853E45",
+   "name": "Skate.Create Upgrade Pack",
+   "big": "creator_00000000.big",
+   "size": 95990656,
+   "sha256": "40b6e5372f605eac0a7a91957cd67f24f0713718b2574ad21f8b6cbc6fa60364"
+  },
+  {
+   "package": "E8CB22B7FEA270B0D0188C31BDFE69A71F0B94D145",
+   "name": "Danny Way's Hawaiian Dream",
+   "big": "dway_park_00000000.big",
+   "size": 121305984,
+   "sha256": "1659361b23bf18ee33219a53741fd3ca012a9eb799b0206ddd77fafca17a02c8"
+  }
+ ]
+}

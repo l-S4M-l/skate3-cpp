@@ -13,6 +13,7 @@
 // The texture decoder reproduces extract_default_skater.decode_texture: the vendor utt rx2_parser (MIT, duckyinnit) with its
 // rx2_fast batch decoders: truncating 565 expansion, rounded 2/3 palette entries, its XGAddress2DTiled X / Y walk.
 #include "skate3/assets/cas_parts.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/game_data.hpp"
 #include "skate3/assets/rx2_world.hpp"
@@ -272,7 +273,7 @@ CasBankContextPtr load_cas_bank_context(const std::filesystem::path& game_data, 
         ctx->programs.insert_or_assign(s.name, std::move(p));
     }
     // The translated set: each bindings record's "program" (json.dumps of xenos_translate's metadata, one per program).
-    if (std::ifstream in{repo_private / "character-native-programs.json", std::ios::binary}) {
+    if (skate3::io::ifstream in{repo_private / "character-native-programs.json", std::ios::binary}) {
         const std::string text{std::istreambuf_iterator<char>(in), {}};
         auto& names = ctx->translated.emplace();
         for (auto at = text.find("\"program\": \""); at != std::string::npos; at = text.find("\"program\": \"", at + 1)) {
@@ -504,7 +505,7 @@ void save_material_maps(std::span<const MaterialMap> maps, const std::filesystem
         u32(m.kind); u32(t.width); u32(t.height); u32(std::uint32_t(t.rgba.size()));
         out.append(reinterpret_cast<const char*>(t.rgba.data()), t.rgba.size());
     }
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    skate3::io::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file.write(out.data(), std::streamsize(out.size()))) throw std::runtime_error("material maps: cannot write " + path.string());
 }
 

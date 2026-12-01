@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 get_filename_component(SKATE3_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+include_directories("${SKATE3_REPO_ROOT}/platform/include") # skate3::io long paths (research/LONG_PATHS.md)
 if(NOT TARGET skate3_core)
   add_subdirectory("${SKATE3_REPO_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/skate3_core")
 endif()

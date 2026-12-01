@@ -2,6 +2,9 @@
 // No GPU, window or Vulkan device is used.
 #include "skate3/collision.hpp"
 #include "skate3/assets/apt_renderer.hpp"
+#include "skate3/assets/hud_timer.hpp"
+#include "skate3/assets/hud_party.hpp"
+#include "skate3/render/animation_time.hpp"
 #include "skate3/render/camera.hpp"
 #include "skate3/render/collision_mesh.hpp"
 #include "skate3/render/gizmos.hpp"
@@ -473,6 +476,15 @@ void test_render_resolution() {
     require(assets::apt_screen_edge_offset() == 0.0, "Menus keep the 16:9 layout on 21:9");
     assets::set_apt_screen({1920, 1080});
     require(assets::apt_screen_edge_offset() == 0.0, "Edge offset 0 at any 16:9 size");
+    // TimerHUD text (GetTimeFromFloat 82663BC0 ceil, BuildTimeFormatString 8290EB38: the seconds field is 2 wide).
+    require(assets::timer_hud_text(20.f) == "20" && assets::timer_hud_text(1.2f) == "02" && assets::timer_hud_text(9.f) == "09",
+            "Timer seconds always print 2 digits");
+    require(assets::timer_hud_text(80.f) == "1:20" && assets::timer_hud_text(0.f) == "00", "Timer minutes then 2-digit seconds");
+    // hud2/homscoring metric rows: GetLocalizedTime 825AAC08 -> BuildTimeFormatString 8290EB38 with hundredths.
+    require(assets::HudHomScoringScreen::time_text(5.75) == "05.75" && assets::HudHomScoringScreen::time_text(0.25) == "00.25",
+            "HoM times: 2-digit seconds and hundredths");
+    require(assets::HudHomScoringScreen::time_text(65.5) == "1:05.50" && assets::HudHomScoringScreen::time_text(0.0).empty() &&
+            assets::HudHomScoringScreen::time_text(-3.0).empty(), "HoM times: minutes, nothing at zero");
     assets::set_apt_screen(parity_extent);
     for (Extent out : {Extent{1920, 1080}, Extent{2560, 1440}, Extent{3840, 2160}, Extent{1280, 1024}}) {
         const Extent e = internal_extent(native, out);
@@ -647,6 +659,40 @@ void test_native_world_bindings() {
     require(data.materials[1].environment==1&&data.materials[2].environment==1&&data.materials[3].environment==0,"Reflective cube descriptor IDs stay distinct from 2D texture IDs");
     for(std::size_t i=1;i<=3;++i)require(data.materials[i].reserved[1]==3&&(data.materials[i].flags&visual_material_flags::native_world),"Map input bank stays in map texture namespace when an actor is appended");
     require(data.materials[4].reserved[1]==5&&!(data.materials[4].flags&visual_material_flags::native_world),"Appended actor bank rebases independently and never selects world ALU");
+}
+// research/UV_SCROLL_TICKER.md: a scrollincandescent material keeps its pixel path and gets the UV scroll flag with its bank.
+void test_uv_scroll_material() {
+    assets::SkateMap map;map.materials.resize(2);map.textures.resize(3);
+    map.textures[2].width=256;map.textures[2].height=1; // input bank (id 3)
+    map.materials[0].uv_scroll_params=3;map.materials[0].retail.emplace().family=14u;
+    map.materials[1].native_world_params=3;map.materials[1].retail.emplace().family=1u;
+    const auto data=build_visual_map(map);
+    require(data.materials[1].reserved[1]==3&&(data.materials[1].flags&visual_material_flags::uv_scroll)&&
+            !(data.materials[1].flags&visual_material_flags::native_world),"A UV scroll material carries its bank without selecting a native program");
+    require(!(data.materials[2].flags&visual_material_flags::uv_scroll),"Other world materials do not scroll");
+}
+// research/TREE_ANIMATION.md: a treeanimate material sways only with its native bank (m_params rows) and decoded weights.
+void test_tree_animate_material() {
+    assets::SkateMap map;map.materials.resize(3);map.textures.resize(3);
+    map.textures[2].width=256;map.textures[2].height=1; // input bank (id 3)
+    for(auto& m:map.materials)m.retail.emplace().family=10u;
+    map.materials[0].native_world_params=3;map.materials[0].tree_animation=true;
+    map.materials[1].native_world_params=3; // treeanimate without the sway inputs: the frozen bridge
+    map.materials[2].tree_animation=true;   // no bank: never flagged
+    const auto data=build_visual_map(map);
+    require((data.materials[1].flags&visual_material_flags::tree_animate)&&(data.materials[1].flags&visual_material_flags::native_world),"A treeanimate material with its inputs sways");
+    require(!(data.materials[2].flags&visual_material_flags::tree_animate)&&!(data.materials[3].flags&visual_material_flags::tree_animate),"Trees without the sway inputs or a bank stay still");
+}
+// RECOVERED rule of Sk8::WorldPresentation::Update 0x82791628 (render::world_presentation_step).
+void test_world_presentation_step() {
+    const float k=std::bit_cast<float>(0x3C888889u);
+    require(world_presentation_step(65.f,1.f,64.f,1.f)==k,"One 60 Hz frame steps 0.016666668");
+    require(world_presentation_step(66.f,0.f,64.f,1.f)==k,"Frame and fraction add before the 1/60 scale");
+    require(world_presentation_step(78.f,.5f,64.f,.25f)==(.25f+14.f)*k,"Fourteen frames still step");
+    require(world_presentation_step(79.f,0.f,64.f,0.f)==0.f&&world_presentation_step(49.f,0.f,64.f,0.f)==0.f,"A jump of 15 frames either way steps 0");
+    require(world_presentation_step(64.f,.25f,64.f,.75f)==.5f*k,"A backward fraction steps its magnitude (fsel abs)");
+    require(world_presentation_step(64.f,1.f,64.f,1.f)==0.f,"A held clock steps 0");
+    require(presentation_frame_float(16777217u)==16777216.f,"The frame word rounds to float like fcfid + frsp");
 }
 void test_rigid_board() {
     assets::SkaterModel model;
@@ -917,6 +963,28 @@ void test_hair_pass_routing() {
     require(prepared.actor_opaque_count==3&&prepared.board_opaque_count==3,"Hair route preserves actor/board opaque boundaries");
     require(prepared.materials[3].alpha_mode==2&&(prepared.materials[3].flags&visual_material_flags::hair_passes),"Native hair output keeps continuous alpha rather than fixed cutoff");
     require(prepared.hair_indices[0]-prepared.model_vertex_first==3,"Dynamic actor hair rebases into the shared model stream");
+}
+void test_glasses_blend_depth_routing() {
+    // research/CHARACTER_BLEND.md: TU3 cac_alpha (the Glasses) blends AND writes depth (8307DDAC); it leads the actor blend range.
+    assets::SkaterModel model;
+    model.materials.push_back({"Retail_OuterTorso",0,0,.5f});
+    model.materials.push_back({"Retail_Glasses",0,2,.5f});
+    model.materials.push_back({"Synthetic",0,2,.5f}); // an ordinary actor blend (vehicle glass: no depth write)
+    model.materials.push_back({"Retail_SkateBoard",0,0,.5f});
+    model.materials[1].blend_depth_write=true;
+    model.vertices.resize(12);model.indices={0,1,2,3,4,5,6,7,8,9,10,11};
+    const std::uint32_t triangle_material[4]={1,3,2,4}; // torso, ordinary blend, glasses, board
+    for(unsigned i=0;i<12;++i)model.vertices[i].material=triangle_material[i/3];
+    assets::SkateMap map;map.materials.resize(1);map.geometry.vertices.resize(3);
+    for(auto& v:map.geometry.vertices)v.material=1;
+    map.geometry.indices={0,1,2};
+    const auto prepared=build_visual_map(map,&model);
+    require(prepared.opaque_indices==std::vector<std::uint32_t>{0,1,2,3,4,5,12,13,14},"Glasses never enter the opaque ranges");
+    require(prepared.blend_indices==std::vector<std::uint32_t>{9,10,11,6,7,8},"The depth-writing glasses lead the actor blend range");
+    require(prepared.actor_blend_first==9&&prepared.actor_blend_count==6&&prepared.actor_blend_depth_count==3,"Actor blend range counts its depth-writing part");
+    require((prepared.materials[3].flags&visual_material_flags::blend_depth_write)&&!(prepared.materials[4].flags&visual_material_flags::blend_depth_write),
+            "Only the cac_alpha material carries the depth-write flag");
+    require(prepared.skater_triangle_position==std::vector<std::uint32_t>{3,12,9,6},"Triangle upload positions follow the reordered blend range");
 }
 void test_tu3_cull_state() {
     // research/CULLING.md: TU3 culls back faces per effect; foliage / traffic lights / park alpha test stay two-sided.
@@ -1527,6 +1595,9 @@ int main() {
         test_university();
         test_glass_materials();
         test_native_world_bindings();
+        test_uv_scroll_material();
+        test_world_presentation_step();
+        test_tree_animate_material();
         test_shrub_and_water_materials();
         test_rigid_board();
         test_native_material_inputs();
@@ -1536,6 +1607,7 @@ int main() {
         test_merged_freeplay_board_formats();
         test_authored_board_frame();
         test_hair_pass_routing();
+        test_glasses_blend_depth_routing();
         test_tu3_cull_state();
         test_board_pad_input();
         test_cascade_shadows();

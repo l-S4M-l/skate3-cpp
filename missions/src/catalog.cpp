@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "skate3/missions/runtime.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -15,7 +16,7 @@ class Reader {
     std::vector<unsigned char> bytes_; std::size_t at_{};
 public:
     explicit Reader(const std::filesystem::path& p) {
-        std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("Mission bundle not found: "+p.string());
+        skate3::io::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("Mission bundle not found: "+p.string());
         f.seekg(0,std::ios::end);const auto size=f.tellg();
         if(size<0||size>128*1024*1024)throw std::runtime_error("Mission bundle size invalid");
         f.seekg(0);bytes_.resize(static_cast<std::size_t>(size));f.read(reinterpret_cast<char*>(bytes_.data()),size);
@@ -115,7 +116,7 @@ Catalog Catalog::read(const std::filesystem::path& path){
         if(version>=6){m.challenge_type=r.u32();const auto tags=r.count();for(std::uint32_t tag=0;tag<tags;++tag)m.map_tags.push_back(r.text());}
         if(version>=2){m.signup_half_extent=r.number();if(m.signup_half_extent<=0)throw std::runtime_error("Invalid signup extent");}
         if(version>=3){const auto spot=r.u32();if(spot>1)throw std::runtime_error("Invalid spot flag");if(spot){Mission::SpotRequirements values{r.number(),r.number()};if(values.own<0||values.kill<0)throw std::runtime_error("Invalid spot requirements");m.spot=values;}}
-        if((version<5&&m.district!=c.district)||(m.district.empty()&&m.family!="anywhere_photos")||!ids.insert(m.id).second)throw std::runtime_error("Mission district/identity conflict");
+        if((version<5&&m.district!=c.district)||(m.district.empty()&&m.family!="anywhere_photos"&&m.family!="anywhere_films")||!ids.insert(m.id).second)throw std::runtime_error("Mission district/identity conflict");
         const auto has_start=r.u32();if(has_start>1)throw std::runtime_error("Invalid mission locator flag");
         if(has_start){std::array<float,16> start{};for(auto& v:start)v=r.number();m.start=start;}
         const auto volumes=r.count();std::unordered_set<std::uint64_t> volume_ids;

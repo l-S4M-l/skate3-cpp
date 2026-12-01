@@ -39,7 +39,7 @@ Host wiring: `PauseFrontEnd` (assets/src/challenge_map.cpp) states `spawn_skater
 * Required pose (user capture): every listed skater stands upright facing the camera, left hand holding the board upright beside him, own CAS look; the displayed skater follows the highlighted row. Pose source lead: `data/anim/SkaterPresentationDB.abin` (miscload.big, 7,312 bytes, hashed names). NOT DONE (see HANDOFF "REQUIRED POSE").
 * Scene: while open, the viewer shows the character-creator set with a fixed camera (see section 5); physics keeps running on a neutral pad.
 * NOT DONE: skater holding the board beside him (retail pose), CAS lighting, purple selected glow, header dimness, localized names,
-  SkateWith/DemoPublic modes, real unlock list.
+  DemoPublic mode, real unlock list. (SkateWith / Call Skater: research/CALL_SKATER.md, merged 3f32c55.)
 
 ## 3. Options screen (`main/freeskate_options.apt`)
 

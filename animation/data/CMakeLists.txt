@@ -17,7 +17,7 @@ if(BUILD_TESTING)
   add_test(NAME anim_data_synthetic COMMAND skate3_anim_data_tests)
 
   # Owned stock install (never committed).
-  if(EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/anim/OnBoard.abin")
+  if(SKATE3_HAS_STOCK)
     add_test(NAME anim_data_stock COMMAND skate3_anim_data_tests --stock "${SKATE3_STOCK_ASSET_ROOT}")
     add_test(NAME anim_data_hands COMMAND skate3_anim_data_tests --hands "${SKATE3_STOCK_ASSET_ROOT}")
   else()
@@ -29,7 +29,7 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/anim-data-reference" ABSOLUTE)
   set(SKATE3_ANIM_DATA_RUST_REFERENCE "${SKATE3_ANIM_DATA_DEFAULT_REFERENCE}" CACHE PATH
     "Directory holding frames.bin and metadata.txt from animation/data/tools/rust_reference")
-  if(EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/anim/OnBoard.abin"
+  if(SKATE3_HAS_STOCK
      AND EXISTS "${SKATE3_ANIM_DATA_RUST_REFERENCE}/frames.bin"
      AND EXISTS "${SKATE3_ANIM_DATA_RUST_REFERENCE}/metadata.txt")
     add_test(NAME anim_data_rust_parity COMMAND skate3_anim_data_tests --rust-parity "${SKATE3_STOCK_ASSET_ROOT}"

@@ -34,7 +34,7 @@ if(BUILD_TESTING)
   set(SKATE3_ANIM_TU3_EXPRESSION_LISTING "${_graph_tu3_listing_default}" CACHE FILEPATH
     "TU3 generated-expression listing (audit/tools/export_tu3_listing.py, private)")
   if(EXISTS "${SKATE3_ANIM_TU3_EXPRESSION_LISTING}"
-     AND EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/state/MotionGraph_OnBoard.stategraph")
+     AND SKATE3_HAS_STOCK)
     add_test(NAME anim_graph_tu3_expressions COMMAND skate3_anim_graph_tu3_expressions
       --stock "${SKATE3_STOCK_ASSET_ROOT}" --listing "${SKATE3_ANIM_TU3_EXPRESSION_LISTING}")
   else()
@@ -48,7 +48,7 @@ if(BUILD_TESTING)
   add_executable(skate3_anim_graph_stock_tests tests/graph_stock_tests.cpp)
   target_link_libraries(skate3_anim_graph_stock_tests PRIVATE skate3_anim_graph)
   set(_graph_state_dir "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/state")
-  if(EXISTS "${_graph_state_dir}/MotionGraph_OnBoard.stategraph" AND EXISTS "${_graph_state_dir}/ActionGraph_OnBoard.stategraph")
+  if(SKATE3_HAS_STOCK OR (EXISTS "${_graph_state_dir}/MotionGraph_OnBoard.stategraph" AND EXISTS "${_graph_state_dir}/ActionGraph_OnBoard.stategraph"))
     add_test(NAME anim_graph_stock COMMAND skate3_anim_graph_stock_tests --stock "${SKATE3_STOCK_ASSET_ROOT}")
     get_filename_component(_graph_rust_default
       "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/anim-graph-bridge/rust-summary.txt" ABSOLUTE)

@@ -31,7 +31,7 @@ if(BUILD_TESTING)
   add_executable(skate3_anim_input_reference_tests tests/input_reference_tests.cpp)
   target_link_libraries(skate3_anim_input_reference_tests PRIVATE skate3_anim_input)
   set(_input_joystick "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/joystick")
-  if(EXISTS "${_input_joystick}/skater.pat")
+  if(SKATE3_HAS_STOCK OR EXISTS "${_input_joystick}/skater.pat")
     add_test(NAME anim_input_stock COMMAND skate3_anim_input_reference_tests --stock "${SKATE3_STOCK_ASSET_ROOT}")
 
     # Rust reference trace from tools/input_reference (stage.py, make_scenarios.py).
@@ -50,13 +50,15 @@ if(BUILD_TESTING)
   endif()
 
   # Existing skate3::research recogniser binary (built by the root project).
-  get_filename_component(_research_gesture_default
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../build-vulkan-debug/Release/skate3_gesture_tests.exe" ABSOLUTE)
-  set(SKATE3_RESEARCH_GESTURE_TESTS "${_research_gesture_default}" CACHE FILEPATH
+  # Inside the main project: the root build's own skate3_gesture_tests; standalone: -DSKATE3_RESEARCH_GESTURE_TESTS=<exe>.
+  set(SKATE3_RESEARCH_GESTURE_TESTS "" CACHE FILEPATH
     "skate3_gesture_tests executable used for the out-of-process recogniser cross-check")
-  if(EXISTS "${SKATE3_RESEARCH_GESTURE_TESTS}")
+  if(NOT SKATE3_RESEARCH_GESTURE_TESTS AND TARGET skate3_gesture_tests)
+    set(SKATE3_RESEARCH_GESTURE_TESTS "$<TARGET_FILE:skate3_gesture_tests>")
+  endif()
+  if(TARGET skate3_gesture_tests OR EXISTS "${SKATE3_RESEARCH_GESTURE_TESTS}")
     set(_crosscheck_pats "synthetic=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/synthetic.pat")
-    if(EXISTS "${_input_joystick}/skater.pat")
+    if(SKATE3_HAS_STOCK OR EXISTS "${_input_joystick}/skater.pat")
       foreach(_pat skater skater90 skaterN90 skater_air skater_fingerflip skaterls skaterstep)
         list(APPEND _crosscheck_pats "${_pat}=${_input_joystick}/${_pat}.pat")
       endforeach()

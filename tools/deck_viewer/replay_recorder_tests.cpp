@@ -76,6 +76,60 @@ int main() {
         check(c.count() == 3 && c.live_keys() == 5, "a soft cut adds one key, a hard cut two (ChangeSize +1 / +2)");
     }
 
+    // ==== living world in replays ==== a joint pose packed into a ReplayActorPose and back stays within 0.1 mm at 2 m from its
+    // origin; a sheared one is refused (kept raw); two samples' actors blend like the skater's joints.
+    {
+        using namespace skate3::viewer::host;
+        const float a = 0.7f, c = std::cos(a), s = std::sin(a);
+        const skate3::render::Mat4 m{c, 0.f, -s, 0.f, 0.f, 1.f, 0.f, 0.f, s, 0.f, c, 0.f, 12.5f, -3.25f, 400.f, 1.f};
+        const std::array<float, 3> origin{12.f, -3.f, 399.f};
+        const auto packed = replay_math::pack_joint(m, origin);
+        check(packed.has_value(), "a rotation + translation packs");
+        if (packed) {
+            const auto back = replay_math::unpack_joint(*packed, origin);
+            float worst = 0.f;
+            for (int k = 0; k < 16; ++k) worst = std::max(worst, std::fabs(back[static_cast<std::size_t>(k)] - m[static_cast<std::size_t>(k)]) * (k < 12 ? 2.f : 1.f));
+            check(worst < 1e-3f, "packed joint round trip within 1 mm at 2 m");
+        }
+        skate3::render::Mat4 foot = m; // a foot's ~1 % non-uniform scale is kept
+        for (int k = 0; k < 3; ++k) foot[static_cast<std::size_t>(k)] *= 1.0107f;
+        if (const auto pf = replay_math::pack_joint(foot, origin)) {
+            const auto back = replay_math::unpack_joint(*pf, origin);
+            float worst = 0.f;
+            for (int k = 0; k < 12; ++k) worst = std::max(worst, std::fabs(back[static_cast<std::size_t>(k)] - foot[static_cast<std::size_t>(k)]));
+            check(worst < 5e-4f, "a non-uniformly scaled joint round trips");
+        } else check(false, "a non-uniformly scaled joint packs");
+        skate3::render::Mat4 shear = m;
+        shear[4] += 0.2f;
+        check(!replay_math::pack_joint(shear, origin).has_value(), "a sheared pose is not packed");
+        check(!replay_math::pack_joint(m, {100.f, 0.f, 0.f}).has_value(), "a pose past 32 m from the origin is not packed");
+        const auto far = replay_math::pack_actor(1, {m, shear});
+        check(far.joints.empty() && far.raw.size() == 2, "an actor with an unpackable pose keeps its matrices");
+        ReplayActorPose p0, p1;
+        p0.instance = p1.instance = 3;
+        skate3::render::Mat4 m1 = m;
+        m1[12] += 1.f;
+        p0 = replay_math::pack_actor(3, {m});
+        p1 = replay_math::pack_actor(3, {m1});
+        ReplayActorPose other;
+        other.instance = 7;
+        other = replay_math::pack_actor(7, {m});
+        ReplayRecorder r;
+        int made = 0;
+        r.capture_with(0.0, true, snapshot, joints, camera, {}, [&] { ++made; ReplayActors x; x.recorded = true; x.shown = {p0}; return x; });
+        r.capture_with(0.5 * step, false, snapshot, joints, camera, {}, [&] { ++made; return ReplayActors{}; }); // dropped: not asked
+        r.capture_with(step, false, snapshot, joints, camera, {}, [&] { ++made; ReplayActors x; x.recorded = true; x.shown = {p1, other}; return x; });
+        check(made == 2, "actors are made only for the frames kept");
+        const auto mid = r.sample(0.5 * step);
+        check(mid.actors.recorded && mid.actors.shown.size() == 2, "the newer sample's actors");
+        if (mid.actors.shown.size() == 2) {
+            const auto blended = replay_math::unpack_actor(mid.actors.shown[0]);
+            check(blended.size() == 1 && std::fabs(blended[0][12] - (m[12] + 0.5f)) < 1e-3f, "an actor in both samples is blended halfway");
+            const auto fresh = replay_math::unpack_actor(mid.actors.shown[1]);
+            check(fresh.size() == 1 && std::fabs(fresh[0][12] - m[12]) < 1e-3f, "an actor new in the newer sample is taken as it is");
+        }
+    }
+
     if (failures) { std::printf("replay_recorder_tests: %d failure(s)\n", failures); return EXIT_FAILURE; }
     std::printf("replay_recorder_tests: all passed\n");
     return EXIT_SUCCESS;

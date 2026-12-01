@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // ==== skate.Park editor ==== park volumes and screenshot viewports read from the game data at run time (park_world_data.hpp).
 #include "skate3/assets/park_world_data.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/rx2_world.hpp"
 #include <algorithm>
@@ -108,7 +109,7 @@ public:
         auto opened = std::make_unique<OpenedArchive>();
         opened->path = path;
         std::error_code ec;
-        if (std::filesystem::is_regular_file(path, ec)) {
+        if (skate3::io::is_regular_file(path, ec)) {
             try {
                 opened->big = std::make_unique<BigArchive>(path);
                 for (const auto& e : opened->big->entries()) {
@@ -165,7 +166,7 @@ bool visit_sim_arenas(ArchiveSet& set, const SearchDir& d, ParkWorldReport* repo
             } catch (const std::exception& e) {
                 if (report) report->warnings.push_back(source_name(d) + " arena " + hex64(asset.asset_id) + ": " + e.what());
             }
-        });
+        }, false); // the load stats are not used: no conflict hashing (performance)
     } catch (const std::exception& e) {
         if (report) report->warnings.push_back(source_name(d) + ": " + e.what());
     }
@@ -307,9 +308,26 @@ std::vector<ParkLocation> parse_arena_locations(std::span<const std::uint8_t> a)
             l.name = cstring(a, base + name, base + t.size, what);
             l.key = get_hash_value32(l.name);
             l.rows = rows_from(m);
+            // the spawn slots: +0x60 count, +0x64 offset from the table (as the name's), 112-byte entries whose first 64 bytes are the
+            // slot's matrix (GetSpawnLocation 0x82910EB0 reads slot i at pointer + 112 i)
+            const std::uint32_t slots = be32(a, at + 0x60, what), slot_offset = be32(a, at + 0x64, what);
+            if (slots > 0 && slots < 64 && slot_offset >= end && std::uint64_t(slot_offset) + std::uint64_t(slots) * 112u <= t.size)
+                for (std::uint32_t k = 0; k < slots; ++k) {
+                    std::array<float, 16> sm{};
+                    for (std::size_t q = 0; q < 16; ++q) sm[q] = bef(a, base + slot_offset + 112u * k + 4 * q, what);
+                    l.spawn_slots.push_back(rows_from(sm));
+                }
             out.push_back(std::move(l));
         }
     }
+    return out;
+}
+
+ParkRows spawn_location(const ParkLocation& location, int index) {
+    if (!location.spawn_slots.empty() && index >= 0 && static_cast<std::size_t>(index) < location.spawn_slots.size())
+        return location.spawn_slots[static_cast<std::size_t>(index)];
+    ParkRows out = location.spawn_slots.empty() ? location.rows : location.spawn_slots.front();
+    out[3][2] += -5.f * static_cast<float>(index);
     return out;
 }
 
@@ -517,6 +535,53 @@ std::optional<ParkRows> choose_screenshot_camera(std::span<const ParkLocation> l
 }
 
 
+MissionSpatialIndex load_mission_spatial_index(const std::filesystem::path& content_dir, const std::vector<std::filesystem::path>& dlc_bigs) {
+    MissionSpatialIndex out;
+    std::vector<std::filesystem::path> archives{content_dir / "missions.big"};
+    archives.insert(archives.end(), dlc_bigs.begin(), dlc_bigs.end());
+    for (const auto& archive : archives) {
+        std::vector<std::string> groups;
+        try {
+            const BigArchive big(archive);
+            std::unordered_set<std::string> seen;
+            for (const auto& e : big.entries()) {
+                const auto l = lower(e.path);
+                constexpr std::string_view prefix = "data/content/missions/";
+                if (!l.starts_with(prefix)) continue;
+                const auto slash = l.find('/', prefix.size());
+                if (slash == std::string::npos) continue;
+                const auto dir = e.path.substr(0, slash);
+                if (seen.insert(lower(dir)).second) groups.push_back(dir);
+            }
+        } catch (const std::exception& x) {
+            out.warnings.push_back(archive.string() + ": " + x.what());
+            continue;
+        }
+        for (const auto& dir : groups) {
+            const auto group = dir.substr(dir.find_last_of('/') + 1);
+            try {
+                WorldArchive world(WorldStreamLocation{archive, dir});
+                ++out.groups;
+                world.for_each_asset("Sim", 0, [&](const StreamAsset& asset) {
+                    if (!is_rx2(asset.data)) return;
+                    try {
+                        for (auto& l : parse_arena_locations(asset.data)) out.locations.try_emplace(l.name, std::move(l));
+                    } catch (const std::exception&) {}
+                    try {
+                        for (auto& v : parse_arena_trigger_volumes(asset.data)) {
+                            out.volume_group.try_emplace(v.instance_id, group);
+                            out.volumes.try_emplace(v.instance_id, std::move(v));
+                        }
+                    } catch (const std::exception&) {}
+                }, false); // the load stats are not used: no conflict hashing (performance)
+            } catch (const std::exception& x) {
+                out.warnings.push_back(archive.filename().string() + ":" + dir + ": " + x.what());
+            }
+        }
+    }
+    return out;
+}
+
 std::vector<ParkLocation> load_group_locations(const std::filesystem::path& content_dir, std::string_view group) {
     std::vector<ParkLocation> out;
     try {
@@ -524,7 +589,7 @@ std::vector<ParkLocation> load_group_locations(const std::filesystem::path& cont
         world.for_each_asset("Sim", 0, [&](const StreamAsset& asset) {
             if (!is_rx2(asset.data)) return;
             try { for (auto& l : parse_arena_locations(asset.data)) out.push_back(std::move(l)); } catch (const std::exception&) {}
-        });
+        }, false); // the load stats are not used: no conflict hashing (performance)
     } catch (const std::exception&) {}
     return out;
 }

@@ -10,7 +10,9 @@
 // 256-sample audio frames; output through Windows waveOut 5.1.
 #pragma once
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/io/long_path.hpp"
 #include "audio_capture.hpp"
+#include "audio_device.hpp"
 #include <windows.h>
 #include <mmreg.h>
 #include <mmsystem.h>
@@ -45,7 +47,7 @@ class FrontendSound {
     std::list<Output> playing_; std::vector<std::int16_t> pcm_;
     std::vector<float> float_pcm_;
     std::vector<std::uint16_t> last_selected_samples_;
-    static void close(Output& o){if(!o.out)return;waveOutReset(o.out);if(o.header.dwFlags&WHDR_PREPARED)waveOutUnprepareHeader(o.out,&o.header,sizeof(o.header));waveOutClose(o.out);o.out=nullptr;}
+    static void close(Output& o){if(!o.out)return;s3_waveOutReset(o.out);if(o.header.dwFlags&WHDR_PREPARED)s3_waveOutUnprepareHeader(o.out,&o.header,sizeof(o.header));s3_waveOutClose(o.out);o.out=nullptr;}
 
     static std::uint32_t u32(const std::vector<std::uint8_t>& d,std::size_t o){if(o+4>d.size())throw std::runtime_error("SPLC: truncated");return (std::uint32_t(d[o])<<24)|(std::uint32_t(d[o+1])<<16)|(std::uint32_t(d[o+2])<<8)|d[o+3];}
     static std::uint16_t u16(const std::vector<std::uint8_t>& d,std::size_t o){return static_cast<std::uint16_t>((d.at(o)<<8)|d.at(o+1));}
@@ -89,8 +91,8 @@ class FrontendSound {
         g[ia]+=a;g[ib]+=b;double norm=0;for(double v:g)norm+=v*v;norm=std::sqrt(norm);if(norm>0)for(double& v:g)v/=norm;return g;
     }
     static Pcm load_wav(const std::filesystem::path& path){
-        std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Missing decoded Splice sample "+path.string());
-        std::vector<std::uint8_t> b((std::istreambuf_iterator<char>(f)),{});auto le=[&](std::size_t o){return std::uint32_t(b.at(o))|(std::uint32_t(b.at(o+1))<<8)|(std::uint32_t(b.at(o+2))<<16)|(std::uint32_t(b.at(o+3))<<24);};
+        skate3::io::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Missing decoded Splice sample "+path.string());
+        std::vector<std::uint8_t> b=skate3::io::read_rest(f);auto le=[&](std::size_t o){return std::uint32_t(b.at(o))|(std::uint32_t(b.at(o+1))<<8)|(std::uint32_t(b.at(o+2))<<16)|(std::uint32_t(b.at(o+3))<<24);};
         if(b.size()<12||std::memcmp(b.data(),"RIFF",4)||std::memcmp(b.data()+8,"WAVE",4))throw std::runtime_error("Invalid decoded sample "+path.string());
         Pcm pcm;std::uint32_t channels=0,bits=0;
         for(std::size_t at=12;at+8<=b.size();){const auto size=le(at+4);const std::string tag(reinterpret_cast<const char*>(b.data()+at),4);
@@ -266,10 +268,10 @@ public:
         WAVEFORMATEXTENSIBLE format{};format.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;format.Format.nChannels=6;format.Format.nSamplesPerSec=48000;format.Format.wBitsPerSample=16;
         format.Format.nBlockAlign=12;format.Format.nAvgBytesPerSec=48000*12;format.Format.cbSize=22;format.Samples.wValidBitsPerSample=16;format.dwChannelMask=0x3f;
         format.SubFormat={1,0,0x0010,{0x80,0,0,0xaa,0,0x38,0x9b,0x71}};
-        if(waveOutOpen(&o.out,WAVE_MAPPER,&format.Format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot open front-end audio output (use --mute)");
+        if(s3_waveOutOpen(&o.out,WAVE_MAPPER,&format.Format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot open front-end audio output (use --mute)");
         o.header.lpData=reinterpret_cast<LPSTR>(o.pcm.data());o.header.dwBufferLength=static_cast<DWORD>(o.pcm.size()*2);
-        if(waveOutPrepareHeader(o.out,&o.header,sizeof(o.header))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot prepare front-end audio");
-        if(waveOutWrite(o.out,&o.header,sizeof(o.header))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot play front-end audio");
+        if(s3_waveOutPrepareHeader(o.out,&o.header,sizeof(o.header))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot prepare front-end audio");
+        if(s3_waveOutWrite(o.out,&o.header,sizeof(o.header))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot play front-end audio");
     }
     const std::vector<std::int16_t>& pcm()const{return pcm_;}
     const std::vector<float>& float_pcm()const{return float_pcm_;}
@@ -290,16 +292,16 @@ public:
 class AmbienceBed {
     std::vector<std::int16_t> loop_, fade_in_; std::size_t frames_=0; float fade_in_s_=0,fade_out_s_=0;
     HWAVEOUT out_=nullptr; std::array<WAVEHDR,4> headers_{}; std::vector<std::int16_t> tail_; bool fading_=false;
-    void release(){if(!out_)return;waveOutReset(out_);for(auto& h:headers_)if(h.dwFlags&WHDR_PREPARED)waveOutUnprepareHeader(out_,&h,sizeof(h));waveOutClose(out_);out_=nullptr;headers_={};}
+    void release(){if(!out_)return;s3_waveOutReset(out_);for(auto& h:headers_)if(h.dwFlags&WHDR_PREPARED)s3_waveOutUnprepareHeader(out_,&h,sizeof(h));s3_waveOutClose(out_);out_=nullptr;headers_={};}
     void queue(std::size_t slot,std::int16_t* data,std::size_t samples,bool loop){
         auto& h=headers_[slot];h={};h.lpData=reinterpret_cast<LPSTR>(data);h.dwBufferLength=static_cast<DWORD>(samples*2);
         if(loop){h.dwFlags=WHDR_BEGINLOOP|WHDR_ENDLOOP;h.dwLoops=0xFFFFFFFFu;}
-        if(waveOutPrepareHeader(out_,&h,sizeof(h))!=MMSYSERR_NOERROR||waveOutWrite(out_,&h,sizeof(h))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot queue press-start ambience");
+        if(s3_waveOutPrepareHeader(out_,&h,sizeof(h))!=MMSYSERR_NOERROR||s3_waveOutWrite(out_,&h,sizeof(h))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot queue press-start ambience");
     }
 public:
     AmbienceBed(const std::filesystem::path& wav,float volume,float fade_in,float fade_out):fade_in_s_(fade_in),fade_out_s_(fade_out){
-        std::ifstream f(wav,std::ios::binary);if(!f)throw std::runtime_error("Missing decoded press-start bed "+wav.string()+" (run tools/prepare_startup_audio.py)");
-        std::vector<std::uint8_t> b((std::istreambuf_iterator<char>(f)),{});auto le=[&](std::size_t o){return std::uint32_t(b.at(o))|(std::uint32_t(b.at(o+1))<<8)|(std::uint32_t(b.at(o+2))<<16)|(std::uint32_t(b.at(o+3))<<24);};
+        skate3::io::ifstream f(wav,std::ios::binary);if(!f)throw std::runtime_error("Missing decoded press-start bed "+wav.string()+" (run tools/prepare_startup_audio.py)");
+        std::vector<std::uint8_t> b=skate3::io::read_rest(f);auto le=[&](std::size_t o){return std::uint32_t(b.at(o))|(std::uint32_t(b.at(o+1))<<8)|(std::uint32_t(b.at(o+2))<<16)|(std::uint32_t(b.at(o+3))<<24);};
         std::uint32_t channels=0,rate=0,bits=0;const std::uint8_t* data=nullptr;std::size_t bytes=0;
         for(std::size_t at=12;at+8<=b.size();){const auto size=le(at+4);const std::string tag(reinterpret_cast<const char*>(b.data()+at),4);
             if(tag=="fmt "){channels=b.at(at+10)|(b.at(at+11)<<8);rate=le(at+12);bits=b.at(at+22)|(b.at(at+23)<<8);}
@@ -323,20 +325,20 @@ public:
         WAVEFORMATEXTENSIBLE format{};format.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;format.Format.nChannels=6;format.Format.nSamplesPerSec=48000;format.Format.wBitsPerSample=16;
         format.Format.nBlockAlign=12;format.Format.nAvgBytesPerSec=48000*12;format.Format.cbSize=22;format.Samples.wValidBitsPerSample=16;format.dwChannelMask=0x3f;
         format.SubFormat={1,0,0x0010,{0x80,0,0,0xaa,0,0x38,0x9b,0x71}};
-        if(waveOutOpen(&out_,WAVE_MAPPER,&format.Format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot open press-start ambience output (use --mute)");
+        if(s3_waveOutOpen(&out_,WAVE_MAPPER,&format.Format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot open press-start ambience output (use --mute)");
         queue(0,fade_in_.data(),fade_in_.size(),false);
         queue(1,loop_.data()+fade_in_.size(),loop_.size()-fade_in_.size(),false);
         queue(2,loop_.data(),loop_.size(),true);
     }
     // Steady/FadeIn -> FadeOut: fade linearly over time_a from the current stream position, then stop.
     void fade_out(){
-        if(!out_||fading_)return;fading_=true;MMTIME t{};t.wType=TIME_SAMPLES;waveOutGetPosition(out_,&t,sizeof(t));
+        if(!out_||fading_)return;fading_=true;MMTIME t{};t.wType=TIME_SAMPLES;s3_waveOutGetPosition(out_,&t,sizeof(t));
         std::size_t pos=t.wType==TIME_SAMPLES?static_cast<std::size_t>(t.u.sample)%frames_:0;
         // A change during FadeIn waits for it to end (824D3FE0); Start is gated > 1.5 s after the
         // screen opens, past the 1 s fade-in, so the fade-out always starts from full level.
         const auto n=static_cast<std::size_t>(fade_out_s_*48000.f);tail_.assign(n*6,0);
         for(std::size_t i=0;i<n;++i){const float g=1.f-float(i)/float(std::max<std::size_t>(n,1));const auto at=((pos+i)%frames_)*6;for(int c=0;c<6;++c)tail_[i*6+c]=static_cast<std::int16_t>(std::lround(loop_[at+c]*g));}
-        waveOutReset(out_);for(auto& h:headers_)if(h.dwFlags&WHDR_PREPARED)waveOutUnprepareHeader(out_,&h,sizeof(h));headers_={};
+        s3_waveOutReset(out_);for(auto& h:headers_)if(h.dwFlags&WHDR_PREPARED)s3_waveOutUnprepareHeader(out_,&h,sizeof(h));headers_={};
         if(!tail_.empty())queue(3,tail_.data(),tail_.size(),false);
     }
     void stop(){release();}

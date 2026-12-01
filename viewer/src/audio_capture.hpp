@@ -5,6 +5,7 @@
 // of its first block; one-shots are placed at the wall-clock time they start.
 // Fold: L = FL + 0.707 C + 0.707 BL, R = FR + 0.707 C + 0.707 BR, mono = (L + R) / 2.
 #include <algorithm>
+#include "skate3/io/long_path.hpp"
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -27,11 +28,17 @@ class AudioCapture {
     std::unordered_map<const void*, std::size_t> diagnostic_track_of_;
     std::vector<Track> tracks_;
     std::unordered_map<std::string, std::size_t> one_shot_track_of_;
+    bool stems_{};
+    bool engine_anchor_set_{};
+    std::size_t engine_anchor_{};
     static constexpr std::size_t kMax = 48000u * 600u;
 
     AudioCapture() {
         char* v = nullptr; std::size_t n = 0;
         if (_dupenv_s(&v, &n, "SKATE3_AUDIO_CAPTURE") == 0 && v) path_ = v;
+        std::free(v);
+        v = nullptr;
+        if (_dupenv_s(&v, &n, "SKATE3_ENGINE_STEMS") == 0 && v) stems_ = v[0] != 0 && v[0] != '0';
         std::free(v);
     }
     std::size_t now_frame() const {
@@ -99,8 +106,27 @@ public:
         if (track.mono.size() < at + frames && at + frames < kMax) track.mono.resize(at + frames, 0.f);
         for (std::size_t i = 0; i < frames && at + i < track.mono.size(); ++i) track.mono[at + i] += fold(pcm + i * channels, channels);
     }
+    // Diagnostic-only (SKATE3_ENGINE_STEMS=1): what one audio-engine voice sends into one sub mix, as its own track,
+    // placed by the engine's sample clock. Not added to the combined capture (the engine's master track has it).
+    bool stems_enabled() const { return stems_ && enabled(); }
+    void engine_stem(const std::string& label, std::size_t engine_frame, const float* mono, std::size_t frames) {
+        if (!stems_enabled()) return;
+        std::lock_guard lock(mutex_);
+        if (!engine_anchor_set_) {
+            const auto now = now_frame();
+            engine_anchor_ = now > engine_frame ? now - engine_frame : 0;
+            engine_anchor_set_ = true;
+        }
+        const auto at = engine_anchor_ + engine_frame;
+        if (at + frames >= kMax) return;
+        auto [track_it, inserted] = one_shot_track_of_.try_emplace(label, tracks_.size());
+        if (inserted) tracks_.push_back({label, 0, {}});
+        auto& track = tracks_[track_it->second];
+        if (track.mono.size() < at + frames) track.mono.resize(at + frames, 0.f);
+        for (std::size_t i = 0; i < frames; ++i) track.mono[at + i] += mono[i];
+    }
     static void write(const std::string& path, const std::vector<float>& mono_) {
-        std::ofstream out(path, std::ios::binary);
+        skate3::io::ofstream out(path, std::ios::binary);
         const auto put32 = [&](std::uint32_t v) { out.write(reinterpret_cast<const char*>(&v), 4); };
         const auto put16 = [&](std::uint16_t v) { out.write(reinterpret_cast<const char*>(&v), 2); };
         const auto bytes = static_cast<std::uint32_t>(mono_.size() * 2);
@@ -111,7 +137,7 @@ public:
     ~AudioCapture() {
         if (!enabled() || mono_.empty()) return;
         write(path_, mono_);
-        std::ofstream index(path_ + ".tracks.txt");
+        skate3::io::ofstream index(path_ + ".tracks.txt");
         for (std::size_t n = 0; n < tracks_.size(); ++n) {
             std::vector<float> placed(tracks_[n].start, 0.f);
             placed.insert(placed.end(), tracks_[n].mono.begin(), tracks_[n].mono.end());

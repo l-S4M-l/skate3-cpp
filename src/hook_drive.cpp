@@ -11,23 +11,23 @@ using ControllerBlock = std::array<std::uint32_t, 76>;  // controller bytes 0..3
 
 void run_82C0D5C0(listing::Machine& m, BoardBlock& board) {
     auto& v = m.v; auto& r = m.r; auto& f = m.f;
-#include "generated/hook_angular_soft_82C0D5C0.inc"
+#include "hook_angular_soft_82C0D5C0.inc"
 }
 void run_82C04708(listing::Machine& m, ControllerBlock& controller, BoardBlock& board) {
     auto& v = m.v; auto& r = m.r; auto& f = m.f;
-#include "generated/hook_animation_soft_82C04708.inc"
+#include "hook_animation_soft_82C04708.inc"
 }
 void run_82C05658(listing::Machine& m, ControllerBlock& controller, BoardBlock& board) {
     auto& v = m.v; auto& r = m.r; auto& f = m.f;
-#include "generated/hook_angular_only_82C05658.inc"
+#include "hook_angular_only_82C05658.inc"
 }
 void run_82C00940(listing::Machine& m, std::array<std::uint32_t, 16>& frames, const std::array<std::uint32_t, 12>& basis) {
     auto& v = m.v; auto& r = m.r; (void)m.f; // no FPU use
-#include "generated/hook_frame_82C00940.inc"
+#include "hook_frame_82C00940.inc"
 }
 void run_82C00AF0(listing::Machine& m, std::array<std::uint32_t, 16>& frames, const std::array<std::uint32_t, 12>& basis) {
     auto& v = m.v; auto& r = m.r; (void)m.f; // no FPU use
-#include "generated/hook_frame_82C00AF0.inc"
+#include "hook_frame_82C00AF0.inc"
 }
 BoardBlock to_board(const HookDrive& h) {
     BoardBlock b{};

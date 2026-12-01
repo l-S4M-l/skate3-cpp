@@ -4,6 +4,7 @@
 // vendor/university/.../prepare_hawaiian_dream.py, retail_lightmap_uv.py, retail_grind_splines.py, skate3_streams.py,
 // vendor/utt/mdl_parser/parser.py. The SHA-256 and float-repr helpers are the ones park_models.cpp uses.
 #include "skate3/assets/world_district.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/park_world_data.hpp"
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <fstream>
@@ -363,6 +365,31 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
         static const std::vector<RetailParameter> none;
         const auto& params = group ? groups[*group].params : none;
         const std::string shader = first_value(params, "AttribulatorMaterialName");
+        // An animated.* mesh whose TEXCOORD1 is a signed normalized short4 (16_16_16_16, University's animated.tree): its z / w are the
+        // treeanimate sway weights (research/TREE_ANIMATION.md).
+        const bool animation_weights = shader.starts_with("animated.") && lm && lm->gpu_format() == 26 && lm->is_signed() && !lm->is_integer();
+        { // HOST diagnostic: SKATE3_DECL_DUMP=<material prefix> prints each distinct vertex declaration of those meshes once, with the
+          // first vertex's texcoord words (research/TREE_ANIMATION.md).
+            static const std::string dump = [] { char* e = nullptr; std::size_t n = 0; std::string s; if (_dupenv_s(&e, &n, "SKATE3_DECL_DUMP") == 0 && e) s = e; std::free(e); return s; }();
+            static std::set<std::string> dumped;
+            static std::mutex dumped_lock;
+            if (!dump.empty() && shader.starts_with(dump)) {
+                const std::lock_guard<std::mutex> hold(dumped_lock);
+                std::string key = shader;
+                for (const auto& e : decl.elements) key += ' ' + std::to_string(e.usage) + '/' + std::to_string(e.usage_index) + ':' + std::to_string(e.format) + '@' + std::to_string(e.offset);
+                if (dumped.insert(key).second) {
+                    std::printf("DECL_DUMP %s %s stride %zu vertices %zu:", asset.c_str(), shader.c_str(), stride, count);
+                    for (const auto& e : decl.elements)
+                        std::printf(" [usage %u.%u fmt %u signed %d int %d off %u]", e.usage, e.usage_index, e.gpu_format(), e.is_signed() ? 1 : 0, e.is_integer() ? 1 : 0, e.offset);
+                    std::printf("\n");
+                    for (std::size_t v = 0; v < std::min<std::size_t>(count, 3); ++v) {
+                        std::printf("DECL_DUMP   vertex %zu bytes:", v);
+                        for (std::size_t b = 0; b < stride; ++b) std::printf("%s%02X", b % 4 ? "" : " ", data[std::size_t(mesh.vertices.data_offset) + v * stride + b]);
+                        std::printf("\n");
+                    }
+                }
+            }
+        }
         for (std::size_t v = 0; v < count; ++v) {
             const std::size_t at = base + v * stride;
             auto& o = md.vertices[v];
@@ -400,7 +427,14 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
                 o.lightmap_uv[0] = lu;
                 o.lightmap_uv[1] = 1.f - lv;
             } else { o.lightmap_uv[0] = o.uv[0]; o.lightmap_uv[1] = o.uv[1]; }
-            if (decal) {
+            if (animation_weights) {
+                // ==== tree animation ==== (research/TREE_ANIMATION.md) TU3 treeanimate_defaultVS fetches this TEXCOORD1 whole (vfetch 6,
+                // r3): x / y the lightmap uv (abs, o0.zw), z / w the sway weights (ucode 7: r3.zw - 0.5). Signed normalized shorts, read as
+                // the lightmap's (int16 / 32767.0, float32). HOST carrier: decal_uv (the animated materials bind no decal).
+                const std::size_t p = at + lm->offset;
+                o.decal_uv[0] = static_cast<float>(double(static_cast<std::int16_t>(be16(data, p + 4))) / 32767.0);
+                o.decal_uv[1] = static_cast<float>(double(static_cast<std::int16_t>(be16(data, p + 6))) / 32767.0);
+            } else if (decal) {
                 const std::size_t p = at + decal->offset;
                 const float du = decal->gpu_format() == 32 ? half_to_float(be16(data, p + 4)) : bef(data, p + 8);
                 const float dv = decal->gpu_format() == 32 ? half_to_float(be16(data, p + 6)) : bef(data, p + 12);
@@ -513,6 +547,7 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
         m.alpha_cutoff = .5f;
         m.audio = 3; m.physics = 1; m.pattern = 0;
         m.depth_layer = alpha == 2 ? 3u : alpha == 1 ? 1u : 0u;
+        m.host_animation_weights = animation_weights;
         if (!shader.empty()) {
             RetailMaterial r;
             r.guid = group ? groups[*group].guid : 0;
@@ -905,8 +940,8 @@ std::optional<District> load_proxy_district(const std::filesystem::path& data_di
     if (lower(stem).starts_with("dist_")) stem = stem.substr(5);
     std::error_code ec;
     std::filesystem::path archive;
-    for (std::filesystem::directory_iterator it(data_dir / "content", ec), end; !ec && it != end; it.increment(ec)) // the file's own case (proxyDowntown)
-        if (lower(it->path().filename().string()) == lower("proxy" + stem + "_100_Proxy.big")) { archive = it->path(); break; }
+    for (skate3::io::directory_iterator it(data_dir / "content", ec), end; !ec && it != end; it.increment(ec)) // the file's own case (proxyDowntown)
+        if (lower(it->path().filename().string()) == lower("proxy" + stem + "_100_Proxy.big")) { archive = data_dir / "content" / it->path().filename(); break; }
     if (archive.empty()) return std::nullopt;
     const std::string folder = archive.stem().string().substr(5); // <D>_100_Proxy as the archive spells it
     WorldArchive world(WorldStreamLocation{archive, folder});
@@ -934,8 +969,8 @@ std::optional<District> load_proxy_district(const ProxyWorldRow& row, const std:
         const std::filesystem::path folder = dir.empty() ? data_dir : data_dir / dir;
         std::error_code ec;
         std::filesystem::path archive;
-        for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) // the file's own case (proxyDowntown)
-            if (lower(it->path().filename().string()) == lower(row.archive_name)) { archive = it->path(); break; }
+        for (skate3::io::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) // the file's own case (proxyDowntown)
+            if (lower(it->path().filename().string()) == lower(row.archive_name)) { archive = folder / it->path().filename(); break; }
         if (archive.empty()) return std::nullopt;
         world = std::make_unique<WorldArchive>(WorldStreamLocation{archive, row.stream});
     } else { // the stream in an archive already mounted: the world's packs
@@ -1016,10 +1051,10 @@ std::optional<DistrictStart> resolve_district_start(const AttribDatabase& db, co
     std::vector<ParkRows> matrices;
     std::error_code ec;
     const auto root = data_dir / "content" / "global_locators";
-    for (auto it = std::filesystem::recursive_directory_iterator(root, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+    for (auto it = skate3::io::recursive_directory_iterator(root, ec); !ec && it != skate3::io::recursive_directory_iterator(); it.increment(ec)) {
         if (!it->is_regular_file() || lower(it->path().extension().string()) != ".rx2" || lower(it->path().parent_path().filename().string()) != want) continue;
-        std::ifstream in(it->path(), std::ios::binary);
-        const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        skate3::io::ifstream in(it->path(), std::ios::binary);
+        const std::vector<std::uint8_t> bytes = skate3::io::read_rest(in);
         try {
             for (const auto& l : parse_arena_locations(bytes))
                 if (l.name == locator && std::find(matrices.begin(), matrices.end(), l.rows) == matrices.end()) matrices.push_back(l.rows);

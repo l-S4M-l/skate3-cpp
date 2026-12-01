@@ -55,9 +55,13 @@ extracts). Data export: `tools/cas/cas_export.py` -> `private/menu/cas/`.
   WearStyle; 0xFFFF missing). CACPart pointer offsets: +32 slot, +36..+68 flags, +72 + 4 k string field k. Checked against
   GetThumbnailPath (Gender +124, MaterialVariantName +176, ModelName +180), the hair lookup (HairStyle +140) and skin tone
   (SkinNormal +208).
-- Source: the authored part database content/createacharacter.big recipe/createacharacter/cas_db_*.xml (comp -> mod -> lod 0
-  matvar = 4595 parts; model `ud` + material `ud` fields). The shipped .recipe there is the character-recipe format, not the
-  runtime part file. Part order = file order (I: TU3's list order is sorted anyway, SortPartList 0x826035F0).
+- Source (corrected 2026-11-11, research/CAS_PART_TABLE.md): TU3 reads the part table from the binary
+  content/createacharacter.big recipe/createacharacter/cas_db_*.recipe (CACPartDB::Initialize 0x82DDC668: the character-recipe
+  schema, then a string container and 4593 RawPartDataV6 records, sorted by slot then model / material id descending, then
+  the part hacks sub_82DDD2F8). The authored .xml twin (comp -> mod -> lod 0 matvar = 4595 rows; model `ud` + material `ud`
+  fields) has two more rows TU3 has no part for (pedestrian_low materials: the white "Stripes" jacket bug), authoring order,
+  and "on" / "off" / "no" where the table has "1" / "0". The port reads the .recipe (PartDb::load_recipe); the .xml rows
+  (PartDb::load(CasDb)) are the fallback and the comparison in cas_dlc_tests.
 - Thumbnails: `fe\cas\<gender>\<slot>\<ModelName>_<MaterialVariantName>` lower case (feet use the skater's gender), from
   big/fedynamic.big (2099 RX2, uniform size); `fe\cas\general\remove` for the remove entry; tattoos `fe\cas\tattoo\`, logos
   `fe/cas/logos/logo_object_<name>`.
@@ -347,7 +351,7 @@ first. The table lists what replaced each converted file, the reader, and how it
 | Input | Read from (retail) | Reader | Replaces (converted, no longer read) | Check |
 | --- | --- | --- | --- | --- |
 | Attrib collections: the 18 classes of cas_export.py `CLASSES` (cac_* tables, sponsor, camera_shots) | `data/big/db.big` skaterschema + skatercollections vault, both summary reports for names | `assets/src/cas_attrib.cpp` `AttribDb::load(AttribDatabase)` | `private/menu/cas/attrib.txt` (cas_export.py from `private/mission-data/collections.jsonl`) | `skate3_cas_retail_tests`: 612 collections in vault order, all 612 named, 13,496 fields with identical text; 33 ms |
-| Part database | `data/content/createacharacter.big` + DLC packs | `cas_sources.cpp` (unchanged) | `private/menu/cas/parts.txt` fallback dropped: `ensure_loaded` fails without the cas_db | `memcard_save_tests` CasSession checks now run on the cas_db |
+| Part database | `data/content/createacharacter.big` + DLC packs | `cas_sources.cpp` (unchanged); since 2026-11-11 the part table from the chosen `.recipe` (`PartDb::load_recipe`, research/CAS_PART_TABLE.md) | `private/menu/cas/parts.txt` fallback dropped: `ensure_loaded` fails without the cas_db | `memcard_save_tests` CasSession checks now run on the cas_db; `cas_dlc_tests` compares the `.recipe` table with the `.xml` rows |
 | The set (DIST_CreateSakter) | `data/big/miscload.big` `data/content/world/models/DIST_CreateSakter.rx2` + `_Textures.rx2` | `assets/src/cas_set.cpp` `load_cas_set` (the water / sky-scenery reader `load_world_model_map`) | `private/cas/CreateSkater.skate` (pack_createskater.py) | `skate3_cas_retail_tests`: 7 materials (retail blocks, bindings, parameters), 17 textures (every texel of the RGBA decode), 170 vertices bit-identical, 309 indices; 13 ms |
 | Waiting loop CAS_STAND, posture loops CAS_STAND_STIFF / _SLOUCH / _BUFF | `data/anim/cac_edit_<gender>.abin` (loose on the disc), else the same retail file under `--anim-assets` `private/stock/data/anim` | `tools/deck_viewer/cas_bank.hpp` `CasBank::clip` (skate3_anim_data `AnimationFrames`, new `PartCoverage::leading`) | `private/cas/cas_edit_<gender>[_<posture>].clip` (bake_cas_clip.py) | `skate3_cas_bank_tests`: 8 loops x 33,132 SQTs bit-identical, parents and bone names equal |
 | Gestures | `miscload.big` `data/anim/gesture/cac_<gender>_<gesture>.abin` | `CasBank::clip` (the file's one clip, bound to CAC_MALE / CAC_FEMALE) | `private/menu/cas/gestures/*.clip` (+ the extracted `.abin`; bake_gestures.py) | 90 files, 88 with a clip (the two axe files have none, as before), 374,682 SQTs bit-identical |

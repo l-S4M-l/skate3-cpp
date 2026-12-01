@@ -2,10 +2,22 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[2]) == "--list") { // one entry path per line
+        try {
+            const skate3::assets::BigArchive archive(argv[1]);
+            for (const auto& entry : archive.entries()) std::cout << entry.path << '\n';
+        } catch (const std::exception& e) {
+            std::cerr << "ERROR: " << e.what() << '\n';
+            return 1;
+        }
+        return 0;
+    }
     if (argc != 4) {
-        std::cerr << "usage: skate3_big_extract <archive.big> <entry/path> <output-file>\n";
+        std::cerr << "usage: skate3_big_extract <archive.big> <entry/path> <output-file>\n"
+                     "       skate3_big_extract <archive.big> --list\n";
         return 2;
     }
     try {

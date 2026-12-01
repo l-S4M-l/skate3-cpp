@@ -6,6 +6,7 @@
 //    (private/menu/tu3-mapped.bin, written by tools/prepare_tu3.py).
 // Joins skate3_assets (vault reader) and skate3_core (scoring engine), which do not depend on each other.
 #include "skate3/assets/scoring_vault.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/scoring.hpp"
 
 #include <filesystem>
@@ -88,9 +89,9 @@ inline scoring::ScorableCatalog load_scorable_catalog(std::span<const std::uint8
 }
 
 inline scoring::ScorableCatalog load_scorable_catalog(const std::filesystem::path& tu3_image) {
-    std::ifstream in(tu3_image, std::ios::binary);
+    skate3::io::ifstream in(tu3_image, std::ios::binary);
     if (!in) return {};
-    const std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>(in), {});
+    const std::vector<std::uint8_t> bytes = skate3::io::read_rest(in);
     return load_scorable_catalog(bytes);
 }
 

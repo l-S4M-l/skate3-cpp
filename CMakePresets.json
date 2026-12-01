@@ -1,0 +1,59 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "game",
+      "displayName": "Game",
+      "description": "The game (deck viewer), viewer, missions and every test. Needs your Skate 3 files set up by SETUP.cmd (research/DEV_SETUP.md).",
+      "binaryDir": "${sourceDir}/build/game",
+      "cacheVariables": {
+        "SKATE3_BUILD_VIEWER": "ON",
+        "SKATE3_BUILD_DECK_VIEWER": "ON",
+        "SKATE3_BUILD_FEATURE_VIEWER": "ON",
+        "SKATE3_BUILD_MISSIONS": "ON",
+        "SKATE3_REQUIRE_GAME_FILES": "ON"
+      }
+    },
+    {
+      "name": "playtest",
+      "inherits": "game",
+      "displayName": "Playtest exe",
+      "description": "skate 3.exe for the playtest: one exe (C++ runtime linked in, no rexruntime.dll, no console window) that reads gamedata\\ next to it. tools/make_playtest.py packs it (research/ISO_PLAYTEST.md).",
+      "binaryDir": "${sourceDir}/build/playtest",
+      "cacheVariables": {
+        "SKATE3_PLAYTEST_BUILD": "ON",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded",
+        "SKATE3_DECK_VIEWER_OUTPUT_NAME": "skate 3"
+      }
+    },
+    {
+      "name": "lab",
+      "displayName": "Physics lab only",
+      "description": "The physics core and its tests; builds without game files or the Vulkan SDK.",
+      "binaryDir": "${sourceDir}/build/lab"
+    }
+  ],
+  "buildPresets": [
+    { "name": "game", "configurePreset": "game", "configuration": "Release" },
+    { "name": "playtest", "configurePreset": "playtest", "configuration": "Release",
+      "targets": ["skate3_deck_viewer", "skate3_controller_config"] },
+    { "name": "lab", "configurePreset": "lab", "configuration": "Release" }
+  ],
+  "testPresets": [
+    {
+      "name": "game",
+      "configurePreset": "game",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 8 }
+    },
+    {
+      "name": "lab",
+      "configurePreset": "lab",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 8 }
+    }
+  ]
+}

@@ -58,6 +58,7 @@ public:
         return r;
     }
     const std::optional<Mark>& mark() const { return mark_; }
+    void clear() { mark_.reset(); } // cMsgClearSessionMarker (SessionMarker.ClearSessionMarker 0x82D4E400)
 
 private:
     std::optional<Mark> mark_;

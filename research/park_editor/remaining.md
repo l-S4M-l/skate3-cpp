@@ -88,6 +88,22 @@ Labels: R RECOVERED, I INFERRED, P PROVISIONAL / HOST.
 * `82888FE8`: `C+14 = 0`; `82889DA0` / `82889E38` (hover, group hover) and `82889A98` (held) released; matrix = the placed rotation
   `C+224..256`, or identity (then stored there) when no lane of the three rows has `|v| > 1.5e-5` (vandc sign mask, the same test in
   `828891B8`); position `C+96`; `provider[kind].vt+24(id, matrix, tint, 1, 0)` -> `C+0`; with `C+272` `828877A0(C, 0)`; `C+508 = 0`.
+* **Provider `vt+24`'s fifth argument centres the new item on the requested position (R, 2026-11-13; dumps `pe-cursor/run2/8287BD28-r.txt`,
+  `828827C0-r.txt`, `8287D708-r.txt`, `pe-cursor/run1/828891B8-r.txt`, accessors `pe-states8/run5/8287E1*-r.txt`).** Terrain `8287BD28(provider,
+  id, matrix, tint, a5, a6)`: `piece = AddPiece(828662B8)(.., matrix, tint, ghost = (a6 == 0))`; `if (a5)` (`8287BD80..BDF0`):
+  `W = piece.pos + piece.r0 * c.x + piece.r1 * c.y + piece.r2 * c.z` with `c = piece+0xB0` (the model's local bounds centre, the
+  `vt+12` world centre of `8287E158`); rows = the requested rows; `piece.pos = requested - (W - requested)`. The piece was created at the
+  requested matrix, so the result is `pos = requested - rows * c`: **the bounds centre lands on the requested position, the cursor**. DMO
+  `828827C0`: the same branch through the object's `vt+56` (its centre) and `vt+20` (set transform). `82888FE8` passes `a5 = 1`; `828891B8`
+  calls `vt+20` (terrain `8287D708`, which composes the record matrix and calls `vt+24` with `a5` = its fourth argument) with
+  `(a3 == 0)`, i.e. "no list matrix": a new item at the cursor is centred on it, a list item keeps its matrix and the cursor goes to its
+  centre (`vt+12` -> `82887F38`). Consequence: in the catalogue the base centre is the cursor, the camera looks at the cursor (`G+5864`), so
+  `828877A0`'s eye -> centre ray is the view axis and the preview spins in the middle of the screen; the item A keeps is held by its middle.
+  I: IDA prints the VMX128 registers of `8287BDC8` (`vor128 v59, v92, v60`) and `8287BDEC` (`vsubfp128 v55, v91, v56`) with bit +32 set;
+  read as `v60` / `v59` (the only vectors the function has loaded; with any other reading the stored position is undefined).
+  Before 2026-11-13 the port put the item's ORIGIN on the cursor: a piece whose origin is not its middle showed off-centre in the
+  catalogue (hidden run, StartPark, `aa_quarterpipePreset_University`, size 12 x 3 x 18, local centre (0, 1.5, 3): the centre sat 13.4
+  degrees off the camera axis) and was held by its origin after A. Port: `GodHand::hold_preview` / `hold_new` (`park_godhand.cpp`).
 * `8288DB00(G, on)`: `G+6048 = on`; on: `C+272 = 1`, camera rows `G+5760..5808` -> `G+5488..5551` (`C+288..351`); `G+6049 = 1`. The GodHand
   tick `8288BAF0` re-publishes while holding: `G+6048` -> state `G+6049 ? 4 : 3`, `C+272 = 1`, snapshot again; else `C+272 = 0`, snapshot =
   identity / zero eye. Only the snapshot eye `C+336` is read (by `828877A0`).
@@ -141,7 +157,8 @@ Labels: R RECOVERED, I INFERRED, P PROVISIONAL / HOST.
 the `|v|` test in `hold_new` + its `828877A0(C, 0)`), tests `assets/tests/park_godhand_tests.cpp` (`test_catalogue_preview`,
 `test_reset_held`); `assets/src/pause_submenus.cpp` (`ParkEditModel::refresh_item` 825D1480, `leave_catalogue` 825D10A8, `preview_tick`
 825D15C8 + RefreshInfo, `find_in_catalogue` 82881C00, `unlock_state`, `popup_template`; SetMode 2 in / out of both states; the catalogue /
-manipulate keys of `dropper_tu3_input` and `spawner_tu3_input`; the unlock natives; `popup_resume`); `viewer/examples/park_editor_host.hpp`
+manipulate keys of `dropper_tu3_input` and `spawner_tu3_input`; the unlock natives; the state-53 popups are overlays over the editor's
+movie since 2026-11-13, fe.md 11: `popup_resume` is gone); `viewer/examples/park_editor_host.hpp`
 (Sim hooks `preview`, `preview_budget`, `auto_zoom`, `set_fixed_camera`, `held_name`, `reset_held`, `unlock_state`, `locked_popup`;
 `load_unlock_data` over db.big + the DLC vaults; `unlock_query`), `viewer/examples/world_spawner_host.hpp` (the same hooks, a31 frame),
 `viewer/examples/pause_menu_host.hpp` (`set_dropper_catalog(.., with_locked)`), `tools/deck_viewer/main.cpp` (`preview_tick` per frame,
@@ -648,7 +665,10 @@ Labels R / I / NOT FOUND as above.
   range (unculled) and the 0x1202B885 range (the culled materials' back faces dropped) into `blur_images[1]` whenever the edge pass or the
   masked blur runs; `renderer/shaders/blur_masked.frag` (`blur_hBlurMaskedPS`, the stencil test on the mark) written straight into the
   scene target (its `vBlurMasked` copy); `ScreenBlur::masked`, `FrameParams::ParkItems::blur` (the editor's FE blur: `assets::FeBlur`
-  requested by GodHand `preview()` = +6048 with the reset, masked by the same flag) and `ParkItems::skatepark` (RenderMan+0x34786, the
+  requested by GodHand `preview()` = +6048 with the reset, masked by the same flag; since 2026-11-13 `fe_blur_tick` also sets
+  `FeBlur::dark` from it: 825D8E68's tint floor is 30 / 30 / 30 while Presentation+0x7FFC = mailbox +300 = +6048 is set, R, dump
+  `pe-states8/run3/825D8E68-r.txt`; before, the port stopped at 90 / 85 / 81 and the world behind the catalogue was three times too
+  bright) and `ParkItems::skatepark` (RenderMan+0x34786, the
   frame's `park_flags.x`); `tools/generate_world_shader.py` (+ `dynamicobject_{skatepark,highlight,foreground}PS`,
   `alphatestdynamicobject_{skatepark,highlight,foreground}PS`, `i_params[1]` = the frame's selection[1], `s3_world_technique_program`;
   the 23 earlier bodies byte-identical, 29 roundtrips); `viewer/src/retail_world.cpp` (DMO materials in park worlds: the park
@@ -1295,3 +1315,54 @@ bytes; `0x82780210`: `+64 = 80`, `+68 = 8`, `+56` "TorusVertsSrc" 0x2800 bytes, 
 * Catalogue (1.5): the console region has no retail-data source (HOST). (`Cm+192`'s filler 825CD8D0 has no caller: 1.5.)
   The open world's LW ModelMan is RECOVERED and ported since (entry_exit.md 5.12: the world's dmo_banks packs; University lists 86 DMOs).
 * DLC park volume geometry not listed per volume; DLC viewport matrices only available via `.loc` XML.
+
+### 7.4 Teleporters: no ground collision, and their outline while skating (2026-11-13)
+
+User (test build): "teleports have collision boxes ... i think its using the area that you get the popup to add collision" and,
+with a retail capture of a glowing blue door outline standing in a park, "they should render like this".
+
+* **The locator hash is the marker table (R).** `0x82865CF0` (caller `0x82858290`) fills the terrain manager's hash `T+0x3B2C`:
+  `AttribSysUtils::GetLeafCollections(class 195506748 = 0x0BA7323C terrain_vi)`, and for each leaf collection `hash[its attribute
+  BCFAA75D7A7A5918 (the recipe id)] = the collection key`. `0x828667C8` looks an id up in it. So "the id has a locator"
+  (operations.md 2.1, read as a DMO locator before) means: the recipe is a terrain_vi marker, i.e. one of the eight teleporter
+  pieces or the start marker. Other users of the hash: `0x82865898`, `0x82865B90`, `0x8287BE50`, `0x8287D3A0` (not read).
+  Dumps: `research/private/tu3/symbols/pe-ui-apt/run2`.
+* **So a marker piece is never fused (R).** AddPiece `0x828662B8` sets piece flag 2 for an IgnoreFuser recipe or an id with a
+  locator, and SkateParkView `0x827765C0` leaves flag-2 pieces out of the fused GroundPool mesh. The marker models do carry a
+  small collision volume (RX2 objects 0x80001 / 0x80006: what the editor picks them by); it stays in the TerrainPool only.
+* **The port before (HOST bug).** `park_session::terrain_input` left out only IgnoreFuser recipes, so each committed teleporter
+  (and the start marker while editing) put its volume into the skater's ground: 32 triangles per teleporter, an invisible box.
+* **Port now.** `park_session::no_fuse(recipe, id)`: IgnoreFuser, or `has_locator(id)` (park_editor's terrain_vi table through
+  `marker_of`, set in `park_editor::ensure`), or the recipe's category "Teleports" / "Spawner" before that table is loaded. Used by
+  the fuse input, `terrain_only_raycast` (the TerrainPool-only pieces) and the two other IgnoreFuser tests in `main.cpp`.
+* **The door while skating (R + data; the user from retail: "the end ... dont render in park just the starts").** What shows
+  in play is NOT the marker pieces' ribbons. `0x8286D6E8` (R) turns every complete slot (a start and an end) into a challenge
+  entry cloned from `teleports` (`challengeMgr->vt+36(hash64("teleports"), name)`; label `ID_COMMON_TELEPORT`, int 2, bytes
+  1 / 1) and registers its location with `AddNonStreamedLocation(name, START matrix)`. The data (db.big): `challenges/teleports`
+  -> `challenge_global_data/teleports` (class A4F35B159D7432B5, key E16794A9142BEEB5; ChallengeType 45, Global 2) has
+  `SignUpIndicator` = ribbon_indicator `teleport` (class 3297556BECB605E2, key 3A6EF9FB9B0381CF): billboard field
+  6C09761AE6E69545 true, Offset (0, 1, 0), ribbon_spline `teleport` (GUID 0x1DA7E03E38707 in visual_indicators_sk82.rx2, 46
+  segments). So a teleporter in play is that entry's sign-up emblem: ONE camera-facing door at the start of each complete
+  pair, drawn like any challenge's emblem; an end, or a start without its end, shows nothing.
+  The marker pieces' own ribbons (`0x82866AD8`, ribbon_indicators `teleporter_start1` / `teleporter_end1`, not billboards) are
+  what the editor shows. `0x82866AD8` is called from the terrain manager's update `0x82865E68` whenever `T+0x3B08 == 0`; that
+  byte is set by `0x82865FA0` (the challenge dynamic-hull loader `0x828A2580`) and cleared by `0x82866008` (the editor's OnEnter
+  `0x825C79E0`, the park load `0x82867790`, `0x8255D3B0`), so it is not an "editor open" flag and `0x82866AD8` has no type
+  filter: what keeps the terrain manager's indicator group off the screen in play is not read (I, from the retail behaviour).
+* **Port now.** `park_editor::load_teleport_door` (park_editor_host.hpp) reads the door's ribbon (the `teleports` global data's
+  SignUpIndicator; when that class is not in the database it loaded, the ribbon_indicator `teleport` by its key), its spline
+  GUID, Offset and visualindicators settings. The frame block's ribbon part is one routine (`draw_marker_ribbons`,
+  `tools/deck_viewer/main.cpp`): the editor calls it with the marker pieces and their states as before; while skating in a
+  live park it gets one `door` entry per complete slot of `park_session::teleport_slots()` at the start + Offset, turned to
+  the camera about world up (as the challenges' emblems in the missions block: PROVISIONAL billboard), within 400 m, blue,
+  no label. It is the same ribbon-spline layer the challenge sign-up emblems use (`viewer.set_ribbon_splines` +
+  `set_world_ribbons`, `renderer/shaders/ribbon_spline.*`). Not drawn while a challenge runs (as sign-up emblems).
+* **Checked** (hidden muted runs, StartPark, `--park-test-piece` teleporters; scripts in the session notes:
+  `park-editor-ui-tele.ps1`, `-teleplace.ps1`): eight markers = four pairs: "8 pieces fused into 0 triangles" (two
+  teleporters gave 64 triangles before) and 4 doors while skating, the screenshot shows a blue door with a knob facing the
+  camera at a start and nothing at the ends; a start without its end shows no door; in the editor 9 marker ribbons + 9
+  labels as before and the teleporter under the cursor turns green (picking uses each piece's own collision); after B the
+  doors are back. A teleporter from the catalogue is still placed.
+* **Open.** The placement test's flags for marker pieces: TU3 gives them fl = 2 (has a locator), the port's validity hosts
+  still pass "no locator" (fl = 8). With TU3's value a held marker is also tested against the GroundPool and a placed marker
+  no longer blocks other pieces; not adopted because it could not be tested on a build (see park_validity.hpp).

@@ -100,7 +100,7 @@ AptValue FreeSkateOptionsScreen::invoke(const AptValue& object, std::string_view
     }
     if (object.text == "_global.Audio") return {}; // FE sound playback is not routed here
     if (object.text == "_global.LetterBox") return {};
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }

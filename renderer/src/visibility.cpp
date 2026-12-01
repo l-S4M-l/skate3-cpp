@@ -1,6 +1,10 @@
 #include "skate3/render/visibility.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <execution>
 
 namespace skate3::render {
 
@@ -175,8 +179,12 @@ bool outside(const FastAnti& a, Vec3 c, Vec3 e) {
 }
 } // namespace
 
-void cull_clusters(std::span<const DrawCluster> clusters, std::span<const ClusterGroup> groups, const ViewFrustum& f, const ClusterCullOptions& o,
-                   CulledRanges& out) {
+namespace {
+// The groups [group_begin, group_end) into `out` (cleared first). cull_clusters runs it once over every group, or over fixed
+// contiguous group chunks in parallel and joins them in order (cull_join): the same ranges and counts either way.
+void cull_group_range(std::span<const DrawCluster> clusters, std::span<const ClusterGroup> all_groups, std::size_t group_begin, std::size_t group_end,
+                      const ViewFrustum& f, const ClusterCullOptions& o, CulledRanges& out) {
+    const auto groups = all_groups.subspan(group_begin, group_end - group_begin);
     out.ranges.clear();
     out.visible_clusters = out.area_culled = out.curtain_culled = out.triangles = out.residency_hidden = 0;
     // A cluster of a set that is not drawn this frame (its cells are not resident, or it is a proxy whose cell is): not in the scene.
@@ -238,6 +246,62 @@ void cull_clusters(std::span<const DrawCluster> clusters, std::span<const Cluste
             }
             keep(c);
         }
+    }
+}
+
+// Appends `part` (the next groups' result) to `out`: the counts add; the first range joins the last one when keep() would have joined
+// them in one pass (contiguous indices, same cull_back).
+void cull_join(CulledRanges& out, const CulledRanges& part) {
+    out.visible_clusters += part.visible_clusters;
+    out.area_culled += part.area_culled;
+    out.curtain_culled += part.curtain_culled;
+    out.triangles += part.triangles;
+    out.residency_hidden += part.residency_hidden;
+    std::size_t k = 0;
+    if (!part.ranges.empty() && !out.ranges.empty() && out.ranges.back().first + out.ranges.back().count == part.ranges.front().first &&
+        out.ranges.back().cull_back == part.ranges.front().cull_back) {
+        out.ranges.back().count += part.ranges.front().count;
+        k = 1;
+    }
+    out.ranges.insert(out.ranges.end(), part.ranges.begin() + static_cast<std::ptrdiff_t>(k), part.ranges.end());
+}
+} // namespace
+
+void cull_clusters(std::span<const DrawCluster> clusters, std::span<const ClusterGroup> groups, const ViewFrustum& f, const ClusterCullOptions& o,
+                   CulledRanges& out) {
+    // HOST performance (research/PERFORMANCE.md): fixed contiguous chunks of groups in parallel, joined in chunk order.
+    // SKATE3_CULL_THREADS=1 culls on the calling thread only (A / B).
+    static const std::size_t chunks = [] {
+        char* v = nullptr;
+        std::size_t n = 0;
+        std::size_t c = 8;
+        if (_dupenv_s(&v, &n, "SKATE3_CULL_THREADS") == 0 && v) c = static_cast<std::size_t>(std::max(1, std::atoi(v)));
+        std::free(v);
+        return std::min<std::size_t>(c, 32);
+    }();
+    if (chunks <= 1 || groups.size() < 2048) {
+        cull_group_range(clusters, groups, 0, groups.size(), f, o, out);
+        return;
+    }
+    thread_local std::array<CulledRanges, 32> parts;
+    std::array<std::size_t, 32> index{};
+    for (std::size_t k = 0; k < chunks; ++k) index[k] = k;
+    auto* part = parts.data();
+    std::for_each(std::execution::par, index.begin(), index.begin() + static_cast<std::ptrdiff_t>(chunks), [&](std::size_t k) {
+        cull_group_range(clusters, groups, groups.size() * k / chunks, groups.size() * (k + 1) / chunks, f, o, part[k]);
+    });
+    out.ranges.clear();
+    out.visible_clusters = out.area_culled = out.curtain_culled = out.triangles = out.residency_hidden = 0;
+    for (std::size_t k = 0; k < chunks; ++k) cull_join(out, parts[k]);
+    static const bool verify = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_VERIFY_CULL") == 0 && v && *v == '1'; std::free(v); return on; }();
+    if (verify) { // HOST check: the one-pass cull must give the same ranges and counts
+        CulledRanges serial;
+        cull_group_range(clusters, groups, 0, groups.size(), f, o, serial);
+        bool same = serial.ranges.size() == out.ranges.size() && serial.visible_clusters == out.visible_clusters && serial.area_culled == out.area_culled &&
+                    serial.curtain_culled == out.curtain_culled && serial.triangles == out.triangles && serial.residency_hidden == out.residency_hidden;
+        for (std::size_t k = 0; same && k < serial.ranges.size(); ++k)
+            same = serial.ranges[k].first == out.ranges[k].first && serial.ranges[k].count == out.ranges[k].count && serial.ranges[k].cull_back == out.ranges[k].cull_back;
+        if (!same) std::printf("CULL_MISMATCH ranges %zu vs %zu clusters %u vs %u\n", serial.ranges.size(), out.ranges.size(), serial.visible_clusters, out.visible_clusters);
     }
 }
 

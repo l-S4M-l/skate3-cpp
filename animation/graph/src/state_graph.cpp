@@ -2,6 +2,7 @@
 // the BinaryAttributeMap key hash 82B92B98. RECOVERED per the Rust reference
 // skate-data state_graph.rs / state_graph/attributes.rs.
 #include "skate3/anim/state_graph.hpp"
+#include "skate3/io/long_path.hpp"
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -124,9 +125,9 @@ std::uint32_t le_word(std::span<const std::uint8_t> b) {
 } // namespace
 
 StateGraph StateGraph::load(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    skate3::io::ifstream in(path, std::ios::binary);
     if (!in) throw GraphError("Cannot read graph " + path.string());
-    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::vector<std::uint8_t> bytes = skate3::io::read_rest(in); // 64 KB reads (performance)
     if (in.bad()) throw GraphError("Cannot read graph " + path.string());
     try {
         return decode(bytes);

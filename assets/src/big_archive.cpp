@@ -2,6 +2,7 @@
 // EB BIG v3 / RefPack / chunkref reading adapted from MIT-licensed tooling,
 // Copyright (c) 2026 Skate 3 Custom Engine Layer contributors (via skate-3-rust-engine tools/owned_game).
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/zlib_inflate.hpp"
 #include <algorithm>
 #include <cctype>
@@ -179,9 +180,9 @@ std::vector<std::uint8_t> refpack_decompress(std::span<const std::uint8_t> data,
 
 BigArchive::BigArchive(const std::filesystem::path& file) : path_(file) {
     std::error_code ec;
-    file_size_ = std::filesystem::file_size(file, ec);
+    file_size_ = skate3::io::file_size(file, ec);
     if (ec) big_fail(file.string() + ": cannot stat file");
-    std::ifstream in(file, std::ios::binary);
+    skate3::io::ifstream in(file, std::ios::binary);
     if (!in) big_fail(file.string() + ": cannot open file");
 
     std::vector<std::uint8_t> header(48);
@@ -249,19 +250,28 @@ BigArchive::BigArchive(const std::filesystem::path& file) : path_(file) {
     }
 }
 
+// lower(text) == lowered, without building lower(text) (BigArchive::find compared every entry's lowered copy: allocations
+// per entry per lookup, the start-up's dropper objects and cell reads; research/PERFORMANCE.md).
+static bool lowers_to(std::string_view text, std::string_view lowered) {
+    if (text.size() != lowered.size()) return false;
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if (static_cast<char>(std::tolower(static_cast<unsigned char>(text[i]))) != lowered[i]) return false;
+    return true;
+}
+
 const BigEntry* BigArchive::find(std::string_view query) const {
     const std::string q = normalize(query);
     for (const BigEntry& e : entries_)
         if (e.path == q) return &e;
     const std::string lq = lower(q);
     for (const BigEntry& e : entries_)
-        if (lower(e.path) == lq) return &e;
+        if (lowers_to(e.path, lq)) return &e;
     if (q.find('/') != std::string::npos) return nullptr;
     const BigEntry* found = nullptr;
     for (const BigEntry& e : entries_) {
         const std::size_t slash = e.path.rfind('/');
-        const std::string name = lower(slash == std::string::npos ? e.path : e.path.substr(slash + 1));
-        if (name != lq) continue;
+        const std::string_view name = slash == std::string::npos ? std::string_view(e.path) : std::string_view(e.path).substr(slash + 1);
+        if (!lowers_to(name, lq)) continue;
         if (found) return nullptr; // ambiguous
         found = &e;
     }
@@ -269,7 +279,7 @@ const BigEntry* BigArchive::find(std::string_view query) const {
 }
 
 std::vector<std::uint8_t> BigArchive::read(const BigEntry& entry) const {
-    std::ifstream in(path_, std::ios::binary);
+    skate3::io::ifstream in(path_, std::ios::binary);
     if (!in) big_fail(path_.string() + ": cannot open file");
     in.seekg(static_cast<std::streamoff>(entry.offset));
     std::vector<std::uint8_t> packed(entry.stored_size);
@@ -291,7 +301,7 @@ std::vector<std::uint8_t> BigArchive::read(const BigEntry& entry) const {
 std::vector<std::uint8_t> BigArchive::read_range(const BigEntry& entry, std::uint64_t offset, std::uint64_t size) const {
     if (entry.compression != 0) big_fail(entry.path + ": range read of a compressed entry");
     if (offset > entry.stored_size || size > entry.stored_size - offset) big_fail(entry.path + ": range past the entry");
-    std::ifstream in(path_, std::ios::binary);
+    skate3::io::ifstream in(path_, std::ios::binary);
     if (!in) big_fail(path_.string() + ": cannot open file");
     in.seekg(static_cast<std::streamoff>(entry.offset + offset));
     std::vector<std::uint8_t> out(static_cast<std::size_t>(size));

@@ -1,4 +1,5 @@
 #include "skate3/physics_probe.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -8,7 +9,7 @@ namespace skate3::research {
 Snapshot read_snapshot(const std::filesystem::path& path) {
     // V1 is 744 bytes; V2 adds the complete 64-byte reaction output buffer.
     std::array<std::uint8_t,808> bytes{};
-    std::ifstream file(path,std::ios::binary);
+    skate3::io::ifstream file(path,std::ios::binary);
     if (!file || !file.read(reinterpret_cast<char*>(bytes.data()),24))
         throw std::runtime_error("Missing or truncated physics snapshot");
     const auto version=std::uint32_t(bytes[8])|(std::uint32_t(bytes[9])<<8)|(std::uint32_t(bytes[10])<<16)|(std::uint32_t(bytes[11])<<24);

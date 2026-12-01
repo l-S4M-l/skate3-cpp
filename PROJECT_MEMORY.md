@@ -55,9 +55,30 @@ Last reviewed: 2026-10-27.
   `private\` and `work\` from the working directory), point at that build's `skate3_deck_viewer.exe`, and use a
   copy of the save (never `build-dist\...\game_data\profile` itself). When the branch is merged or dropped, delete
   its build folder and its .bat with the branch and worktree. The folder is git-ignored.
+  Since 2026-11-17 (user: "make all test builds have sound" / "a global config file in the root of the testing build
+  cause i want the same settings for all"): launchers have SOUND (no `--mute-audio`; automated `--hidden` runs stay
+  silent) and all pass `--config "%~dp0config.ini"`, the shared `.TESTING BUILDS\config.ini` (the builds' own
+  `test-data\config.ini` files are no longer read).
 - **Cleanup 2026-11-09:** user: "if its been merged get rid of it and remove all the random builds". Merged
   branches + their worktrees and every stray `build-*` folder were deleted; kept: `build-main`, `build-vulkan-debug`,
   `build-dist`, and the unmerged branches' worktrees.
+- **Living world: measure it, and where its animation data is (2026-11-12):** check the population with hidden runs, not
+  by eye: `--script-input FILE --script-live` (one tick a frame, the population live; a script of `7200 end` stands
+  still) and `SKATE3_LW_DIAG="events=1;snaps=1"` (+ `zombie=1`, `car_ahead=D`, `ped_ahead=D;no_avoid=1`). A stuck
+  pedestrian is a `LIVING_WORLD_PED` track that does not move in mode 0; a pose snap is a `LIVING_WORLD_SNAP` line.
+  The pedestrian clips, branch windows and speed rows are in db.big `livingworld_entity_animation` (read at run time),
+  the pedestrian motion graph is readable XML in miscload.big `data/state/livingworldentities/pedestrian/`
+  (ported as code: tools/deck_viewer/living_world_locomotion.hpp). Headless IDA for all of it: `idat.exe -A -L<log>
+  -S<symbols>\cheats_dump.py <own copy>.i64` started with `-WindowStyle Hidden` and the `SKATE_SYMBOL_*` variables.
+  research/LIVING_WORLD.md "Bug pass 2026-11-12".
+- **The ambient AI skaters are the pros (2026-11-12):** TU3 draws its ambient free-skate skaters from the usable
+  `characters_marquee` records of db.big (layout byte +9, `Hash_9A19F602E62EC9E0`: the 31 pros, Cuz, Seb; plus created
+  teammates and, online, community skaters), not from the generic `ai_skater_NN` (those are challenge characters, whatever
+  the group name `ambient_skaters` suggests). The port reads that pool at start-up and builds a cast from
+  `content/marquee.big` at run time (the Free Play pros' builder, cache `private/cas/marquee`); do not read
+  `private/livingworld/aiskaters` again. An extra actor without its own material maps silently gets the PLAYER
+  character's maps (viewer/src/debug_viewer.cpp): check that first when an NPC looks wrong.
+  research/LIVING_WORLD.md "Third request 2026-11-12c".
 
 ## Reference locations on Manni's machine
 
@@ -70,10 +91,24 @@ Workspace parent: `M:\Skate 3 Modding and saves\Native build`.
 | `skate 2 rust rewrite` | Skate 2 Rust port, workspace version 0.2.8 when inspected; read only |
 | `skate 1 codebase` | Partial reconstructed Skate 1 source; structure/symbol clues |
 | `Skate3Recomp-Windows` | Existing ReXGlue Skate 3 build/reference |
-| `skate 3 data`, `recomp build` | Existing extracted/converted private data and playable package |
+| `skate 3 data`, `recomp build` | Existing extracted/converted private data and playable package (superseded by `skate 3 files`, research/DEV_SETUP.md) |
 
 The actual Skate 2 tree was copied into its named folder during the 2026-10-25
 review; an earlier observation of a stale C++ copy no longer applies.
+
+## Developer setup: game files and no private inputs (2026-11-17, research/DEV_SETUP.md)
+
+User rule: a GitHub clone plus your own game files must be everything a developer needs; nobody shares files outside
+GitHub. Your files go in the ignored `skate 3 files\` (ISO / extracted disc, Title Update, DLC); `SETUP.cmd` hashes them
+(`tools/setup/known_files.json`), extracts them unchanged into `skate 3 files\prepared`, fetches the pinned ReXGlue
+disassembler source into `.deps\`, and builds / tests the `game` preset (`build\game`). The game and the build map
+`default.xex` + TU3 with the in-repo XEX2 reader (`xex/`, research/XEX_READER.md): no ReXGlue SDK, no `rexruntime.dll`. The build makes the TU3
+transcriptions and native world / shadow shaders into `build\<preset>\generated` (no more stale `src/generated`); the game
+builds its stock tree and skater / board / camera profiles at startup into `local\cache
+etail` (deck viewer PROFILE
+`retail`); your own files (saves, profile, career progress, icon, online key) live in `local\`. Worktrees: set the env var
+`SKATE3_FILES` to one prepared `skate 3 files` instead of junctions. Never add a read of `private/`, a sibling folder or an
+absolute path (ctest `no_new_private_reads`). Both disc editions (media IDs 1488D4E4 and 5C087C2C) give the same TU3 image.
 
 ## Save files (2026-11-01)
 
@@ -251,6 +286,20 @@ See `research/SKATE2_REFERENCE.md` for the inspected source map and limitations.
   `--no-world-textures` keeps the package's RGBA for comparisons. Time load / pipeline numbers WITHOUT `--validation` (the layer
   adds ~1.3 s to the map pipelines); count validation messages in separate runs. New code that needs a district map should test
   `viewer::map_available(path)`, not `std::filesystem::exists(path)`.
+- g_fAnimationTime (2026-11-11, merged a083058, research/UV_SCROLL_TICKER.md): `FrameParams::water_time` IS TU3's g_fAnimationTime
+  (XBox2GraphicsMan+0x443D0), one clock for the water, the vertex-shader UV scroll of `scrollincandescent` materials (University's
+  stadium ticker), the treeanimate sway (research/TREE_ANIMATION.md) and, when ported, vertexanimate. It steps
+  by Sk8::WorldPresentation::Update 0x82791628's rule (render::world_presentation_step) from the host's 60 Hz tick count + pose alpha
+  (`DebugViewer::set_presentation_clock`), so it stops while the game is held. A new host that draws the world should set that clock
+  (without it the viewer falls back to real time). Its .y is db.big rendering / tree field 0xA5EBB314832D0BBB (1.0), read at run time.
+- Map pipelines and load times (2026-11-11, branch `loading-times`; research/LOADING_TIMES.md): every visual map uses ONE
+  fixed descriptor layout (16384 textures / 64 environment cubes, spare slots white); its 11 map pipelines compile once per
+  build / driver, starting when the renderer is created (~21 s with an empty cache on the RTX 4070 Ti SUPER, ~1 s from
+  `private/vulkan-map-*-L16384x64.cache`). Do not size the map layout per map again: each new (textures, cubes) size
+  recompiled all eleven (the user's intermittent "loading takes ages"). TU3 loads shaders_final.big once at boot (render init
+  0x826DD6B8 -> 0x8280A0C8). `SKATE3_LOADING_AB=old` gives the old loading behaviour for A / B; `SKATE3_TEST_TELEPORT=
+  "FRAME:fe:id;..."` drives Challenge Map travel in hidden runs (`list` prints the ids); `LOAD_TIMING ... first_frame
+  from_request_ms` is the request-to-first-frame time of each scene.
 - Back-face culling (2026-11-04): TU3's cull state is per effect / technique / pass, never per material (research/CULLING.md).
   World effects cull back faces (Xenos cullmode 5 = VK BACK here) except tree / treeanimate / vertexanimate / trafficlight /
   park alpha test; `environmentsimple.alphatest` DOES cull, and the user chose to keep that (no host two-sided exception,
@@ -303,8 +352,8 @@ registration and actual values before transferring behavior. Float literal
 names are a known trap (2026-11-07): 43 of the 254 `__real@XXXXXXXX` names do
 not hold the value they spell (0x82257308 `__real@40a14518` is 4.0, not 5.04;
 0x8206D108 `__real@4e6e6b28` is FLT_MAX, not 1e9; 0x820B4124 is 12.0, not 11.0),
-and Hex-Rays prints the name. Read every constant from `private/menu/tu3-mapped.bin`
-(base 0x82000000); the stale list is research/private/tu3/symbols/stale_real_names.txt (checker check_real_names.py). The old826004A8
+and Hex-Rays prints the name. Read every constant from the TU3 image (`build\<preset>\generated\tu3\tu3-mapped.bin`,
+base 0x82000000); the stale list is research/private/tu3/symbols/stale_real_names.txt (checker check_real_names.py). The old826004A8
 crossbar handler lead is withdrawn by new boundary/symbol evidence. The user's
 physics cleanup remains in force; symbol availability is not authorization to
 restore archived physics implementations. All original/derived payloads stay
@@ -324,8 +373,9 @@ ignored and local; no commits/uploads without explicit instruction.
 - 2026-11-05 (branch `skate3-scoring`): trick scoring must match TU3 1:1 (competition use). The engine is a port of TU3's
   ScoreModule (0x82DA14A0..0x82DB0E00); tunables are read from the vault layout images at TU3's own offsets, base scores
   per lower-cased scoring_trick collection name, and the scorable table (0x820862A8) from the user's TU3 image
-  (`private/menu/tu3-mapped.bin`). Keep TU3's float order (fused ops, fsel, truncation). Rules, evidence and open
+  (mapped from default.xex + TU3 at run time). Keep TU3's float order (fused ops, fsel, truncation). Rules, evidence and open
   inputs: `research/SCORING_1TO1.md`.
+- 2026-11-13: that older `skate-audio` build is NOT Wispp's Skate 2 Rust rewrite (`..\skate 2 rust rewrite\crates\skate2-audio`), which the user told us to follow for the sound engine ("Sound" section at the end of this file).
 - 2026-11-02: user said the Rust skate-audio build is "way off" and must not be used as an audio reference. Use the retail binary (IDA on a scratch copy of the TU3 i64), retail data files and retail captures instead.
 
 ## Mission audit merged scope and preservation rule (2026-11-07)
@@ -339,6 +389,34 @@ The user merged the active mission-system audit with the attached master mission
 ## Mission audit preservation (user instruction, 2026-11-07)
 
 The mission audit scope and implementation objective are consolidated in research/MISSION_AUDIT_SCOPE_MERGE.md. **Never accidentally delete, truncate, replace or overwrite existing audit content.** Keep the mission audit, shared handoff and project memory append-only; record corrections as dated addenda that preserve the original. Snapshot before changing these records and verify the full prior text remains present afterward with tools/mission_data/verify_audit_preservation.ps1. This rule is a hard part of the active mission goal.
+
+## Text entry (2026-11-12)
+
+- RULE (user, 2026-11-12): any UI that needs typing uses the one text-entry framework. Do not add per-screen key handling and
+  do not type on a menu screen. The framework is three parts:
+  - `assets::TextEntryPopup` (pause_submenus.hpp): the port's stand-in for TU3's keyboard state 46 (which shows the console's
+    keyboard), on the retail `popup/sk8popup` movie, drawn over the screen that asked. A accepts, B cancels.
+  - `assets::TextEdit` (assets/include/skate3/assets/text_edit.hpp, ctest `text_edit_tests`): the editing behind it: caret,
+    selection, clipboard, length limit, valid characters.
+  - the key queue: `Win32Window::set_text_keys / consume_text_keys / text_clipboard` (through `DebugViewer::set_text_input /
+    consume_text_keys / text_clipboard`): characters (WM_CHAR, so the user's keyboard layout) and editing keys in the order
+    typed, with Windows' key repeat.
+- Users today: Extras > Enter Cheat Code (`ExtrasScreen::code_popup`), Edit Skaters' team name and teammate name
+  (`TeamManagementScreen::name_popup`), Create > Save Park (`PauseMenuHost::save_park_`). The new career's team / profile names
+  (`skate3_startup_viewer`, viewer/src/startup_preview.cpp) keep their own framed sk8popup rows but edit through the same
+  `TextEdit` and key queue.
+- Adding one: recover what TU3 passes `FrontEndState_Keyboard::SetData` 0x826397D8 (r4 title, r5 text, r6 callbacks instead of
+  flow messages 124 / 125, r7 accept callback, r8 cancel callback, r9 mask, r10 length, stack byte "an empty text is accepted";
+  masks 0 / 1 take the localized `ALL_VALID_ALPHANUMERIC_CHARACTERS`; table of the recovered callers in
+  research/PAUSE_SUBMENUS.md "Text entry"). Give the screen a `TextEntryPopup*` it opens, updates, draws after itself and routes
+  A / B to (as `ExtrasScreen` does), create the popup in `PauseMenuHost::build`'s sk8popup block and add it to
+  `PauseMenuHost::typing()`. The deck viewer's one keyboard block and the `--menu-input` actions (`type=`, `key=`, `paste=`,
+  `enter_code`) then work for it with no further code.
+- HOST parts (TU3 leaves the editing to the console keyboard): the caret shown as `|` and a selection as `[...]` in the popup's
+  one text line (none of the three is in TU3's valid set, so they are never mistaken for typed text), ASCII only, the valid
+  characters checked per key instead of TU3's popup 0x107 after accept.
+- Testing: hidden runs cannot press keys, so drive entries with `--menu-input`; its `key=copy / cut / paste` and `paste=TEXT`
+  use a clipboard of the script's own. Never read or write the user's clipboard from a test.
 
 ## Replay Editor (2026-11-06)
 
@@ -360,6 +438,16 @@ The mission audit scope and implementation objective are consolidated in researc
   no hub under it, needs >= 150 recorded frames; gates in research/REPLAY_EDITOR.md section 1, `PauseMenuHost::back_replay_refusal`;
   `--replay-trace` prints BACK_REPLAY open / refused lines). Scripted presses: `--menu-input "F:pad=back/N"` (the menu's pad) or a
   virtual PS pad, `--virtual-pad dualsense --virtual-pad-input "FROM-TO:select+cross,..."` (poll() frames; replaces its default script).
+- TU3 has two Replay Editors (2026-11-11, branch replay-camera-menu): with the Skate.Create DLC product `CCF0007` granted
+  (`data/unlocks/creator0_product00000000.unlock` in `creator_00000000.big`) it loads `replay2/replay_editor3` + `replay_help2`
+  from that pack and runs the `sub_82518AD0(.., "CCF0007")` branches (channel tabs on Y, "Camera" / Speed / Shake / colour panels,
+  X = menu, B = quit); without it the stock `replay_editor2` "Pro Edit Menu". Retail with the pack (the user's setup and the
+  playtest, which ships every DLC) shows editor3: research/REPLAY_EDITOR_SKATE_CREATE.md. While the editor is on, TU3 renders with
+  post-effect set 4414 (the park set-286 passes; port: `FrameParams::ice_postfx`), the colour channels feed the visualfx colour matrix,
+  Tint is a scene quad under the UI, and Replay Settings (Green Screen / visibility) are RenderMan flags (`DebugViewer::set_replay_look`).
+  Pass `--menu-input` scripts with
+  `rpad=` from PowerShell, not through `cmd` arguments (cmd splits them at `;` and `=`); `--replay-trace` must not be the last
+  argument (the parser then asks it for a value).
 - FE text: in a multiline Apt text field `^` is a forced line break (TU3 FE text builder 0x82CA14D0, gated on
   AptAllocateStringParameters.bMultiline, not bWordWrap); `AptInstance::text_lines` follows it. A `RetailScreen` whose movie
   reads native state only in its constructor can set `rebuild_each_open_` to load the movie per open, as ScreenManager does.
@@ -407,3 +495,60 @@ The retail Start Park Pres stream has 6 model arenas, 55 meshes/materials, and 4
 - Mission bundle must be S3MIS020 (2026-11-11): tools/private_build_bundle.py imports missions/University.s3mission from the team pack and can overwrite it with an older format; the viewer prints MISSION_BUNDLE WARNING. Regenerate with prepare_district.py --all-worlds. Retail FTL failures are FailureObjectives (attrib 40D40861DD9A6CC6): PCU >= 100 m, Shingo >= 50 m.
 
 - Team bundle import (tools/private_build_bundle.py) also replaces src/generated/world_native.glsl and character_native.glsl with the pack's copies: after an import re-run `python -B tools/generate_world_shader.py "G:/Skate 3 recomp/private/shader-math-20261110" src/generated/world_native.glsl` (47 programs; the pack's 45 lack the incandescent signs, which then draw magenta) and prepare_district.py --all-worlds for the S3MIS020 mission bundle. Playable copy for the user: G:\Skate 3 recomp\Skate 3 Playtest\Play Skate 3.bat (exe + rexruntime.dll copied from work\audio-focus-build; runs from the repo).
+
+## FE movies and the park editor: rules found on park-editor-ui (2026-11-13)
+
+- FE text fields (research/FE_TEXT_FIELD_RULE.md): TU3's Apt text renderer 0x82CA14D0 draws a string that starts with `#` as a
+  literal and ANY other string as a localizer id; an unknown id is a blank. So retail never draws authored placeholder text or
+  a native's text that lacks the `#`. One function holds it, `AptInstance::set_field_text`: authored text in every movie,
+  script-set text only in hosts whose `AptHost::strict_field_text()` is true (the park editor's two screens so far). Before
+  making another host strict, mark the display text its natives hand over (the per-host list is in that file, section 4):
+  `SKATE3_TEXT_RULE=tu3` shows what would go blank, `SKATE3_TEXT_AUDIT=1` traces every string the two rules show differently.
+- Script names in the FE movies are compared WITHOUT CASE, as TU3's Apt does (AptNativeHash::Lookup 0x82E81968, hash
+  0x82E63868 folds to lower case): members, methods, variables, child clips (`AptNameLess` orders `AptObject::props`). A movie
+  that calls `SetSubTitle` reaches `SetSubtitle`. Built-in property names and host native names are still matched exactly.
+- A movie's menu_picker list moves its own highlight: keys the FE state does not handle must go on to the movie
+  (`update_input`), and the picker reports through `Game.OnMenuHilight / OnMenuSelect / OnMenuGetItemEnabled(menu, row)`.
+  Its `Update()` reports the current row every time it runs, also while the list is being filled.
+- The park editor's simulation (GodHand 0x8288BAF0, state 53's OnUpdate) is a fixed 1 / 60 tick with per-tick speeds: tick it
+  from a 60 Hz clock, never once per drawn frame (research/park_editor/fe.md 13). Scripted (`--menu-input`) and
+  `--screenshot` runs tick once per frame; `--park-edit-realtime` makes a scripted run use the clock.
+- Marker pieces (the eight teleporter pieces, the start marker) are the terrain_vi collections; TU3 never fuses them into the
+  skater's ground (`park_session::no_fuse`). While skating a complete teleporter pair is a `teleports` challenge entry whose
+  sign-up emblem (ribbon_indicator `teleport`, a camera-facing door) stands at the START; ends show nothing
+  (research/park_editor/remaining.md 7.4).
+- The stencil-128 mark of park items (`renderer/shaders/park_mask.frag`) applies the material's alpha test, so cut-out texels
+  are not kept sharp by the masked FE blur.
+- Testing: hidden runs are held to 30 fps unless `SKATE3_HIDDEN_UNCAPPED=1` (then `--max-frame-rate` applies);
+  `--on-screen-help meter|analyzer` saves that setting into the run's profile directory (use a separate profile for it).
+
+## Sound (2026-11-13, branch `sounds`, merged)
+- Every gameplay and FE sound plays on `viewer/src/rwac/`: a C++ port of TU3's sound engine (RenderWare Audio Core, Splicer,
+  AEMS, Nicotine MixMap, GlobalEffects) taken from Wispp's Skate 2 Rust rewrite (GPL-3.0, credit Wispp; user 2026-11-13: "see
+  how its doing and then do that for all our sound") and corrected to TU3 where TU3 differs. It reads the retail audio files at
+  run time. `SKATE3_OLD_AUDIO=1` = the old per-class renderers (decoded `private\game-audio`). Music playback, world emitters
+  and the startup FE are still on the old paths. Plan, TU3 addresses and probes: `research/AUDIO_CORE_PORT.md`.
+- TU3 has ONE mixer (the MixMap, `MixMapSK8.mxb`): a sound class must read the game's instance (BoardRollingAudio's). A private
+  copy with pinned inputs misses the SFX slider (Master DMix input 2), the jitterers, the music VU duck and the combo
+  multiplier; that was the "mix is off" bug of 2026-11-13 (flips + cloth 20 dB loud at the user's 10 % SFX).
+- Test sound on a COPY of the user's save (SFX 10 %, music off), not a fresh one, and compare with retail by replaying a
+  TU3Trace pad (`--script-realtime --script-input`, `--hidden --audio-out wav:<file>`; `SKATE3_AUDIO_CAPTURE`,
+  `SKATE3_ENGINE_STEMS=1`). Levels are compared over each recording's ambience floor (capture gains differ).
+- A `--hidden` run is muted unless `--hidden-audio` (the real device, audio work only) or `--audio-out <null | wav:path>`
+  (sound objects live, nothing reaches the speakers). `--script-live` = one scripted tick a frame; `--script-realtime` =
+  scripted ticks at game speed (use this one for anything about sound).
+- The game spells its multiplier FE sounds "multiplyer" (`multiplyer_2`, `multiplyer_3`): search the data for both spellings.
+
+## Party Play / TU3 challenge stategraphs (2026-11-14, branch `party-play`, not merged)
+- TU3 challenges (Party Play's four events, and every career challenge) are Lua 5.1 stategraphs in db.big; the port runs them
+  as TU3 does: `missions/challenge_runtime` (cStateGraph order, timers), `challenge_data` (self / local / global data from
+  db.big + DLC), `challenge_natives` (~230 natives, R / I / P labelled). `skate3_challenge_lab <db.big> <challenge> --party N
+  --auto` plays one headless (ctest `party_play_*`). Write-up: `research/PARTY_PLAY.md`.
+- Locators / trigger volumes of a challenge: missions.big mission groups (`assets::load_mission_spatial_index`, ~1 s); a
+  challenge's start (`Location`) is in `content/global_locators/**/<stream>/*.rx2`. Lua sees trigger ids as 16 lowercase hex
+  digits.
+- Hidden test runs can scope `--menu-input` tokens to the party screens: `ready/F:select`, `end/F:back`.
+- Party Play screen fades are TU3's (`missions::ChallengeFades`: effects manager, faded teleports, FE loading fader) and the
+  setup lists are base-by-key then DLC; both checked against the user's retail capture (research/PARTY_PLAY.md section 7).
+- Party Play's intro NIS (ICE take from scene.big + spotfound banner), spot arrows (location_ribbon.hpp) and waiting-player
+  ghosts (extra actors; DebugViewerOptions::swap_with_extra_actors) are ported: research/PARTY_PLAY.md section 8.

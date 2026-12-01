@@ -1,4 +1,5 @@
 #include "skate3/collision.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -144,9 +145,9 @@ CollisionAsset decode_rwcmset(std::span<const std::uint8_t> bytes, DecodeOptions
     return result;
 }
 CollisionAsset load_collision_asset(const std::filesystem::path& path, DecodeOptions options) {
-    const auto size = std::filesystem::file_size(path);
+    const auto size = skate3::io::file_size(path);
     if (size > 1024ull * 1024 * 1024) throw std::runtime_error("Collision package exceeds 1 GiB limit");
-    std::ifstream file(path, std::ios::binary);
+    skate3::io::ifstream file(path, std::ios::binary);
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
     if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) throw std::runtime_error("Cannot read collision package");
     Reader r{bytes}; const auto magic = r.take(8);

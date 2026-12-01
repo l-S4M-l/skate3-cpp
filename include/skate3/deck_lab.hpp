@@ -104,14 +104,17 @@ public:
     // Enter: wheel, truck and deck materials = physics_wipeout SkateboardFriction /
     // SkateboardRestitution (all three parts); nullopt (Exit) restores the part materials.
     void set_board_material_override(std::optional<ContactMaterialWords> material){board_material_override_=material;}
+    const std::optional<ContactMaterialWords>& board_material_override()const{return board_material_override_;}
     // The compiled contact rows after the last tick's iterations (64 words each, the
     // solver's accumulated impulse in words 20..23), for the post-physics reports
     // (contact_feedback board_reports.rs / skeleton_feedback.rs collect). Row words 31 / 43
     // hold the reaction ids: board parts 0..6, hook 7, skater actor_base + part,
     // targets target_base + i, the static world world_id.
     // ==== living world ==== the external capsules follow the world: external_base + i, their bodies and groups.
+    // ==== Party Play ==== external_velocities: each external body's linear velocity after the solve (its reaction through the body
+    // update): the push the owner otherwise drops (a simulated waiting player takes it, tools/deck_viewer/party_ghost_body.hpp).
     struct SolvedContacts{std::vector<std::array<std::uint32_t,64>> rows;std::size_t actor_base{},target_base{},world_id{};
-        std::size_t external_base{};std::vector<BodyWords> external_bodies;std::vector<std::uint32_t> external_groups;
+        std::size_t external_base{};std::vector<BodyWords> external_bodies;std::vector<std::uint32_t> external_groups;std::vector<Vec3> external_velocities;
         std::size_t pool_base{};std::vector<BodyWords> pool_bodies;std::vector<std::uint32_t> pool_groups;}; // ==== DMO physics ==== the body pool (ids pool_base..), words before integration
     // ==== DMO physics ==== (viewer/examples/dmo_physics.hpp; research/park_editor/entry_exit.md 5.12) the rigid bodies of another pool
     // stepped in THIS simulation. TU3 runs one rw::physics simulation for the SkaterPool (skater and board assemblies) and the DMOPool
@@ -149,7 +152,15 @@ public:
     // the owner places them once per frame, they move on at their velocity between ticks, the solve's push on them
     // is dropped, their contact material is the world's and the pairs are culled by boxes (no native broadphase).
     struct ExternalCapsule{Vec3 a{},b{};float radius{},mass{};Vec3 velocity{};std::uint32_t group{11};};
-    void set_external_capsules(const std::vector<ExternalCapsule>&);
+    // A box body: a living-world vehicle's skater collision body (TU3 cLWVehicleCollision::InitCollisionBodies 82C37458,
+    // one body of collision group 8; LWVehicleModel::CreateFromMesh 82C37018 gives it a box of half the model's
+    // dimensions, mass 500 kg/m^3 x its volume, FillWorldCollisionMasses 82C37630). Its centre, unit axes and the half
+    // extents along them. HOST as the capsules: placed by the owner, moved on at its velocity, the solve's push dropped.
+    struct ExternalBox{Vec3 centre{},x{1.f,0.f,0.f},y{0.f,1.f,0.f},z{0.f,0.f,1.f},half{};float mass{};Vec3 velocity{};std::uint32_t group{8};};
+    void set_external_capsules(const std::vector<ExternalCapsule>& capsules){set_external_shapes(capsules,{});}
+    // The capsules, then the boxes: external_touches() has one entry per shape in that order (every shape given must have
+    // a positive size and mass, or the entries after it shift).
+    void set_external_shapes(const std::vector<ExternalCapsule>&,const std::vector<ExternalBox>&);
     std::size_t external_count()const{return external_.size();}
     // Per capsule, since the last set_external_capsules: a contact row with a board volume / a skater part was built.
     struct ExternalTouch{bool board{},skater{};};
@@ -246,7 +257,7 @@ public:
     void set_hand_drives(const std::array<std::optional<HandDrive>,2>& drives){hand_drives_=drives;}
     // ==== end offboard ====
 private:
-    struct ExternalBody{BodyWords body{};InertiaWords inertia{};std::uint32_t half{},radius{},group{};}; // ==== living world ====
+    struct ExternalBody{BodyWords body{};InertiaWords inertia{};std::uint32_t half{},radius{},group{};bool box{};std::array<std::uint32_t,3> extents{};}; // ==== living world ====
     std::vector<ExternalBody> external_;std::vector<ExternalTouch> external_touches_; // ==== living world ====
     BodyPool* pool_{};std::size_t pool_rejected_{}; // ==== DMO physics ====
     std::array<std::optional<HandDrive>,2> hand_drives_{}; // ==== offboard ====

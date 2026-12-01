@@ -130,6 +130,15 @@ Code:
   `load_native_district` (the last district kept for a reload / CAS visit), blocking focus load after the upload, per-frame poll
   with the focus at the skater body (`set_stream_focus` overrides), teleport = a jump over 100 m in a frame. The collision tree and
   the decoded district are cached by the archive's path, size and time.
+  - The focus is the skater, not the board (branch stream-focus, 2026-11-17). The viewer's default focus, `skater_body_id`, is the
+    board's body in the deck viewer. The host now sets the focus every frame to `local_skater` in tools/deck_viewer/main.cpp, the
+    rule the living world already used: the board while the skater is on it or within 1.5 m of it, otherwise his COM minus 0.9 m.
+    TU3 streams around the local player's presentation entity (8272AA88), and the board is not that entity.
+  - The bug it fixes (user's clip, a career race in a long ditch): the board ran off after a bail or runout. The full-detail Pres
+    cells and the Tex cells followed the board, so the skater stood in the proxy world: white unlit ground, coarse walls and
+    blurred textures. Getting back on snapped the focus back as a teleport.
+  - Check: the hidden chord bail (`STREAM_FOCUS` lines) moves the focus to the body 80 ticks after the bail, once the body is
+    1.5 m from the board, and back to the board at the respawn.
 - `viewer/examples/world_directory.hpp` (`WorldDirectory::map`) and the deck viewer's travel checks (skate.Park, Party Play, the
   Challenge Map) accept a district whose world stream exists and whose `.skate` does not.
 - `tools/deck_viewer/main.cpp`: `--skate-package`, `--no-world-textures`, `--no-texture-streaming`, `--stream-path X,Z:X,Z:...`

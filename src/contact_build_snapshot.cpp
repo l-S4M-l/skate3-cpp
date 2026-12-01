@@ -1,11 +1,12 @@
 #include "skate3/contact_builder.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
 
 namespace skate3::research {
 ContactBuildSnapshot read_contact_build_snapshot(const std::filesystem::path& path){
-    std::array<std::uint8_t,596> bytes{};std::ifstream file(path,std::ios::binary);
+    std::array<std::uint8_t,596> bytes{};skate3::io::ifstream file(path,std::ios::binary);
     if(!file || !file.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))throw std::runtime_error("Missing/truncated contact-build snapshot");
     if(file.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Trailing contact-build snapshot bytes");
     constexpr std::array<std::uint8_t,8> magic={'S','K','3','C','B','0','0','1'};

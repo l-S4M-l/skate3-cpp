@@ -126,6 +126,7 @@ public:
         return c;
     }
     std::optional<gr::Family> active() const { return runtime_.active(); }
+    const gr::GrindRuntime::FrictionTrace& last_friction() const { return runtime_.last_friction(); }
 
     // ---- publication: ProcessOutput reset + grind Fill (before the solve) ----
     // Returns the Air 442 / 128 launch publication of a grind pop.

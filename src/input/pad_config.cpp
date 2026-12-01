@@ -1,5 +1,6 @@
 // HOST input: RPCS3 controller config files. See include/skate3/input/pad_config.hpp and research/RPCS3_INPUT_CONFIG.md.
 #include "skate3/input/pad_config.hpp"
+#include "skate3/io/long_path.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -87,7 +88,7 @@ void xbox_mapping(PadConfig& c, std::string_view a, std::string_view b, std::str
 }
 
 std::string read_file(const std::filesystem::path& path, bool& ok) {
-    std::ifstream in(path, std::ios::binary);
+    skate3::io::ifstream in(path, std::ios::binary);
     ok = static_cast<bool>(in);
     std::ostringstream text;
     text << in.rdbuf();
@@ -407,11 +408,11 @@ ResolvedProfile resolve_profile(const std::filesystem::path& dir, std::string_vi
     const auto global = dir / "global";
     if (!override_profile.empty()) {
         const auto file = global / (std::string(override_profile) + ".yml");
-        if (fs::is_regular_file(file, ec)) return {file, std::string(override_profile), {}, "config.ini controller_profile"};
+        if (skate3::io::is_regular_file(file, ec)) return {file, std::string(override_profile), {}, "config.ini controller_profile"};
     }
     for (const auto title : skate3_title_ids) {
         const auto file = dir / std::string(title) / "Default.yml";
-        if (fs::is_regular_file(file, ec)) return {file, std::string(title), std::string(title), "per-game config " + std::string(title)};
+        if (skate3::io::is_regular_file(file, ec)) return {file, std::string(title), std::string(title), "per-game config " + std::string(title)};
     }
     std::string active;
     bool ok = false;
@@ -426,13 +427,13 @@ ResolvedProfile resolve_profile(const std::filesystem::path& dir, std::string_vi
             }
     if (!active.empty()) {
         const auto file = global / (active + ".yml");
-        if (fs::is_regular_file(file, ec)) return {file, active, {}, "active_input_configurations.yml"};
+        if (skate3::io::is_regular_file(file, ec)) return {file, active, {}, "active_input_configurations.yml"};
     }
-    if (fs::is_regular_file(global / "Default.yml", ec)) return {global / "Default.yml", "Default", {}, "global\\Default.yml"};
+    if (skate3::io::is_regular_file(global / "Default.yml", ec)) return {global / "Default.yml", "Default", {}, "global\\Default.yml"};
     std::vector<fs::path> loose;
-    for (const auto& entry : fs::directory_iterator(dir, ec))
+    for (const auto& entry : skate3::io::directory_iterator(dir, ec))
         if (entry.is_regular_file() && entry.path().extension() == ".yml" && entry.path().filename() != "active_input_configurations.yml")
-            loose.push_back(entry.path());
+            loose.push_back(dir / entry.path().filename());
     if (loose.size() == 1) return {loose.front(), loose.front().stem().string(), {}, "the only .yml in input_configs"};
     return {};
 }
@@ -440,7 +441,7 @@ ResolvedProfile resolve_profile(const std::filesystem::path& dir, std::string_vi
 std::vector<std::string> list_profiles(const std::filesystem::path& dir) {
     std::vector<std::string> names;
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(dir / "global", ec))
+    for (const auto& entry : skate3::io::directory_iterator(dir / "global", ec))
         if (entry.is_regular_file() && entry.path().extension() == ".yml") names.push_back(entry.path().stem().string());
     std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
         if ((a == "Default") != (b == "Default")) return a == "Default";
@@ -455,13 +456,13 @@ bool write_whole_file(const std::filesystem::path& file, const std::string& text
     auto temp = file;
     temp += ".tmp";
     {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        skate3::io::ofstream out(temp, std::ios::binary | std::ios::trunc);
         if (!out || !(out << text) || !out.flush()) { if (error) *error = "cannot write " + file.string(); return false; }
     }
     std::error_code ec;
-    std::filesystem::rename(temp, file, ec);
+    skate3::io::rename(temp, file, ec);
     if (ec) {
-        std::filesystem::remove(temp, ec);
+        skate3::io::remove(temp, ec);
         if (error) *error = "cannot write " + file.string();
         return false;
     }
@@ -472,7 +473,7 @@ bool write_whole_file(const std::filesystem::path& file, const std::string& text
 bool save_profile(const std::filesystem::path& dir, const std::filesystem::path& file, const InputConfig& config, std::string_view active_key,
                   std::string_view profile, std::string* error) {
     std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(), ec);
+    skate3::io::create_directories(file.parent_path(), ec);
     if (!write_whole_file(file, write_input_config(config), error)) return false;
     if (active_key.empty()) return true;
     yaml::Node root;

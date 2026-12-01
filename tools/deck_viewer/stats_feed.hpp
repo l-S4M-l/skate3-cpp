@@ -17,6 +17,20 @@ public:
         if (stats_.available()) bail_damage_ = assets::BailDamage::load(db, stats_.bail_damage_constants());
     }
 
+    // ==== Party Play ==== this bail's bone damage so far (HoM WipeoutScorer GetBoneScore 82DAD448 and the bone levels)
+    std::optional<assets::BailDamageResult> bail_result() const {
+        if (!bail_damage_) return std::nullopt;
+        return bail_damage_->result();
+    }
+
+    // ==== Party Play ==== the Hall of Meat heavy landing (82DADB48): each foot's damage (curve +2420 x the damage scale), the toes x scale
+    float bail_damage_scale() const { return bail_damage_ ? bail_damage_->damage_scale() : 0.f; }
+    void heavy_landing(float left, float right, float toe_scale) {
+        if (!bail_damage_) return;
+        bail_damage_->hit(15, left); bail_damage_->hit(14, toe_scale * left);
+        bail_damage_->hit(19, right); bail_damage_->hit(18, toe_scale * right);
+    }
+
     void begin_bail() {
         bail_frames_ = 0;
         bail_recorded_ = false;

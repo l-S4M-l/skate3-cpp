@@ -269,3 +269,14 @@ Scope is limited to the user-requested name popup adjustment: the team/profile t
 The Play Skate 3 child window now asserts that its HWND parent and root ancestor are the original startup HWND; interactive construction sets it visible and resize handling follows the parent client area. The end-to-end hidden embedded route and restored route both exited cleanly with zero validation messages. The interactive visible handoff remains unverified by screenshot/controller use.
 
 Full Release CTest rerun: 109/109 passed after building the three registered targets missing from the pre-existing build (`skate3_anim_blend_pose_tests`, `skate3_anim_hand_animation_stock`, and `skate3_presentation_helpers_tests`). The focused `mission_career_progress_save` test also passed 1/1. Test output is `C:\Users\frdri\Documents\Codex\2026-11-01\skate3-startup-continuation\work\ctest-full-final.log`. No viewer or test process remains running. This does not close the documented native board-sales, retail profile/container or earned-career-completion gaps.
+
+## Name entry on the shared text editor (2026-11-12, branch cheat-entry-popup)
+
+The team / profile name prompts no longer use `Win32Window::begin_text_entry / text_entry_value / end_text_entry` (removed). They
+edit through `assets::TextEdit`, the editor every typed entry of the port uses (PROJECT_MEMORY.md "Text entry"), fed by
+`Win32Window::consume_text_keys`: a held key repeats, and Home / End / Left / Right / Delete, Shift-selection, Ctrl+A and
+Ctrl+C / X / V work as in the pause menus' entry popup. Unchanged: the framed popup rows and titles, the 16-character limit, "any
+printable ASCII types, the name rules are checked on Enter". The entered value now always shows the caret `|` (before, only an
+empty value showed `|`) or the selection in `[...]`. Checked hidden with scratch save files: `--test-profile-name-direct` and
+`--test-team-logo-screen-direct` draw the same frame as the build before the change apart from the caret. Not verified: real key
+presses in this flow.

@@ -29,8 +29,11 @@ def identifier(name):
 
 def external_output(path, repo=REPO):
     path, repo = Path(path).resolve(), Path(repo).resolve()
-    if path == repo or repo in path.parents:
-        raise ValueError("Game-derived math must be written OUTSIDE the repository")
+    # Inside the repository only within a CMake build folder (ignored by git): the build generates
+    # the native shaders itself (tools/setup/generate_native_shaders.py, research/DEV_SETUP.md).
+    in_build = any((parent / "CMakeCache.txt").is_file() for parent in path.parents)
+    if (path == repo or repo in path.parents) and not in_build:
+        raise ValueError("Game-derived math must be written OUTSIDE the repository (or in a CMake build folder)")
     return path
 
 

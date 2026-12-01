@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/retail_frontend_files.hpp"
 #include <algorithm>
 #include <cctype>
@@ -12,7 +13,7 @@ RetailFrontendFiles::RetailFrontendFiles(const std::filesystem::path& root){
     // Same override order as the historical frontend preparation tool, now using
     // the common native archive reader at runtime.
     for(const char* name:{"fedata.big","fedynamic.big","miscboot.big"}){
-        const auto path=root/name;if(!std::filesystem::is_regular_file(path))continue;
+        const auto path=root/name;if(!skate3::io::is_regular_file(path))continue;
         auto archive=std::make_unique<BigArchive>(path);const auto slot=archives_.size();
         for(std::size_t i=0;i<archive->entries().size();++i){auto key=normalized(archive->entries()[i].path);
             if(key.starts_with("data/fe/"))entries_.insert_or_assign(std::move(key),Entry{slot,i});}

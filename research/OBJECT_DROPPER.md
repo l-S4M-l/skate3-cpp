@@ -641,3 +641,102 @@ here the skater pushed the side of an upright bin that slid.
 - Open: AddRimToRimCandidates (cylinder pairs); whether the retail drag keeps the bin leaning on the skater's chest longer (the skater
   body / DMO contact during 502 and the emergency exit); no rolling drag (a rolling bin rolls on until it meets something, as TU3's
   drag-free DMO bodies would).
+
+## Update (2026-11-17, branch bug-stuff): "object dropper is very buggy" play-through
+
+User report without details. The open-world dropper (FE state 55, LB + B outside a park) was played in hidden runs on
+University: `--dropper-open-at N`, and the real LB + B through `--record DIR --script-input` (`30 hold LB 15`, `35 hold B 3`;
+`--menu-input pad=` presses do not reach the LB + B check, which reads the real pad or the record script), the in-menu
+presses with `--menu-input "F:pad=x/2,..."`.
+
+Worked as TU3 describes (no change): flow 122 (PinPlayer, stop gate, start ring), catalogue (X), pick (A), move (LS), rotate
+(RT + LS), camera (RS), raise (D-pad), place (A), pick up a placed prop (A on hover), delete (Y), Reset All (Back -> the
+ID_DMO_RESET_CONFIRMATION popup -> A: the spawned props go, world objects stay), leave (B), enter again; skating into a placed
+construction barrier bumps the skater (`RidingIdle.Bumped`).
+
+Fixed:
+- **Debug lines over the open-world dropper.** main.cpp switched the viewer's reference gizmos ON whenever FE 55 was open (a
+  leftover from the HOST dropper, whose held preview was drawn as debug lines): the 50 m world axes at the origin, the spawn
+  arrow at the skater's start and the map's bounding box were drawn across the screen. The TU3 GodHand draws only its own axis
+  gizmo (park_editor_host.hpp `gizmo`); now only the HOST dropper without a GodHand sim shows the reference lines.
+
+Found, not fixed here (DMO physics, viewer/examples/dmo_physics.hpp):
+- **Placed multi-box props never fall asleep.** A GodHand placement holds the item ~0.7 m above the ground and the body drops
+  into place. `--dropper-live-test NAME,4,0,0.7` (a 0.7 m drop): the Pylon (1 hull box) freezes on landing; the
+  ConstructionBarrier (3 boxes), KickerRampMedium (15) and BenchBarcelona keep |v| 0.01-0.07 m/s, |w| 0.02-0.07 rad/s and an
+  energy of 1e-3..1e-2 (MinEnergy 1e-5) for 800+ ticks with 4-12 ground rows a tick; the barrier crept 0.33 m on flat ground in
+  10 s. Every awake body is re-moved every frame (the dmo-frame-drops branch makes that cheap). The coplanar 4-row reduction
+  (world_contacts.cpp, 82779EB0) and the solve are TU3 transcriptions.
+  Follow-up the same day (`SKATE3_DMO_RAW` / `SKATE3_DMO_ROWS` / `SKATE3_DMO_TRACE`): only the barrier's base box touches; its rows
+  come from several ground triangles of University's spawn plaza whose normals differ by ~2e-4, so the 4 kept rows (they span the
+  whole 3.6 x 0.74 m footprint) sit 0..2 mm above the ground. Where a row's predicted separation stays positive, the contact target
+  (publish_contact_candidate, contact_builder.cpp) applies the row's restitution (min(prop, world) = 0.4): the body hops by
+  0.4 x one step of gravity, |v| = 0.4 x 9.8 / 60 = 0.065 m/s, every step, and the sleep energy (sleep_tail, body_update.cpp:
+  |v|^2-type, not mass-weighted) never gets under MinEnergy 1e-5. The 1 kg pylon (restitution 0.35, a 0.3 m footprint) damps out
+  and sleeps. Every step of this is the transcribed TU3 path (as research/park_editor/entry_exit.md found for the KickerRampMedium:
+  without the reduction it slept), so TU3 is INFERRED to keep such a prop awake on this ground too. Not changed: a sleep clamp or a
+  restitution threshold would be a guessed rule in solver code the skater shares. Needs retail evidence (a capture of a barrier
+  dropped on the University spawn plaza) before any change.
+- Each place / delete costs ~45 ms on the main thread (world copy snapshot ~28-35 ms + swap ~17-20 ms): a hitch per change
+  (the dmo-frame-drops branch's area, listed there as open).
+
+## Update (2026-11-17 evening, branch bug-stuff): entering "sometimes just doesn't work", the open lag, grabbing
+
+User: "when i enter it sometimes just doesnt work and even when i do it lags for a little when opening" and "prop grabbing is still so
+broken ... the orentation when grabbing is off and the grab point".
+
+**Entry (fixed).** Flow 122 (8270A5F0) opens state 55 only when the skater's speed squared is <= 0.0025 within 4 s
+(research/park_editor/entry_exit.md). RECOVERED (Sonnet subagent, dumps research/private/tu3/symbols/bugstuff/pin1):
+- cMsgPinPlayer 0x7949DAC1 -> `PlayerUI::ReceivePinMsg` 82899C90 -> `Command(PlayerPinData)` type 7 -> `SkaterManager::OnCommand`
+  82597A70 case 7: the local Actor's +0x770 |= 0x04000000 (unpin clears it).
+- `Actor::GenerateActionGraphIntents` 82594310: the intents are cleared; the pad Fill runs only when that bit is clear (or the PhysOut
+  byte +0x4B is 0: not identified); a pinned actor gets `Skater::ForceBrakeIntent` (830BE1C8) = 1. ActionGraph_OnBoard's ForceBrake
+  state makes the MG intents Brake and ForceBrake = 1, so the skater brakes to a stop (the MotionGraph's Brake.Moving ->
+  Brake.Stationary -> ForceBrake).
+- D in phase 1 is SkaterManager+0x148 (the local Actor); vt+0x18 = `Actor::GetVelocity` 82592940 (the PhysicalPlayer output
+  velocity), compared as dot3. A wiped-out player exits at once. A timeout or a failed ring shows nothing (no popup, no sound).
+- The port only zeroed the player's pad: a rolling skater coasted (4.5 m/s after 4 s on flat ground), and nothing opened, after the
+  controls had been frozen for 4 s. Now `GraphSkater::set_pinned` (main.cpp, from `world_spawner::pinned()`) skips the listener and
+  publishes ForceBrake = 1, and flow 122's 4 s clock counts game ticks (`Frame::game_dt` = steps / 60; it counted frame time, which
+  in hidden scripted runs is 33 ms per tick). Hidden runs: LB + B at 8.5 m/s brakes (B_BRAKE_CYC -> B_STAND_TRANS) and opens 130 ticks
+  later; standing, standing off the board and walking open at once.
+
+**The open lag.** No frame over 20 ms at the open (`--frame-timing`, `SKATE3_HIDDEN_UNCAPPED=1`, first open of the session). The lag
+was the pinned wait above. TU3 also turns on a loading tag for the wait (phase 0 `EnableLoadingTag(FE, true)`; not ported).
+
+**Grabbing (first pass: not reproduced; the user then named the RB grab and the causes were found, next subsection).** Neither the
+dmo-frame-drops nor the dropper-held work touched the grab facing or grip.
+- RB grab (state 502) of RailLongFlatLow: qualifies ~1.7 m from the grip, CalculateSkeletonPosition pulls the skater in over 0.5 s,
+  the alignment ends at 0 degrees, both hands on the rail (top-view stills).
+- The bin's tGrab: 8 arcs on the rim at 1.24 m, each 12 points stored per segment as P0, P0, P1, P1 (so 4 distinct points, 3
+  segments), one outward diagonal approach vector each. Walking past a bin never qualified (CanGrabSpline's |forward . chord| < 0.8
+  and side tests). `polyline::nearest_distance` resets its running length on a zero-length segment (transcribed as TU3's post-add
+  zero select), so with these duplicated points the qualify grip lands at the last segment's start: worth checking against TU3
+  82D2CFE8 if the bin grip looks wrong.
+- Dropper pick-up (A on hover, FE 55): a barrier at yaw 30 is held at exactly its rows, the cursor jumps to its centre (0x82889B40),
+  and it is placed back unchanged. The prop's live record follows its body every tick (`physics_tick` -> `follow`).
+- Diagnostics: `SKATE3_PUSH_TRACE=N` traces the Ground grab chain from tick N; with it, `GRAB_SPLINE` lines print each live prop's
+  tGrab in world space (first four props).
+
+### RB grab: the qualified tGrab and Pushing's own post-physics (2026-11-17, later; user: "RB grab on foot")
+
+Two port-side causes of "the orientation when grabbing is off and the grab point", both fixed:
+
+- **The wrong tGrab.** RECOVERED (Sonnet subagent, dumps research/private/tu3/symbols/bugstuff/gid1..3): every tGrab is its own
+  grab spline with its own id. `Sk8::DynamicObject::InitSplines` 82C535C0 gives each record `LivingWorldEntity::mNextGrabSplineID++`
+  (`LWGrabbableObject::AddGrabSpline` 82E10160); the DMO body provider 82589130 uses `(part id << 8) + index`. A query record is one
+  spline; the Ground decision 82D324B0 stores the qualified record's descriptor {2, spline id} at +152 / +156; the data request
+  resolves exactly that spline (`LWDynamicObjectMan::GetGrabSpline` 82C4B960 -> `LWGrabbableObject::GetGrabSpline` 82E10370, an
+  exact map lookup); `PhysState_OffBoard_Pushing::Enter` 82D442D0 copies the resolved record and does not re-select. The port gave
+  every spline of a prop the descriptor {2, object id}, so Enter picked the spline whose midpoint was nearest the hips (HOST): on
+  the ConstructionBarrier that is #5, the bottom edge (approach -Y, 6 cm under the ground), while the skater had qualified #1, the
+  top edge on his side. The hands went down to the ground and the skater turned to that edge. Now each spline's descriptor id is
+  `(object id << 8) | (index + 1)` (= its geometry id) and Enter uses the qualified index; the Ground's retained descriptor in 502
+  is the same id. Checked hidden: barrier grab 5 -> 1 (grip 0.20 m below the hands' midpoint, was 0.57 m), rail grab 0 (qualified
+  0), newspaper box grab 0.
+- **BipedGround's bail checks during a push.** RECOVERED: the Pushing vtable 82327364 +40 (post-physics) is 82D46F68: the shared
+  collision check 82D90148 (`ground_lifecycle::check_collision`), then wipeout request 25 when the FeetIK's byte 305 is set (both
+  feet lost for > 20 ticks or history > 40, 82D775D8: `ManagerState::flags_304_to_307[1]`). The port ran BipedGround's post
+  82D32AA0 in 502 as well, whose skeleton-displacement request 32 bailed the skater 20 ticks into pushing the newspaper box (the
+  15 kg box tips onto its side against his body). Now 502 runs 82D46F68's checks. The box is pushed 9.4 m lying on its side, released
+  with RB, no bail (stills: side-session notes bug-stuff-rb-grab-after.jpg).

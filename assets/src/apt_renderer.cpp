@@ -4,7 +4,11 @@
 #include <bit>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
+#include <iostream>
 #include <limits>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -296,7 +300,7 @@ AptInstance::Bounds AptInstance::local_bounds() const {
     } else if (c->kind == AptCharacter::Kind::text) {
         const auto& r = c->text.bounds;
         b.add(r.left, r.top);
-        b.add((auto_size_!="none"&&!word_wrap()) ? r.left + text_width() + 2.f * text_gutter : r.right, r.bottom);
+        b.add((auto_size_!="none"&&!multiline()) ? r.left + text_width() + 2.f * text_gutter : r.right, r.bottom);
     } else {
         for (const auto& [d, child] : children_) {
             const auto cb = child->local_bounds();
@@ -355,11 +359,80 @@ void AptInstance::set_text(std::u16string value) {
     literal_blank_line_ = value == u"#";
     if (!value.empty() && value.front() == u'#') value.erase(0, 1);
     text_ = std::move(value);
+    field_string_.reset(); // a native port's text: `text` reads the drawn text back
+    legacy_read_.reset();
     resize_text_anchor(previous_width);
+}
+namespace {
+std::string environment(const char* name) {
+    char* value = nullptr;
+    std::size_t size = 0;
+    std::string out;
+    if (_dupenv_s(&value, &size, name) == 0 && value) out = value;
+    std::free(value);
+    return out;
+}
+}
+AptInstance::TextRule AptInstance::text_rule() {
+    static const TextRule rule = [] {
+        const std::string value = environment("SKATE3_TEXT_RULE");
+        return value == "old" ? TextRule::old : value == "tu3" ? TextRule::tu3 : TextRule::staged;
+    }();
+    return rule;
+}
+// TU3 82CA14D0 (see the header). Which rule draws the string:
+//   authored text ("initial")       TU3's, in every movie
+//   text a script sets ("script")   TU3's in a strict host's movies (AptHost::strict_field_text), else the port's earlier rule
+//                                   (only "ID_" keys found in the tables localized, every other string shown as it is)
+// HOST switches, read once per process: SKATE3_TEXT_RULE (text_rule); SKATE3_TEXT_AUDIT=1 prints, once per movie and string,
+// each string the two rules show differently, with "applied" (TU3's rule drew it) or "kept" (the earlier rule did).
+void AptInstance::set_field_text(std::string_view raw, const std::u16string& wide, std::string_view origin) {
+    const TextRule rule = text_rule();
+    const AptHost* host = player_ ? player_->host() : nullptr;
+    const bool strict = rule == TextRule::tu3 || (rule == TextRule::staged && host && host->strict_field_text());
+    const bool draw_tu3 = strict || (rule == TextRule::staged && origin == "initial");
+    static const bool audit = !environment("SKATE3_TEXT_AUDIT").empty();
+    const AptLocalization* tables = movie_ ? movie_->localization : nullptr;
+    const bool literal = !raw.empty() && raw.front() == '#';
+    std::optional<std::u16string> localized;
+    if (!literal && tables) localized = tables->find(raw);
+    const auto unmarked = [&](std::u16string value) { // the earlier path went through set_text, which drops a leading '#'
+        if (!value.empty() && value.front() == u'#') value.erase(0, 1);
+        return value;
+    };
+    std::u16string before = raw.starts_with("ID_") && localized ? unmarked(*localized) : unmarked(wide);
+    if (origin == "initial" && tables && raw.starts_with("ID_") && !localized) before.clear(); // the earlier authored-text path set nothing then
+    // an empty string stays empty (HOST: nothing is drawn either way, and textWidth stays 0 as before); TU3's path for it is not read
+    const std::u16string tu3 = raw.empty() ? std::u16string() : literal ? wide.substr(1) : localized ? *localized : !tables ? wide : std::u16string(u" ");
+    if (audit) {
+        const auto visible = [](const std::u16string& s) {
+            std::string out;
+            for (const char16_t c : s) if (c != u' ' && c != u'\n' && c != u'\r' && c != u'\t') out += c < 0x80 ? static_cast<char>(c) : '?';
+            return out;
+        };
+        if (visible(before) != visible(tu3)) {
+            static std::set<std::string> seen;
+            const std::string source = movie_ && movie_->asset ? movie_->asset->source : std::string("?");
+            if (seen.insert(source + '\n' + std::string(raw)).second) {
+                std::string path;
+                for (const AptInstance* at = this; at; at = at->parent_) path = "/" + (at->name_.empty() ? std::string("?") : at->name_) + path;
+                const auto ascii = [](const std::u16string& s) { std::string out; for (const char16_t c : s) out += c >= 0x20 && c < 0x7F ? static_cast<char>(c) : '?'; return out; };
+                std::cout << "TEXT_AUDIT " << (localized ? "LOCALIZED" : "BLANK") << ' ' << origin << ' ' << (draw_tu3 ? "applied" : "kept") << ' '
+                          << source << ' ' << path << " raw '" << raw << "' was '" << ascii(before) << "' tu3 '" << ascii(tu3) << "'\n";
+            }
+        }
+    }
+    const bool placed = origin != "initial"; // the authored text is set while the instance is built: no anchor to keep yet
+    const float previous_width = placed ? text_width() + 2.f * text_gutter : 0.f;
+    literal_blank_line_ = raw == "#";
+    text_ = draw_tu3 ? tu3 : before;
+    if (strict) field_string_ = std::string(raw); else field_string_.reset();
+    if (!strict && draw_tu3 && tu3 != before) legacy_read_ = before; else legacy_read_.reset();
+    if (placed) resize_text_anchor(previous_width);
 }
 void AptInstance::resize_text_anchor(float previous_width) {
     const float factor=auto_size_=="center"?.5f:auto_size_=="right"?1.f:0.f;
-    if(factor==0.f||word_wrap())return; // a wrapping field keeps its width (only its height follows the text)
+    if(factor==0.f||multiline())return; // a multiline field keeps its box (82CA14D0 writes x1 = x0 + its own width back)
     const float shift=(previous_width-text_width()-2.f*text_gutter)*factor;
     matrix_.tx+=matrix_.a*shift;matrix_.ty+=matrix_.b*shift;script_matrix_=true;
 }
@@ -417,10 +490,12 @@ std::vector<std::u16string> AptInstance::text_lines() const {
         if(ch==u'\n'||ch==u'\r'){lines.emplace_back();cr=ch==u'\r';continue;}
         cr=false;lines.back().push_back(ch);
     }
-    const float scale=text_scale(),width=c->text.bounds.right-c->text.bounds.left-2.f*text_gutter;
-    // autoSize keeps a word-wrapped field's width (the text wraps, the height grows), as Flash does: popup/sk8popup's 500 px body
-    // wraps the long Create-A-Skater confirmations onto two lines in retail
-    if(!word_wrap()||width<=0)return lines;
+    // RECOVERED (82CA14D0, the multiline branch): a line breaks at its last space once the text from the line start through the
+    // current character measures wider than the field box, x1 - x0 (AptAllocateStringParameters +12 - +4, the authored text
+    // bounds: no gutter), and at '^'. Only bMultiline (+0x1C) selects that loop; bWordWrap is never read (retail movies set the
+    // two together). autoSize keeps the box width: popup/sk8popup's 500 px body wraps the long Create-A-Skater confirmations.
+    const float scale=text_scale(),width=c->text.bounds.right-c->text.bounds.left;
+    if(!multiline()||width<=0)return lines;
     const auto advance=[&](std::u16string_view line){float w=0;for(char16_t ch:line){
         if(formatted.images.contains(ch))w+=48.f*scale-2.f;
         else if(const auto* g=f->metrics.mapped_glyph(static_cast<std::uint16_t>(ch)))w+=glyph_advance(f->metrics,*g)*scale;
@@ -448,12 +523,12 @@ float AptInstance::text_height() const {
     return f->metrics.ascent*text_scale(true);
 }
 unsigned AptInstance::text_max_scroll() const {
-    // A wrapped autoSize field still counts its lines against the height it was made with: sk8popup sizes its body as
-    // maxscroll * bodyLineHeight from a createTextField of height 1 (retail spaces a two-line confirmation for two lines).
-    const auto* f=font();const auto* c=character();if(!f||!c||(auto_size_!="none"&&!word_wrap()))return 1;
-    const float line=f->metrics.line_height*text_scale(true);if(line<=0)return 1;
-    const auto visible=static_cast<unsigned>(std::max(1.f,std::floor((c->text.bounds.bottom-c->text.bounds.top-2.f*text_gutter)/line)));
-    const auto count=static_cast<unsigned>(text_lines().size());return count>visible?count-visible+1:1;
+    // RECOVERED: maxscroll is AptCharacterTextInst::mnMaxScroll, which AptCIH::EnsureStringAllocated (82E59760) copies from the FE
+    // text builder's output +112: the number of laid-out lines (82CA14D0: the multiline loop's count, 1 for a single-line field,
+    // 1 for an empty string). It does not depend on the field height: challenge_info spaces the next section 26 * maxscroll + 10
+    // below a one-line-high description, sk8popup sizes its body as maxscroll * bodyLineHeight.
+    const auto* f=font();const auto* c=character();if(!f||!c||!multiline()||(text_.empty()&&!literal_blank_line_))return 1;
+    return std::max(1u,static_cast<unsigned>(text_lines().size()));
 }
 
 float AptInstance::text_width() const {
@@ -463,7 +538,7 @@ float AptInstance::text_width() const {
     const float scale = text_scale();
     float widest = 0.f, line = 0.f;
     const auto formatted = format_apt_button_text(text_);
-    if (word_wrap()) { // a wrapping field reports its widest wrapped line (Flash textWidth)
+    if (multiline()) { // a multiline field reports its widest laid-out line (Flash textWidth)
         for (const auto& l : text_lines()) {
             float w = 0.f;
             for (char16_t ch : l) {
@@ -513,6 +588,7 @@ AptValue AptPlayer::variable(AptInstance& timeline, std::string_view name) {
 AptValue AptPlayer::global_member(std::string_view name) {
     return script_->get_member(AptValue::of(script_->global()), std::string(name));
 }
+AptValue AptPlayer::global_object() { return AptValue::of(script_->global()); }
 
 AptValue AptPlayer::call_method(const AptValue& object, std::string_view method, std::span<const AptValue> args) {
     auto result = script_->call_method(object, std::string(method), args);
@@ -608,13 +684,10 @@ std::unique_ptr<AptInstance> AptPlayer::create(AptInstance* parent, const AptMov
     inst->ratio_ = p.ratio;
     inst->born_tick_ = tick_;
     if (const auto* c = inst->character(); c && c->kind == AptCharacter::Kind::text) {
+        // the authored text goes through the same rule as a script's `text` (82CA14D0 reads the field's string, whoever set it):
+        // an authored "#" placeholder is a blank literal, an authored id is localized, any other authored text is not drawn
         const auto& initial = c->text.initial_text;
-        if (initial.starts_with("ID_") && m->localization) {
-            if (auto localized = m->localization->find(initial)) inst->text_ = std::move(*localized);
-        } else { // the same FE rule as set_text: a leading '#' marks a literal and is not displayed (an authored "#" placeholder is blank)
-            inst->literal_blank_line_ = initial == "#";
-            inst->text_ = widen(!initial.empty() && initial.front() == '#' ? initial.substr(1) : initial);
-        }
+        inst->set_field_text(initial, widen(initial), "initial");
     }
     if (p.clip_depth > 0) warn("clip-depth masks are not implemented (" + m->asset->source + ")");
     enter(*inst, 0, true);
@@ -696,8 +769,12 @@ void AptPlayer::rebuild_to(AptInstance& inst, std::uint32_t target) {
 void AptPlayer::queue_actions(AptInstance& inst, std::uint32_t frame) {
     const auto* frames = timeline(inst.character());
     if (!frames || frame >= frames->size()) return;
+    // Flash: a frame action that sends its own clip to the frame it is running on does not run again (challenge/
+    // throwdownresults' constructor, run by its root frame action, does mScreen.gotoAndPlay("intro") on that frame; queued
+    // again it would construct the screen forever). Other gotos to the current frame still rerun its actions (core_menu).
     for (const auto& control : (*frames)[frame].controls)
-        if (control.kind == AptControl::Kind::action) pending_.push_back({&inst, control.action_offset});
+        if (control.kind == AptControl::Kind::action && !(running_.instance == &inst && running_.offset == control.action_offset))
+            pending_.push_back({&inst, control.action_offset});
 }
 
 void AptPlayer::advance() {
@@ -738,7 +815,14 @@ void AptPlayer::flush_actions() {
 
 // ------------------------------------------------------------------ frame scripts
 
-void AptPlayer::run_action(AptInstance& self, std::uint32_t offset) { script_->run_frame_action(self, offset); }
+void AptPlayer::run_action(AptInstance& self, std::uint32_t offset) {
+    // ==== merge career-story ==== main's fdfb4f4 and career-story's fe63156 fixed the same throwdownresults freeze; main's
+    // form is kept (queue_actions skips the exact running action, exception-safe), career-story's running_frame_ is dropped
+    const auto outer = running_;
+    running_ = {&self, offset};
+    try { script_->run_frame_action(self, offset); } catch (...) { running_ = outer; throw; }
+    running_ = outer;
+}
 
 // ------------------------------------------------------------------ rendering
 
@@ -754,6 +838,9 @@ double apt_hud_edge_offset() {
     return std::round((1280.0 - shown) / 2.0 - (96.0 - 0.075 * shown));
 }
 double apt_screen_edge_offset() { return std::max(0.0, apt_hud_edge_offset()); }
+namespace { std::string& language_slot() { static std::string language = "english"; return language; } }
+const std::string& apt_language() { return language_slot(); }
+void set_apt_language(std::string language) { language_slot() = std::move(language); }
 
 void AptPlayer::render(std::vector<render::UiVertex>& vertices, std::vector<render::UiBatch>& batches) const {
     emit(*root_, AptMatrix{}, AptColourTransform{}, vertices, batches);
@@ -862,7 +949,9 @@ void AptPlayer::emit(const AptInstance& inst, const AptMatrix& parent_matrix, co
             }
             return w;
         };
-        const float field_width = (inst.auto_size_!="none" && !inst.word_wrap()) ? advance_of(formatted.text) : wrap_width;
+        const float field_width = (inst.auto_size_!="none" && !inst.multiline()) ? advance_of(formatted.text) : wrap_width;
+        // RECOVERED (82CA2118): TU3 draws every laid-out line at top + line x LineHeight; the field height clips nothing (a
+        // one-line-high challenge_info description shows all of its lines, the movie moves the next section down by maxscroll).
         const auto first_line=static_cast<std::size_t>(inst.text_scroll()-1);
         for (std::size_t li = first_line; li < lines.size(); ++li) {
             const float extent = advance_of(lines[li]);
@@ -897,15 +986,7 @@ void AptPlayer::emit(const AptInstance& inst, const AptMatrix& parent_matrix, co
                 float y1 = y0 + g->height * scale_y;
                 const float aw = static_cast<float>(std::max(1u, font->atlas.width)), ah = static_cast<float>(std::max(1u, font->atlas.height));
                 const float u0 = g->u / aw, u1 = (g->u + g->width) / aw;
-                float v0 = g->v / ah, v1 = (g->v + g->height) / ah;
-                // Multiline TextField bounds are the text viewport, including
-                // after AS2 changes scroll. Clip glyph UVs with the geometry.
-                if(inst.word_wrap()&&!(inst.auto_size_!="none")){
-                    const float top=field.bounds.top,bottom=field.bounds.bottom;
-                    if(y1<=top||y0>=bottom){pen+=glyph_advance(font->metrics,*g)*scale;continue;}
-                    const float old_y0=y0,old_y1=y1,old_v0=v0,old_v1=v1;
-                    if(old_y1>old_y0){y0=std::max(y0,top);y1=std::min(y1,bottom);v0=old_v0+(old_v1-old_v0)*(y0-old_y0)/(old_y1-old_y0);v1=old_v0+(old_v1-old_v0)*(y1-old_y0)/(old_y1-old_y0);}
-                }
+                const float v0 = g->v / ah, v1 = (g->v + g->height) / ah;
                 const std::array<std::array<float, 4>, 6> quad{{{x0, y0, u0, v0}, {x1, y0, u1, v0}, {x1, y1, u1, v1},
                                                                 {x0, y0, u0, v0}, {x1, y1, u1, v1}, {x0, y1, u0, v1}}};
                 render::UiBatch batch{static_cast<std::uint32_t>(vertices.size()), 6, false};

@@ -1,4 +1,5 @@
 #include "skate3/skater_spawn.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/rotation_probe.hpp"
 #include "listing_machine.hpp"
 #include <fstream>
@@ -15,7 +16,7 @@ using PartBlock = std::array<std::uint32_t, 24>; // Part bytes 0..95
 void run_82BD4318(listing::Machine& m, PartBlock& part, const PoseWords& requested, const PoseWords& local, BodyWords& body,
                   const InertiaWords& inertia) {
     auto& v = m.v; auto& r = m.r; (void)m.f; // no FPU use
-#include "generated/part_set_transform_82BD4318.inc"
+#include "part_set_transform_82BD4318.inc"
 }
 listing::Machine machine(const SkaterSpawnOps& ops) {
     const auto& o = ops.vector.feature;
@@ -64,7 +65,7 @@ SkaterSpawnOps reference_skater_spawn_candidate() { return {reference_joint_buil
 SkaterSpawnOps rust_policy_skater_spawn_candidate() { return {rust_policy_joint_build_candidate(), rust_dot4}; }
 
 SkaterRigPose SkaterRigPose::read(const std::filesystem::path& path) {
-    std::ifstream in(path);
+    skate3::io::ifstream in(path);
     std::string line;
     if (!std::getline(in, line) || line != "S3RIG01") throw std::runtime_error("Bad skater rig header");
     if (!std::getline(in, line) || line != "REFERENCE RIG_TPOSE") throw std::runtime_error("Skater rig must be RIG_TPOSE");

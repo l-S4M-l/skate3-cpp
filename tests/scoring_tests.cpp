@@ -150,7 +150,8 @@ int main() {
         const auto b = r.values(EventType::sequence_finished);
         CHECK(b.size() == 1 && b[0] > 50.f); // base 50 plus hold points
     }
-    { // spin: with no trick the board yaw counts (82DA8BE0); 150 deg with a 40 deg allowance counts as a 180, 130 does not
+    { // spin: with no trick the board yaw counts (82DA8BE0); 150 deg with a 40 deg allowance counts as a 180, 130 does not.
+      // Sign: TU3's AngleBetweenVectors 8296EC98 makes a positive (right-handed) yaw about Y a NEGATIVE count.
         auto spin = [](float total_deg) {
             Run r; r.ticks(5, ground());
             for (int i = 1; i <= 30; ++i) {
@@ -160,7 +161,28 @@ int main() {
             }
             return r.m.state().spin_180_count;
         };
-        CHECK(spin(150.f) == 1); CHECK(spin(130.f) == 0); CHECK(spin(-150.f) == -1);
+        CHECK(spin(150.f) == -1); CHECK(spin(130.f) == 0); CHECK(spin(-150.f) == 1);
+    }
+    { // HUD feed (PhysOutModule_Hud::Update 82775328 reads): +0x392C / +0x3018 / +0x301C only on air-collector ticks.
+      // A body flip during an announced grab is -1 (back) / +1 (front) (UpdateFlipMetric 82DA8EB8).
+        Run r; r.ticks(5, ground());
+        CHECK(!r.m.state().hud.air_filled);
+        FrameInput a = air("superman"); a.anim_bits = 0x02000000u; a.flipping = true; a.front_flipping = false;
+        r.ticks(20, a);
+        CHECK(r.m.state().hud.air_filled && r.m.state().hud.air_body_flips == -1 && r.m.state().hud.air_spin_180 == 0);
+        a.front_flipping = true; r.ticks(1, a);
+        CHECK(r.m.state().hud.air_body_flips == 1);
+        r.ticks(1, landing(2));
+        CHECK(!r.m.state().hud.air_filled && r.m.state().hud.air_body_flips == 0); // Scoring2 starts from its default copy
+        CHECK(r.m.state().finished.air_body_flips == 1);
+    }
+    { // a cancelled scorable reaches TricksCancelled (AnnounceTrickCancelled 82DA60F0): the air collector exits unscored
+      // into the wipeout collector (82DA8550), and Scoring2 +0x3930 marks a wipeout entered from a sequence-worthy air.
+        Run r; r.ticks(5, ground());
+        r.ticks(20, air("kickflip"));
+        FrameInput w = air(); w.filtered = FilteredState::wipeout; r.ticks(1, w);
+        CHECK(r.count(EventType::trick_cancelled) == 1);
+        CHECK(r.m.state().hud.wipeout_in_sequence && r.m.state().hud.just_entered_wipeout);
     }
     { // frame-rate independence: same gameplay timeline at different render rates -> identical result
         float results[6]; int idx = 0;

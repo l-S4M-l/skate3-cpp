@@ -69,8 +69,9 @@ public:
         return out;
     }
 
-    // bake_cas_clip.py (CASC v2: hierarchy + bind + frames) for a waiting loop.
-    CasAnimation clip(std::string_view clip_name, std::string_view bind_pose) const {
+    // bake_cas_clip.py (CASC v2: hierarchy + bind + frames) for a waiting loop. `trajectory`: bone 0 keeps its authored track
+    // (==== trick guide ==== the ViewScene clips move the skater through the scene: scene/trickguide/*.abin).
+    CasAnimation clip(std::string_view clip_name, std::string_view bind_pose, bool trajectory = false) const {
         const auto& c = frames_->clip(clip_name);
         CasAnimation a;
         a.bones = static_cast<std::uint32_t>(kBones);
@@ -84,7 +85,7 @@ public:
         a.samples.reserve(c.frames.size() * kBones);
         for (const auto& frame : c.frames)
             for (std::size_t b = 0; b < kBones; ++b)
-                a.samples.push_back(b == 0 || (!c.animated.empty() && !c.animated[b]) ? anim::Sqt{} : anim::sqt_from_words(frame[b]));
+                a.samples.push_back((b == 0 && !trajectory) || (!c.animated.empty() && !c.animated[b]) ? anim::Sqt{} : anim::sqt_from_words(frame[b]));
         return a;
     }
 

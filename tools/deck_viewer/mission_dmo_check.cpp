@@ -4,6 +4,7 @@
 // user's parkassets.big (the same lookup as the viewer: catalogue item whose LOD arena id == model id), loads the object and reports its
 // bounds, collision triangle count and the viewer's footprint-centre placement.
 // Usage: skate3_mission_dmo_check PARKASSETS_BIG MISSION_DMOS_TSV [GROUP ...]     (exit 0 + SKIP when an input is absent)
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/object_dropper.hpp"
 
@@ -20,14 +21,14 @@ namespace sa = skate3::assets;
 
 int main(int argc, char** argv) {
     if (argc < 3) { std::printf("usage: %s PARKASSETS_BIG MISSION_DMOS_TSV [GROUP ...]\n", argv[0]); return 2; }
-    if (!std::filesystem::exists(argv[1]) || !std::filesystem::exists(argv[2])) { std::printf("mission DMO check skipped: input absent\n"); return 0; }
+    if (!skate3::io::exists(argv[1]) || !skate3::io::exists(argv[2])) { std::printf("mission DMO check skipped: input absent\n"); return 0; }
     std::set<std::string> groups;
     for (int a = 3; a < argc; ++a) groups.insert(argv[a]);
     const sa::BigArchive archive(argv[1]);
     const auto catalog = sa::load_dropper_catalog(archive);
     std::map<std::uint64_t, const sa::DropperCatalogItem*> by_arena;
     for (const auto& item : catalog) if (item.arena_id && !by_arena.count(item.arena_id)) by_arena[item.arena_id] = &item;
-    std::ifstream in(argv[2]);
+    skate3::io::ifstream in(argv[2]);
     int rows = 0, resolved = 0, failures = 0;
     std::map<std::string, int> unresolved;
     for (std::string line; std::getline(in, line);) {

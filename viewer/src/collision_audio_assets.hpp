@@ -295,7 +295,7 @@ inline const skate3::assets::AttribCollection* ref_collection(const skate3::asse
 
 inline CollisionAudioTuning load_collision_audio_tuning(const std::filesystem::path& db_big) {
     using namespace collision_asset_detail;
-    const auto db = skate3::assets::load_attrib_database(db_big);
+    const auto db_shared = skate3::assets::shared_attrib_database(db_big); const auto& db = *db_shared;
     CollisionAudioTuning out;
     for (const auto& collection : db.collections()) {
         if (collection.class_key != kAudioTrickClass) continue;

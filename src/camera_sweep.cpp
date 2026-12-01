@@ -268,7 +268,14 @@ bool triangle_segment(FatLineHit& out, Vec3 start, Vec3 direction, const std::ar
     return true;
 }
 
+bool line_surface_masked(const LineSurfaceMask& mask, std::uint16_t packed_surface) {
+    const std::uint32_t audio = packed_surface & 0x7Fu, physics = (packed_surface >> 7) & 31u;
+    return (mask[audio >> 5] & (1u << (audio & 31u))) != 0u || (mask[3] & (1u << physics)) != 0u;
+}
 std::optional<FatLineHit> fat_line_query(const CollisionWorld& world, Vec3 start, Vec3 end, float radius) {
+    return fat_line_query(world, start, end, radius, nullptr);
+}
+std::optional<FatLineHit> fat_line_query(const CollisionWorld& world, Vec3 start, Vec3 end, float radius, const LineSurfaceMask* mask) {
     if (!std::isfinite(radius) || radius < 0.f) return std::nullopt;
     const Vec3 delta = sub(end, start);
     const float span = std::max({std::fabs(delta.x), std::fabs(delta.y), std::fabs(delta.z)});
@@ -282,6 +289,7 @@ std::optional<FatLineHit> fat_line_query(const CollisionWorld& world, Vec3 start
         const Triangle& t = triangles[index];
         FatLineHit hit;
         if (!triangle_segment(hit, start, delta, t.points, radius, 0.f)) continue;
+        if (mask && line_surface_masked(*mask, t.surface)) continue; // 82771B60: the mask test follows the hit
         float f = -hit.fraction >= 0.f ? 0.f : hit.fraction;
         f = 1.f - f >= 0.f ? f : 1.f;
         if (f < best) { best = f; hit.fraction = f; hit.triangle = index; result = hit; }

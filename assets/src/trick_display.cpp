@@ -53,7 +53,7 @@ AptValue TrickDisplayScreen::global(std::string_view name){
 }
 AptValue TrickDisplayScreen::invoke(const AptValue& object,std::string_view method,std::span<const AptValue> args){
     if(object.text=="_global.ScreenManager"&&method=="OnLoaded"){if(args.size()>1)screen_=args[1];return {};}
-    if(object.text=="_global.FELanguage"&&method=="GetLanguage")return AptValue::of("english");
+    if(object.text=="_global.FELanguage"&&method=="GetLanguage")return AptValue::of(apt_language());
     if(object.text=="_global.HUDComponents"&&method=="TrickDisplay_GetSequenceMultiplier")return AptValue::of(input_.multiplier);
     if(object.text=="_global.Tricks"){
         if(method=="GetLineTimerMaxPoints")return AptValue::of(input_.line_capacity);

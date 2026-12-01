@@ -101,7 +101,9 @@ def main() -> None:
         raise SystemExit(__doc__)
     game, vgmstream, out = (Path(value).resolve() for value in sys.argv[1:4])
     BANK = sys.argv[4] if len(sys.argv) == 5 else BANK
-    if BANK not in ("Sk8_Air_Flip_Tricks.abk", "Foley_Cloth.abk", "GRINDS.abk", "FOOT_DRAG.abk", "Brd_Squeaks.abk", "WHEEL_SKID_BANK.abk", "fstep_skateshoe1_sm.abk", "board_scrapes.abk"):
+    if BANK not in ("Sk8_Air_Flip_Tricks.abk", "Foley_Cloth.abk", "GRINDS.abk", "FOOT_DRAG.abk", "Brd_Squeaks.abk", "WHEEL_SKID_BANK.abk", "fstep_skateshoe1_sm.abk", "board_scrapes.abk",
+                    "sense_of_speed.abk", "Seams_Bank.abk", "Rolling_Rattles.abk", "Bodyslide.abk", "clothes_flap.abk",
+                    "Treatments.abk"):
         raise SystemExit(f"unsupported player AEMS bank: {BANK}")
     if "private" not in {part.lower() for part in out.parts}:
         raise SystemExit("Decoded game audio must stay under private/")
@@ -112,7 +114,10 @@ def main() -> None:
     target_name = {"Sk8_Air_Flip_Tricks.abk": "flip-tricks", "Foley_Cloth.abk": "cloth-tricks",
                    "GRINDS.abk": "grinds", "FOOT_DRAG.abk": "foot-drag", "Brd_Squeaks.abk": "squeaks",
                    "WHEEL_SKID_BANK.abk": "wheel-skid", "fstep_skateshoe1_sm.abk": "footsteps",
-                   "board_scrapes.abk": "board-scrapes"}.get(BANK)
+                   "board_scrapes.abk": "board-scrapes",
+                   "sense_of_speed.abk": "sense-of-speed", "Seams_Bank.abk": "seams", "Rolling_Rattles.abk": "rolling-rattles",
+                   "Bodyslide.abk": "body-slide", "clothes_flap.abk": "clothes-flap",
+                   "Treatments.abk": "treatments"}.get(BANK)
     if target_name is None:
         raise SystemExit(f"no output-directory mapping for {BANK}")
     target = out / target_name

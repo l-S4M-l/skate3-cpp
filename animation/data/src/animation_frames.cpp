@@ -110,9 +110,15 @@ public:
         // bone-length translations in every RAW record of the hand banks.
         for (std::size_t channel = 0; channel < channels_; ++channel) {
             SqtWords value{one, one, one, zero, zero, zero, one, zero, zero, zero};
-            // No stock RAW record carries scale channels or compressed translations;
-            // their layout is not recovered, so they are refused rather than guessed.
-            if (has(channel, 0)) fail("RAW scale channels are not recovered");
+            // Scale (masks words 0/1): three f32, uncompressed, before the channel's rotation. Only the cutscene clips
+            // of scene.big carry it (the face part of the marquee / CAC characters). RECOVERED from the frame sizes
+            // (02_PassesBaton_Reda1 part 16: 684 = 8 x 12 + 18 x 16 + 25 x 12) and checked on those clips: with the
+            // scale first every rotation that follows is a unit quaternion (skate3_clip_bank_list --decode).
+            // Compressed translations stay refused: no clip the game plays here needs them.
+            if (has(channel, 0)) {
+                const std::size_t at = take(12);
+                for (std::size_t i = 0; i < 3; ++i) value[i] = reader_.u32(at + i * 4);
+            }
             if (has(channel, 2)) {
                 if (compressed_quaternion_) {
                     const auto q = raw_quaternion(reader_.u32(take(4)));
@@ -170,8 +176,20 @@ Frames decode_parts(const abin::Bank& bank, const std::vector<abin::PartEntry>& 
     std::vector<Pending> pending;
     std::vector<bool> assigned(bones, false);
     const bool leading = coverage == PartCoverage::leading;
+    // Which hierarchy part a clip part is for. Positional, except for a clip with fewer parts than the hierarchy whose
+    // count is the number of hierarchy parts with flag bit 0 set: then clip part k is the k-th flagged part. RECOVERED from
+    // the cutscene character clips of scene.big (17 parts; their hierarchy has 18, HELPERBONES with flags 0: the twist
+    // helpers are procedural); the stock banks have every flag set or fewer flagged parts than this rule needs.
+    std::vector<std::size_t> layout_of(parts.size());
+    for (std::size_t i = 0; i < parts.size(); ++i) layout_of[i] = i;
+    if (coverage != PartCoverage::full && parts.size() < hierarchy->parts.size()) {
+        std::vector<std::size_t> flagged;
+        for (std::size_t i = 0; i < hierarchy->parts.size(); ++i)
+            if (hierarchy->parts[i].flags & 1u) flagged.push_back(i);
+        if (flagged.size() == parts.size()) layout_of = flagged;
+    }
     for (std::size_t i = 0; i < parts.size(); ++i) {
-        const abin::HierarchyPart& layout = hierarchy->parts[i];
+        const abin::HierarchyPart& layout = hierarchy->parts[layout_of[i]];
         const auto& part = parts[i].part;
         if (!part && leading) break;
         if (!part) fail("Required stock animation part is absent");
@@ -342,6 +360,12 @@ const ClipFrames& AnimationFrames::clip(std::string_view name) const {
     if (it == clips_.end()) fail("Missing stock animation clip " + std::string(name));
     detail::LazyRecord<ClipFrames>& entry = *it->second;
     return resolve(entry, [&] { return decode_clip(*banks_[entry.bank], entry.offset, coverage_); });
+}
+
+ClipFrames AnimationFrames::decode(std::string_view name) const {
+    const auto it = clips_.find(abin::to_ascii_upper(name));
+    if (it == clips_.end()) fail("Missing stock animation clip " + std::string(name));
+    return decode_clip(*banks_[it->second->bank], it->second->offset, coverage_);
 }
 
 const ReferencePose& AnimationFrames::reference_pose(std::uint64_t source_offset) const {

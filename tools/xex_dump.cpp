@@ -1,27 +1,42 @@
-// Optional, research-only: use the installed SDK to apply the sidecar XEXP.
-// No recompiled game code is linked into skate3_core or skate3_lab.
-#if defined(_MSC_VER) && !defined(__clang__)
-#include <cmath>
-// SDK headers spell the standard NaN predicate as a Clang builtin. This is
-// compile compatibility for the image-dump tool, not guest execution math.
-#define __builtin_isnan std::isnan
-#endif
-#include <rex/runtime.h>
-#include <rex/system/user_module.h>
-#include <rex/system/xex_module.h>
-#include <fstream>
-#include <iostream>
+// SPDX-License-Identifier: GPL-3.0-only
+// skate3_xex_dump GAME_DIRECTORY OUTPUT.bin: maps GAME_DIRECTORY/default.xex with GAME_DIRECTORY/default.xexp (the TU3
+// update, when present) through the in-repo XEX2 reader (xex/, research/XEX_READER.md) and writes the image. The build's
+// TU3 code generation reads it (tools/setup/generate_tu3_code.py). The guest code is never run.
+#include "skate3/io/long_path.hpp"
+#include "skate3/xex/xex_image.hpp"
+#include <cstdio>
+#include <filesystem>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
+    skate3::io::ifstream input(path, std::ios::binary);
+    if (!input) throw std::runtime_error("cannot open " + path.string());
+    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+}
+
 int main(int argc, char** argv) {
-    if (argc != 3) { std::cerr << "Usage: skate3_xex_dump GAME_DIRECTORY OUTPUT.bin\n"; return 2; }
-    rex::Runtime runtime(argv[1]);
-    rex::RuntimeConfig config; config.tool_mode = true;
-    if (runtime.Setup(std::move(config)) != 0 || runtime.LoadXexImage("game:\\default.xex") != 0) return 1;
-    auto module = runtime.kernel_state()->GetExecutableModule();
-    if (!module || !module->xex_module()) return 1;
-    auto* xex = module->xex_module();
-    const auto base = xex->base_address(), size = xex->image_size();
-    std::ofstream output(argv[2], std::ios::binary);
-    output.write(reinterpret_cast<const char*>(runtime.memory()->TranslateVirtual(base)), size);
-    std::cout << "IMAGE_DUMP base=" << std::hex << base << " size=" << size << '\n';
-    return output ? 0 : 1;
+    if (argc != 3) {
+        std::fprintf(stderr, "Usage: skate3_xex_dump GAME_DIRECTORY OUTPUT.bin\n");
+        return 2;
+    }
+    try {
+        const std::filesystem::path directory = argv[1];
+        const auto xex = read_file(directory / "default.xex");
+        std::vector<std::uint8_t> patch;
+        if (skate3::io::is_regular_file(directory / "default.xexp")) patch = read_file(directory / "default.xexp");
+        const auto image = skate3::xex::map_xex(xex, patch);
+        skate3::io::ofstream output(std::filesystem::path(argv[2]), std::ios::binary);
+        output.write(reinterpret_cast<const char*>(image.bytes.data()), static_cast<std::streamsize>(image.bytes.size()));
+        if (!output) throw std::runtime_error(std::string("cannot write ") + argv[2]);
+        std::printf("IMAGE_DUMP base=%x size=%zx\n", image.base_address, image.bytes.size());
+        return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "skate3_xex_dump: %s\n", error.what());
+        return 1;
+    }
 }

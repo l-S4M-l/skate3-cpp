@@ -1,0 +1,11 @@
+# Deck viewer scripted input (HOST automation, see script_input.hpp).
+# ==== trick analyzer ==== the switch half of trick_analyzer.txt: an ollie with a short left-stick spin lands a 180 and
+# rolls fakie (spin180_16.txt); the fakie roll ends in Turning.Switch.NoPush (the board flips under the skater, ~75..100
+# ticks after the landing: riding switch); then crouch and kickflip riding switch.
+0    hold A 90
+120  right 0 -1 30
+150  flick Ollie
+160  left 1 0 16
+330  right 0 -1 30
+360  flick Kickflip
+520  end

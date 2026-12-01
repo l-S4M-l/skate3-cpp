@@ -1,4 +1,5 @@
 #include "skate3/anim/input/gesture.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/anim/input/native_math.hpp"
 #include <algorithm>
 #include <charconv>
@@ -303,7 +304,7 @@ std::vector<GesturePattern> parse_gesture_patterns(std::string_view source) {
 }
 
 std::vector<GesturePattern> load_gesture_patterns(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    skate3::io::ifstream in(path, std::ios::binary);
     if (!in) throw std::invalid_argument("Cannot read " + path.string());
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     try {
@@ -366,6 +367,7 @@ std::vector<GestureEvent> GestureInput::publish(std::array<std::array<float, 2>,
         const std::array<float, 2> raw{axes[s][0], -axes[s][1]};
         for (std::size_t c = 0; c < 2; ++c) samples[s][c] = std::fabs(raw[c]) < bits(0x3dcccccd) ? 0.0f : raw[c];
     }
+    samples_ = samples; // ==== trick analyzer ====
     std::vector<GestureEvent> events;
     bool held = false;
     for (const unsigned stick : {1u, 0u}) {

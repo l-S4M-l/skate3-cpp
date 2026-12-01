@@ -5,6 +5,7 @@ extern "C" {
 #include "lauxlib.h"
 }
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <initializer_list>
 #include <cmath>
@@ -75,9 +76,9 @@ struct Script {
     }
     static void push_native(lua_State* l,const NativeValue& v){
         if(std::holds_alternative<bool>(v))lua_pushboolean(l,std::get<bool>(v));
-        else if(std::holds_alternative<double>(v))lua_pushnumber(l,std::get<double>(v));
+        else if(std::holds_alternative<double>(v))lua_pushnumber(l,static_cast<lua_Number>(std::get<double>(v)));
         else if(std::holds_alternative<std::string>(v)){const auto& s=std::get<std::string>(v);lua_pushlstring(l,s.data(),s.size());}
-        else if(const auto* t=std::get_if<std::map<std::string,double>>(&v)){lua_newtable(l);for(const auto& [k,n]:*t){lua_pushlstring(l,k.data(),k.size());lua_pushnumber(l,n);lua_rawset(l,-3);}}
+        else if(const auto* t=std::get_if<std::map<std::string,double>>(&v)){lua_newtable(l);for(const auto& [k,n]:*t){lua_pushlstring(l,k.data(),k.size());lua_pushnumber(l,static_cast<lua_Number>(n));lua_rawset(l,-3);}}
         else lua_pushnil(l);
     }
     // -1 missing telemetry, -2 host exception, else the number of values pushed.
@@ -124,7 +125,7 @@ struct Script {
             if(api==generic_value){
                 const auto it=p.frame->values.find(key);
                 if(it==p.frame->values.end())return luaL_error(l,"missing gameplay telemetry %s",key);
-                if(p.frame->booleans.contains(key))lua_pushboolean(l,it->second!=0.0);else lua_pushnumber(l,it->second);return 1;
+                if(p.frame->booleans.contains(key))lua_pushboolean(l,it->second!=0.0);else lua_pushnumber(l,static_cast<lua_Number>(it->second));return 1;
             }
             if(p.sequence_gated&&std::string_view(key)=="Tricks.DidSpecificTrick"&&p.frame->sequence_tricks){
                 lua_pushboolean(l,p.frame->sequence_tricks->contains(luaL_checkstring(l,1)));
@@ -134,7 +135,7 @@ struct Script {
             if(it==p.frame->memberships.end())return luaL_error(l,"missing gameplay telemetry %s",key);
             lua_pushboolean(l,it->second.contains(luaL_checkstring(l,1)));return 1;
         }
-        if(api==group_points){lua_pushnumber(l,p.shared->point_requirement);return 1;}
+        if(api==group_points){lua_pushnumber(l,static_cast<lua_Number>(p.shared->point_requirement));return 1;}
         if(api==group_completed){lua_pushnumber(l,static_cast<lua_Number>(p.shared->completed_objectives));return 1;}
         if(api==group_reset){
             if(!queue_flow_change(*p.shared,api,0))return luaL_error(l,"objective group reset failed");
@@ -175,10 +176,12 @@ struct Script {
             if(!std::isfinite(n)||n<0||n>9007199254740991.0||std::floor(n)!=n)return luaL_error(l,"trigger GUID requires an exact decimal string");
             id=static_cast<std::uint64_t>(n);
         }else return luaL_error(l,"trigger GUID must be string or exact number");
-        const char* label=luaL_checkstring(l,2);const std::string_view full(label);const auto separator=full.find('|');
-        if(separator==std::string_view::npos||full.substr(0,separator)!=p.mission->district)return luaL_error(l,"trigger district mismatch");
+        // ==== career story ==== the second argument is the editor's "<district>|<volume name>" label. TU3 looks the volume up by
+        // its id alone (ObjectiveTrigger.EnteredVolume 0x82C65438: the objective's entered-volume list of ids), and some DLC records
+        // carry another district's label (otl_mmcn_01_gap_01_0), so the label no longer has to match: the id decides.
+        (void)luaL_checkstring(l,2);
         const Volume* volume=nullptr;for(const auto& v:p.mission->volumes)if(v.id==id){volume=&v;break;}
-        if(!volume||full.substr(separator+1)!=volume->name)return luaL_error(l,"unresolved trigger GUID/name pair");
+        if(!volume)return luaL_error(l,"unresolved trigger GUID");
         if(!volume->supported)return luaL_error(l,"authored trigger query disabled: %s",volume->unsupported_reason.c_str());
         const auto* set=api==in_volume?p.inside:p.entered;
         lua_pushboolean(l,set->find(id)!=set->end());return 1;
@@ -331,6 +334,17 @@ struct Script {
         lua_settop(lua,0);frame=nullptr;inside=entered=nullptr;return result;
     }
 };
+// The predicate text with comments, blanks and semicolons removed is `return true` (optionally in a do ... end block).
+bool always_true(const std::string& source){
+    std::string bare;bare.reserve(source.size());
+    for(std::size_t i=0;i<source.size();++i){
+        if(source[i]=='-'&&i+1<source.size()&&source[i+1]=='-'){while(i<source.size()&&source[i]!='\n')++i;continue;}
+        const unsigned char c=static_cast<unsigned char>(source[i]);
+        if(std::isspace(c)||c==';')continue;
+        bare.push_back(static_cast<char>(c));
+    }
+    return bare=="doreturntrueend"||bare=="returntrue";
+}
 struct ObjectiveGroupRuntime {
     const Mission& definition;
     Shared shared;
@@ -339,6 +353,7 @@ struct ObjectiveGroupRuntime {
     std::vector<bool> script_disabled;
     std::vector<std::uint32_t> group;               // the objective group, in authored order
     bool authored{};
+    bool evaluate{true};                            // ==== career story ==== Objectives.SetEvaluationStatus
     double points{};
     std::set<std::uint64_t> previous;
     std::optional<Point> previous_position; // the last tick's tracked point (the swept trigger overlap)
@@ -478,7 +493,7 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
     for(auto i:im.group)if(std::find(live.begin(),live.end(),i)==live.end()){PredicateResult r;r.objective=im.definition.objectives[i].name;results.push_back(std::move(r));}
     for(auto i:live)im.entered_since[i].insert(entered.begin(),entered.end());
     const auto finished_score=frame.values.find("ObjectivePoints.GetFinishedSequenceScore");
-    bool banked_this_tick=false;
+    bool banked_this_tick=false,not_enough_reported=false;
     for(auto i:live){
         if(!is_live(i))continue;
         const auto& objective=im.definition.objectives[i];auto& script=*im.scripts[i];
@@ -510,7 +525,12 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
             if(failed||!is_live(i))continue;
         }
         auto r=script.run(0,objective.name,frame,inside,entered_list);
-        const bool done=r.error.empty()&&r.value.value_or(false);
+        // ==== career story ==== a predicate that is only `return true` (1up_sequence_anywhere: "a landed sequence, anywhere").
+        // TU3 does not poll: EvaluateCompletionObjetive 0x82C6E4B0 runs on an evaluation trigger, for these the SequenceComplete
+        // pass of OnSequenceComplete 0x82C6DB50. Polled every tick it would complete at once and again after every reset, so here
+        // it counts on the tick a sequence is landed, in the challenges whose graph groups the list itself (INFERRED: the objective's own trigger set is not read from the data).
+        const bool done=r.error.empty()&&r.value.value_or(false)&&
+            (!(im.definition.graph_group&&always_true(objective.source))||(frame.sequence_completed.value_or(false)&&!frame.wiping_out.value_or(false)));
         results.push_back(std::move(r));
         if(im.apply_flow_changes())break;
         if(!is_live(i))continue;
@@ -522,6 +542,11 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
                 banked_this_tick=true;
             }
             const bool last=im.shared.completed_objectives+1==im.group.size();
+            // ==== career story ==== a banked score that does not reach the requirement: didnotgetenoughpoints (once per banked sequence)
+            if(last&&banked_this_tick&&!not_enough_reported&&im.points<im.shared.point_requirement){
+                not_enough_reported=true;
+                im.events.push_back(RuntimeEvent{objective.name,std::string(),PresentationEvent{kNotEnoughPointsEvent,std::string(),std::string()}});
+            }
             if(!last||im.points>=im.shared.point_requirement){
                 im.status[i]=ObjectiveStatus::complete;
                 ++im.shared.completed_objectives;
@@ -595,10 +620,45 @@ void ObjectiveRuntime::reset_objective(std::size_t objective){
     group.activate_group();
 }
 void ObjectiveRuntime::reset(){impl_=std::make_unique<Impl>(impl_->definition);}
+// ==== career story ==== group-level access (runtime.hpp)
+namespace {
+ObjectiveGroupRuntime* group_at(ObjectiveGroupRuntime& owned,std::vector<std::unique_ptr<ObjectiveGroupRuntime>>& killed_it,std::size_t group){
+    if(group==0)return &owned;
+    return group-1<killed_it.size()?killed_it[group-1].get():nullptr;
+}
+}
+std::size_t ObjectiveRuntime::group_count()const{return 1+impl_->killed_it.size();}
+const std::vector<std::uint32_t>& ObjectiveRuntime::group_objectives(std::size_t group)const{
+    static const std::vector<std::uint32_t> none;
+    const auto* g=group_at(impl_->owned,impl_->killed_it,group);
+    return g?g->group:none;
+}
+ObjectiveStatus ObjectiveRuntime::group_status(std::size_t group,std::size_t objective)const{
+    const auto* g=group_at(impl_->owned,impl_->killed_it,group);
+    return g&&objective<g->status.size()?g->status[objective]:ObjectiveStatus::disabled;
+}
+void ObjectiveRuntime::set_group_status(std::size_t group,std::size_t objective,ObjectiveStatus status){
+    auto* g=group_at(impl_->owned,impl_->killed_it,group);
+    if(!g||objective>=g->status.size()||g->status[objective]==status)return;
+    if(g->status[objective]==ObjectiveStatus::complete&&g->shared.completed_objectives)--g->shared.completed_objectives;
+    g->status[objective]=status;
+    if(status==ObjectiveStatus::complete){++g->shared.completed_objectives;g->activate_group();} // OnObjectiveCompleted 0x82C6F7D8
+}
+void ObjectiveRuntime::reset_group(std::size_t group){if(auto* g=group_at(impl_->owned,impl_->killed_it,group))g->reset_group();}
+void ObjectiveRuntime::set_group_evaluation(std::size_t group,bool on){if(auto* g=group_at(impl_->owned,impl_->killed_it,group))g->evaluate=on;}
+double ObjectiveRuntime::group_points(std::size_t group)const{const auto* g=group_at(impl_->owned,impl_->killed_it,group);return g?g->points:0.0;}
+void ObjectiveRuntime::add_group_points(std::size_t group,double points){if(auto* g=group_at(impl_->owned,impl_->killed_it,group))g->points+=points;}
+void ObjectiveRuntime::set_group_point_requirement(std::size_t group,std::uint32_t points){if(auto* g=group_at(impl_->owned,impl_->killed_it,group))g->shared.point_requirement=points;}
+std::vector<RuntimeEvent> ObjectiveRuntime::take_group_events(std::size_t group){
+    auto* g=group_at(impl_->owned,impl_->killed_it,group);
+    return g?std::exchange(g->events,{}):std::vector<RuntimeEvent>{};
+}
 std::vector<PredicateResult> ObjectiveRuntime::update(const Frame& frame){
     for(float coordinate:frame.position)if(!std::isfinite(coordinate))throw std::invalid_argument("Nonfinite mission position telemetry");
-    auto results=impl_->owned.update(frame);
+    std::vector<PredicateResult> results;
+    if(impl_->owned.evaluate)results=impl_->owned.update(frame);
     for(const auto& group:impl_->killed_it){
+        if(!group->evaluate)continue;
         auto more=group->update(frame);
         for(auto& result:more)results.push_back(std::move(result));
     }

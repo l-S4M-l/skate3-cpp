@@ -9,7 +9,7 @@ using listing::zero_line; using listing::V;
 
 void run_82D93618(listing::Machine& m, const GroundJumpInputs& in, GroundJumpWords& out) {
     auto& v = m.v; auto& r = m.r; auto& f = m.f;
-#include "generated/ground_jump_82D93618.inc"
+#include "ground_jump_82D93618.inc"
 }
 void copy_bytes(std::array<std::uint32_t, 425>& to, unsigned to_byte, const PhysicsJumpLayout& from, unsigned from_byte, unsigned bytes) {
     for (unsigned i = 0; i < bytes / 4; ++i) to.at(to_byte / 4 + i) = from.at(from_byte / 4 + i);

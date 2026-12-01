@@ -11,6 +11,7 @@
 // Port of skate-3-rust-engine crates/skate-data/src/skate_map.rs (GPL-3.0).
 // See skate_map.hpp for provenance and what the format does/doesn't preserve.
 #include "skate3/assets/skate_map.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/zlib_inflate.hpp"
 #include <algorithm>
 #include <functional>
@@ -455,7 +456,7 @@ SkateMap load_skate_map(const std::filesystem::path& path, const SkateLoadOption
         const void* view=nullptr;
         ~Mapping(){if(view)UnmapViewOfFile(view);if(mapping)CloseHandle(mapping);if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);}
     } mapped;
-    mapped.file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    mapped.file=CreateFileW(skate3::io::long_path(path).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(mapped.file==INVALID_HANDLE_VALUE)throw std::runtime_error("SKATE: cannot open "+path.string());
     LARGE_INTEGER length{};
     if(!GetFileSizeEx(mapped.file,&length)||length.QuadPart<=0)throw std::runtime_error("SKATE: invalid file size for "+path.string());
@@ -465,7 +466,7 @@ SkateMap load_skate_map(const std::filesystem::path& path, const SkateLoadOption
     if(!mapped.view)throw std::runtime_error("SKATE: cannot view "+path.string());
     const auto bytes=std::span<const std::uint8_t>(static_cast<const std::uint8_t*>(mapped.view),static_cast<std::size_t>(length.QuadPart));
 #else
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    skate3::io::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) throw std::runtime_error("SKATE: cannot open " + path.string());
     const auto size = static_cast<std::size_t>(file.tellg());
     std::vector<std::uint8_t> bytes(size);

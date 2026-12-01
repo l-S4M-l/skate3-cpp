@@ -28,6 +28,7 @@ struct CasOriginalStats {
     std::size_t candidates = 0;    // candidate RX2 files read
     std::size_t decoded = 0;       // candidates of the right size decoded for the comparison
     std::uint64_t rgba_bytes = 0, original_bytes = 0; // the matched textures' RGBA (level 0) and stored bytes (all levels)
+    std::size_t memo = 0;          // HOST (loading times): textures whose result an earlier load of this process had already found
     double ms = 0;
     std::vector<std::string> unmatched; // "<material> <channel> <w>x<h>"
 };

@@ -192,7 +192,7 @@ def adapt(name,meta,source):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('bundle',type=Path);p.add_argument('output',type=Path);a=p.parse_args()
-    if a.output.parent.parts[-2:]!=('src','generated'):raise ValueError('Output must be private src/generated')
+    if a.output.parent.name!='generated':raise ValueError('Output must be an ignored generated folder (generated/ in a build folder, or src/generated)')
     declarations=set();code=[];proof=[]
     for name in PROGRAMS:
         d,c,r=adapt(name,json.loads((a.bundle/(name+'.bindings.json')).read_text()),(a.bundle/(name+'.glsl')).read_text())

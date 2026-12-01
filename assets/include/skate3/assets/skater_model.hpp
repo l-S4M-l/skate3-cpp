@@ -17,6 +17,8 @@ struct SkaterMaterial {
     bool dynamic_lit = false;
     bool hair_passes = false; // original hair coverage: back-facing then front-facing blend
     bool native_frame = false;
+    // Last on purpose: materials are brace-initialised positionally (cas_part_geometry.cpp); HOST presentation, not stored.
+    bool blend_depth_write = false; // TU3 cac_alpha: alpha blended AND depth written (depth state 8307DDAC), drawn before the other blends
 };
 
 // Local renderer bundle produced from owned assets/GLB. It preserves geometry,
@@ -55,6 +57,16 @@ struct SkaterModel {
         std::vector<std::array<float, 4>> weights;       // per vertex, normalized
     };
     std::optional<Skin> skin; // S3SKTR04
+    // ==== cloth / hair ==== (skate3/assets/ropa.hpp, research/CLOTH_HAIR.md) a part TU3 simulates with ROPA (a `*_ropa` material):
+    // its vertex range in this model, the r2b it reads and what ClothInit / the skinning job take from its vertices. Not stored in
+    // the bundle: the run-time builders write it beside the bundle (ropa::save_cloth_parts) and the viewer reads it back.
+    struct ClothPart {
+        std::uint64_t key{};                          // the part model's id (RW4 0x00EB000D +0x80): data/ropa2/0x<key>.r2b
+        std::uint32_t first_vertex{}, vertex_count{};
+        std::vector<std::uint16_t> particle;           // per vertex: the position element's w (its particle)
+        std::vector<std::array<float, 3>> normal;      // per vertex: the authored normal (the driver normal the skinning job skins)
+    };
+    std::vector<ClothPart> cloth;
 };
 
 SkaterModel load_skater_model(const std::filesystem::path&);

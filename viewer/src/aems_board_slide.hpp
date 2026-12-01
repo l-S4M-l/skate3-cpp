@@ -58,6 +58,7 @@ public:
               return archive.read(*entry);
           }()), samples_(load_aems_flip_samples(bank_, decoded, 0)), voices_(samples_, gain),
           patch_(bank_, "c_board_slide", 0), base_gain_(std::clamp(gain, 0.f, 1.f)) {
+        patch_.use_engine(audiofiles, "data/audio/board_scrapes.abk");
         output_ = std::make_unique<WinMmStereoBlockOutput>([this](auto& block) { render(block); });
     }
     void set_user_gain(float gain) {

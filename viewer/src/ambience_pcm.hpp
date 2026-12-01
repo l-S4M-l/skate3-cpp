@@ -4,6 +4,7 @@
 // Host gain/send ramps and shared bus effects remain unported.
 #pragma once
 #include "aems_iir2.hpp"
+#include "skate3/io/long_path.hpp"
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -20,9 +21,9 @@ struct AmbiencePcm {
     bool looped{};
     std::size_t frames() const {return data.size()/5;}
     static AmbiencePcm load(const std::filesystem::path& path) {
-        std::ifstream f(path,std::ios::binary);
+        skate3::io::ifstream f(path,std::ios::binary);
         if(!f) throw std::runtime_error("Missing ambience WAV: "+path.string());
-        std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(f)),{});
+        std::vector<std::uint8_t> bytes=skate3::io::read_rest(f);
         auto le=[&](std::size_t at,std::size_t n) {
             if(at>bytes.size() || n>bytes.size()-at) throw std::runtime_error("Truncated ambience WAV");
             std::uint32_t v=0;for(std::size_t i=0;i<n;++i)v|=std::uint32_t(bytes[at+i])<<(i*8);return v;
@@ -44,9 +45,9 @@ struct AmbiencePcm {
         for(std::size_t at=data_at;at<data_at+data_size;at+=2)
             pcm.data.push_back(std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(le(at,2))));
         auto metadata=path;metadata.replace_extension(".s3loop");
-        std::ifstream loop(metadata,std::ios::binary);
+        skate3::io::ifstream loop(metadata,std::ios::binary);
         if(!loop) throw std::runtime_error("Missing ambience loop metadata: "+metadata.string());
-        bytes.assign(std::istreambuf_iterator<char>(loop),{});
+        bytes=skate3::io::read_rest(loop);
         if(bytes.size()!=20 || le(0,4)!=0x4c413353u || le(4,4)!=0x31303050u)
             throw std::runtime_error("Invalid ambience loop metadata");
         pcm.loop_start=le(8,4);pcm.looped=le(16,4)!=0;

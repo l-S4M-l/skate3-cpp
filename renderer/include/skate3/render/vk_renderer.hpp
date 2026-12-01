@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -159,6 +160,11 @@ struct FrameParams {
     // pass. Already in world space, material ids already rebased. Copied into the
     // current frame's host-coherent buffer after its fence; no simulation writes.
     std::span<const assets::SkateVertex> board_vertices;
+    // Optional (research/PERFORMANCE.md): the ranges [first, count) of board_vertices written since the host's previous draw call
+    // that took them. With board_vertex_changes_known the renderer copies only those ranges (plus what changed while the frame
+    // slot's buffer was in flight) instead of all of board_vertices; the buffer contents are the same either way.
+    std::span<const std::pair<std::uint32_t, std::uint32_t>> board_vertex_changes;
+    bool board_vertex_changes_known = false;
     // Per extra actor instance of the stream (VisualMapData::actor_instances order): whether it is posed this frame (a hidden one's slice
     // holds collapsed vertices) and the world box of its posed vertices. The renderer leaves out hidden instances and those outside the
     // view (scene: the camera frustum + anti-frustums) or a cascade tile (x / y planes): TU3's per-entity scene / CSM culls
@@ -221,8 +227,14 @@ struct FrameParams {
     // open world's fast uber applies lerp(identity, rows) to its scene x 1.41 + bloom (HOST: TU3 switches to set 4414 there).
     float killed_it_mix = 0.f;
     std::array<std::array<float, 4>, 3> killed_it_rows{};
-    // Used while park_items.skatepark is set, bloom runs (enabled or native_output) and map_view is lit; otherwise the fast uber.
+    // Used while park_items.skatepark (or ice_postfx) is set, bloom runs (enabled or native_output) and map_view is lit; otherwise
+    // the fast uber.
     ParkPostFxParams park_postfx;
+    // ==== replay-camera-menu ==== the ICE editor's post-effect set: PostFX 0x827F4D28 picks 4414 (0x113E) while
+    // ICELITEManager::IsEditorOn (the Replay Editor) and clears 0x10; 827F50B0 runs the same passes as park set 286 (bloom 4, visualfx
+    // 0x100, effect 8, full uber 2; bits 0x20 / 0x1000 have no branch there). The park post effects run with park_postfx's constants
+    // (the host overrides the colour matrix rows from the take). Green Screen: (set & ~0x17) | 2 = no bloom (bloom.enabled false).
+    bool ice_postfx = false;
     // SetParameters_MotionBlur 0x827F3418's previous camera (research/park_editor/remaining.md 6.2.5, R): GetMatrixPrevious 827E1E30
     // returns the interpolated CameraFrame's mMatrixPrevious, i.e. the camera one camera-sim tick earlier at this frame's
     // interpolation phase (DoSimRestore 827A0080 lerps mMatrix and mMatrixPrevious with the same t, 828E1588), and the current matrix
@@ -231,6 +243,15 @@ struct FrameParams {
     bool has_motion_previous = false;
     Mat4 motion_previous_view_projection{};
     ScreenBlur screen_blur; // applied after the scene, before `ui`
+    // TU3's fisheye final pass (postfx_basictex_fisheyePS, fisheye.frag): PostFX sub_827EE180 picks it while PostFX+3420 has 0x20 /
+    // 0x1000 (an NIS / ICE camera; research/PARTY_PLAY.md section 13). Drawn after the scene, before screen_blur and `ui`; needs
+    // VulkanRenderer::set_vignette_texture (f_vignette_texture). The constants are the shader's.
+    struct Lens {
+        bool enabled = false;
+        float vignette_uv_offset[4]{}; // f_VignetteUVOffset
+        float warp[4]{0.f, 1.f, 0.f, 0.f}; // f_Fisheye_Warp (x * rr^2 + y, z the vignette radius scale)
+        float tint[4]{0.f, 1.f, 0.f, 0.f}; // f_bTint (y: the vignette's weight)
+    } lens;
     UiFrame ui; // original APT frontend geometry, composited after the 3D scene
     std::span<const RibbonVertex> ribbons; // visual-indicator ribbons (world space), needs upload_ui_textures
     std::span<const RibbonBatch> ribbon_batches;
@@ -240,6 +261,11 @@ struct FrameParams {
     // 0xFFFFFFFF), drawn at the end of the scene pass, with depth state 0x83067B48 (z test LESSEQUAL = reverse-Z GREATER_OR_EQUAL,
     // z write), the FE alpha blend 0x83068094 and no culling (simpledraw's 830782DC). Needs upload_ui_textures.
     std::span<const RibbonVertex> park_gizmo;
+    // ==== replay-camera-menu ==== CLIP-space triangles (x, y in -1..1; drawn with an identity matrix) blended over the scene at the
+    // end of the scene pass, after the park gizmo: the Replay Editor's tint quad (RenderMan 0x827FF7D0 -> 0x827FE770 draws it there,
+    // after 0x8277F838 and before RenderTarget::End and the post effects: Draw_QuadList full screen, blend 0x83068094 = SRC_ALPHA /
+    // ONE_MINUS_SRC_ALPHA, no depth test and no depth write (so the post passes keep the scene depth). The white texture 0xFFFFFFFF.
+    std::span<const RibbonVertex> scene_overlay;
     // ==== skater photo ==== (research/CAS_SKATER_PHOTO.md) world-space triangles with UI textures drawn FIRST in the scene pass
     // (before the map and the characters) with the park gizmo's pipeline: the photo's background behind the skater.
     // Needs upload_ui_textures.
@@ -284,9 +310,15 @@ public:
         // the FE blur and UI run single-sampled on the resolved image.
         std::uint32_t msaa_samples = 1;
         UpscaleFilter upscale = UpscaleFilter::bicubic; // presentation only
+        // HOST (loading times): build the map pipelines on worker threads from the renderer's start, on one fixed descriptor layout
+        // shared by every visual map that fits it, so no later map load compiles or waits for them (research/LOADING_TIMES.md).
+        bool prepare_map_pipelines = false;
     };
     VulkanRenderer(NativeWindow, std::uint32_t width, std::uint32_t height, Options);
     ~VulkanRenderer();
+    // HOST (loading times): start compiling the fixed layout's map pipelines on worker threads now (Options::prepare_map_pipelines;
+    // once; without this call the first map that uses the layout starts it).
+    void prepare_map_pipelines();
     VulkanRenderer(const VulkanRenderer&) = delete;
     VulkanRenderer& operator=(const VulkanRenderer&) = delete;
 
@@ -325,6 +357,8 @@ public:
     // The retail deck occlusion sprite (globaltextures.rx2 board_occlusion.Texture).
     // Until set, a white texture is bound (no occlusion).
     void set_board_occlusion_texture(const assets::SkateTexture&);
+    // The fisheye pass's f_vignette_texture (miscboot.big globaltextures.rx2 `vignette_gradient`, FrameParams::lens).
+    void set_vignette_texture(const assets::SkateTexture&);
     void set_colour_lut_texture(const assets::SkateTexture&);
     // Uploads decoded RX2 UI textures in the same order used by UiVertex::texture.
     void upload_ui_textures(std::span<const assets::SkateTexture>);
@@ -342,6 +376,11 @@ public:
     // swapchain). With `capture`, the INTERNAL render image (unscaled, before
     // presentation) is read back as RGBA8.
     bool draw_frame(const FrameParams&, Capture* capture = nullptr);
+    // ==== skater photo ==== Draws the frame's scene into the renderer's own off-screen target of `size` (colour + depth, the
+    // scene's MSAA) and reads it back into `capture` (RGBA8, `size`). Nothing is acquired from, drawn into or presented to the
+    // swapchain: the window keeps its last presented frame. No bloom, FE blur, park post effects or UI (TU3 renders the
+    // Edit Skaters photo into RenderMan +664 this way, research/CAS_SKATER_PHOTO.md 3). The target is released afterwards.
+    bool draw_offscreen(const FrameParams&, Extent size, Capture& capture);
     void wait_idle();
 
     const std::string& device_name() const;

@@ -2,6 +2,8 @@
 // ==== Create-A-Skater / DLC ==== the base createacharacter.big plus the DLC packs' bigs, and the cas_db TU3 picks from them
 // (cas_sources.hpp has the TU3 evidence; side-session notes cas-dlc.md the data survey).
 #include "skate3/assets/cas_sources.hpp"
+#include "skate3/io/long_path.hpp"
+#include "skate3/game_files.hpp"
 #include "skate3/assets/native_unlock_save.hpp"
 #include <algorithm>
 #include <array>
@@ -32,7 +34,7 @@ std::string trim(std::string_view s) {
 std::filesystem::path up(const std::filesystem::path& relative) {
     std::error_code ec;
     for (auto dir = std::filesystem::absolute(".", ec);; dir = dir.parent_path()) {
-        if (std::filesystem::exists(dir / relative, ec)) return dir / relative;
+        if (skate3::io::exists(dir / relative, ec)) return dir / relative;
         if (dir == dir.parent_path()) return {};
     }
 }
@@ -40,8 +42,43 @@ std::filesystem::path up(const std::filesystem::path& relative) {
 constexpr std::array<const char*, unlock_category_count> kCategories{
     "LOCATIONS", "CHARACTERS", "REPLAY", "EGGS", "GESTURES", "CLOTHING_UNLOCK", "CLOTHING_SPONSOR", "SKATEPARK_SET", "ENTITLEMENTS",
     "WORLDS", "CHALLENGES", "MOVIE", "DLC_PRODUCT"};
+// One .unlock file's "CATEGORY,name" lines: each known category's {category, FNV-1 name hash} and the trimmed name.
+template <class F>
+void each_unlock_line(std::string_view all, F&& f) {
+    while (!all.empty()) {
+        const auto nl = all.find('\n');
+        const auto line = all.substr(0, nl);
+        all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
+        const auto comma = line.find(',');
+        if (comma == std::string_view::npos) continue;
+        const auto category = line.substr(0, comma);
+        const auto value = trim(line.substr(comma + 1));
+        const auto c = std::find(kCategories.begin(), kCategories.end(), category);
+        if (c == kCategories.end() || value.empty()) continue;
+        f(static_cast<std::uint32_t>(c - kCategories.begin()), value, category);
+    }
+}
 
 } // namespace
+
+bool dlc_unlock_granted(std::span<const std::filesystem::path> dlc_bigs, std::uint32_t category, std::string_view name) {
+    const auto hash = native_unlock_name_hash(name);
+    for (const auto& big : dlc_bigs) try {
+        const BigArchive pack(big);
+        for (const auto& e : pack.entries()) {
+            const auto path = normalized(e.path);
+            if (!path.starts_with("data/unlocks/") || !path.ends_with(".unlock")) continue;
+            const auto text = pack.read(e);
+            bool found = false;
+            each_unlock_line(std::string_view(reinterpret_cast<const char*>(text.data()), text.size()),
+                             [&](std::uint32_t cat, const std::string& value, std::string_view) { found = found || (cat == category && native_unlock_name_hash(value) == hash); });
+            if (found) return true;
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "DLC unlocks of " << big.string() << " unavailable: " << e.what() << '\n';
+    }
+    return false;
+}
 
 const char* unlock_category_name(std::uint32_t category) {
     return category < kCategories.size() ? kCategories[category] : "?";
@@ -56,26 +93,26 @@ void set_dlc_root(std::filesystem::path root) {
 std::vector<std::filesystem::path> dlc_bigs_in(const std::filesystem::path& given) {
     std::vector<std::filesystem::path> out;
     std::error_code ec;
-    if (given.empty() || !std::filesystem::is_directory(given, ec)) return out;
+    if (given.empty() || !skate3::io::is_directory(given, ec)) return out;
     auto root = given;
     // a Xenia content folder above the packs: <content>/0000000000000000/454108E6/00000002 (title 454108E6, type 2 = marketplace)
     for (const auto* sub : {"0000000000000000/454108E6/00000002", "454108E6/00000002", "00000002"})
-        if (std::filesystem::is_directory(root / sub, ec)) { root /= sub; break; }
+        if (skate3::io::is_directory(root / sub, ec)) { root /= sub; break; }
     const auto add_bigs = [&](const std::filesystem::path& dir) {
         std::error_code walk;
-        for (std::filesystem::directory_iterator it(dir, walk), end; !walk && it != end; it.increment(walk)) {
+        for (skate3::io::directory_iterator it(dir, walk), end; !walk && it != end; it.increment(walk)) {
             std::error_code type;
             if (!it->is_regular_file(type)) continue;
             auto ext = it->path().extension().string();
             for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (ext == ".big") out.push_back(it->path());
+            if (ext == ".big") out.push_back(dir / it->path().filename()); // the plain form (it->path() is the long one)
         }
     };
     add_bigs(root);
     std::error_code walk;
-    for (std::filesystem::directory_iterator it(root, walk), end; !walk && it != end; it.increment(walk)) {
+    for (skate3::io::directory_iterator it(root, walk), end; !walk && it != end; it.increment(walk)) {
         std::error_code type;
-        if (it->is_directory(type)) add_bigs(it->path());
+        if (it->is_directory(type)) add_bigs(root / it->path().filename());
     }
     std::sort(out.begin(), out.end());
     return out;
@@ -96,6 +133,8 @@ std::filesystem::path dlc_root() {
     if (const char* env = std::getenv("SKATE3_DLC_DIR"); env && *env) from_env = env;
 #endif
     if (!from_env.empty()) return from_env;
+    // ==== dev setup ==== the DLC packs SETUP took out of the player's packages: skate 3 files/prepared/dlc/<package>/<name>.big
+    if (const auto prepared = skate3::game_files::dlc_dir(); !prepared.empty() && !dlc_bigs_in(prepared).empty()) return prepared;
     // the player's own packs (game_data/dlc), the playtest bundle's copy (private/game-data/dlc, next to its db.big), a Xenia content folder
     for (const char* candidate : {"game_data/dlc", "private/game-data/dlc", "Skate_3_DLC_(Xenia)", "xbox modding/Skate_3_DLC_(Xenia)"}) {
         const auto found = up(candidate);
@@ -177,27 +216,19 @@ std::shared_ptr<const CasSources> open_cas_sources(const std::filesystem::path& 
     if (!xml) throw std::runtime_error("cas_db " + pick.name + " has no .xml twin");
     const auto bytes = xml_in->read(*xml);
     s->db = std::make_shared<const CasDb>(parse_cas_db(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size())));
+    if (const BigEntry* recipe = s->archives[pick.archive]->find(std::string(dir) + pick.name + ".recipe"))
+        s->part_recipe = std::make_shared<const std::vector<std::uint8_t>>(s->archives[pick.archive]->read(*recipe));
     // the DLC's unlock grants (LoadUnlocksFromFiles: data\unlocks\*.unlock on every device; the base data has none)
     for (std::size_t a = 1; a < s->archives.size(); ++a)
         for (const auto& e : s->archives[a]->entries()) {
             const auto path = normalized(e.path);
             if (!path.starts_with("data/unlocks/") || !path.ends_with(".unlock")) continue;
             const auto text = s->archives[a]->read(e);
-            std::string_view all(reinterpret_cast<const char*>(text.data()), text.size());
-            while (!all.empty()) {
-                const auto nl = all.find('\n');
-                const auto line = all.substr(0, nl);
-                all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
-                const auto comma = line.find(',');
-                if (comma == std::string_view::npos) continue;
-                const auto category = line.substr(0, comma);
-                const auto value = trim(line.substr(comma + 1));
-                const auto c = std::find(kCategories.begin(), kCategories.end(), category);
-                if (c == kCategories.end() || value.empty()) continue;
-                const auto cat = static_cast<std::uint32_t>(c - kCategories.begin());
+            each_unlock_line(std::string_view(reinterpret_cast<const char*>(text.data()), text.size()),
+                             [&](std::uint32_t cat, const std::string& value, std::string_view category) {
                 s->dlc_unlocks.emplace_back(cat, native_unlock_name_hash(value));
                 s->dlc_unlock_lines.push_back(s->archives[a]->path().filename().string() + ": " + std::string(category) + "," + value);
-            }
+            });
         }
     std::cout << "CAS_SOURCES " << s->archives.size() - 1 << " DLC packs; cas_db";
     for (const auto& r : s->recipes) std::cout << ' ' << r.name << (s->archives.size() > 1 && r.archive ? "(dlc)" : "");
@@ -218,11 +249,13 @@ std::filesystem::path find_createacharacter_big(const std::filesystem::path& gam
         candidates.push_back(game_data / "content/createacharacter.big");
         candidates.push_back(game_data.parent_path() / "content/createacharacter.big"); // game_data = the big/ folder
     }
+    if (const auto prepared = skate3::game_files::data_dir(); !prepared.empty()) // ==== dev setup ==== skate 3 files/prepared
+        candidates.push_back(prepared / "content/createacharacter.big");
     for (const char* c : {"../game_data/content/createacharacter.big", "../game_data/createacharacter.big", "private/game-data/content/createacharacter.big"})
         candidates.emplace_back(c);
     candidates.push_back(up("skate 3 data/game/data/content/createacharacter.big"));
     for (const auto& c : candidates)
-        if (!c.empty() && std::filesystem::exists(c, ec)) return c;
+        if (!c.empty() && skate3::io::exists(c, ec)) return c;
     return {};
 }
 
@@ -242,11 +275,12 @@ std::filesystem::path find_cas_game_file(std::string_view relative, const std::f
     if (!big_dir.empty()) roots.push_back(big_dir.parent_path());
     if (!given.empty()) roots.push_back(given.parent_path());
     if (!cac.empty()) roots.push_back(cac.parent_path().parent_path()); // <data>/content/createacharacter.big
+    if (const auto prepared = skate3::game_files::data_dir(); !prepared.empty()) roots.push_back(prepared); // ==== dev setup ====
     for (const char* r : {"private/game-data", "../game_data", "../game_data/data", "../data"}) roots.emplace_back(r);
     if (const auto raw = up("skate 3 data/game/data"); !raw.empty()) roots.push_back(raw);
     std::error_code ec;
     for (const auto& root : roots)
-        if (!root.empty() && std::filesystem::is_regular_file(root / relative, ec)) return root / relative;
+        if (!root.empty() && skate3::io::is_regular_file(root / relative, ec)) return root / relative;
     return {};
 }
 
@@ -263,7 +297,7 @@ std::shared_ptr<const CasSources> cas_sources() {
         cac = g_createacharacter;
     }
     std::error_code ec;
-    if (cac.empty() || !std::filesystem::exists(cac, ec)) cac = find_createacharacter_big();
+    if (cac.empty() || !skate3::io::exists(cac, ec)) cac = find_createacharacter_big();
     if (cac.empty()) { std::cout << "CAS_SOURCES no createacharacter.big found\n"; return nullptr; }
     try {
         const auto root = dlc_root();

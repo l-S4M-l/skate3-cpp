@@ -2,8 +2,11 @@
 // Usage: skate3_camera_rig_tests PROFILE.s3cam [SCENARIO.txt RUST_RESULT.txt]
 #include "skate3/camera_rig.hpp"
 #include "skate3/camera_compass.hpp"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -182,6 +185,52 @@ int main(int argc, char** argv) {
                         max_avoid, max_impulse, shot_mismatch, shot_mismatch ? " first at " : "", shot_mismatch ? (std::to_string(first_mismatch) + " " + first_text).c_str() : "");
             if (max_pos > .01 || max_dir > .5 || max_up > .5 || shot_mismatch) ++failures;
         }
+    }
+    { // ==== high camera ==== Options Camera Angle High = cameragraph_high.xml (research/BUGFIX_NOV20.md section 7)
+        for (const char* n : {"bl_high_chase", "bl_high_air", "high_manual", "high_grind", "high_grind_left", "high_grind_right", "stop_grind", "handplant", "fixed_in_air",
+                              "bl_reentry_fs", "bl_reentry_bs", "bl_high_skitching", "highboneless", "highfootplant", "footplant", "bl_grind", "bl_grind_ledge_left",
+                              "bl_grind_ledge_right", "grind_exit"})
+            check(profile.shots.count(n) == 1, (std::string("the graphs' shot ") + n + " is in the retail profile").c_str());
+        const auto ride_for = [&](unsigned type, int ticks, float speed, const auto& edit) {
+            CameraRig r(profile); float rz = 0.f;
+            for (int i = 0; i < ticks; ++i) { rz += speed / 60.f; CameraSubject s = ride(rz, speed); s.camera_type = type; edit(s, i); r.update(s, 1.f / 60.f); }
+            std::printf("HIGHCAM type=%u %s\n", type, r.describe().c_str());
+            return std::make_pair(r.state() + "/" + r.shot(), std::array<float, 2>{rz - r.view().position[2], r.view().position[1]});
+        };
+        const auto none = [](CameraSubject&, int) {};
+        const auto [high_chase, high_at] = ride_for(1, 480, 4.5f, none);
+        const auto [low_chase, low_at] = ride_for(0, 480, 4.5f, none);
+        check(high_chase == "Ground.Forwards/bl_high_chase", "High: ground riding uses bl_high_chase");
+        check(low_chase == "Ground.Forwards/bl_chase", "Low: ground riding still uses bl_chase");
+        check(high_at[1] > low_at[1] + 0.3f, "the High chase sits higher than the Low chase");
+        check(ride_for(1, 240, 4.5f, [](CameraSubject& s, int) { s.manual = true; }).first == "Ground.Manual/high_manual", "High: a manual uses high_manual");
+        // a foot plant (the no-comply family) in the air: High checks FootPlant before Air, Low checks Air first
+        const auto footplant_air = [](CameraSubject& s, int i) {
+            if (i < 200) return;
+            const float t = (i - 200) / 60.f;
+            s.graph_branches = true; s.footplant = true; s.in_ground_physics = false; s.trajectory_valid = true;
+            s.trajectory_time = t; s.trajectory_duration = 0.8f; s.apex_time = 0.4f; s.deck_position[1] = std::max(0.f, 3.f * t - 4.9f * t * t);
+            s.launch_position = {0, 0, 0}; s.landing_position = {0, 0, 3.f}; s.apex_position = {0, 0.45f, 1.f};
+        };
+        check(ride_for(1, 220, 4.5f, footplant_air).first == "FootPlant/highfootplant", "High: a foot plant in the air keeps highfootplant");
+        check(ride_for(0, 220, 4.5f, footplant_air).first != "FootPlant/highfootplant", "Low: Air comes before FootPlant");
+        // grinds (PhysOut Grinds +316 -> the rig's height mode 2): default, ledge sides from 82DF8E80, stop below 2 m/s on a flat rail
+        const auto grind = [](bool ledge, float side_x) {
+            return [=](CameraSubject& s, int i) {
+                if (i < 120) return;
+                s.graph_branches = true; s.grinding = true; s.in_ground_physics = false; s.grind_direction = {0, 0, 1};
+                s.grind_ledge = ledge; s.grind_high_side = {side_x, 0, 0};
+            };
+        };
+        check(ride_for(1, 240, 4.5f, grind(false, 0.f)).first == "Grinding.GrindingDefault/high_grind", "High: a rail grind uses high_grind");
+        check(ride_for(0, 240, 4.5f, grind(false, 0.f)).first == "Grinding.GrindingDefault/bl_grind", "Low: a rail grind uses bl_grind");
+        // moving +z: (0,0,1) x up = (-1,0,0), so a high side at +x is on the left (dot < 0), at -x on the right
+        check(ride_for(1, 240, 4.5f, grind(true, 1.f)).first == "Grinding.GrindingLedgeLeft/high_grind_left", "High: ledge with its high side to the left");
+        check(ride_for(1, 240, 4.5f, grind(true, -1.f)).first == "Grinding.GrindingLedgeRight/high_grind_right", "High: ledge with its high side to the right");
+        check(ride_for(0, 240, 4.5f, grind(true, 1.f)).first == "Grinding.GrindingLedgeLeft/bl_grind_ledge_left", "Low: ledge left uses bl_grind_ledge_left");
+        check(ride_for(1, 240, 1.f, grind(false, 0.f)).first == "Grinding.GrindingStop/stop_grind", "High: a slow grind on a flat rail is stop_grind");
+        check(ride_for(1, 240, 4.5f, [](CameraSubject& s, int i) { if (i >= 120) { s.graph_branches = true; s.handplant = true; } }).first == "HandPlant/handplant",
+              "High: one hand plant shot (Low has handplant_fs / _bs)");
     }
     { // a teleport (reset flag) snaps the camera next to the rider at once instead of letting it travel there
         CameraRig tele(profile);

@@ -7,6 +7,7 @@
 // (x 1/3, 822F87B8). Data: private/livingworld/<District>.s3roads (tools/livingworld/pack_road_edges.py).
 #pragma once
 #include <array>
+#include "skate3/io/long_path.hpp"
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -20,7 +21,7 @@ struct RoadSurface {
     std::vector<Tri> tris;
 
     static RoadSurface load(const std::filesystem::path& file) {
-        std::ifstream in(file);
+        skate3::io::ifstream in(file);
         std::string word;
         std::size_t count = 0;
         if (!(in >> word >> count) || word != "S3ROADS1") throw std::runtime_error("camera road: bad file " + file.string());

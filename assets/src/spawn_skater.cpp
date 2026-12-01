@@ -2,6 +2,7 @@
 // Original spawnskater APT script API (Free Play skater picker).
 #include "skate3/assets/spawn_skater.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/pause_submenus.hpp" // ChoicePopup (Call Skater's limit popup)
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -98,25 +99,59 @@ void SpawnSkaterScreen::update(double seconds) {
 void SpawnSkaterScreen::render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const { if (open_) player_->render(v, b); }
 SkateWithScreen::SkateWithScreen(std::shared_ptr<const AptMovieContext> movie, SpawnSkaterModel& model)
     : model_(model), screen_(std::move(movie), (model.mode = SpawnSkaterModel::kModeSkateWith, model)) {} // the movie reads GetScreenMode while it is built
+void SkateWithScreen::open() {
+    model_.chosen = model_.dismissed = -1;
+    left_ = false;
+    if (refresh) refresh(model_);
+    screen_.open();
+}
+void SkateWithScreen::update(double seconds) {
+    screen_.update(seconds);
+    if (popup && popup->is_open()) popup->update(seconds);
+}
+void SkateWithScreen::render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const {
+    screen_.render(v, b);
+    if (popup && popup->is_open()) popup->render(v, b); // StateManagerFrontEndBase::OpenPopup: over the screen
+}
 bool SkateWithScreen::input(FeInput in) {
+    if (popup && popup->is_open()) { // the popup takes the input until A closes it (no select callback)
+        if (popup->input(in)) popup->close();
+        return false;
+    }
     if (!screen_.ready()) return false;
     const auto row = model_.highlight;
     const bool valid = row >= 0 && static_cast<std::size_t>(row) < model_.rows.size() && !model_.rows[static_cast<std::size_t>(row)].header;
-    if (in == FeInput::option) { // X: dismiss a called skater
+    if (in == FeInput::option) { // X (8264DF18 key 5, mode 100): dismiss a called skater (group vt+20 spawned, vt+24 82559928)
         if (!valid || !model_.rows[static_cast<std::size_t>(row)].spawned) return false;
         model_.dismissed = row;
         events.push_back("SkateWith dismiss " + model_.rows[static_cast<std::size_t>(row)].recipe);
         screen_.close();
+        left_ = true;
         return true;
     }
-    if (in == FeInput::select) {
-        if (!valid || model_.rows[static_cast<std::size_t>(row)].spawned) return false;
-        int called = 0;
-        for (const auto& r : model_.rows) called += r.spawned ? 1 : 0;
-        if (called >= kMaxCalled) { events.push_back("SkateWith limit reached (ID_CALL_SKATER_LIMIT_REACHED)"); return false; }
-        events.push_back("SkateWith call " + model_.rows[static_cast<std::size_t>(row)].recipe);
+    if (in == FeInput::select) { // OnMenuSelect 8264DB30, mode 100
+        if (!valid || !model_.rows[static_cast<std::size_t>(row)].enabled) return false;
+        int in_use = called;
+        if (in_use < 0) { in_use = 0; for (const auto& r : model_.rows) in_use += r.spawned ? 1 : 0; }
+        if (in_use >= kMaxCalled) { // the three LivingMan SkateWith slots are taken: the popup, the screen stays
+            events.push_back("SkateWith limit reached (ID_CALL_SKATER_LIMIT_REACHED)");
+            if (popup) {
+                popup->title_id = "ID_CROSSBAR_SKATE_WITH";
+                popup->description_id = "ID_CALL_SKATER_LIMIT_REACHED";
+                popup->options = {"ID_COMMON_CONTINUE"};
+                popup->default_option = 0;
+                popup->cancelable = false;
+                popup->chosen = nullptr;
+                popup->cancelled = nullptr;
+                popup->open();
+            }
+            return false;
+        }
+        events.push_back("SkateWith call " + model_.rows[static_cast<std::size_t>(row)].recipe +
+                         (model_.rows[static_cast<std::size_t>(row)].spawned ? " (already called: 827C5C50 keeps the slots)" : ""));
     }
     const bool leave = screen_.input(in);
+    if (leave) left_ = true;
     if (!leave && (in == FeInput::up || in == FeInput::down)) screen_.set_state(2); // OnMenuHilight 8264DD68: SetScreenState(2), the X hint
     return leave;
 }
@@ -154,7 +189,7 @@ AptValue SpawnSkaterScreen::invoke(const AptValue& object, std::string_view meth
         return AptValue::of(index>=0&&static_cast<std::size_t>(index)<model_.rows.size()&&model_.rows[static_cast<std::size_t>(index)].enabled);
     }
     if (object.text == "_global.Audio" || object.text == "_global.LetterBox") return {};
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }

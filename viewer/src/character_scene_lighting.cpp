@@ -12,7 +12,7 @@ namespace {
 float be(std::span<const std::uint8_t> b,std::size_t i){if(i+4>b.size())throw std::runtime_error("Short scene light attribute");return std::bit_cast<float>(std::uint32_t(b[i])<<24|std::uint32_t(b[i+1])<<16|std::uint32_t(b[i+2])<<8|b[i+3]);}
 }
 std::array<float,4> load_cas_room_placement(const std::filesystem::path& big){
-    const auto db=assets::load_attrib_database(big/"db.big");
+    const auto db_shared = assets::shared_attrib_database(big/"db.big"); const auto& db = *db_shared;
     const auto* body=db.find_collection("cac_body","standing");if(!body)throw std::runtime_error("Missing CAS standing body state");
     const auto p=db.resolve_field(*body,0x6D2BEA1EFEA33425ull),angle=db.resolve_field(*body,0x4591287983616615ull);
     if(!p||!p->value||!angle||!angle->value)throw std::runtime_error("Missing authored CAS placement");
@@ -24,7 +24,7 @@ std::array<float,4> load_cas_room_placement(const std::filesystem::path& big){
     return result;
 }
 std::array<float,7> load_cas_room_camera(const std::filesystem::path& big){
-    const auto db=assets::load_attrib_database(big/"db.big");
+    const auto db_shared = assets::shared_attrib_database(big/"db.big"); const auto& db = *db_shared;
     const auto* camera=db.find_collection("cac_camera","freeskate");if(!camera)throw std::runtime_error("Missing Free Play CAS camera");
     const auto p=db.resolve_field(*camera,0xF323B5D55CA55A89ull),t=db.resolve_field(*camera,0xF0FC2B540F11109Eull),f=db.resolve_field(*camera,0xEFB7F7EF35801C19ull);
     if(!p||!t||!f||!p->value||!t->value||!f->value)throw std::runtime_error("Missing authored CAS camera fields");
@@ -38,7 +38,7 @@ std::array<float,7> load_cas_room_camera(const std::filesystem::path& big){
     return {eye[0],eye[1],eye[2],target[0],target[1],target[2],equivalent};
 }
 void apply_character_scene_lighting(std::vector<assets::MaterialMap>& maps,const std::filesystem::path& big,std::string_view location,float yaw){
-    const auto db=assets::load_attrib_database(big/"db.big");
+    const auto db_shared = assets::shared_attrib_database(big/"db.big"); const auto& db = *db_shared;
     const auto* loc=db.find_collection("render_locations",location);if(!loc)throw std::runtime_error("Missing character render location");
     const auto ambient=db.resolve_field(*loc,0xF45DFCAB6EC195CDull),sun_field=db.resolve_field(*loc,"sun_position");
     if(!ambient||!ambient->value||!ambient->value->array||ambient->value->array->items.size()!=9||!sun_field||!sun_field->value)throw std::runtime_error("Missing character scene lighting");

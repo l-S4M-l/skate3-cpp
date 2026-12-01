@@ -6,15 +6,34 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace skate3::assets {
 
+// ==== names without case ==== TU3's Apt compares every name without case (RECOVERED): a member, a method, a variable and a
+// child clip are all looked up through AptNativeHash::Lookup 82E81968 -> EAStringC::CalculateHashValue 82E63868 (folds 'A'..'Z'
+// to lower case before hashing) and AptNativeHash::HashFindKey 82E82070 (EAStringC::EqualNoCaseHash); AptNativeHash::Set
+// 82E81710 compares with EqualNoCase; AptValue::findChild 82E61D88 and AptActionInterpreter::getVariable 82E69E18 use the
+// same Lookup. The retail movies rely on it: objectquickmenu clears the Cursor Speed slider's "#TBD SUBTITLE" placeholder
+// with `mCursorSpeed.SetSubTitle("#")` while controls/highlight_slider defines `SetSubtitle`. (AptInstance::child already
+// matches clip names this way.) The first spelling a name is stored under is the one an enumeration returns.
+struct AptNameLess {
+    using is_transparent = void;
+    bool operator()(std::string_view a, std::string_view b) const noexcept {
+        const auto fold = [](char c) { return static_cast<unsigned char>(c >= 'A' && c <= 'Z' ? c + 32 : c); };
+        const std::size_t n = a.size() < b.size() ? a.size() : b.size();
+        for (std::size_t i = 0; i < n; ++i)
+            if (const auto x = fold(a[i]), y = fold(b[i]); x != y) return x < y;
+        return a.size() < b.size();
+    }
+};
+
 // ActionScript 2 object: plain objects, arrays, functions (bytecode or native), prototypes
 // and the MovieClip objects that wrap display instances.
 struct AptObject {
-    std::map<std::string, AptValue, std::less<>> props;
+    std::map<std::string, AptValue, AptNameLess> props;
     std::shared_ptr<AptObject> proto; // __proto__
     AptInstance* clip{};              // MovieClip/TextField binding; cleared when the instance dies
 

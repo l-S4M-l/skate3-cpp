@@ -424,6 +424,7 @@ void GrindRuntime::exit(const GrindBoard& board) {
 GrindTickResult GrindRuntime::advance(const GrindTickInput& in, const ManagerObservation& manager, Jumper& jumper,
                                       std::uint32_t& flags_2476, const GrindBoard& board) {
     GrindTickResult result;
+    last_friction_ = {};
     const ManagerProcessed& p = *in.processed;
     const Frame4& frame = in.deck;
     if (nonspecific_active_) {
@@ -589,7 +590,25 @@ void GrindRuntime::contact_advance(const GrindTickInput& in, const ManagerObserv
                                              (g.flags_1476 & 0x40000000u) != 0, forces::material_multiplier(surface.material_1472),
                                              g.kind_1464, step.args);
             // Native skips AddForce for planar speed <= .001.
-            if (forces::friction_applies(velocity, normal)) board.apply_world_force(force, position);
+            const bool applies = forces::friction_applies(velocity, normal);
+            if (applies) board.apply_world_force(force, position);
+            {
+                auto& t = last_friction_;
+                t.applied = applies;
+                t.family = static_cast<std::uint32_t>(family);
+                t.kind = g.kind_1464;
+                t.material = surface.material_1472;
+                t.flags_1476 = g.flags_1476;
+                t.strength = step.args[g.kind_1464 == 0 ? 0 : g.kind_1464 == 1 ? 1 : 2];
+                t.load = std::fmax(g.upmost_normal_1408[1], 0.f);
+                t.friction_vs_time = surface.friction_vs_time_1496;
+                t.material_multiplier = forces::material_multiplier(surface.material_1472);
+                t.flag_multiplier = (g.flags_1476 & 0x40000000u) != 0 ? 1.9f : 1.f;
+                const V tangent = sub(velocity, scale(normal, dot3(velocity, normal)));
+                t.speed = std::sqrt(dot3(tangent, tangent));
+                t.force = force;
+                t.velocity = velocity;
+            }
             break;
         }
         case Op::Align: {

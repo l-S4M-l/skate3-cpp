@@ -1,11 +1,12 @@
 #include "skate3/contact_solver.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
 
 namespace skate3::research {
 ContactSnapshot read_contact_snapshot(const std::filesystem::path& path){
-    std::array<std::uint8_t,824> bytes{};std::ifstream file(path,std::ios::binary);
+    std::array<std::uint8_t,824> bytes{};skate3::io::ifstream file(path,std::ios::binary);
     if(!file || !file.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))
         throw std::runtime_error("Missing or truncated contact snapshot");
     if(file.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Trailing contact snapshot data");

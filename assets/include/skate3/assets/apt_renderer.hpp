@@ -49,6 +49,11 @@ double apt_hud_edge_offset();
 // 16:9 layout centred. Some FE scripts only work with the offsets TU3 used: createskater moves mRotateSkater by
 // -2 * offset (its parent is not moved), which a negative offset pushes off the right edge.
 double apt_screen_edge_offset();
+// ==== language ==== the game's language (TU3 LanguageManager::mCurrentLanguage, FELanguage.GetLanguage; Flash string compares are
+// case-insensitive, the movies test lowercase names): english, french, italian, german, spanish or dutch. The boot's language select
+// (FE state 47) sets it; process-wide like the LanguageManager singleton. Default english.
+const std::string& apt_language();
+void set_apt_language(std::string language);
 
 struct AptMovieContext;
 struct AptImportedCharacter {
@@ -90,9 +95,13 @@ struct AptValue {
     std::string text; // string value (UTF-8) or path
     AptInstance* instance{};
     std::shared_ptr<AptObject> object;
+    // A number made from an integer (TU3: an AptInteger, not an AptFloat). Kept by copies (array items, arguments); a number
+    // the script computes is a plain double. Only natives that TU3 switches on the parameter's type read it
+    // (Sk8::FE::AptBaseCmdTranslator::GetParamType: 0 integer, 1 float; e.g. SwatchRenderer_SetColour 825A6038).
+    bool integer{};
     static AptValue of(bool v) { AptValue r; r.kind = Kind::boolean; r.boolean = v; return r; }
     static AptValue of(double v) { AptValue r; r.kind = Kind::number; r.number = v; return r; }
-    static AptValue of(int v) { return of(static_cast<double>(v)); }
+    static AptValue of(int v) { AptValue r = of(static_cast<double>(v)); r.integer = true; return r; }
     static AptValue of(std::string v) { AptValue r; r.kind = Kind::string; r.text = std::move(v); return r; }
     static AptValue of(const char* v) { return of(std::string(v)); }
     static AptValue of(AptInstance* v) { AptValue r; r.kind = Kind::instance; r.instance = v; return r; }
@@ -150,6 +159,12 @@ public:
     virtual bool custom_control(std::string_view /*type*/, const CustomControlDraw&) const { return false; }
     // Trace output from the movies.
     virtual void trace(std::string_view) {}
+    // ==== FE text ==== true: every string this host's movies put in a text field is drawn by TU3's rule (AptInstance::
+    // set_field_text): '#' = literal, anything else = localizer id, unknown id = blank. A host says so once each of its natives
+    // that feeds a text field returns what TU3's returns (a "#" literal or an id). false (HOST, staged): text a script sets is
+    // drawn as the port drew it before 2026-11-13 (unmarked text that is no "ID_" key is shown as it is), because the port's
+    // natives of that screen have not been checked; the authored text follows TU3's rule in every movie either way.
+    virtual bool strict_field_text() const { return false; }
 };
 
 class AptPlayer;
@@ -208,6 +223,28 @@ public:
     const std::u16string& text() const { return text_; }
     void set_text(std::u16string);
     void set_text(std::string_view ascii);
+    // ==== FE text ==== The string a text field holds, shown as the game shows it: `raw` is what the movie authored (the
+    // character's initial text) or what its script assigned to `text` / `htmlText`; `wide` the same text decoded.
+    // TU3's Apt text renderer 82CA14D0 (RECOVERED): a string that starts with '#' is a literal, drawn without the '#'; ANY
+    // other string is the localizer id it hashes to (33 h + c from -1 -> LocalizerManager::GetPackedString 8290C1C0), and an
+    // id the string tables do not hold gives LocalizerManager::mDefaultStringFormat, " ". So unmarked text that is not an id
+    // is never drawn: authored placeholders, and natives that return text without the '#'.
+    // `origin` ("initial" / "script") names the path in the SKATE3_TEXT_AUDIT trace. HOST: a movie without string tables
+    // (tests, tools) draws the string as it is.
+    void set_field_text(std::string_view raw, const std::u16string& wide, std::string_view origin);
+    // The field's own string, which a script reads back from `text` / `htmlText`: TU3 keeps the string the field was given (the
+    // id, or the '#' literal) and applies the localization and the '#' rule only when it draws. So a script that copies one
+    // field's text into another copies the id, not the words. Only in a strict host's movies (AptHost::strict_field_text);
+    // nullopt everywhere else: the script reads `read_back_text`.
+    const std::optional<std::string>& field_string() const { return field_string_; }
+    // What `text` reads back when the field holds no field_string: the text the port's earlier rule showed (so a movie whose
+    // host is not strict yet runs its script exactly as before), which is the drawn text unless TU3's rule blanked or
+    // localized the authored text.
+    const std::u16string& read_back_text() const { return legacy_read_ ? *legacy_read_ : text_; }
+    // HOST switch SKATE3_TEXT_RULE, read once per process, for A / B runs: "old" = the port's earlier rule everywhere (also for
+    // authored text), "tu3" = TU3's rule in every host's movies (what flipping every host to strict would show).
+    enum class TextRule { staged, old, tu3 };
+    static TextRule text_rule();
     void set_text_colour(std::uint32_t rgb);
     // AS2 TextField autoSize: preserve the selected horizontal anchor as text changes.
     void set_auto_size(std::string_view mode);
@@ -268,6 +305,8 @@ private:
     bool playing_ = true;
     std::map<std::int32_t, std::unique_ptr<AptInstance>> children_;
     std::u16string text_;
+    std::optional<std::string> field_string_; // set_field_text, strict host: the string the field was given (what `text` reads back)
+    std::optional<std::u16string> legacy_read_; // set_field_text, other hosts: what `text` reads back when it is not the drawn text
     bool literal_blank_line_ = false;
     unsigned text_scroll_ = 1;
     std::optional<std::uint32_t> text_colour_;
@@ -307,6 +346,7 @@ public:
     // call a method on a script value (screen.SetState(n)), and MovieClip.attachMovie.
     AptValue variable(AptInstance& timeline, std::string_view name);
     AptValue global_member(std::string_view name); // _global.<name> as the movies set it (e.g. _global.MeterForManualing)
+    AptValue global_object(); // _global itself (call_method(global_object(), "Chyron_Display", ...) runs a _global function)
     AptValue call_method(const AptValue& object, std::string_view method, std::span<const AptValue> args);
     AptInstance* attach(AptInstance& parent, std::string_view linkage, std::string name, std::int32_t depth);
     // MovieClip.createEmptyMovieClip / createTextField: a child with a run-time character (an empty sprite, or a
@@ -335,6 +375,7 @@ private:
     std::unique_ptr<AptInstance> root_;
     struct Pending { AptInstance* instance; std::uint32_t offset; };
     std::vector<Pending> pending_;
+    Pending running_{nullptr, 0}; // the frame action being run (a goto to its own frame does not queue it again)
     std::vector<std::string> warnings_;
     std::uint64_t tick_ = 1;
     bool destroying_ = false;

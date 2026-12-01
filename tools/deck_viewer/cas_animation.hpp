@@ -2,6 +2,7 @@
 
 // Offline CASC cache of the owned CAS joint tracks, not gameplay hand selectors.
 #include "skate3/anim/pose_math.hpp"
+#include "skate3/io/long_path.hpp"
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -19,7 +20,7 @@ struct CasAnimation {
     std::vector<anim::Sqt> bind, samples;
 
     static CasAnimation read(const std::filesystem::path& path) {
-        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        skate3::io::ifstream in(path, std::ios::binary | std::ios::ate);
         if (!in) throw std::runtime_error("Cannot open CAS clip: " + path.string());
         const auto bytes = in.tellg(); in.seekg(0);
         auto read = [&](auto& value) {

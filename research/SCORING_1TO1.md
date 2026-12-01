@@ -135,9 +135,9 @@ raw = ((pending + air) + seq) -> scale < 1 ? raw x scale : raw -> meters -> EndS
 | Enter: reward any pending air at 1.0, Reset; in-air scalar x AirFromManual / AirFromGrind from the MOST RECENT scorable (active list tail, else ring tail) trick type 8 / 5; stationary when AirLaunchMinGroundSpeed^2 > |v - up (v.up / up.up)|^2 (VMX dots, one fdivs) with v = system damped COM velocity -> x 0.2; switch xor fakie -> x AirFromSwitch / AirFromFakie | 82DA8078 | WRONG source (last ended trick; damped deck speed) |
 | trajectory: gain = (deck - takeoff) . takeoff normal; horizontal = VMX length with y zeroed; height to peak = highest deck y - takeoff y; points = (curve x repeat) x in-air; live score gets horizontal + peak only | 82DA8FF8 | WRONG order / sqrt |
 | spin: one source at a time. No valid trick: the board yaw (frame from reckoning up and board Z, sub_82D2CDC0, INFERRED) counts; a valid trick: the skeleton-root yaw counts plus the banked degrees; switching banks the player's accumulated angle with fmadds(acc, 57.29578, banked); "both" mode is the start state | 82DA8BE0 | WRONG (player + board added every tick, fed a heading delta) |
-| RotationTracker: new Z projected on the previous Y plane (two unguarded VMX normalisations), a step with negative cosine (> quarter turn per tick) ignored, wrapped to [-pi, pi] with 2pi, accumulated | 82DAC880 / 82DAC9D0 | MISSING |
+| RotationTracker: new Z projected on the previous Y plane (two unguarded VMX normalisations), a step with negative cosine (> quarter turn per tick) ignored, wrapped to [-pi, pi] with 2pi, accumulated | 82DAC880 / 82DAC9D0 | MATCH since body-tricks (sign: AngleBetweenVectors 8296EC98, a right-handed yaw counts negative; research/BODY_TRICKS.md) |
 | spin count = fctiwz((|deg| + 80) x 1/180), negated unless angle >= 0; points = (AirPlayerSpin(|(float)(n x 180)|) x in-air) x repeat | 82DA8BE0 | count MATCH; order WRONG |
-| body flips: only while flipping during an announced GRAB, n = +-1 (held, not accumulated); points = ((in-air x repeat) x 300) x |n| | 82DA8EB8 | WRONG order; flip input never fed |
+| body flips: only while flipping during an announced GRAB, n = +-1 (held, not accumulated); points = ((in-air x repeat) x 300) x |n| | 82DA8EB8 | fed (Air 441 / latched Air 445 since body-tricks, research/BODY_TRICKS.md) |
 | repeat scalar = CalcPointPenalty of the first trick announced in this air, set once | 82DA92B8 / 82DA93D8 | WRONG (re-set at every trick start) |
 | tricks: grind-type ids ignored in the air; a new id with a valid convert-from link converts; an unannounced grab replaced by a grab keeps its start tick (tapped-grab chain, +0.2 s min time from the second step); otherwise end the current (announce + EndAirTrick) and start the new one | 82DA93D8 | conversions MISSING (table never filled); chain MATCH |
 | grab hold: grab time += dt, score = fmadds(AirGrabTimeScore(time) x dt, rate, score) | 82DA93D8 | WRONG order |
@@ -185,7 +185,7 @@ raw = ((pending + air) + seq) -> scale < 1 ? raw x scale : raw -> meters -> EndS
 | ground / grind normal | Ground +0x50 / Grinds +0x20 | wheel normal / reckoning up | HOST |
 | pumping acceleration | Ground +0x10C | Pumping output | REF |
 | locked trajectory | Air +452 | false (the viewer never sets it while riding; README "Air 452") | REF |
-| flipping / front flip | Air +0x1B9 / +0x1BD | Air 441 / FrontFlip attribute | REF |
+| flipping / front flip | Air +0x1B9 / +0x1BD | Air 441 / Air 445 = the side BeginBodyFlip 82D8EAB0 latched (air_state.flip_side; this tick's FrontFlip attribute until body-tricks) | REF |
 | below-hips / below-deck probes | Ground +0x90..+0x140 | collision ray straight down from the hips part 23 (or 0.9 m above the deck) and the deck; raw triangle surface word | HOST |
 | landing half turns | Ground +0x138 | not published (hippy-jump spin points stay 0) | MISSING |
 | context entities | GlobalMetrics context groups (unique ids, hips/deck over-under tests) | living-world group bits under the deck | HOST |
@@ -235,7 +235,7 @@ The user reported that the Skate 2 port's Skate 3 scoring is very close to retai
 - Score thresholds (UpdateScoreThreshold 82DAC710) are per tick in TU3 (the PhysOut is reset from a default copy every
   tick, research/TRICKDISPLAY2_HUD.md section 8). The manual / powerslide ones are fed every ground tick (live distance);
   the air, grind, handplant and sequence ones are still fed on the tick the metric finishes (presentation only, no points).
-- AngleBetweenVectors (the RotationTracker's signed angle) is host `atan2`; sub_82D2CDC0's frame is the Skate 2 port's
+- AngleBetweenVectors (the RotationTracker's signed angle) is host `atan2` with TU3's sign (8296EC98, research/BODY_TRICKS.md); sub_82D2CDC0's frame is the Skate 2 port's
   reading. Spin counts are quantised to 180 degrees, so this matters only at a count boundary.
 - VMX estimate policy (vrsqrtefp / vmsum3fp): the repo's ReXGlue candidate, not console-verified.
 - Ground / offboard decrement fractions when not scoring (the vtable slots' second branch was cut in the dump): 1.0 and

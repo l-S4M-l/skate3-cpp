@@ -2,6 +2,7 @@
 #include "skate3/collision.hpp"
 #include "skate3/assets/skater_model.hpp"
 #include "skate3/assets/object_dropper.hpp"
+#include "skate3/assets/text_edit.hpp"
 #include "skate3/render/debug_draw.hpp"
 #include "skate3/render/snapshot.hpp"
 #include "skate3/render/vk_renderer.hpp"
@@ -82,6 +83,14 @@ struct DebugViewerOptions {
     // Object dropper palette: every object the live dropper may place. Their materials / textures join the visual map at load
     // (after the native world step) so live props can use them; dropper_material_base(name) gives each one's first material id.
     std::vector<std::shared_ptr<const assets::DropperObject>> dropper_palette;
+    // ==== career story ==== challenge hulls: the asset groups of content/missions.big (and the DLC packs) that hold a
+    // challenge's own static geometry (contest ramps and props, cPres_Global.xsf, world space), its collision and grind rails
+    // (cSim_Global.xsf). The groups named here are read with the world (assets::load_district on the group's directory):
+    // their materials / textures join the visual map before the native world step, their geometry, collision and rails are
+    // kept for the game to switch on while the challenge runs (mission_hull). A name no archive holds, or a group without
+    // geometry, is skipped. Session notes challenge-props-design.md.
+    std::vector<std::string> mission_hulls;
+    std::vector<std::filesystem::path> mission_hull_archives; // content/missions.big, then the DLC packs
     std::optional<std::filesystem::path> skater_model;
     // Board-only S3SKTR03 rig (v2 legacy direct bindings also readable).
     // Cannot be combined with the legacy static CAS model.
@@ -108,6 +117,9 @@ struct DebugViewerOptions {
     bool board_shadow = true;
     bool dynamic_shadows = true;
     std::optional<std::filesystem::path> game_big_dir;
+    // ==== dev setup ==== the TU3 water colour tables (S3WATER1): the deck viewer writes them from the mapped TU3 image into its
+    // retail cache (tools/retail_cache); empty = the older private/retail-water.s3water.
+    std::filesystem::path retail_water;
     // ==== world streaming ==== (research/WORLD_STREAMING_TEXTURES.md) a district map (`map` = <District>.skate; the file need not
     // exist) is read from the game's own world stream (content/worldDIST_<map stem>.big under the game data, else a DLC pack):
     // geometry, materials, lightmaps, collision and rails (assets/world_district.hpp), and its textures in their stored BC / 565 /
@@ -129,6 +141,9 @@ struct DebugViewerOptions {
     float skater_scale = 1.f;
     bool include_surfaceless = false;
     bool validation = false, vsync = true;
+    // HOST (loading times): a renderer this viewer creates starts compiling the map pipelines at once (VulkanRenderer::Options::
+    // prepare_map_pipelines): the loading screen's placeholder renderer, kept for every later scene, has them ready for the first map.
+    bool prepare_map_pipelines = true;
     // --max-frame-rate N: frame() holds each frame to at least 1 / N s (0 = uncapped); F3 turns the cap off and on.
     float max_frame_rate = 0.f;
     // Create the window without ever showing it (scripted runs, screenshots and
@@ -180,8 +195,11 @@ struct DebugViewerOptions {
     bool screenshot_window = false; // the screenshot is the presented window image (after the upscale), not the internal one
     bool resize_test = false;
     bool defer_character_presentation = false; // keep prior pixels until host publishes initial character pose
-    // Create-A-Skater: keep the set and the board in memory so replace_character can swap the skater in place.
+    // Create-A-Skater and the Free Play picker: keep the set and the board in memory so replace_character can swap the skater in place.
     bool live_character = false;
+    // With live_character: keep each extra actor bundle's materials and textures so replace_character can swap the skater while
+    // extra actors are up (Party Play: the waiting players' ghosts). Off elsewhere (the living world's many bundles stay unkept).
+    bool swap_with_extra_actors = false;
     bool pick_test = false; // deterministic 3x3 click grid through the normal inspection handler
 };
 
@@ -216,6 +234,8 @@ public:
     // The window this viewer renders into; pass it as DebugViewerOptions::reuse_window to the next viewer before this one is destroyed.
     std::shared_ptr<void> share_window() const;
     std::shared_ptr<void> share_renderer() const;
+    // HOST (loading times): the renderer starts compiling its map pipelines (VulkanRenderer::prepare_map_pipelines).
+    void prepare_map_pipelines();
 
     // Debug geometry for the NEXT frame() call (cleared after each frame).
     render::DebugDraw& draw();
@@ -229,8 +249,13 @@ public:
     void clear_bodies();
     void set_body_debug_visible(bool visible);
     void set_gizmos_visible(bool visible);
-    // Host text entry (e.g. a cheat code typed on the keyboard): suspends the viewer's own key controls (Esc, letters, digits).
+    // Host text entry (a TextEntryPopup is up): suspends the viewer's own key controls (Esc, letters, digits) and queues the
+    // typed keys for it (Win32Window::set_text_keys: characters and editing keys in order, with the system's key repeat).
     void set_text_input(bool active);
+    std::vector<assets::TextKey> consume_text_keys(); // the keys typed since the last call, for TextEntryPopup::key
+    assets::TextClipboard text_clipboard();           // the system clipboard's text (Ctrl+C / X / V)
+    // ==== cheat codes ==== mcfly (hoverboards): draw the board's trucks and wheels at zero scale, the deck as usual.
+    void set_board_trucks_hidden(bool hidden);
 
     // Camera: follow a published body (orbit with right-drag, wheel = distance), or free-fly.
     void follow(std::optional<std::uint32_t> stable_id);
@@ -261,17 +286,34 @@ public:
     std::vector<std::string> extra_actor_joint_names(std::size_t instance) const;
     std::vector<std::int32_t> extra_actor_joint_parents(std::size_t instance) const;
     std::vector<render::Mat4> extra_actor_inverse_bind(std::size_t instance) const;
+    // The bundle's bounds in its own (bind) space: minimum x, y, z, then maximum (a living-world vehicle's collision box).
+    std::array<float, 6> extra_actor_bind_bounds(std::size_t instance) const;
     void set_extra_actor_poses(std::size_t instance, std::vector<render::Mat4> poses);
     // Its look: the colourise mask colours (i_colorize_red / i_colorize_blue) and the opacity. Instances of one bundle
-    // share a look; the default is the identity (red, blue, opaque).
+    // share a look; the default is the identity (red, blue, opaque). Ignored while the instance has no pose (not drawn), so a
+    // hidden instance never changes the look of a drawn one of the same bundle: set the pose first.
     void set_extra_actor_look(std::size_t instance, const std::array<float, 3>& red, const std::array<float, 3>& blue, float opacity);
+    // ==== replay editor ==== what the actors are drawn with now, for the replay recording (viewer/examples/replay_host.hpp):
+    // an instance's joint poses (empty while hidden), and every look slot (i_colorize_red, i_colorize_blue, opacity; the
+    // layout set_extra_actor_look writes), which set_extra_actor_looks puts back.
+    const std::vector<render::Mat4>& extra_actor_poses(std::size_t instance) const;
+    std::vector<std::array<float, 12>> extra_actor_looks() const;
+    void set_extra_actor_looks(const std::vector<std::array<float, 12>>& looks);
     // Create-A-Skater: the live i_customGraphic map per stamp zone (FrameParams::cas_graphics), held until changed.
     void set_cas_graphics(const std::array<render::FrameParams::CasGraphic, 5>&);
     // Create-A-Skater (DebugViewerOptions::live_character): the skinned character replaced in the running scene, as TU3 swaps
     // the CAS character's parts in place (no scene reload). `maps` are the character's own material maps (Retail_<slot>);
     // the set's scene lighting is applied to them here. Its joint table must start with the current one (new joints
-    // appended); false (and nothing changed) otherwise.
-    bool replace_character(assets::SkaterModel character, std::vector<assets::MaterialMap> maps);
+    // appended); false (and nothing changed) otherwise. ==== Free Play characters ==== `board`: his own board replaces the
+    // one on show too (the picker's in-place swap); it must be articulated like the loaded board.
+    bool replace_character(assets::SkaterModel character, std::vector<assets::MaterialMap> maps,
+                           std::optional<assets::SkaterModel> board = std::nullopt);
+    // ==== Free Play characters ==== a skater, his board and their material maps read as the scene's load reads them (the
+    // bundles, then the game's own textures in place of their RGBA), for replace_character. Pure CPU: any thread.
+    struct CharacterSwap { assets::SkaterModel character; std::optional<assets::SkaterModel> board; std::vector<assets::MaterialMap> maps; };
+    CharacterSwap load_character_swap(const std::filesystem::path& character, const std::optional<std::filesystem::path>& board,
+                                      const std::optional<std::filesystem::path>& material_maps,
+                                      const std::optional<std::filesystem::path>& native_maps) const;
     // The same character with new bind-space positions (morph weights changed): one per vertex, in the loaded order.
     bool set_character_positions(std::span<const std::array<float, 3>> positions);
     // Create-A-Skater: the dynamic shadows take the active cac_camera's rendering collection (csm_cas_*, csm_freeskate);
@@ -304,9 +346,24 @@ public:
     // follows it every frame (the DMOs' `skatepark` / `default` technique, research/park_editor/remaining.md 6.2.3).
     void set_world_skatepark(bool);
     // `bodies`: CollisionWorld::set_dynamic's rigid-body ranges (the placed DMO props), moved in place by move_dynamic_collision.
+    // HOST performance (research/PERFORMANCE.md): `wait` blocks until a worker that reads collision().asset() has finished; the next
+    // set_dynamic_collision / move_dynamic_collision calls every pending wait first, so no change overlaps such a read.
+    void hold_collision_changes(std::function<void()> wait);
     void set_dynamic_collision(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies = {});
     bool move_dynamic_collision(std::uint32_t first, std::span<const Triangle> triangles); // CollisionWorld::move_dynamic
     std::optional<std::uint32_t> dropper_material_base(const std::string& object_name) const;
+    // ==== career story ==== a challenge hull read with the world (DebugViewerOptions::mission_hulls): its geometry in world
+    // space (vertex material ids are the hull's own, one-based: add material_base for the dynamic props), its collision
+    // triangles (world space) and grind rails (world space). nullptr: not loaded / no geometry.
+    struct MissionHull {
+        std::string group;
+        std::vector<assets::SkateVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        std::vector<Triangle> collision;
+        std::vector<assets::SkateRail> rails;
+        std::uint32_t material_base = 0;
+    };
+    const MissionHull* mission_hull(std::string_view group) const;
     // skate.Park palette (DebugViewerOptions::park_palette): a model's geometry (model space, its own material ids) and the visual
     // map material id its first material got (a vertex's material = base + its own material id). nullptr / nullopt when absent.
     const assets::SkateMap* park_model(std::uint64_t arena) const;
@@ -329,6 +386,16 @@ public:
     void set_user_exposure(float scale);
     // ==== Killed It effect ==== the FxMatrix rows (ApplyFX_NEW of tKilledItEffect) and the blend (0 = off); see render::FrameParams.
     void set_killed_it_effect(const std::array<std::array<float, 4>, 3>& rows, float mix);
+    // ==== cheat codes ==== zombie mode's picture, on until set false (research/CHEAT_CODES.md "Zombie filter"). TU3 (RECOVERED):
+    // PostFX 0x827F4D28 picks the post-effect set 0x113E | 0x2000 while IsZombieMode (the Replay Editor's pass list instead of the
+    // open world's fast uber: FrameParams::ice_postfx), and VisualFX_Animation 0x827F5450 (0x827F6680: the mask's bit 0x2000)
+    // replaces the default grade's FxMatrix rows with ApplyFX_NEW 0x827F13D8 of db.big post_fx / colour_matrix_zombiemode, near
+    // and far, with no blend or fade. The Hall of Meat, Kill It, success and failure grades come before it in that function.
+    void set_zombie_look(bool on);
+    // The presentation clock for the NEXT frame: the 60 Hz sim frame count and the interpolation fraction the drawn poses use. TU3's
+    // Sk8::WorldPresentation::Update 0x82791628 steps g_fAnimationTime (the UV scroll of scrollincandescent materials, the water) by its
+    // change (research/UV_SCROLL_TICKER.md). Without it the viewer steps the time by the frame's real time (HOST).
+    void set_presentation_clock(std::uint32_t frame, float fraction);
 
     // Frontend integration: decoded original RX2 textures and authored APT batches.
     void upload_ui_textures(std::span<const assets::SkateTexture>);
@@ -353,12 +420,44 @@ public:
     // Capture the next frame's internal render image to a PNG.
     void request_screenshot(std::filesystem::path);
     // Capture the next frame's internal render image into memory; the callback runs once that frame is drawn.
-    void request_capture(std::function<void(const render::Capture&)>);
-    // ==== skater photo ==== (research/CAS_SKATER_PHOTO.md) while set, frames draw TU3's photo: the skater and board only (no map,
-    // UI, ribbons, shadows or post effects), cleared to `clear_colour` with `backdrop` (world-space UI-textured triangles) drawn
-    // first. The host sets the camera and the pose, requests a capture, then clears it with std::nullopt.
-    struct PhotoFrame { std::array<float, 3> clear_colour{}; std::vector<render::RibbonVertex> backdrop; };
+    // `without_ui`: that one frame is drawn (and presented) with no UI layer and no screen blur: the scene alone (the
+    // career photo of a magazine cover challenge; HOST, TU3 renders the photo into its own target).
+    void request_capture(std::function<void(const render::Capture&)>, bool without_ui = false);
+    // ==== skater photo ==== (research/CAS_SKATER_PHOTO.md) the next frame also draws TU3's photo OFF SCREEN (its own target at the
+    // internal image's size, VulkanRenderer::draw_offscreen; TU3: RenderMan +664): the skater and board only (no map, UI, ribbons,
+    // shadows or post effects), cleared to `clear_colour` with `backdrop` (world-space UI-textured triangles) drawn first, with the
+    // camera and pose the host set. `done` receives the image; then the photo frame is cleared (one shot). That frame presents
+    // nothing: the window keeps its last presented frame.
+    struct PhotoFrame {
+        std::array<float, 3> clear_colour{};
+        std::vector<render::RibbonVertex> backdrop;
+        std::function<void(const render::Capture&)> done;
+    };
     void set_photo_frame(std::optional<PhotoFrame>);
+    // ==== replay-camera-menu ==== the Replay Editor's look for the NEXT frame only (the host sets it every frame the editor shows the
+    // take; research/REPLAY_EDITOR_SKATE_CREATE.md 7). TU3 with ICELITE::EditorOn: post-effect set 4414 (FrameParams::ice_postfx);
+    // SetParameters 0x827F3D20's ICE branch builds the colour matrix with ApplyFX_NEW from the post-fx block the channels override
+    // (ICELITEUserChannelBrightness / Contrast / Saturate::UpdateFrameEnd while the interval's *_OVERRIDE is on); the tint quad
+    // 0x827FE770; Green Screen and the visibility flags (RenderMan +0x347AC / +0x347B4, draw predicate 0x827F9D40, green quad 0x827FE8D8).
+    struct ReplayLook {
+        std::optional<float> brightness_near, brightness_far; // elements 56 / 55 (the keyed value, -1..1)
+        std::optional<float> contrast_near, contrast_far;     // 59 / 57 (with the midpoints 60 / 58)
+        float midpoint_near = 0.5f, midpoint_far = 0.5f;
+        std::optional<float> saturate;                        // 64 (the near intensity: the far matrix uses it too, 0x827F4384)
+        std::optional<std::array<float, 4>> tint;             // 65, 66, 69, 68 = R, G, B, A (0..1)
+        // ICE (full) takes: ICEUserChannelTint's near / far colours, the colour matrices' modulate (Party Play's intro NIS)
+        std::optional<std::array<float, 3>> modulate_near, modulate_far;
+        bool green_screen = false, player_visible = true;
+        // ==== Party Play ==== an NIS take (research/PARTY_PLAY.md section 13): TU3's fisheye final pass (PostFX+3420 4414 while an NIS
+        // runs: postfx_basictex_fisheyePS with postfx/main's warp and the vignette_gradient), and ICEUserChannelBloom's live values
+        // (+0x94 threshold, +0x98 intensity; ICE defaults 1.4 / 0.5) where the take's bloom channel is on.
+        bool fisheye = false;
+        std::optional<float> bloom_threshold, bloom_intensity;
+    };
+    void set_replay_look(std::optional<ReplayLook>);
+    // While held, frames update as usual but draw and present nothing (the window keeps its last presented frame). The photo host
+    // holds it while the photo's camera and pose stand in for the scene's, so they are never shown.
+    void set_presentation_held(bool);
     float render_aspect() const; // internal image width / height (the projection's aspect)
     // Replace the pixels of an uploaded UI texture slot (zero-based, same dimensions).
     void update_ui_texture(std::uint32_t slot, const assets::SkateTexture&);

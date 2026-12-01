@@ -150,6 +150,20 @@ int main(int argc, char** argv) {
         CHECK(b.size() == 2 && b[1] == 0.f);
         CHECK(r.m.state().multiplier == 1.f && r.m.state().session_score == 110.f && r.m.state().line_score == 0.f);
     }
+    { // cMsgAirCompleted's Wipedout (GenerateScoringMessages 82DF0878: output +0x2686 == 0, RewaredAirSequence 82DA6468 copying
+      // ScoreHolder +0x1C56): a clean landing rewards the air with landed_ok; a wipeout inside the 2-frame reward delay after the
+      // landing takes the reward with landed_ok clear (S.K.A.T.E. then ignores the air: the user's landed-and-bailed set, 2026-11-16)
+        Run a(rs); flip(a, "kickflip", 0);
+        int clean_rewards = 0; bool clean_ok = false;
+        for (const auto& e : a.log) if (e.type == EventType::air_rewarded) { ++clean_rewards; clean_ok = e.landed_ok; }
+        CHECK(clean_rewards == 1 && clean_ok);
+        Run b(rs); b.ticks(5, ground()); b.ticks(40, air("kickflip")); b.ticks(1, landing(0));
+        FrameInput w; w.filtered = FilteredState::wipeout; w.physical_state = 300; b.ticks(10, w);
+        int bailed_rewards = 0; bool bailed_ok = false;
+        for (const auto& e : b.log) if (e.type == EventType::air_rewarded) { ++bailed_rewards; bailed_ok = bailed_ok || e.landed_ok; }
+        CHECK(bailed_rewards == 1 && !bailed_ok);
+        std::printf("air reward landed_ok: clean landing %d, wipeout in the reward delay %d\n", clean_ok ? 1 : 0, bailed_ok ? 1 : 0);
+    }
     { // manual at 1 m/s (below ManualMinSpeed 2, which TU3 never reads): it scores, tracker only (82DAA8E0 / 82DB0588):
       // per eligible tick dist += step along the board velocity (> 0.005), time += 1/60,
       // score = fma(fma(ManualTimeScore(time), dt, max(dDist score, 0)), rate, score); rate = PointRate(base)
@@ -218,6 +232,88 @@ int main(int argc, char** argv) {
         CHECK(!bo.empty() && bo[0] == air_pts);
         std::printf("kickflip to manual: connectors on banks %.2f in %zu combo(s); off banks %.2f first (air %.2f, manual scale %.2f)\n",
                     b.empty() ? -1.f : b[0], b.size(), bo.empty() ? -1.f : bo[0], air_pts, t.AirToManualBonusScale);
+    }
+    // ==== score parity (research/SCORE_PARITY_CLIPS.md) ==== retail comp clips, values read off the HUD frame by frame.
+    // The HUD number is (int)(air + seq + pending) + (int)trick (ScoreHolder::FillPhysOut 82DA6630): before the landing reward
+    // it is the plain sum of base x in-air scalar (fakie 1.25) plus AirPlayerSpin(n x 180) x in-air scalar.
+    { // dark-catch flick-out as the graph publishes it (InAirDark publishes no name between the two tricks):
+      // kickflip 100 + kickflip_darkcatch 150 + darktolightkickflip 50 = 300 before landing, x clean 1.1 = 330 banked.
+        Run r(rs); r.ticks(5, ground());
+        r.ticks(5, air("kickflip")); r.ticks(15, air("kickflip_darkcatch")); r.ticks(11, air());
+        r.ticks(14, air("darktolightkickflip")); r.ticks(5, air());
+        CHECK(r.m.state().hud_points == 300);
+        r.ticks(1, landing(0)); r.ticks(30, ground());
+        const auto b = r.values(EventType::sequence_finished);
+        CHECK(b.size() == 1 && b[0] == 330.f);
+    }
+    { // flips then a no-trick spin (board and body turning): the landing factor covers the spin metric too (82DA6468):
+      // (kickflip 100 + AirPlayerSpin(360) 360) x sketchy 0.9 = 414
+        Run r(rs); r.ticks(5, ground());
+        r.ticks(10, air("kickflip"));
+        for (int i = 1; i <= 40; ++i) {
+            FrameInput f = air(); const float a = 360.f * static_cast<float>(i) / 40.f * 0.017453292f;
+            f.board.forward = {std::sin(a), 0.f, std::cos(a)}; f.board.right = {std::cos(a), 0.f, -std::sin(a)};
+            f.player = f.board;
+            r.ticks(1, f);
+        }
+        CHECK(r.m.state().hud_points == 460);
+        r.ticks(1, landing(1)); r.ticks(30, ground());
+        const auto b = r.values(EventType::sequence_finished);
+        CHECK(b.size() == 1 && b[0] == 414.f);
+    }
+    { // Retail clip "Some 3 Trick Records" (zermatox), fakie: 360 Hardflip Dark Catch 562 -> Dark Late Heelflip + FS 180 850
+      // -> FS 360 1,075 = (300 + 150 + 50 + 360) x AirFromFakieBonusScale 1.25. The user's report: retail 1075, port 1012
+      // (= the same air without the 62.5-point Dark Late Heelflip).
+        const int expect[3] = {625, 850, 1075};
+        const float spin_total[3] = {0.f, 180.f, 360.f};
+        for (int variant = 0; variant < 3; ++variant) {
+            Run r(rs); FrameInput g = ground(); g.fakie = true; r.ticks(5, g);
+            float deg = 0.f;
+            auto a = [&](const char* trick) {
+                FrameInput f = air(trick); f.fakie = true; const float rad = deg * 0.017453292f;
+                f.player.forward = {std::sin(rad), 0.f, std::cos(rad)}; f.player.right = {std::cos(rad), 0.f, -std::sin(rad)};
+                f.board.forward = f.player.forward; f.board.right = f.player.right;
+                r.ticks(1, f);
+            };
+            int hud_after_catch = 0;
+            for (int i = 0; i < 6; ++i) a("360hardflip");
+            for (int i = 0; i < 12; ++i) a("360hardflip_darkcatch");
+            hud_after_catch = r.m.state().hud_points;
+            for (int i = 0; i < 6; ++i) a(nullptr);
+            for (int i = 0; i < 30; ++i) { deg += spin_total[variant] / 30.f; a(i < 9 ? "darktolightheelflip" : nullptr); }
+            CHECK(hud_after_catch == 562); // (300 + 150) x 1.25 = 562.5, HUD truncates
+            CHECK(r.m.state().hud_points == expect[variant]);
+            r.ticks(1, landing(2)); r.ticks(30, ground()); // a neutral landing (retail clip: no CLEAN, rolls into a nose manual)
+            const auto b = r.values(EventType::sequence_finished);
+            CHECK(b.size() == 1 && b[0] == static_cast<float>(expect[variant]));
+            std::printf("clip zermatox fakie 360 hardflip dark catch dark late heelflip + %.0f: hud %d banked %.1f (retail %d)\n",
+                        spin_total[variant], r.m.state().hud_points, b.empty() ? -1.f : b[0], expect[variant]);
+        }
+    }
+    { // Retail clip "20.4 - vari": every fakie air in that line runs at 1.375 = AirFromFakie 1.25 x AirFromManual 1.1 (the
+      // rider tricks out of a manual): 360 Hardflip + Dark Catch announce +619 (450 x 1.375 = 618.75) and each 180 of spin
+      // adds 247.5 (5,877 -> 6,125 -> 6,372).
+        Run r(rs); FrameInput m = ground(); m.fakie = true; m.anim_bits = 0x04000000u; m.wheels_in_contact = 2;
+        float z = 0.f;
+        for (int i = 0; i < 40; ++i) { m.deck_position.z = z; z += 0.1f; r.ticks(1, m); }
+        FrameInput f = air("360hardflip"); f.fakie = true; r.ticks(1, f);
+        const int start = r.m.state().hud_points;
+        f.anim_name = "360hardflip_darkcatch"; r.ticks(1, f);
+        const int after = r.m.state().hud_points;
+        std::printf("clip vari: fakie out of a manual, 360 hardflip + dark catch %d -> %d\n", start, after);
+        CHECK(after - start == 206 || after - start == 207); // the dark catch alone: 150 x 1.375 = 206.25
+    }
+    { // PROBE: challenge rounds with the multiplier off (1-Up / Spot Battle): repeats across separate sequences
+        Run r(rs);
+        auto off = [](FrameInput f) { f.multiplier_active = false; return f; };
+        auto seq = [&](const char* trick) {
+            r.ticks(5, off(ground())); r.ticks(40, off(air(trick))); r.ticks(1, off(landing(0))); r.ticks(60, off(ground()));
+        };
+        seq("kickflip"); seq("kickflip"); seq("kickflip");
+        const auto b = r.values(EventType::sequence_finished);
+        std::printf("probe multiplier off: kickflip sequences banked");
+        for (float v : b) std::printf(" %.2f", v);
+        std::printf(" | line %.2f session %.2f mult %.2f\n", r.m.state().line_score, r.m.state().session_score, r.m.state().multiplier);
     }
     std::printf(failures ? "retail scoring: %d failure(s)\n" : "retail scoring: all passed\n", failures);
     return failures ? 1 : 0;

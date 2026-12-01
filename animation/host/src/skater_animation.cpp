@@ -3,6 +3,9 @@
 #include "skate3/anim/pose_math.hpp"
 #include <algorithm>
 #include <bit>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 
@@ -229,6 +232,10 @@ std::uint32_t SkaterAnimation::checkpoint_stance() const {
     return static_cast<std::uint32_t>(same != state.fakie());
 }
 
+std::uint32_t SkaterAnimation::natural_checkpoint_stance() const {
+    return state.publication.natural_stance == 0 ? 1u : 0u; // checkpoint_stance with relative_stance 0 and no fakie
+}
+
 void SkaterAnimation::request_checkpoint_stance(std::uint32_t foot) {
     const std::int32_t natural = state.publication.natural_stance;
     motion.animation.requested_stance = static_cast<std::uint32_t>(foot == 0 ? natural != 1 : natural == 1);
@@ -255,8 +262,20 @@ std::vector<NativeMatrix> SkaterAnimation::evaluate_initial_pose() {
     return evaluator.hierarchy(pose);
 }
 
+namespace {
+// HOST diagnostic (research/PERFORMANCE.md): SKATE3_ANIM_SPIKE_MS=<ms> prints the steps of every advance that takes longer.
+double anim_spike_ms() {
+    static const double ms = [] { char* v = nullptr; std::size_t n = 0; double t = 0.0; if (_dupenv_s(&v, &n, "SKATE3_ANIM_SPIKE_MS") == 0 && v) t = std::atof(v); std::free(v); return t; }();
+    return ms;
+}
+} // namespace
+
 void SkaterAnimation::advance(const StockGraphs& graphs, float dt, const input::IntentMap& action_intents,
                               AnimationPhysical physical, AdditionalResetFields& reset_fields) {
+    using spike_clock = std::chrono::steady_clock;
+    const bool spike_trace = anim_spike_ms() > 0.0;
+    spike_clock::time_point spike_at[8]{};
+    if (spike_trace) spike_at[0] = spike_clock::now();
     const std::uint64_t tick = ticks;
     publish_physical(physical);
     action.prepare_input(action::ActionHostInput{tick, action_intents, motion.animation.motion_intents,
@@ -265,11 +284,13 @@ void SkaterAnimation::advance(const StockGraphs& graphs, float dt, const input::
     // attributes; specific flag 27 is observed before this frame's MG update.
     action.is_tricking = motion.flags.doing_trick;
     action_controller.update(graphs.action.runtime.program, dt, action);
+    if (spike_trace) spike_at[1] = spike_clock::now();
     if (!action.errors.is_empty()) throw std::runtime_error(action.errors.join("\n"));
     motion::ActionGraphOutput action_output = action.output();
     const std::uint64_t action_tick = action_output.tick;
     const auto publication = motion.update_graph(motion_controller, graphs.motion.runtime.program, dt,
                                                  motion::MotionGraphInput{action_tick, std::move(action_output)}, state.phase);
+    if (spike_trace) spike_at[2] = spike_clock::now();
     state.phase = publication.animation_phase;
     state.flags = publication.skater_animation_flags;
     if (publication.air_dismount_revert_frames) state.publication.air_dismount_revert_frames = *publication.air_dismount_revert_frames;
@@ -279,10 +300,13 @@ void SkaterAnimation::advance(const StockGraphs& graphs, float dt, const input::
     // apply_parameters, advance, refresh_tree_attributes (collected before pose
     // evaluation consumes clip history; 82B98980 uses those exact records).
     motion.advance_animation(dt, state.phase);
+    if (spike_trace) spike_at[3] = spike_clock::now();
     state.apply_stance_events(motion.animation.tree_attributes());
     pose_commands = motion.animation.evaluate_pose(Evaluation{state.cull_threshold(), true});
+    if (spike_trace) spike_at[4] = spike_clock::now();
     const auto& commands = pose_commands;
     pose = evaluator.evaluate(commands);
+    if (spike_trace) spike_at[5] = spike_clock::now();
     hierarchy = evaluator.hierarchy(pose);
     std::vector<NativeMatrix> local;
     local.reserve(pose.size());
@@ -298,6 +322,13 @@ void SkaterAnimation::advance(const StockGraphs& graphs, float dt, const input::
                       static_cast<double>(std::bit_cast<float>(0x3c888889u)), "signup");
     state.finish_publication();
     motion.animation.skater_animation_flags = state.flags;
+    if (spike_trace) {
+        spike_at[6] = spike_clock::now();
+        const auto ms = [&](int a, int b) { return std::chrono::duration<double, std::milli>(spike_at[b] - spike_at[a]).count(); };
+        if (ms(0, 6) >= anim_spike_ms())
+            std::printf("ANIM_SPIKE tick %llu total %.2f ms: action %.2f motion_graph %.2f advance %.2f pose_commands %.2f evaluate %.2f rest %.2f\n",
+                        static_cast<unsigned long long>(tick), ms(0, 6), ms(0, 1), ms(1, 2), ms(2, 3), ms(3, 4), ms(4, 5), ms(5, 6));
+    }
     ++ticks;
 }
 

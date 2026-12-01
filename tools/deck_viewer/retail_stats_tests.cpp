@@ -15,9 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-#ifdef SKATE3_RUNTIME_TU3
 #include "retail_tu3.hpp"
-#endif
 
 using namespace skate3::assets;
 
@@ -250,11 +248,7 @@ int main(int argc, char** argv) {
             std::ifstream in(argv[2], std::ios::binary);
             image.assign(std::istreambuf_iterator<char>(in), {});
         } else {
-#ifdef SKATE3_RUNTIME_TU3
             image = skate3::viewer::load_tu3_image(argv[2], argv[3]);
-#else
-            throw std::runtime_error("Build has no runtime TU3 loader");
-#endif
         }
         const auto definitions = StatsDefinitions::from_tu3(image);
         test_stats(definitions);

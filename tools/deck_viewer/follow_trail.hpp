@@ -12,6 +12,11 @@
 // pair drawn as the background (alpha) then the colour band (additive, its black edges add nothing); m_params.y =
 // visualindicators +92 (0.7, stored beside +68 in Update). HOST: board-level zero offset and oldest-to-newest alpha ramp
 // are visual corrections guided by the user's retail screenshots; native PointNegGraphData4 fade/lifetime remains unresolved.
+// HOST (2026-11-16, the user's retail clip of Shingo's Turn beside the port's: "the line has like smoothing it fades on
+// the bit thats close to me"): retail's trail is a short pale streak behind the leader's board, a few metres long and
+// gone before it reaches a follower who is close; the port drew all 71 points (17 m) as a solid band. So the trail's
+// opacity now falls from the newest point to nothing over `visible_length`, the alpha (background) pass is weak, and
+// the band is narrower than the `smallarrow` width (the follow indicator's own record was never read: INFERRED).
 #include "skate3/render/ui.hpp"
 #include <array>
 #include <cmath>
@@ -27,6 +32,9 @@ struct Style {
     V3 offset{0.f, 0.f, 0.f};        // board/root level; the native Offset interpretation is not a world-up metre
     float intensity = 0.7f;          // m_params.y
     float tint_alpha = 1.f;          // ribbon_spline_colour (1, 1, 1, 1)
+    float visible_length = 4.5f;     // HOST: metres of trail behind the newest point (opacity 1 -> 0, eased)
+    float background_alpha = 0.25f;  // HOST: the alpha pass under the additive band
+    float width_scale = 0.6f;        // HOST: of half_width, for the leader's trail only
     std::uint32_t colour_texture = 0, background_texture = 0;
 };
 class Trail {
@@ -50,7 +58,9 @@ public:
         for (std::size_t i = 1; i + 2 < points_.size(); ++i)
             for (int k = 0; k < s.samples; ++k) centre.push_back(catmull(points_[i - 1], points_[i], points_[i + 1], points_[i + 2], static_cast<float>(k) / s.samples));
         centre.push_back(points_[points_.size() - 2]);
-        build_strip(centre, s, camera, true, out, batches);
+        Style trail = s;
+        trail.half_width *= s.width_scale;
+        build_strip(centre, trail, camera, true, out, batches);
     }
     static void build_strip(const std::vector<V3>& centre, const Style& s, const V3& camera,
                             bool fade_history, std::vector<render::RibbonVertex>& out,
@@ -69,6 +79,19 @@ public:
             edge.push_back({V3{c[0] + side[0], c[1] + side[1], c[2] + side[2]}, V3{c[0] - side[0], c[1] - side[1], c[2] - side[2]}});
             if (i) along.push_back(along.back() + std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]) * 0.5f);
         }
+        // the leader's trail: opacity by the distance back from the newest point
+        std::vector<float> fades(centre.size(), 1.f);
+        if (fade_history) {
+            float back = 0.f;
+            for (std::size_t i = centre.size(); i-- > 0;) {
+                if (i + 1 < centre.size()) {
+                    const float dx = centre[i + 1][0] - centre[i][0], dy = centre[i + 1][1] - centre[i][1], dz = centre[i + 1][2] - centre[i][2];
+                    back += std::sqrt(dx * dx + dy * dy + dz * dz);
+                }
+                const float t = s.visible_length > 0.f ? 1.f - back / s.visible_length : 1.f;
+                fades[i] = t <= 0.f ? 0.f : t * t * (3.f - 2.f * t);
+            }
+        }
         const float rgb = std::sqrt(s.intensity);
         for (const auto [texture, additive] : {std::pair{s.background_texture, false}, std::pair{s.colour_texture, true}}) {
             render::RibbonBatch batch;
@@ -78,13 +101,14 @@ public:
                 render::RibbonVertex r;
                 for (int k = 0; k < 3; ++k) r.position[k] = p[k];
                 r.uv[0] = u; r.uv[1] = v;
-                r.colour[0] = r.colour[1] = r.colour[2] = rgb; r.colour[3] = s.tint_alpha * fade;
+                r.colour[0] = r.colour[1] = r.colour[2] = additive ? rgb * fade : rgb; // (an additive band fades by its colour)
+                r.colour[3] = s.tint_alpha * fade * (fade_history && !additive ? s.background_alpha : 1.f);
                 r.texture = texture;
                 out.push_back(r);
             };
             for (std::size_t i = 0; i + 1 < edge.size(); ++i) {
-                const float fade0 = fade_history ? static_cast<float>(i) / static_cast<float>(edge.size() - 1) : 1.f;
-                const float fade1 = fade_history ? static_cast<float>(i + 1) / static_cast<float>(edge.size() - 1) : 1.f;
+                const float fade0 = fades[i], fade1 = fades[i + 1];
+                if (fade0 <= 0.f && fade1 <= 0.f) continue;
                 vertex(edge[i][0], along[i], 0.f, fade0); vertex(edge[i][1], along[i], 1.f, fade0); vertex(edge[i + 1][0], along[i + 1], 0.f, fade1);
                 vertex(edge[i + 1][0], along[i + 1], 0.f, fade1); vertex(edge[i][1], along[i], 1.f, fade0); vertex(edge[i + 1][1], along[i + 1], 1.f, fade1);
             }

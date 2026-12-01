@@ -524,6 +524,7 @@ struct Processed {
     Frame effective_192 = rf::kIdentity; // the previous skeleton root, X/Z negated under 2476 bit 2
     std::array<float, 2> wipeout_control_2824{}, wipeout_gesture_2916{};
     float collision_scalar_2924{};       // ==== surfaces ==== REF Collision28 (82DB8120's water height); 0 with --host-surfaces
+    V living_world_push_1520{};          // Processed+0x5F0: the takedown's unit direction (Actor ExternalPlayerImpulse), read under 2468 bit 2
     std::int32_t jump_fix_frames{};      // Player1308
     wo::RequestInput request_input() const { return {flags_2468, flags_2476, flags_2480, flags_2484, up_544[1], category_2512}; }
 };
@@ -596,6 +597,9 @@ struct ContactInputs {
     // ==== DMO physics ==== the board's +0x20C0 bit 0x40 (the possession alignment is on) and +0x414 (its flag_1044) for 82C07D20's
     // group-12 case (BoardGround::update; the off-board owner's LiveState)
     bool board_alignment_active{}, board_alignment_flag_1044{};
+    // ==== nate pop ==== SkateboardController +448 == 1 (HoldSkateboard 82D75370: the board is in the hand), read by
+    // Update4_PostEngineAdjust 82DB6D5C..6D90 for Skeleton::UpdatePostPhysics' partial-ragdoll request.
+    bool board_held{};
 };
 inline V body_v4(const research::BodyWords& b, std::size_t o) { return {rf::bits(b[o]), rf::bits(b[o + 1]), rf::bits(b[o + 2]), 0.f}; }
 inline void observe_contacts(Owner& o, const research::SkaterAssembly& actor, const Processed& p, const ContactInputs& in) {
@@ -730,7 +734,12 @@ inline void observe_contacts(Owner& o, const research::SkaterAssembly& actor, co
     ci.disable_ground_filter = (p.flags_2472 & 0x8000u) != 0u;
     ci.ai_collision_scalar = (p.flags_2472 & 0x1000'0000u) != 0u;
     ci.offboard = in.offboard; ci.entering_offboard = in.entering_offboard; ci.category_600 = false; // ==== offboard ==== (no plants: category 600 false)
-    ci.request_partial_ragdoll = false; // HOST: no skateboard controller partial request
+    // ==== nate pop ==== Update4_PostEngineAdjust 82DB6CF0 (RECOVERED): after Skateboard::UpdatePostPhysics (82DB6D1C, this
+    // tick's contact count), request = SkateboardController +448 == 1 (held) && SkateboardBody +0x364 (any part in contact)
+    // != 0, passed to Skeleton::UpdatePostPhysics 82BD80D8 -> SkeletonCollision info +0x5A: the timer restarts and the bone
+    // drives go soft for CollisionEffectTime. In recordings: the tick a carried board touches down (run-jump mounts, get-offs,
+    // some take-offs with the board in the hand); Processed2484 bit 26 is this timer running.
+    ci.request_partial_ragdoll = in.board_held && o.board_ground.part_contact_count != 0;
     ci.pose = &pose;
     ci.velocities = &record_velocities;
     ci.part_weights = &part_weights;
@@ -784,8 +793,12 @@ inline void enter(Owner& o, EnterContext& c) {
     set_angular_root(o, a, 0.5f);
     set_linear_root(o, a, 0.f);
     auto sk = read_skeleton(a);
-    // HOST: Processed2488 bit 21 / 944 (external impulse), 2468 bit 2 / 1520 (living world push) and the
-    // 1792 interaction probe have no producer in the viewer.
+    // HOST: Processed2488 bit 21 / 944 (external impulse) and the 1792 interaction probe have no producer in the viewer.
+    // 82D3B7CC..82D3B830: Processed2468 bit 2, a living-world takedown (TakeDownTargetableSuccess -> Actor sub_82592390: Actor+0x770
+    // bit 30 and the unit vector pedestrian -> skater -> AnimOutPhysIn+0x2900 / +0x28F0 -> ProcessAnimOut 82DB5C50): part 12
+    // (PART_SPINE2) is displaced by that direction x physics_wipeout LivingWorldPushForce (0.01). Its producer is the zombie
+    // takedown (tools/deck_viewer/living_world_system.hpp zombie_chase).
+    if ((p.flags_2468 & 4u) != 0u) sk.apply_part_displacement(12, wo::math::scale(p.living_world_push_1520, o.s.push_force));
     if (o.requests.reasons[6]) { // a landing too fast into the ground
         const V normal = p.up_544;
         wo::body::remove_normal_velocity(sk, normal);

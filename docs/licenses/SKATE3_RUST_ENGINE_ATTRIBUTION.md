@@ -12,3 +12,11 @@ attributes and the off-board marker-return standing start.
 
 This repository carries no license file of its own; choosing one that is compatible with these sources is the owner's decision.
 No game code, data or assets from either project are included.
+
+## Audio core (branch `sounds`, 2026-11-13)
+
+`viewer/src/rwac/` is a line-by-line C++ translation of the Skate 2 Rust Port's audio crates (0.3.4, commit 60c9142):
+`crates/skate2-audio` (RenderWare Audio Core, plug-ins, Splicer, GrainPlayer, AEMS / Csis, Nicotine, GlobalEffects;
+GPL-3.0-only, text in `skate-audio-reference-GPL-3.0.txt`) and `crates/skate2-xma` (the XMA decoder, derived from FFmpeg;
+LGPL-2.1-or-later, text in `skate2-xma-LGPL-2.1.txt`; its files keep FFmpeg's copyright lines). Each translated file names
+its source. research/AUDIO_CORE_PORT.md records how each part was checked against the Rust.

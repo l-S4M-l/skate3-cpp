@@ -8,6 +8,7 @@
 #include <windows.h>
 #endif
 #include "skate3/assets/memcard_save.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -92,12 +93,12 @@ void emit_chunk(const MemcardChunk& c, std::vector<std::uint8_t>& out) {
 }
 
 void atomic_write(const std::filesystem::path& path, std::span<const std::uint8_t> bytes) {
-    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path());
+    if (!path.parent_path().empty()) skate3::io::create_directories(path.parent_path());
     auto temporary = path;
     temporary += "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
     try {
         {
-            std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+            skate3::io::ofstream file(temporary, std::ios::binary | std::ios::trunc);
             file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
             file.close();
             if (!file) throw std::runtime_error("memcard save: write failed");
@@ -105,19 +106,19 @@ void atomic_write(const std::filesystem::path& path, std::span<const std::uint8_
 #if defined(_WIN32)
         // MOVEFILE_WRITE_THROUGH only flushes the rename: flush the temp file's data first, or a power loss after the
         // rename can leave the replaced file empty.
-        const HANDLE handle = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const HANDLE handle = CreateFileW(skate3::io::long_path(temporary).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE) throw std::runtime_error("memcard save: cannot reopen the temporary file");
         const BOOL flushed = FlushFileBuffers(handle);
         CloseHandle(handle);
         if (!flushed) throw std::runtime_error("memcard save: flush failed");
-        if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        if (!MoveFileExW(skate3::io::long_path(temporary).c_str(), skate3::io::long_path(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             throw std::runtime_error("memcard save: atomic replace failed");
 #else
-        std::filesystem::rename(temporary, path);
+        skate3::io::rename(temporary, path);
 #endif
     } catch (...) {
         std::error_code ignored;
-        std::filesystem::remove(temporary, ignored);
+        skate3::io::remove(temporary, ignored);
         throw;
     }
 }
@@ -196,7 +197,7 @@ std::vector<std::uint8_t> encode_memcard_save(const MemcardSave& save) {
 }
 
 MemcardSave read_memcard_save(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    skate3::io::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) throw std::runtime_error("memcard save: cannot open " + path.string());
     const auto size = static_cast<std::size_t>(in.tellg());
     if (size > 8u << 20) throw std::runtime_error("memcard save: file too large");

@@ -7,6 +7,7 @@
 //   - Save Park writes <profile>/SPARK_SKATER (INDEX, DDATA, <id>.H, <id>.B; MC02-wrapped like the Xbox container).
 // Evidence: research/PARK_EDITOR.md (flows), research/SAVE_PHOTOS_REPLAYS_PARKS.md 3.4 (formats).
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/content_save.hpp"
 #include "skate3/assets/object_dropper.hpp"
@@ -75,7 +76,7 @@ inline void set_archives(const std::optional<std::filesystem::path>& game_big_di
     archives.clear();
     if (game_big_dir) {
         const auto parkassets = game_big_dir->parent_path() / "content/parkassets.big";
-        if (std::filesystem::exists(parkassets)) archives.push_back(parkassets);
+        if (skate3::io::exists(parkassets)) archives.push_back(parkassets);
     }
     try { for (const auto& big : sa::find_dlc_bigs()) archives.push_back(big); } catch (const std::exception&) {}
 }
@@ -172,7 +173,7 @@ inline std::vector<SavedEntry> list_saved() { // INDEX order (LoadAllIndexFilesF
             char name[16];
             std::snprintf(name, sizeof name, "%X.B", id);
             std::error_code ec;
-            e.written = std::filesystem::last_write_time(spark_dir / name, ec);
+            e.written = skate3::io::last_write_time(spark_dir / name, ec);
             out.push_back(std::move(e));
         }
     } catch (const std::exception& e) { std::cout << "PARK saves unreadable (" << spark_dir.string() << "): " << e.what() << '\n'; }
@@ -423,6 +424,19 @@ inline void set_teleport_slots(const std::array<TeleportSlot, 4>& slots) {
     }
 }
 inline bool advance_snap(const sa::DropperCatalogItem* r) { return r && r->advance_snap != 0 && r->advance_snap != 0xFF; } // row slot 2
+// ==== marker pieces ==== AddPiece 0x828662B8's piece flag 2 (never fused into the GroundPool): cap.IgnoreFuser set, OR the recipe id
+// is in the terrain manager's "locator" hash T+0x3B2C (0x828667C8 != -1). RECOVERED: 0x82865CF0 fills that hash from the terrain_vi
+// collections (class 0x0BA7323C, GetLeafCollections; key = each collection's recipe id attribute BCFAA75D7A7A5918), i.e. the marker
+// pieces: the eight teleporter starts / ends and the start marker. Their models carry a small collision volume (what the editor
+// picks them by), which therefore is in the TerrainPool only: the skater never stands on or runs into a teleporter.
+// has_locator: park_editor's terrain_vi table (marker_of), set once it is loaded; the recipe's category stands in before that
+// (HOST: the shipped markers are exactly the "Teleports" and "Spawner" components).
+inline std::function<bool(std::uint64_t)> has_locator;
+inline bool no_fuse(const sa::DropperCatalogItem* r, std::uint64_t id) {
+    if (r && r->ignore_fuser == 1) return true;
+    if (has_locator && has_locator(id)) return true;
+    return r && (r->category == "Teleports" || r->category == "Spawner");
+}
 // SkateParkView (0x827765C0): every committed terrain piece without IgnoreFuser is fused into one mesh, appended to the World's
 // GroundPool; the dynamic objects keep their own meshes (DMOPool). `extra` = pieces being placed (ghosts, 0x828662B8 ghost = 1) get no
 // collision. The pieces go to the bake in the view's list order (ParkState::view_order: the terrain hash walk of the last 828671C0,
@@ -457,7 +471,7 @@ inline std::vector<FusePiece> terrain_input(std::size_t& terrain_only) {
         const auto arena = arena_of(p.id);
         if (!arena || (is_hidden && is_hidden(p.serial))) continue;
         const auto* r = recipe(p.id);
-        if (r && r->ignore_fuser == 1) { ++terrain_only; continue; } // TerrainPool only (see above)
+        if (no_fuse(r, p.id)) { ++terrain_only; continue; } // TerrainPool only (see above): IgnoreFuser pieces and the markers
         const auto& meshes = meshes_of(arena);
         for (std::size_t m = 0; m < meshes.size(); ++m) input.push_back({arena, m, p.rows});
     }
@@ -596,7 +610,7 @@ inline std::optional<TerrainRayHit> terrain_only_raycast(skate3::Vec3 o, skate3:
     for (const auto& p : park.pieces) {
         if (is_hidden && is_hidden(p.serial)) continue;
         const auto* r = recipe(p.id);
-        if (!r || r->ignore_fuser != 1) continue;
+        if (!r || !no_fuse(r, p.id)) continue;
         const auto* local = local_collision(arena_of(p.id));
         if (!local) continue;
         const auto& w = p.rows; // rows are orthonormal: model = rows * (world - origin)
@@ -665,6 +679,12 @@ inline const skate3::assets::SkateMap* append_item_vertices(skate3::viewer::Debu
 inline std::uint32_t ghost_vertex_first = 0, ghost_vertex_end = 0;
 inline std::vector<sa::ParkPiece> ghosts_drawn;
 inline bool ghosts_uploaded = false; // the last dynamic props upload came from append_geometry
+// HOST (frame rate, dmo-frame-drops 2026-11-17): each placed object's vertex range in the last upload, the technique it was drawn with,
+// and the viewer it went to. A park object whose DMO body moves (rocking under the skater, pushed, falling) is redrawn by rewriting
+// only its vertices (move_objects_in_place) instead of a full upload of the park and every prop.
+struct ObjectDrawn { std::uint32_t first{}, end{}; ItemTechnique technique{}; };
+inline std::map<std::uint32_t, ObjectDrawn> objects_drawn;
+inline const void* objects_drawn_viewer = nullptr;
 inline std::size_t append_geometry(skate3::viewer::DebugViewer& viewer, std::vector<sa::SkateVertex>& vertices, std::vector<std::uint32_t>& indices,
                                    std::span<const sa::ParkPiece> ghosts = {}) {
     std::size_t drawn = 0;
@@ -682,7 +702,13 @@ inline std::size_t append_geometry(skate3::viewer::DebugViewer& viewer, std::vec
         return it == item_techniques.end() ? ItemTechnique::normal : it->second;
     };
     for (const auto& p : park.pieces) if (!(is_hidden && is_hidden(p.serial))) add(p.id, p.rows, p.tint, technique(p.serial));
-    for (const auto& o : park.objects) if (!(is_hidden && is_hidden(o.serial))) add(o.id, o.rows, {1.f, 1.f, 1.f}, technique(o.serial));
+    objects_drawn.clear();
+    objects_drawn_viewer = &viewer;
+    for (const auto& o : park.objects) if (!(is_hidden && is_hidden(o.serial))) {
+        const auto first = static_cast<std::uint32_t>(vertices.size());
+        add(o.id, o.rows, {1.f, 1.f, 1.f}, technique(o.serial));
+        if (vertices.size() > first) objects_drawn[o.serial] = {first, static_cast<std::uint32_t>(vertices.size()), technique(o.serial)};
+    }
     ghost_vertex_first = static_cast<std::uint32_t>(vertices.size());
     for (const auto& g : ghosts) add(g.id, g.rows, g.tint, ghost_technique);
     ghost_vertex_end = static_cast<std::uint32_t>(vertices.size());
@@ -713,6 +739,27 @@ inline bool update_ghost_vertices(skate3::viewer::DebugViewer& viewer, std::span
     return true;
 }
 
+// The placed objects of `serials` drawn at their current rows by rewriting their vertices in the last upload (same model, technique
+// and tint as drawn). False: a full upload is needed (not uploaded by append_geometry to this viewer, an object not drawn, another
+// technique or vertex count, or the renderer could not queue it).
+inline bool move_objects_in_place(skate3::viewer::DebugViewer& viewer, std::span<const std::uint32_t> serials) {
+    if (serials.empty()) return true;
+    if (!ghosts_uploaded || objects_drawn_viewer != &viewer) return false;
+    std::vector<sa::SkateVertex> vertices;
+    for (const auto serial : serials) {
+        const auto drawn = objects_drawn.find(serial);
+        const auto* o = park.object(serial);
+        if (drawn == objects_drawn.end() || !o) return false;
+        const auto t = item_techniques.find(serial);
+        const auto technique = t == item_techniques.end() ? ItemTechnique::normal : t->second;
+        if (technique != drawn->second.technique) return false;
+        vertices.clear();
+        if (!append_item_vertices(viewer, vertices, o->id, o->rows, {1.f, 1.f, 1.f}, technique)) return false;
+        if (vertices.size() != drawn->second.end - drawn->second.first) return false;
+        if (!viewer.update_dynamic_prop_vertices(drawn->second.first, vertices)) return false;
+    }
+    return true;
+}
 // The world attribute 0x3F13540A (u64, the empty shell world's id) that Save Park writes as the template id (0x825113D8);
 // the low 32 bits of the field hash are what the code passes. Falls back to the collection key itself.
 inline std::uint64_t world_park_id(const sa::AttribDatabase& db, const std::string& world) {

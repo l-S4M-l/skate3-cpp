@@ -212,12 +212,13 @@ void test_retail_flow() {
             "successful option navigation emits the retail down cue");
     screen.navigate_menu(1);
     require(model.current_menu_index() == 1, "D-pad right selects the next section");
-    require(screen.take_sounds() == std::vector<std::string>{"FE_SOUND_CORE_NAV_DOWN"},
-            "right section navigation emits the directional down cue");
+    // TU3 StartHub ReceiveInput 8261B560: fe crossbar_right / crossbar_left (key low halves) on a section change.
+    require(screen.take_sounds() == std::vector<std::string>{"FE sound 0x4D8283E0"},
+            "right section navigation emits fe crossbar_right");
     screen.navigate_menu(-1);
     require(model.current_menu_index() == 0, "D-pad left selects the previous section");
-    require(screen.take_sounds() == std::vector<std::string>{"FE_SOUND_CORE_NAV_UP"},
-            "left section navigation emits the directional up cue");
+    require(screen.take_sounds() == std::vector<std::string>{"FE sound 0x5DF24641"},
+            "left section navigation emits fe crossbar_left");
     screen.close();
     screen.update(1.0);
     require(!screen.is_open() && has("Game.OnScreenOutroComplete"), "CloseScreen -> outro -> OutroComplete -> DestroyScreen");

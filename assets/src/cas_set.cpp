@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // ==== Create-A-Skater ==== the character-creator set read from miscload.big at run time (cas_set.hpp).
 #include "skate3/assets/cas_set.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/world_district.hpp"
 #include "skate3/assets/xenos_texture.hpp"
@@ -74,7 +75,7 @@ void packer_names(SkateMap& map, const std::string& asset, std::vector<std::stri
 
 bool cas_set_available(const std::filesystem::path& big_dir) {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(big_dir / "miscload.big", ec)) return false;
+    if (!skate3::io::is_regular_file(big_dir / "miscload.big", ec)) return false;
     try {
         const BigArchive misc(big_dir / "miscload.big");
         return misc.find(std::string("data/content/") + kCasSetModel + ".rx2") && misc.find(std::string("data/content/") + kCasSetTextures + ".rx2");

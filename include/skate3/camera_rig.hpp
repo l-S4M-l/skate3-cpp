@@ -84,6 +84,36 @@ struct CameraSubject {
     // 82DF4608) then aims at the look target; 452 also gates 82DFE5CC and the reference-height smoothing 82E040C4.
     bool fixed_in_air = false;
     CamVec compass_look_target{};
+    // ==== camera ==== PhysOut Air +184 (KnownAir: the predicted time until the landing), which SlowMotionController::Update
+    // 82BB1EE0 reads through the entity's physical (+1808, vtable +92, +8); 0 = none.
+    float predicted_air_time = 0.f;
+    // ==== high camera ==== the Options "Camera Angle" (GameSettings +0xBC = ProfileBackEnd +188): 0 Low, 1 High. CameraManager's
+    // update 8252FEB0 copies it into the camera globals (*(0x83085450) +20) every update (unless a forced type, +972 != 2), and
+    // Default_cameragraph runs CameraLow (IsCameraTypeActive 82DF4F70 type 0, or observer mode) or CameraHigh (type 1):
+    // cameragraph_low.xml / cameragraph_high.xml (research/CAMERA.md "High camera").
+    unsigned camera_type = 0;
+    // SkaterIsSkitching (Subject+648). The port has no skitching yet: false.
+    bool skitching = false;
+    // ==== high camera ==== the grind publication (PhysOut Grinds of the completed tick, publisher 82DF69C0): `grinding` =
+    // Grinds +316 (Subject+670: the rig's height mode 2, SkaterIsGrinding / SkaterWasGrinding), `grind_direction` = Grinds +0
+    // (the grind state's direction, Subject+384: what GrindInclineAngle measures), `grind_ledge` = Grinds +320 (the geometry
+    // is a ledge, Subject+671) and `grind_high_side` = Grinds +112 (the ledge's high side, Subject+416). 82DF8E80 decides the
+    // ledge side from those and the deck velocity (`velocity`, SkateboardMotion +80 = Subject+256) when a grind starts.
+    bool grinding = false, grind_ledge = false;
+    CamVec grind_direction{1, 0, 0}, grind_high_side{};
+};
+
+// ==== camera ==== Sk8::Behaviours::SlowMotionController (Begin 82BB1DD8 / Update 82BB1EE0 / End 82BB20A8), the Low graph's only
+// one: Air.MegaParkAirBugFix (PredictedAirTime > 2 s, not after a grind). Its attributes are slowmotion_controller/default (layout:
+// timescale PointGraphData16 x +0x00 / y +0x40, fps_at_scale_one +0x80), which the host reads from db.big.
+struct CameraSlowMotionSettings {
+    std::array<float, 16> x{}, y{};
+    float fps_at_scale_one = 60.f;
+};
+// cMsgSetSimRate (+0x10 fSimTime, +0x14 TicksOfSlowMotion) as the controller posts it; the host's Simulation applies it.
+struct CameraSimRate {
+    float sim_time = 1.f / 60.f;
+    int ticks = 0;
 };
 
 struct CameraView { CamVec position{}; float yaw = 0.f, pitch = 0.f, roll = 0.f, fov_y = 1.f; }; // pitch + looks up, radians
@@ -164,6 +194,13 @@ public:
     float shake_impulse() const;          // landing impulse currently decaying in the shake (0 = none)
     float avoidance_weight() const;       // heading weight of the wall avoidance (0 = free, 1 = fully swung back along the trail)
     void set_collision(CameraCollisionFn); // positioner collision (camera pulled in by walls and ground); none = free camera
+    // The slow-motion controller's attributes; without them the graph posts no sim rate (the clock stays at 60 Hz).
+    void set_slow_motion(const CameraSlowMotionSettings&);
+    // The cMsgSetSimRate messages the graph posted during the updates since the last call, in order.
+    std::vector<CameraSimRate> take_sim_rates();
+    // ==== water ==== the positioner's own six fat lines (TU3 CameraCollisionQueryServer, with its surface mask: no water); unset = the
+    // set_collision query. The drop predictor and the avoidance paths keep set_collision's.
+    void set_positioner_collision(CameraCollisionFn);
     const CameraView& view() const { return view_; }
     const std::array<CamVec, 3>& basis() const { return basis_; } // right, up, at (camera frame, before the viewer's yaw/pitch/roll split)
     float fov_degrees() const { return fov_degrees_; }

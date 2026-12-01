@@ -81,7 +81,8 @@ from a traced projection convention. **I**.
 | Lighting | the CAS set's character lighting (`render_locations.cas`, which `cas_photo` inherits). `cas_photo`'s own sun (-5, 1.1, 0) and the camera-relative light rig of `828012D0` are **not** applied. | P |
 | Post | none, as TU3 (portrait frame with bloom / native output off: the raw scene target). Shadows off in the portrait frame. | R / P (shadows) |
 | Crop / resize | crop rect scaled from 1280 x 720 to the capture size, bilinear resize to 128 x 256. | R (filter details of ApplyResizeFilter_Bilinear not traced: P) |
-| When | when Edit Skater finishes (still in the set, with the finished skater), as 825372F8. The photo frame is drawn as one frame of the window (HOST: TU3 draws it off screen). | R trigger, HOST frame |
+| When | when Edit Skater finishes (still in the set, with the finished skater), as 825372F8. | R |
+| Target | **off screen** (since branch `cas-photo-offscreen`, 2026-11-11): `VulkanRenderer::draw_offscreen` draws the photo frame into the renderer's own colour + depth (+ the scene's MSAA) images at the internal image's size (the size the photo was captured at before), reads it back and releases them; the swapchain is not acquired, drawn or presented. The frames whose camera / pose are the photo's (the 4-frame pose hold, the photo frame, the frame that saves it) present nothing (`DebugViewer::set_presentation_held`), so the window keeps the last Edit Skater frame until the set is left. Before, the photo frame and those frames were presented (the flash the playtest of 654014 reported). | R (TU3 draws into RenderMan +664 and reads it back, 827E2738 / 827E2C48; that it never reaches the screen: I) |
 | Storage | written to the profile's `TeamData` slot 1 (member 0, 128 x 256 A8R8G8B8, 1 mip) and saved; at start the team card shows the saved slot, as 82640EB0. | R |
 
 ### Checks (2026-11-11)
@@ -100,6 +101,26 @@ from a traced projection convention. **I**.
 - The user's reference card (blue background, board lying at the feet) is TU3's **teammate 1** photo (`team_profile_01`:
   `team_profile_background_1`, `CAS_Single_Pose_2`); the port's player card is teammate 0 (`team_profile_00`: background_0, teal,
   `CAS_Single_Pose_5`, board held upright), the same as member 0 in both user saves decoded. (I: the reference's slot.)
+
+### Off-screen photo checks (branch `cas-photo-offscreen`, 2026-11-11)
+
+- TU3: `827E2738` (`PhotoEffects::AllocateTargetImageData`) takes the texture at RenderMan (`dword_83083C5C`) + 664 and its width / height;
+  `827E2C48` extracts the crop from it (`TextureHelper::Extract`). The photo is a render-target texture read back on the render thread
+  (`8278E960`), not a frame of the screen (R); that retail never shows it is INFERRED from that and the user's retail observation.
+- Hidden, muted runs from a scratch run folder (private\cas and the profile copied), same arguments as the checks above plus `--game-data`
+  (the retail big folder), `--frames 400 --screenshot`: baseline = playtest 654014's exe (build-main 9715d3b), fix = this branch.
+  The baseline presents 265 frames in the Edit Skater set, the fix 260: the 5 frames from Finish to leaving the set (pose hold x3, the
+  photo frame, the save frame) are no longer presented (log `PRESENT_DUMP held` x4 + `photo drawn off screen after presented frame 260`).
+- `SKATE3_PRESENT_DUMP=<folder>,150` (HOST diagnostic, debug_viewer.cpp) kept every presented frame of every scene's viewer (806 frames:
+  the CAS set's last 150, the loading screen's 97 from its first, the arrival's last 150). Against the off-screen photo frame: the closest
+  presented frame differs by a mean of 25.9 / 255 per channel with 0.0 % of pixels within 2; the photo's clear colour covers 71.9 % of
+  the photo frame and at most 1.7 % of any presented frame. The last presented CAS frame is the "Are you finished" dialog (frames
+  255..260 differ by <= 0.04 mean), the next presented frame is the loading screen.
+- The off-screen photo frame equals the baseline's presented photo frame exactly (1600 x 900, max difference 0); the saved photo
+  (`SKATE3_PHOTO_DUMP` .png) and the profile's TeamData slot 1 (131,072 A8R8G8B8 bytes at byte 570139 of SKATER.P in both runs) are
+  byte-identical to the baseline's. The arrival scene logs `CAS_PHOTO shown from the profile's TeamData slot 1` and the card shows it.
+  Validation 0 in every scene, also with `--validation` (VK_LAYER_KHRONOS_validation) and the test launcher's arguments (no
+  `--game-data`), whose photo is byte-identical. ctest 168/168. Sheet: `research/private/cas_skater_photo/offscreen_2026-11-11.png`.
 
 ## 5. Not done / open
 

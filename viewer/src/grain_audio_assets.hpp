@@ -4,6 +4,7 @@
 #pragma once
 
 #include "skate3/assets/game_data.hpp"
+#include "skate3/io/long_path.hpp"
 #include "grain_player.hpp"
 
 #include <algorithm>
@@ -104,10 +105,13 @@ inline std::string stem(std::string path) {
 }
 } // namespace detail
 
+// `decode_pcm` false (the audio-engine rolling, which plays the retail .grain files itself): the tuning and the
+// AudioSurfaceMap only, no decoded WAVs read and none reported unresolved.
 inline GrainAudioAssets load_grain_audio_assets(const std::filesystem::path& db_big,
-                                                const std::filesystem::path& decoded_grains) {
+                                                const std::filesystem::path& decoded_grains,
+                                                bool decode_pcm = true) {
     using namespace detail;
-    auto db = assets::load_attrib_database(db_big);
+    const auto db_shared = assets::shared_attrib_database(db_big); const auto& db = *db_shared;
     GrainAudioAssets out;
 
     const auto* map = db.find_collection(kAudioSurfaceMapClass, kAudioSurfaceMapCollection);
@@ -159,9 +163,9 @@ inline GrainAudioAssets load_grain_audio_assets(const std::filesystem::path& db_
             surface.params[p] = {float_at(item, 0), float_at(item, 4), float_at(item, 8), float_at(item, 12), float_at(item, 16)};
         }
         const auto key = is_default ? std::string("default") : stem(surface.grain_file);
-        if (!is_default) {
+        if (!is_default && decode_pcm) {
             const auto wav = decoded_grains / (key + ".wav");
-            if (!std::filesystem::is_regular_file(wav)) {
+            if (!skate3::io::is_regular_file(wav)) {
                 out.unresolved_members.push_back(key);
                 continue;
             }

@@ -62,6 +62,20 @@ int main() {
             const auto ray = indexed.debug_raycast({-1,static_cast<float>(i)+0.5f,-1},{0,-1,0},1);
             require(ray && ray->triangle == static_cast<std::uint32_t>(i) && ray->distance == 0.5f,"BVH layered nearest query");
         }
+        { // HOST performance (research/PERFORMANCE.md): the parallel tree build equals the one-thread recursive build, node for node.
+            // 300k triangles (parallel subtrees), many with equal centroids (the index tie-break), on a jittered grid.
+            CollisionAsset big;
+            std::uint32_t seed = 12345u;
+            const auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 16777216.f; };
+            for (int i = 0; i < 300000; ++i) {
+                Triangle t = ground(static_cast<float>(i % 7));
+                const float x = static_cast<float>(i % 500) * 2.f + (i % 3 == 0 ? 0.f : rnd()), z = static_cast<float>(i / 500) * 2.f;
+                for (auto& p : t.points) { p.x += x; p.z += z; }
+                big.triangles.push_back(t);
+            }
+            CollisionWorld built(std::move(big));
+            require(built.static_tree_matches_serial_build(), "Parallel collision tree equals the serial build");
+        }
         // Dynamic body ranges (DMO props): out of the dynamic tree, found by every query, moved in place.
         CollisionAsset floor; floor.triangles = {ground(0)};
         CollisionWorld moving(std::move(floor));

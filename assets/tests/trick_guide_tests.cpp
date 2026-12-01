@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// ==== trick guide ==== the demonstration's retail inputs, read from the user's game data at run time (trick_guide.hpp,
+// research/TRICK_GUIDE.md): the DIST_TrickGuide stage (miscload.big), the ViewScene camera tracks (scene.big data/scene/ice_000.bin)
+// and the clips' entry names (scene.big data/scene/trickguide/).
+// Usage: skate3_trick_guide_tests <game data folder (big/miscload.big, big/scene.big)>
+#include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/trick_guide.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <string>
+
+using namespace skate3::assets;
+
+namespace {
+int failures = 0;
+void fail(const std::string& what) {
+    ++failures;
+    std::cerr << "FAIL " << what << '\n';
+}
+bool near(double a, double b, double tolerance) { return std::abs(a - b) <= tolerance; }
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::cerr << "usage: skate3_trick_guide_tests <game data folder>\n";
+        return 2;
+    }
+    const std::filesystem::path data = argv[1], big = data / "big";
+    if (trick_guide::scene_hash(std::string(argv[0]).empty() ? "" : "ViewScene") != 0x7F298808u) fail("ViewScene hash"); // run time, not folded
+
+    // the camera tracks: 21 takes = trickbook_camera_tracks 0..20
+    std::vector<std::string> notes;
+    const auto tracks = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::kViewScene, &notes);
+    for (const auto& n : notes) std::cout << "note: " << n << '\n';
+    if (tracks.size() != 21) fail("camera tracks: " + std::to_string(tracks.size()) + ", want 21");
+    if (tracks.size() == 21) {
+        const auto& t0 = tracks[0];
+        if (!near(t0.length, 4.43333, 1e-4)) fail("track 0 length " + std::to_string(t0.length));
+        if (t0.camera.count() != 1 || !near(t0.camera.keys[0].lens, 58.5484, 1e-3)) fail("track 0 lens");
+        if (!near(trick_guide::time_scale(t0, 0.5), 0.75, 1e-6)) fail("track 0 TIME_SCALE");
+        if (!t0.loop_param || !near(*t0.loop_param, 65098.0 / 65535.0, 1e-9)) fail("track 0 TrickGuideLoop boundary");
+        const auto& s0 = t0.camera.intervals[0].selectors;
+        if (s0.eye_space != 2 || s0.look_space != 2 || s0.eye_avatar != 5 || s0.look_avatar != 5) fail("track 0 selectors");
+        // space 2, avatar 5 (TrickbookPlayerAtZeroY): the player's position with y = 0 plus the key's offset (ICE x, y, z = skate z, x, y)
+        const auto pose = trick_guide::evaluate(t0, 0.5, {{1.f, 2.f, 3.f}});
+        const auto& k = t0.camera.keys[0];
+        if (!near(pose.eye[0], 1.f + k.eye.y, 1e-4) || !near(pose.eye[1], k.eye.z, 1e-4) || !near(pose.eye[2], 3.f + k.eye.x, 1e-4)) fail("track 0 eye");
+        if (!near(pose.look[1], k.look.z, 1e-4)) fail("track 0 look");
+        const auto& t3 = tracks[3]; // airs: the eye in world space, the look on Entity0 (the skater, its height kept)
+        if (t3.camera.count() != 2 || t3.camera.intervals[0].selectors.eye_space != 1 || t3.camera.intervals[0].selectors.look_avatar != 7) fail("track 3 selectors");
+        const auto p3 = trick_guide::evaluate(t3, 0.0, {{1.f, 2.f, 3.f}});
+        if (!near(p3.eye[0], t3.camera.keys[0].eye.y, 1e-4)) fail("track 3 world eye");
+        if (!near(p3.look[1], 2.f + t3.camera.keys[0].look.z, 1e-4)) fail("track 3 look keeps the skater's height");
+        if (tracks[19].loop_param || tracks[19].time) fail("track 19 (ambient) has no loop and no TIME_SCALE");
+        if (!tracks[18].loop_param || !near(*tracks[18].loop_param, 65031.0 / 65535.0, 1e-9)) fail("track 18 TrickGuideLoop boundary");
+        for (std::size_t i = 0; i < tracks.size(); ++i)
+            if (!tracks[i].cubic) fail("track " + std::to_string(i) + ": not all cubic / tangent 1");
+    }
+
+    // the clips' entries
+    if (trick_guide::anim_entry("trickguide_kickflip_01") != "data/scene/trickguide/trickguide_kickflip_011.abin") fail("anim entry name");
+    try {
+        const BigArchive scene(big / "scene.big");
+        for (const char* anim : {"trickguide_fs_noseblunt_01", "trickguide_kickflip_01", "trickguide_bindpose"})
+            if (!scene.find(trick_guide::anim_entry(anim))) fail(std::string("scene.big has no clip for ") + anim);
+    } catch (const std::exception& e) {
+        fail(std::string("scene.big: ") + e.what());
+    }
+
+    // the stage
+    if (!trick_guide::set_available(big)) fail("miscload.big has no DIST_TrickGuide");
+    else {
+        std::size_t unresolved = 0;
+        const auto map = trick_guide::load_set(big, false, &unresolved);
+        if (map.materials.size() != 7 || map.geometry.indices.size() / 3 != 1122) fail("stage: " + std::to_string(map.materials.size()) + " materials, " +
+                                                                                   std::to_string(map.geometry.indices.size() / 3) + " triangles");
+        if (unresolved != 0) fail("stage: unresolved texture slots");
+        if (map.geometry.collision.empty() || map.name != trick_guide::kSetName) fail("stage collision / name");
+        // the sky.default dome (skybox1) is drawn as a sky: family 40, position and uv only (as load_world_sky), no collision
+        bool dome = false;
+        for (std::size_t m = 0; m < map.materials.size(); ++m)
+            if (map.materials[m].retail && map.materials[m].retail->shader.starts_with("sky.")) {
+                dome = true;
+                if (map.materials[m].retail->family != 40) fail("stage sky: family");
+                for (const auto& v : map.geometry.vertices)
+                    if (v.material == m + 1 && (v.normal[0] != 0.f || v.normal[1] != 0.f || v.normal[2] != 0.f)) { fail("stage sky: vertex kept its normal"); break; }
+            }
+        if (!dome) fail("stage: no sky.* material");
+        if (map.geometry.collision.size() >= map.geometry.indices.size() / 3) fail("stage: the dome is collision");
+    }
+    std::cout << (failures ? "TRICK_GUIDE_TESTS FAILED " + std::to_string(failures) : std::string("TRICK_GUIDE_TESTS OK")) << '\n';
+    return failures ? 1 : 0;
+}

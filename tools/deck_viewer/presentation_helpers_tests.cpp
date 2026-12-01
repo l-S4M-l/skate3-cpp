@@ -5,6 +5,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace h = skate3::viewer::helpers;
@@ -92,6 +93,28 @@ int main() {
             for (unsigned col = 0; col < 4; ++col)
                 for (unsigned row = 0; row < 4; ++row) c[col * 4 + row] = m[col][row];
             require(near(h::rotation_of(c), q, 1e-5f), "rotation_of inverts sqt_to_matrix (scaled)");
+        }
+        // ==== skin ancestry ==== presentation_skin_parents: a palette without Face / Offset_Jaw (Cuz-like) puts the face roots
+        // under Head through the presentation skeleton; stored parents, unknown names and the skeleton root stay as they are.
+        {
+            const std::vector<std::string> skeleton{"Root", "Hips", "Spine", "Neck", "Head", "Face", "Offset_Jaw", "Jaw", "Chin", "LeftEye", "RightShoulderHlp", "RightShoulder"};
+            const std::vector<std::int32_t> skeleton_parents{-1, 0, 1, 2, 3, 4, 5, 6, 7, 5, 2, 2};
+            const std::vector<std::string> skin{"HIPS", "Spine", "Neck", "Head", "Jaw", "Chin", "LeftEye", "RightShoulderHlp", "Strap", "RightShoulder"};
+            const std::vector<std::int32_t> stored{-1, 0, 1, 2, -1, 4, -1, -1, -1, 1};
+            std::size_t repaired = 0;
+            const auto out = h::presentation_skin_parents(skin, stored, skeleton, skeleton_parents, &repaired);
+            require(out[0] == -1, "skin ancestry: the skeleton root's child Hips stays a root (Root is not in the skin)");
+            require(out[4] == 3 && out[6] == 3, "skin ancestry: Jaw and LeftEye ride on Head through Face / Offset_Jaw");
+            require(out[5] == 4, "skin ancestry: a stored parent is kept");
+            require(out[7] == 1, "skin ancestry: a helper root takes its skeleton parent (Spine)");
+            require(out[8] == -1, "skin ancestry: a name the skeleton lacks stays a root");
+            require(out[9] == 1, "skin ancestry: stored parents are never replaced");
+            require(repaired == 3, "skin ancestry: three roots repaired");
+            // A skin that contradicts the skeleton (Head stored under Jaw) must not get a cycle: Jaw's repair to Head is dropped.
+            const auto cyclic = h::presentation_skin_parents({"Head", "Jaw"}, {1, -1}, skeleton, skeleton_parents, &repaired);
+            require(cyclic[1] == -1 && repaired == 0, "skin ancestry: a repair closing a cycle is dropped");
+            // Mismatched input sizes return the stored parents unchanged.
+            require(h::presentation_skin_parents(skin, {-1}, skeleton, skeleton_parents) == std::vector<std::int32_t>{-1}, "skin ancestry: size mismatch keeps the input");
         }
         std::cout << "PASS " << checks << " presentation helper checks\n";
     } catch (const std::exception& e) {

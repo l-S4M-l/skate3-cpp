@@ -37,7 +37,9 @@ TRICK_BANKS = (
     ("flip-tricks", "Sk8_Air_Flip_Tricks.abk"), ("cloth-tricks", "Foley_Cloth.abk"),
     ("grinds", "GRINDS.abk"), ("foot-drag", "FOOT_DRAG.abk"), ("squeaks", "Brd_Squeaks.abk"),
     ("wheel-skid", "WHEEL_SKID_BANK.abk"), ("footsteps", "fstep_skateshoe1_sm.abk"),
-    ("board-scrapes", "board_scrapes.abk"),
+    ("board-scrapes", "board_scrapes.abk"), ("sense-of-speed", "sense_of_speed.abk"), ("seams", "Seams_Bank.abk"),
+    ("rolling-rattles", "Rolling_Rattles.abk"), ("body-slide", "Bodyslide.abk"), ("clothes-flap", "clothes_flap.abk"),
+    ("treatments", "Treatments.abk"),
 )
 STEPS = [
     ("grains", "prepare_game_audio.py", "game-audio", [], ["game-audio/grains"]),
@@ -51,10 +53,15 @@ STEPS = [
      ["game-audio/board-rolling"]),
     ("ambience", "prepare_ambience_audio.py", "game-audio/ambience", [], ["game-audio/ambience"]),
     ("startup", "prepare_startup_audio.py", "startup-audio", [], ["startup-audio/sk8_menu"]),
+    ("wheels", "prepare_wheels_audio.py", "game-audio/wheels", [], ["game-audio/wheels"]),
+    ("emitters", "prepare_emitter_audio.py", "game-audio/emitters", [], ["game-audio/emitters"]),
+    ("music", "prepare_music_audio.py", "game-audio/music", [],
+     ["game-audio/music/ipod", "game-audio/music/game", "game-audio/music/world", "game-audio/music/overlays"]),
 ]
 EXTERNAL = {"game-audio/regions": "living-world region extraction (not a retail audio archive)"}
 ARCHIVES = ("audio/audiofiles.big", "audio/grains.big", "audio/ambience.big",
-            "audio/ambienceresident.big", "audio/MixMapSK8.mxb", "big/db.big")
+            "audio/ambienceresident.big", "audio/MixMapSK8.mxb", "big/db.big",
+            "audio/music/ipod.mpf", "audio/music/game.mpf", "audio/music/world.mpf", "audio/music/overlays.big")
 
 
 def sha256(path: Path) -> str:

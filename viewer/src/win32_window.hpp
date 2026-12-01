@@ -1,4 +1,5 @@
 #pragma once
+#include "skate3/assets/text_edit.hpp"
 #include "skate3/render/vk_renderer.hpp"
 #include <array>
 #include <cstddef>
@@ -6,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Minimal Win32 event capture for viewer hosts. Character input is queued as UTF-16.
 namespace skate3::viewer {
@@ -31,10 +33,13 @@ public:
     bool key_down(int virtual_key) const;
     bool key_pressed(int virtual_key) const; // went down since the previous pump()
     std::wstring consume_text(); // queued WM_CHAR/WM_UNICHAR input since the previous consume
-    void begin_text_entry(std::wstring_view initial, std::size_t max_characters,
-                          std::wstring_view label = L"ENTER NAME");
-    std::wstring text_entry_value() const;
-    void end_text_entry();
+    // Text entry (assets::TextEdit, the editor behind every typed entry): while enabled, the typed characters and the editing
+    // keys (Backspace, Delete, Left, Right, Home, End, Ctrl+A / C / X / V) are queued in the order typed, with the system's key
+    // repeat (WM_CHAR and every WM_KEYDOWN, so a held key repeats at the user's Windows rate). Enabling starts from an empty
+    // queue, so the key that opened the entry is not typed into it.
+    void set_text_keys(bool enabled);
+    std::vector<assets::TextKey> consume_text_keys();
+    assets::TextClipboard text_clipboard(); // the system clipboard's text, for TextEdit::apply (valid while this window lives)
     bool look_active() const { return right_button_; }
     std::pair<float, float> consume_mouse_delta();
     float consume_wheel();
@@ -53,13 +58,12 @@ public:
     long long handle(void* hwnd, unsigned message, unsigned long long wparam, long long lparam);
 
 private:
-    void layout_text_entry();
+    void queue_text_key(unsigned long long virtual_key);
     void* hinstance_{};
     void* hwnd_{};
     void* parent_window_{};
-    std::wstring text_entry_buffer_;
-    std::size_t text_entry_limit_{};
-    bool text_entry_active_ = false;
+    std::vector<assets::TextKey> text_keys_;
+    bool text_keys_enabled_ = false;
     std::uint32_t width_{}, height_{};
     bool open_ = true, resized_ = false, minimized_ = false, right_button_ = false, borderless_ = false;
     std::array<std::uint8_t, 64> saved_placement_{}; // WINDOWPLACEMENT before going borderless

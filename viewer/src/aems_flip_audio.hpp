@@ -7,12 +7,15 @@
 // EQ-chain/effect routing and shared AEMS buses are not ported here yet.
 #pragma once
 #include "shared_eq_bus0.hpp"
+#include "skate3/io/long_path.hpp"
 
 #include "collision_audio_assets.hpp"
 #include "grain_audio_output.hpp"
 #include "mixmap_runtime.hpp"
 #include "aems_iir2.hpp"
+#include "aems_env_bus.hpp"
 #include "aems_flange_b.hpp"
+#include "rwac/audio_engine.hpp"
 #include "skate3/assets/big_archive.hpp"
 
 #include <Windows.h>
@@ -137,9 +140,9 @@ struct AemsTrickPcm {
 
 inline AemsTrickPcm load_aems_mono_wav(const std::filesystem::path& path, std::uint32_t want_rate,
                                        std::uint32_t want_frames) {
-    std::ifstream file(path, std::ios::binary);
+    skate3::io::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("Missing decoded AEMS sample " + path.string());
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
+    std::vector<std::uint8_t> bytes = skate3::io::read_rest(file);
     if (bytes.size() < 12 || std::memcmp(bytes.data(), "RIFF", 4) != 0 || std::memcmp(bytes.data() + 8, "WAVE", 4) != 0)
         throw std::runtime_error("Invalid decoded AEMS WAV " + path.string());
     const auto le16 = [&](std::size_t at) -> std::uint16_t {
@@ -166,11 +169,17 @@ inline AemsTrickPcm load_aems_mono_wav(const std::filesystem::path& path, std::u
         }
         at = body + size + (size & 1u);
     }
-    if (format != 1 || channels != 1 || bits != 16 || rate != want_rate || data_size != std::size_t(want_frames) * 2u)
+    if (format != 1 || channels < 1 || channels > 8 || bits != 16 || rate != want_rate ||
+        data_size != std::size_t(want_frames) * 2u * channels)
         throw std::runtime_error("AEMS WAV header differs from the ABK S10A slot: " + path.string());
+    // HOST: a multichannel slot (Treatments.abk slot 15 is 4-channel) is averaged to mono; the voice mixer pans mono.
     AemsTrickPcm pcm; pcm.rate = rate; pcm.mono.reserve(want_frames);
-    for (std::size_t at = data_at; at < data_at + data_size; at += 2)
-        pcm.mono.push_back(static_cast<float>(static_cast<std::int16_t>(le16(at))) * (1.f / 32768.f));
+    const std::size_t stride = 2u * channels;
+    for (std::size_t at = data_at; at < data_at + data_size; at += stride) {
+        float sum = 0.f;
+        for (std::size_t c = 0; c < channels; ++c) sum += static_cast<float>(static_cast<std::int16_t>(le16(at + 2 * c)));
+        pcm.mono.push_back(sum / static_cast<float>(channels) * (1.f / 32768.f));
+    }
     return pcm;
 }
 
@@ -193,6 +202,15 @@ class AemsFlipVoiceMixer {
     std::array<float,kAemsFlangeFrames> flange_env_{};
     float flange_peak_{}, flange_input_peak_{};
     std::shared_ptr<SharedEqBus0> eq0_;
+    // Send A into the environment (reverb) bus: filtered sample x master x FXWET (property 5), pre-gain
+    // (aems-voice-graph-spec.md; skate-audio mixer.rs). Attached once the host has created the bus.
+    std::shared_ptr<EnvSendQueue> env_send_;
+    std::uint32_t env_probe_{};
+    // SKATE3_ENV_DEBUG: dry vs env-send energy of this mixer, printed every ~10 s.
+    double debug_dry_{}, debug_env_{};
+    std::uint32_t debug_blocks_{};
+    std::uint32_t debug_slot_{};
+    static bool env_debug() { return env_debug_enabled(); }
     static constexpr float kInv32767 = 1.f / 32767.f;
     static constexpr float kDegreesPerUnit = 360.f / 65536.f;
 
@@ -275,6 +293,10 @@ public:
     void render(std::array<float, kAemsFlipBlockSamples>& out) {
         std::array<float,kAemsFlangeFrames> flange_input{};
         bool flange_active=false;
+        if (!env_send_ && env_probe_++ % 64u == 0u)
+            if (auto bus = SharedEnvBus::current()) env_send_ = bus->register_producer();
+        env_detail::Mono env{};
+        bool env_any = false;
         for (auto& voice : voices_) {
             if (voice.slot >= samples_.size() || voice.paused) continue;
             const auto& pcm = samples_[voice.slot];
@@ -306,6 +328,11 @@ public:
                 float sample = std::fma(b - a, frac, a);
                 sample = voice.low_pass.process(voice.high_pass.process(sample, i), i);
                 float release_gain = 1.f;
+                if (env_send_ && voice.fx != 0.f) { env[i] += sample * voice.master * voice.fx * user_gain_ * release_gain; env_any = true; }
+                if (env_debug()) {
+                    const float d = sample * gain, e = sample * voice.master * voice.fx * user_gain_;
+                    debug_dry_ += static_cast<double>(d) * d; debug_env_ += static_cast<double>(e) * e; debug_slot_ = voice.slot;
+                }
                 if (voice.releasing) {
                     release_gain = static_cast<float>(voice.release_frames) * (1.f / 16.f);
                     if (--voice.release_frames == 0) {
@@ -326,6 +353,16 @@ public:
         for(float x:flange_input)flange_input_peak_=std::max(flange_input_peak_,std::abs(x));
         flange_env_.fill(0.f);
         flange_b_.render(flange_input,flange_active,flange_env_);
+        // FlangeSub (sub_82490270): its first Sen0 sends the flanged signal into the env bus (aems-env-bus-spec §7).
+        if (flange_active) for (std::size_t i = 0; i < env.size() && i < flange_env_.size(); ++i) { env[i] += flange_env_[i]; env_any = env_any || flange_env_[i] != 0.f; }
+        if (env_send_) { if (!env_any) env.fill(0.f); env_send_->push(env); }
+        if (env_debug() && ++debug_blocks_ % 1875u == 0u && debug_dry_ > 0.0) {
+            const double n = 1875.0 * kAemsFlipBlockFrames;
+            std::cout << "ENV_SEND mixer=" << static_cast<const void*>(this) << " slots=" << samples_.size() << " last_slot=" << debug_slot_
+                      << " dry_rms=" << std::sqrt(debug_dry_ / n) << " env_rms=" << std::sqrt(debug_env_ / n)
+                      << " env_vs_dry_db=" << (debug_env_ > 0.0 ? 10.0 * std::log10(debug_env_ / debug_dry_) : -120.0) << '\n';
+            debug_dry_ = debug_env_ = 0.0;
+        }
         if(flange_active){
             // HOST stereo fold of native centre-only Pn21 return; no eEQ is invented.
             constexpr float centre=0.7071067811865475244f;
@@ -366,6 +403,11 @@ class AemsFlipPatch {
     std::uint32_t class_data_{}, destructor_{}, max_instances_{3};
     bool posted_{};
     std::array<std::uint32_t, 6> rng_{};
+    // ==== audio engine ==== (rwac/audio_engine.hpp): this patch's class as a TU3 Csis object on the engine.
+    std::string class_name_, engine_bank_;
+    std::size_t module_ordinal_{};
+    bool engine_mode_{}, engine_utility_{};
+    std::optional<skate3::viewer::audio::rwac::aems::ClassObject> engine_object_;
 
     static std::uint64_t symbol_key(const Symbol& s) {
         return (std::uint64_t(s.kind) << 48) | (std::uint64_t(s.project & 0xffffu) << 32) | s.id;
@@ -551,6 +593,53 @@ class AemsFlipPatch {
             const auto count = u8(mem_, b); for (std::size_t i = 0; i < count; ++i) if (i32(mem_, b + 4 + 4 * i) != 0) return 1;
             return 0;
         }
+        case 14: {
+            // Envelope (skate-audio eval/ops.rs `envelope`, GPL-3.0-only): +0 control self-offset, +2 previous control,
+            // +3 segment, +4 remaining ms, +8 delta per tick, +12 output, +16 segment count, +18 release segment, +20
+            // initial value, +24 + 8s {duration ms, target}. Control 1 = start / run, 2 = hold, 3 = release.
+            constexpr float tick = 31.999998f;
+            const auto control = i32(mem_, b + u16(mem_, b));
+            const auto prev = static_cast<std::int8_t>(u8(mem_, b + 2));
+            auto segment = u8(mem_, b + 3);
+            float remaining = f32(mem_, b + 4), delta = f32(mem_, b + 8), output = f32(mem_, b + 12);
+            const auto count = u8(mem_, b + 16);
+            const auto release = static_cast<std::int16_t>(u16(mem_, b + 18));
+            const auto duration = [&](std::uint8_t s) { return f32(mem_, b + 24 + 8 * static_cast<std::size_t>(s)); };
+            const auto target = [&](std::uint8_t s) { return f32(mem_, b + 28 + 8 * static_cast<std::size_t>(s)); };
+            const auto program = [&](std::uint8_t s, float from) {
+                const float d = duration(s);
+                remaining = d;
+                delta = ((target(s) - from) / d) * tick;
+            };
+            if (control == 1 && prev == 0) {
+                output = f32(mem_, b + 20);
+                segment = 0;
+                program(0, output);
+            } else if (control == 3 && prev != 3 && static_cast<std::int16_t>(segment) < release) {
+                segment = static_cast<std::uint8_t>(release);
+                program(segment, output);
+            } else if (control == 1 || control == 3) {
+                if (segment < count) {
+                    remaining -= tick;
+                    if (remaining > 0.f) output += delta;
+                    else {
+                        output = target(segment);
+                        ++segment;
+                        if (segment < count) program(segment, target(static_cast<std::uint8_t>(segment - 1)));
+                        else output = 0.f;
+                    }
+                }
+                if (segment >= count) output = 0.f;
+            } else if (control != 2) {
+                output = 0.f;
+            }
+            put8(mem_, b + 3, segment);
+            put_f32(mem_, b + 4, remaining);
+            put_f32(mem_, b + 8, delta);
+            put_f32(mem_, b + 12, output);
+            put8(mem_, b + 2, static_cast<std::uint8_t>(i32(mem_, b + u16(mem_, b))));
+            return aems_detail::round(output);
+        }
         case 15: return op15(b);
         case 16: {
             // Retail DelayLine: +0 input self-offset, +2 ring slots, +4 write,
@@ -721,8 +810,13 @@ class AemsFlipPatch {
                             bool flange_b=false;
                             for (std::size_t r = 0; r < count; ++r) {
                                 const auto route = b + 28 + 12 * r;
-                                if (aems_detail::u8(mem_, route) == 9)
+                                if (aems_detail::u8(mem_, route) == 9) {
                                     voices.resolve_eq_route(aems_detail::i32(mem_, route + 8));
+                                    static const bool route_debug = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_ROUTE_DEBUG") == 0 && v; std::free(v); return on; }();
+                                    static std::atomic<int> route_logs{0};
+                                    if (route_debug && route_logs.fetch_add(1) < 400)
+                                        std::cout << "AEMS_ROUTE slot=" << slot << " code=" << aems_detail::i32(mem_, route + 8) << '\n';
+                                }
                             }
                             // Routing records9+ carry code, next enable, next level.
                             for(std::size_t r=0;r+2<count;++r){
@@ -763,7 +857,7 @@ public:
                            std::size_t expected_player_nodes = 9, std::size_t module_ordinal = 0,
                            std::shared_ptr<std::unordered_map<std::uint64_t, std::int32_t>> global_values = {},
                            std::shared_ptr<AemsFunctionBus> function_bus = {})
-        : bank_(std::move(bank)), global_values_(global_values ? std::move(global_values)
+        : bank_(std::move(bank)), class_name_(class_name), module_ordinal_(module_ordinal), global_values_(global_values ? std::move(global_values)
                                                                : std::make_shared<std::unordered_map<std::uint64_t, std::int32_t>>()),
           function_bus_(function_bus ? std::move(function_bus) : std::make_shared<AemsFunctionBus>()) {
         const auto data = std::span<const std::uint8_t>(bank_);
@@ -853,7 +947,30 @@ public:
             throw std::runtime_error(std::string(class_name) + " Player layout changed (unexpected Player-node count)");
         aems_detail::require(mem_, class_data_, 20, "ClassData state");
     }
+    // Plays this class on the audio engine instead of the patch's own interpreter (unless SKATE3_OLD_AUDIO=1):
+    // post = new Csis::<Class>(member data), redeliver = SetMemberData, release = Class::Release; the AEMS timer and
+    // the TU3 sample players on the engine do the rest, so walk() does nothing and the patch's voices stay silent.
+    // A Csis object starts its class's module in EVERY loaded bank, so only module ordinal 0 posts; the utility
+    // classes are made once by the engine. `bank_member` like "data/audio/Common.abk".
+    bool use_engine(const std::filesystem::path& audiofiles, std::string bank_member) {
+        if (!skate3::viewer::audio::rwac::AudioEngine::enabled()) return false;
+        auto& engine = skate3::viewer::audio::rwac::AudioEngine::get();
+        {
+            auto guard = engine.lock();
+            if (!audiofiles.empty() && !engine.open_game_audio(audiofiles)) return false;
+            if (!audiofiles.empty()) engine.open_db(audiofiles.parent_path().parent_path() / "big" / "db.big");
+            if (!engine.aems_bank(bank_member)) return false;
+        }
+        engine.start_output();
+        engine_bank_ = std::move(bank_member);
+        engine_utility_ = class_name_ == "c_emitter_utility" || class_name_ == "Start_up_Play_ctl" || class_name_ == "c_foley_utility";
+        engine_mode_ = true;
+        return true;
+    }
+    bool engine_mode() const { return engine_mode_; }
     bool active() const { return posted_; }
+    // Nothing live and every released instance's destructor tail finished.
+    bool idle() const { return !posted_ && retiring_.empty(); }
     std::uint32_t max_instances() const { return max_instances_; }
     std::size_t player_node_count() const { return player_blocks_.size(); }
     std::vector<std::int32_t> debug_payload() const {
@@ -926,6 +1043,15 @@ public:
         return result;
     }
     void post(const std::array<std::int32_t, 28>& payload) {
+        if (engine_mode_) {
+            if (posted_) return;
+            auto& engine = skate3::viewer::audio::rwac::AudioEngine::get();
+            auto guard = engine.lock();
+            if (engine_utility_) engine.ensure_utility(engine_bank_, class_name_);
+            else if (module_ordinal_ == 0) engine_object_ = engine.aems.create_object(class_name_, std::vector<std::int32_t>(payload.begin(), payload.end()));
+            posted_ = true;
+            return;
+        }
         if (posted_ || retiring_.size() >= max_instances_) return;
         mem_ = template_;
         const auto n = aems_detail::u8(mem_, class_data_ + 16);
@@ -935,10 +1061,29 @@ public:
     }
     void redeliver(const std::array<std::int32_t, 28>& payload) {
         if (!posted_) return;
+        if (engine_mode_) {
+            if (!engine_object_) return;
+            auto& engine = skate3::viewer::audio::rwac::AudioEngine::get();
+            auto guard = engine.lock();
+            engine_object_->data.assign(payload.begin(), payload.end());
+            engine.aems.set_member_data(*engine_object_);
+            return;
+        }
         const auto n = aems_detail::u8(mem_, class_data_ + 16);
         for (std::size_t i = 0; i < n; ++i) aems_detail::put_i32(mem_, class_data_ + 20 + 4 * i, payload[i]);
     }
     void release() {
+        if (engine_mode_) {
+            if (!posted_ || engine_utility_) return;
+            if (engine_object_) {
+                auto& engine = skate3::viewer::audio::rwac::AudioEngine::get();
+                auto guard = engine.lock();
+                engine.aems.release_object(std::move(*engine_object_));
+                engine_object_.reset();
+            }
+            posted_ = false;
+            return;
+        }
         if (!posted_ || destructor_ == 0) return;
         aems_detail::put_i32(mem_, destructor_ + 16, 1);
         retiring_.push_back(std::move(mem_));
@@ -973,6 +1118,7 @@ public:
         }
     }
     void walk(AemsFlipVoiceMixer& voices) {
+        if (engine_mode_) return;
         // Class::Release delivers the destructor trigger to the still-live
         // program. Its authored envelope and destructor decide when it dies.
         auto current = std::move(mem_);
@@ -1001,11 +1147,11 @@ class WinMmStereoBlockOutput {
     std::atomic_bool running_{}, failed_{};
     void release() noexcept {
         running_.store(false, std::memory_order_release);
-        if (device_) { std::lock_guard lock(mutex_); waveOutReset(device_); }
+        if (device_) { std::lock_guard lock(mutex_); s3_waveOutReset(device_); }
         if (worker_.joinable()) worker_.join();
         if (device_) {
-            for (auto& b : buffers_) if (b.header.dwFlags & WHDR_PREPARED) waveOutUnprepareHeader(device_, &b.header, sizeof(b.header));
-            waveOutClose(device_); device_ = nullptr;
+            for (auto& b : buffers_) if (b.header.dwFlags & WHDR_PREPARED) s3_waveOutUnprepareHeader(device_, &b.header, sizeof(b.header));
+            s3_waveOutClose(device_); device_ = nullptr;
         }
     }
     void run() noexcept {
@@ -1020,7 +1166,7 @@ class WinMmStereoBlockOutput {
                 AudioCapture::get().stream(this, b.pcm.data(), block.size() / 2, 2, render_.target_type().name());
                 std::lock_guard lock(mutex_);
                 if (!running_.load(std::memory_order_acquire)) break;
-                if (waveOutWrite(device_, &b.header, sizeof(b.header)) != MMSYSERR_NOERROR) {
+                if (s3_waveOutWrite(device_, &b.header, sizeof(b.header)) != MMSYSERR_NOERROR) {
                     failed_.store(true, std::memory_order_release); running_.store(false, std::memory_order_release); break;
                 }
             }
@@ -1032,13 +1178,13 @@ public:
         if (!render_) throw std::invalid_argument("AEMS output needs a block renderer");
         WAVEFORMATEX format{}; format.wFormatTag = WAVE_FORMAT_PCM; format.nChannels = 2;
         format.nSamplesPerSec = 48000; format.wBitsPerSample = 16; format.nBlockAlign = 4; format.nAvgBytesPerSec = 192000;
-        if (waveOutOpen(&device_, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
+        if (s3_waveOutOpen(&device_, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
             throw std::runtime_error("Cannot open AEMS trick audio output");
         try {
             for (auto& b : buffers_) {
                 b.header = {}; b.header.lpData = reinterpret_cast<LPSTR>(b.pcm.data()); b.header.dwBufferLength = static_cast<DWORD>(sizeof(b.pcm));
-                if (waveOutPrepareHeader(device_, &b.header, sizeof(b.header)) != MMSYSERR_NOERROR ||
-                    waveOutWrite(device_, &b.header, sizeof(b.header)) != MMSYSERR_NOERROR)
+                if (s3_waveOutPrepareHeader(device_, &b.header, sizeof(b.header)) != MMSYSERR_NOERROR ||
+                    s3_waveOutWrite(device_, &b.header, sizeof(b.header)) != MMSYSERR_NOERROR)
                     throw std::runtime_error("Cannot prepare AEMS trick audio buffer");
             }
             running_.store(true, std::memory_order_release); worker_ = std::thread([this] { run(); });
@@ -1059,6 +1205,10 @@ inline std::vector<AemsTrickPcm> load_aems_flip_samples(std::span<const std::uin
         if (std::memcmp(bank.data() + base, "S10A", 4) != 0) throw std::runtime_error("Flip bank has no S10A directory");
         const auto capacity = u32(bank, base + 8);
         if (capacity > (bank.size() - base - 12) / 4) throw std::runtime_error("Invalid flip bank S10A capacity");
+        // On the audio engine every class plays its samples from the retail bank (audiofiles.big); the decoded WAV folder
+        // is the old renderers' input (SKATE3_OLD_AUDIO=1) and is not needed, so a playtest without private/game-audio
+        // starts every class. The slot table keeps its size and rates (the classes check the layout).
+        const bool engine = skate3::viewer::audio::rwac::AudioEngine::enabled();
         std::vector<AemsTrickPcm> result;
         for (std::uint32_t slot = 0; slot < capacity; ++slot) {
             const auto relative = u32(bank, base + 12 + 4 * slot);
@@ -1068,8 +1218,10 @@ inline std::vector<AemsTrickPcm> load_aems_flip_samples(std::span<const std::uin
             const auto word = u32(bank, at), flags = u32(bank, at + 4);
             const auto codec = (word >> 24) & 0xFu, channels = ((word >> 18) & 0x3Fu) + 1u, rate = word & 0x3FFFFu;
             const auto frames = flags & 0x1FFFFFFFu;
-            if (codec != 3 || channels != 1 || (rate != 48000 && rate != 36000) || frames == 0)
+            // Any rate up to 48 kHz: the voice mixer resamples by the sample's own rate (sense_of_speed.abk has 22.05 kHz slots).
+            if (codec != 3 || channels < 1 || channels > 8 || rate < 8000 || rate > 48000 || frames == 0)
                 throw std::runtime_error("Unsupported Class_Flips sample format at slot " + std::to_string(slot));
+            if (engine) { AemsTrickPcm silent; silent.rate = rate; result.push_back(std::move(silent)); continue; }
             const auto wav = decoded / (std::to_string(slot) + ".wav");
             result.push_back(load_aems_mono_wav(wav, rate, frames));
         }
@@ -1148,7 +1300,16 @@ class AemsFlipAudio {
     std::shared_ptr<SharedEqBus0> cloth_eq0_;
     SharedEqBus0::ProducerRegistration cloth_producer_;
 
+    // On the audio engine the levels come from the game's one MixMap (BoardRollingAudio's), as in TU3: this class's
+    // private copy pins the Master inputs at full, so the SFX slider, the music duck and the jitterers never reached
+    // the flip and cloth sounds. `shared_levels_()` = object (1, 5) levels 0..8, raw 0, pitch 2, pitch 5;
+    // `shared_flange_()` = Reverb object levels 2 and 3.
+    std::function<std::array<std::int32_t, 12>()> shared_levels_;
+    std::function<std::array<std::int32_t, 2>()> shared_flange_;
+    Outputs shared_out_{};
+
     Outputs outputs() const {
+        if (shared_levels_) return shared_out_;
         Outputs out{}; constexpr auto key = mixmap_keys::obj(1, 5, 0);
         for (std::size_t i = 0; i < out.level.size(); ++i) out.level[i] = mixmap_->level(key, i);
         out.raw = mixmap_->raw(key, 0); out.pitch = mixmap_->pitch_4096(key, 2); out.cloth_pitch = mixmap_->pitch_4096(key, 5); return out;
@@ -1516,19 +1677,26 @@ public:
           cloth_a_patch_(cloth_bank_, "cloth_trick", 0, 0, cloth_globals_, cloth_functions_),
           cloth_b_patch_(cloth_bank_, "cloth_trick", 0, 0, cloth_globals_, cloth_functions_),
           cloth_utility_patch_(cloth_bank_, "c_foley_utility", 0, 0, cloth_globals_, cloth_functions_), master_gain_(std::clamp(gain, 0.f, 1.f)) {
+        if (patch_.use_engine(audiofiles, "data/audio/Sk8_Air_Flip_Tricks.abk")) { // the TU3 engine plays these classes
+            emitter_utility_patch_.use_engine(audiofiles, "data/audio/emitter_utility.abk");
+            common_startup_patch_.use_engine(audiofiles, "data/audio/Common.abk");
+            cloth_a_patch_.use_engine(audiofiles, "data/audio/Foley_Cloth.abk");
+            cloth_b_patch_.use_engine(audiofiles, "data/audio/Foley_Cloth.abk");
+            cloth_utility_patch_.use_engine(audiofiles, "data/audio/Foley_Cloth.abk");
+        }
         std::array<std::int32_t, 28> utility_packet{};
         emitter_utility_patch_.post(utility_packet);
         common_startup_patch_.post(utility_packet);
         cloth_utility_patch_.post(utility_packet);
-        std::ifstream file(mixmap_path, std::ios::binary);
+        skate3::io::ifstream file(mixmap_path, std::ios::binary);
         if (!file) throw std::runtime_error("Missing MixMapSK8.mxb for trick audio: " + mixmap_path.string());
-        std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
+        std::vector<std::uint8_t> bytes = skate3::io::read_rest(file);
         mixmap_ = std::make_unique<MixMapRuntime>(MixMapRuntime::from_bytes(bytes));
         for (std::size_t i = 1; i <= 4; ++i) mixmap_->set_input(mixmap_keys::master, i, 32767);
         for (const auto id : {1u, 2u, 5u}) mixmap_->set_input(mixmap_keys::obj(0, 1, 0), id, 32767);
         mixmap_->set_input(mixmap_keys::obj(0, 5, 0), 5, 32767);
         for (int i = 0; i < 5; ++i) mixmap_->tick(1.f / 60.f);
-        const auto db=skate3::assets::load_attrib_database(audiofiles.parent_path().parent_path()/"big/db.big");
+        const auto db_shared = skate3::assets::shared_attrib_database(audiofiles.parent_path().parent_path()/"big/db.big"); const auto& db = *db_shared;
         const auto* preset=db.find_collection(0x4CDD7CDC1A955D5Cull,0xDFDFFAD67CCBA322ull);
         constexpr std::array<std::uint64_t,9> fields{0xDE9BF5C10AB2C866ull,0x113F78E17495296Full,0x3C0376079AD9A56Cull,
             0x7D3294EC1C443CBDull,0xCD44B25FAD9E48D9ull,0xEDEE41D561FA8CE5ull,0x9C890EC62D3BC5C6ull,
@@ -1564,11 +1732,21 @@ public:
             last_debug_secondary_ = s.audio_trick_2;
             last_debug_scorable_name_ = s.scorable_name;
         }
-        write_mixmap(s);
-        process(s, outputs());
-        update_slew(s);
-        mixmap_->tick(s.dt);
-        voices_.set_flange_b_levels(mixmap_->level(mixmap_keys::obj(0,5),2),mixmap_->level(mixmap_keys::obj(0,5),3));
+        if (shared_levels_) {
+            const auto v = shared_levels_();
+            for (std::size_t i = 0; i < shared_out_.level.size(); ++i) shared_out_.level[i] = v[i];
+            shared_out_.raw = v[9]; shared_out_.pitch = v[10]; shared_out_.cloth_pitch = v[11];
+            process(s, outputs());
+            update_slew(s);
+            const auto flange = shared_flange_ ? shared_flange_() : std::array<std::int32_t, 2>{};
+            voices_.set_flange_b_levels(flange[0], flange[1]);
+        } else {
+            write_mixmap(s);
+            process(s, outputs());
+            update_slew(s);
+            mixmap_->tick(s.dt);
+            voices_.set_flange_b_levels(mixmap_->level(mixmap_keys::obj(0,5),2),mixmap_->level(mixmap_keys::obj(0,5),3));
+        }
         update_packet(s, outputs());
         update_cloth_start(s, outputs());
         update_cloth_end(s, outputs());
@@ -1578,6 +1756,12 @@ public:
         user_gain_ = std::clamp(std::isfinite(gain) ? gain : 0.f, 0.f, 1.f);
         voices_.set_user_gain(master_gain_ * user_gain_);
         cloth_voices_.set_user_gain(master_gain_ * user_gain_);
+    }
+    // Read the game's MixMap instead of the private copy (see shared_levels_). The functions run inside update().
+    void use_shared_mixer(std::function<std::array<std::int32_t, 12>()> levels, std::function<std::array<std::int32_t, 2>()> flange) {
+        std::lock_guard lock(mutex_);
+        shared_levels_ = std::move(levels);
+        shared_flange_ = std::move(flange);
     }
     std::uint32_t posts() const { return posts_; }
     bool output_failed() const { return output_ && output_->failed(); }
@@ -1640,6 +1824,7 @@ public:
           voices_(samples_, gain), patch_(bank_, "Class_grind", 0), companion_(bank_, "Class_grind", 0),
           base_gain_(std::clamp(gain, 0.f, 1.f)) {
         if (samples_.size() != 123) throw std::runtime_error("GRINDS.abk S10A layout changed (expected 123 slots)");
+        if (patch_.use_engine(audiofiles, "data/audio/GRINDS.abk")) companion_.use_engine(audiofiles, "data/audio/GRINDS.abk");
         output_ = std::make_unique<WinMmStereoBlockOutput>([this](auto& block) { render(block); });
     }
     void set_user_gain(float gain) {
@@ -1745,6 +1930,7 @@ public:
           }()), samples_(load_aems_flip_samples(bank_, decoded, 0)), voices_(samples_, gain),
           patch_(bank_, "Class_foot_drag", 0), base_gain_(std::clamp(gain, 0.f, 1.f)) {
         if (samples_.size() != 168) throw std::runtime_error("FOOT_DRAG.abk S10A layout changed (expected 168 slots)");
+        patch_.use_engine(audiofiles, "data/audio/FOOT_DRAG.abk");
         output_ = std::make_unique<WinMmStereoBlockOutput>([this](auto& block) { render(block); });
     }
     void set_user_gain(float gain) {
@@ -1845,6 +2031,7 @@ public:
           }()), samples_(load_aems_flip_samples(bank_, decoded, 0)), voices_(samples_, gain),
           patch_(bank_, "Class_Squeaks", 0), base_gain_(std::clamp(gain, 0.f, 1.f)) {
         if (samples_.size() != 18) throw std::runtime_error("Brd_Squeaks.abk S10A layout changed (expected 18 slots)");
+        patch_.use_engine(audiofiles, "data/audio/Brd_Squeaks.abk");
         output_ = std::make_unique<WinMmStereoBlockOutput>([this](auto& block) { render(block); });
     }
     void set_user_gain(float gain) {
@@ -1942,6 +2129,7 @@ public:
           }()), samples_(load_aems_flip_samples(bank_, decoded, 0)), voices_(samples_, gain),
           patch_(bank_, "Class_wheels_skid", 0), base_gain_(std::clamp(gain, 0.f, 1.f)) {
         if (samples_.size() != 96) throw std::runtime_error("WHEEL_SKID_BANK.abk S10A layout changed (expected 96 slots)");
+        patch_.use_engine(audiofiles, "data/audio/WHEEL_SKID_BANK.abk");
         output_ = std::make_unique<WinMmStereoBlockOutput>([this](auto& block) { render(block); });
     }
     void set_user_gain(float gain) {
@@ -1992,9 +2180,11 @@ class AemsRollingAudio {
         std::vector<std::uint8_t> bytes;
         std::vector<AemsTrickPcm> samples;
         std::unique_ptr<AemsFlipVoiceMixer> voices;
-        std::vector<std::array<std::unique_ptr<AemsFlipPatch>, 2>> patches;
+        std::vector<std::array<std::unique_ptr<AemsFlipPatch>, 5>> patches; // trucks 0 / 1, held layers 0 / 3, layer 5
     };
     std::array<Bank, kBanks.size()> banks_;
+    std::vector<AemsFlipPatch*> engine_mute_; // engine mode: patches that must not post (bank 1..3, module > 0)
+    bool muted(const AemsFlipPatch& p) const { return std::find(engine_mute_.begin(), engine_mute_.end(), &p) != engine_mute_.end(); }
     std::unique_ptr<WinMmStereoBlockOutput> output_;
     std::mutex mutex_;
     float base_gain_{}, user_gain_{1.f};
@@ -2029,14 +2219,26 @@ class AemsRollingAudio {
         }
     }
 public:
-    explicit AemsRollingAudio(const std::filesystem::path& root, float gain)
+    // `root`: the prepared folder of the old renderer (a copy of each bank beside its decoded samples). On the audio engine
+    // the banks are read from `audiofiles` (the retail audiofiles.big) and `root` is not opened.
+    explicit AemsRollingAudio(const std::filesystem::path& root, const std::filesystem::path& audiofiles, float gain)
         : base_gain_(std::clamp(std::isfinite(gain) ? gain : 0.f, 0.f, 1.f)) {
+        const bool engine = skate3::viewer::audio::rwac::AudioEngine::enabled();
+        std::unique_ptr<skate3::assets::BigArchive> archive;
+        if (engine) archive = std::make_unique<skate3::assets::BigArchive>(audiofiles);
         for (std::size_t i = 0; i < banks_.size(); ++i) {
             auto& bank = banks_[i];
             const auto dir = root / kBanks[i];
-            std::ifstream f(dir / "bank.abk", std::ios::binary);
-            if (!f) throw std::runtime_error("Missing rolling AEMS bank " + (dir / "bank.abk").string());
-            bank.bytes.assign(std::istreambuf_iterator<char>(f), {});
+            if (engine) {
+                const auto member = std::string("data/audio/") + kBanks[i] + ".abk";
+                const auto* entry = archive->find(member);
+                if (!entry) throw std::runtime_error("audiofiles.big has no " + member);
+                bank.bytes = archive->read(*entry);
+            } else {
+                skate3::io::ifstream f(dir / "bank.abk", std::ios::binary);
+                if (!f) throw std::runtime_error("Missing rolling AEMS bank " + (dir / "bank.abk").string());
+                bank.bytes = skate3::io::read_rest(f);
+            }
             bank.samples = load_aems_flip_samples(bank.bytes, dir, 0);
             bank.voices = std::make_unique<AemsFlipVoiceMixer>(bank.samples, base_gain_);
             const auto modules = AemsFlipPatch::class_module_count(bank.bytes, "Class_rolling");
@@ -2045,6 +2247,11 @@ public:
             for (std::size_t module = 0; module < modules; ++module)
                 for (auto& patch : bank.patches[module])
                     patch = std::make_unique<AemsFlipPatch>(bank.bytes, "Class_rolling", 0, module);
+            // Engine: load the retail bank; one Csis Class_rolling object per truck / layer starts the module in all four
+            // banks (TU3), so only bank 0 module 0 posts.
+            for (std::size_t module = 0; module < modules; ++module)
+                for (auto& patch : bank.patches[module])
+                    if (patch->use_engine(audiofiles, std::string("data/audio/") + kBanks[i] + ".abk") && (i != 0 || module != 0)) engine_mute_.push_back(patch.get());
         }
         output_ = std::make_unique<WinMmStereoBlockOutput>([this](auto& block) { render(block); });
     }
@@ -2070,6 +2277,7 @@ public:
             for (auto& bank : banks_) {
               for (auto& module : bank.patches) {
                 auto& patch = *module[truck];
+                if (muted(patch)) continue;
                 if (states[truck].active) {
                     if (!patch.active()) { patch.post(payload); if (patch.active()) ++posts_; }
                     else patch.redeliver(payload);
@@ -2082,8 +2290,32 @@ public:
             }
         }
     }
+    // The held layers 0 / 3 (posted once, never released) and layer 5 (released when it goes inactive).
+    void update_layers(const std::array<ClassRollingPatchUpdate, 3>& layers) {
+        std::lock_guard lock(mutex_);
+        for (std::size_t i = 0; i < layers.size(); ++i) {
+            std::array<std::int32_t, 28> payload{};
+            std::copy(layers[i].words.begin(), layers[i].words.end(), payload.begin());
+            for (auto& bank : banks_)
+                for (auto& module : bank.patches) {
+                    auto& patch = *module[2 + i];
+                    if (muted(patch)) continue;
+                    if (layers[i].active) {
+                        if (!patch.active()) { patch.post(payload); if (patch.active()) ++posts_; }
+                        else patch.redeliver(payload);
+                    } else if (patch.active()) patch.release();
+                }
+            if (layers[i].active != layer_reported_[i]) {
+                layer_reported_[i] = layers[i].active;
+                std::cout << "AEMS_ROLLING layer " << layers[i].selector << (layers[i].active ? " on" : " off") << " surface=" << layers[i].surface
+                          << " level=" << layers[i].words[11] << " speed=" << layers[i].words[3] << '\n';
+            }
+        }
+    }
     std::uint64_t posts() const { return posts_; }
     bool output_failed() const { return output_ && output_->failed(); }
+private:
+    std::array<bool, 3> layer_reported_{};
 };
 
 } // namespace skate3::viewer::audio

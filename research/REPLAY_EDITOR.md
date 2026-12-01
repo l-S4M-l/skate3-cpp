@@ -14,7 +14,9 @@ code/data), **I** INFERRED, **H** HOST (port-only), **M** MISSING. The base-XEX 
 - R StartHub row `ReplayEditor` (option 0, `ID_START_HUB_SKATE_REPLAY_EDITOR`) -> Flow message 144 -> `Flow::StateReplay`
   (vtbl 0x8230E338): `PauseMan::Push(SHOTEDIT)`, dynamic hulls saved, `Push(DEACTIVATESIM)`, then FE state **12**
   `FrontEndState_Replay2` (vtbl 0x823035D0; OnEnter 0x826102A8, OnUpdate 0x82610F18, ReceiveInput 0x826127B8, OnLoaded
-  0x82610458) on movie `replay2/replay_editor2` (screen 72; the CCF0007 variant replay_editor3 / help2 is not in the data).
+  0x82610458) on movie `replay2/replay_editor2` (screen 72), or `replay2/replay_editor3` (screen 71) when the Skate.Create
+  product CCF0007 is granted: that movie and `replay_help2` ship in the Skate.Create pack (`creator_00000000.big`), and the
+  CCF0007 branches change the editor throughout (channels, panels, menus): research/REPLAY_EDITOR_SKATE_CREATE.md.
 - R **Back during play** (Xbox Back / PS Select; FE keycode 1 `AptSelect` = `Back.pressed`) sends the same Flow message 144. It is not
   an FE state's input: `StateManagerFrontEnd::ReceiveInput` 0x825EC0E8 calls the manager's global pre-handler 0x825EB998 for every
   keycode before the active state (keycode 0 = Start pushes the Start hub, state 56). Only these two code sites send 144 (scan of all

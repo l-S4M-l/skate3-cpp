@@ -4,24 +4,29 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <string_view>
 
 namespace skate3::viewer::frame_profile {
-enum Section : unsigned { frame, ticks, control_tick, graph_tick, grind_query, graph_core, game_owner, go_pre, go_offboard_in, go_post_input, go_select, go_update, go_biped_update, go_biped_drives, go_biped_finish, fg_grab, fg_toolkit, fg_geometry, line_candidates, mesh_query, geo_edges, geo_lines, go_post, lab_tick, post_lab, pool_contacts, prop_tick, prop_fade, prop_rebuild, particles, audio, camera_tick, render, count };
+enum Section : unsigned { frame, ticks, control_tick, graph_tick, grind_query, graph_core, game_owner, go_pre, go_offboard_in, go_post_input, go_select, go_update, go_biped_update, go_biped_drives, go_biped_finish, fg_grab, fg_toolkit, fg_geometry, line_candidates, mesh_query, geo_edges, geo_lines, go_post, lab_tick, post_lab, pool_contacts, prop_tick, prop_fade, prop_rebuild, prop_upload, prop_place, world_copy, particles, audio, camera_tick, render, living_world, hud, spawner, census, count };
 inline constexpr std::array<const char*, count> kNames{"frame", "ticks", "control_tick", "graph_tick", "grind_query", "graph_core", "game_owner", "go_pre", "go_offboard_in", "go_post_input", "go_select", "go_update", "go_biped_update", "go_biped_drives", "go_biped_finish", "fg_grab", "fg_toolkit", "fg_geometry", "line_candidates", "mesh_query", "geo_edges", "geo_lines", "go_post", "lab_tick", "post_lab", "pool_contacts",
-                                                       "prop_tick", "prop_fade", "prop_rebuild", "particles", "audio", "camera_tick", "render"};
-inline bool enabled() {
-    static const bool on = [] {
+                                                       "prop_tick", "prop_fade", "prop_rebuild", "prop_upload", "prop_place", "world_copy", "particles", "audio", "camera_tick", "render",
+                                                       "living_world", "hud", "spawner", "census"};
+// 0 off, 1 once a second (SKATE3_FRAME_PROFILE=1), 2 every frame (SKATE3_FRAME_PROFILE=frames: a FRAME_PROFILE_FRAME line per frame
+// with the sections that ran, for finding single slow frames).
+inline int mode() {
+    static const int m = [] {
         char* e = nullptr;
         std::size_t len = 0;
-        bool v = false;
-        if (_dupenv_s(&e, &len, "SKATE3_FRAME_PROFILE") == 0 && e != nullptr && std::string_view(e) != "0") v = true;
+        int v = 0;
+        if (_dupenv_s(&e, &len, "SKATE3_FRAME_PROFILE") == 0 && e != nullptr && std::string_view(e) != "0") v = std::string_view(e) == "frames" ? 2 : 1;
         std::free(e);
         return v;
     }();
-    return on;
+    return m;
 }
+inline bool enabled() { return mode() != 0; }
 inline std::array<double, count> total_ms{};
 inline std::array<double, count> max_ms{};
 inline std::array<unsigned, count> calls{};
@@ -37,6 +42,21 @@ struct Scope {
         ++calls[s];
     }
 };
+// Every frame (mode 2): the milliseconds and calls of each section that ran since the last frame. `extra` is appended (the host's state).
+inline std::array<double, count> frame_ms{};
+inline std::array<unsigned, count> frame_calls{};
+inline void report_frame(std::uint64_t frame_number, const char* extra) {
+    if (mode() != 2) return;
+    std::printf("FRAME_PROFILE_FRAME %llu", static_cast<unsigned long long>(frame_number));
+    for (unsigned i = 0; i < count; ++i) {
+        const double ms = total_ms[i] - frame_ms[i];
+        const unsigned n = calls[i] - frame_calls[i];
+        if (n) std::printf(" %s %.2f", kNames[i], ms), (n > 1 ? std::printf("x%u", n) : 0);
+    }
+    std::printf(" | %s\n", extra ? extra : "");
+    frame_ms = total_ms;
+    frame_calls = calls;
+}
 // Once a second: the mean and worst milliseconds per frame of every section, then reset.
 inline void report() {
     if (!enabled()) return;
@@ -52,6 +72,8 @@ inline void report() {
     total_ms.fill(0.0);
     max_ms.fill(0.0);
     calls.fill(0u);
+    frame_ms.fill(0.0);
+    frame_calls.fill(0u);
 }
 // The accumulated totals (no reset), for the headless --script-input runs: ms per call / calls / total ms.
 inline void dump(const char* label) {

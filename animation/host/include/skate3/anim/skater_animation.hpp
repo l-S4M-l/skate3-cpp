@@ -166,6 +166,9 @@ public:
 
     // 82592B68: physical leading foot, including the fakie inversion.
     std::uint32_t checkpoint_stance() const;
+    // ==== Party Play ==== the leading foot of the natural stance riding forwards (what checkpoint_stance gives riding neither
+    // switch nor fakie): 1 regular, 0 goofy.
+    std::uint32_t natural_checkpoint_stance() const;
     // 82592C08 / 82B97350: save 15200; ResetToGivenStance consumes it later.
     void request_checkpoint_stance(std::uint32_t foot);
     // Initialize 82B97E38: natural basis and the CAC style (GetCACSettings 82590D20).

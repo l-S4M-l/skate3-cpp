@@ -451,6 +451,7 @@ struct Owner {
     ob::landing_on_deck::Runtime landing_runtime;         // State 503
     ob::Vector3 gravity{};                                // simulation gravity acceleration
     rf::wipeout::Requests host_requests;                  // HOST (--host-wipeout): the requests nobody reads
+    bool host_ground_record_board{};                      // HOST (--host-ground-record-board): BipedGround's held-board target from the record board
     std::uint64_t ground_launches{}, air_enters{}, air_updates{}, landing_enters{}, landing_updates{};
 
     Owner(ob::settings::Settings s, ob::ground_lifecycle::CollisionSettings c, ob::ground_geometry::State g, ob::board_manager::Owner p,
@@ -460,8 +461,11 @@ struct Owner {
 };
 
 // skate-game GamePhysics / SkaterRuntime load of every off-board owner.
+// `prebuilt` (HOST performance, research/PERFORMANCE.md): the BoardWorld of this same asset, built earlier on a worker, with its count
+// of left-out triangles; null builds it here.
 inline std::unique_ptr<Owner> load(const anim::StockCollections& data, const anim::AnimationMetadata& metadata, const research::DeckLab& lab,
-                                   const research::DeckProfile& profile, const CollisionAsset& asset) {
+                                   const research::DeckProfile& profile, const CollisionAsset& asset,
+                                   std::unique_ptr<ob::board_world::BoardWorld> prebuilt = nullptr, std::size_t prebuilt_invalid = 0) {
     if (!lab.full_board() || !profile.board) throw std::runtime_error("The off-board owner needs the full seven-body board");
     ob::board_manager::runtime::PhysicsSettingsView view;
     // HOST material / volume construction values: the profile's authored part materials and enables
@@ -479,7 +483,10 @@ inline std::unique_ptr<Owner> load(const anim::StockCollections& data, const ani
     owner->wheel_material = view.standard_wheel_material;
     owner->truck_material = owner->authored_truck_material = view.truck_material;
     owner->deck_material = owner->authored_deck_material = view.deck_material;
-    owner->world = std::make_unique<ob::board_world::BoardWorld>(ob::board_world::retail_collision_world(asset));
+    std::size_t invalid = 0; // HOST: the park / DMO soups in `asset` may hold triangles 82AC75B8 rejects (left out, not fatal)
+    if (prebuilt) { owner->world = std::move(prebuilt); invalid = prebuilt_invalid; }
+    else owner->world = std::make_unique<ob::board_world::BoardWorld>(ob::board_world::retail_collision_world(asset, &invalid));
+    if (invalid) std::printf("OFFBOARD world: %zu invalid triangles left out (triangle_from_volume 82AC75B8 rejects them)\n", invalid);
     owner->grab_registry = ob::grab_scene_game::Registry::create({}, {}, {});
     owner->selector = ob::air_selector_game::AirSelector(ob::air_selector_game::Settings::load(data));
     owner->biped_air = ob::biped_air_game::BipedAir::load(data);
@@ -874,9 +881,15 @@ GroundUpdate update_ground(Owner& o, Context& c, std::uint32_t& flags_2468, Appl
     out.animation_frame = ob::ground_job::sync_frames(o.ground, o.contact, *o.result);
     // ---- Skeleton 82BDE060 frame preparation (offboard skeleton_ground/frames.rs prepare_pose)
     auto& roots = *c.roots;
-    // The skeleton's drive frame 0 before IK is the mapped record board (ProcessData 12624 <- 6464).
-    out.target = prepare_pose(roots, o.com_lift, frame_of((*c.parts)[0]), o.retained_board, out.animation_frame, o.result->position, p.flags_2476,
-                              p.flags_2484, flags_2468);
+    // ==== mount-stance ==== RECOVERED (TU3 82BDE060): unless Processed2484 bit 0, the retained board Skeleton16016 <- Skeleton12624,
+    // the skeleton's drive frame 0 as ProcessData 82BD8918 left it: AFTER UpdateSkateboardOffsetTransform has applied the
+    // off-board hand adjust (UpdateOffboardAdjust 82BD8F10, the IK hand to animation hand mapping, state 500). That is
+    // o.drive_frames[0] (main.cpp writes it from drive_part_0 after board_offset.update()), the frame BipedAir / LandingOnDeck
+    // and the possession hand drives already use. The mapped record board ((*c.parts)[0], the argument until now) is that
+    // frame only while no board offset is armed: once the carried board sits in an IK hand (dismount into run, the drop) the
+    // hook target left the hand and the held deck followed the hook instead. --host-ground-record-board restores the old input.
+    out.target = prepare_pose(roots, o.com_lift, o.host_ground_record_board ? frame_of((*c.parts)[0]) : o.drive_frames[0], o.retained_board,
+                              out.animation_frame, o.result->position, p.flags_2476, p.flags_2484, flags_2468);
     const Frame world = roots.animation_to_world;
     o.animation_target = out.target;
     if ((p.flags_2480 & 0x8000u) != 0 || (p.flags_2484 & 1u) != 0) out.applied_board = apply_board(out.target);

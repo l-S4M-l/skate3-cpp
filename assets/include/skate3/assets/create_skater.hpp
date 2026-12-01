@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <unordered_map>
 
 namespace skate3::assets {
@@ -62,7 +63,13 @@ public:
     // ==== DLC ==== the same rows straight from a parsed cas_db (tools/cas/cas_export.py's export order and fields: comp -> mod ->
     // LOD 0 matvar; the model's cas ud overlaid by the material's non-empty ones), e.g. the newest DLC database (cas_sources.hpp).
     // mounted: the cas_db versions present (0 base, 10, 12, 15 ...), loaded: the one this database is (GetParts' DlcID check).
+    // Not TU3's table: the .xml lists two pedestrian_low variants the game has no part for, in another order, and spells some
+    // values differently ("on" / "no" where TU3 has "1" / "0"); Edit Skater uses load_recipe.
     bool load(const CasDb& db, std::vector<int> mounted = {0}, int loaded = 0);
+    // CACPartDB::Initialize 0x82DDC668 over the binary cas_db .recipe TU3 loads (CasSources::part_recipe): its string container
+    // and part table (RawPartDataV6 records in the game's order: slot, then model and material descending), with the load-time
+    // part hacks (sub_82DDD2F8). Throws on a malformed file. research/CREATE_A_SKATER.md "Part database".
+    bool load_recipe(std::span<const std::uint8_t> recipe, std::vector<int> mounted = {0}, int loaded = 0);
     // CASSimManager::GetParts 0x825368A8 / sub_825806C8: a part with a DlcID is listed only when a cas_db of that version is
     // mounted and it is not above the loaded one (DlcID 1 and 4 parts of the DLC databases never are: no pack ships them).
     bool dlc_owned(const Part&) const;
@@ -176,6 +183,12 @@ struct CasSession {
     cac::AttribDb attrib;
     cac::Record record, undo;               // the record being edited and the part-undo point (RestoreToLastUndoPoint)
     std::array<float, 21> morph_undo{};     // RestoreMorphsToLastUndoPoint
+    // ==== gender switch ==== CACRecord's closet (two outfits, 0 male / 1 female: StoreCurrentOutfitInCloset 0x82DDF3A0,
+    // SwitchToOutfit 0x82DDF428): the outfit each gender last wore in this session, as whole records (the switch takes their parts,
+    // colours, morphs, stamps, body, stance and style). HOST: the profile's own closet bytes are kept as read, not mapped here,
+    // so a gender seen first in this session starts as InitializePlayer's new skater.
+    std::array<std::optional<cac::Record>, 2> closet;
+    std::array<float, 21> default_morphs{}; // cac_morph_params defaults (CASMorphParams::GetDefaultSetting), InitializePlayer's
     int preview = -1;                       // CASSimManager::PreviewItem part (-1 none)
     std::uint64_t camera_key = 0xAD454A0ECD0E2EDFull; // SetCACCameraPresentationState (cac_camera key), "standing"
     std::uint64_t body_key = 0xAD454A0ECD0E2EDFull;   // CASSimManager+16 (cac_body state)
@@ -214,7 +227,14 @@ struct CasSession {
     cac::Record built(bool going_into_game = false) const; // record + preview, corrected (CASAssembler::Correct 0x8253F648)
     std::string colour_value(int colour_slot) const;       // the record colour's value string (CASColourHelper::GetCASColourName)
     std::string profile_text(bool going_into_game = false) const; // tools/cas/cas_build.py input for built()
+    // ==== Call Skater ==== another CAC slot of the profile (1..4: the teammates, research/CALL_SKATER.md) as profile text, built
+    // like profile_text(true) for slot 0 (TU3 loads any of the five records as a playable skater, research/SAVE_SKATER_TEAM_GRAPHICS.md
+    // 2.3); nullopt without a profile, before ensure_loaded or when the slot holds no skater (IsCharacterValid 0x82519BD0).
+    std::optional<std::string> slot_profile_text(int slot) const;
     std::vector<cac::Colour> colours_for_zone(int colour_slot) const; // CASColourHelper::GetColoursAvailableForZone
+    // ==== gender switch ==== the colour InitializePlayer gives a COLOURIZED_SLOT: its zone's (GetColourZoneForComponent 0x82541310:
+    // slots 3..5 are the skin zone 2) default cac_colour (cac_colour_zone Hash_74DF44D2C52AFC68); "" when the zone has none.
+    std::string default_colour(int colour_slot) const;
     void set_colour(int colour_slot, const std::string& name); // CASSimManager::SetColourForZone 0x82538060 (eye / board parts)
     struct Gesture { const char* label; std::uint64_t animation; const char* clip; };
     static const std::array<Gesture, 37>& gestures(); // FrontEndState_CaC+6192 (ctor 0x825F4B98)
@@ -269,8 +289,7 @@ class CreateSkaterScreen final : public RetailScreen {
 public:
     CreateSkaterScreen(std::shared_ptr<const AptMovieContext>, CasSession&);
     ConfirmPopup* popup_screen = nullptr; // the host's sk8popup (drawn over this screen while a popup is open)
-    // SwatchRenderer_SetColour: a UI texture of one colour (RGBA8, 0xRRGGBBAA) for a colour row's swatch (host slots)
-    std::function<const AptTextureBinding*(std::uint32_t)> solid_texture;
+    // (the colour rows' swatches: RetailScreen::solid_texture)
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const override;
     std::function<void()> finished; // B at the top level confirmed (Finish 0x82603290): the record is saved
     bool resume = false;            // the CAS set reloaded with a rebuilt skater: keep the menu where it was

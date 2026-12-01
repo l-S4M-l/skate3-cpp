@@ -302,7 +302,14 @@ int main(int argc, char** argv) {
             }
         }
 #ifdef SKATE3_REPO_ROOT
-        if (is_inside(out_dir, SKATE3_REPO_ROOT)) {
+        // Inside the repository only within a CMake build folder (git-ignored): the build makes the native shaders
+        // itself (tools/setup/generate_native_shaders.py, research/DEV_SETUP.md).
+        const auto in_build_tree = [](const fs::path& dir) {
+            for (fs::path p = fs::weakly_canonical(dir); !p.empty() && p != p.parent_path(); p = p.parent_path())
+                if (fs::exists(p / "CMakeCache.txt")) return true;
+            return false;
+        };
+        if (is_inside(out_dir, SKATE3_REPO_ROOT) && !in_build_tree(out_dir)) {
             std::fprintf(stderr, "refusing to write game-derived SPIR-V inside the repository (%s)\n",
                          out_dir.string().c_str());
             return 2;

@@ -378,7 +378,9 @@ void test_place_cancel_delete(const std::array<GodHandTuning, 4>& t) {
     CHECK(g.place());
     const GodHandItem fresh = box_item(9, 0, {0.f, 0.f, 0.f});
     CHECK(g.hold_new(std::span<const GodHandItem>(&fresh, 1), false));
-    CHECK(near3(g.held_frame()[0], rotated.rows[0]) && near3(g.held_frame()[3], g.cursor_position()));
+    // provider vt+24's a5 (0x8287BD28 / 0x828827C0): the new item's bounds centre (0, 0.5, 0) is on the cursor, not its origin
+    CHECK(near3(g.held_frame()[0], rotated.rows[0]));
+    CHECK(near3({g.held_frame()[3][0], g.held_frame()[3][1] + 0.5f, g.held_frame()[3][2]}, g.cursor_position(), 1e-4f));
     g.cancel();
     CHECK(!g.holding() && log.releases == 1);
     // pick up the hover, then delete it
@@ -419,9 +421,10 @@ void test_volume_bounds(const std::array<GodHandTuning, 4>& t) {
     CHECK(near3(sub3(g.held_frame()[3], {0.f, -0.5f, 0.f}), c, 1e-3f));
 }
 
-// The catalogue preview (825D15C8 -> 0x82888FE8, pose 0x828877A0, flag 0x8288DB00 / 0x8288BAF0): the item is held at eye + forward *
-// camera distance, shown spinning 0.01 rad per tick about world up with its bounds centre |size| / tan(pi / 8) from the eye on the
-// eye -> centre ray; switching the preview off shows the base matrix again two ticks later.
+// The catalogue preview (825D15C8 -> 0x82888FE8, pose 0x828877A0, flag 0x8288DB00 / 0x8288BAF0): the item is held with its bounds
+// centre at eye + forward * camera distance (provider vt+24 a5 = 1, 0x8287BD28), shown spinning 0.01 rad per tick about world up
+// with that centre |size| / tan(pi / 8) from the eye on the eye -> centre ray = the camera's view axis (the middle of the screen);
+// switching the preview off shows the base matrix again two ticks later.
 void test_catalogue_preview(const std::array<GodHandTuning, 4>& t) {
     Log log;
     GodHand g = entered(t, log);
@@ -437,10 +440,11 @@ void test_catalogue_preview(const std::array<GodHandTuning, 4>& t) {
     const GodHandVec3 cursor = g.cursor_position();
     CHECK(near3(cursor, {eye[0] + z[0] * dist, eye[1] + z[1] * dist, eye[2] + z[2] * dist}, 1e-3f));
     const float fit = 3.f / std::tan(3.14159265f / 8.f); // 7.2426
-    const GodHandVec3 base_centre{cursor[0], cursor[1] + 0.5f, cursor[2]};
+    const GodHandVec3 base_centre = cursor; // the bounds centre (0, 0.5, 0), not the origin, is on the cursor
     const GodHandVec3 to = sub3(base_centre, eye);
     const float tl = len3(to);
     const GodHandVec3 expected{eye[0] + to[0] / tl * fit, eye[1] + to[1] / tl * fit, eye[2] + to[2] / tl * fit};
+    CHECK(near3(expected, {eye[0] + z[0] * fit, eye[1] + z[1] * fit, eye[2] + z[2] * fit}, 1e-3f)); // on the view axis: mid-screen
     ParkRows f = g.held_frame(); // angle 0: identity rows, centre on the ray
     CHECK(near3(f[0], {1.f, 0.f, 0.f}) && near3(f[1], {0.f, 1.f, 0.f}) && near3(f[2], {0.f, 0.f, 1.f}));
     CHECK(near3({f[3][0], f[3][1] + 0.5f, f[3][2]}, expected, 1e-3f));
@@ -462,7 +466,7 @@ void test_catalogue_preview(const std::array<GodHandTuning, 4>& t) {
     g.tick({});
     f = g.held_frame();
     CHECK(!g.preview_shown());
-    CHECK(near3(f[0], {1.f, 0.f, 0.f}) && near3(f[3], g.cursor_position(), 1e-3f));
+    CHECK(near3(f[0], {1.f, 0.f, 0.f}) && near3({f[3][0], f[3][1] + 0.5f, f[3][2]}, g.cursor_position(), 1e-3f)); // held by its middle
     // the next preview replaces the held item (0x82889A98 releases it)
     g.set_preview(true);
     const GodHandItem other = box_item(12, 0, {0.f, 0.f, 0.f});

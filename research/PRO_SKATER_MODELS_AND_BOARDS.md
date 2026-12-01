@@ -83,7 +83,9 @@ total load readiness and request-to-first-present separately.
 Recipe-specific modulation currently uses white: binary marquee colour upload
 producer has not been recovered. SH/instance/global producers retain the existing
 documented limitations. Geometry morph/assembly and animation skin bindings need
-further audit per character. Unlock gating remains separate unfinished work.
+further audit per character. Skin bindings, 2026-11-11: 27 of the 35 bundles store
+their face joints as roots (no Face / Offset_Jaw in the palette); the viewer now
+parents them through TU3's presentation skeleton (research/FREEPLAY_CHARACTERS.md). Unlock gating remains separate unfinished work.
 The board settings producer is global; no per-character physics tuning inferred.
 
 ## Verification

@@ -4,6 +4,8 @@
 // every output word to be equal.
 //   skate3_grind_tests TRACE.txt DB.BIG UNIVERSITY.skate
 // Exits 0 (skip) when the private trace, db.big or the University package is absent.
+// Always runs the data-free park-grind and grind-friction checks first; with a fourth argument (the user's TU3 image,
+// tu3-mapped.bin) the friction check also reads TU3's own material table and constants (research/GRIND_FRICTION.md).
 #include "grind_state.hpp"
 #include "skate3/deck_lab.hpp"
 #include "skate3/anim/stock_collections.hpp"
@@ -635,10 +637,82 @@ int run() {
 }
 } // namespace placed_checks
 
+// ==== grind friction ==== forces::friction / material_multiplier against TU3 0x82D3FD88 (research/GRIND_FRICTION.md).
+// Data-free: the formula, the kind -> strength choice, the 0.001 gate and the clamped load. With the user's TU3 image
+// (tu3-mapped.bin, base 0x82000000) it also re-derives the material table from the friction function's own jump table
+// 0x82D3FDF8 (lis / lfs pairs at each target) and the default, curb and gain constants it loads.
+namespace friction_checks {
+int run(const std::filesystem::path& image_path) {
+    int failures = 0;
+    const auto expect = [&](bool ok, const std::string& what) { if (!ok) { std::cerr << "grind friction: " << what << '\n'; ++failures; } };
+    const std::array<float, 3> strengths{50.f, 40.f, 30.f};
+    const V velocity{3.f, 2.f, 4.f, 0.f}, normal{0.f, 1.f, 0.f, 0.f}, support{0.f, 0.8f, 0.6f, 0.f};
+    // tangent (3, 0, 4), speed 5: F = tangent * (load / speed * fvt * curb * material * strength * -0.48)
+    for (std::uint32_t kind = 0; kind < 4; ++kind) {
+        const float strength = strengths[kind == 0 ? 0 : kind == 1 ? 1 : 2];
+        const V f = forces::friction(velocity, normal, support, 0.7f, true, forces::material_multiplier(5), kind, strengths);
+        const float k = 0.8f / 5.f * 0.7f * 1.9f * 4.f * strength * wf(0xbef5c28fu);
+        expect(std::fabs(f[0] - 3.f * k) <= 1e-5f * std::fabs(3.f * k) && f[1] == 0.f && std::fabs(f[2] - 4.f * k) <= 1e-5f * std::fabs(4.f * k),
+               "kind " + std::to_string(kind) + " force");
+    }
+    const V unflagged = forces::friction(velocity, normal, support, 0.7f, false, 1.f, 0, strengths);
+    expect(std::fabs(unflagged[0] - 3.f * (0.8f / 5.f * 0.7f * 50.f * wf(0xbef5c28fu))) < 1e-4f, "curb bit off = x1");
+    const V below = forces::friction(velocity, normal, V{0.f, -0.5f, 0.f, 0.f}, 0.7f, false, 1.f, 0, strengths);
+    expect(below[0] == 0.f && below[2] == 0.f, "load clamped at 0 (fsel 82D3FF68)");
+    const V slow = forces::friction(V{0.0005f, 3.f, 0.f, 0.f}, normal, support, 0.7f, false, 1.f, 0, strengths);
+    expect(slow[0] == 0.f && !forces::friction_applies(V{0.0005f, 3.f, 0.f, 0.f}, normal), "planar speed <= 0.001 skipped");
+    const std::array<float, 14> table{1.3f, 1.3f, 1.7f, 2.6f, 0.6f, 4.f, 5.f, 1.3f, 1.3f, 1.3f, 1.3f, 1.3f, 1.3f, 1.7f};
+    for (std::uint32_t m = 0; m < 20; ++m)
+        expect(forces::material_multiplier(m) == (m < table.size() ? table[m] : 1.3f), "material " + std::to_string(m));
+    if (!image_path.empty() && std::filesystem::exists(image_path)) {
+        std::ifstream in(image_path, std::ios::binary);
+        const std::vector<char> image((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const auto word = [&](std::uint32_t ea) {
+            const std::size_t o = ea - 0x82000000u;
+            if (o + 4 > image.size()) throw std::runtime_error("TU3 image too small");
+            std::uint32_t w = 0;
+            for (int i = 0; i < 4; ++i) w = (w << 8) | static_cast<std::uint8_t>(image[o + static_cast<std::size_t>(i)]);
+            return w;
+        };
+        const auto real = [&](std::uint32_t ea) { return wf(word(ea)); };
+        // lis rD, hi / lfs fD, lo(rD) at a jump target -> the constant's address
+        const auto pair_address = [&](std::uint32_t at) {
+            const std::uint32_t lis = word(at), lfs = word(at + 4);
+            if ((lis >> 26) != 15u || (lfs >> 26) != 48u) throw std::runtime_error("unexpected friction jump target");
+            return ((lis & 0xFFFFu) << 16) + static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(lfs & 0xFFFFu)));
+        };
+        const float fallback = real(0x82099484u); // 82D3FDCC: material 1 and anything outside 2..13
+        expect(fallback == forces::material_multiplier(1) && fallback == forces::material_multiplier(0) &&
+                   fallback == forces::material_multiplier(14), "TU3 default material 0x82099484");
+        for (std::uint32_t m = 2; m <= 13; ++m) {
+            const std::uint32_t target = word(0x82D3FDF8u + 4u * (m - 2u));
+            const float value = target == 0x82D3FE60u ? fallback : real(pair_address(target)); // 82D3FE60 keeps the default
+            expect(forces::material_multiplier(m) == value, "TU3 jump table material " + std::to_string(m));
+        }
+        expect(real(0x82099480u) == 1.9f && real(0x8231A844u) == 1.f, "TU3 curb gain 0x82099480 / 1.0 0x8231A844");
+        expect(word(0x822F93A8u) == 0xbef5c28fu && real(0x82063A48u) == 0.001f, "TU3 -0.48 0x822F93A8 / 0.001 0x82063A48");
+        // the six family callers' strengths (82D41178 / 82D41888 boardslide, darkslide; 82D41D98 50-50; 82D42064 tipslide;
+        // 82D42894 5-0; 82D42A48 backslash), as grind_state.cpp contact_advance passes them
+        expect(real(0x8209959Cu) == 55.f && real(0x821FF080u) == 60.f && real(0x8220E13Cu) == 50.f && real(0x821EB794u) == 40.f &&
+                   real(0x8218155Cu) == 70.f && real(0x820E5748u) == 80.f, "TU3 family strengths");
+        if (!failures) std::cout << "grind friction vs TU3 image " << image_path.string() << ": OK\n";
+    } else if (!failures) {
+        std::cout << "grind friction (data-free): OK; no TU3 image, jump-table check skipped\n";
+    }
+    return failures;
+}
+} // namespace friction_checks
+
 int main(int argc, char** argv) {
     if (placed_checks::run()) return 1;
-    if (argc != 4) {
-        std::cerr << "usage: skate3_grind_tests TRACE.txt DB.BIG UNIVERSITY.skate\n";
+    try {
+        if (friction_checks::run(argc >= 5 ? std::filesystem::path(argv[4]) : std::filesystem::path())) return 1;
+    } catch (const std::exception& e) {
+        std::cerr << "grind friction failed: " << e.what() << "\n";
+        return 1;
+    }
+    if (argc != 4 && argc != 5) {
+        std::cerr << "usage: skate3_grind_tests TRACE.txt DB.BIG UNIVERSITY.skate [TU3_IMAGE]\n";
         return 2;
     }
     for (int i = 1; i < 4; ++i)

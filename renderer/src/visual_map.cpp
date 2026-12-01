@@ -11,6 +11,7 @@
 #include <bit>
 #include <fstream>
 #include <unordered_map>
+#include <xmmintrin.h>
 
 namespace skate3::render {
 
@@ -72,6 +73,10 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
         // REFERENCE state: Skate 2 simple_materials.wgsl foliage_colour; S3 native state pending.
         if(v.family==9u||v.family==10u||m.retail->shader=="environmentsimple.alphatest")v.alpha_cutoff=30.f/255.f;
         if(m.native_world_params){v.reserved[1]=m.native_world_params;v.flags|=visual_material_flags::native_world;if(v.family==40u)v.flags|=128u;if(v.family==9u||v.family==10u)v.flags|=256u;}
+        // TU3's UV scroll (scrollincandescent_defaultVS), whichever pixel path draws the material: the same world bank, speeds in words
+        // 28 / 29. Without native_world map.frag keeps its diagnostic shading (the flag gates only map.vert's scroll).
+        if(m.uv_scroll_params){v.reserved[1]=m.uv_scroll_params;v.flags|=visual_material_flags::uv_scroll;}
+        if(m.tree_animation&&m.native_world_params)v.flags|=visual_material_flags::tree_animate; // the bank is the material's native one
         if (v.family == 0 && m.retail->shader == "environment.transparent") v.family = 16;
         // Only complete height = 6 x width strips become cubes; a legacy single
         // face is never repeated into a fake cube. Shared cubes are bound once.
@@ -129,6 +134,7 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
             material.reserved[1] = source.native_params ? texture_base + source.native_params : 0;
             if (source.dynamic_lit) material.flags |= visual_material_flags::dynamic_lit;
             if (source.native_frame) material.flags |= visual_material_flags::native_frame;
+            if (source.blend_depth_write) material.flags |= visual_material_flags::blend_depth_write;
             if (source.hair_passes) {
                 material.flags |= visual_material_flags::hair_passes;
                 material.alpha_mode = 2;
@@ -149,9 +155,9 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
             out.vertices.push_back(vertex);
         }
         out.actor_opaque_first = static_cast<std::uint32_t>(out.opaque_indices.size());
-        std::vector<std::uint32_t> board_opaque, board_blend, hat_opaque, hat_blend;
+        std::vector<std::uint32_t> board_opaque, board_blend, hat_opaque, hat_blend, depth_blend;
         // Where each skater-model triangle goes (list, position in it), resolved to its index position in the uploaded buffer below.
-        enum : std::uint8_t { list_opaque, list_hat_opaque, list_board_opaque, list_blend, list_hat_blend, list_board_blend, list_hair };
+        enum : std::uint8_t { list_opaque, list_hat_opaque, list_board_opaque, list_blend, list_hat_blend, list_board_blend, list_hair, list_depth_blend };
         std::vector<std::pair<std::uint8_t, std::uint32_t>> placed;
         placed.reserve(skater->indices.size() / 3);
         for (std::size_t t = 0; t + 2 < skater->indices.size(); t += 3) {
@@ -162,14 +168,18 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
                 skater->materials[source_material - 1].name.starts_with("Retail_Skate");
             const bool is_hat = source_material > 0 && skater->materials[source_material - 1].name == "Retail_Hat";
             auto& target = (out.materials[material].flags & visual_material_flags::hair_passes) ? out.hair_indices : out.materials[material].alpha_mode == 2
-                ? (is_board ? board_blend : is_hat ? hat_blend : out.blend_indices)
+                ? (is_board ? board_blend : is_hat ? hat_blend
+                   : (out.materials[material].flags & visual_material_flags::blend_depth_write) ? depth_blend : out.blend_indices)
                 : (is_board ? board_opaque : is_hat ? hat_opaque : out.opaque_indices);
-            const std::uint8_t list = &target == &out.hair_indices ? list_hair : &target == &board_blend ? list_board_blend
+            const std::uint8_t list = &target == &out.hair_indices ? list_hair : &target == &depth_blend ? list_depth_blend : &target == &board_blend ? list_board_blend
                 : &target == &hat_blend ? list_hat_blend : &target == &out.blend_indices ? list_blend : &target == &board_opaque ? list_board_opaque
                 : &target == &hat_opaque ? list_hat_opaque : list_opaque;
             placed.emplace_back(list, static_cast<std::uint32_t>(target.size()));
             target.insert(target.end(), {vertex_base + i0, vertex_base + i1, vertex_base + i2});
         }
+        // The depth-writing blends (cac_alpha) lead the actor blend range, right after the map's blends.
+        out.blend_indices.insert(out.blend_indices.begin() + out.map_blend_count, depth_blend.begin(), depth_blend.end());
+        out.actor_blend_depth_count = static_cast<std::uint32_t>(depth_blend.size());
         const std::uint32_t opaque_before_hats = static_cast<std::uint32_t>(out.opaque_indices.size());
         const std::uint32_t blend_before_hats = static_cast<std::uint32_t>(out.blend_indices.size());
         out.actor_opaque_caster_count = static_cast<std::uint32_t>(out.opaque_indices.size()) - out.actor_opaque_first;
@@ -197,7 +207,8 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
             case list_opaque: break;
             case list_hat_opaque: position += opaque_before_hats; break;
             case list_board_opaque: position += out.board_opaque_first; break;
-            case list_blend: position += opaque_size; break;
+            case list_blend: position += opaque_size + out.actor_blend_depth_count; break;
+            case list_depth_blend: position += opaque_size + out.map_blend_count; break;
             case list_hat_blend: position += opaque_size + blend_before_hats; break;
             case list_board_blend: position += out.board_blend_first; break;
             default: position += opaque_size + blend_size; break;
@@ -208,41 +219,84 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
     return out;
 }
 
-std::vector<assets::SkateVertex> skin_rigid_vertices(const assets::SkaterModel& model, std::span<const Mat4> poses) {
-    if(model.board_rig && model.skin)return skin_character_vertices(model,poses);
+namespace {
+// camera.cpp's transform(m, v) with the four matrix rows in the four SSE lanes: each lane computes
+// ((m[row] * v0 + m[4 + row] * v1) + m[8 + row] * v2) + m[12 + row] * v3, the same IEEE single operations in the same order (no FMA),
+// so every component is bit-identical to the scalar function (research/PERFORMANCE.md).
+inline __m128 transform4(const float* m, float x, float y, float z, float w) {
+    __m128 r = _mm_mul_ps(_mm_loadu_ps(m), _mm_set1_ps(x));
+    r = _mm_add_ps(r, _mm_mul_ps(_mm_loadu_ps(m + 4), _mm_set1_ps(y)));
+    r = _mm_add_ps(r, _mm_mul_ps(_mm_loadu_ps(m + 8), _mm_set1_ps(z)));
+    return _mm_add_ps(r, _mm_mul_ps(_mm_loadu_ps(m + 12), _mm_set1_ps(w)));
+}
+// std::lround for the tangent quantisation (|x| <= 127 here): x - trunc(x) is exact below 2^22, so rounding half away from zero on it
+// is lround's result; anything else (NaN, huge) takes std::lround itself.
+inline long lround_exact(float x) {
+    if (!(std::fabs(x) < 4194304.f)) return std::lround(x);
+    const int t = static_cast<int>(x);
+    const float d = x - static_cast<float>(t);
+    return d >= 0.5f ? t + 1 : d <= -0.5f ? t - 1 : t;
+}
+} // namespace
+
+void skin_rigid_vertices_into(const assets::SkaterModel& model, std::span<const Mat4> poses, std::span<assets::SkateVertex> out) {
+    skin_rigid_vertices_range(model, poses, out, 0, out.size());
+}
+void skin_rigid_vertices_range(const assets::SkaterModel& model, std::span<const Mat4> poses, std::span<assets::SkateVertex> out,
+                               std::size_t first, std::size_t count) {
+    if(model.board_rig && model.skin){skin_character_vertices_range(model,poses,out,first,count);return;}
     if (model.rigid_bodies.size() != model.vertices.size())
         throw std::invalid_argument("Rigid vertex ownership count differs from geometry");
-    auto result = model.vertices;
-    for (std::size_t i = 0; i < result.size(); ++i) {
+    if (out.size() != model.vertices.size()) throw std::invalid_argument("Rigid skinning output size differs from geometry");
+    const std::size_t end = std::min(out.size(), first + std::min(count, out.size()));
+    for (std::size_t i = first; i < end; ++i) {
         const auto owner = model.rigid_bodies[i];
         if (owner >= poses.size()) throw std::invalid_argument("Missing rigid vertex pose");
-        auto& v = result[i];
-        const auto position = transform(poses[owner], {v.position[0], v.position[1], v.position[2], 1.f});
+        auto& v = out[i];
+        v = model.vertices[i];
+        const float* m = poses[owner].data();
+        alignas(16) float position[4], normal[4];
+        _mm_store_ps(position, transform4(m, v.position[0], v.position[1], v.position[2], 1.f));
         // S3SKTR07: the normal slot holds authored T; both T and B are plain
         // directions (no renormalization, no SNORM quantization).
-        const auto normal = transform(poses[owner], {v.normal[0], v.normal[1], v.normal[2], 0.f});
+        _mm_store_ps(normal, transform4(m, v.normal[0], v.normal[1], v.normal[2], 0.f));
         for (unsigned a = 0; a < 3; ++a) { v.position[a] = position[a]; v.normal[a] = normal[a]; }
         if (model.native_frames) {
             float bz;
             std::memcpy(&bz, v.tangent_frame, sizeof bz);
-            const auto binormal = transform(poses[owner], {v.decal_uv[0], v.decal_uv[1], bz, 0.f});
+            alignas(16) float binormal[4];
+            _mm_store_ps(binormal, transform4(m, v.decal_uv[0], v.decal_uv[1], bz, 0.f));
             v.decal_uv[0] = binormal[0]; v.decal_uv[1] = binormal[1];
             std::memcpy(v.tangent_frame, &binormal[2], sizeof(float));
             continue;
         }
-        const auto tangent = transform(poses[owner], {v.tangent_frame[0] / 127.f, v.tangent_frame[1] / 127.f, v.tangent_frame[2] / 127.f, 0.f});
+        alignas(16) float tangent[4];
+        _mm_store_ps(tangent, transform4(m, v.tangent_frame[0] / 127.f, v.tangent_frame[1] / 127.f, v.tangent_frame[2] / 127.f, 0.f));
         for (unsigned a = 0; a < 3; ++a)
-            v.tangent_frame[a] = static_cast<std::int8_t>(std::lround(std::clamp(tangent[a], -1.f, 1.f) * 127.f));
+            v.tangent_frame[a] = static_cast<std::int8_t>(lround_exact(std::clamp(tangent[a], -1.f, 1.f) * 127.f));
     }
+}
+
+std::vector<assets::SkateVertex> skin_rigid_vertices(const assets::SkaterModel& model, std::span<const Mat4> poses) {
+    if(model.board_rig && model.skin)return skin_character_vertices(model,poses);
+    if (model.rigid_bodies.size() != model.vertices.size())
+        throw std::invalid_argument("Rigid vertex ownership count differs from geometry");
+    std::vector<assets::SkateVertex> result(model.vertices.size());
+    skin_rigid_vertices_into(model, poses, result);
     return result;
 }
 
-std::vector<assets::SkateVertex> skin_character_vertices(const assets::SkaterModel& model, std::span<const Mat4> joints,
-                                                         float hand_curl_radians) {
+void skin_character_vertices_into(const assets::SkaterModel& model, std::span<const Mat4> joints, std::span<assets::SkateVertex> out,
+                                  float hand_curl_radians) {
+    skin_character_vertices_range(model, joints, out, 0, out.size(), hand_curl_radians);
+}
+void skin_character_vertices_range(const assets::SkaterModel& model, std::span<const Mat4> joints, std::span<assets::SkateVertex> out,
+                                   std::size_t first, std::size_t count, float hand_curl_radians) {
     if (!model.skin || model.skin->joints.size() != model.vertices.size())
         throw std::invalid_argument("Character skin count differs from geometry");
     if (joints.size() != model.skin->joint_names.size()) throw std::invalid_argument("Missing character joint pose");
     if (!std::isfinite(hand_curl_radians)) throw std::invalid_argument("Character hand curl is not finite");
+    if (out.size() != model.vertices.size()) throw std::invalid_argument("Character skinning output size differs from geometry");
     // HOST presentation fallback (deck viewer --host-hands): the old relaxed curl.
     // The retail finger animation (SkaterLeftHand / SkaterRightHand banks driven by
     // the body clips' blend-pose streams) is the default; this bends the lower,
@@ -252,17 +306,18 @@ std::vector<assets::SkateVertex> skin_character_vertices(const assets::SkaterMod
     // mirrored signs curl both hands inward.
     struct Hand { int joint{-1}; float minimum_y{}, maximum_y{}; bool found{}; float sign{}; };
     std::array<Hand,2> hands{{{-1,0,0,false,1.f},{-1,0,0,false,-1.f}}}; // right, left
+    const bool curl = hand_curl_radians != 0.f;
     const auto same=[](std::string_view a,std::string_view b){
         if(a.size()!=b.size())return false;
         for(std::size_t i=0;i<a.size();++i)
             if(std::toupper(static_cast<unsigned char>(a[i]))!=std::toupper(static_cast<unsigned char>(b[i])))return false;
         return true;
     };
-    for(std::size_t j=0;j<model.skin->joint_names.size();++j){
+    if(curl)for(std::size_t j=0;j<model.skin->joint_names.size();++j){ // the hands are only read by the curl
         if(same(model.skin->joint_names[j],"RIGHTHAND"))hands[0].joint=static_cast<int>(j);
         if(same(model.skin->joint_names[j],"LEFTHAND"))hands[1].joint=static_cast<int>(j);
     }
-    std::vector<int> hand_of(hand_curl_radians!=0.f?model.skin->joint_names.size():0,-1); // 0 right, 1 left
+    std::vector<int> hand_of(curl?model.skin->joint_names.size():0,-1); // 0 right, 1 left
     const auto parent_of=[&](int joint){const auto j=static_cast<std::size_t>(joint);return j<model.skin->joint_parents.size()?model.skin->joint_parents[j]:-1;};
     for(std::size_t j=0;j<hand_of.size();++j)
         for(int a=static_cast<int>(j),steps=0;a>=0&&steps<=static_cast<int>(hand_of.size());a=parent_of(a),++steps){
@@ -271,7 +326,7 @@ std::vector<assets::SkateVertex> skin_character_vertices(const assets::SkaterMod
         }
     const auto hand_weight=[&](std::size_t vertex,int side){float w=0.f;for(unsigned k=0;k<4;++k){const auto joint=model.skin->joints[vertex][k];
         if(joint<hand_of.size()&&hand_of[joint]==side)w+=model.skin->weights[vertex][k];}return w;};
-    if(hand_curl_radians!=0.f)for(int side=0;side<2;++side)if(auto& hand=hands[static_cast<std::size_t>(side)];hand.joint>=0){
+    if(curl)for(int side=0;side<2;++side)if(auto& hand=hands[static_cast<std::size_t>(side)];hand.joint>=0){
         for(std::size_t i=0;i<model.vertices.size();++i){
             if(hand_weight(i,side)<=.5f)continue;
             const float y=model.vertices[i].position[1];
@@ -279,16 +334,19 @@ std::vector<assets::SkateVertex> skin_character_vertices(const assets::SkaterMod
             else{hand.minimum_y=std::min(hand.minimum_y,y);hand.maximum_y=std::max(hand.maximum_y,y);}
         }
     }
-    auto result = model.vertices;
-    for (std::size_t i = 0; i < result.size(); ++i) {
-        auto& v = result[i];
+    const auto& skin_joints = model.skin->joints;
+    const auto& skin_weights = model.skin->weights;
+    const std::size_t end = std::min(out.size(), first + std::min(count, out.size()));
+    for (std::size_t i = first; i < end; ++i) {
+        auto& v = out[i];
+        v = model.vertices[i];
         std::array<float,3> source_position{v.position[0],v.position[1],v.position[2]};
         std::array<float,3> source_normal{v.normal[0],v.normal[1],v.normal[2]};
         float authored_bz=0.f;if(model.native_frames)std::memcpy(&authored_bz,v.tangent_frame,sizeof authored_bz);
         std::array<float,3> source_tangent=model.native_frames
             ?std::array<float,3>{v.decal_uv[0],v.decal_uv[1],authored_bz}
             :std::array<float,3>{v.tangent_frame[0]/127.f,v.tangent_frame[1]/127.f,v.tangent_frame[2]/127.f};
-        if(hand_curl_radians!=0.f)for(int side=0;side<2;++side)if(const auto& hand=hands[static_cast<std::size_t>(side)];hand.found&&hand.maximum_y>hand.minimum_y){
+        if(curl)for(int side=0;side<2;++side)if(const auto& hand=hands[static_cast<std::size_t>(side)];hand.found&&hand.maximum_y>hand.minimum_y){
             if(hand_weight(i,side)<=.5f)continue;
             const float hinge=std::lerp(hand.minimum_y,hand.maximum_y,.55f);
             if(source_position[1]>=hinge)continue;
@@ -299,24 +357,37 @@ std::vector<assets::SkateVertex> skin_character_vertices(const assets::SkaterMod
             rotate(source_normal);rotate(source_tangent);
             break;
         }
-        std::array<float, 4> p{}, n{}, tg{};
+        // p / n / tg += w * transform(joint, source): lanes 0..2 are the components (lane 3 unused), starting at +0 like the scalar sums.
+        __m128 p = _mm_setzero_ps(), n = _mm_setzero_ps(), tgv = _mm_setzero_ps();
         for (unsigned k = 0; k < 4; ++k) {
-            const float w = model.skin->weights[i][k];
+            const float w = skin_weights[i][k];
             if (w == 0.f) continue;
-            const auto& m = joints[model.skin->joints[i][k]];
-            const auto a = transform(m, {source_position[0],source_position[1],source_position[2],1.f});
-            const auto b = transform(m, {source_normal[0],source_normal[1],source_normal[2],0.f});
-            const auto d = transform(m,{source_tangent[0],source_tangent[1],source_tangent[2],0.f});
-            for (unsigned c = 0; c < 3; ++c) { p[c] += w * a[c]; n[c] += w * b[c]; tg[c] += w * d[c]; }
+            const float* m = joints[skin_joints[i][k]].data();
+            const __m128 weight = _mm_set1_ps(w);
+            p = _mm_add_ps(p, _mm_mul_ps(weight, transform4(m, source_position[0], source_position[1], source_position[2], 1.f)));
+            n = _mm_add_ps(n, _mm_mul_ps(weight, transform4(m, source_normal[0], source_normal[1], source_normal[2], 0.f)));
+            tgv = _mm_add_ps(tgv, _mm_mul_ps(weight, transform4(m, source_tangent[0], source_tangent[1], source_tangent[2], 0.f)));
         }
-        const float length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        alignas(16) float pp[4], nn[4], tg[4];
+        _mm_store_ps(pp, p);
+        _mm_store_ps(nn, n);
+        _mm_store_ps(tg, tgv);
+        const float length = std::sqrt(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
         const float tlength = std::sqrt(tg[0] * tg[0] + tg[1] * tg[1] + tg[2] * tg[2]);
         for (unsigned c = 0; c < 3; ++c) {
-            v.position[c] = p[c]; v.normal[c] = model.native_frames ? n[c] : length > 0.f ? n[c] / length : v.normal[c];
-            if (!model.native_frames && tlength > 0.f) v.tangent_frame[c] = static_cast<std::int8_t>(std::lround(tg[c] / tlength * 127.f));
+            v.position[c] = pp[c]; v.normal[c] = model.native_frames ? nn[c] : length > 0.f ? nn[c] / length : v.normal[c];
+            if (!model.native_frames && tlength > 0.f) v.tangent_frame[c] = static_cast<std::int8_t>(lround_exact(tg[c] / tlength * 127.f));
         }
         if(model.native_frames){v.decal_uv[0]=tg[0];v.decal_uv[1]=tg[1];std::memcpy(v.tangent_frame,&tg[2],sizeof(float));}
     }
+}
+
+std::vector<assets::SkateVertex> skin_character_vertices(const assets::SkaterModel& model, std::span<const Mat4> joints,
+                                                         float hand_curl_radians) {
+    if (!model.skin || model.skin->joints.size() != model.vertices.size())
+        throw std::invalid_argument("Character skin count differs from geometry");
+    std::vector<assets::SkateVertex> result(model.vertices.size());
+    skin_character_vertices_into(model, joints, result, hand_curl_radians);
     return result;
 }
 

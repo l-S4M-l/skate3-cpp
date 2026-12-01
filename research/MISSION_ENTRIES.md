@@ -101,6 +101,9 @@ lines plus1, minimum1). CRLF is treated as one break. No mission text coordinate
 font size or mission-specific wrapping constants were introduced. Text scrolling
 itself remains unimplemented; measurement is host Flash compatibility, not a
 newly verified Xbox text-engine transcription.
+CORRECTION (2026-11-11, research/CHALLENGE_MAP_PANEL.md 4): TU3's maxscroll is the
+line count itself (82CA14D0 output +112 -> mnMaxScroll), lines break on bMultiline
+at the full box width, and nothing is clipped to the field height (82CA2118).
 
 Source-backed University entries now populate the original Challenge Map menu.
 Selecting a row invokes original SetState20/mcChallengeInfo.SetMode3; its native

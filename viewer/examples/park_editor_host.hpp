@@ -192,12 +192,16 @@ inline std::vector<skate3::render::RibbonVertex> gizmo(const sa::GodHand& g) {
 }
 
 // The editor's FE blur (TU3: the FE manager's ramp 825D8E68 over +461, which 0x8288DB00 = GodHand +6048 requests with the reset on a
-// rising edge: per 30 Hz FE update radius +0.8 to 8, tint -15 to 90 / 85 / 81), masked by 0x8288DF10 (mailbox +300 = +6048 ->
+// rising edge: per 30 Hz FE update radius +0.8 to 8, tint -15 to a floor), masked by 0x8288DF10 (mailbox +300 = +6048 ->
 // RenderMan+0xDDE: hBlurMasked keeps the stencil-128 state-4 item sharp). One ramp for states 53 and 55 (TU3 has one FE manager);
 // HOST: kept apart from the port's pause FE blur, which the dropper hides. `dt` = the frame time.
+// The tint floor (RECOVERED, 825D8E68): 30 / 30 / 30 while Presentation+0x7FFC is set, else 90 / 85 / 81. Presentation+0x7FFC is
+// the render mailbox +300 = GodHand+6048, the catalogue's UI mode, i.e. this very request: behind the catalogue the world goes
+// down to 30 / 255 (the pause menu's blur stops at 90 / 85 / 81). Before 2026-11-13 the port left the flag clear here.
 inline skate3::render::ScreenBlur fe_blur_tick(bool request, double dt) {
     static sa::FeBlur ramp;
     static double carry = 0.0;
+    ramp.dark = request;
     ramp.request(request, true);
     carry = std::min(carry + dt, 16.0 / 30.0);
     while (carry >= 1.0 / 30.0) { carry -= 1.0 / 30.0; ramp.update(); }
@@ -824,6 +828,49 @@ inline const TerrainVi* marker_of(std::uint64_t recipe) {
     for (const auto& v : terrain_vi) if (static_cast<std::uint32_t>(v.recipe) == static_cast<std::uint32_t>(recipe)) return &v;
     return nullptr;
 }
+// ---- the teleporter's door while skating (remaining.md 7.4) ----
+// 0x8286D6E8 (RECOVERED) turns every COMPLETE teleporter slot (a start and an end) into a challenge entry cloned from `teleports`
+// (challenges / challenge_global_data key hash64("teleports") = E16794A9142BEEB5; label ID_COMMON_TELEPORT) whose sign-up location is
+// the slot's START matrix. That entry's global data names its SignUpIndicator: the ribbon_indicator `teleport` (class
+// 3297556BECB605E2, key 3A6EF9FB9B0381CF: billboard, Offset (0, 1, 0), ribbon_spline `teleport`). So while skating a teleporter is
+// ONE camera-facing door at its start, drawn like any challenge's sign-up emblem (the user, from retail: "the end ... dont render
+// in park just the starts"); an end, or a start without its end, shows nothing. The marker pieces' own ribbons (0x82866AD8) are
+// what the editor shows.
+struct TeleportDoor { std::uint64_t spline = 0; RibbonSettings ribbon; std::array<float, 3> offset{}; bool valid = false; };
+inline TeleportDoor teleport_door;
+inline void load_teleport_door(const sa::AttribDatabase& db) {
+    teleport_door = {};
+    const auto refspec = [&](const sa::AttribCollection& c, std::uint64_t field) -> std::uint64_t {
+        const auto f = db.resolve_field(c, field);
+        return f && f->value && f->value->raw.size() >= 24 ? f->value->refspec().key : 0;
+    };
+    const auto* global = db.find_collection(0xA4F35B159D7432B5ull, sa::attrib_hash64("teleports")); // challenge_global_data
+    std::uint64_t indicator_key = global ? refspec(*global, sa::attrib_hash64("SignUpIndicator")) : 0;
+    const char* how = "the `teleports` challenge's SignUpIndicator";
+    if (!indicator_key) { // the data's value (RECOVERED DATA): ribbon_indicator `teleport`
+        indicator_key = 0x3A6EF9FB9B0381CFull;
+        how = global ? "ribbon_indicator `teleport` by its key (no SignUpIndicator read from the global data)"
+                     : "ribbon_indicator `teleport` by its key (challenge_global_data `teleports` not in this database)";
+    }
+    const auto* indicator = db.find_collection(0x3297556BECB605E2ull, indicator_key);
+    if (!indicator) { std::cout << "PARK_EDITOR teleport door: ribbon_indicator " << std::hex << indicator_key << std::dec << " not found\n"; return; }
+    teleport_door.ribbon = ribbon_settings_of(db, *indicator);
+    if (const auto spline_key = refspec(*indicator, 0x8D090C8B5931547Aull))
+        if (const auto* spline = db.find_collection(0xFB5FDAB5DC2BD228ull, spline_key))
+            if (const auto f = db.resolve_field(*spline, 0x1AFE1B981FB92727ull); f && f->value && f->value->raw.size() >= 8)
+                for (std::size_t b = 0; b < 8; ++b) teleport_door.spline = teleport_door.spline << 8 | f->value->raw[b];
+    if (const auto f = db.resolve_field(*indicator, sa::attrib_hash64("Offset")); f && f->value && f->value->raw.size() >= 12)
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto& raw = f->value->raw;
+            teleport_door.offset[k] = std::bit_cast<float>(std::uint32_t{raw[4 * k]} << 24 | std::uint32_t{raw[4 * k + 1]} << 16 |
+                                                          std::uint32_t{raw[4 * k + 2]} << 8 | raw[4 * k + 3]);
+        }
+    teleport_door.valid = teleport_door.spline != 0 && teleport_door.ribbon.valid;
+    std::cout << "PARK_EDITOR teleport door: " << how << ", ribbon_indicator " << std::hex << indicator_key << ", spline " << teleport_door.spline << std::dec << ", Offset "
+              << teleport_door.offset[0] << ',' << teleport_door.offset[1] << ',' << teleport_door.offset[2] << ", graph " << teleport_door.ribbon.graph[0] << ' '
+              << teleport_door.ribbon.graph[1] << ' ' << teleport_door.ribbon.graph[2] << ' ' << teleport_door.ribbon.graph[3] << ", half-width "
+              << teleport_door.ribbon.half_width << (teleport_door.ribbon.cross ? ", three strips" : ", one strip") << (teleport_door.valid ? "" : " (INCOMPLETE)") << '\n';
+}
 // ---- the location ribbons' labels (RECOVERED, remaining.md 6.3.2) ----
 // T+0x3BA4 (ribbon labels): 1 in the terrain manager ctor 0x82865898; SetMode 0x825CC4F8 (and its inlined copies) writes 0 entering
 // the catalogue (mode 2) and 1 leaving it for a mode other than 5 / 6, i.e. at the places that write G+5965 with the opposite value: the
@@ -964,9 +1011,11 @@ inline void ensure(skate3::viewer::DebugViewer& viewer, const std::optional<std:
     park_session::is_hidden = [](std::uint32_t serial) { return hidden.count(serial) > 0; };
     if (!tuned && game_big_dir) {
         try {
-            const auto db = sa::load_attrib_database(*game_big_dir / "db.big");
+            const auto db_shared = sa::shared_attrib_database(*game_big_dir / "db.big"); const auto& db = *db_shared;
             tunings = sa::load_godhand_tunings(db);
             load_terrain_vi(db);
+            park_session::has_locator = [](std::uint64_t id) { return marker_of(id) != nullptr; }; // T+0x3B2C (0x82865CF0)
+            load_teleport_door(db);
             load_label_font(db); // the ribbon labels' futuraheavy base scale (fe_fonts)
             styles.visual_types = park_session::visual_types(db);
             load_budget(park_session::database(game_big_dir));

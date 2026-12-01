@@ -999,6 +999,12 @@ void FeBlur::update() { // sub_825C08B0
         enabled = true;
         return;
     }
+    if (lit) { // flag B: the radius ramps, the tint is put back to 255 (no darkening)
+        for (int& c : tint) c = 255;
+        for (float& r : radius) r = std::min(r + step, max_radius);
+        enabled = true;
+        return;
+    }
     for (int& c : tint) c += tint_step;
     for (float& r : radius) r -= step;
     for (int& c : tint) if (c >= 255) c = 255;
@@ -1024,7 +1030,7 @@ void CrossbarScreen::open(bool pause_blur) {
     closing_ = destroy_pending_ = false;
     screen_clock_ = {};
     screen_ = std::make_unique<AptPlayer>(movies_.core_menu, this);
-    if (pause_blur) blur_.request(true, false);
+    if (pause_blur) { blur_.dark = false; blur_.request(true, false); }
     if (use_dimmer) call(AptValue::path("_global.ScreenManager"), "ActivateDimmer", std::array<AptValue, 1>{AptValue::of(true)});
 }
 
@@ -1054,10 +1060,9 @@ void CrossbarScreen::set_screen_state(int state) {
 void CrossbarScreen::navigate_menu(int delta) {
     if (!core_ || !core_->initialised || closing_) return;
     if (model_.move_menu(delta)) {
-        // The owned core_menu does not route an Audio.PlaySound on tab changes.
-        // Keep section switching audible in the native path using the verified
-        // directional navigation records, and only play when the section changes.
-        play_native_sound(delta < 0 ? "FE_SOUND_CORE_NAV_UP" : "FE_SOUND_CORE_NAV_DOWN");
+        // RECOVERED (TU3 StartHub ReceiveInput 8261B560, keys 14 / 15): GlobalFEPlaySound fe crossbar_left (key low half
+        // 0x5DF24641) / crossbar_right (0x4D8283E0) on a section change; core_menu itself plays nothing here.
+        play_native_sound(delta < 0 ? "FE sound 0x5DF24641" : "FE sound 0x4D8283E0");
         set_screen_state(refresh_menu);
     }
 }

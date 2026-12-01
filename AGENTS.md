@@ -50,9 +50,16 @@ and `HANDOFF.md` before substantive work. Claude reads the same files through
 - Record evidence as RECOVERED, INFERRED or PROVISIONAL, including game/build,
   addresses, data provenance, arithmetic policy, tests and remaining uncertainty.
   Keep the unresolved base-XEX/TU3 identity/signature warning visible.
-- Proprietary images, disassembly, IDA databases and game data stay in ignored
-  `private/` or `research/private/`. Generated game-code transcriptions stay in
-  ignored `src/generated/`, regenerated using `tools/listing_transcriber`.
+- **A fresh clone plus the player's own game files is all a developer needs (user rule, 2026-11-17):** "i want person
+  that picks up the codebase from github to have everything they need bar the game files to build it". The game files
+  live only in the ignored `skate 3 files/` (ISO, Title Update, DLC; `SETUP.cmd` takes them out of their containers
+  unchanged into `skate 3 files/prepared`). Game-derived code (TU3 transcriptions, native shaders) is made by the build
+  into `build/<preset>/generated`; files the game derives from the retail data are built by the game itself at run
+  time (`tools/retail_cache`, `local/cache`). Your own machine's files (saves, profile, keys, caches) go in the ignored
+  `local/`. Never add an input that only one PC has: no new reads of `private/`, sibling folders or absolute paths
+  (the ctest `no_new_private_reads`, `tools/setup/private_reads_allowlist.txt`). See `research/DEV_SETUP.md`.
+- Proprietary images, disassembly and IDA databases (research aids) stay in ignored `research/private/`. Generated
+  game code and game data are never committed.
 - Do not modify either Rust reference without explicit user instruction. Preserve
   attribution/license notices for any applicable reused source.
 - Do not touch RPCS3 files, settings, processes or assets; this restriction is
@@ -68,13 +75,31 @@ and `HANDOFF.md` before substantive work. Claude reads the same files through
   them. `--hidden` viewer runs mute all audio by default (pass `--hidden-audio`
   only for work on the audio itself; on the `sounds` branch prefer
   `--audio-out null` or `wav:<path>`, which run the audio but play nothing).
-  `.TESTING BUILDS\<name>.bat` launchers pass `--mute-audio` unless the build
-  is for listening to audio. Playtest builds pass `--mute-audio` too.
+  That is for automated runs only. Builds the USER launches have sound (user
+  rule, 2026-11-17: "make all test builds have sound please and put it in the
+  rules"): a `.TESTING BUILDS\<name>.bat` launcher never passes `--mute-audio`.
+- Every `.TESTING BUILDS\<name>.bat` launcher passes `--config "%~dp0config.ini"`:
+  the one shared `.TESTING BUILDS\config.ini`, so all test builds play with the
+  same settings (user, 2026-11-17: "a global config file in the root of the
+  testing build cause i want the same settings for all"). No launcher makes or
+  reads a config of its own build; a build that lacks a setting only warns.
 - Test runs must not read the user's controllers either: `--hidden` turns real gamepads off (`--hidden-controller`
   only for input work), so a test skater never moves or accepts anything from the user's pad.
+- Typed text goes through the one text-entry framework (user rule, 2026-11-12):
+  any UI that needs typing opens `assets::TextEntryPopup` (the game's own
+  `popup/sk8popup` movie) over its screen and edits through `assets::TextEdit`.
+  No per-screen key handling, no typing on the menu screen itself. How it works
+  and how to add an entry: `PROJECT_MEMORY.md` "Text entry".
 - Never convert game files. Read every asset straight from the retail `.big`
   archives (and the retail audio / movie files) at runtime: no offline
   extract / convert / bake step whose output the game then loads. Caches the
   game builds itself at runtime from the retail files are fine. Where a
   converted input still exists, add a direct reader instead of a new
   converted file, and list any remaining one in `research/RETAIL_DIRECT.md`.
+- Open files through `skate3::io` (`platform/include/skate3/io/long_path.hpp`):
+  its ifstream / ofstream / filesystem calls use `\\?\` paths, so the game
+  runs from any folder depth (Windows' 260-character limit). Wrap Win32 / CRT
+  path arguments in `skate3::io::long_path(p).c_str()`. The ctest
+  `long_paths_runtime_opens` lists plain opens in shipped code;
+  `skate3_long_paths_check <repo> --fix` rewrites them
+  (`research/LONG_PATHS.md`).

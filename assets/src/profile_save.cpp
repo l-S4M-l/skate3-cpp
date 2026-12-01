@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // ==== saves ==== The port's player profile, one real SKATER.P (skate3/assets/profile_save.hpp).
 #include "skate3/assets/profile_save.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/save_components.hpp"
 #include "skate3/assets/save_icon_state.hpp"
 #include "skate3/assets/stfs_package.hpp"
@@ -54,11 +55,11 @@ void ProfileSave::open(const std::filesystem::path& dir) {
     problem_.clear();
     std::error_code ec;
     std::filesystem::path source = path_;
-    if (!std::filesystem::exists(source, ec)) source = dir / "ALIAS_SKATER";
-    if (!std::filesystem::exists(source, ec)) { stats_.load(*this); return; }
+    if (!skate3::io::exists(source, ec)) source = dir / "ALIAS_SKATER";
+    if (!skate3::io::exists(source, ec)) { stats_.load(*this); return; }
     try {
-        std::ifstream in(source, std::ios::binary);
-        std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        skate3::io::ifstream in(source, std::ios::binary);
+        std::vector<std::uint8_t> bytes = skate3::io::read_rest(in);
         save_ = decode_memcard_save(unwrap_xbox_save(std::move(bytes)));
         save_.wrapped = true; // the port writes the Xbox layout whatever it read (a PS3 SKATER.P is the same payload)
         from_file_ = true;
@@ -176,7 +177,10 @@ bool ProfileSave::write() {
     if (write_aside_) target += ".port-new";
     write_memcard_save(target, save_);
     ++g_writes;
-    save_icon::notify_write(); // ShowMemcardActivityIcon(true, false): the icon, placed by the flag as it is now
+    // No save icon here: TU3 only writes the profile (and shows the icon) for the saves its FE states and the progression ask
+    // for (cMsgInitAutosave after a challenge's rewards, Edit Skater's Finish with a change, leaving Options / Music Player /
+    // the team screen with a change, a cheat code); the port's other writes keep the file current and stay silent. The
+    // callers of those TU3 saves call save_icon::notify_write() (research/BUGFIX_NOV20B.md 5).
     dirty_ = false;
     std::cout << "PROFILE_SAVE written " << target.string() << '\n';
     return true;

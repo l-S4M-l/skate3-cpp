@@ -20,10 +20,15 @@
 //   TICK end                        script length (default: last command's end)
 //   TICK boost SPEED                HOST speed-glitch stand-in: adds SPEED m/s to every body along the deck's
 //                                   horizontal travel direction before that tick (no game input does this)
+//   TICK launch SPEED [HEADING]     HOST test start: sets every board body and skater part's horizontal velocity to
+//                                   SPEED m/s along HEADING degrees (atan2(vx, vz), a TU3 trace row's travel) or the
+//                                   deck's horizontal forward (+Z) before that tick, keeping each body's vertical
+//                                   velocity (scripted runs that must start at a TU3 recording's speed)
 //   0 spawn X Y Z                   HOST test placement: the viewer's spawn / reset spot (the deck
 //                                   drops 1 m above it, facing +Z) instead of the map spawn
 // Buttons OR together; the last stick/trigger write for a tick wins.
 #include <algorithm>
+#include "skate3/io/long_path.hpp"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -50,7 +55,7 @@ public:
     using PatternLookup = std::function<std::optional<std::vector<std::array<float, 2>>>(const std::string& file, const std::string& name)>;
 
     static ScriptInput read(const std::filesystem::path& path, const PatternLookup& lookup) {
-        std::ifstream in(path);
+        skate3::io::ifstream in(path);
         if (!in) throw std::runtime_error("Cannot read script " + path.string());
         ScriptInput script;
         std::string line;
@@ -126,6 +131,20 @@ public:
                 float v{};
                 if (!(row >> v) || !std::isfinite(v)) fail(path, number, "boost SPEED");
                 script.boosts_.emplace_back(tick, v);
+            } else if (command == "launch") {
+                Launch l{};
+                if (!(row >> l.speed) || !std::isfinite(l.speed)) fail(path, number, "launch SPEED [HEADING_DEG]");
+                float heading{};
+                if (row >> heading) {
+                    if (!std::isfinite(heading)) fail(path, number, "launch SPEED [HEADING_DEG [UP_SPEED]]");
+                    l.heading_degrees = heading;
+                    float up{};
+                    if (row >> up) {
+                        if (!std::isfinite(up)) fail(path, number, "launch SPEED [HEADING_DEG [UP_SPEED]]");
+                        l.up_speed = up;
+                    }
+                }
+                script.launches_.emplace_back(tick, l);
             } else fail(path, number, "unknown command " + command);
         }
         if (end) script.ticks_.resize(static_cast<std::size_t>(*end));
@@ -136,9 +155,15 @@ public:
     const std::vector<std::pair<std::uint64_t, std::string>>& flicks() const { return flicks_; }
     const std::optional<std::array<float, 3>>& spawn() const { return spawn_; }
     const std::vector<std::pair<std::uint64_t, float>>& boosts() const { return boosts_; }
+    struct Launch {
+        float speed{};
+        std::optional<float> heading_degrees; // atan2(vx, vz); none: the deck's horizontal forward
+        std::optional<float> up_speed;        // HOST test: the vertical speed (m/s) as well; none: the bodies keep theirs
+    };
+    const std::vector<std::pair<std::uint64_t, Launch>>& launches() const { return launches_; }
     // The spawn line alone, before the patterns are available (the viewer places the deck first).
     static std::optional<std::array<float, 3>> read_spawn(const std::filesystem::path& path) {
-        std::ifstream in(path);
+        skate3::io::ifstream in(path);
         std::string line;
         while (std::getline(in, line)) {
             if (const auto hash = line.find('#'); hash != std::string::npos) line.resize(hash);
@@ -182,6 +207,7 @@ private:
     std::vector<std::pair<std::uint64_t, std::string>> flicks_;
     std::optional<std::array<float, 3>> spawn_;
     std::vector<std::pair<std::uint64_t, float>> boosts_;
+    std::vector<std::pair<std::uint64_t, Launch>> launches_;
 };
 
 } // namespace skate3::viewer::host

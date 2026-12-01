@@ -32,6 +32,15 @@ UncompiledContact generate_world_contact_candidate(const VectorWords& a, const V
 // wrapping 32-bit multiply/add. Missing host storage throws instead of reading
 // beyond the table. A null pointer at the dispatch call disables that table.
 struct WorldExclusionTable { std::uint32_t stride{}; std::span<const std::uint32_t> words; };
+// ==== water ==== TU3's surface culling table (research/WATER.md, RECOVERED): Island sub_82767D60 builds the
+// BitTable "surfcull%d" (rw::BitTable::Initialize 21 rows = collision groups x 14 columns = physics surface types,
+// all clear), sets (group 7, surface 12) and (group 16, surface 12) and stores it at +0x3A8 of the SkaterGround
+// (Island +0x559C) and DmoGround (+0x5598) AssemblyGroundCollisionPipelines; Run 827771E8 copies it to job +0x40 and
+// the worker 8277C5D8 to tester +0x2C, where 8277BD80..BDC4 culls a (volume, triangle) pair on the bit
+// (stride * part group (entry +0xD4) + ((triangle +0x88 >> 7) & 31)). Surface 12 is water; group 7 is the released
+// board (wipeout / off board) and the water ragdoll (wipeout request 10 -> SkeletonController state 9): those fall through water, every other body lands on it.
+inline constexpr std::uint32_t kSurfaceCullGroups = 21, kSurfaceCullSurfaces = 14, kWaterSurface = 12;
+const WorldExclusionTable& native_surface_culling_table();
 struct WorldQueryBox { VectorWords minimum{}, maximum{}; };
 struct WorldMovingVolume {
     GpInstance gp; // already transformed, explicit provider boundary

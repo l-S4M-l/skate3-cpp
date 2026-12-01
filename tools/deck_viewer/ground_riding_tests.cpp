@@ -10,9 +10,11 @@
 // Skips (exit 0) when the trace is absent.
 // Usage: skate3_ground_riding_tests TRACE.txt
 //        skate3_ground_riding_tests --stock DB.BIG   (Settings::load on the stock db.big)
+//        skate3_ground_riding_tests --tu3-wobble DB.BIG STRETCHES.txt   (SpeedWobble 82C0DBE8 against TU3 recordings)
 #include "ground_riding.hpp"
 #include "skate3/deck_lab.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -20,7 +22,9 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -1451,14 +1455,121 @@ int run_stock(const char* db) {
         return 1;
     }
 }
+
+// speed_wobble_tu3: SpeedWobble 82C0DBE8 (ground::speed_wobble) with the stock settings against TU3's own deck roll
+// (research/SPEED_WOBBLE.md). 1) The values UpdateSpeedWobble 82C03638 / 82C0DBE8 read: physics_mode Hash_77AFCE78FE1206CA /
+// Hash_5B57F2CCCCEEF430 per mode and physics_speed_wobble/default +256..+284. 2) TU3 recordings (ReXGlue recomp + TU3Trace,
+// Easy, the recording save's truck tightness 0.30 = Processed2760; research/private/speed-wobble/tu3-wobble-stretches.txt):
+// driving speed_wobble with the trace's speed and COM height must predict the recorded deck roll (correlation of the
+// displacement +40 with the roll a few ticks later). Skips (exit 0) without db.big or the stretches.
+int run_tu3_wobble(const char* db, const char* stretches) {
+    if (!std::filesystem::exists(db) || !std::filesystem::exists(stretches)) {
+        std::printf("skip speed_wobble_tu3: no %s or %s\n", db, stretches);
+        return 0;
+    }
+    int failures = 0;
+    const auto check = [&](bool ok, const std::string& what) {
+        std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+        if (!ok) ++failures;
+    };
+    const auto data = skate3::anim::StockCollections::load(db);
+    // 82C03638: the selected physics_mode's activation term (f5) and amplitude multiplier (f6).
+    for (const auto& [mode, activation, amplitude] : {std::tuple{"easy", 0x41B00000u, 0x3E800000u}, std::tuple{"normal", 0x41700000u, 0x3F000000u},
+                                                      std::tuple{"hardcore", 0x41400000u, 0x3F800000u}}) {
+        const auto m = gr::Settings::load(data, mode, "smooth");
+        check(wd(m.wobble_activation) == activation && wd(m.wobble_amplitude) == amplitude,
+              std::string("physics_mode ") + mode + " wobble activation " + std::to_string(m.wobble_activation) + " m/s, amplitude x" +
+                  std::to_string(m.wobble_amplitude));
+    }
+    const auto s = gr::Settings::load(data, "easy", "smooth");
+    const auto& w = s.wobble;
+    // physics_speed_wobble/default layout +256..+284 (physics_attrib_dump), read at 82C0DC20..82C0DD5C.
+    check(wd(w.tightness_threshold) == 0x40A00000u && wd(w.time_range) == 0x41A00000u && wd(w.speed_range) == 0x41900000u &&
+              wd(w.frequency_scale) == 0x40C00000u && wd(w.amplitude_scale) == 0x3E99999Au && wd(w.crouch_threshold) == 0x40400000u &&
+              wd(w.height_min) == 0x3F000000u && wd(w.height_max) == 0x3F666666u,
+          "physics_speed_wobble +256..+284 = 5, 20, 18, 6, 0.3, 3, 0.5, 0.9");
+    check(w.amplitude_speed.x[0] > 0.f && w.frequency_time.x[0] == 0.f, "AmplitudeVsSpeed (+192) is the curve whose first x is 0.00114");
+
+    struct Row { char stretch{}; int tick{}; float speed{}, roll{}, com{}; };
+    std::vector<Row> rows;
+    {
+        std::ifstream in(stretches);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            Row r;
+            int phys = 0;
+            float yaw = 0.f;
+            std::string flags;
+            std::istringstream fields(line); // stretch tick phys speed roll_deg yaw_deg com_dy proc_2468
+            if (fields >> r.stretch >> r.tick >> phys >> r.speed >> r.roll >> yaw >> r.com >> flags) rows.push_back(r);
+        }
+    }
+    // The fit: the displacement the port's speed_wobble returns at +40 for each recorded tick (tilt 0, no stick) against
+    // the recorded roll (mean removed) 0..4 ticks later: the best correlation, its lag and the roll per unit of tilt.
+    struct Fit { double correlation{}, gain{}; int lag{}; bool active_throughout{true}; };
+    const auto fit = [&](char stretch, int first, int last, float tightness) {
+        gr::SpeedWobbleState state;
+        std::vector<double> d, roll;
+        Fit result;
+        for (const auto& r : rows) {
+            if (r.stretch != stretch || r.tick < first || r.tick > last) continue;
+            gr::SpeedWobbleInput in;
+            in.speed = r.speed; // Processed2612: rolling straight, forward along the effective Z (2468 bit 20 matches the travel)
+            in.center_of_mass_height = r.com; // INFERRED stand-in for |Skeleton11008|: the recorded physical COM above the deck
+            in.truck_tightness = tightness;
+            in.activation_threshold = s.wobble_activation;
+            in.amplitude_multiplier = s.wobble_amplitude;
+            (void)gr::speed_wobble(state, w, in);
+            result.active_throughout = result.active_throughout && state.active();
+            d.push_back(state.displacement());
+            roll.push_back(r.roll);
+        }
+        double mean = 0.0;
+        for (const double x : roll) mean += x;
+        mean /= static_cast<double>(roll.empty() ? 1 : roll.size());
+        for (double& x : roll) x -= mean;
+        result.correlation = -2.0;
+        for (int lag = 0; lag <= 4; ++lag) {
+            double num = 0.0, dd = 0.0, rr = 0.0;
+            for (std::size_t i = 0; i + static_cast<std::size_t>(lag) < d.size(); ++i) {
+                num += d[i] * roll[i + static_cast<std::size_t>(lag)];
+                dd += d[i] * d[i];
+                rr += roll[i + static_cast<std::size_t>(lag)] * roll[i + static_cast<std::size_t>(lag)];
+            }
+            const double c = dd > 0.0 && rr > 0.0 ? -num / std::sqrt(dd * rr) : 0.0;
+            if (c > result.correlation) result = Fit{c, dd > 0.0 ? -num / dd : 0.0, lag, result.active_throughout};
+        }
+        return result;
+    };
+    const auto report = [&](const char* what, const Fit& f) {
+        char text[256];
+        std::snprintf(text, sizeof text, "%s: correlation %.3f at lag %d ticks, %.1f deg roll per unit tilt%s", what, f.correlation, f.lag, f.gain,
+                      f.active_throughout ? "" : " (not active throughout)");
+        return std::string(text);
+    };
+    // A: tu3-20261031-143423 1470..1537, ~40 m/s, from the tick Processed2468 bit 20 flips (before it the board rolls backwards
+    // along its effective Z, 2612 < 0, so 82C0DC68 never activates) - the wobble's whole 0.84 s AmplitudeVsTime ramp.
+    const auto a = fit('A', 1470, 1537, 0.3f);
+    check(a.correlation >= 0.95 && a.gain > 11.0 && a.gain < 18.0 && a.active_throughout, report("TU3 40 m/s, trucks 0.30", a));
+    // B: tu3-20261101-193629 1300..1422, 29.7 -> 27.2 m/s from Ground Enter (82D376D0 resets the wobble): small amplitude just
+    // above the activation speed (23.5 + 3 x crouch), where the FrequencyVsSpeed curve shortens the period from ~15 to ~10 ticks.
+    const auto b = fit('B', 1300, 1422, 0.3f);
+    check(b.correlation >= 0.8 && b.gain > 9.0 && b.gain < 18.0 && b.active_throughout, report("TU3 29 m/s, trucks 0.30", b));
+    // The same stretch with 0.7 trucks (a fresh record's tightness) activates 2 m/s later: TU3's roll no longer follows it.
+    const auto b7 = fit('B', 1300, 1422, 0.7f);
+    check(b7.correlation < 0.3, report("TU3 29 m/s with 0.70 trucks instead (must not fit)", b7));
+    return failures == 0 ? 0 : 1;
+}
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: skate3_ground_riding_tests TRACE.txt | --stock DB.BIG\n");
+        std::fprintf(stderr, "usage: skate3_ground_riding_tests TRACE.txt | --stock DB.BIG | --tu3-wobble DB.BIG STRETCHES.txt\n");
         return 2;
     }
     if (std::strcmp(argv[1], "--stock") == 0) return argc >= 3 ? run_stock(argv[2]) : 2;
+    if (std::strcmp(argv[1], "--tu3-wobble") == 0) return argc >= 4 ? run_tu3_wobble(argv[2], argv[3]) : 2;
     std::ifstream file(argv[1], std::ios::binary);
     if (!file) {
         std::printf("skipped: no reference trace %s\n", argv[1]);

@@ -43,7 +43,7 @@ private:
         bool enabled{};
     };
     static Tuning load_tuning(const std::filesystem::path& path) {
-        const auto db=skate3::assets::load_attrib_database(path);
+        const auto db_shared = skate3::assets::shared_attrib_database(path); const auto& db = *db_shared;
         const auto* collection=db.find_collection(0xAA801D9FC0ADBBBFuLL,0x42DDFA3F5011BAB4uLL);
         if(!collection)throw std::runtime_error("db.big: missing retail EQ bus 0 collection");
         const auto value=[&](std::uint64_t key)->const skate3::assets::AttribValue& {

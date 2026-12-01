@@ -6,7 +6,30 @@ struct MissionEntryModel {
     enum class View { hidden, nearby, confirmation } view=View::hidden;
     std::string title,description,family;
     std::vector<std::string> objectives;
+    // ==== career story ==== the Kill It list and the challenge's standing (controls/challenge_info, session notes
+    // poster-killit-report.md): HUDComponents.SignUp_GetNumObjectives(killed) / SignUp_GetObjectiveTitle(index, killed),
+    // Mission.IsChallengeKillable / IsChallengeOwned / IsChallengeKilled. Killable and not owned: the two lists cross-fade
+    // ("Own it:" / "Kill it:"); killable and owned: the Kill it list alone; not killable: Own it alone.
+    std::vector<std::string> killed_objectives;
+    bool killable=false,owned=false,killed=false;
+    // Mission.AreRewardsShownForChallenge / GetBoardSalesReward(isMap, killedBlock): the board sales of the Owned and the
+    // Killed block; the movie's InitRewards shows a line while its amount is > 0 and not earned yet.
+    bool rewards_shown=false;std::uint32_t owned_reward=0,killed_reward=0;
     bool can_accept=false;
+    // ==== career story ==== a team challenge's teammates (controls/pick_teammate + challenge_info.InitTeammates; session
+    // notes pick-teammate-report.md). RECOVERED shapes: TeammateSelect.GetSelectedTeammates / GetAvailableTeammates =
+    // [count, name ...] (plain names), GetNumTeammatesForChallenge = 1 or 2, GetTeamName, Mission.ShowCareerTeammates,
+    // Mission.HasUnlockedEnoughTeammatesForChallenge. INFERRED: the number needed = Competitors.Count - 1 of a `Teams`
+    // challenge; the teammates who come along = the first of the roster (the interactive chooser, states 30 / 22, is not
+    // entered: which host event opens it and when the pick is final are not recovered).
+    bool team_challenge=false;int teammate_slots=0;std::string team_name;std::vector<std::string> teammates;
+    // The chooser (the poster's state 30 = controls/pick_teammate in mode 1), host-owned: `picking` shows it, `picks` are the
+    // roster indices chosen so far, `pick_key` is an Apt key code to hand the movie this frame (UpdateInput). `picked` is
+    // the movie's answer: the roster index of Game.OnMenuSelect(menu, value, text) (value - 1), -1 none.
+    bool picking=false;std::vector<int> picks;std::uint32_t pick_key=0;int picked=-1;
+    // The chooser's highlight: Mission.SetTeammateMenuIndex(isMap, index), the 0-based teammate the menu stands on, which
+    // the control reports after every UpdateInput; -1: not reported since the last fill.
+    int menu_index=-1;
 };
 // Plays the original actionoverlay2/challenge_signup movies and imported controls.
 // Does not synthesize UI geometry, positions, icons, animation or button art.
@@ -19,6 +42,9 @@ public:
     void render(std::vector<render::UiVertex>&,std::vector<render::UiBatch>&)const;
     std::vector<std::string> warnings()const;
     std::vector<std::u16string> visible_texts()const;
+    // The Apt key table (CrossbarTables::apt_keys): the poster's controls compare UpdateInput's key with the globals
+    // AptUp / AptDown / AptNext (controls/menu_picker, the teammate chooser's menu).
+    void set_apt_keys(std::map<std::string,std::uint32_t,std::less<>> keys);
     AptPlayer* poster_player() const;
     AptPlayer* overlay_player() const;
 private:

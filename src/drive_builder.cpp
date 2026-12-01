@@ -8,7 +8,7 @@ using listing::ldv; using listing::ldw; using listing::lvlx; using listing::stv;
 
 void run_82AE1AE8(listing::Machine& m, const DriveBuildInputs& in, DriveWords& out) {
     auto& v = m.v; auto& r = m.r; auto& f = m.f;
-#include "generated/drive_build_82AE1AE8.inc"
+#include "drive_build_82AE1AE8.inc"
 }
 } // namespace
 

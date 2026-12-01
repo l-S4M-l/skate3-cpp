@@ -1,0 +1,10 @@
+# Caveman into a grind (research/GRIND_FRICTION.md section 6): University, Easy, run with
+#   --advance-ticks 60 --spawn 274.6,73.09,-451.3 --spawn-yaw 43 --grind-friction-trace [--host-caveman-materials]
+# Get off (Y -> BipedGround 500), run, jump (X -> BipedAir 501), Y in the air (air mount 501 -> PhysicsAir 200): the board
+# lands on the round planter's edge (owner 1627) in a 50-50 at ~4.7 m/s. GRIND_FRICTION lines show the board's contact
+# materials: the old path shows "OVERRIDE 0.36/0.36/0" (the released board) and stops within ~56 ticks.
+0    hold Y 6
+100  left 0 1 120     # run forward
+150  hold X 6         # running jump
+165  hold Y 6         # air mount (caveman)
+400  end

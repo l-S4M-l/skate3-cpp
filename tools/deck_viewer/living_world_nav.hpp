@@ -8,7 +8,13 @@
 // RECOVERED: the data, the class cost multiplier (sub_829327C8: cost = class x distance), the 0.65 m snap (0.5 x world scale
 // 1.3, sub_82C46348). HOST: the grid point location (TU3 uses the tile's bounding-volume tree), the A* node positions (portal
 // midpoints) and the funnel smoothing of the polygon corridor (NavPower's path smoothing is not decoded).
+// DERIVED: the tiles (one per 100 m cell) are not stitched in the file: their border polygons stop 0.2..0.35 m apart and
+// NavPower links the facing border edges at runtime (sub_82932258, not decoded). The loader closes each such gap with a
+// bridge quad between the two facing edge parts (a cross-tile link's portal projected onto both edges), linked to both
+// polygons and to the bridges beside it, so a walker crossing a tile border stays on the mesh (before 2026-11-12 the gap
+// was off the mesh: a walker reaching it was put back on the polygon it came from every update and walked in place).
 #include <algorithm>
+#include "skate3/io/long_path.hpp"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -37,9 +43,10 @@ struct NavMesh {
     std::vector<Polygon> polygons;
     std::vector<Vec> vertices;
     std::vector<std::vector<Link>> links;
+    std::uint32_t bridges = 0; // the bridge quads over the tile-border gaps (the last `bridges` polygons)
 
     static NavMesh load(const std::filesystem::path& file) {
-        std::ifstream in(file, std::ios::binary);
+        skate3::io::ifstream in(file, std::ios::binary);
         char magic[8]{};
         in.read(magic, 8);
         if (!in || std::string_view(magic, 8) != "S3NAVM01") throw std::runtime_error("living world: bad navmesh file " + file.string());
@@ -57,14 +64,18 @@ struct NavMesh {
         }
         for (auto& v : m.vertices) v = {f32(), f32(), f32()};
         m.links.resize(m.polygons.size());
+        const auto stored = static_cast<std::uint32_t>(m.polygons.size());
         for (std::uint32_t k = 0; k < link_count; ++k) {
             const auto a = u32(), b = u32();
             const Vec p0{f32(), f32(), f32()}, p1{f32(), f32(), f32()};
-            if (a >= m.polygons.size() || b >= m.polygons.size()) continue;
+            if (a >= stored || b >= stored) continue;
+            if (m.bridge(a, b, p0, p1)) continue; // a cross-tile link: through a bridge quad over the gap
             m.links[a].push_back({b, p0, p1});
             m.links[b].push_back({a, p0, p1});
         }
         if (!in) throw std::runtime_error("living world: truncated navmesh file " + file.string());
+        m.bridges = static_cast<std::uint32_t>(m.polygons.size()) - stored;
+        m.link_bridges(stored);
         for (auto& p : m.polygons) {
             Vec c{}, n{};
             float area = 0.f;
@@ -92,6 +103,12 @@ struct NavMesh {
         return m;
     }
 
+    bool linked(std::uint32_t a, std::uint32_t b) const {
+        for (const auto& l : links[a]) if (l.to == b) return true;
+        return false;
+    }
+    // Two mesh points a walker may step between: the same polygon, polygons sharing a portal, or a clear mesh raycast.
+    bool connected(const Point& a, const Point& b) const { return a.polygon == b.polygon || linked(a.polygon, b.polygon) || raycast(a, b); }
     // The mesh height of polygon p at (x, z) (its plane).
     float height(std::uint32_t p, float x, float z) const {
         const auto& g = polygons[p];
@@ -238,6 +255,69 @@ struct NavMesh {
 
 private:
     static float cross(float ux, float uz, float vx, float vz) { return ux * vz - uz * vx; }
+    // A cross-tile link (its portal p0-p1 lies in the gap between polygon a's and polygon b's border edges, not on them):
+    // adds the quad between the portal's projections onto the two edges as a polygon linked to both. False for an in-tile
+    // link (the portal is the shared edge) or when no quad can be made (the caller keeps the direct link).
+    bool bridge(std::uint32_t a, std::uint32_t b, const Vec& p0, const Vec& p1) {
+        // the edge of polygon p the portal runs along: the one both portal ends are nearest to; their projections onto it
+        const auto along = [&](std::uint32_t p, Vec& q0, Vec& q1) {
+            const auto& g = polygons[p];
+            float best = std::numeric_limits<float>::max();
+            for (std::uint32_t i = 0; i < g.count; ++i) {
+                const auto& ea = vertices[g.first + i];
+                const auto& eb = vertices[g.first + (i + 1) % g.count];
+                const float ex = eb[0] - ea[0], ez = eb[2] - ea[2], l2 = ex * ex + ez * ez;
+                if (l2 < 1e-10f) continue;
+                const auto project = [&](const Vec& v, Vec& out) {
+                    const float t = std::clamp(((v[0] - ea[0]) * ex + (v[2] - ea[2]) * ez) / l2, 0.f, 1.f);
+                    out = {ea[0] + ex * t, ea[1] + (eb[1] - ea[1]) * t, ea[2] + ez * t};
+                    return std::hypot(out[0] - v[0], out[2] - v[2]);
+                };
+                Vec c0{}, c1{};
+                const float d = std::max(project(p0, c0), project(p1, c1));
+                if (d < best) { best = d; q0 = c0; q1 = c1; }
+            }
+            return best;
+        };
+        Vec a0{}, a1{}, b0{}, b1{};
+        const float da = along(a, a0, a1), db = along(b, b0, b1);
+        if (std::max(da, db) < 0.01f || da > 0.6f || db > 0.6f) return false;
+        const float area = cross(a1[0] - a0[0], a1[2] - a0[2], b1[0] - a0[0], b1[2] - a0[2]) + cross(b1[0] - a0[0], b1[2] - a0[2], b0[0] - a0[0], b0[2] - a0[2]);
+        if (std::abs(area) < 2e-3f) return false; // no width or no length
+        // a simple quad needs both triangles wound the same way (the two edges run alongside each other)
+        if (cross(a1[0] - a0[0], a1[2] - a0[2], b1[0] - a0[0], b1[2] - a0[2]) * cross(b1[0] - a0[0], b1[2] - a0[2], b0[0] - a0[0], b0[2] - a0[2]) < 0.f) return false;
+        const auto q = static_cast<std::uint32_t>(polygons.size());
+        Polygon g;
+        g.first = static_cast<std::uint32_t>(vertices.size());
+        g.count = 4;
+        g.cost = std::max(polygons[a].cost, polygons[b].cost);
+        for (const auto& v : {a0, a1, b1, b0}) vertices.push_back(v);
+        polygons.push_back(g);
+        links.emplace_back();
+        links[a].push_back({q, a0, a1});
+        links[q].push_back({a, a0, a1});
+        links[b].push_back({q, b0, b1});
+        links[q].push_back({b, b0, b1});
+        return true;
+    }
+    // Bridges beside each other along a tile border share a side (the gap's cross-section where two border polygons meet):
+    // linked, so a walker crossing the border at a slant passes from one to the next.
+    void link_bridges(std::uint32_t first) {
+        const auto close_to = [](const Vec& u, const Vec& v) { return std::abs(u[0] - v[0]) < 0.1f && std::abs(u[2] - v[2]) < 0.1f && std::abs(u[1] - v[1]) < 0.5f; };
+        const auto n = static_cast<std::uint32_t>(polygons.size());
+        for (std::uint32_t i = first; i < n; ++i)
+            for (std::uint32_t j = i + 1; j < n; ++j) {
+                const auto* u = &vertices[polygons[i].first]; // a0, a1, b1, b0: the sides are (a1, b1) and (b0, a0)
+                const auto* v = &vertices[polygons[j].first];
+                if (std::abs(u[0][0] - v[0][0]) > 60.f || std::abs(u[0][2] - v[0][2]) > 60.f) continue;
+                for (const auto& [s0, s1] : {std::pair{1u, 2u}, std::pair{3u, 0u}})
+                    for (const auto& [t0, t1] : {std::pair{1u, 2u}, std::pair{3u, 0u}})
+                        if ((close_to(u[s0], v[t0]) && close_to(u[s1], v[t1])) || (close_to(u[s0], v[t1]) && close_to(u[s1], v[t0]))) {
+                            links[i].push_back({j, u[s0], u[s1]});
+                            links[j].push_back({i, u[s0], u[s1]});
+                        }
+            }
+    }
     // The link of polygon p through its edge `edge` nearest the exit point (x, z): its portal lies along that edge (the edge
     // itself for an in-tile link, parallel within the gap for a cross-tile one) and passes within reach of the point.
     const Link* across(std::uint32_t p, std::uint32_t edge, float x, float z) const {

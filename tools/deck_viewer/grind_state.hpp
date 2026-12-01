@@ -234,7 +234,16 @@ public:
     SideEffects fill(const ManagerObservation& manager, GrindOutputFields& out) const;
     bool nonspecific_jumped() const { return nonspecific_jumped_; }
     const V& nonspecific_jump_velocity() const { return nonspecific_jump_velocity_; }
+    // Diagnostic (--grind-friction-trace): the inputs and result of this tick's friction op 82D3FD88.
+    struct FrictionTrace {
+        bool applied{};
+        std::uint32_t family{}, kind{}, material{}, flags_1476{};
+        float strength{}, load{}, friction_vs_time{}, material_multiplier{}, flag_multiplier{}, speed{};
+        V force{}, velocity{};
+    };
+    const FrictionTrace& last_friction() const { return last_friction_; }
 private:
+    FrictionTrace last_friction_;
     void substate_execute(const GrindTickInput& in, const ManagerObservation& manager, Jumper& jumper, std::uint32_t& flags_2476,
                           const GrindBoard& board, GrindTickResult& result);
     void contact_advance(const GrindTickInput& in, const ManagerObservation& manager, const GrindBoard& board);

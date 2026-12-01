@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 import re
 import struct
-from PIL import Image
 
 # Per-frame shadow inputs (research/SHADOWS.md) come from map.frag's s3_frame
 # block, not the static bank: the CSM rows and, since 2026-11-07, the static
@@ -283,6 +282,7 @@ def main():
     dispatch+=['uint s3_native_character_skatepark(uint program) {', '    switch(program) {']
     for name,park_name in park.items():dispatch.append(f'    case {program_id(name)}u:return {program_id(park_name)}u;')
     dispatch+=['    default:return program;', '    }','}']
+    from PIL import Image  # only the character sidecar needs Pillow; importing this module for extract_body must not
     a.include.parent.mkdir(parents=True,exist_ok=True)
     entries=[]
     for material in data['materials']:

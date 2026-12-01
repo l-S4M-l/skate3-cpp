@@ -1,4 +1,5 @@
 #include "skate3/skater_profile.hpp"
+#include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <bit>
 #include <cctype>
@@ -14,7 +15,7 @@ std::array<float, 4> PhysicsBoneRecord::rotation() const { return {f(words[12]),
 std::array<float, 3> PhysicsBoneRecord::translation() const { return {f(words[16]), f(words[17]), f(words[18])}; }
 
 SkaterProfile SkaterProfile::read(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    skate3::io::ifstream in(path, std::ios::binary);
     char magic[8]{};
     if (!in.read(magic, 8) || (std::string_view(magic, 8) != "S3SKEL02" && std::string_view(magic, 8) != "S3SKEL03" && std::string_view(magic, 8) != "S3SKEL04")) throw std::runtime_error("Bad skater profile header");
     const auto word = [&] {

@@ -219,7 +219,7 @@ Strings are produced as localisation keys `ID_SKATEPARK_...` upper-cased; the mo
 | GetItemsNewlyUnlocked | 825B5320 | same with 82882140 (newly unlocked flag = the unlock record's mIsNew, category 7; cleared only by 82511688 when a skate-park world unloads: remaining.md 1.5; the port clears at its world unload since round 8) |
 | GetCurrentSuperCategoryIndex / SubCategoryIndex / ItemIndex | 825B46F0 / 825B4720 / 825B4750 | Integer E+104 / E+112 / E+120 |
 | GetCurrentItemName | 825B5520 | String: `format(localise("ID_SKATEPARK_OBJECT"), name, itemIndex+1)`; name from 825D1838(super, sub, item) via 82881750 (terrain) / 82881860 (dynamic). (i.e. "<name> <n>"; the label ID_SKATEPARK_OBJECT takes the name and the 1-based index) |
-| GetCurrentItemSizeInfo | 825B64E0 | String `format(localise("ID_SKATEPARK_ITEM_SIZE"), x, y, z)` where (x,y,z) = held object's extents from `G+5200 sub-object->vt+20(&v)` (floats, 0,0,0 if nothing held) |
+| GetCurrentItemSizeInfo | 825B64E0 | String `format(localise("ID_SKATEPARK_ITEM_SIZE"), x, y, z)` where (x,y,z) = held object's extents from `G+5200 sub-object->vt+20(&v)` (floats, 0,0,0 if nothing held). No leading '#': the text field draws it as an unknown localizer id = " ", so the size line never shows in retail (section 12) |
 | GetCurrentSnapState | 825B5650 | Boolean `G+0x17AC bit7` (6060) |
 | GetCurrentCollisionState | 825B5688 | Boolean `G+0x17AC & 0x40` |
 | GetCurrentInvertXAxisState / YAxisState | 825B56C0 / 825B56F8 | Boolean `G+0x17AC & 0x20` / `& 0x10` |
@@ -374,3 +374,225 @@ Not natives found in either const: bar values for Feng Shui (section 5), `GetCol
 6. The Attribulator collections `objectdropper` (class 0x9C71C581; keys 0x2D7D2152, 0x3F2B09C8, 0xB5A9916A, 0xC2D3F551, 0x80F987BE, 0xDCB447FD), `fe_park_categories`, the visual-type class 0x0BF4B510 and the colour palette class 0xB9EF6CB5 are not in `private/mission-data/collections.jsonl` (challenge vaults only): values (speeds, limits, palette) must be read from db.big.
 7. Semantics of several sim helpers are named from call-site behaviour only (marked INFERRED); the sim agent's spec for 8288C310 / 828883D8..8288EF58 should replace them.
 8. Exact AS bytecode behaviour of `RefreshItemInfo`, `UpdateShiftButton` etc. is not disassembled.
+9. The challenge Start popup (section 11.3): the last callbacks `825C9498` / `825C9118` are not read; not ported.
+
+## 11. Who owns Start, and what closing a sub-screen returns to (2026-11-13)
+
+### 11.1 TU3 (R, sections 1.2, 2, 4.1, 7 above)
+* The editor (state 53) is pushed over the game by Flow message 121: there is no Start hub (state 56) under it.
+* Start (key 0) reaches only the state on top. `825C8D38`: free cam (`825CBB18`) leaves to the pause menu when no challenge is active
+  (`825CB440(E, toPause = 1)`: `E+709 = 1`, slot 12 `825C8410` then pushes state 56); catalogue, manipulate and group select have no
+  Start case. The quick menu's ReceiveInput `825CFEE8` handles no Start. A popup takes the input alone (`E+52 = 1`: `825EC0E8` calls
+  neither the state's ReceiveInput nor its movie).
+* B in free cam: `825CB440(E, toPause = 0)`: state 53 pops back to the game (Flow message 119). No pause menu.
+* The quick menu (state 54) is pushed over state 53 (`825C9F88` -> `82D0AEF0`) and pops back to it (`PopState`, then the editor's
+  `SetMode(E+528)`); the popups are StateManagerFrontEnd's popup list over the state. Neither goes through the Start hub.
+
+### 11.2 The port
+Before 2026-11-13 the quick menu and the editor's popups went through `PauseFrontEnd::open_screen`, the "crossbar row" route: it kept
+one current screen, closing it reopened the crossbar, and `PauseMenuHost::frame` handed TU3's key codes to the editor only while the
+editor's movie was the current screen. Seen in hidden scripted runs (StartPark, `--dropper-open-at 40`, `--menu-input F:pad=...`):
+* quick menu (any submenu) or a popup up, Start: "FE pop all" (it closed with no callback, the editor's movie stayed open but was
+  no longer current: no key reached it again), the next Start opened the crossbar over the live editor;
+* quick menu closed with B (and Copy / Paste / Undo / Redo / Style X): "FE pop screen" = the crossbar opened, the editor orphaned;
+* a popup answered: the crossbar opened, then the host reopened the editor's movie (state 55 still does);
+* B in free cam: the editor left into the crossbar.
+Now (`assets/src/challenge_map.cpp`, `viewer/examples/pause_menu_host.hpp`, `tools/deck_viewer/main.cpp`):
+* `PauseFrontEnd::push_overlay(row)` pushes a screen OVER the current one (a pile, `under_`); when the overlay closes the screen
+  under it is current again and no crossbar opens ("FE pop overlay"). `toggle()` (pop all) closes the pile too.
+* `PauseMenuHost::open_quick_menu` and `show_park_popup` (when the TU3 editor is the current screen or under an overlay) use it;
+  the other popup users (Save Park, My Parks) keep `open_screen`.
+* `PauseMenuHost::frame`: Start toggles the pause menu only when the editor is not on the stack. Editor on top: its ReceiveInput
+  (as before). Editor under its quick menu / a popup: Start does nothing.
+* `PauseFrontEnd::pop_to_world()`: the editor's B (`Sim::leave(false)`) asks for it, so its screen closes into `State::closed`
+  ("FE pop screen (to the world)"); Start (`leave(true)`) pops to the crossbar as before = state 56.
+* The state-53 popups no longer reopen the movie (`ParkEditModel::popup_resume` removed); the GodHand gets no pad input while the
+  editor's movie is not the current screen (TU3: `825C8E20` / `825C8F10` / `825C6458` call `G.SetMode(0)`, the callback restores it;
+  the quick menu is mode 6). HOST: the mode is kept and the input zeroed.
+* State 55 (the open-world spawner) shares the popup overlay and the Start rule; it still reopens its movie after a popup
+  (`world_spawner::popup`, `spawner_resume`), which restores its GodHand mode. Its B already left without the crossbar.
+* KEPT TU3 quirk: YES on a locked item (0xC0 / 0xC1) without a network ends with `E+52 = 1` / `E+708 = 0` and nothing gives the
+  editor its input back (remaining.md 1.6). Start used to leak out of that state in the port; it no longer does (as TU3).
+* Verified (2026-11-13, Release build `.TESTING BUILDS\builds\park-editor-ui`, hidden + muted, StartPark, `--dropper-open-at 40`,
+  `--menu-trace`, pad presses through `--menu-input F:pad=NAME/2`; every run SHUTDOWN clean, validation 0; the same scripts on
+  build-main gave the old traces above): free cam B -> "PARK_EDITOR leave to the game (Flow message 119)", "FE pop screen (to the
+  world)", a later Start opens the crossbar from the game; free cam Start -> "leave to the pause menu (state 56)", "FE pop screen";
+  Back -> "FE push ObjectQuickMenu (overlay)", B -> "FE pop overlay", then X / B reach the editor (key 5 -> mode 2, key 3 -> mode
+  1); quick menu options submenu: Start nothing, B, B -> "FE pop overlay"; catalogue and manipulate: Start reaches the editor and
+  does nothing; holding an item, Back then Start twice: nothing; the progression-locked item (`--park-test-unmounted-dlc-rows`,
+  da_DannyWayBrandedDLCBillBoard at 1/0/6): "FE push ParkPopup (overlay)", Start twice and B nothing (0xC0 is not cancellable);
+  NO -> "FE pop overlay", B -> SetState 28: the editor is alive, no crossbar, no movie reopen. State 55 (University): Back = the
+  Reset All popup as an overlay, Start nothing, NO -> "FE pop overlay" then its movie reopen, X / Start (ignored) / B / B reach
+  the spawner, Start in free cam -> "leave to the pause menu (state 56)" (build-main: Start on the popup = "FE pop all", the
+  spawner dead, the next Start opened the crossbar). ctest 185 / 185. Not run: the group-full and object-limit popups (the same
+  `show_park_popup` route) and the store flow's chained popups.
+
+### 11.3 Start in a challenge (R, not ported)
+`825C8D38`, after the mode handler and still inside `if (E+708)`: `if (challenge active && key == 0) 825C91F8(E)`.
+`825C91F8`: `G.SetMode(0)`; `OpenPopup`: description "#" (none), options `ID_START_HUB_RESTART_CHALLENGE`,
+`ID_START_HUB_QUIT_CHALLENGE`, cancellable, callback `825C9350`; then message `0x04AE9407` (cMsgSpawnPlayerAtPosition) with the
+matrix `E+560..623`. `825C9350(option)`: 0 -> popup `ID_COMMON_WARNING_TITLE` / `ID_OPTIONS_MENU_RETRY_CHALLENGE`, NO / YES, callback
+`825C9498`; 1 -> `825C9000`: popup `ID_COMMON_WARNING_TITLE` / (`ChallengeType == 0` ? `ID_SKATEPARK_QUIT_TUTORIAL` :
+`ID_CHALLENGE_FILM_SKPK_UNIV_01_QUIT`), NO / YES, callback `825C9118`; else (cancelled): message `0x9A249E13` and the GodHand's
+mode back. `825C9498` / `825C9118` NOT READ. Port: Start in free cam leaves to the pause menu in a challenge too (its Career
+Challenge crossbar has Restart / Quit); the other modes ignore Start. P.
+
+## 12. The catalogue's look against a retail screenshot (2026-11-13)
+Reference: the user's screenshot of the retail game (the recomp, New Object > Terrain > Vert Terrain > Pad, the first item) beside
+the port's (New Object > Terrain > Street Terrain > Ramp). Four differences were seen; the port was then put on the SAME screen as
+the retail shot (hidden run, StartPark: X, down x 2, A = Vert Terrain > Pad; `--menu-screen ObjectDropper --menu-trace` prints the
+movie's live instance tree at exit).
+* **Background (R, fixed).** Retail: the world behind the menu is nearly black. `825D8E68` (the FE blur ramp, dump
+  `pe-states8/run3/825D8E68-r.txt`): tint -= 15 per update down to 30 / 30 / 30 while Presentation+0x7FFC (render mailbox +300 =
+  GodHand+6048, the catalogue's UI mode) is set, else to 90 / 85 / 81. `assets::FeBlur` had the `dark` floor but
+  `park_editor::fe_blur_tick` never set it: the port tinted to 0.35 instead of 0.118. Now `ramp.dark = request` (states 53 / 55).
+* **Color swatch (R, fixed).** Retail: a swatch of the piece's colour left of the Style swatch (`mAppearance.mSwatch`, a
+  swatch_renderer.apt SwatchRenderComponent named by its image index). `RetailScreen::invoke` swallowed
+  `Game.SwatchRenderer_SetColour`; only Create-A-Skater bound a texture. TU3 `825A6038` (dump `pe-ops/run14/825A6038-r.txt`):
+  index = toInteger(param 0); `GetParamType(1)` 0 (integer) -> each lane toInteger x 0.003921569; 1 (float) -> toFloat; else 0.
+  The park movie passes `SkatePark.GetColour`'s 0..255 integers, Create-A-Skater 0..1 floats. Port: `RetailScreen::solid_texture`
+  (the host's swatch pool, shared with Create-A-Skater; `RetailScreen::invoke` binds the texture) and typed numbers for the type
+  rule: `AptValue::integer`, set by `AptValue::of(int)` and, in `apt_script.cpp`, by push byte / short / long (181..183), ToInteger
+  and `int()`, kept by ToNumber / Increment / Decrement and by + - * % of two integers (the movie's script converts the values on
+  the way to the swatch: with plain copies alone they arrived untyped and a grey 166 / 172 / 176 showed white). I: that model
+  of Apt's AptInteger / AptFloat arithmetic (not read in TU3); nothing else in the port reads the flag. Checked: the default
+  item's swatch is white ("swatch 0 integers 255 255 255"), a piece recoloured from the quick menu shows its grey ("... 166 172
+  176"). Create-A-Skater's own handler (floats 0..1) is unchanged; its swatches were not re-checked on screen.
+* **Scroll bar (no bug).** The movie hides `mFraming.mScrollbar` when the list fits (Street Terrain: 12 rows) and shows it when
+  it does not (Vert Terrain, Premade Terrain): the port draws it there, as the retail shot does.
+* **Size line "Width / Height / Depth" (R, fixed: retail never draws it; the user confirmed "No, never").** The movie
+  (objectdropper.apt, disassembled: `SetState` at 0x00a5d6): `if (state == _global.FEObjectDropperScreenMode_RefreshInfo) {
+  mObjectDropper.mScaleText.scaleText.text = SkatePark.GetCurrentItemSizeInfo(); mObjectDropper.mScaleText._visible = true; }`;
+  `RefreshItemInfo` hides the clip again. TU3 sends RefreshInfo once the preview exists (825C84A8 mode 2: `if (G+6014) {
+  825D15C8(E+80); if (E+700 && !E+188) { SetState(27); E+700 = 0; } }`), so the clip does become visible. But `825B64E0` returns
+  `CreateString(FormatString(out, hash("ID_SKATEPARK_ITEM_SIZE"), x, y, z))` with NO leading '#', and the text field renderer
+  `82CA14D0` (dump `pe-save/run16/82CA14D0-r.txt`) draws a string that starts with '#' as the literal after it and ANY other
+  string as the localizer id it hashes to (33 h + c from -1 -> `GetPackedString` `8290C1C0`, dump `pe-label14/run9`): an unknown id
+  gives `LocalizerManager::mDefaultStringFormat.mString` = " ". "Width:18.0 ft ..." is no id, so retail shows a blank. The port
+  returned "#" + the text, so the line appeared after every list move. Port now: the native returns TU3's unmarked text and
+  the editor's two screens draw their text fields by TU3's rule (`AptHost::strict_field_text`, `AptInstance::set_field_text`),
+  which blanks it. The rule, where else it applies (authored text in every movie) and why the other screens' script-set
+  text still follows the earlier rule: `research/FE_TEXT_FIELD_RULE.md`.
+* **"Smeared" sub-category header (no UI bug).** The header text and its underline are drawn crisp; the smear was the start
+  marker's blue ribbon in the blurred world behind the list, three times too bright before the tint fix.
+
+## 13. Frame rate: the editor runs on a 60 Hz clock (2026-11-13)
+
+User: "im pretty sure this a bug on rpcs3 too cause unlocked framerate effects the spinning and moving camera in parks can we
+decouple that in ours".
+
+* **TU3 (R).** The GodHand's Update `0x8288BAF0` runs once per game frame with a fixed dt of 1/60 and every speed in it is per
+  tick: the catalogue preview's spin (`0x828877A0`: +0.01 rad per tick), the cursor / camera / rotation rates of the
+  `objectdropper` tuning, the camera's easing. State 53's OnUpdate `825C84A8` counts ticks too (the hold-Y delete repeat `E+692`
+  / `E+696`: 60 ticks, halving). On the console a frame is 1/60 s, so the speeds are right; with the frame rate unlocked on an
+  emulator the same code runs more often and the editor speeds up (the user's observation on RPCS3; I: the PS3 build has the
+  same per-frame update).
+* **The port before (HOST bug).** `tools/deck_viewer/main.cpp`'s state-53 block called `park_editor::hand->tick` once per DRAWN
+  frame, and the playtest runs uncapped by default, so the editor ran at (frame rate / 60) speed. State 55 (the open-world
+  dropper, `world_spawner_host.hpp` `tick`) already used a 60 Hz clock.
+* **The port now (HOST).** The state-53 block keeps a 60 Hz clock (`editor_clock`, at most 4 ticks per frame, a longer frame's
+  backlog is dropped): the GodHand tick, the hold-Y repeat and the challenge objective step run once per tick; the `.repeat`
+  pulses of the frames between two ticks are kept for the next tick (`editor_pulses`). Already by the clock before: the stick
+  repeats (`park_editor::read_input`), `a_held_ms`, `lockout_ms`, the FE blur ramp.
+  What a frame draws is the state between the last two ticks by the clock's fraction (`EditorShown`: the camera's eye and
+  view axis, the held / previewed items' rows by handle; the gizmo moves with the drawn item), the way the skater's poses and
+  the follow camera are drawn between two physics ticks. Cuts instead of a blend: whatever the FE changed outside a tick (a
+  pick, a new preview, a mode change), a jump of more than 3 m, an axis turned by more than about 25 degrees in one tick.
+  A scripted run (`--menu-input`) and a `--screenshot` run still tick once per frame and draw the tick itself, so their
+  evidence stays frame-exact. `--park-edit-realtime` (HOST test switch) makes a scripted run use the clock and prints
+  `PARK_EDIT_RATE` once a second; `--park-edit-timing`'s `PARK_EDIT_FRAME` line now ends with the drawn eye and the frame's
+  tick count.
+* **Measured** (hidden muted runs in StartPark, `SKATE3_HIDDEN_UNCAPPED=1` because hidden runs are otherwise held to 30 fps,
+  `--max-frame-rate`; scripts in the session notes: `park-editor-ui-ratetest.ps1`, `-smoothtest.ps1`):
+
+  | frame rate | build-main (one tick per frame) | new build |
+  | --- | --- | --- |
+  | 30 fps | spin 0.300 rad/s, eye 9.0 m/s | 60.0 ticks/s, spin 0.600 rad/s, turn 2.54 rad/s, eye 18.0 m/s |
+  | 60 fps | (the retail rate) | 60.0 ticks/s, spin 0.600 rad/s, turn 2.55 rad/s, eye 18.1 m/s |
+  | 144 fps | spin 1.440 rad/s, eye 43.2 m/s | 60.0 ticks/s, spin 0.600 rad/s, turn 2.56 rad/s, eye 18.0 m/s |
+  | 240 fps | | 60.0 ticks/s, spin 0.600 rad/s, turn 2.56 rad/s, eye 18.0 m/s |
+
+  spin = the previewed item (X, A in the catalogue; TU3 0.01 rad x 60 = 0.6 rad/s); turn = free cam, right stick over (the
+  camera turns in place); eye = free cam, left stick forward. Between ticks: at 240 fps the hand's own eye stands still on
+  75 % of the drawn frames and the drawn eye on none (even speed 18.2 m/s, 9 % spread); at 144 fps 58 % and none (5 %).
+* **Checked on the same build.** The 8 scripted menu runs of 11.2 give the same events as before, and the same again with
+  `--park-edit-realtime` (the editor on the clock, two ticks per 30 fps frame: pick, place, the quick menu, the popups, state
+  55); the four state-53 screenshots of the text audit (catalogue, quick menu, popup, manipulate) are pixel-identical to the
+  build before the change; ctest 185 / 185.
+
+## 14. Quick menu: Color grid, Cursor Speed subtitle, Style / Branding lists (2026-11-13)
+
+Three things the user found on the test build (screenshots): the Color grid drew empty slots ("there is no actual colors
+being rendered"), the Options list showed "TBD SUBTITLE" under Cursor Speed, and in the Style list "it shows the different
+style but doesnt change the selection visually".
+
+### 14.1 Color grid (HOST wiring)
+The grid is `mColorGrid` of objectquickmenu.apt: one `swatch_renderer` per palette colour, each asking
+`Game.SwatchRenderer_SetColour(index, r, g, b)` with `Game.ColourPicker_GetColours`' 0..255 integers (the integer path of
+`825A6038`, section 12). `PauseMenuHost` gave `RetailScreen::solid_texture` only to Create-A-Skater and the editor's movie,
+not to the quick menu's, so nothing was bound. Now the quick menu has it too, and the shared swatch pool is 96 slots instead
+of 24 (the grid shows up to 64 colours at once; a slot must not be refilled while its colour is still on screen).
+
+### 14.2 "TBD SUBTITLE": names are compared without case (R)
+`controls/highlight_slider`'s constructor writes the literals `#TBD TITLE` / `#TBD SUBTITLE` into its two fields and defines
+`SetSubtitle`; objectquickmenu's init clears the Cursor Speed slider's subtitle with `mCursorSpeed.SetSubTitle("#")`
+(capital T). That call only reaches the method if names are compared without case, and in TU3's Apt they are:
+
+* `AptNativeHash::Lookup` `82E81968` hashes the key with `EAStringC::CalculateHashValue` `82E63868`, which folds 'A'..'Z' to
+  lower case first (`i = 403 * (c ^ i)`, start -25147, a zero result becomes 17767), and finds the slot with
+  `AptNativeHash::HashFindKey` `82E82070`, which compares with `EAStringC::EqualNoCaseHash`;
+* `AptNativeHash::Set` `82E81710` compares with `EAStringC::EqualNoCase`;
+* `AptValue::findChild` `82E61D88` and `AptActionInterpreter::getVariable` `82E69E18` go through the same `Lookup`.
+
+So every member, method, variable and child-clip name is case-insensitive (dumps:
+`research/private/tu3/symbols/pe-ui-apt/run1`). The port's interpreter compared exactly (only `AptInstance::child` already
+matched clip names without case, from an earlier retail observation). Port now: `AptObject::props` is ordered by
+`AptNameLess` (`assets/include/skate3/assets/apt_script.hpp`), so every lookup, assignment and call resolves without case;
+the first spelling stored is the one an enumeration returns. Not changed: the built-in property names (`_x`, `text`, ...) and
+the host natives' names are still matched exactly (TU3's built-in table `ObjectIndex::in_word_set` is not read).
+
+### 14.3 Style and Branding lists: the movie's menu_picker moves the highlight (R)
+`ActivateStyleMenu` / `ActivateBrandingMenu` set `mbAllowMenuPickerInput = true`, fill `mcContainer.mMenu` (a
+`controls/menu_picker`) and call `SetValue(SkatePark.GetCurrentVisualTypeIndex())` / `SetValue(GetCurrentBrand())`; the
+movie's `UpdateInput(keycode, controller)` hands the key to `mMenu.UpdateInput` while that flag is set. The picker moves its
+own highlight and reports through `Game.OnMenuGetItemEnabled / OnMenuHilight / OnMenuSelect(menuID, row[, text])`.
+
+State 54's vtable `82301C58`: slot 10 ReceiveInput `825CFEE8`, slot 16 OnMenuSelect `825D0120`, slot 17 OnMenuHilight
+`825D0288`, slot 18 OnMenuGetItemEnabled `825D01C8`.
+
+* `825CFEE8`: Branding (`Q+112 == 3`) handles only A (2) and B (3), Style (`Q+112 == 4`) only B (3) and X (5); it returns 0
+  for every other key, so the key goes on to the movie.
+* `825D0288` (raw disassembly, IDA has no function there): `Q+112 == 3`: `Q+148 = row; *(P1+2780) = row; 82515708()`;
+  `Q+112 == 4`: `Q+136 = row; 825D0B20(Q)`. A highlighted row is applied at once.
+* `825D0120`: `Q+112 == 4` and `825D0BA8()` (style change allowed): sound `EA167A71`, `Q+136 = row`, `825D0B20`, `Q+112 = 0`,
+  SetState(9), `825CE5E0`.
+* `825D01C8`: 1 unless `Q+112 == 3` and `2 <= row < 7` (the online brands, which then need `8245A2D0()`).
+
+The port handled Up / Down / A natively (it stepped `Q+136` itself and applied) and never passed a key to the movie, so the
+picker's highlight stayed on the first row while the style changed. Port now (`ObjectQuickMenuScreen`, `pause_submenus.cpp`):
+in those two lists only the state's own keys are handled and every other key goes to the movie (`update_input`); the natives
+`Game.OnMenuHilight` (`menu_hilight`), `Game.OnMenuSelect` (`menu_select`) and `Game.OnMenuGetItemEnabled` do what the three
+TU3 handlers do (`apply_style` = `825D0B20`). The highlight also previews in the catalogue's case now, as `825D0B20` does
+(`825CCA18`), and B restores it there too.
+HOST guard (`picker_armed_`): `menu_picker.Update()` reports its current row every time it runs, also while the list is
+being filled, before the movie's `SetValue(current)`; the reports count only after the player's first key in the list, so
+opening the list never restyles the piece. Whether TU3's handler sees that first report is not read (P).
+
+## 15. Cut-out items against the darkened background (2026-11-13)
+
+User (the catalogue, Other > Foliage > "DLC Tropical Palm Bush"): "transparent items dont take the darkened background so
+look weird": light grey shapes of the leaf cards behind the leaves.
+
+* The previewed item is drawn with technique `0x1202B885` (`foreground` + stencil 128) and the masked FE blur
+  (`blur_hBlurMaskedPS`, section 12) leaves stencil-128 pixels sharp and untinted. The port keeps that stencil as a colour mark
+  (`renderer/shaders/park_mask.frag`, two mark passes in `vk_renderer.cpp`, read by `blur_masked.frag` and the edge pass).
+* HOST bug: `park_mask.frag` marked every fragment of the item's triangles. `map.frag` discards the texels the material's
+  alpha test rejects (`materials[].z == 1`, alpha below the cutoff in `.w`), so through a leaf card's cut-out the world was
+  visible but still marked: not blurred and not darkened.
+* TU3 (I): the stencil is written by the item's own passes, so a texel the alpha test kills writes no stencil; the blur and
+  the dark tint apply behind the cut-outs, and the edge pass (states 2 / 5) follows the leaves.
+* Port now: `park_mask.frag` samples the material's albedo alpha and discards with the same test before writing the mark
+  (the albedo's alpha stands for the native program's output alpha).
+* Checked (hidden muted runs, screenshots before / after): the palm bush's grey cards are gone and its leaves sit on the dark
+  background; a solid hedge and a palm tree look right; the four state-53 screenshots of the text audit are pixel-identical to
+  the build before the change; ctest 185 / 185.

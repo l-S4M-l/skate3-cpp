@@ -6,6 +6,7 @@
 // start locator and its transform, IsSkatePark, AllowInSkateParksTab and title. Park variants (dist_megapark_full, _empty, ...)
 // inherit the park's stream, so they all load the same map. See research/WORLDS.md.
 #include "skate3/viewer/debug_viewer.hpp" // find_district_stream (==== world streaming ====)
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/cas_sources.hpp"  // find_dlc_bigs
 #include "skate3/assets/world_list.hpp"   // load_world_rows
 #include <algorithm>
@@ -51,7 +52,7 @@ public:
         WorldDirectory d;
         d.dirs_ = std::move(map_dirs);
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(data_dir / "big" / "db.big", ec)) return d;
+        if (!skate3::io::is_regular_file(data_dir / "big" / "db.big", ec)) return d;
         if (rows.empty() || loaded_from != data_dir) {
             rows.clear();
             for (auto& r : assets::load_world_rows(data_dir, assets::find_dlc_bigs()))
@@ -65,7 +66,7 @@ public:
     static WorldDirectory load(const std::filesystem::path& table, std::vector<std::filesystem::path> map_dirs) {
         WorldDirectory d;
         d.dirs_ = std::move(map_dirs);
-        std::ifstream in(table);
+        skate3::io::ifstream in(table);
         for (std::string line; std::getline(in, line);) {
             if (line.empty() || line[0] == '#') continue;
             std::vector<std::string> f;
@@ -106,8 +107,8 @@ public:
         const auto stem = lower(proper) + ".skate";
         for (const auto& dir : dirs_) {
             std::error_code ec;
-            for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-                if (it->is_regular_file(ec) && lower(it->path().filename().string()) == stem) return it->path();
+            for (skate3::io::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+                if (it->is_regular_file(ec) && lower(it->path().filename().string()) == stem) return dir / it->path().filename();
         }
         if (!proper.empty()) { // ==== world streaming ====
             const auto virtual_map = (dirs_.empty() ? std::filesystem::path("private/maps") : dirs_.front()) / (proper + ".skate");

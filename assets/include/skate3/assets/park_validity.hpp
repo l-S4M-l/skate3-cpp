@@ -56,10 +56,14 @@ std::optional<std::array<ParkVec3, 2>> load_park_model_bounds(std::span<const Bi
 
 // ---- piece flags fl (piece+0xE8, AddPiece 0x828662B8 step 4, RECOVERED) ----
 inline constexpr std::uint32_t kParkPieceAllowCollision = 1; // recipe cap.AllowCollision set
-inline constexpr std::uint32_t kParkPieceNoFuse = 2;         // cap.IgnoreFuser set, or a DMO locator exists
-inline constexpr std::uint32_t kParkPieceNoLocator = 8;      // not AllowCollision and no DMO locator (sub_828667C8 == -1)
-// has_locator: the terrain manager's locator hash (terrain+0x3B2C, sub_828667C8) knows the id. Its source is NOT FOUND; hosts pass
-// false (PROVISIONAL).
+inline constexpr std::uint32_t kParkPieceNoFuse = 2;         // cap.IgnoreFuser set, or the id has a locator (a marker piece)
+inline constexpr std::uint32_t kParkPieceNoLocator = 8;      // not AllowCollision and no locator (sub_828667C8 == -1)
+// has_locator: the terrain manager's locator hash (terrain+0x3B2C, sub_828667C8) knows the id. RECOVERED (2026-11-13): 0x82865CF0
+// fills it from the terrain_vi collections (class 0x0BA7323C), keyed by each one's recipe id (attribute BCFAA75D7A7A5918): the
+// marker pieces, i.e. the teleporter starts / ends and the start marker (it was read as a "DMO locator" before). The fuse
+// already follows it (park_session::no_fuse). The validity hosts still pass false (PROVISIONAL): with the flag a held marker is
+// also tested against the GroundPool (locator_batch) and a placed marker stops being an obstacle; not adopted until a
+// teleporter's placement is tested with it.
 std::uint32_t park_piece_flags(const DropperCatalogItem& recipe, bool has_locator);
 
 // One terrain piece: a committed TerrainPool entry or the held (ghost) piece.

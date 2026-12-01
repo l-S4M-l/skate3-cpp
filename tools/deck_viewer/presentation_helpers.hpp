@@ -19,9 +19,13 @@
 #include "skate3/anim/sqt.hpp"
 #include <array>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace skate3::viewer::helpers {
 
@@ -192,6 +196,51 @@ inline void update(std::span<const anim::Sqt> bind, std::span<anim::Sqt> pose, c
     }
     for (const auto [leg, helper] : {std::array<Slot, 2>{LeftUpLeg, LeftUpLegHlp}, std::array<Slot, 2>{RightUpLeg, RightUpLegHlp}})
         set(helper, upleg_helper(rot(bind, leg), rot(spose, leg), rot(bind, helper)));
+}
+
+// ==== skin ancestry ==== TU3 poses the skater's whole presentation skeleton (SkaterPresentation::InitAnimation 82787EA8:
+// data/anim/SkaterPresentationDB.abin, 131 bones; 8278CBA0 -> PoseWithMatMult) and a model's skin palette only picks
+// bones of it, so a skin needs no parents of its own. The S3SKTR06 bundles store a palette joint's parent only when that
+// parent is in the palette too: 27 of the 35 Free Play skaters' palettes lack Face and Offset_Jaw, so their jaw,
+// eye, lip, cheek, nose and brow joints come out as roots (parent -1) and fall off the head (the picker's "spike").
+// This gives each such root the nearest presentation-skeleton ancestor the skin has (Face / Offset_Jaw -> Head), which
+// is where TU3 carries it while its local stays at bind (the FACE blend-pose stream is not ported). Joints with a stored
+// parent, names the skeleton lacks, and the skeleton's own roots (Hips) are left alone; a repair that would close a
+// cycle is dropped. Names match case-insensitively. `repaired` counts the joints that got a parent.
+inline std::vector<std::int32_t> presentation_skin_parents(const std::vector<std::string>& skin_names, const std::vector<std::int32_t>& skin_parents,
+                                                           const std::vector<std::string>& skeleton_names,
+                                                           const std::vector<std::int32_t>& skeleton_parents, std::size_t* repaired = nullptr) {
+    std::vector<std::int32_t> out = skin_parents;
+    if (repaired) *repaired = 0;
+    if (skin_parents.size() != skin_names.size() || skeleton_parents.size() != skeleton_names.size()) return out;
+    const auto lower = [](std::string s) { for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; };
+    std::vector<std::string> skin(skin_names.size()), skeleton(skeleton_names.size());
+    for (std::size_t j = 0; j < skin.size(); ++j) skin[j] = lower(skin_names[j]);
+    for (std::size_t b = 0; b < skeleton.size(); ++b) skeleton[b] = lower(skeleton_names[b]);
+    const auto skin_joint = [&](const std::string& n) -> std::int32_t {
+        for (std::size_t j = 0; j < skin.size(); ++j) if (skin[j] == n) return static_cast<std::int32_t>(j);
+        return -1;
+    };
+    const auto cyclic = [&](std::size_t from) {
+        std::int32_t p = out[from];
+        for (std::size_t hop = 0; p >= 0; ++hop) { if (static_cast<std::size_t>(p) == from || hop > out.size()) return true; p = out[static_cast<std::size_t>(p)]; }
+        return false;
+    };
+    for (std::size_t j = 0; j < skin.size(); ++j) {
+        if (skin_parents[j] >= 0) continue;
+        std::int32_t b = -1;
+        for (std::size_t k = 0; k < skeleton.size(); ++k) if (skeleton[k] == skin[j]) { b = static_cast<std::int32_t>(k); break; }
+        if (b < 0) continue;
+        for (std::size_t hop = 0; hop <= skeleton.size(); ++hop) {
+            b = skeleton_parents[static_cast<std::size_t>(b)];
+            if (b < 0 || static_cast<std::size_t>(b) >= skeleton.size()) break;
+            const auto k = skin_joint(skeleton[static_cast<std::size_t>(b)]);
+            if (k >= 0 && static_cast<std::size_t>(k) != j) { out[j] = k; break; }
+        }
+        if (out[j] >= 0 && cyclic(j)) out[j] = -1;
+        else if (out[j] >= 0 && repaired) ++*repaired;
+    }
+    return out;
 }
 
 } // namespace skate3::viewer::helpers

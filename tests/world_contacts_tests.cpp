@@ -81,6 +81,24 @@ void analytic(){
     check(ra==ReactionWords{}&&std::isfinite(f(updated[5])),"Dispatch to builder to solver to body consumes reactions");
     std::array<std::uint32_t,1> bits{1u<<9};WorldExclusionTable exclusion{32,bits};settings.surface_exclusions=&exclusion;
     result=dispatch_world_triangles_candidate(triangles,volumes,bodies,settings,b,sink,q);check(result.filtered==2&&result.queried==0,"Packed surface category exclusion");
+    { // ==== water ==== TU3 surfcull (sub_82767D60): 21 x 14, only (7, 12) and (16, 12) set; the released board falls through water
+        const auto& cull=native_surface_culling_table();
+        check(cull.stride==14&&cull.words.size()==10,"Surface culling table is 21 groups x 14 surfaces");
+        std::size_t set=0;for(std::uint32_t g=0;g<21;++g)for(std::uint32_t s=0;s<14;++s){const auto i=g*14+s;if(cull.words[i>>5]&(1u<<(i&31)))++set;}
+        check(set==2&&(cull.words[110>>5]&(1u<<(110&31)))&&(cull.words[236>>5]&(1u<<(236&31))),"Only groups 7 and 16 cull surface 12");
+        auto water=triangles;for(auto& w:water)w.packed_surface=static_cast<std::uint16_t>(0x37|(12<<7)); // University's water tag 0637
+        auto ground=triangles;for(auto& w:ground)w.packed_surface=static_cast<std::uint16_t>(0x04|(1<<7));
+        settings.surface_exclusions=&cull;
+        for(const std::uint32_t group:{4u,5u,6u,7u,16u,17u}){auto moving=volumes;moving[0].group=group;
+            b={};b.capacity=100;b.distance_squared_threshold=u(.01f);
+            result=dispatch_world_triangles_candidate(water,moving,bodies,settings,b,sink,q);
+            const bool culled=group==7u||group==16u;
+            check(culled?(result.filtered==2&&result.queried==0&&b.count==0):(result.filtered==0&&result.queried==2&&b.count==1),"Water culled for groups 7 / 16 only");
+            b={};b.capacity=100;b.distance_squared_threshold=u(.01f);
+            result=dispatch_world_triangles_candidate(ground,moving,bodies,settings,b,sink,q);
+            check(result.filtered==0&&result.queried==2&&b.count==1,"Ordinary ground unchanged for every group");}
+        settings.surface_exclusions=nullptr;b={};b.capacity=100;b.distance_squared_threshold=u(.01f);
+    }
     bits[0]=1u<<3;settings.surface_exclusions=nullptr;settings.group_exclusions=&exclusion;settings.world_group_column=3;
     result=dispatch_world_triangles_candidate(triangles,volumes,bodies,settings,b,sink,q);check(result.filtered==2,"World group column exclusion");settings.group_exclusions=nullptr;
     volumes[0].query_box={v(8,8,8),v(9,9,9)};result=dispatch_world_triangles_candidate(triangles,volumes,bodies,settings,b,sink,q);

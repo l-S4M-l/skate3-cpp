@@ -5,6 +5,7 @@
 // score/timer and the multiplier (always 1): the native collector (repetition, DuplicateTrickPenalty, tuning graphs) is not traced.
 #pragma once
 #include "graph_skater.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/trick_display.hpp"
 #include <algorithm>
 #include <filesystem>
@@ -22,7 +23,7 @@ class TrickFeed {
 public:
     // Loads tricks.csv; returns false when the table is unavailable (the display then stays hidden).
     bool load(const std::filesystem::path& csv) {
-        std::ifstream in(csv, std::ios::binary);
+        skate3::io::ifstream in(csv, std::ios::binary);
         if (!in) return false;
         std::string text((std::istreambuf_iterator<char>(in)), {});
         if (text.size() >= 3 && text.compare(0, 3, "\xEF\xBB\xBF") == 0) text.erase(0, 3);

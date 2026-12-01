@@ -2,6 +2,7 @@
 // ==== saves ==== Photos, replays and skate.Parks, read only (skate3/assets/content_save.hpp;
 // research/SAVE_PHOTOS_REPLAYS_PARKS.md).
 #include "skate3/assets/content_save.hpp"
+#include "skate3/io/long_path.hpp"
 #include "skate3/assets/memcard_save.hpp"
 #include <algorithm>
 #include <bit>
@@ -68,8 +69,8 @@ ContentContainer ContentContainer::open(const std::filesystem::path& path, Conte
     c.kind = kind;
     c.path_ = path;
     std::error_code ec;
-    if (!std::filesystem::is_directory(path, ec)) {
-        std::ifstream in(path, std::ios::binary);
+    if (!skate3::io::is_directory(path, ec)) {
+        skate3::io::ifstream in(path, std::ios::binary);
         c.package_.emplace(std::vector<std::uint8_t>{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
     }
     const auto index = c.file("INDEX");
@@ -90,7 +91,7 @@ std::vector<std::uint8_t> ContentContainer::file(const std::string& name) const 
         const auto* f = package_->find(name);
         return f ? package_->read(*f) : std::vector<std::uint8_t>{};
     }
-    std::ifstream in(path_ / name, std::ios::binary);
+    skate3::io::ifstream in(path_ / name, std::ios::binary);
     if (!in) return {};
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
@@ -403,7 +404,7 @@ ContentFolder ContentFolder::open_or_create(const std::filesystem::path& folder,
     f.path_ = folder;
     f.kind_ = kind;
     std::error_code ec;
-    if (std::filesystem::exists(folder / "INDEX", ec)) {
+    if (skate3::io::exists(folder / "INDEX", ec)) {
         const auto c = ContentContainer::open(folder, kind);
         f.ids_ = c.ids;
         for (std::size_t k = 0; k < c.ids.size(); ++k) { const auto r = c.record(k); f.records_.emplace_back(r.begin(), r.end()); }
@@ -424,7 +425,7 @@ std::span<const std::uint8_t> ContentFolder::record(std::uint32_t id) const {
     return it == ids_.end() ? std::span<const std::uint8_t>{} : std::span<const std::uint8_t>(records_[static_cast<std::size_t>(it - ids_.begin())]);
 }
 std::vector<std::uint8_t> ContentFolder::read(std::uint32_t id, char letter) const {
-    std::ifstream in(path_ / item_name(id, letter), std::ios::binary);
+    skate3::io::ifstream in(path_ / item_name(id, letter), std::ios::binary);
     if (!in) return {};
     return content_payload({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
 }
@@ -447,7 +448,7 @@ void ContentFolder::write_index_and_ddata() const {
 void ContentFolder::put(std::uint32_t id, std::span<const std::uint8_t> record, std::span<const std::uint8_t> header,
                         std::span<const std::uint8_t> body) {
     if (record.size() != record_size()) throw std::runtime_error("content save: DDATA record of the wrong size");
-    std::filesystem::create_directories(path_);
+    skate3::io::create_directories(path_);
     write_file(path_ / item_name(id, 'H'), content_file({header.begin(), header.end()}));
     write_file(path_ / item_name(id, 'B'), content_file({body.begin(), body.end()}));
     const auto it = std::find(ids_.begin(), ids_.end(), id);
@@ -467,8 +468,8 @@ void ContentFolder::remove(std::uint32_t id) {
     // the index first: a crash after it leaves only orphan H / B files, never an index entry without its files
     write_index_and_ddata();
     std::error_code ec;
-    std::filesystem::remove(path_ / item_name(id, 'H'), ec);
-    std::filesystem::remove(path_ / item_name(id, 'B'), ec);
+    skate3::io::remove(path_ / item_name(id, 'H'), ec);
+    skate3::io::remove(path_ / item_name(id, 'B'), ec);
 }
 
 } // namespace skate3::assets

@@ -1,0 +1,3 @@
+# owner 1947 along uphill
+0 launch 7 -180.000
+70 end

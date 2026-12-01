@@ -71,8 +71,17 @@ struct CasPartGeometry {
     SkaterModel model;
     std::vector<CasMorphTarget> morphs;
     std::string shader_variant;                     // the RX2's "character.<variant>" (VLT material_character key)
+    // ==== cloth / hair ==== (skate3/assets/ropa.hpp) what TU3's ROPA takes from the part model: its id (RW4 0x00EB000D +0x80,
+    // the r2b key), each vertex's particle (the short4 position's w, ClothInit 0x827829B8) and authored normal (the 11:11:10 normal
+    // element the skinning job skins for the drivers; empty when the model has none).
+    std::uint64_t model_key = 0;
+    std::vector<std::int16_t> coord_index;
+    std::vector<std::array<float, 3>> authored_normal;
+    bool ropa() const { return shader_variant.size() > 5 && shader_variant.ends_with("_ropa"); } // a *_ropa material_character
 };
-CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::string_view slot);
+// hair_uv2: a Hair part must carry TEXCOORD_1 (the CAS hair's secondary UVs, glb_to_skater); a marquee character's "Hair" slot may
+// be anything (the Deerman's head has none: it gets zero secondary UVs like every other slot without the stream).
+CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::string_view slot, bool hair_uv2 = true);
 
 // The record's morph values (Record::morphs by cac_morph_params name, fat / thin from Body Shape) and the weight a target gets
 // (retail_character.morph_weight; HOST: TU3's own CASMorph blend is not traced).
@@ -84,10 +93,13 @@ float cas_morph_weight(std::string_view target, const CasMorphValues&);
 
 // The skater from its parts (board slots excluded, as glb_to_skater skips Retail_Skate*): parts concatenated in the given
 // order with their material ids renumbered, joints merged by upper-case name (first appearance keeps its parent and inverse
-// bind), morph targets applied to the positions. `joint_order` (optional): an existing joint table to keep, new joints are
+// bind), morph targets applied to the positions. ==== cloth / hair ==== `ropa_material` (optional, one per part): nonzero when the
+// part's chosen material is a *_ropa effect (TU3 InitCloth 0x82781DE0 tests the part's material, and every cloth model also has
+// plain cac_cloth / cac_hair materials); empty: the model's own character.<variant> (ropa()). Those parts are listed in
+// SkaterModel::cloth, in part order. `joint_order` (optional): an existing joint table to keep, new joints are
 // appended after it, so a live skater's joint indices never move.
 SkaterModel compose_cas_skater(std::span<const CasPartGeometry* const> parts, const CasMorphValues&,
-                               std::span<const std::string> joint_order = {});
+                               std::span<const std::string> joint_order = {}, std::span<const std::uint8_t> ropa_material = {});
 // The composed skater's positions for new morph values (same parts, same order): what compose_cas_skater would give.
 void apply_cas_morphs(SkaterModel& composed, std::span<const CasPartGeometry* const> parts, const CasMorphValues&);
 // S3SKTR06 writer (the format load_skater_model reads), for the player's skater outside the set.

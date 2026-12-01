@@ -27,6 +27,7 @@ SOFTWARE.
 */
 #pragma once
 #include "skate3/assets/skate_map.hpp"
+#include "audio_device.hpp"
 #include <windows.h>
 #include <mmreg.h>
 #include <mmsystem.h>
@@ -125,15 +126,15 @@ public:
             WAVEFORMATEXTENSIBLE format{};format.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;format.Format.nChannels=static_cast<WORD>(channels_);format.Format.nSamplesPerSec=rate_;format.Format.wBitsPerSample=16;
             format.Format.nBlockAlign=static_cast<WORD>(channels_*2);format.Format.nAvgBytesPerSec=rate_*channels_*2;format.Format.cbSize=22;format.Samples.wValidBitsPerSample=16;
             format.dwChannelMask=channels_==6?0x3fu:channels_==2?3u:channels_==1?4u:0u;format.SubFormat={1,0,0x0010,{0x80,0,0,0xaa,0,0x38,0x9b,0x71}};
-            if(waveOutOpen(&audio_,WAVE_MAPPER,&format.Format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot open movie audio output (use --mute for diagnostics)");
+            if(s3_waveOutOpen(&audio_,WAVE_MAPPER,&format.Format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot open movie audio output (use --mute for diagnostics)");
             wave_.lpData=reinterpret_cast<LPSTR>(pcm_.data());wave_.dwBufferLength=static_cast<DWORD>(pcm_.size()*2);
-            if(waveOutPrepareHeader(audio_,&wave_,sizeof(wave_))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot prepare movie audio");prepared_=true;
+            if(s3_waveOutPrepareHeader(audio_,&wave_,sizeof(wave_))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot prepare movie audio");prepared_=true;
         }
     }catch(...){close();throw;}}
     ~StartupMovie(){close();}
-    void close(){if(audio_){waveOutReset(audio_);if(prepared_)waveOutUnprepareHeader(audio_,&wave_,sizeof(wave_));waveOutClose(audio_);audio_=nullptr;}if(output_){CloseHandle(output_);output_=nullptr;}if(process_){if(WaitForSingleObject(process_,1000)==WAIT_TIMEOUT)TerminateProcess(process_,1);CloseHandle(process_);process_=nullptr;}}
-    void start(){if(started_)return;started_=true;if(audio_&&waveOutWrite(audio_,&wave_,sizeof(wave_))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot play original movie audio");}
-    double position(double host_seconds)const{if(audio_&&started_){MMTIME time{};time.wType=TIME_SAMPLES;if(waveOutGetPosition(audio_,&time,sizeof(time))==MMSYSERR_NOERROR&&time.wType==TIME_SAMPLES)return (wave_.dwFlags&WHDR_DONE)?std::max(host_seconds,double(time.u.sample)/rate_):double(time.u.sample)/rate_;}return host_seconds;}
+    void close(){if(audio_){s3_waveOutReset(audio_);if(prepared_)s3_waveOutUnprepareHeader(audio_,&wave_,sizeof(wave_));s3_waveOutClose(audio_);audio_=nullptr;}if(output_){CloseHandle(output_);output_=nullptr;}if(process_){if(WaitForSingleObject(process_,1000)==WAIT_TIMEOUT)TerminateProcess(process_,1);CloseHandle(process_);process_=nullptr;}}
+    void start(){if(started_)return;started_=true;if(audio_&&s3_waveOutWrite(audio_,&wave_,sizeof(wave_))!=MMSYSERR_NOERROR)throw std::runtime_error("Cannot play original movie audio");}
+    double position(double host_seconds)const{if(audio_&&started_){MMTIME time{};time.wType=TIME_SAMPLES;if(s3_waveOutGetPosition(audio_,&time,sizeof(time))==MMSYSERR_NOERROR&&time.wType==TIME_SAMPLES)return (wave_.dwFlags&WHDR_DONE)?std::max(host_seconds,double(time.u.sample)/rate_):double(time.u.sample)/rate_;}return host_seconds;}
     double duration()const{return double(count_)*den_/num_;}
     unsigned frame_count()const{return count_;}
     unsigned decoded_frames()const{return decoded_;}

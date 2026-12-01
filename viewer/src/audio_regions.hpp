@@ -3,6 +3,7 @@
 // RECOVERED region_layers box/node format; ordered first nonempty tile and child ties.
 #pragma once
 #include <array>
+#include "skate3/io/long_path.hpp"
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -80,9 +81,9 @@ public:
         return result;
     }
     static AudioRegions load(const std::filesystem::path& path) {
-        std::ifstream f(path,std::ios::binary);
+        skate3::io::ifstream f(path,std::ios::binary);
         if(!f) throw std::runtime_error("Missing audio region pack: "+path.string());
-        std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(f)),{});
+        std::vector<std::uint8_t> bytes=skate3::io::read_rest(f);
         return from_bytes(bytes);
     }
 };

@@ -9,6 +9,8 @@ Usage: python -B tools/prepare_generated_code.py [--image BIN] [--stage DIR] [--
   --listing-tool  skate3_ppc_listing (default: SKATE3_PPC_LISTING, else any build folder);
                   build it from tools/ppc_listing/CMakeLists.txt
   --compare       after generating, compare each .inc byte for byte with this folder
+  --work          folder for the image copy, listings and staging (default: research/private/tu3;
+                  the CMake build passes its own build folder, research/DEV_SETUP.md)
 
 Steps (all outputs stay private / ignored):
   1. research/private/tu3/tu3-mapped.bin and tu3-image.json (sections from the image's PE header,
@@ -125,15 +127,18 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "src/generated")
     ap.add_argument("--listing-tool", type=Path)
     ap.add_argument("--compare", type=Path)
+    ap.add_argument("--work", type=Path, default=RESEARCH)
     args = ap.parse_args()
+    work = args.work.resolve()
 
     image = args.image.read_bytes()
     tool = find_tool(args.listing_tool)
-    RESEARCH.mkdir(parents=True, exist_ok=True)
-    (RESEARCH / "evidence").mkdir(exist_ok=True)
-    shutil.copyfile(args.image, RESEARCH / "tu3-mapped.bin")
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "evidence").mkdir(exist_ok=True)
+    if args.image.resolve() != (work / "tu3-mapped.bin").resolve():
+        shutil.copyfile(args.image, work / "tu3-mapped.bin")
     meta = image_meta(image, args.stage.resolve())
-    (RESEARCH / "tu3-image.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    (work / "tu3-image.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     extents = function_extents(image, meta)
     starts = set(extents) | call_targets(image, meta)
     print(f"PREPARE_CODE image {meta['sha256'][:12]}..., {len(meta['sections'])} sections, {len(extents)} functions")
@@ -155,23 +160,24 @@ def main() -> int:
             if not later:
                 raise SystemExit(f"{rel}: no function after {address:08X}")
             end, how = min(later), "next-start"
-        out = subprocess.run([str(tool), str(RESEARCH / "tu3-mapped.bin"), f"{meta['base']:08X}",
+        out = subprocess.run([str(tool), str(work / "tu3-mapped.bin"), f"{meta['base']:08X}",
                               f"{address:08X}", f"{end:08X}"], capture_output=True, text=True)
         if out.returncode != 0:
             raise SystemExit(f"{rel}: listing failed ({out.stderr.strip()})")
-        (RESEARCH / rel).write_text(out.stdout, encoding="ascii")
+        (work / rel).write_text(out.stdout, encoding="ascii")
         print(f"PREPARE_CODE listing {rel}: {(end - address) // 4} instructions ({how})")
 
     # Transcribe into a fresh staging folder (transcribe.py never overwrites), then copy into
     # --out only if every config succeeded, so a failed run leaves the existing code intact.
-    staging = RESEARCH / "generated-staging"
+    staging = work / "generated-staging"
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir()
     results = []
     for cfg_path in configs:
         target = staging / (cfg_path.stem + ".inc")
-        run = subprocess.run([sys.executable, "-B", str(CONFIGS / "transcribe.py"), str(cfg_path), str(target)],
+        run = subprocess.run([sys.executable, "-B", str(CONFIGS / "transcribe.py"), str(cfg_path), str(target),
+                              "--root", str(work)],
                              capture_output=True, text=True)
         entry = {"config": cfg_path.name, "exit": run.returncode, "output": str(target)}
         if run.returncode != 0:
@@ -190,7 +196,7 @@ def main() -> int:
             shutil.copyfile(r["output"], args.out / Path(r["output"]).name)
             r["output"] = str(args.out / Path(r["output"]).name)
         shutil.rmtree(staging)
-    (RESEARCH / "prepare-generated-code.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    (work / "prepare-generated-code.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     mismatched = [r for r in results if r.get("identical") is False]
     print(f"PREPARE_CODE {'installed into ' + str(args.out) if not failed else 'FAILED; ' + str(args.out) + ' left unchanged'}"
           + (f"; {len(mismatched)} differ from {args.compare}" if args.compare else ""))

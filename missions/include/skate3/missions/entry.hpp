@@ -18,6 +18,10 @@ public:
     void set_admission(std::function<bool(std::string_view)> check){admission_=std::move(check);}
     // Walk-in sign-ups only (update): e.g. completed challenges are left out there but stay open to the Challenge Map (open(id)).
     void set_walk_in_filter(std::function<bool(std::string_view)> check){walk_in_=std::move(check);}
+    // ==== career story ==== which challenges have a sign-up at all. Default (none set): the ones with authored owned objectives
+    // (and the tutorials), which is all the host's own flow can run; with the retail state graphs every challenge type can start.
+    void set_startable(std::function<bool(const Mission&)> check){startable_=std::move(check);}
+    bool startable(const Mission& m)const{return startable_?startable_(m):!m.lot_parent_key&&!m.graph_group&&!(m.owned_objectives.empty()&&(m.family!="tutorial"||m.objectives.empty()));} // an Own the Lot activity has no sign-up of its own: its lot starts it
     State state()const{return state_;}
     const Mission* selected()const{return selected_;}
     const std::vector<const Mission*>& nearby()const{return nearby_;}
@@ -29,5 +33,6 @@ private:
     std::vector<const Mission*> nearby_;
     std::function<bool(std::string_view)> admission_;
     std::function<bool(std::string_view)> walk_in_;
+    std::function<bool(const Mission&)> startable_;
 };
 }

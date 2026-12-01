@@ -1,9 +1,15 @@
 #include "skate3/collision.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <future>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 
 namespace skate3 {
 namespace {
@@ -79,10 +85,88 @@ CollisionWorld::CollisionWorld(CollisionAsset asset) : asset_(std::move(asset)) 
     for (const auto& triangle : asset_.triangles) for (const auto point : triangle.points)
         if (!finite(point)) throw std::runtime_error("Nonfinite collision world");
     static_tree_.order.resize(asset_.triangles.size()); std::iota(static_tree_.order.begin(),static_tree_.order.end(),0u);
-    if (!static_tree_.order.empty()) build(static_tree_,0,static_cast<std::uint32_t>(static_tree_.order.size()));
+    if (!static_tree_.order.empty()) build_tree(static_tree_);
     static_count_ = asset_.triangles.size();
+    static const bool verify = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_VERIFY_COLLISION_TREE") == 0 && v && *v == '1'; std::free(v); return on; }();
+    if (verify) std::printf("COLLISION_TREE %s (%zu triangles)\n", static_tree_matches_serial_build() ? "matches the serial build" : "MISMATCH with the serial build", static_count_);
+}
+namespace {
+// The nodes build() makes for n triangles: a leaf up to 8, else the node and its two halves (n / 2 left, the rest right).
+std::uint32_t tree_nodes(std::uint32_t n, std::map<std::uint32_t, std::uint32_t>& memo) {
+    if (n <= 8) return 1;
+    if (const auto it = memo.find(n); it != memo.end()) return it->second;
+    const std::uint32_t c = 1 + tree_nodes(n / 2, memo) + tree_nodes(n - n / 2, memo);
+    memo.emplace(n, c);
+    return c;
+}
+bool serial_tree_build() { // SKATE3_COLLISION_BUILD=serial: the old recursive build (A / B)
+    static const bool serial = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_COLLISION_BUILD") == 0 && v && std::string_view(v) == "serial"; std::free(v); return on; }();
+    return serial;
+}
+} // namespace
+// HOST performance (research/PERFORMANCE.md): build()'s tree without push_back order: every subtree's node count is known from its
+// triangle count, so the root of the right half sits at node_index + 1 + (nodes of the left half), as in build()'s pre-order. Each
+// node runs build()'s own steps on its own [begin, end) of `order` (bounds, split axis, nth_element on the same total order, the
+// centroids precomputed with the same expression), and subtrees of 32k+ triangles near the top run on other threads; disjoint ranges.
+void CollisionWorld::build_tree(Tree& tree) {
+    const auto n = static_cast<std::uint32_t>(tree.order.size());
+    if (serial_tree_build()) { tree.nodes.clear(); build(tree, 0, n); return; }
+    // Every subtree size is floor or ceil of n / 2^k: the memo holds them all, read-only below.
+    std::map<std::uint32_t, std::uint32_t> counts;
+    tree.nodes.assign(tree_nodes(n, counts), Node{});
+    build_into(tree, 0, n, 0, 0, counts);
+}
+void CollisionWorld::build_into(Tree& tree, std::uint32_t begin, std::uint32_t end, std::uint32_t node_index, unsigned depth,
+                                const std::map<std::uint32_t, std::uint32_t>& counts) const {
+    const float infinity = std::numeric_limits<float>::infinity();
+    Bounds bounds{{infinity,infinity,infinity},{-infinity,-infinity,-infinity}};
+    for (auto i = begin; i < end; ++i) for (auto point : asset_.triangles[tree.order[i]].points) {
+        bounds.minimum = minimum(bounds.minimum,point); bounds.maximum = maximum(bounds.maximum,point);
+    }
+    tree.nodes[node_index] = {bounds,begin,end-begin,0,0};
+    if (end-begin <= 8) return;
+    const auto extent = subtract(bounds.maximum,bounds.minimum);
+    const std::size_t split_axis = extent.x >= extent.y && extent.x >= extent.z ? 0 : extent.y >= extent.z ? 1 : 2;
+    const auto middle = begin+(end-begin)/2;
+    { // build()'s nth_element: the same comparisons on (centroid, index) pairs, so the same permutation of `order`
+        std::vector<std::pair<float, std::uint32_t>> keyed(end - begin);
+        for (auto i = begin; i < end; ++i) {
+            const auto& p = asset_.triangles[tree.order[i]].points;
+            keyed[i - begin] = {(axis(p[0],split_axis)+axis(p[1],split_axis)+axis(p[2],split_axis))/3.f, tree.order[i]};
+        }
+        std::nth_element(keyed.begin(), keyed.begin() + (middle - begin), keyed.end(), [](const auto& a, const auto& b) {
+            return a.first == b.first ? a.second < b.second : a.first < b.first;
+        });
+        for (auto i = begin; i < end; ++i) tree.order[i] = keyed[i - begin].second;
+    }
+    const std::uint32_t half = middle - begin;
+    const std::uint32_t left = node_index + 1, right = left + (half <= 8 ? 1u : counts.at(half));
+    if (depth < 5 && end - begin >= 32768) {
+        auto other = std::async(std::launch::async, [&] { build_into(tree, begin, middle, left, depth + 1, counts); });
+        build_into(tree, middle, end, right, depth + 1, counts);
+        other.get();
+    } else {
+        build_into(tree, begin, middle, left, depth + 1, counts);
+        build_into(tree, middle, end, right, depth + 1, counts);
+    }
+    tree.nodes[node_index].left = left; tree.nodes[node_index].right = right; tree.nodes[node_index].count = 0;
+}
+bool CollisionWorld::static_tree_matches_serial_build() const {
+    Tree serial;
+    serial.order.resize(static_count_); std::iota(serial.order.begin(), serial.order.end(), 0u);
+    if (!serial.order.empty()) const_cast<CollisionWorld*>(this)->build(serial, 0, static_cast<std::uint32_t>(serial.order.size()));
+    if (serial.order != static_tree_.order || serial.nodes.size() != static_tree_.nodes.size()) return false;
+    for (std::size_t i = 0; i < serial.nodes.size(); ++i) {
+        const auto& a = serial.nodes[i]; const auto& b = static_tree_.nodes[i];
+        const auto same = [](Vec3 x, Vec3 y) { return std::bit_cast<std::uint32_t>(x.x) == std::bit_cast<std::uint32_t>(y.x) &&
+            std::bit_cast<std::uint32_t>(x.y) == std::bit_cast<std::uint32_t>(y.y) && std::bit_cast<std::uint32_t>(x.z) == std::bit_cast<std::uint32_t>(y.z); };
+        if (!same(a.bounds.minimum, b.bounds.minimum) || !same(a.bounds.maximum, b.bounds.maximum) || a.first != b.first || a.count != b.count ||
+            a.left != b.left || a.right != b.right) return false;
+    }
+    return true;
 }
 void CollisionWorld::set_dynamic(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies) {
+    ++generation_;
     for (const auto& t : triangles) for (const auto point : t.points)
         if (!finite(point)) throw std::runtime_error("Nonfinite dynamic collision triangle");
     std::sort(bodies.begin(), bodies.end());
@@ -102,13 +186,14 @@ void CollisionWorld::set_dynamic(std::vector<Triangle> triangles, std::vector<st
     }
     dynamic_tree_.order.reserve(triangles.size());
     for (std::uint32_t i = 0; i < triangles.size(); ++i) if (!in_body[i]) dynamic_tree_.order.push_back(base + i);
-    if (!dynamic_tree_.order.empty()) build(dynamic_tree_,0,static_cast<std::uint32_t>(dynamic_tree_.order.size()));
+    if (!dynamic_tree_.order.empty()) build_tree(dynamic_tree_);
 }
 bool CollisionWorld::move_dynamic(std::uint32_t first, std::span<const Triangle> triangles) {
     const auto it = std::lower_bound(bodies_.begin(), bodies_.end(), first, [](const Body& b, std::uint32_t f) { return b.first < f; });
     if (it == bodies_.end() || it->first != first || it->end - it->first != triangles.size()) return false;
     for (const auto& t : triangles) for (const auto point : t.points)
         if (!finite(point)) throw std::runtime_error("Nonfinite dynamic collision triangle");
+    ++generation_;
     std::copy(triangles.begin(), triangles.end(), asset_.triangles.begin() + static_cast<std::ptrdiff_t>(first));
     it->bounds = bounds_of(it->first, it->end);
     return true;

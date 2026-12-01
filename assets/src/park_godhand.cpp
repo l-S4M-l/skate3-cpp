@@ -1066,7 +1066,11 @@ bool GodHand::hold_new(std::span<const GodHandItem> items, bool use_list_matrix)
     const int kind = items.size() <= 1 ? items[0].kind : 2;
     // A list without its matrix keeps the members' arrangement relative to the first item (PROVISIONAL for groups).
     held_ = make_held(items, m, kind);
+    // RECOVERED: 0x828891B8 calls provider vt+20 (terrain 0x8287D708) with a4 = "no list matrix", which hands it on as vt+24's a5
+    // (terrain 0x8287BD28, DMO 0x828827C0): the item is created at the matrix, then moved so its bounds centre (vt+12) is on the
+    // requested position (the cursor). With the list matrix the item stays and the cursor goes to its centre instead.
     if (use_list_matrix) set_cursor_clamped(held_center(held_->frame));
+    else held_->frame[3] = sub(cursor_, rows_dir(held_->frame, held_->center));
     if (preview_matrix_) preview_pose(0.f); // cursor+272: 0x828877A0(cursor, 0)
     snap_pending_ = false;
     return true;
@@ -1075,8 +1079,15 @@ bool GodHand::hold_new(std::span<const GodHandItem> items, bool use_list_matrix)
 // 825D15C8 (sim part) + 0x82888FE8 RECOVERED: without the leash (G+5328 == 0) the cursor goes to camera eye + forward * camera
 // distance (G+5808 + G+5792 * G+5848, kept in the volumes by 0x82887F38); then C+14 = 0, the hover / group hover are released
 // (0x82889DA0 / 0x82889E38), the held item too (0x82889A98); the matrix = the last placed rotation (cursor+224..256; when none is
-// stored, identity, which is stored) at the cursor; provider[kind] vt+24 creates the item (its catalogue tint); with cursor+272 the
-// preview pose 0x828877A0(cursor, 0); +508 = 0. 825D15C8 then writes G+6049 = the item's unlock state (held state 4 / 3).
+// stored, identity, which is stored) at the cursor; provider[kind] vt+24(id, matrix, tint, a5 = 1, a6 = 0) creates the item (its
+// catalogue tint); with cursor+272 the preview pose 0x828877A0(cursor, 0); +508 = 0. 825D15C8 then writes G+6049 = the item's
+// unlock state (held state 4 / 3).
+// vt+24's a5 (RECOVERED, terrain 0x8287BD28 at 0x8287BD80..BDF0, DMO 0x828827C0): after the create, W = the item's world bounds
+// centre (pos + rows * piece+0xB0; the DMO's vt+56), then rows = the requested rows and pos = requested - (W - requested): the
+// bounds centre lands on the requested position, the cursor. So the catalogue item sits with its middle on the cursor: the
+// catalogue camera looks at the cursor (G+5864), 0x828877A0's eye -> centre ray is the view axis and the preview spins in the
+// middle of the screen; the item A keeps is held by its middle. (INFERRED: IDA prints the two VMX128 registers of 0x8287BDC8 /
+// 0x8287BDEC as v92 / v91, read here as v60 / v59, the only values the function has loaded.)
 bool GodHand::hold_preview(const GodHandItem& item, bool unlocked) {
     if (!leash_) set_cursor_clamped(add(cam_.eye, mul(cam_.z_axis, cam_.distance)));
     group_select_ = false;
@@ -1093,7 +1104,7 @@ bool GodHand::hold_preview(const GodHandItem& item, bool unlocked) {
         m[1] = last_rotation_[1];
         m[2] = last_rotation_[2];
     }
-    m[3] = cursor_;
+    m[3] = sub(cursor_, rows_dir(m, item.bounds_center)); // vt+24 a5 = 1: the bounds centre on the cursor
     held_ = make_held(std::span<const GodHandItem>(&item, 1), m, item.kind);
     if (preview_matrix_) preview_pose(0.f);
     snap_pending_ = false;

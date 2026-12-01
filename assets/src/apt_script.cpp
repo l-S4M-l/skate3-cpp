@@ -391,7 +391,7 @@ void AptScript::install_builtins() {
     define(global_, "Number", [arg](const AptValue&, std::span<const AptValue> a) { return AptValue::of(arg(a, 0).to_number()); });
     define(global_, "String", [arg](const AptValue&, std::span<const AptValue> a) { return AptValue::of(arg(a, 0).to_string()); });
     define(global_, "Boolean", [arg](const AptValue&, std::span<const AptValue> a) { return AptValue::of(arg(a, 0).to_boolean()); });
-    define(global_, "int", [arg](const AptValue&, std::span<const AptValue> a) { return AptValue::of(std::trunc(arg(a, 0).to_number())); });
+    define(global_, "int", [arg](const AptValue&, std::span<const AptValue> a) { auto r = AptValue::of(std::trunc(arg(a, 0).to_number())); r.integer = true; return r; });
     define(global_, "isNaN", [arg](const AptValue&, std::span<const AptValue> a) { return AptValue::of(std::isnan(arg(a, 0).to_number())); });
     define(global_, "parseInt", [arg](const AptValue&, std::span<const AptValue> a) {
         const auto s = arg(a, 0).to_string();
@@ -483,7 +483,8 @@ AptValue AptScript::clip_property(AptInstance& i, const std::string& name, bool&
     found = true;
     if (name.empty() || name[0] != '_') {
         if (i.is_text()) {
-            if (name == "text" || name == "htmlText") return AptValue::of(utf8(i.text()));
+            // the field's own string (the id or the '#' literal it was given), not the words drawn for it: AptInstance::field_string
+            if (name == "text" || name == "htmlText") return AptValue::of(i.field_string() ? *i.field_string() : utf8(i.read_back_text()));
             if (name == "textWidth") return AptValue::of(static_cast<double>(i.text_width()));
             if (name == "textHeight") return AptValue::of(static_cast<double>(i.text_height()));
             if (name == "autoSize") return AptValue::of(std::string(i.auto_size()));
@@ -522,11 +523,9 @@ bool AptScript::set_clip_property(AptInstance& i, const std::string& name, const
     if (name[0] != '_') {
         if (!i.is_text()) return false;
         if (name == "text" || name == "htmlText") {
-            // Front-end strings that are localizer ids are drawn localized; '#' marks a literal.
+            // TU3's text renderer 82CA14D0: '#' marks a literal, any other string is a localizer id (AptInstance::set_field_text)
             const auto s = value.to_string();
-            if (s.starts_with("ID_") && i.movie().localization)
-                if (auto localized = i.movie().localization->find(s)) { i.set_text(std::move(*localized)); return true; }
-            i.set_text(utf16(s));
+            i.set_field_text(s, utf16(s), "script");
             return true;
         }
         if (name == "textColor") { i.set_text_colour(static_cast<std::uint32_t>(value.to_number())); return true; }
@@ -571,7 +570,7 @@ AptValue AptScript::member_of(const AptValue& object, const std::string& name, s
                 return AptValue::of(t);
             }));
         }
-        if (name == "charAt" || name == "substr" || name == "substring" || name == "indexOf") {
+        if (name == "charAt" || name == "substr" || name == "substring" || name == "indexOf" || name == "slice") {
             return AptValue::of(native_function([name, arg](const AptValue& self, std::span<const AptValue> a) {
                 const auto u = utf16(self.to_string());
                 const auto len = static_cast<long long>(u.size());
@@ -588,6 +587,13 @@ AptValue AptScript::member_of(const AptValue& object, const std::string& name, s
                     return AptValue::of(utf8(u.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(count))));
                 }
                 long long end = a.size() > 1 ? static_cast<long long>(arg(a, 1).to_number()) : len;
+                if (name == "slice") { // String.slice: negative positions count from the end, no swap (challenge/throwdownresults "#5".slice(1))
+                    if (start < 0) start += len;
+                    if (end < 0) end += len;
+                    start = std::clamp(start, 0LL, len);
+                    end = std::clamp(end, 0LL, len);
+                    return AptValue::of(end > start ? utf8(u.substr(static_cast<std::size_t>(start), static_cast<std::size_t>(end - start))) : std::string());
+                }
                 start = std::clamp(start, 0LL, len);
                 end = std::clamp(end, 0LL, len);
                 if (end < start) std::swap(start, end);
@@ -794,7 +800,15 @@ AptValue AptScript::execute(const AptMovieContext& movie, std::size_t start, std
         return f.self.clip();
     };
     auto branch = [&](std::int32_t d) { p = static_cast<std::size_t>(static_cast<std::int64_t>(p) + d); };
-    auto binary_number = [&](auto op) { const auto b = f.pop().to_number(); const auto a = f.pop().to_number(); f.push(AptValue::of(op(a, b))); };
+    // Typed numbers (TU3's Apt keeps AptInteger apart from AptFloat, and natives such as SwatchRenderer_SetColour 825A6038 switch
+    // on it): a result is an integer when every operand is one (AptValue::integer). INFERRED: + - * % and the conversions keep the
+    // type, / gives a float; the port's values are doubles either way, only the flag differs.
+    auto is_integer = [](const AptValue& v) { return v.kind == AptValue::Kind::number && v.integer; };
+    auto typed = [](double v, bool integer) { auto r = AptValue::of(v); r.integer = integer; return r; };
+    auto binary_number = [&](auto op, bool keeps_integer = false) {
+        const auto b = f.pop(), a = f.pop();
+        f.push(typed(op(a.to_number(), b.to_number()), keeps_integer && is_integer(a) && is_integer(b)));
+    };
     auto to_int = [](double v) -> std::int32_t {
         if (std::isnan(v) || std::isinf(v)) return 0;
         return static_cast<std::int32_t>(static_cast<std::uint32_t>(static_cast<long long>(std::trunc(std::fmod(v, 4294967296.0)))));
@@ -883,11 +897,11 @@ AptValue AptScript::execute(const AptMovieContext& movie, std::size_t start, std
         case 5: if (auto* t = timeline()) t->goto_frame(t->current_frame() ? t->current_frame() - 1 : 0, false); break;
         case 6: if (auto* t = timeline()) t->play(); break;
         case 7: if (auto* t = timeline()) t->stop(); break;
-        case 10: binary_number([](double a, double b) { return a + b; }); break;
-        case 11: binary_number([](double a, double b) { return a - b; }); break;
-        case 12: binary_number([](double a, double b) { return a * b; }); break;
+        case 10: binary_number([](double a, double b) { return a + b; }, true); break;
+        case 11: binary_number([](double a, double b) { return a - b; }, true); break;
+        case 12: binary_number([](double a, double b) { return a * b; }, true); break;
         case 13: binary_number([](double a, double b) { return a / b; }); break;
-        case 63: binary_number([](double a, double b) { return std::fmod(a, b); }); break;
+        case 63: binary_number([](double a, double b) { return std::fmod(a, b); }, true); break;
         case 14: { const auto b = f.pop().to_number(); const auto a = f.pop().to_number(); f.push(AptValue::of(a == b)); break; }
         case 15: { const auto b = f.pop().to_number(); const auto a = f.pop().to_number(); f.push(AptValue::of(a < b)); break; }
         case 16: { const auto b = f.pop().to_boolean(); const auto a = f.pop().to_boolean(); f.push(AptValue::of(a && b)); break; }
@@ -904,7 +918,7 @@ AptValue AptScript::execute(const AptMovieContext& movie, std::size_t start, std
             break;
         }
         case 23: f.pop(); break;
-        case 24: f.push(AptValue::of(std::trunc(f.pop().to_number()))); break;
+        case 24: f.push(typed(std::trunc(f.pop().to_number()), true)); break;
         case 28: { const auto name = f.pop().to_string(); f.push(lookup(name, f)); break; }
         case 29: { const auto value = f.pop(); assign(f.pop().to_string(), value, f); break; }
         case 114: assign(f.pop().to_string(), AptValue::of(0.0), f); break; // PushZeroSetVar: name = 0 (musicplayertest's loop counters)
@@ -998,21 +1012,21 @@ AptValue AptScript::execute(const AptMovieContext& movie, std::size_t start, std
             const auto b = f.pop(), a = f.pop();
             if (a.kind == AptValue::Kind::string || b.kind == AptValue::Kind::string)
                 f.push(AptValue::of(a.to_string() + b.to_string()));
-            else f.push(AptValue::of(a.to_number() + b.to_number()));
+            else f.push(typed(a.to_number() + b.to_number(), is_integer(a) && is_integer(b)));
             break;
         }
         case 72: { const auto b = f.pop(), a = f.pop(); f.push(compare_less(a, b)); break; }
         case 103: { const auto b = f.pop(), a = f.pop(); f.push(compare_less(b, a)); break; }
         case 73: { const auto b = f.pop(), a = f.pop(); f.push(AptValue::of(loose_equals(a, b))); break; }
         case 102: { const auto b = f.pop(), a = f.pop(); f.push(AptValue::of(same(a, b))); break; }
-        case 74: f.push(AptValue::of(f.pop().to_number())); break;
+        case 74: { const auto v = f.pop(); f.push(typed(v.to_number(), is_integer(v))); break; }
         case 75: f.push(AptValue::of(f.pop().to_string())); break;
         case 76: { auto v = f.stack.empty() ? AptValue{} : f.stack.back(); f.push(std::move(v)); break; }
         case 77: if (f.stack.size() >= 2) std::swap(f.stack[f.stack.size() - 1], f.stack[f.stack.size() - 2]); break;
         case 78: { const auto name = f.pop().to_string(); const auto obj = f.pop(); f.push(member_of(obj, name, nullptr)); break; }
         case 79: { const auto value = f.pop(); const auto name = f.pop().to_string(); const auto obj = f.pop(); set_member(obj, name, value); break; }
-        case 80: f.push(AptValue::of(f.pop().to_number() + 1.0)); break;
-        case 81: f.push(AptValue::of(f.pop().to_number() - 1.0)); break;
+        case 80: { const auto v = f.pop(); f.push(typed(v.to_number() + 1.0, is_integer(v))); break; }
+        case 81: { const auto v = f.pop(); f.push(typed(v.to_number() - 1.0, is_integer(v))); break; }
         case 82: case 93: { // CallMethod / CallMethodPop
             const auto name = f.pop();
             const auto obj = f.pop();
@@ -1112,9 +1126,9 @@ AptValue AptScript::execute(const AptMovieContext& movie, std::size_t start, std
         case 176: { const auto name = dict(bytes[p++]); auto args = f.pop_args(); call_function(lookup(name, f), std::move(args)); break; }
         case 178: { const auto name = dict(bytes[p++]); const auto obj = f.pop(); auto args = f.pop_args(); call_method(obj, name, args); break; }
         case 180: { f.push(AptValue::of(static_cast<double>(std::bit_cast<float>(u32(p))))); p += 4; break; }
-        case 181: f.push(AptValue::of(static_cast<double>(static_cast<std::int8_t>(bytes[p++])))); break;
-        case 182: { const auto v = static_cast<std::int16_t>((bytes[p] << 8) | bytes[p + 1]); p += 2; f.push(AptValue::of(static_cast<double>(v))); break; }
-        case 183: { f.push(AptValue::of(static_cast<double>(static_cast<std::int32_t>(u32(p))))); p += 4; break; }
+        case 181: f.push(typed(static_cast<double>(static_cast<std::int8_t>(bytes[p++])), true)); break; // push byte / short / long: integers
+        case 182: { const auto v = static_cast<std::int16_t>((bytes[p] << 8) | bytes[p + 1]); p += 2; f.push(typed(static_cast<double>(v), true)); break; }
+        case 183: { f.push(typed(static_cast<double>(static_cast<std::int32_t>(u32(p))), true)); p += 4; break; }
         default:
             warn("unsupported ActionScript opcode " + std::to_string(op) + " at 0x" + [&] { char b[16]; std::snprintf(b, sizeof b, "%zx", at); return std::string(b); }() +
                  " in " + movie.asset->source);

@@ -52,6 +52,17 @@ inline constexpr std::uint32_t colorize = 1u << 9;
 // TU3 draws the material's effect with back faces culled (RECOVERED, research/CULLING.md: Xenos cullmode raw 5 in its default
 // technique = VK_CULL_MODE_BACK_BIT here). Opaque ranges are drawn in cull runs; the sorted blend draw drops those back faces in map.frag.
 inline constexpr std::uint32_t culls_back = 1u << 10;
+// The material's effect scrolls its first UV set in the vertex shader (TU3 scrollincandescent_defaultVS: uv + g_fAnimationTime.x x
+// (i_uAnimationSpeed.x, i_vAnimationSpeed.x)); reserved[1] = the world bank holding the speeds (words 28 / 29), map.vert.
+// research/UV_SCROLL_TICKER.md.
+inline constexpr std::uint32_t uv_scroll = 1u << 11;
+// TU3 treeanimate_defaultVS's sway (research/TREE_ANIMATION.md): map.vert moves the vertex by the three sine terms of m_params[0..2] (world
+// bank words 0, 48, 52), g_fAnimationTime and the TEXCOORD1.zw weights the vertex carries in decal_uv; o2 (the noise uv) goes to map.frag.
+inline constexpr std::uint32_t tree_animate = 1u << 12;
+// TU3 cac_alpha (the Create-A-Skater Glasses): its default pass blends SrcAlpha / InvSrcAlpha (8307DE98) with depth test and WRITE
+// (8307DDAC), unlike every other blend the actor range holds (hair, vehicle glass: 8307DDD8, no write). Those triangles lead the
+// actor blend range (actor_blend_depth_count) and draw with the char blend pipeline that writes depth (research/CHARACTER_BLEND.md).
+inline constexpr std::uint32_t blend_depth_write = 1u << 13;
 inline constexpr std::uint32_t actor_slot_shift = 16;
 } // namespace visual_material_flags
 
@@ -66,6 +77,7 @@ struct VisualMapData {
     std::uint32_t map_opaque_count{}, map_blend_count{};
     std::uint32_t actor_opaque_first{}, actor_opaque_count{};
     std::uint32_t actor_blend_first{}, actor_blend_count{};
+    std::uint32_t actor_blend_depth_count{}; // the leading part of the actor blend range drawn with depth write (blend_depth_write)
     // The leading part of each actor range that casts dynamic shadows: the hat (Retail_Hat) is drawn last and casts none, as TU3
     // never submits the Create-A-Skater hat to its shadow passes (a casting brim paints a hard band across the face).
     std::uint32_t actor_opaque_caster_count{}, actor_blend_caster_count{};
@@ -155,6 +167,17 @@ std::vector<assets::SkateVertex> skin_rigid_vertices(const assets::SkaterModel&,
 // whose hand geometry has no finger joints. Zero preserves the authored mesh.
 std::vector<assets::SkateVertex> skin_character_vertices(const assets::SkaterModel&, std::span<const Mat4> joints,
                                                          float hand_curl_radians = 0.f);
+// The same two skinnings written into `out` (out.size() == model.vertices.size()), no allocation; bit-identical to the vector
+// versions (the same IEEE operations in the same order per component; SSE lanes only run the four matrix rows side by side).
+// research/PERFORMANCE.md.
+void skin_rigid_vertices_into(const assets::SkaterModel&, std::span<const Mat4>, std::span<assets::SkateVertex> out);
+void skin_character_vertices_into(const assets::SkaterModel&, std::span<const Mat4> joints, std::span<assets::SkateVertex> out,
+                                  float hand_curl_radians = 0.f);
+// Only vertices [first, first + count) of `out` (still the whole model's span): independent vertices, so ranges can run in parallel.
+void skin_rigid_vertices_range(const assets::SkaterModel&, std::span<const Mat4>, std::span<assets::SkateVertex> out, std::size_t first,
+                               std::size_t count);
+void skin_character_vertices_range(const assets::SkaterModel&, std::span<const Mat4> joints, std::span<assets::SkateVertex> out,
+                                   std::size_t first, std::size_t count, float hand_curl_radians = 0.f);
 // Board-only pose adapter based on TU3 worker 82DB993C..A55C. Uses the native
 // common -X axle reference with opposite front/rear wheel subtraction order.
 // Host float policy; full animated carrier/wobble controller remains separate.

@@ -57,8 +57,8 @@ void on_settings(const SaveSettings&, GameSettings* into);
 // GetProfileName 0x825A5528). The port has no profile name, sign-in or new-profile flow yet: empty.
 void on_profile_data(const SaveProfileData&);
 // ProfileBackEnd::MusicPlayer (0x942814DA v3; LoadMusicPlayer 0x82500310): music mode (applied to targets.settings->music_mode)
-// and the playlist (song ids in order, count; MusicPlayerCmdTranslator::GetPlaylist 0x825ACC80): the port's Music Player
-// screen has no playlist model yet, so the songs are not applied.
+// and the playlist (song ids in order, count, song index; MusicPlayerCmdTranslator::GetPlaylist 0x825ACC80), applied to
+// targets.settings->music_playlist / music_count / music_song_index (the Music Player screen and the music system).
 void on_music_player(const SaveMusicPlayer&, GameSettings* into);
 // ProfileBackEnd::GodHandSettings (0xB3332152 v2): 8 bytes from the front-end camera routine sub_825CB440; consumer NF. Empty.
 void on_god_hand(const SaveGodHand&);
@@ -128,7 +128,7 @@ void on_player_time(const SavePlayerTime&);
 void on_progression_location(const SaveProgressionLocation&);
 
 // The Edit Skaters team screen's saved state (TeamManagementScreen): the team name and logo (TeamData) and the player's name
-// (ProfileData's profile name, also team member 0's name).
+// (ProfileData's profile name; TeamData member record 0 is teammate 1's name, not the player's).
 struct TeamProfile {
     std::string team_name, player_name;
     std::uint64_t logo = 0;                          // challenge_team_logos key (attrib_hash64(logo name))

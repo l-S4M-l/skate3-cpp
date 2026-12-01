@@ -66,7 +66,7 @@ AptValue PhoneListScreen::invoke(const AptValue& object, std::string_view method
         if (method == "GetPhoneListCanShowMusicOption") return AptValue::of(model_.music);
     }
     if (object.text == "_global.SkatePark" && method == "AreWeInSkatePark") return AptValue::of(model_.in_skate_park);
-    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of("english");
+    if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }

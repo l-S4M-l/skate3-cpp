@@ -57,7 +57,9 @@ public:
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;
 
-    // Once per frame: slots[i] = the pad in game slot i (nullopt = none).
+    // Once per game read: slots[i] = the pad in game slot i (nullopt = none); seconds = the time since the previous call. The deck
+    // viewer reads once per game tick (config.ini [dev] pad_poll_hz 60, as TU3) or every frame (0); the virtual pad's script and
+    // the PAD_STATE frame numbers count these calls.
     void poll(std::array<std::optional<SlotState>, game_slots>& slots, double seconds);
 
     bool automatic() const { return automatic_; }

@@ -82,8 +82,8 @@ if(BUILD_TESTING)
   # Stock MotionGraph through the MotionHost scaffold (owned data, never committed).
   add_executable(skate3_anim_motion_host_scaffold tests/motion_host_scaffold.cpp)
   target_link_libraries(skate3_anim_motion_host_scaffold PRIVATE skate3_anim_host)
-  if(EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/state/MotionGraph_OnBoard.stategraph"
-     AND EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/anim/OnBoard.abin")
+  if(SKATE3_HAS_STOCK
+     AND SKATE3_HAS_STOCK)
     add_test(NAME anim_motion_host_scaffold COMMAND skate3_anim_motion_host_scaffold "${SKATE3_STOCK_ASSET_ROOT}")
   else()
     message(STATUS "anim_motion_host_scaffold skipped: needs the stock graphs and banks under ${SKATE3_STOCK_ASSET_ROOT}")
@@ -93,7 +93,7 @@ endif()
 # Word-exact parity with the Rust reference playback (tools/rust_playback_reference);
 # the expected outputs are private (decoded game data) and the test is data-gated.
 set(SKATE3_ANIM_PLAYBACK_REFERENCE "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/anim-playback-reference" CACHE PATH "Rust playback reference outputs")
-if(BUILD_TESTING AND EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/anim/OnBoard.abin" AND EXISTS "${SKATE3_ANIM_PLAYBACK_REFERENCE}/trick_transitions.vbr.txt")
+if(BUILD_TESTING AND SKATE3_HAS_STOCK AND EXISTS "${SKATE3_ANIM_PLAYBACK_REFERENCE}/trick_transitions.vbr.txt")
   foreach(mode decoded vbr)
     add_test(NAME anim_playback_rust_parity_${mode}
       COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:skate3_anim_playback_scenario> -DROOT=${SKATE3_STOCK_ASSET_ROOT}
@@ -117,7 +117,7 @@ if(BUILD_TESTING)
   add_test(NAME anim_action_unit COMMAND skate3_anim_action_tests)
   add_executable(skate3_anim_action_reference_tests tests/action_reference_tests.cpp)
   target_link_libraries(skate3_anim_action_reference_tests PRIVATE skate3_anim_host)
-  if(EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/state/ActionGraph_OnBoard.stategraph")
+  if(SKATE3_HAS_STOCK)
     add_test(NAME anim_action_stock COMMAND skate3_anim_action_reference_tests --stock "${SKATE3_STOCK_ASSET_ROOT}")
     # Rust differential (private trace from the staged reference ActionHost driver).
     get_filename_component(_action_rust_default "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/anim-action-reference" ABSOLUTE)

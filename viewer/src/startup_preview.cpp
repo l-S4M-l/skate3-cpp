@@ -35,7 +35,7 @@ using namespace skate3;
 namespace {
 std::vector<std::uint8_t> read(const std::filesystem::path& path){
     std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Missing original FE asset: "+path.string());
-    return {(std::istreambuf_iterator<char>(f)),{}};
+    return skate3::io::read_rest(f);
 }
 std::string utf8_from_wide(std::wstring_view value){
     if(value.empty())return {};
@@ -327,10 +327,10 @@ struct Host:assets::AptHost {
 };
 }
 int main(int argc,char** argv){try{
+    viewer::audio::hidden_runs_discard_audio(argc,argv); // a --hidden run never reaches the speakers (audio_device.hpp)
     std::cout<<std::unitbuf;
-    std::array<wchar_t,32768> user_profile{};
-    const auto user_profile_length=GetEnvironmentVariableW(L"USERPROFILE",user_profile.data(),static_cast<DWORD>(user_profile.size()));
-    const auto private_root=user_profile_length>0&&user_profile_length<user_profile.size()?std::filesystem::path(std::wstring(user_profile.data(),user_profile_length))/L"Documents"/L"Codex"/L"private":std::filesystem::current_path()/"private";
+    // ==== dev setup ==== this tool's own saves and decoded sounds: local/ (git-ignored, research/DEV_SETUP.md)
+    const auto private_root=std::filesystem::current_path()/"local";
     std::filesystem::path root="work/retail-ui",screenshot,data="../data",fe_audio=private_root/"startup-audio"/"sk8_menu",fe_wav,profile_save=private_root/"startup-profile-data.chunk",settings_save=private_root/"startup-profile-settings.chunk",team_save=private_root/"startup-team-identity.chunk",career_save=private_root/"startup-career-progress.s3host";
     std::string preview;unsigned frames=0,ticks=0;double limit_seconds=0;int state=1,test_start_ms=-1,test_movie_skip_ms=-1;bool validation=false,freeze=false,edge=false,mute=false,fixed=false,hidden=false,test_coach_input=false,test_coach_yes=false,test_coach_no=false,test_coach_intro_movie=false,test_skate101_continue=false,test_skip_all_movies=false,test_setup_to_editor=false,test_reload_setup=false,test_welcome_camera_preview=false,test_team_logo_preview=false,test_team_logo_direct=false,test_profile_name_direct=false;float master_volume=0.02f;
     for(int i=1;i<argc;++i){const std::string arg=argv[i];auto next=[&](){if(++i>=argc)throw std::runtime_error("Missing argument for "+arg);return std::string(argv[i]);};
@@ -354,7 +354,7 @@ int main(int argc,char** argv){try{
     const auto coach_intro_movie_slot=movie_slot+2;
     std::uint32_t camera_low_slot=0,camera_high_slot=0;
     assets::AptTextureBinding camera_low_texture{},camera_high_texture{};
-    auto db=assets::load_attrib_database(data/"big/db.big");
+    const auto db_shared=assets::shared_attrib_database(data/"big/db.big");const auto& db=*db_shared;
     float fe_mixmap_gain=14568.f/32767.f;
     const auto mixmap_path=data/"audio/MixMapSK8.mxb";
     if(std::filesystem::is_regular_file(mixmap_path)){
@@ -510,6 +510,16 @@ int main(int argc,char** argv){try{
     };
     enum class Stage{legal,movie,press,accepted,career_movie,coach_frank,skate101,welcome,team_name,team_logos,first_team,profile_name,coach_intro_movie,editor_handoff,preview};Stage stage=preview.empty()?Stage::legal:Stage::preview;
     std::wstring team_name_input,profile_name_input;
+    // ==== text entry ==== The name being typed: the editor every typed entry uses (assets::TextEdit: caret, selection, clipboard),
+    // fed by the window's key queue (key repeat included). Any printable ASCII types; the name rules are checked on Enter as before.
+    assets::TextEdit name_edit;
+    auto begin_name_edit=[&](const std::wstring& initial){
+        name_edit.max_length=16;name_edit.valid_characters.clear();
+        for(char c=0x20;c<0x7f;++c)name_edit.valid_characters+=c;
+        name_edit.set(utf8_from_wide(initial));window.set_text_keys(true);};
+    auto name_edit_value=[&]{
+        for(const auto& key:window.consume_text_keys())name_edit.apply(key,window.text_clipboard());
+        return std::wstring(name_edit.text().begin(),name_edit.text().end());};
     double stage_ms=0,apt_ms=0,movie_skip_apt_ms=0,camera_preview_ms=0;bool camera_preview_started=false;int coach_frank_choice=-1,test_coach_input_phase=0,test_welcome_phase=0,test_first_team_phase=0,test_logo_navigation_phase=0;std::size_t test_logo_initial_selection=0;bool ready=false,start_down=false,admission_reported=false,handoff_movie_frame=false,press_outro_started=false,test_logo_input_sent=false,logo_nav_workaround_reported=false;WORD previous_pad_buttons=0;auto welcome_input_ready=std::chrono::steady_clock::time_point::min();auto coach_input_ready=std::chrono::steady_clock::time_point::min();auto logo_input_ready=std::chrono::steady_clock::time_point::min();auto first_team_input_ready=std::chrono::steady_clock::time_point::min();auto test_coach_input_ready=std::chrono::steady_clock::time_point::min();auto test_setup_input_ready=std::chrono::steady_clock::time_point::min();
     // Backend 22 -> audio mode 10 with +1204 set: the ambience zone override fades bed 23 in.
     auto press_start=[&](){set_movie_skip_visible(false);movie_skip_dismissed=false;stage=Stage::press;stage_ms=apt_ms=0;ready=false;start_down=false;open(press,"press-start");
@@ -547,7 +557,7 @@ int main(int argc,char** argv){try{
         const auto typed=utf8_from_wide(value);
         if(!profile)host.team_name=typed;
         const std::string title=profile?"Enter Profile Name":"Enter New Team Name";
-        const std::string body=typed.empty()?"|":typed;
+        const std::string body=typed==name_edit.text()?name_edit.display():typed.empty()?"|":typed; // the caret / selection marked
         if(name_entry_owner!=player.get()||title!=last_name_entry_title||body!=last_name_entry_body){
             const std::array<assets::AptValue,2> info{assets::AptValue::of(title),assets::AptValue::of(body)};
             screen_call("SetInfo",info);
@@ -581,12 +591,12 @@ int main(int argc,char** argv){try{
             name_entry_owner=player.get();last_name_entry_title=title;last_name_entry_body=body;
         }
     };
-    auto begin_team_name=[&](){stage=Stage::team_name;stage_ms=0;team_name_input.assign(host.team_name.begin(),host.team_name.end());window.begin_text_entry(team_name_input,16,L"TEAM NAME");host.logo_confirmed=false;host.first_team_active=false;name_background_player=std::move(player);open(name_entry_context,"Team-name entry (original framed sk8popup APT, keyboard adapter active)");player->root().set_visible(true);screen_call("OnLoaded");const std::array<assets::AptValue,1> popup_state{assets::AptValue::of(1)};screen_call("SetState",popup_state);screen_call("Popup");name_entry_owner=nullptr;set_name_entry_text(false,team_name_input);window.set_title(L"Skate 3 - Enter New Team Name");std::cout<<"BOOT_STAGE team-name PC keyboard capture in the original framed popup APT (native FE state 0x2E; limit 16 ASCII characters)\n";};
+    auto begin_team_name=[&](){stage=Stage::team_name;stage_ms=0;team_name_input.assign(host.team_name.begin(),host.team_name.end());begin_name_edit(team_name_input);host.logo_confirmed=false;host.first_team_active=false;name_background_player=std::move(player);open(name_entry_context,"Team-name entry (original framed sk8popup APT, keyboard adapter active)");player->root().set_visible(true);screen_call("OnLoaded");const std::array<assets::AptValue,1> popup_state{assets::AptValue::of(1)};screen_call("SetState",popup_state);screen_call("Popup");name_entry_owner=nullptr;set_name_entry_text(false,team_name_input);window.set_title(L"Skate 3 - Enter New Team Name");std::cout<<"BOOT_STAGE team-name PC keyboard capture in the original framed popup APT (native FE state 0x2E; limit 16 ASCII characters)\n";};
     auto begin_skate101=[&](){stage=Stage::skate101;stage_ms=apt_ms=0;host.challenge101_fe_popped=false;open(tutorial_context,"Skate 101 (native authored screen state 36)");screen_call("OnLoaded");set_state(36);window.set_title(L"Skate 3 - Coach Frank's Skate School");std::cout<<"BOOT_STAGE skate101_intro (Coach Frank Yes choice)\n";};
     auto continue_skate101=[&](){const std::array<assets::AptValue,2> args{assets::AptValue::of(2),assets::AptValue::of(0)};screen_call("UpdateInput",args);std::cout<<"SKATE101_INPUT Continue\n";set_state(2);host.challenge101_fe_popped=true;std::cout<<"FE_ONMENUSELECT state=0x0A selected=2 handler=8260A218\nFE_POPSTATE state=0x0A\n";host.outro_complete=false;if(!player->root().frame_of_label("outro"))throw std::runtime_error("Skate 101 APT has no authored outro label");player->root().goto_label("outro",true);player->flush_actions();std::cout<<"BOOT_SKATE101_OUTRO_TIMELINE\n";};
-    auto begin_team_logos=[&](){window.end_text_entry();name_background_player.reset();host.team_name=utf8_from_wide(team_name_input);if(!test_team_logo_direct)host.save_team_identity(host.team_name,host.team_identity_loaded?host.team_logo_id:0);host.first_team_active=false;host.selected_logo=0;if(host.team_identity_loaded){const auto saved=std::find_if(team_logos.begin(),team_logos.end(),[&](const TeamLogo& logo){return logo.asset_id==host.team_logo_id;});if(saved!=team_logos.end())host.selected_logo=static_cast<std::size_t>(saved-team_logos.begin());}test_logo_initial_selection=host.selected_logo;test_logo_navigation_phase=0;host.logo_confirmed=host.logo_reported=false;test_logo_input_sent=false;stage=Stage::team_logos;stage_ms=apt_ms=0;open(logo_context,"TeamManagement (native FE state 0x3F)");set_named_state("State_NewCareerLogos");screen_call("ShowTeamLogos");screen_call("UpdateTeamInfo");window.set_title(L"Skate 3 - Choose Team Logo");};
+    auto begin_team_logos=[&](){window.set_text_keys(false);name_background_player.reset();host.team_name=utf8_from_wide(team_name_input);if(!test_team_logo_direct)host.save_team_identity(host.team_name,host.team_identity_loaded?host.team_logo_id:0);host.first_team_active=false;host.selected_logo=0;if(host.team_identity_loaded){const auto saved=std::find_if(team_logos.begin(),team_logos.end(),[&](const TeamLogo& logo){return logo.asset_id==host.team_logo_id;});if(saved!=team_logos.end())host.selected_logo=static_cast<std::size_t>(saved-team_logos.begin());}test_logo_initial_selection=host.selected_logo;test_logo_navigation_phase=0;host.logo_confirmed=host.logo_reported=false;test_logo_input_sent=false;stage=Stage::team_logos;stage_ms=apt_ms=0;open(logo_context,"TeamManagement (native FE state 0x3F)");set_named_state("State_NewCareerLogos");screen_call("ShowTeamLogos");screen_call("UpdateTeamInfo");window.set_title(L"Skate 3 - Choose Team Logo");};
     auto begin_first_team=[&](){name_background_player.reset();stage=Stage::first_team;stage_ms=apt_ms=0;host.logo_confirmed=false;host.first_team_action=-1;host.profile_name_requested=false;host.first_team_active=true;open(first_team_context,"FirstTeamMember (native FE state 0x43, authored state 112)");set_named_state("State_FirstTeamMember");};
-    auto begin_profile_name=[&](){stage=Stage::profile_name;stage_ms=0;profile_name_input.assign(host.profile_name.begin(),host.profile_name.end());window.begin_text_entry(profile_name_input,16,L"PROFILE NAME");host.profile_name_requested=false;host.first_team_active=false;name_background_player=std::move(player);open(name_entry_context,"Profile-name entry (original framed sk8popup APT)");player->root().set_visible(true);screen_call("OnLoaded");const std::array<assets::AptValue,1> popup_state{assets::AptValue::of(1)};screen_call("SetState",popup_state);screen_call("Popup");name_entry_owner=nullptr;set_name_entry_text(true,profile_name_input);window.set_title(L"Skate 3 - Enter Profile Name");std::cout<<"BOOT_STAGE profile-name PC keyboard capture in the original framed popup APT (native FE state 0x2E; maximum 16 characters)\n";};
+    auto begin_profile_name=[&](){stage=Stage::profile_name;stage_ms=0;profile_name_input.assign(host.profile_name.begin(),host.profile_name.end());begin_name_edit(profile_name_input);host.profile_name_requested=false;host.first_team_active=false;name_background_player=std::move(player);open(name_entry_context,"Profile-name entry (original framed sk8popup APT)");player->root().set_visible(true);screen_call("OnLoaded");const std::array<assets::AptValue,1> popup_state{assets::AptValue::of(1)};screen_call("SetState",popup_state);screen_call("Popup");name_entry_owner=nullptr;set_name_entry_text(true,profile_name_input);window.set_title(L"Skate 3 - Enter Profile Name");std::cout<<"BOOT_STAGE profile-name PC keyboard capture in the original framed popup APT (native FE state 0x2E; maximum 16 characters)\n";};
     auto show_editor_handoff=[&](viewer::StartupEditorRoute route,const char* native_branch){
         const char* route_name=route==viewer::StartupEditorRoute::customize?"Customize":route==viewer::StartupEditorRoute::presets?"Presets":"Play Skate 3";
         name_background_player.reset();stage=Stage::editor_handoff;stage_ms=0;handoff_movie_frame=false;
@@ -594,10 +604,12 @@ int main(int argc,char** argv){try{
         if(route==viewer::StartupEditorRoute::play_skate_3){
             const auto root=std::filesystem::current_path();
             const auto executable=root/"build-vulkan-debug"/"tools"/"deck_viewer"/"Release"/"skate3_deck_viewer_careerhost.exe";
-            const auto board=root/"private"/"board-v4.s3deck";
+            // ==== dev setup ==== "retail": the board profile the game builds from your db.big (tools/retail_cache)
+            const auto board_file=root/"private"/"board-v4.s3deck";
+            const std::filesystem::path board=std::filesystem::is_regular_file(board_file)?board_file:std::filesystem::path("retail");
             const auto map=root/"private"/"University.skate";
-            if(!std::filesystem::is_regular_file(executable)||!std::filesystem::is_regular_file(board)||!viewer::map_available(map))
-                throw std::runtime_error("Play Skate 3 playtest launch needs the built Deck/Skater viewer, private/board-v4.s3deck and University's world stream (or private/University.skate)");
+            if(!std::filesystem::is_regular_file(executable)||!viewer::map_available(map))
+                throw std::runtime_error("Play Skate 3 playtest launch needs the built Deck/Skater viewer and University's world stream (or private/University.skate)");
             std::wstring command=L"\""+executable.native()+L"\" \""+board.native()+L"\" \""+map.native()+L"\" --physical-skater --no-vsync --career-progress-save \""+career_save.native()+L"\"";
             command+=L" --embed-parent-window "+std::to_wstring(reinterpret_cast<std::uintptr_t>(window.native().hwnd));
             if(hidden)command+=L" --hidden --frames 2";
@@ -710,8 +722,8 @@ int main(int argc,char** argv){try{
     for(unsigned i=0;i<ticks;++i)advance(16);
     auto last=std::chrono::steady_clock::now();unsigned presented=0;bool previous=false;const auto run_begin=last;
     std::cout<<"Controls: Enter / controller Start; cutscenes show the original A Skip / B Cancel prompt when skippable (Enter skips, Backspace cancels); Welcome uses arrows/D-pad and Enter/A; type team and profile names with the PC keyboard, use Backspace to edit, and Enter to accept; logo picker uses arrows, WASD, D-pad or left stick and Enter/A. Escape closes. Original APT, fonts, button art, logos and VP6.\n";
-    if(test_team_logo_direct){begin_team_name();team_name_input=L"Test Team";window.begin_text_entry(team_name_input,16,L"TEAM NAME");set_name_entry_text(false,team_name_input);}
-    else if(test_profile_name_direct){begin_profile_name();profile_name_input=L"Test Skater";window.begin_text_entry(profile_name_input,16,L"PROFILE NAME");set_name_entry_text(true,profile_name_input);}
+    if(test_team_logo_direct){begin_team_name();team_name_input=L"Test Team";begin_name_edit(team_name_input);set_name_entry_text(false,team_name_input);}
+    else if(test_profile_name_direct){begin_profile_name();profile_name_input=L"Test Skater";begin_name_edit(profile_name_input);set_name_entry_text(true,profile_name_input);}
     while(window.pump()){ // no Esc-to-quit: the window close button / Alt+F4 quit
         if(window.consume_resized())renderer.resize(window.width(),window.height());
         if(window.minimized()){Sleep(16);last=std::chrono::steady_clock::now();continue;}
@@ -771,7 +783,7 @@ int main(int argc,char** argv){try{
         }
         else if(stage==Stage::team_name){
             if(test_setup_to_editor){team_name_input=L"Parity Team";std::cout<<"STARTUP_TEST team-name input=\"Parity Team\"\n";begin_team_logos();}
-            else team_name_input=window.text_entry_value();
+            else team_name_input=name_edit_value();
             set_name_entry_text(false,team_name_input);
             const bool valid_name=startup_name_valid(team_name_input);
             window.set_title(L"Skate 3 - Enter New Team Name");
@@ -779,13 +791,13 @@ int main(int argc,char** argv){try{
         }
         else if(stage==Stage::profile_name){
             if(test_setup_to_editor)profile_name_input=L"Parity Skater";
-            else profile_name_input=window.text_entry_value();
+            else profile_name_input=name_edit_value();
             set_name_entry_text(true,profile_name_input);
             const bool valid_name=startup_profile_name_valid(profile_name_input);
             std::wstring title=L"Skate 3 - Enter Profile Name: "+profile_name_input+(valid_name?L"  (Enter accepts)":L"  (use letters, numbers and spaces)");window.set_title(title);
             if((window.key_pressed(VK_RETURN)||test_setup_to_editor)&&valid_name){
                 if(test_setup_to_editor){std::cout<<"STARTUP_TEST profile-name input=\"Parity Skater\"\n";test_setup_to_editor=false;}
-                window.end_text_entry();
+                window.set_text_keys(false);
                 host.save_profile_name(utf8_from_wide(profile_name_input));
                 const char* action=host.first_team_action==0?"Customize":host.first_team_action==1?"Presets":"Play Skate 3";
                 const char* native_route=host.first_team_action==0?"message_0x8E":host.first_team_action==1?"push_FE_0x44":"message_0x8F";

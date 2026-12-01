@@ -30,6 +30,9 @@ public:
     static BailDamage load(const std::filesystem::path& db_big, BailDamageConstants);
     void reset();
     void tick(const std::array<BailContactForce, 24>&);
+    // DamageBone 82DAE6F0 from outside the contacts (the heavy landing's feet, 82DADB48)
+    void hit(unsigned index, float amount) { if (index < kBailBoneCount && amount > 0.f) damage(index, index, amount); }
+    float damage_scale() const { return vault_damage_scale_; } // scoring_wipeouts layout +0xBFC
     BailDamageResult result() const;
 
 private:

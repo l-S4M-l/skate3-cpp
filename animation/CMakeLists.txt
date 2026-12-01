@@ -6,16 +6,24 @@
 # Independent of skate3_core (physics); the viewer consumes these targets.
 cmake_minimum_required(VERSION 3.24)
 project(skate3_animation LANGUAGES CXX)
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/../platform/include") # skate3::io long paths (research/LONG_PATHS.md)
 if(NOT CMAKE_CXX_STANDARD)
   set(CMAKE_CXX_STANDARD 20)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
   set(CMAKE_CXX_EXTENSIONS OFF)
 endif()
 set(SKATE3_ANIM_MODULES "data;graph;playback" CACHE STRING "Animation modules to build")
-# Owned stock install root (private/stock/data/...) for data-gated tests; never committed.
-get_filename_component(SKATE3_ANIM_DEFAULT_STOCK
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../recomp build/data/installations/eca3010fa39e4723a617c970ef0e0190/assets" ABSOLUTE)
-set(SKATE3_STOCK_ASSET_ROOT "${SKATE3_ANIM_DEFAULT_STOCK}" CACHE PATH "Asset root containing private/stock/data")
+# The stock animation tree (private/stock/data/... under this root) for the data-gated tests: inside the main project the
+# build's retail cache, made from the player's own miscload.big (cmake/Skate3GameFiles.cmake, research/DEV_SETUP.md).
+set(SKATE3_STOCK_ASSET_ROOT "" CACHE PATH "Asset root containing private/stock/data")
+# Standalone builds: the stock-gated tests run when -DSKATE3_STOCK_ASSET_ROOT names an existing tree (the main project sets
+# SKATE3_HAS_STOCK itself, because its retail cache is made by the build).
+if(NOT DEFINED SKATE3_HAS_STOCK)
+  set(SKATE3_HAS_STOCK OFF)
+  if(EXISTS "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/anim/OnBoard.abin")
+    set(SKATE3_HAS_STOCK ON)
+  endif()
+endif()
 
 add_library(skate3_anim_common INTERFACE)
 target_include_directories(skate3_anim_common INTERFACE common/include)
@@ -25,10 +33,9 @@ else()
   target_compile_options(skate3_anim_common INTERFACE -Wall -Wextra -Wpedantic -Werror -fno-fast-math -ffp-contract=off)
 endif()
 
-# The user's own extracted disc data (big/db.big holds the Attribulator vault the
-# graph hosts read their stock settings from); data-gated tests only.
-get_filename_component(SKATE3_ANIM_DEFAULT_GAME_DATA "${CMAKE_CURRENT_SOURCE_DIR}/../../skate 3 data/game/data" ABSOLUTE)
-set(SKATE3_GAME_DATA_DIR "${SKATE3_ANIM_DEFAULT_GAME_DATA}" CACHE PATH "Extracted game data folder containing big/db.big")
+# The user's own extracted disc data (big/db.big holds the Attribulator vault the graph hosts read their stock settings from);
+# data-gated tests only. Inside the main project: skate 3 files/prepared/game/data (cmake/Skate3GameFiles.cmake).
+set(SKATE3_GAME_DATA_DIR "" CACHE PATH "Extracted game data folder containing big/db.big")
 
 # Attribulator vault reader (assets/attrib_vlt + BIG archive). Reuses skate3_assets
 # when the animation tree is built inside the main project.

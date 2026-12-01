@@ -9,11 +9,11 @@
 #include <stdexcept>
 namespace skate3::assets {
 std::string timer_hud_text(float seconds) {
-    seconds = std::max(0.f, seconds);
-    const int hundredths = static_cast<int>(std::floor(seconds * 100.f));
-    const int minutes = hundredths / 6000, secs = hundredths / 100 % 60, frac = hundredths % 100;
+    const int total = static_cast<int>(std::ceil(std::max(0.f, seconds)));
+    const int minutes = total / 60, secs = total % 60;
     char text[32];
-    std::snprintf(text, sizeof text, "%d:%02d.%02d", minutes, secs, frac);
+    if (minutes > 0) std::snprintf(text, sizeof text, "%d:%02d", minutes, secs);
+    else std::snprintf(text, sizeof text, "%02d", secs);
     return text;
 }
 HudTimerScreen::HudTimerScreen(std::shared_ptr<const AptMovieContext> movie) : movie_(std::move(movie)) {
@@ -43,12 +43,13 @@ void HudTimerScreen::set_time(std::optional<float> seconds) {
     // TimerHUD::UpdateTime 82663940: below 10.0 s (0x821963E4) state 4 (flash + big: the digits pop and fade over the
     // movie's 60-frame flash) whenever the whole-second value changes (82663A68 compares the rounded old / new times);
     // back above 10 s after being below sends state 5. The per-second tick sound (event 0xA2855FF0ABBBE111) is not ported.
+    // The text (state 3, Timer_GetData) is only refreshed when the whole-second value (ceil) changes.
     constexpr float warning = 10.f;
-    const bool second_changed = last_ < 0.f || std::floor(last_) != std::floor(*seconds);
+    const bool second_changed = last_ < 0.f || std::ceil(last_) != std::ceil(*seconds);
     if (*seconds < warning && second_changed) state(4);
-    else if (*seconds >= warning && last_ >= 0.f && last_ < warning) state(5);
+    else if (*seconds > warning && last_ >= 0.f && last_ < warning) state(5);
     last_ = *seconds;
-    state(3);
+    if (second_changed) state(3);
 }
 void HudTimerScreen::update(double seconds) {
     const auto step = std::max(1u, player_->milliseconds_per_frame()) / 1000.;

@@ -53,6 +53,24 @@ struct TimeKey {
 struct ShakeKey {
     float type = 0.f, amplitude = 0.f, frequency = 0.f; // 102 SHAKE_TYPE, 23 SHAKE_AMPLITUDE, 24 SHAKE_FREQUENCY
 };
+// ==== replay-camera-menu ==== the colour channels only the Skate.Create ("CCF0007") editor edits. Element ids, channel numbers
+// and defaults from RegisterElements 0x82C8FAD8 (RECOVERED); the setters 0x82C81750 / 0x82C810A8 / 0x82C813B0 / 0x82C81AC8 write
+// the near and far element alike and set the interval's *_OVERRIDE element (113 / 114 / 116 / 119) to 1.
+struct BrightnessKey {
+    float near_value = 0.f, far_value = 0.f; // 56 BRIGHTNESS_NEAR, 55 BRIGHTNESS_FAR (channel 18, default 0, -1..1)
+};
+struct ContrastKey {
+    float near_value = 1.f, far_value = 1.f; // 59 CONTRAST_NEAR, 57 CONTRAST_FAR (channel 19, default 1, 0..50; the midpoints 60 / 58 stay 0.5)
+};
+struct SaturateKey {
+    float near_value = 0.f, far_value = 0.f; // 64 SATURATE_NEAR, 63 SATURATE_FAR (channel 21, default 0, 0..1)
+};
+struct TintKey {
+    float near_x = 0.f, near_y = 0.f, far_x = 0.f, far_y = 0.f; // 65 / 66 / 68 / 69 TINT_* (channel 22, default 0, -1..1)
+};
+struct OverrideSelector {
+    int on = 0; // the interval's *_OVERRIDE element (default 0)
+};
 
 // ICELITEChannel: intervals over the take parameter 0..1 (ends stored as u16 / 65535, GetIntervalParameter 0x82C87B28),
 // each between two keys; a hard cut (clip marker) is a boundary where the neighbours do not share a key (IsHardCut
@@ -97,6 +115,11 @@ struct Take {
     Channel<CameraKey, CameraSelectors> camera;
     Channel<TimeKey> time;
     Channel<ShakeKey> shake;
+    // Skate.Create only (each channel has its own clips there: Insert 0x825083E0 cuts the current channel alone).
+    Channel<BrightnessKey, OverrideSelector> brightness; // ICE channel 18
+    Channel<ContrastKey, OverrideSelector> contrast;     // 19
+    Channel<SaturateKey, OverrideSelector> saturation;   // 21
+    Channel<TintKey, OverrideSelector> tint;             // 22
 };
 
 enum class CameraType { follow = 0, tripod = 1, free = 2, game = 3 }; // eReplayCameraType
@@ -145,9 +168,15 @@ struct ReplayPad {
 
 class ReplayEditorScreen final : public RetailScreen {
 public:
-    ReplayEditorScreen(std::shared_ptr<const AptMovieContext>, ReplayModel&);
+    // skate_create: the Skate.Create DLC product "CCF0007" is granted (sub_82518AD0: unlockable category 12 DLC_PRODUCT from the
+    // pack's data/unlocks/*.unlock). TU3 then runs a different editor throughout: OnEnter 0x826102A8 loads screen 71
+    // replay2/replay_editor3 (else 72 replay_editor2), help 0x82616AD0 screen 74 replay_help2 (else 73), and every
+    // `sub_82518AD0(.., "CCF0007")` branch below (channels on Y, the Camera / Speed / Shake / colour panels, X = the editor
+    // menu, B = the quit popup). The host passes the movie that matches.
+    ReplayEditorScreen(std::shared_ptr<const AptMovieContext>, ReplayModel&, bool skate_create = false);
+    const bool skate_create;
     ConfirmPopup* popup_screen = nullptr; // popup/sk8popup (OpenPopup)
-    RetailScreen* help_screen = nullptr;  // replay2/replay_help (FE state 13)
+    RetailScreen* help_screen = nullptr;  // replay2/replay_help (FE state 13), replay_help2 with Skate.Create
     std::function<const AptTextureBinding*(std::string_view)> marker_textures; // marker_default / _glow, key_default / _glow
 
     void pad(const ReplayPad&, double seconds); // one display frame of pad input (FE ReceiveInput + OnUpdate, BE SimUpdate / UpdateCameras)
@@ -160,6 +189,10 @@ public:
 
     const replay::Take& take() const { return take_; }
     int mode() const { return mode_; }
+    int channel_tab() const { return tab_; }                           // BE+620 (Skate.Create; 0 = Camera otherwise)
+    // Replay Mode (menu id 4, popup callback 0x82615728): [0] green screen, [1] player visible, [2] skaters visible. Each pick posts
+    // the flag flipped (Hermes 0x6BD9CB5A / 0xF81BE84E / 0x02217C9B, handlers 0x8279EBD8 / 0x8279EC38 / 0x8279EC98 store it in RenderMan).
+    const std::array<bool, 3>& replay_mode_flags() const { return replay_mode_; }
     int help_mode_value() const;                                       // GetHelpMode 0x82613FE8 (replay_help pages)
     bool camera_edit_active() const { return camera_edit_active_; }   // byte_83037414: collision on
     replay::CameraPose camera_pose(const replay::Avatars&) const;
@@ -179,6 +212,12 @@ private:
     void key(int keycode);                   // FrontEndState_Replay2::ReceiveInput 0x826127B8 (FE keycode 0..55)
     void timeline_key(int keycode);           // ProcessEditTimeLineInput 0x82612C28 / instant variant 0x82613988
     void effects_key(int keycode);            // 0x82612038 (stock)
+    void effects_key_create(int keycode);     // 0x82612328 (Skate.Create)
+    void editor_menu();                       // 0x82614F38: the editor menu popup (the quit popup when it has nothing to offer)
+    void quit_or_menu();                      // 0x82614E58: Skate.Create the quit popup, else the editor menu
+    void quit_popup();                        // ID_REPLAY_EDITOR_QUIT No / Yes (callback 0x82616798)
+    void reset_channels(bool all);            // 0x82C7F728: every key deleted, one fresh interval (the current channel / all)
+    void apply_channel(bool soft);            // 0x82507438 Skate.Create branch: the current channel's value at the cursor
     void set_mode(int mode);                  // ReplayEditorBackEnd::SetCurrentEditorMode 0x82508930
     void movie_state(int state);
     void refresh_cursor();                    // RefreshCursor 0x826144C0
@@ -225,6 +264,14 @@ private:
     float zoom_delta_ = 0.f;                   // ST+120 (applied by the FE through UpdateCameraZoom)
     int edit_index_ = 0;                       // +0x198 / GetEditIndex (internal 0..8)
     int speed_ = 100, shake_ = 0;              // +0x19C / +0x1B8
+    // Skate.Create (ReadEffects 0x825079A0 / the steps 0x8250AB28 / 0x8250ADF8): the channel tab, the colour values, the tint row
+    int tab_ = 0;                              // +620: 0 Camera, 1 Speed, 2 Shake, 3 Brightness, 4 Contrast, 5 Saturate, 6 Tint
+    int brightness_ = 0, saturation_ = 0, contrast_ = 10; // +416 (x100, -100..100) / +420 (x100, 0..100) / +424 (x10, 10..30)
+    std::array<int, 4> tint_{};                // +624..+636 R G B A (x255, 0..250 in steps of 25)
+    int tint_row_ = 0;                         // +640 (0..3)
+    // Replay Mode: RenderMan +0x347AC green screen, +0x347B4 player visible, +0x347B0 skaters visible. The RenderMan ctor 0x827FDAE8
+    // sets 0 / 1 / 1; the editor's entry and exit do not reset them (they persist for the process, RECOVERED).
+    std::array<bool, 3> replay_mode_{false, true, true};
     int marker_ = 0;                           // +508 (0 none, 1 clip, 2 key, 3 reset, 4 out of bounds)
     bool show_markers_ = false;                // +0x23C
     bool camera_edit_active_ = false;          // byte_83037414
