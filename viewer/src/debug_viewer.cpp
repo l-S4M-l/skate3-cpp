@@ -3394,6 +3394,8 @@ void DebugViewer::set_park_items(const render::FrameParams::ParkItems& items) { 
 void DebugViewer::set_world_skatepark(bool skatepark) { impl_->world_skatepark = skatepark; }
 void DebugViewer::hold_collision_changes(std::function<void()> wait) { impl_->collision_readers.push_back(std::move(wait)); }
 void DebugViewer::set_dynamic_collision(std::vector<Triangle> t, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies) { impl_->wait_collision_readers(); impl_->world->set_dynamic(std::move(t), std::move(bodies)); }
+void DebugViewer::set_dynamic_collision(std::vector<Triangle> t, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies, const CollisionWorld::PrebuiltTree* prebuilt) {
+    impl_->wait_collision_readers(); impl_->world->set_dynamic(std::move(t), std::move(bodies), prebuilt); }
 bool DebugViewer::move_dynamic_collision(std::uint32_t first, std::span<const Triangle> t) { impl_->wait_collision_readers(); return impl_->world->move_dynamic(first, t); }
 const assets::SkateMap* DebugViewer::park_model(std::uint64_t arena) const {
     const auto it = impl_->park_models.find(arena);

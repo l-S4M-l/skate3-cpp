@@ -313,6 +313,9 @@ endif()
 # two-bone solves, interpolation / inverse; skips with exit 0 when absent).
 # ==== retail object moving ==== TU3 PhysState_OffBoard_Pushing units (offboard_pushing.hpp: ComputeTargetHandIK 82D45D30, the hand
 # blend 82D46218 / 82D463D8, CalculateSkeletonPosition 82D46610); --stock checks the TU3 keys in db.big (skips without it).
+add_executable(skate3_dmo_marker_tests dmo_marker_tests.cpp) # ==== object dropper ==== the session marker's objects (dmo_marker.hpp)
+target_link_libraries(skate3_dmo_marker_tests PRIVATE skate3_assets skate3_core)
+add_test(NAME dmo_marker_units COMMAND skate3_dmo_marker_tests)
 add_executable(skate3_offboard_pushing_tests offboard_pushing_tests.cpp)
 target_link_libraries(skate3_offboard_pushing_tests PRIVATE skate3_anim_host skate3_core)
 add_test(NAME offboard_pushing_units COMMAND skate3_offboard_pushing_tests)
@@ -623,6 +626,13 @@ if(NOT SKATE3_SCORING_TU3_IMAGE)
 endif()
 if(EXISTS "${SKATE3_SCORING_DB}" AND (_scoring_image_built OR EXISTS "${SKATE3_SCORING_TU3_IMAGE}"))
   add_test(NAME scoring_retail_vault COMMAND skate3_scoring_retail_tests "${SKATE3_SCORING_DB}" "${SKATE3_SCORING_TU3_IMAGE}")
+endif()
+# ==== vari fix ==== the PhysOut -> scoring adapter (score_feed.hpp): the scorer reads the previous animation tick's packet, as
+# TU3's physics tick does; goofy fakie-out-of-a-manual dark catches against the console numbers (1,182 / 1,148).
+add_executable(skate3_score_feed_tests score_feed_tests.cpp)
+target_link_libraries(skate3_score_feed_tests PRIVATE skate3_core skate3_assets skate3_anim_host)
+if(EXISTS "${SKATE3_SCORING_DB}" AND (_scoring_image_built OR EXISTS "${SKATE3_SCORING_TU3_IMAGE}"))
+  add_test(NAME score_feed_goofy_dark_catch COMMAND skate3_score_feed_tests "${SKATE3_SCORING_DB}" "${SKATE3_SCORING_TU3_IMAGE}")
 endif()
 # ==== Party Play ==== Hall of Meat's bail bonus (hom_bail.hpp) on the retail scoring_wipeouts curves
 add_executable(skate3_hom_bail_tests hom_bail_tests.cpp)

@@ -257,6 +257,8 @@ struct ModuleImpl {
     bool just_landed = false, sketchy = false, clean = false, wiped_out = false, went_offboard = false, ran_out = false,
          landed_ok = false, reward_pending = false, held = false;                         // +0x1C4C.. +0x1C5D
     int reward_frames = 0;                                                                // +0x1C58
+    // ==== clean bonus HUD (port only) ==== a landed air was rewarded this tick; the HUD numbers of a same-tick bank.
+    bool air_rewarded_now = false, display_hold = false; int hold_sequence = 0, hold_line = 0;
 
     // ---------------- Sequence (82DA4728)
     bool seq_in = false, seq_completed = false, seq_begun = false; // flags bit 31 / 30 / 29
@@ -428,6 +430,7 @@ struct ModuleImpl {
         // The HUD backend copies these only when the finished air has just_landed (sub_82773C00): a wipeout or runout
         // during the reward delay leaves the previous flags. tap carries just_landed for the HUD.
         if (just_landed) { m.state_.landing_clean = clean; m.state_.landing_sketchy = sketchy; }
+        air_rewarded_now = just_landed && landed_ok; // ==== clean bonus HUD ====
         emit(EventType::air_rewarded, kInvalidId, seq - before, scalar, just_landed);
         m.events_.back().landed_ok = landed_ok; // the output's +0x2686 (cMsgAirCompleted Wipedout = !landed_ok)
         reward_pending = false; reward_frames = 0; air = 0.f; pending = 0.f;
@@ -1275,6 +1278,13 @@ struct ModuleImpl {
         if (seq_completed) {
             reward_air_sequence();
             const float raw = ((pending + air) + seq);
+            if (air_rewarded_now && !just_entered_wipeout && !running_out) { // ==== clean bonus HUD ==== FillPhysOut's sum, pre-bank
+                display_hold = true;
+                // ==== HUD multiplier ==== the number the HUD shows: Scoring2 +0x24 (82DA42D0..4324), at the multiplier this
+                // combo banks at (the bank below may raise it)
+                hold_sequence = fctiwz((multiplier_active ? multiplier : kOne) * (((trick + pending) + air) + seq));
+                hold_line = fctiwz(line);
+            }
             const float points = scale >= kOne ? raw : raw * scale;
             float mult = kOne;
             const float old_multiplier = multiplier;
@@ -1340,6 +1350,7 @@ struct ModuleImpl {
         m.state_.hud = {}; // PhysOut is copied from its default every tick (sub_82DE53F0)
         seq_active.clear();
         trick = 0.f; banked = 0.f; initial_sequence = fctiwz(seq);
+        air_rewarded_now = display_hold = false; // ==== clean bonus HUD ====
         manage_collector();
         update_collector();
         check_air_reward();
@@ -1369,7 +1380,14 @@ struct ModuleImpl {
         s.hud_points = static_cast<int>(static_cast<std::uint32_t>(s.sequence_points) + static_cast<std::uint32_t>(s.trick_points));
         s.hud_sequence_score = static_cast<float>(s.hud_points);
         const float mult = multiplier_active ? multiplier : kOne;
-        s.pre_multiplied_hud_score = static_cast<float>(fctiwz(mult * (((trick + pending) + air) + seq)));
+        const int multiplied = fctiwz(mult * (((trick + pending) + air) + seq));
+        s.pre_multiplied_hud_score = static_cast<float>(multiplied);
+        // ==== HUD multiplier (2026-12-04) ==== the trick HUD's active number is Scoring2 +0x24, the combo times the multiplier
+        // in play (RECOVERED: PhysOutModule_Hud::Update 82775750 copies +0x24 to TricksBackEnd +0x90, which GetGeneralInfo
+        // 825C2D90 hands the movie as [0] / [1]), not the plain hud_points: at x2 / x3 the number on screen is two / three
+        // times the points and the bank adds that same number to the line. Equal to hud_points when the multiplier is off.
+        s.display_sequence_points = display_hold ? hold_sequence : multiplied;  // ==== clean bonus HUD ====
+        s.display_line_points = display_hold ? hold_line : s.line_points_int;
         s.multiplier = multiplier;
         s.line_points = line_timer.points; s.line_seconds = line_timer.points / t.LineTimerPointsPerSecond;
         s.momentum_points = momentum.points; s.momentum_seconds = momentum.points / t.MomentumMeterPointsPerSecond;
