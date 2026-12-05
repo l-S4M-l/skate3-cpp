@@ -22,6 +22,8 @@
 //  * Gain (CalcVolume 824A0118): SFXObj_Music volume output for GetMusicVolType 824A02E0 / 32767 x the song's
 //    playlist volume. ipod_playlist (channel map 0) -> type FrontEnd (5); the player state -> MusicPlayer (6).
 //    The user's music volume reaches it through MixMap Master input 1 (the host writes it, set_music_inputs).
+//  * The DJ songs (world.mpf, DJ zones) follow the score multiplier: UpdateInteractiveMusic 8249D578's aud_interactive tables
+//    take them to their second mix, x3 plays the song's stinger first (event 0x162EA22); set_combo / update_interactive / update_x3.
 //  * Song info (MusicCore::GetSongInfo 82D147F8): localized "IPOD_<NAME>_ARTIST|_TITLE|_ALBUM", fallbacks
 //    "#Unknown Artist" / "#Unknown Title" / "#Unknown Album".
 // HOST / PROVISIONAL: the stream is decoded at install time and played by MusicStream; the RNG is std::mt19937, not
@@ -88,6 +90,7 @@ public:
         ipod_playlist_ = load_playlist(db, "ipod_playlist");
         if (ipod_playlist_.songs.empty()) throw std::runtime_error("aud_playlists ipod_playlist is empty");
         challenge_playlist_ = load_playlist(db, "challenge_playlist");
+        load_interactive(db); // the DJ controller's multiplier tables
         // Music-zone playlists (aud_emitter 442A158E27F2B5AD -> aud_playlists): the iPod-type ones (IPodSongInfo songs).
         const auto playlists = assets::attrib_hash64("aud_playlists");
         for (const auto& c : db.collections()) {
@@ -325,16 +328,16 @@ public:
     // all_outdoor) only once the skater holds 30 km/h (aud_interactive 6AAE7EF9) for 5 updates (B3FCF82E); with no zone the
     // default ipod_playlist comes back (EnvironmentTrigger INVALID). A DJ song: PATH_setnamedvalue "dj" = its 1-based index
     // in the DJINTERACTIVE list, event 0x15EEFA7 = the dj-th start marker of world.mpf section 1 (sounds-pathfinder-events.md).
-    // The DJ controller (UpdateInteractiveMusic 8249D578, aud_interactive `nomultiplier`): 15; 21 after 3 s bailed (5F983C4C /
-    // 3719859F); the port has no combo multipliers (x1.5 / x2 / x3 tables not used).
+    // The DJ controller (UpdateInteractiveMusic 8249D578): the combo multiplier's aud_interactive table (set_combo, update_interactive)
+    // picks it; above 75 every world.mpf node branches to the song's second mix, so any multiplier plays that mix. x3 also fires
+    // the "big moment" (update_x3): the song's x3 stinger, then its second mix.
     void set_zone(std::optional<std::pair<std::uint64_t, float>> zone, float speed_kmh = 0.f, bool bailed = false, float dt = 1.f / 60.f) {
         zone_inside_ = zone && zone->second <= 0.f;
         if (!zone) zone_latched_ = false; else if (zone_inside_) zone_latched_ = true;
         race_speed_kmh_ = speed_kmh; race_bailed_ = bailed; // (the race intensity reads them in update)
-        // DJ controller
-        bail_timer_ = bailed ? bail_timer_ + dt : 0.f;
-        dj_controller_ = bailed && bail_timer_ >= 3.f ? 21 : 15;
+        update_interactive(bailed, dt);
         if (on_world_ && state_ != kRace) controller_ = dj_controller_;
+        update_x3(dt);
         const Playlist* want = zone_;
         if (!zone) want = nullptr;
         else if (zone_inside_) if (const auto it = zone_playlists_.find(zone->first); it != zone_playlists_.end()) want = &it->second;
@@ -393,11 +396,70 @@ public:
         stream_->clear();
         on_world_ = true; on_game_ = false;
         controller_ = dj_controller_;
-        song_id_ = id;
+        song_id_ = id; dj_index_ = k; last_world_node_ = -1;
         node_ = world_.next(*start, controller_).value_or(0xFFFF);
         last_gain_ = -1.f;
         std::cout << "MUSIC DJ song " << k << ' ' << dj_songs_[static_cast<std::size_t>(k)].name << " (" << std::hex << id << std::dec
                   << ") controller " << controller_ << " volume " << song_volume_ << '\n';
+        pump();
+    }
+    // ---- the combo multiplier (user 2026-12-05: "Freeroam music should switch to the song's remix when entering 3x score mode, as
+    // it does in Skate 3"). `flags` = the word TU3's audio reads at game + 0x2F0D0 (0x8000 x1.5, 0x4000 x2, 0x2000 x3), `score` =
+    // the line's score (the boost thresholds; INFERRED: TU3 remembers +0xA4 of its player record). Once per frame, before set_zone.
+    void set_combo(std::uint32_t flags, int score) { combo_flags_ = flags; combo_score_ = score; }
+    // UpdateInteractiveMusic 8249D578 (RECOVERED, sounds-music-modes-tu3.md 3.1): the aud_interactive collection the multiplier
+    // picks (x3 times3, else x2 times2, else x1.5 times15, else nomultiplier); a drop back to nomultiplier waits until the hold and
+    // boost timers have run out. On a change: the hold timer, the score remembered, the controller a random pick in the base range.
+    // Then, with a boost threshold, a line score that many points past the remembered one takes a boost controller, held while it
+    // stays past and the boost time after. Bailed with no multiplier: the calm controller (21) after 3 s. NOT ported: TU3's
+    // `P+0x94 & 0x20` case (also 21; the flag's meaning is unknown).
+    void update_interactive(bool bailed, float dt) {
+        int want = combo_flags_ & 0x2000u ? 3 : combo_flags_ & 0x4000u ? 2 : combo_flags_ & 0x8000u ? 1 : 0;
+        hold_timer_ -= dt; boost_timer_ -= dt;
+        if (want == 0 && interactive_index_ != 0 && (hold_timer_ > 0.f || boost_timer_ > 0.f)) want = interactive_index_;
+        const int was = dj_controller_;
+        if (bailed && want == 0) { bail_timer_ += dt; if (bail_timer_ >= calm_after_) dj_controller_ = calm_controller_; }
+        else {
+            bail_timer_ = 0.f;
+            const auto& t = interactive_[static_cast<std::size_t>(want)];
+            if (want != interactive_index_) {
+                interactive_index_ = want; hold_timer_ = t.hold; boost_timer_ = 0.f; boosted_ = false; combo_base_score_ = combo_score_;
+                base_controller_ = pick(t.base_min, t.base_max); dj_controller_ = base_controller_;
+            } else if (t.boost_delta >= 0 && combo_score_ - combo_base_score_ >= t.boost_delta) {
+                if (!boosted_) { boosted_ = true; dj_controller_ = pick(t.boost_min, t.boost_max); }
+                boost_timer_ = t.boost_hold;
+            } else if (boost_timer_ <= 0.f) { boosted_ = false; dj_controller_ = base_controller_; }
+        }
+        if (dj_controller_ != was && on_world_)
+            std::cout << "MUSIC DJ controller " << dj_controller_ << " (" << kInteractiveNames[static_cast<std::size_t>(interactive_index_)]
+                      << (boosted_ ? ", boost" : "") << "): " << (dj_controller_ > 75 ? "second mix" : "first mix") << '\n';
+    }
+    // The x3 "big moment" (8249C9E8, RECOVERED): W2 bit 0x2000 while a DJ song plays, latched, again only after the aud_interactive
+    // timer (10 s) -> world.mpf event 0x62EA22 (sounds-pathfinder-events.md): BRANCHTO STOP-FIRST (a hard cut), the song's
+    // section-2 stinger (its one sample), then the IF block of that stinger's start marker queues node D_k in the song's second-mix
+    // half, and the controller's branching goes on from there. The port runs no PATH events: the 25 D_k are the event's (decoded).
+    // INFERRED: the latch clears when x3 ends.
+    void update_x3(float dt) {
+        x3_timer_ -= dt;
+        if (!(combo_flags_ & 0x2000u)) { x3_latched_ = false; return; }
+        if (x3_latched_ || x3_timer_ > 0.f || !on_world_ || state_ != kEnvironment || !song_id_ || node_ < 0 || paused_) return;
+        x3_latched_ = true; x3_timer_ = x3_rearm_;
+        static constexpr std::array<std::uint16_t, 25> resume{183, 393, 693, 897, 1082, 1328, 1556, 1680, 1808, 2223, 2362, 2746, 2943,
+                                                              3175, 3371, 3579, 3777, 3920, 4065, 4326, 4604, 4905, 5018, 5481, 5744};
+        if (dj_index_ < 1 || dj_index_ > static_cast<int>(resume.size())) return;
+        const auto stinger_start = world_.nth_start(2, static_cast<std::uint32_t>(dj_index_));
+        const auto stinger = stinger_start ? world_.next(*stinger_start, controller_) : std::nullopt;
+        const auto to = resume[static_cast<std::size_t>(dj_index_ - 1)];
+        if (!stinger || *stinger >= world_.nodes().size() || to >= world_.nodes().size()) return;
+        const auto& node = world_.nodes()[*stinger];
+        if (node.start() || node.end() || node.index >= 0xFFFC) return;
+        auto pcm = library_.segment("world", node.index);
+        if (!pcm) return;
+        stream_->clear();
+        stream_->queue({std::move(pcm), ++queued_tag_});
+        node_ = to; repeat_node_ = -1; last_world_node_ = -1;
+        std::cout << "MUSIC x3 big moment: DJ song " << dj_index_ << " stinger (world.mpf node " << *stinger << "), then node " << to
+                  << " (second mix), controller " << controller_ << '\n';
         pump();
     }
     bool zone_inside() const { return zone_inside_; }
@@ -454,6 +516,49 @@ private:
     bool race_finished_{}, race_bailed_{};
     int controller_{}, dj_controller_{15}, dj_gate_{};
     float bail_timer_{};
+    // ---- the combo multiplier's DJ controller (update_interactive / update_x3): aud_interactive nomultiplier / times15 / times2 /
+    // times3, read from db.big (load_interactive); these defaults are the shipped values (sounds-music-modes-tu3.md 3.1)
+    struct Interactive { float hold{}; int base_min{}, base_max{}, boost_delta{-1}, boost_min{}, boost_max{}; float boost_hold{}; };
+    static constexpr std::array<std::string_view, 4> kInteractiveNames{"nomultiplier", "times15", "times2", "times3"};
+    std::array<Interactive, 4> interactive_{{{3.f, 15, 15, -1, 0, 0, 0.f}, {10.f, 77, 77, 1500, 76, 76, 20.f},
+                                             {10.f, 112, 112, 1000, 115, 115, 5.f}, {5.f, 111, 127, -1, 0, 0, 0.f}}};
+    std::uint32_t combo_flags_{};
+    int combo_score_{}, combo_base_score_{}, interactive_index_{}, base_controller_{15}, calm_controller_{21}, dj_index_{}, last_world_node_{-1};
+    float hold_timer_{}, boost_timer_{}, calm_after_{3.f}, x3_rearm_{10.f}, x3_timer_{};
+    bool boosted_{}, x3_latched_{};
+    int pick(int lo, int hi) { return hi > lo ? std::uniform_int_distribution<int>(lo, hi)(rng_) : lo; }
+    // aud_interactive's fields by the low 32 bits of their keys (the names are not known): the class's schema gives the full key
+    void load_interactive(const assets::AttribDatabase& db) {
+        const auto* cls = db.find_class(assets::attrib_hash64("aud_interactive"));
+        if (!cls) { std::cout << "MUSIC aud_interactive not in db.big: the shipped DJ controller values\n"; return; }
+        const auto key = [&](std::uint32_t low) -> std::uint64_t {
+            for (const auto& f : cls->fields) if (static_cast<std::uint32_t>(f.key) == low) return f.key;
+            return 0; };
+        const auto value = [&](const assets::AttribCollection& c, std::uint32_t low) -> const assets::AttribValue* {
+            const auto k = key(low); if (!k) return nullptr;
+            const auto r = db.resolve_field(c, k);
+            return r && r->value && r->value->raw.size() >= 4 ? r->value : nullptr; };
+        const auto as_float = [&](const assets::AttribCollection& c, std::uint32_t low, float& out) { if (const auto* v = value(c, low)) out = v->as_float(); };
+        const auto as_int = [&](const assets::AttribCollection& c, std::uint32_t low, int& out) { if (const auto* v = value(c, low)) out = v->as_int32(); };
+        for (std::size_t i = 0; i < interactive_.size(); ++i) {
+            const auto* c = db.find_collection("aud_interactive", kInteractiveNames[i]);
+            if (!c) continue;
+            auto& t = interactive_[i];
+            as_float(*c, 0x1736FF76u, t.hold); as_int(*c, 0x91AAD6E0u, t.base_min); as_int(*c, 0xB071CF70u, t.base_max);
+            as_int(*c, 0xEB6442E6u, t.boost_delta); as_int(*c, 0xBA83BFC9u, t.boost_min); as_int(*c, 0x40C6EC88u, t.boost_max);
+            as_float(*c, 0xE9712589u, t.boost_hold);
+            if (i == 0) { as_int(*c, 0x5F983C4Cu, calm_controller_); as_float(*c, 0x3719859Fu, calm_after_); as_float(*c, 0xCDF8A8BDu, x3_rearm_); }
+        }
+        base_controller_ = dj_controller_ = interactive_[0].base_min;
+        std::cout << "MUSIC aud_interactive:";
+        for (std::size_t i = 0; i < interactive_.size(); ++i) {
+            const auto& t = interactive_[i];
+            std::cout << ' ' << kInteractiveNames[i] << " base " << t.base_min << '-' << t.base_max << " hold " << t.hold << " s";
+            if (t.boost_delta >= 0) std::cout << " boost +" << t.boost_delta << " -> " << t.boost_min << '-' << t.boost_max << " for " << t.boost_hold << " s";
+            std::cout << ';';
+        }
+        std::cout << " calm " << calm_controller_ << " after " << calm_after_ << " s bailed, x3 again after " << x3_rearm_ << " s\n";
+    }
     std::unordered_map<std::uint64_t, Playlist> zone_playlists_;
     const Playlist* zone_{};
     bool zone_inside_{}, zone_latched_{};
@@ -617,6 +722,10 @@ private:
                 auto pcm = library_.segment(set, n.index);
                 if (!pcm) { std::cout << "MUSIC missing segment " << set << '/' << n.index << '\n'; node_ = -1; break; }
                 stream_->queue({std::move(pcm), ++queued_tag_});
+                // a DJ song's sample chain jumps to the other mix's chain (the controller crossed 75): the log says so
+                if (on_world_ && last_world_node_ >= 0 && node_ != last_world_node_ + 1)
+                    std::cout << "MUSIC DJ mix switch: world.mpf node " << last_world_node_ << " -> " << node_ << " (controller " << controller_ << ")\n";
+                if (on_world_) last_world_node_ = node_;
             }
             const int decision = n.index == 0xFFFE ? static_cast<int>(rng_() & 0x7Fu) : controller_;
             const auto next = project.next(static_cast<std::uint16_t>(node_), decision);

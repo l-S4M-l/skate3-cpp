@@ -1,3 +1,13 @@
+DJ MUSIC FOLLOWS THE SCORE MULTIPLIER, FROM THE COMMUNITY EDITION (2026-12-05, branch `music-x3-remix` from cpp main fa188317,
+  worktree ..\.CLAUDE WORKSPACES\skate3-cpp-music-x3; CE main 8b389d06 / d5631238; user: "Yes, cpp too"). Details:
+  research/SOUND_PROGRESS.md 2026-12-05.
+- viewer/src/music_system.hpp: update_interactive (TU3 UpdateInteractiveMusic 8249D578, aud_interactive tables from db.big) takes a
+  DJ song (world.mpf, DJ zones) to its second mix with any score multiplier; update_x3 (event 0x162EA22) plays the x3 stinger, then
+  the second mix. main.cpp feeds set_combo (multiplier word + line score); SKATE3_TEST_COMBO takes "<hex>@<from>-<to>".
+- The pause menu keeps the music playing (TU3's FrontEndTrigger: PauseMenu = InGame; the user: "Keep retail").
+- RUN: hidden University run (x3 forced 900-1200): stinger node 5866, then 5018, back after the hold. ctest -E world_query_candidate 226/226.
+- State: merged into cpp main on the user's "Yes, cpp too" (2026-12-05). Not pushed.
+
 MANUALS RULE FROM THE COMMUNITY EDITION (2026-12-05, CE main session; branch `retail-ports`, after 1be91fa2; user: "Yes, port it"
   to "Also port the Spot Battle manuals rule to cpp?").
 - RECOVERED (TU3 8256C840 at a challenge activity's start, 8256CAB0 at its end, native 828443F8): a challenge whose global data sets
