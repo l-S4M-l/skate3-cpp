@@ -1,3 +1,18 @@
+MANUALS RULE FROM THE COMMUNITY EDITION (2026-12-05, CE main session; branch `retail-ports`, after 1be91fa2; user: "Yes, port it"
+  to "Also port the Spot Battle manuals rule to cpp?").
+- RECOVERED (TU3 8256C840 at a challenge activity's start, 8256CAB0 at its end, native 828443F8): a challenge whose global data sets
+  the Bool Hash_0661A17AA0E5C774 puts it in every player's manuals_are_connectors; the end sets them back to true. Set false: the
+  base game's plain Spot Battles (Library Exit ...) and the career's Own the Spot, so a landed trick banks after its landing even
+  into a manual; set true: the 1-Ups, Aletown Alley; not set: Session Spots, DLC spots (Maloof Edge), S.K.A.T.E., Hall of Meat.
+- Port (CE 6e54d32b): missions ChallengeDatabase::set_field / manuals_are_connectors (field_key reads "Hash_<hex>" names);
+  ChallengeGame::manuals_are_connectors + ChallengeManager.SetManualsAreConnectors now acts (was a no-op); Party Play host and the
+  career ChallengeBridge apply the rule at the start and back to true at the end; ScoreFeed::manuals_are_connectors -> FrameInput
+  (main.cpp: Party Play's and the bridge's rule). Challenge lab `--manuals`; ctests manuals_rule_ots_univ_04_ol (off),
+  manuals_rule_ots_univ_10_ol (not set), manuals_rule_1up_univ_02 (on). Left out: CE's online round host, custom-map boxes,
+  the lab's --all-fields and its scripted-sequence changes.
+- Checks: worktree ctest 228 / 228; hidden Party Play at Library Exit (--party-play ots_univ_04_ol:default,default, Easy, scratch
+  profile): "PARTY_PLAY manuals do not keep a combo going", clean shutdown, validation_messages=0. NOT played by hand.
+
 RETAIL FIXES FROM THE COMMUNITY EDITION: SCORE PARITY + VARI FIX, OBJECT DROPPER / PARK EDITOR (2026-12-05, CE main session;
   branch `retail-ports`, worktree ..\.CLAUDE WORKSPACES\skate3-retail-ports, from main 73f14711; user: "yk the points fix youve
   done the "vari fix" can you also add all that to the skate cpp build as thats retail related ... while your there do the skate
