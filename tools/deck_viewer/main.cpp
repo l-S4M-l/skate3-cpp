@@ -8772,6 +8772,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!score_localize_bound){score_localize_bound=true;auto* screen=menu->trick_display_screen();score_feed.set_localize([screen](std::string_view key){return screen->localize(key);});}
                     score_feed.set_units(menu->game_settings().units); // ProfileBackEnd +0xA8 for "{0:distance.N}" (ProcessDistance 824FE848)
                     assets::TrickDisplayEvents events{};
+                    { // ==== manuals connect ==== the running challenge's rule for manuals (TU3 8256C840 / SetManualsAreConnectors 828443F8)
+                        bool manuals=true;
+#if defined(SKATE3_HAS_MISSIONS)
+                        manuals=manuals&&(!(party&&party->running())||party->manuals_connect()); // Party Play: the challenge's rule (Library Exit: off)
+#endif
+#if defined(SKATE3_HAS_CHALLENGE)
+                        manuals=manuals&&(!challenge_bridge||challenge_bridge->manuals_connect()); // a career challenge's rule (Own the Spot: off)
+#endif
+                        score_feed.manuals_are_connectors=manuals;
+                    }
                     if(score_feed.tick(out,frame,hud_input,events))menu->trick_display_screen()->publish(hud_input,events);
                     if(hom_bonus){ // ==== Party Play ==== Hall of Meat's bail bonus, once per game tick (WipeoutScorer::Update 82DAE4F0)
                         const auto& in=score_feed.last_input();

@@ -214,6 +214,11 @@ public:
                 }
             const auto off = self_->field("SpawnOffboard");
             spawn_on_board_ = !(off && off->truthy());
+            // ==== manuals connect ==== the challenge's own rule for manuals (sm::ChallengeDatabase::manuals_are_connectors, TU3
+            // 8256C840): a plain Spot Battle (Library Exit ...) banks a landed trick after its landing even into a manual; the
+            // Session Spots and the DLC spots (Maloof Edge ...) do not set it, and a manual keeps the combo going
+            manuals_rule_ = db_->manuals_are_connectors(challenge_);
+            if (manuals_rule_) log.push_back(std::string("PARTY_PLAY manuals ") + (*manuals_rule_ ? "keep" : "do not keep") + " a combo going (the challenge's rule)");
             restart();
             log.push_back("PARTY_PLAY started " + challenge + " (graph " + challenge_.graph + ", type " + std::to_string(challenge_.type) + ") with " +
                           std::to_string(players_.size()) + " players; " + std::to_string(index_.groups) + " mission groups, " +
@@ -234,6 +239,7 @@ public:
         // has the bail presentation on without a Lua call (research/PARTY_PLAY.md section 15)
         context_->hom_visuals = challenge_.type == 31 || challenge_.type == 33;
         runtime_ = std::make_unique<sm::ChallengeRuntime>(db_->graph(challenge_), self_, challenge_.key);
+        manuals_.fill(manuals_rule_.value_or(true)); // ==== manuals connect ==== the activity starts: every player's row takes the rule
         sm::register_challenge_natives(*runtime_, *this, *context_);
         for (auto& l : runtime_->take_log()) log.push_back("PARTY_PLAY " + l);
         delayed_.clear();
@@ -378,7 +384,13 @@ public:
         if (finished() && !finished_reported_) { finished_reported_ = true; log.push_back("PARTY_PLAY challenge complete (winner " + std::to_string(context_->winner) + ")"); }
     }
 
+    // ==== manuals connect ==== whether the skater on show keeps a combo going through a manual (the scoring's
+    // manuals_are_connectors): the challenge's rule from its start (manuals_rule_), changed by ChallengeManager.SetManualsAreConnectors
+    bool manuals_connect() const { return shown_ >= 0 && shown_ < 4 ? manuals_[static_cast<std::size_t>(shown_)] : manuals_[0]; }
+
     // ---- sm::ChallengeGame
+    // ChallengeManager.SetManualsAreConnectors 0x828443F8: the player's row byte +0x74 (RECOVERED: stb of the bool argument)
+    void manuals_are_connectors(int player, bool on) override { if (player >= 0 && player < 4) manuals_[static_cast<std::size_t>(player)] = on; }
     int player_count() const override { return static_cast<int>(players_.size()); }
     std::string player_name(int id) const override { return id >= 0 && id < player_count() ? players_[static_cast<std::size_t>(id)].name : std::string(); }
     int input_player() const override { return input_; }
@@ -745,6 +757,8 @@ private:
     int shown_ = -1, input_ = 0;
     std::array<float, 3> position_{};
     bool position_valid_ = false, spawn_on_board_ = true, finished_reported_ = false;
+    std::optional<bool> manuals_rule_;              // ==== manuals connect ==== the challenge's rule (nullopt: it sets none)
+    std::array<bool, 4> manuals_{true, true, true, true}; // each player's row byte +0x74 while the challenge runs
     bool in_air_ = false, wiping_ = false, wipeout_over_ = false;
     int air_first_ = -1, bones_ = -1;
     std::uint64_t frame_ = 0;

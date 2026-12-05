@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::vector<std::filesystem::path> dlc;
-    bool list = false, trace = false, auto_play = false;
+    bool list = false, trace = false, auto_play = false, manuals = false;
     std::string fields, script, spatial;
     int party = 0, party_all = 0, rematches = 0, frames = 60 * 60 * 20; // 20 min: 4-player Spot Battles with TU3's fades run ~16
     for (int i = 3; i < argc; ++i) {
@@ -54,6 +54,7 @@ int main(int argc, char** argv) {
         else if (a == "--list") list = true;
         else if (a == "--trace") trace = true;
         else if (a == "--auto") auto_play = true;
+        else if (a == "--manuals") manuals = true;
         else if (a == "--spatial" && i + 1 < argc) spatial = argv[++i];
         else if (a == "--fields" && i + 1 < argc) fields = argv[++i];
         else if (a == "--party" && i + 1 < argc) party = std::stoi(argv[++i]);
@@ -111,6 +112,12 @@ int main(int argc, char** argv) {
         if (!ch) { std::cerr << "no challenge " << argv[2] << '\n'; return 1; }
         std::cout << "CHALLENGE " << ch->name << " graph=" << ch->graph << " type=" << ch->type << " title=" << ch->title_id
                   << " world=" << ch->world << " start=" << ch->start_locator << '\n';
+        if (manuals) { // --manuals: the challenge's rule for manuals (ChallengeDatabase::manuals_are_connectors, TU3 8256C840)
+            const auto rule = db.manuals_are_connectors(*ch);
+            std::cout << "MANUALS " << (rule ? (*rule ? "on: a manual keeps a combo going" : "off: a landed trick banks after its landing")
+                                             : "not set: a manual keeps a combo going") << '\n';
+            return 0;
+        }
         const auto graph = db.graph(*ch);
         std::size_t handlers = 0;
         for (const auto& s : graph.states) {

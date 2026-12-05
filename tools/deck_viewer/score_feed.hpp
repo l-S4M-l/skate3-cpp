@@ -117,6 +117,9 @@ public:
     }
     bool loaded() const { return module_ != nullptr; }
     const scoring::ScoreModule& module() const { return *module_; }
+    // ==== manuals connect ==== ChallengeManager.SetManualsAreConnectors / the running challenge's rule (TU3 8256C840): whether a
+    // manual links two tricks into one line. True outside a challenge.
+    bool manuals_are_connectors = true;
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
     // ==== Party Play ==== a scorable's scoring_trick HAL name (TrickName_HAL, ABDHUDData's trick name: the movie localizes it), else
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
@@ -136,6 +139,7 @@ public:
     // The scoring module input of one tick (public for tests and the replay tools).
     scoring::FrameInput input(const TickOutput& out, const ScoreFrame& f) {
         scoring::FrameInput in;
+        in.manuals_are_connectors = manuals_are_connectors; // ==== manuals connect ==== the running challenge's rule
         // Respawn / marker teleport: entering Teleporting 702 resets scoring like the S2 PhysOut reset
         // (Scoring2.SetResetValues -> ScoreModule::Reset; INFERRED for Skate 3: the external reset bit 0x2000000).
         const bool teleport = f.physical_state == 702u;

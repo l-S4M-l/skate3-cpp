@@ -146,6 +146,9 @@ public:
     virtual ~ChallengeGame() = default;
     // PlayersBackEnd (dword_83067068, 168-byte rows: +32 name): Party Play's players, ids 0..count-1.
     virtual int player_count() const = 0;
+    // ChallengeManager.SetManualsAreConnectors(on, player) 0x828443F8: that player's row byte +0x74 (its scoring's manual
+    // connector rule; the game applies the local skater's).
+    virtual void manuals_are_connectors(int /*player*/, bool /*on*/) {}
     virtual std::string player_name(int id) const = 0;
     // GameInputManager vt+32 / vt+40: the player whose camera / input is current (Online.GetLocalPlayerID, SwitchCamera).
     virtual int input_player() const = 0;

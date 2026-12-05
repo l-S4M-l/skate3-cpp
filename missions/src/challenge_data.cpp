@@ -53,6 +53,15 @@ const sa::AttribValue* resolve(const sa::AttribDatabase& db, const sa::AttribCol
     return nullptr;
 }
 
+// A field's key from its name; a field whose name the game's data does not hold goes by its key, as the vault dumps show it
+// ("Hash_<16 hex digits>", e.g. the challenge global data's Hash_0661A17AA0E5C774).
+std::uint64_t field_key(std::string_view name) {
+    if (name.size() == 21 && name.starts_with("Hash_") &&
+        std::all_of(name.begin() + 5, name.end(), [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; }))
+        return std::stoull(std::string(name.substr(5)), nullptr, 16);
+    return sa::attrib_hash64(name);
+}
+
 sa::AttribRefSpec refspec_of(std::span<const std::uint8_t> b) {
     sa::AttribRefSpec r;
     if (b.size() >= 24) { r.class_key = be64(b, 0); r.key = be64(b, 8); r.extra = be64(b, 16); }
@@ -252,7 +261,7 @@ class AttribProvider final : public ChallengeDataProvider {
 public:
     AttribProvider(const sa::AttribDatabase& db, std::vector<const sa::AttribCollection*> sources) : db_(db), sources_(std::move(sources)) {}
     std::optional<ChallengeValue> field(std::string_view name) const override {
-        const auto key = sa::attrib_hash64(name);
+        const auto key = field_key(name);
         for (const auto* c : sources_)
             if (const auto* v = resolve(db_, *c, key)) return challenge_value_from_attrib(db_, *v);
         // A field of the class that no collection in the chain sets reads as the type's default (an empty array has Count 0):
@@ -291,8 +300,22 @@ std::shared_ptr<const ChallengeDataProvider> ChallengeDatabase::data(const Chall
     return std::make_shared<AttribProvider>(*db_, std::move(sources));
 }
 
+std::optional<ChallengeValue> ChallengeDatabase::set_field(const Challenge& ch, std::string_view field) const {
+    const auto key = field_key(field);
+    if (const auto* c = db_->find_collection(kChallenges, ch.key)) {
+        std::vector<const sa::AttribCollection*> sources; // data()'s order: local data, global data, the challenge
+        if (const auto* l = resolve(*db_, *c, kLocalDataRef))
+            if (const auto* ld = db_->find_collection(kLocalData, refspec_of(l->raw).key)) sources.push_back(ld);
+        if (const auto* gd = db_->find_collection(kGlobalData, ch.key)) sources.push_back(gd);
+        sources.push_back(c);
+        for (const auto* s : sources)
+            if (const auto* v = resolve(*db_, *s, key)) return challenge_value_from_attrib(*db_, *v);
+    }
+    return std::nullopt;
+}
+
 std::string ChallengeDatabase::field_type(const Challenge& ch, std::string_view field) const {
-    const auto key = sa::attrib_hash64(field);
+    const auto key = field_key(field);
     for (const auto cls : {kLocalData, kGlobalData, kChallenges}) {
         const sa::AttribCollection* c = nullptr;
         if (cls == kLocalData) {

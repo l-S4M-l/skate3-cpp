@@ -78,6 +78,9 @@ public:
     // The state graphs (by name: "objectives_shared", "tutorials" ...) the bridge runs; empty = every graph.
     void set_driven_graphs(std::set<std::string> names) { driven_ = std::move(names); }
     bool running() const { return running_; }
+    // ==== manuals connect ==== whether a manual keeps the local skater's combo going while this challenge runs (the scoring's
+    // manuals_are_connectors): the challenge's own rule from its start, changed by ChallengeManager.SetManualsAreConnectors
+    bool manuals_connect() const { return !running_ || manuals_connect_; }
     const std::string& id() const { return id_; }
     std::string state() const { return activity_ ? activity_->graph.state_name() : std::string{}; }
     challenge::Runtime& runtime() { return runtime_; }
@@ -220,6 +223,12 @@ public:
     void request(const challenge::Request& r) override {
         if (trace_) print(r);
         const std::string& n = r.name;
+        // ==== manuals connect ==== ChallengeManager.SetManualsAreConnectors(on, player) 0x828443F8: the player's row byte +0x74
+        // (the career's street contests turn it on when a round starts); the local player is 0
+        if (n == "ChallengeManager.SetManualsAreConnectors") {
+            if (r.args.size() < 2 || integer(r, 1) == 0) manuals_connect_ = r.args.empty() || boolean(r, 0);
+            return;
+        }
         if (n == "AI.PinAI") {
             pinned_.insert(integer(r, 0));
             if (pro_run_ && pro_run_->id == integer(r, 0)) pro_run_.reset(); // end_run pins the skater whose turn it was
@@ -776,6 +785,7 @@ private:
     bool trace_{};
 
     bool running_{};
+    bool manuals_connect_ = true; // ==== manuals connect ==== the local player's row byte +0x74 while the challenge runs
     std::string id_;
     challenge::Activity* activity_{};
     missions::ObjectiveRuntime* adopted_{};
@@ -1497,6 +1507,14 @@ private:
         if (!activity_) return;
         id_ = id;
         running_ = true;
+        // ==== manuals connect ==== RECOVERED (TU3 8256C840, the activity's start): a challenge whose global data sets the Bool
+        // Hash_0661A17AA0E5C774 (no name string in the data) puts it in every player's row byte +0x74, the scoring's
+        // manuals_are_connectors; one that does not leaves it (true). Own the Spot sets false: a landed trick banks after its
+        // landing even into a manual (missions/challenge_data.hpp ChallengeDatabase::manuals_are_connectors).
+        manuals_connect_ = true;
+        if (activity_->records.global_data)
+            if (const auto* v = db_.field(activity_->records.global_data, std::uint64_t{0x0661A17AA0E5C774ull}); v && !v->array && !v->raw.empty())
+                manuals_connect_ = v->raw.front() != 0;
         finished_.reset();
         accumulator_ = 0.f;
         pinned_.clear();
@@ -1541,6 +1559,7 @@ private:
 
     void stop() {
         running_ = false;
+        manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
         adopted_ = nullptr;
         finished_.reset();
         host_.set_graph_timer(std::nullopt);

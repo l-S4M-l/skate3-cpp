@@ -52,6 +52,20 @@ public:
     std::vector<std::string> warnings() const { return warnings_; }
     // Field type name ("EA::Reflection::Float" ...) of a challenge field, for diagnostics.
     std::string field_type(const Challenge&, std::string_view field) const;
+    // A field the challenge's records set (local data, global data, the challenge, each with its parents), nullopt when none
+    // does: unlike data()->field(), never the type's default. A name the data has no string for goes as "Hash_<16 hex>".
+    std::optional<ChallengeValue> set_field(const Challenge&, std::string_view field) const;
+    // ==== manuals connect ==== whether manuals keep a combo going while the challenge runs (the scoring's
+    // manuals_are_connectors, the players' row byte +0x74). RECOVERED (TU3 8256C840, run when a challenge activity starts):
+    // when the global data sets the Bool Hash_0661A17AA0E5C774 (no name string in the data) every player's row takes it;
+    // a challenge that does not set it leaves them as they are (true: the rows' reset), and the activity's end (8256CAB0)
+    // sets every row back to true. Set false: the base game's plain Spot Battles (Library Exit, Wrong Hole ...) and the
+    // career's Own the Spot: a landed trick banks after its landing even into a manual. Set true: the 1-Ups, Aletown Alley.
+    // Not set: Session Spots, the DLC spots (Maloof Edge ...), S.K.A.T.E., Hall of Meat. nullopt = not set.
+    std::optional<bool> manuals_are_connectors(const Challenge& c) const {
+        const auto v = set_field(c, "Hash_0661A17AA0E5C774");
+        return v ? std::optional<bool>(v->truthy()) : std::nullopt;
+    }
 
 private:
     std::unique_ptr<assets::AttribDatabase> db_;

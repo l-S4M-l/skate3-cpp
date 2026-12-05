@@ -105,7 +105,12 @@ void register_challenge_natives(ChallengeRuntime& rt, ChallengeGame& g, Challeng
     });
     add("ChallengeManager", "SwitchCamera", [&g](ChallengeRuntime&, Args a) -> Out { g.set_input_player(geti(a, 0)); return {}; }); // 0x82844960
     add("ChallengeManager", "SwitchChallengeCamera", none); // 0x828449A8: static camera at a locator (UseStaticCameras is false here)
-    add("ChallengeManager", "SetManualsAreConnectors", none); // 0x828443F8: players[+116] (scoring connector rule)
+    add("ChallengeManager", "SetManualsAreConnectors", [&g](ChallengeRuntime&, Args a) -> Out { // 0x828443F8: players[+116] (scoring connector rule)
+        // RECOVERED (TU3 828443F8): the bool argument stored at the player's row byte +0x74 (the career's street contests call
+        // it with true when a round starts).
+        g.manuals_are_connectors(geti(a, 1, 0), getb(a, 0, true));
+        return {};
+    });
 
     // ---------------------------------------------------------------- GameMode (debug tweakables, retail values)
     add("GameMode", "OneUpSpeedRounds", ret_false);    // 0x82839358
