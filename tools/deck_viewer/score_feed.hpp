@@ -83,6 +83,11 @@ struct MissionTelemetry {
 
 class ScoreFeed {
 public:
+    // ==== score parity ==== config.ini score_multiplier = off: Physics::IsScoringMultiplierActive false everywhere (no
+    // multiplier, no line; every sequence banks its own points). The display then shows x1.
+    bool multiplier_active = true;
+    int reward_delay_extra = 0; // ==== score parity ==== extra air-reward ticks (0: TU3's two; the grade window fits inside it)
+    float shown_multiplier(float tier) const { return multiplier_active ? tier : 1.f; }
     using Localize = std::function<std::string(std::string_view)>;
     ScoreFeed() = default;
     ScoreFeed(const ScoreFeed&) = delete; // display_'s lookups capture `this`
@@ -140,6 +145,8 @@ public:
     scoring::FrameInput input(const TickOutput& out, const ScoreFrame& f) {
         scoring::FrameInput in;
         in.manuals_are_connectors = manuals_are_connectors; // ==== manuals connect ==== the running challenge's rule
+        in.reward_delay_extra = reward_delay_extra; // ==== score parity ==== the viewer's later landing grade
+        in.multiplier_active = multiplier_active;   // ==== score parity ==== score_multiplier = off
         // Respawn / marker teleport: entering Teleporting 702 resets scoring like the S2 PhysOut reset
         // (Scoring2.SetResetValues -> ScoreModule::Reset; INFERRED for Skate 3: the external reset bit 0x2000000).
         const bool teleport = f.physical_state == 702u;
@@ -336,7 +343,7 @@ public:
         next.sequence_timer = rate > 0.f ? static_cast<int>(s.momentum_points / rate) : 0;
         next.line_time = s.line_seconds;
         next.line_capacity = retail_->tuning.LineTimerMaxPoints;
-        next.multiplier = s.multiplier;
+        next.multiplier = shown_multiplier(s.multiplier); // ==== score parity ==== x1 when score_multiplier = off
         next.clean = clean_; next.sketchy = sketchy_;
         // GetCurrentTrickStance [0],[1],[3]: run in the port the movie's own UpdateStance shows 'switch' for (1,0,_,0) and 'fakie'
         // for (0,1,_,0), and nothing for (1,1) or (0,0) (research/TRICKDISPLAY2_HUD.md; Community Edition's tests/rendering/hud_colour_dump

@@ -184,6 +184,9 @@ struct FrameInput {
     // cSequenceConnectorManager spot volumes). The players' reset sets it TRUE (Skate 2 PlayersData.Reset 0x82561E68 via
     // the Skate 2 port; the TU3 reset writer is not located: INFERRED), so outside a challenge manuals connect combos.
     bool manuals_are_connectors = true;
+    // ==== score parity ==== HOST: extra ticks the air reward waits for the landing grade (the viewer grades up to three
+    // ground ticks after touchdown, research/SCORE_PARITY_CLIPS.md); 0 = TU3's two-frame delay.
+    int reward_delay_extra = 0;
     bool score_over_skaters = false;
     std::array<bool, kTrickTypeCount> trick_type_enabled{true, true, true, true, true, true, true, true, true, true, true, true, true, true};
     // physics state

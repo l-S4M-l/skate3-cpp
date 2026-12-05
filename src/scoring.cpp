@@ -815,7 +815,7 @@ struct ModuleImpl {
         // which also holds the landing flags; its wiped-out byte is the filtered state == wipeout.
         just_landed = sketchy = clean = went_offboard = ran_out = landed_ok = false;
         wiped_out = in.filtered == FilteredState::wipeout;
-        reward_pending = true; reward_frames = 2;
+        reward_pending = true; reward_frames = 2 + std::max(0, in.reward_delay_extra);
     }
 
     // ================================================================ Grind collector
@@ -1379,6 +1379,8 @@ struct ModuleImpl {
         // 82DA6630 adds the two 32-bit words (wrapping); a signed int add would be UB past INT32_MAX
         s.hud_points = static_cast<int>(static_cast<std::uint32_t>(s.sequence_points) + static_cast<std::uint32_t>(s.trick_points));
         s.hud_sequence_score = static_cast<float>(s.hud_points);
+        s.display_sequence_points = display_hold ? hold_sequence : s.hud_points;  // ==== clean bonus HUD ====
+        s.display_line_points = display_hold ? hold_line : s.line_points_int;
         const float mult = multiplier_active ? multiplier : kOne;
         const int multiplied = fctiwz(mult * (((trick + pending) + air) + seq));
         s.pre_multiplied_hud_score = static_cast<float>(multiplied);

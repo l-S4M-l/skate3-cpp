@@ -504,6 +504,11 @@ public:
     // MG intents Brake + ForceBrake -> Brake.Stationary B_STAND_* -> MotionGraphIncludes/forcebrake.xml R_STAND_IDLE2_N_0_CYC, the
     // stand with a foot down). TU3 raises it for a pinned player (cMsgPinPlayer: AI.PinAI, ForceLocalPlayerStop; INFERRED link).
     void set_force_brake(bool on);
+    // ==== score parity ==== the landing grade the scoring module reads (out.landing_*; research/SCORE_PARITY_CLIPS.md
+    // "Round 3"). true (default): graded on the first ground tick AFTER the touchdown tick, with that tick's deck velocity,
+    // deck forward and contact normal and the touchdown tick's air spin, which matches the retail recording's touchdowns
+    // (the deck velocity has already turned toward the board). false: the touchdown tick itself (the animation's copy).
+    void set_landing_grade_next_tick(bool on);
     const std::vector<std::string>& hand_bone_names(std::size_t side) const;
     const std::vector<std::int32_t>& hand_bone_parents(std::size_t side) const;
     std::vector<std::array<std::array<float, 4>, 4>> hand_rest_locals(std::size_t side) const; // the hand bank RIG_TPOSE

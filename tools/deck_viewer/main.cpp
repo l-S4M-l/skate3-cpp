@@ -2000,6 +2000,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // ==== v10 bounce pop ==== config.ini v10_bounce_pop / --v10-bounce-pop (--no-v10-bounce-pop) / F5 in play: KnownAir
         // selection as the 1.0 base default.xex has it (no late-dismount wipeouts; research/V10_BOUNCE_POP.md). Off = TU3.
         bool v10_bounce_pop=false;
+        bool clean_landings_retail=true,score_multiplier=true; // ==== score parity ==== config.ini clean_landings / score_multiplier
         // ==== exposure ==== HOST picture brightness in EV stops (render::FrameParams::user_exposure = 2^EV on the game's frame
         // exposure; 0 = the retail image): config.ini exposure_ev, --exposure-ev N (wins over the file for this launch), Up / Down
         // arrow in play (written back to the --config file, playtest_config::save_exposure_ev).
@@ -2291,6 +2292,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--host-mirror-2476"){host_mirror_2476=true;continue;} // diagnostic: no Processed2476 bit 2 (82DB452C, the mirrored stance) in the flag word
             if(arg=="--host-danger-latch"){host_danger_latch=true;continue;} // diagnostic: no Processed2472 bit 14 (82DB40CC, the preceding tick's DangerZone)
             if(arg=="--host-dismount-latch"){host_dismount_latch=true;continue;} // diagnostic: no Processed2480 0x10000 (82DB4134, the preceding tick's OB_Dismount)
+            if(arg=="--clean-landings"&&i+1<argc){const std::string v=argv[++i];clean_landings_retail=v!="strict";continue;} // ==== score parity ==== retail | strict
+            if(arg=="--score-multiplier"&&i+1<argc){const std::string v=argv[++i];score_multiplier=v!="off";continue;}       // ==== score parity ==== on | off
             if(arg=="--v10-bounce-pop"){v10_bounce_pop=true;continue;}     // ==== v10 bounce pop ==== the 1.0 KnownAir dismount (F5 toggles in play)
             if(arg=="--no-v10-bounce-pop"){v10_bounce_pop=false;continue;} // TU3 (the default; overrides config.ini)
             if(arg=="--exposure-ev"&&i+1<argc){ // ==== exposure ==== EV stops, -3..3 (overrides config.ini exposure_ev for this launch)
@@ -2389,6 +2392,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(config.controller_profile)controller_profile=*config.controller_profile;
                 if(config.pad_trace)pad_trace=*config.pad_trace;
                 if(config.v10_bounce_pop)v10_bounce_pop=*config.v10_bounce_pop; // ==== v10 bounce pop ====
+                if(config.clean_landings_retail)clean_landings_retail=*config.clean_landings_retail; // ==== score parity ====
+                if(config.score_multiplier)score_multiplier=*config.score_multiplier;
                 exposure_config=argv[i]; // ==== exposure ==== the file Up / Down write back to
                 if(config.exposure_ev)exposure_ev=*config.exposure_ev;
                 if(config.speed_wobble_strength)speed_wobble_strength=*config.speed_wobble_strength; // ==== speed wobble ==== [dev]
@@ -8632,6 +8637,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         };
         float audio_steering_turn{},audio_deck_tilt{};
         bool audio_manual_balance{};
+        // ==== camera parity ==== this graph tick's camera steering, PhysOutAnimation +48 / +44 (conditioned turn [4] / [3], turn
+        // conditioner 82DEFF38) / +64 (Processed2676, 82DB7A0C) / +68 (Processed2672, 82DB7A20); research/CAMERA.md "Manual sharp turns".
+        std::array<float,4> camera_graph_steering{};
         bool audio_braking{},audio_special{},audio_trick_active{},audio_push_contact{};
         float audio_deck_impact{};
         bool audio_is_dark{}; // Processed2484 IsDark 0x00200000 (graph attribute kIsDark)
@@ -8710,6 +8718,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 audio_braking=out.ground.brake_2728>0.f||(out.ground.flags_2468&0x2000'0000u)!=0u;
                 audio_special=(out.ground.flags_2468&0x2000'0000u)!=0u||out.ground.balance_2720!=0.f||out.doing_trick;
                 audio_manual_balance=out.ground.balance_2720!=0.f;
+                camera_graph_steering={out.conditioned_turn[4],out.conditioned_turn[3],out.ground.turn_2676,out.ground.spin_2672}; // ==== camera parity ====
                 // Retail's +343 tests either scoring packet bit 24 or bit 25
                 // (skate_events.rs). The physics DoingTrick flag is a separate
                 // signal and must not extend the audio trick lifetime.
@@ -8782,6 +8791,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
                         score_feed.manuals_are_connectors=manuals;
                     }
+                    score_feed.reward_delay_extra=0;score_feed.multiplier_active=score_multiplier; // ==== score parity ==== config.ini score_multiplier
                     if(score_feed.tick(out,frame,hud_input,events))menu->trick_display_screen()->publish(hud_input,events);
                     if(hom_bonus){ // ==== Party Play ==== Hall of Meat's bail bonus, once per game tick (WipeoutScorer::Update 82DAE4F0)
                         const auto& in=score_feed.last_input();
@@ -11044,7 +11054,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // The same while an NIS plays (TU3 NISManager::RunBasicNIS 0x8285E968 pushes PauseMan state 0xC: the game is paused; HOST: the
             // sim keeps running with a neutral pad, the party host's NIS player runs on its tick).
             // A pinned player stands with a foot down: TU3's ForceBrake action intent (graph_skater.hpp set_force_brake).
-            if(graph)graph->set_force_brake(party&&party->running()&&party->pinned());
+            if(graph){graph->set_force_brake(party&&party->running()&&party->pinned());graph->set_landing_grade_next_tick(clean_landings_retail);} // ==== score parity ==== config.ini clean_landings
             if(party&&party->running()&&(party->pinned()||party->nis_playing())){for(auto& p:tick_pads)if(p)*p=gs::PadState{0,0,0,0,0,0,0,p->subtype_7};push=0.f;steer=0.f;brake=false;}
 #endif
             if(!graph){audio_steering_turn=steer;audio_braking=brake;audio_special=false;audio_trick_active=false;audio_push_contact=false;audio_scorable_name.clear();}
@@ -11197,6 +11207,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 s.look={invert_x?-camera_look[0]:camera_look[0],invert_y?-camera_look[1]:camera_look[1]};
                 s.running_out=(flags_2480&4u)!=0u; // Processed2480 bit 2 (IsOffboard also holds while running out)
                 s.onboard_air=category==200u;
+                // ==== camera parity ==== IsInManual = Subject+580: 82DF6E0C..6E30 publishes PhysOut State+60 (82DB7518..7528: Processed2720,
+                // the manual balance, != 0) unless PhysOut+52 byte 51 (the animation-output intents bit 28, 82DB7D4C..7D58) is set; that
+                // one-tick animation event bit is not produced by the port (PROVISIONAL 0, as in the Rust candidate). Without it the Low
+                // graph never reached Ground.Manual (bl_manual, transitionIn 2.0), so a manual ran the chase / Turning shots.
+                s.manual=audio_manual_balance;
+                // ==== camera parity ==== the four steering words (Subject steering, CameraSubject::steering): the conditioned turn
+                // [4] / [3], the processed turn and the kickturn spin, not the raw stick in all four (the Turning state's 0.9 dead zone
+                // and blend type 13 read them).
+                s.steering=camera_graph_steering;
                 s.footplant=state==PS::FootPlant;s.boneless=(flags_2480&0x800u)!=0u; // ==== skate3-offboard ==== 601; Processed2480 bit 11 (PushTricking)
                 if(grind){ // ==== high camera ==== PhysOut Grinds of this tick's Fill (82DF69C0): +316 grinding, +0 direction, +320 ledge, +112 high side
                     const auto& g=grind->output();

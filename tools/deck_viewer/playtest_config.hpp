@@ -10,6 +10,12 @@
 //   v10_bounce_pop = off on: the 1.0 (unpatched default.xex) KnownAir dismount: getting off the board just before a
 //                        landing leaves the board instead of wiping out (TU3 added that wipeout; research/V10_BOUNCE_POP.md).
 //                        F5 toggles it in play.
+//   clean_landings = retail  ==== score parity ==== retail: the CLEAN / SKETCHY grade the points read is taken on the first
+//                        ground ticks after touchdown (the deck velocity has turned toward the board, like the retail recording;
+//                        held grabs and flick-outs land clean as in the real game). strict: the touchdown tick itself (the
+//                        build before 2026-12-01). research/SCORE_PARITY_CLIPS.md.
+//   score_multiplier = on  ==== score parity ==== off: no x1.5 / x2 / x3 multiplier and no line in any mode (every sequence
+//                        banks its own points, like the 1-Ups, Spot Battles and Own the Spot in the real game).
 //   world_dmos = on      off: the open-world maps without their streamed DMOs (world_dmos::enabled, the same switch as
 //                        --no-world-dmos; research/WORLD_DMOS.md). User, 2026-11-09: "in the config file should have a toggle for dmos"
 //   exposure_ev = 0      HOST picture brightness in EV stops (2^EV on the game's frame exposure; render::FrameParams::user_exposure),
@@ -82,6 +88,8 @@ struct Config {
     std::optional<std::string> controller_profile; // [controls]
     std::optional<bool> pad_trace;                 // [controls]
     std::optional<bool> v10_bounce_pop;            // ==== v10 bounce pop ====
+    std::optional<bool> clean_landings_retail;     // ==== score parity ==== clean_landings = retail (true) / strict (false)
+    std::optional<bool> score_multiplier;          // ==== score parity ==== off: no multiplier / line anywhere
     std::optional<float> exposure_ev;              // ==== exposure ==== HOST, clamped to exposure_ev_min..max
     std::optional<float> speed_wobble_strength;    // [dev] ==== speed wobble ==== 0..5
     std::optional<float> speed_wobble_start;       // [dev] m/s, -20..50
@@ -113,6 +121,14 @@ inline const char* default_text =
     "# (version 1.0): you leave the board instead of bailing. The title update (TU3) made that a bail. F5 switches it\n"
     "# on and off while you play.\n"
     "v10_bounce_pop = off\n"
+    "\n"
+    "# Clean landings (retail / strict): retail grades CLEAN the way the real game does, a moment after the wheels touch,\n"
+    "# so held grabs and dark-catch flick-outs land clean like on the real game. strict = the older, harder timing.\n"
+    "clean_landings = retail\n"
+    "\n"
+    "# Score multiplier (on / off): off = no x1.5 / x2 / x3 multiplier and no line score, every combo banks its own points\n"
+    "# (how the real game scores 1-Ups, Spot Battles and Own the Spot).\n"
+    "score_multiplier = on\n"
     "\n"
     "# World objects (on / off): the bins, benches, newspaper boxes and other movable objects placed around the open-world\n"
     "# maps. off = the maps without them (objects you place yourself still work).\n"
@@ -235,6 +251,15 @@ inline Config load(const std::filesystem::path& path) {
         } else if (key == "pad_trace") {
             config.pad_trace = parse_bool(value);
             if (!config.pad_trace) std::cout << "CONFIG line " << number << ": pad_trace needs on or off, got \"" << value << "\"\n";
+        } else if (key == "clean_landings") { // ==== score parity ====
+            std::string lower = value;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (lower == "retail") config.clean_landings_retail = true;
+            else if (lower == "strict") config.clean_landings_retail = false;
+            else std::cout << "CONFIG line " << number << ": clean_landings needs retail or strict, got \"" << value << "\"\n";
+        } else if (key == "score_multiplier") { // ==== score parity ====
+            config.score_multiplier = parse_bool(value);
+            if (!config.score_multiplier) std::cout << "CONFIG line " << number << ": score_multiplier needs on or off, got \"" << value << "\"\n";
         } else if (key == "v10_bounce_pop") {
             config.v10_bounce_pop = parse_bool(value);
             if (!config.v10_bounce_pop) std::cout << "CONFIG line " << number << ": v10_bounce_pop needs on or off, got \"" << value << "\"\n";
@@ -300,6 +325,8 @@ inline Config load(const std::filesystem::path& path) {
               << ", controller_profile " << (config.controller_profile && !config.controller_profile->empty() ? *config.controller_profile : "(unset)")
               << ", pad_trace " << (config.pad_trace ? (*config.pad_trace ? "on" : "off") : "(unset)")
               << ", v10_bounce_pop " << (config.v10_bounce_pop ? (*config.v10_bounce_pop ? "on" : "off") : "(unset)")
+              << ", clean_landings " << (config.clean_landings_retail ? (*config.clean_landings_retail ? "retail" : "strict") : "(unset: retail)")
+              << ", score_multiplier " << (config.score_multiplier ? (*config.score_multiplier ? "on" : "off") : "(unset: on)")
               << ", exposure_ev " << (config.exposure_ev ? std::to_string(*config.exposure_ev) : "(unset)")
               << ", speed_wobble_strength " << (config.speed_wobble_strength ? std::to_string(*config.speed_wobble_strength) : "(unset)")
               << ", speed_wobble_start " << (config.speed_wobble_start ? std::to_string(*config.speed_wobble_start) : "(unset)")

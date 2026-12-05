@@ -1,9 +1,10 @@
 # Score parity against retail comp clips (2026-12-01)
 
-> Copied from Skate 3 Community Edition on 2026-12-05 with the retail parts of the score-parity work (one clean / sketchy
-> grade on the first ground tick after touchdown, the clean bonus and the multiplied combo in the HUD's number, the vari fix,
-> the switch / fakie label). Not in skate 3 cpp: the `clean_landings` / `score_multiplier` config keys, the reward-delay
-> option, the online HUD record, Party Play's / online's multiplier-off rule and the challenges' manuals rule.
+> Ported from the Community Edition in two steps. 2026-12-01 (Drifty): the clean-landing window, the clean bonus HUD and
+> the config keys `clean_landings` / `score_multiplier`; "Installed" / rollback lines refer to the CE build. 2026-12-05 (CE
+> main session, merged with Drifty's): the later rounds: one clean / sketchy grade on the first ground tick after touchdown
+> (the second-tick regrade removed), the multiplied combo in the HUD's number, the vari fix, the switch / fakie label and the
+> challenges' manuals rule. Not in skate 3 cpp: the online HUD record and Party Play's / online's multiplier-off rule.
 
 Report from the user: fakie 360 hardflip -> dark catch -> dark late heelflip 360 gives 1075 in retail, 1012 in the CE build.
 Clips the user sent (not in the repo): `20.4 - vari (1080p).mp4` (University ditch, one 36-trick flatground line) and

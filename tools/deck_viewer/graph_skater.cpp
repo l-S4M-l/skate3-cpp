@@ -220,10 +220,10 @@ struct GraphSkater::Impl {
     std::map<std::string, std::vector<input::GesturePattern>> patterns;
     SpeedAndSlope speed_and_slope;
     core::landing_quality::Settings landing_settings;
-    // ==== score parity ==== the scoring module's landing grade (taken on the first ground tick after touchdown); touchdown =
-    // the touchdown tick's own grade, kept for a landing that bounces straight back off the ground
+    // ==== score parity ==== the scoring module's landing grade (set_landing_grade_next_tick: by default taken on the first ground
+    // tick after touchdown); touchdown = the touchdown tick's own grade, kept for a landing that bounces straight back off the ground
     core::landing_quality::Output score_landing, score_touchdown;
-    bool score_landing_pending = false;
+    bool landing_grade_next_tick = true, score_landing_pending = false;
     int score_landing_wait = 0;
     float score_landing_spin = 0.f;
     Profile profile;
@@ -562,6 +562,7 @@ const StockCollections& GraphSkater::collections() const { return *impl_->collec
 // ==== hands ====
 bool GraphSkater::has_hands() const { return impl_->hands.has_value(); }
 void GraphSkater::set_force_brake(bool on) { impl_->force_brake = on; }
+void GraphSkater::set_landing_grade_next_tick(bool on) { impl_->landing_grade_next_tick = on; } // ==== score parity ====
 const std::vector<std::string>& GraphSkater::hand_bone_names(std::size_t side) const {
     return (side == 0 ? impl_->hands->left() : impl_->hands->right()).bone_names;
 }
@@ -1377,31 +1378,36 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
                    I.landing_settings);
     { // ==== score parity ==== the scoring copy of the grade (research/SCORE_PARITY_CLIPS.md "Round 3".."Round 10")
         const bool entry = I.filtered.previous_category != 1u && category == 1u;
-        // Graded once, on the first ground tick after touchdown (Round 3: the port's deck velocity needs about one tick
-        // more than TU3's to turn onto the board; the retail recording's first-ground-tick values sit in the port's
-        // next-tick range; held grabs and dark-catch flick-outs land CLEAN as in the user's RPCS3 clips), with that
-        // tick's deck motion and contact normal and the touchdown's air spin. INFERRED, not traced in TU3. The scorer's
-        // air reward fires two ticks after the touchdown, so the grade is in time. Like `landing` (reset every tick),
-        // the grade is published only on the tick it is taken. (Ported from Skate 3 Community Edition, 2026-12-05; there
-        // the second-tick regrade of Rounds 5-7 was removed on 2026-12-04: it gave a landing that missed CLEAN a second
-        // try a tick later, with no TU3 evidence.)
-        I.score_landing.landing_data_167 = false;
-        if (I.score_landing_pending) {
-            if (category != 1u) { // bounced straight back off the ground: the touchdown tick's grade
-                I.score_landing = I.score_touchdown;
-                I.score_landing_pending = false;
-            } else {
-                I.score_landing = core::landing_quality::Output{};
-                I.score_landing.update({2u, 1u, I.overall_normal, deck_velocity, flipped, deck_z, I.score_landing_spin}, I.landing_settings);
-                if (--I.score_landing_wait == 0 || I.score_landing.landing_type_96 == 0u) I.score_landing_pending = false;
+        if (!I.landing_grade_next_tick) {
+            I.score_landing = landing;
+            I.score_landing_pending = false;
+        } else {
+            // Graded once, on the first ground tick after touchdown (Round 3: the port's deck velocity needs about one tick
+            // more than TU3's to turn onto the board; the retail recording's first-ground-tick values sit in the port's
+            // next-tick range; held grabs and dark-catch flick-outs land CLEAN as in the user's RPCS3 clips), with that
+            // tick's deck motion and contact normal and the touchdown's air spin. INFERRED, not traced in TU3. The scorer's
+            // air reward fires two ticks after the touchdown, so the grade is in time. Like `landing` (reset every tick),
+            // the grade is published only on the tick it is taken. (Ported from Skate 3 Community Edition, 2026-12-05; there
+            // the second-tick regrade of Rounds 5-7 was removed on 2026-12-04: it gave a landing that missed CLEAN a second
+            // try a tick later, with no TU3 evidence.)
+            I.score_landing.landing_data_167 = false;
+            if (I.score_landing_pending) {
+                if (category != 1u) { // bounced straight back off the ground: the touchdown tick's grade
+                    I.score_landing = I.score_touchdown;
+                    I.score_landing_pending = false;
+                } else {
+                    I.score_landing = core::landing_quality::Output{};
+                    I.score_landing.update({2u, 1u, I.overall_normal, deck_velocity, flipped, deck_z, I.score_landing_spin}, I.landing_settings);
+                    if (--I.score_landing_wait == 0 || I.score_landing.landing_type_96 == 0u) I.score_landing_pending = false;
+                }
             }
-        }
-        if (entry) {
-            I.score_landing_pending = true;
-            I.score_landing_wait = 1; // one grade, before the air reward (TU3's two ticks), so CLEAN reaches the HUD
-                                      // before the combo banks and the label is the grade the points take
-            I.score_landing_spin = I.air_state.spin_speed;
-            I.score_touchdown = landing;
+            if (entry) {
+                I.score_landing_pending = true;
+                I.score_landing_wait = 1; // one grade, before the air reward (TU3's two ticks), so CLEAN reaches the HUD
+                                          // before the combo banks and the label is the grade the points take
+                I.score_landing_spin = I.air_state.spin_speed;
+                I.score_touchdown = landing;
+            }
         }
     }
     m.landing_physical = motion::landing::Physical{animation_height, landing.spin_92, landing.landing_type_96,
