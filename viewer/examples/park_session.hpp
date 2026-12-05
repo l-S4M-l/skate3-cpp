@@ -456,7 +456,14 @@ struct FusePiece {
     std::uint64_t arena = 0; std::size_t mesh = 0; sa::ParkRows rows{};
     bool operator==(const FusePiece&) const = default;
 };
-struct FuseResult { std::vector<FusePiece> input; std::vector<skate3::Triangle> triangles; skate3::ParkFuseStats stats; std::size_t terrain_only = 0; double ms = 0; bool valid = false; };
+struct FuseResult { std::vector<FusePiece> input; std::vector<skate3::Triangle> triangles; skate3::ParkFuseStats stats; std::size_t terrain_only = 0; double ms = 0; bool valid = false;
+    // HOST frame rate (object-dropper 2026-12-04): the fused triangles' collision tree, built on the worker at the absolute indices the
+    // host's upload puts them at (dynamic_first); the frame the job lands then swaps it in instead of building it (TU3's fuserJob builds
+    // its volume off the game thread too). nullptr: none (the upload builds it).
+    std::shared_ptr<const skate3::CollisionWorld::PrebuiltTree> tree; };
+// Where the host's dynamic collision puts the fused triangles (the world's static count + the dynamic triangles before the park),
+// set by the host on every upload; a job started now builds its tree for that index.
+inline std::uint32_t dynamic_first = 0;
 inline FuseResult fused, previous_fused;        // collision = [0, fused.triangles.size()) the fused terrain, then the objects' own meshes
 inline std::future<FuseResult> fuse_job;        // a running fuserJob
 inline std::vector<FusePiece> fuse_job_input;
@@ -489,13 +496,16 @@ inline std::function<FuseResult()> fuse_task(std::vector<FusePiece> input, std::
         of[k] = it->second;
     }
     auto shared_input = std::make_shared<std::vector<FusePiece>>(std::move(input));
-    return [shared_input, bytes, of, terrain_only]() {
+    const std::uint32_t first = dynamic_first;
+    return [shared_input, bytes, of, terrain_only, first]() {
         const auto began = std::chrono::steady_clock::now();
         std::vector<skate3::ParkFusePiece> pieces;
         pieces.reserve(shared_input->size());
         for (std::size_t k = 0; k < shared_input->size(); ++k) pieces.push_back({(*bytes)[of[k]], (*shared_input)[k].rows});
         FuseResult r;
         r.triangles = skate3::fuse_park_collision(pieces, 0.02f, &r.stats);
+        if (!r.triangles.empty()) try { r.tree = std::make_shared<const skate3::CollisionWorld::PrebuiltTree>(skate3::CollisionWorld::build_dynamic_tree(r.triangles, first)); }
+            catch (const std::exception&) { r.tree.reset(); } // (a nonfinite triangle: the upload reports it)
         r.input = *shared_input;
         r.terrain_only = terrain_only;
         r.ms = elapsed_ms(began);
@@ -510,17 +520,19 @@ inline bool rebuild_objects(bool force) {
         if (const auto arena = arena_of(o.id); arena && !(is_hidden && is_hidden(o.serial))) input.push_back({o.serial, o.id, o.rows});
     if (!force && objects_valid && input == objects_built) return false;
     std::vector<skate3::Triangle> own;
+    // HOST (object-dropper, 2026-12-04, frame rate): the model's decoded own mesh from local_collision's cache (the same triangles in
+    // the same order: every mesh of meshes_of decoded with surfaceless meshes kept). Decoding every park object's ClusteredMesh again
+    // on each edit was part of the place / pick-up frame's cost.
     const auto own_mesh = [&](std::uint64_t arena, const sa::ParkRows& r) {
-        for (const auto& mesh : meshes_of(arena)) {
-            skate3::DecodeOptions keep; keep.include_surfaceless_meshes = true;
-            for (auto t : skate3::decode_rwcmset(sa::wrap_clustered_mesh_as_rwcmset(mesh, hex_id(arena)), keep).triangles) {
-                for (auto& p : t.points) {
-                    const auto v = p;
-                    p = {v.x * r[0][0] + v.y * r[1][0] + v.z * r[2][0] + r[3][0], v.x * r[0][1] + v.y * r[1][1] + v.z * r[2][1] + r[3][1],
-                         v.x * r[0][2] + v.y * r[1][2] + v.z * r[2][2] + r[3][2]};
-                }
-                own.push_back(t);
+        const auto* local = local_collision(arena);
+        if (!local) return;
+        for (auto t : local->asset().triangles) {
+            for (auto& p : t.points) {
+                const auto v = p;
+                p = {v.x * r[0][0] + v.y * r[1][0] + v.z * r[2][0] + r[3][0], v.x * r[0][1] + v.y * r[1][1] + v.z * r[2][1] + r[3][1],
+                     v.x * r[0][2] + v.y * r[1][2] + v.z * r[2][2] + r[3][2]};
             }
+            own.push_back(t);
         }
     };
     object_ranges.clear();

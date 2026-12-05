@@ -353,6 +353,9 @@ struct Body {
     std::vector<rs::WorldTriangleInput> mesh; // the ClusteredMesh entry in world space (rebuilt after a step that moved the body)
     rs::WorldQueryBox mesh_box{};
     bool mesh_stale = true;
+    // ==== object dropper ==== the object HUD's Upright (UprightDynamicObject 82C4B8C0: DynamicObject +0x1170 |= 0x40, +0x1118 = 0)
+    bool upright = false;
+    float upright_time = 0.f;
 };
 inline std::vector<Body> bodies;
 // The body state words (rw::physics::RigidBody +0x8C, word 35): 1 static, 2 frozen, 4 active (bit 8 kept).
@@ -428,6 +431,59 @@ inline bool push(std::uint64_t key, const std::array<float, 3>& force, const std
     }
     return true;
 }
+// ==== object dropper ==== The object HUD's Upright (object-dropper 2026-12-04; side-session notes ce-object-dropper-ida-a.md 5 - 7,
+// RECOVERED unless marked): cMsgUprightDMO 0x905C8249 -> PlayerUI 8289A158 -> LWDynamicObjectMan vt+40 UprightDynamicObject 82C4B8C0
+// (CanUpright 82C4B578: the object exists and is not held in a hand) sets the flag and zeroes the timer; DynamicObject::
+// UpdateTargetTransform runs sub_82C56780 every tick while the flag is set: the timer += 1/60, the flag off after 2.0 s or once the
+// object's up axis is within 10 degrees of world up (sub_82C573D0, a degree test); else an angular acceleration through vt+148 ->
+// 82C52EE0 -> 82D9CCF0 (Part::Activate, RigidBody +0xA0 = mTorque, words 40..42, SET), which DynamicUpdate 82AE6590 integrates
+// (omega += mTorque dt) and clears:
+//   Y = the object's up row, ang = angle(Y, world up); axis = normalize(cross(Y, up)) = (-Y.z, 0, Y.x);
+//   upside down (ang > 120 deg) or a zero axis: axis = normalize(the object's X row if P.x > P.z, else its Z row);
+//   A = max(min(ang, 70 deg) - 5 deg, 0); u = clamp(|P| - 1.1, 0, 1); s = A (3 + 2u);
+//   w = omega, along = axis (axis . w), perp = w - along; torque = 60 (axis s - (along + 0.1 perp)).
+// With dt = 1/60 the spin about the axis becomes s and the rest loses 10 % a tick. P (*(Part+0x48)) is NOT FOUND: the model's half
+// extents stand in (PROVISIONAL; it enters only through |P| (the gain 3..5) and P.x > P.z).
+inline sa::ParkRows rows_of(const Body& b); // below
+inline bool request_upright(std::uint64_t key) {
+    Body* b = find(key);
+    if (!b || !settings.ready) return false;
+    b->upright = true;
+    b->upright_time = 0.f;
+    return true;
+}
+inline void upright_drive(Body& b) {
+    if (!b.upright) return;
+    b.upright_time += 1.f / 60.f;
+    const auto r = rows_of(b);
+    const auto norm3 = [](std::array<float, 3> v) { const float n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); if (n > 0.f) for (auto& c : v) c /= n; return v; };
+    const auto Y = norm3(r[1]);
+    const float ang = std::acos(std::clamp(Y[1], -1.f, 1.f));
+    const float ang_deg = ang * 57.29578f;
+    if (b.upright_time > 2.0f || ang_deg < 10.0f) { b.upright = false; return; }
+    std::array<float, 3> axis = norm3({-Y[2], 0.f, Y[0]});
+    std::array<float, 3> half{0.5f, 0.5f, 0.5f}; // P: the model's half extents (PROVISIONAL)
+    if (!b.shape.mesh.empty()) {
+        std::array<float, 3> lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+        for (const auto& t : b.shape.mesh) for (const auto& p : t.points) { const float c[3]{p.x, p.y, p.z}; for (std::size_t k = 0; k < 3; ++k) { lo[k] = std::min(lo[k], c[k]); hi[k] = std::max(hi[k], c[k]); } }
+        for (std::size_t k = 0; k < 3; ++k) half[k] = 0.5f * (hi[k] - lo[k]);
+    }
+    const float tiny = std::bit_cast<float>(0x34000000u); // 2^-23
+    if ((std::fabs(axis[0]) <= tiny && std::fabs(axis[1]) <= tiny && std::fabs(axis[2]) <= tiny) || ang_deg > 120.0f)
+        axis = norm3(half[0] > half[2] ? r[0] : r[2]);
+    const float A = std::max(std::min(ang, 70.0f * 0.017453292f) - 5.0f * 0.017453292f, 0.f);
+    const float P = std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+    const float u = std::clamp(P - 0.1f - 1.0f, 0.f, 1.f);
+    const float s = A * (u * 5.0f + (1.f - u) * 3.0f);
+    const float w[3]{fw(b.body[12]), fw(b.body[13]), fw(b.body[14])};
+    const float d = axis[0] * w[0] + axis[1] * w[1] + axis[2] * w[2];
+    thaw(b);
+    for (std::size_t k = 0; k < 3; ++k) {
+        const float along = axis[k] * d, perp = w[k] - along;
+        b.body[40 + k] = uw(60.0f * (axis[k] * s - (along + 0.1f * perp)));
+    }
+}
+inline void upright_drives() { for (auto& b : bodies) upright_drive(b); }
 // The body's velocity at a world point (v + w x r: words 8..10, 12..14, centre of mass 4..6): the grab record's object velocity
 // MoveObject reads (+128 -> +848).
 inline std::array<float, 3> point_velocity(const Body& b, const std::array<float, 3>& at) {
@@ -999,6 +1055,7 @@ public:
     rs::DeckLab::PoolContacts contacts(const rs::DeckLab::PoolTick& t) override {
         const Lab lab{t.inputs, t.board, t.skater, t.board_group, t.skater_group};
         const skate3::viewer::frame_profile::Scope profile(skate3::viewer::frame_profile::pool_contacts);
+        upright_drives(); // ==== object dropper ==== this tick's DynamicObject updates before the physics step
         return generate(t.world, t.base, t.world_id, &lab);
     }
     void integrate(std::span<rs::ReactionWords> reactions) override { finish(reactions); ++lab_steps; }
@@ -1011,6 +1068,7 @@ inline LabPool lab_pool;
 // (50: Step_UpdatePrePhysics1 82763E00 writes it every frame in the offline mode 3; one loop = the islands solved one after another, as
 // they share no dynamic body), DynamicUpdate, FreezeIfNecessary. Nothing runs while every body is frozen.
 inline void step(const skate3::CollisionWorld& world) {
+    if (settings.ready) upright_drives(); // ==== object dropper ==== (the Upright drive wakes its body)
     if (bodies.empty() || !settings.ready || std::all_of(bodies.begin(), bodies.end(), [](const Body& b) { return frozen(b); })) return;
     const auto n = static_cast<std::uint32_t>(bodies.size());
     const auto rows = generate(world, 0u, n, nullptr).pool;

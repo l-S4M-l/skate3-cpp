@@ -172,6 +172,15 @@ Report: the Duplicate button did nothing. Root cause: the port fed the clone mod
     lights it.
   - LT + A was not run live. The headless test covers it.
 
+## The world ticks under the editor, the place hitch, Reset Props (2026-12-04)
+
+TU3's FE states 53 / 54 / 55 push no PauseMan state (`byte_83026088` byte 0 = 0; 56, the pause menu, = 1), so `SimUpdate1` runs under
+them: the port now steps the props (and in 55 the pinned skater and the world) while the editor / spawner is open. The park editor's
+place / pick-up hitch (the fused park's collision tree rebuilt on the frame the fuser job lands, 8-10 ms on Starter Full) is gone: the
+job builds the tree (`CollisionWorld::build_dynamic_tree`) and `set_dynamic` keeps an unchanged tree. Reset Props is the LB quick menu's
+Y row in a skate.Park (`ResetAllLocators` 82C51140: every park object back at its load / last-commit transform, `ParkObject::placed`).
+Evidence, measurements and the open-world half: `OBJECT_DROPPER.md` "Update (2026-12-04, branch object-dropper)".
+
 ## Open / not done
 
 - The open-world spawner (FE state 55) is ported (entry_exit.md 5.10 / 5.11; its fixed camera since 2026-11-06 round 8). DMO physics (entry_exit.md 5.12 .. 5.17, 6.7): the rows' order across pipelines (TU3 mode 3:

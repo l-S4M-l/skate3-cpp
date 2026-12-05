@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "skate3/assets/apt_renderer.hpp"
+#include <array>
 namespace skate3::assets {
 struct MissionEntryModel {
-    enum class View { hidden, nearby, confirmation } view=View::hidden;
+    enum class View { hidden, nearby, confirmation, dmo } view=View::hidden;
+    // ==== object dropper ==== the object HUD (the SignUpHUD's type 1 in hud2/actionoverlay2, kActionOverlayState_DMOGrab = 4): the
+    // movie's InitDMOHUD reads HUDComponents.DMO_GetParams (8265D2E0) = [cannot upright, cannot reset, a session marker is placed,
+    // the object is on the marker, false] (RECOVERED, side-session notes ce-object-dropper-ida-a.md).
+    std::array<bool,5> dmo_params{};
     std::string title,description,family;
     std::vector<std::string> objectives;
     // ==== career story ==== the Kill It list and the challenge's standing (controls/challenge_info, session notes

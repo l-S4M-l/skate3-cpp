@@ -350,6 +350,9 @@ public:
     // set_dynamic_collision / move_dynamic_collision calls every pending wait first, so no change overlaps such a read.
     void hold_collision_changes(std::function<void()> wait);
     void set_dynamic_collision(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies = {});
+    // The same with a tree built away from the frame (CollisionWorld::build_dynamic_tree: the park editor's fuser job), taken when it
+    // matches the tree triangles (object-dropper 2026-12-04).
+    void set_dynamic_collision(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies, const CollisionWorld::PrebuiltTree* prebuilt);
     bool move_dynamic_collision(std::uint32_t first, std::span<const Triangle> triangles); // CollisionWorld::move_dynamic
     std::optional<std::uint32_t> dropper_material_base(const std::string& object_name) const;
     // ==== career story ==== a challenge hull read with the world (DebugViewerOptions::mission_hulls): its geometry in world

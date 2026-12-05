@@ -165,7 +165,21 @@ bool CollisionWorld::static_tree_matches_serial_build() const {
     }
     return true;
 }
+CollisionWorld::PrebuiltTree CollisionWorld::build_dynamic_tree(std::vector<Triangle> triangles, std::uint32_t first) {
+    PrebuiltTree out;
+    out.first = first;
+    out.points.reserve(triangles.size());
+    for (const auto& t : triangles) out.points.push_back(t.points);
+    CollisionAsset asset; asset.triangles = std::move(triangles);
+    CollisionWorld scratch(std::move(asset)); // its static tree: build_tree over indices 0..n-1
+    out.tree = std::move(scratch.static_tree_);
+    for (auto& index : out.tree.order) index += first;
+    return out;
+}
 void CollisionWorld::set_dynamic(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies) {
+    set_dynamic(std::move(triangles), std::move(bodies), nullptr);
+}
+void CollisionWorld::set_dynamic(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies, const PrebuiltTree* prebuilt) {
     ++generation_;
     for (const auto& t : triangles) for (const auto point : t.points)
         if (!finite(point)) throw std::runtime_error("Nonfinite dynamic collision triangle");
@@ -173,19 +187,47 @@ void CollisionWorld::set_dynamic(std::vector<Triangle> triangles, std::vector<st
     for (std::size_t i = 0; i < bodies.size(); ++i)
         if (bodies[i].first > bodies[i].second || bodies[i].second > triangles.size() || (i > 0 && bodies[i].first < bodies[i - 1].second))
             throw std::invalid_argument("Invalid dynamic body range");
+    const auto base = static_cast<std::uint32_t>(static_count_);
+    std::vector<bool> in_body(triangles.size(), false);
+    for (const auto& [first, end] : bodies) for (auto i = first; i < end; ++i) in_body[i] = true;
+    std::vector<std::uint32_t> input;
+    input.reserve(triangles.size());
+    for (std::uint32_t i = 0; i < triangles.size(); ++i) if (!in_body[i]) input.push_back(base + i);
+    // The tree is a function of its input indices and their corner points only (build / build_into read nothing else): the same
+    // indices holding the same points (bit for bit) give the same tree, so the built one is kept.
+    bool keep_tree = !input.empty() && input == dynamic_tree_input_ && asset_.triangles.size() >= static_count_ + triangles.size();
+    for (std::size_t k = 0; keep_tree && k < input.size(); ++k) {
+        const auto& was = asset_.triangles[input[k]].points; const auto& now = triangles[input[k] - base].points;
+        for (std::size_t c = 0; c < 3 && keep_tree; ++c)
+            keep_tree = std::bit_cast<std::uint32_t>(was[c].x) == std::bit_cast<std::uint32_t>(now[c].x) &&
+                        std::bit_cast<std::uint32_t>(was[c].y) == std::bit_cast<std::uint32_t>(now[c].y) &&
+                        std::bit_cast<std::uint32_t>(was[c].z) == std::bit_cast<std::uint32_t>(now[c].z);
+    }
     asset_.triangles.resize(static_count_);
     asset_.triangles.insert(asset_.triangles.end(), triangles.begin(), triangles.end());
-    const auto base = static_cast<std::uint32_t>(static_count_);
-    dynamic_tree_ = {};
     bodies_.clear();
-    std::vector<bool> in_body(triangles.size(), false);
     for (const auto& [first, end] : bodies) {
         if (first == end) continue;
-        for (auto i = first; i < end; ++i) in_body[i] = true;
         bodies_.push_back({base + first, base + end, bounds_of(base + first, base + end)});
     }
-    dynamic_tree_.order.reserve(triangles.size());
-    for (std::uint32_t i = 0; i < triangles.size(); ++i) if (!in_body[i]) dynamic_tree_.order.push_back(base + i);
+    static const bool trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_DYNAMIC_TREE_TRACE") == 0 && v && *v == '1'; std::free(v); return on; }(); // HOST diagnostic
+    if (trace) std::printf("DYNAMIC_TREE %s: %zu tree triangles (%zu before), %zu body ranges\n", keep_tree ? "kept" : "rebuilt", input.size(), dynamic_tree_input_.size(), bodies_.size());
+    if (keep_tree) return;
+    // A prebuilt tree over exactly these indices (contiguous from its `first`) with the same points is the tree the build would make.
+    bool take = prebuilt && !input.empty() && input.size() == prebuilt->points.size() && input.front() == prebuilt->first &&
+                input.back() == prebuilt->first + static_cast<std::uint32_t>(input.size() - 1);
+    for (std::size_t k = 0; take && k < input.size(); ++k) {
+        const auto& was = prebuilt->points[k]; const auto& now = asset_.triangles[input[k]].points;
+        for (std::size_t c = 0; c < 3 && take; ++c)
+            take = std::bit_cast<std::uint32_t>(was[c].x) == std::bit_cast<std::uint32_t>(now[c].x) &&
+                   std::bit_cast<std::uint32_t>(was[c].y) == std::bit_cast<std::uint32_t>(now[c].y) &&
+                   std::bit_cast<std::uint32_t>(was[c].z) == std::bit_cast<std::uint32_t>(now[c].z);
+    }
+    if (trace && prebuilt) std::printf("DYNAMIC_TREE prebuilt tree %s\n", take ? "taken" : "not matching (built here)");
+    dynamic_tree_ = {};
+    dynamic_tree_input_ = std::move(input);
+    if (take) { dynamic_tree_ = prebuilt->tree; return; }
+    dynamic_tree_.order = dynamic_tree_input_;
     if (!dynamic_tree_.order.empty()) build_tree(dynamic_tree_);
 }
 bool CollisionWorld::move_dynamic(std::uint32_t first, std::span<const Triangle> triangles) {

@@ -740,3 +740,102 @@ Two port-side causes of "the orientation when grabbing is off and the grab point
   82D32AA0 in 502 as well, whose skeleton-displacement request 32 bailed the skater 20 ticks into pushing the newspaper box (the
   15 kg box tips onto its side against his body). Now 502 runs 82D46F68's checks. The box is pushed 9.4 m lying on its side, released
   with RB, no bail (stills: side-session notes bug-stuff-rb-grab-after.jpg).
+
+## Update (2026-12-04, branch object-dropper): the world ticks under the dropper / editor, the place hitch, set object to marker, Reset Props
+
+User report: "placing objects stutters the game, cant set object to marker, object dropper stops the game ticking so props dont move
+make sure the game ticks, and park editor has the same issues as object dropper but also resets props doesnt work". TU3 evidence from
+two IDA passes on copies of the partial-symbol database (side-session notes `ce-object-dropper-ida-a.md` / `-ida-b.md`, dumps
+`research/private/tu3/symbols/dropper-a`, `dropper-b` in the cpp checkout). Labels as above.
+
+### The world keeps ticking (FE states 53, 54, 55)
+
+- **RECOVERED.** The FE state manager pushes PauseMan only for states whose row in the table `byte_83026088` (stride 24, by state id)
+  has byte 0 = 1: `StateManagerFrontEndBase::UpdateOnEnter` 82D09998 -> vt+0x20 825EBE18 = `PauseMan::Push(3 FRONTEND)`, the leave
+  82D09848 -> vt+0x24 825EB290 = Pull. Byte 0 is 0 for 53 (the park editor), 54 (its quick menu) and 55 (the open-world spawner), 1 for
+  56 (the pause menu); flows 119 / 121 / 122 push nothing either. `SimController::Update1` 8285C928 runs `Simulation::SimUpdate1`
+  82859E70 (the DMO update 82883738, the islands, the living world, AI skaters, the challenge timers) whenever PauseMan bit 1 is clear,
+  so the whole simulation runs under 53 / 55. The "pause" of 55's OnEnter 825C5B78 is `Sk8AppMan+0x98` = **DataSysMan** vt+0x4C 82726BF0
+  (`DataMan+0x34 mSubmissionsAllowedState = 0`: no replay / rewind frames are recorded; its leave 825C5FA8 calls ResetSystem and turns
+  them on again; 53's leave 825C8410 calls `EraseAllButLastNFrames(2)`). 55 keeps the skater, pinned (flow 122's cMsgPinPlayer: the pad
+  listener skipped, `ForceBrakeIntent` 1.0, physics as usual); 53 has none (cMsgUnspawnPlayer -> DestroyPlayer).
+- **Port before.** `PauseMenuHost::holds_game()` counted the dropper's screen, so the frame loop held every tick (main.cpp `held`):
+  a placed prop hung where the GodHand left it until the dropper closed, nothing else moved (the hidden runs' tick counter stopped at the
+  entry: base logs below).
+- **Port now** (main.cpp `editor_world` / `spawner_world_ticks` / `editor_world_only`): 55 is not held: the game ticks with the pinned
+  skater. 53 holds the (unspawned) skater, and the DMO pool steps alone at 60 Hz each frame (`dropper_live::physics_tick`'s own clock).
+  Not in a TAS run or a demo playback; a recording is already marked unverifiable while the dropper is open (`history_watch`), so demos,
+  TAS, Party Play and online re-simulation are untouched. The Replay Editor captures no frames while the dropper is open (DataSysMan).
+  HOST / not ported: 55's leave ResetSystem (the replay buffer) and 53's EraseAllButLastNFrames(2).
+
+### The place hitch (HOST costs, measured)
+
+TU3 builds collision volumes off the game thread (the fuserJob) and places a DMO as one entity. The port's costs on a place, hidden,
+capped (~33 ms frames; FRAME_PROFILE / --frame-timing / --park-edit-timing; logs in the session scratchpad `base-*` vs `new-*`):
+- **Open world (55, University, two barriers).** The world-copy snapshot (`start_world_copy`) copied the whole collision asset
+  (1.13 M static triangles) whenever a prop body was awake, and a prop just placed always is: 11.2 ms on the place frame (28-35 ms in
+  older notes). Now `dropper_live::resting_dynamic` copies only the dynamic tail and the passive world DMOs' model meshes are cached
+  across copies: 0.19-0.23 ms. The copy's swap freed the replaced 1.27 M triangle BoardWorld on the main thread (5.7-7 ms, twice per
+  placed prop: when it lands and when it falls asleep); it is freed on a detached worker now.
+- **Park editor (53, Starter Full: `retail StartPark.skate --world dist_startpark_full`, 256 pieces).** Each pick-up / place uploaded
+  the dynamic collision with a fresh tree over the 57,002 fused triangles, 8.1-10 ms, on the frame the fuser job landed. Now
+  `CollisionWorld::set_dynamic` keeps the tree when its triangles are unchanged (a DMO placed / picked up / moved), and the fuser job
+  builds the fused part's tree on its worker (`CollisionWorld::build_dynamic_tree`, taken by `set_dynamic` only when its indices and
+  points match; the same tree as the in-place build: ctest `collision_contract`): 1.0-1.4 ms. The park's object meshes come from
+  `park_session::local_collision`'s cache instead of decoding every object's ClusteredMesh on each edit.
+- Left: the dynamic props' vertex upload (1.7-4 ms CPU when the editor's buffer changes) and the open-world copy's worker build
+  (~0.4 s on the worker; the copy lags the change, as before).
+
+### Set object to marker: the object HUD (RECOVERED unless marked)
+
+- **The HUD.** `PhysOutModule_Hud::UpdateHUDsAndObjectGrabbing` 82773788 shows the "signup" component (`Sk8::HUD::SignUpHUD`, data type 1
+  = a DMO, +0x30 the object id) every frame while the skater is off the board with an object to grab (the owner of the held / qualified
+  grab spline, or the interactable object), and hides "phonelist" meanwhile; `hud2/actionoverlay2` state 4 (`kActionOverlayState_DMOGrab`):
+  `InitDMOHUD` reads `HUDComponents.DMO_GetParams` 8265D2E0 = [cannot upright, cannot reset, a marker is placed, the object is on the
+  marker, false]: DMO0 (upright) / DMO1 (reset) alpha 30 when they cannot, DMO2 = `ID_ACTIONOVERLAY_ADD` (D-pad right) or
+  `ID_ACTIONOVERLAY_REMOVE` (D-pad left). The HUD's input `sub_82666430`: D-pad up = Upright (sound 0x2BDE9C0A, cMsgUprightDMO
+  0x905C8249), down = Reset (needs CanReset; 0x773962FD, cMsgResetDMO 0x31806EF2), right = Add (0xBC07C945, cMsgAddDMOToSessionMarker
+  0x573CEC45), left = Remove (0xF7C02DF1, 0x9E9C95A1). INFERRED: the D-pad bit mapping (the FE button table order).
+- **The marker's set.** SessionMarker (vtable 0x82315940) keeps `mDynamicObjectLocatorInfoMap` (+4, 50 nodes). PlayerUI's Add handler
+  82899ED8 needs a placed marker and the object's **locator**: an Object Dropper spawn has the null asset id (82899F64) and is not added
+  (only its sound plays). Add 8289BC90 saves the locator's current transform and re-saves overlapping marked ones (tolerance 0.05);
+  locator +0x98 |= 0x10. A successful Set clears the set (82898FC8 -> slot 0x3C). Go To Marker runs
+  `ResetDynamicObjectLocatorsInSessionMarker` 8289C1B8 just before the teleport: what sits on each saved spot goes to its initial stream
+  transform (locator-less objects culled), the saved object to its saved transform.
+- **Reset / Upright.** `CanResetDynamicObject` 82C4B000: the reset list's (82C4A788) initial-transform boxes do not overlap the local
+  skater's capsule (height 0.35, radius NOT FOUND); `ResetDynamicObject` 82C4B5F0 sends them home (an Object Dropper spawn is culled).
+  Upright 82C4B8C0 runs `sub_82C56780` each tick for up to 2 s (until within 10 degrees): mTorque (+0xA0, set) = 60 (axis s - (along +
+  0.1 perp)), s = A (3 + 2u), A = max(min(angle, 70 deg) - 5 deg, 0); `*(Part+0x48)` (u, the fallback axis) NOT FOUND.
+- **Port.** `tools/deck_viewer/dmo_marker.hpp` (the set, the reset list, the restore; ctest `dmo_marker_units`), main.cpp: the HUD's prop
+  (`dmo_hud_prop`: the Ground's qualified tGrab in BipedGround, i.e. RB held, or the pushed prop in 502), the D-pad actions (only while LB
+  is up: HOST, LB + D-pad is the marker's), `apply_dmo_moves`, the marker hooks (`marker_step`: placed clears, teleport restores); the
+  HUD through `MissionEntryModel::View::dmo` (`assets/src/mission_entry.cpp`: state 4, `DMO_GetParams`, InitDMOHUD again when the rows
+  change); Upright in `dmo_physics.hpp` (`request_upright` / `upright_drive`). PROVISIONAL: the volumes (the render-bounds box for the
+  hi-LOD volume, the skater capsule's radius 0.3 at the Biped frame), P = the model's half extents. A reset of the held object ends the grab
+  (its spline is gone). Not ported: the interactable-object half of the HUD (no DMO assemblies in the port's interactable line batch), the
+  board hide of ResetDynamicObject (RequestHideSkateboard 825924C0), skate.Park objects (not in the port's grab registry).
+
+### Reset Props in a skate.Park (RECOVERED unless marked)
+
+- The LB quick menu's Y row (`ID_PHONELIST_RESET_ALL_OBJECTS`, PhonelistHUD 826682B0 mask 256, gate 826691D0 = a skate.Park world,
+  offline): fe sound 0xF338B735, the phone closes, `LWDynamicObjectLocatorMan::ResetAllLocators` 82C51140: every locator, no filter,
+  culled and put back at its initial stream transform, flag 4 cleared, the passive KD tree rebuilt; persistence records rewritten, never
+  removed. A park object's locator transform is the park record's or the last editor commit's (82883C98 / 82884398; physics never moves
+  it). Dropper spawns (null id) are untouched. No confirmation.
+- Port before: the row was bound to LB + **Back** (HOST, the old pass) and erased the dropped props; Y did nothing.
+- Port now: LB + Y while the quick menu is open in a park world -> `dropper_live::reset_park_props`: every park object back at
+  `ParkObject::placed` (set at the load and by every editor commit; physics moves only `rows`), bodies re-added (INFERRED: one that had
+  moved joins awake, the rest frozen). Not ported: objects the editor deleted this session are not brought back.
+
+### Checks (hidden, Easy, scratch profiles; this worktree's build/game Release)
+
+- Ticking: `new-ow3` (University, two ConstructionBarriers placed in 55): the barriers fall 0.69 m and sleep at t 71-72 while the
+  spawner is open (base: the tick counter stays at 84 from the entry); `new-pkdmo` (Starter Full, the park rail picked up and placed in
+  53): the rail ticks and sleeps at t 112 in the editor (base: no tick until the editor closes).
+- Set to marker (`marker_bin.txt`, University bin ah_DMO_UN_GarbageCanContemporary): marker placed off board, RB grab -> `DMO_HUD up
+  [marker 1, on the marker 0]`, D-pad right -> saved at 263.38,73.9994,-431.199, rows `on the marker 1`; pushed 0.57 m and tipped
+  (up 0.45); Go To Marker -> the bin asleep at 263.38,73.9994,-431.199, upright. Reset (D-pad down): the bin back home, the grab ends.
+  Upright (D-pad up): a tipped bin (up y 0.84) rights itself (0.995) and sleeps.
+- Reset Props (`park_reset2.txt` + editor inputs): `QUICK_MENU reset all props ... (1 had moved)`, the rail back at its committed
+  transform (the raised held matrix) and falling again.
+- Not tried by hand in the game: any of it (hidden runs only); the HUD's look on screen was not captured.

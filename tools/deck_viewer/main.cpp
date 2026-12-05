@@ -81,6 +81,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/game_data.hpp" // ==== missions ==== ai_skater rubber-band fields
 #include "session_marker.hpp" // ==== session marker ====
+#include "dmo_marker.hpp"     // ==== object dropper ==== the marker's objects and the object HUD's reset
 #include "cas_live_skater.hpp" // ==== Create-A-Skater ====
 #include "marquee_skater.hpp" // ==== Free Play characters ====
 #include "hand_props.hpp"     // ==== peds ==== the tazer a woman draws (tasergun_lw from worlddmo.big)
@@ -1066,7 +1067,10 @@ inline std::size_t rebuild(skate3::viewer::DebugViewer& viewer,const std::string
         for(const auto& r:drop_ranges)if(r.second>r.first)bodies.push_back(r);
         if(park_session::live)for(const auto& [serial,r]:park_session::object_ranges)if(r.second>r.first)
             bodies.push_back({static_cast<std::uint32_t>(park_offset+r.first),static_cast<std::uint32_t>(park_offset+r.second)});
-        viewer.set_dynamic_collision(std::move(tris),std::move(bodies));(census_rebuild?census_dirty:dirty)=true;refresh_owned(viewer,map);}
+        // ==== skate.Park ==== the fused part's tree comes from the fuser job when it was built for these indices (park_session::FuseResult::tree)
+        const auto* prebuilt=park_session::live&&park_session::fused.tree?park_session::fused.tree.get():nullptr;
+        park_session::dynamic_first=static_cast<std::uint32_t>(viewer.collision().static_count()+park_offset);
+        viewer.set_dynamic_collision(std::move(tris),std::move(bodies),prebuilt);(census_rebuild?census_dirty:dirty)=true;refresh_owned(viewer,map);}
     return drawn;
 }
 // ==== DMO ghost ==== 0x827C1188 runs every presentation update: each presented frame, the props (and the held preview) are redrawn when
@@ -1190,6 +1194,31 @@ inline void drop_park_bodies(){
         synced_rows.erase(b.key);placed_moves.erase(b.key);return true;});
     park_falling.clear();
 }
+// ==== skate.Park ==== Reset All Props (object-dropper 2026-12-04; user: "park editor ... resets props doesnt work"): the LB quick menu's
+// Y row -> LWDynamicObjectLocatorMan::ResetAllLocators 82C51140 (RECOVERED, side-session notes ce-object-dropper-ida-b.md): every locator,
+// no filter, through ResetLocator(id, false) 82C51068 -> 82C510D8 with its own initial stream transform: the live object culled
+// (OnCullRequested -> DetachObjectFromLocator), mTransform = the initial transform (ResetLocatorTransform), its persistence record
+// rewritten when it has one, flag 4 cleared; then the passive KD tree rebuilt. A park object's locator comes from the park chunk
+// (82883C98 / 82884398): both transforms are the park record's or the last editor commit's (ParkObject::placed); physics never moves
+// them. A DMO the open-world dropper spawned has the null asset id and no locator: untouched (the live props here; mission props too).
+// The census respawns each object at its locator (826B9D58; the moment and the body's state are NOT FOUND); the port puts each park
+// object back at once: one that had moved joins the pool awake (an editor commit's transform is the held matrix, which can be above the
+// ground: it settles as a committed object does), the others frozen as a loaded park's objects (INFERRED). Not ported: an object the
+// editor deleted this session (flag 4) is not brought back (the port does not keep its locator). Returns how many objects had moved.
+inline std::size_t reset_park_props(skate3::viewer::DebugViewer& viewer,const std::string& map){
+    if(!park_session::live)return 0;
+    std::size_t moved=0;std::vector<std::uint32_t> awake;
+    for(auto& o:park_session::park.objects){
+        if(park_session::is_hidden&&park_session::is_hidden(o.serial))continue; // held in the editor (not reachable from the quick menu)
+        if(o.rows!=o.placed){++moved;awake.push_back(o.serial);}
+        o.rows=o.placed;
+    }
+    drop_park_bodies(); // culled: physics_tick puts each one back in the pool at its rows
+    for(const auto serial:awake)park_falling.insert(serial);
+    (void)park_session::request_collision();
+    rebuild_reason="reset";rebuild(viewer,map,nullptr,true);rebuild_reason="other";
+    return moved;
+}
 // A pool body's triangles where it is now (TU3: the DMOPool line batches see each DMO where it is, 82764AB0 flag 2): replaced in place
 // in the collision world (CollisionWorld::move_dynamic); a skate.Park object's are written into the live park's collision too (a later
 // upload keeps them). False when the body has no triangle range in the last upload.
@@ -1215,26 +1244,29 @@ inline bool place_triangles(skate3::viewer::DebugViewer& viewer,const std::strin
         return viewer.move_dynamic_collision(base+drop_ranges[k].first,tris);}
     return false;
 }
-// The collision the host's world copies take (the off-board / respawn BoardWorld, main loop on `dirty`): the collision world without the
-// props whose bodies are awake (falling, pushed, rocking) or not in the pool yet (HOST: a copy is ~0.4 s, so it is synced when a body
-// freezes; the line-query world itself has every prop where it is now). nullopt: no awake prop, the world's own asset is the copy.
-inline std::optional<skate3::CollisionAsset> resting_asset(const skate3::CollisionWorld& world,const std::string& map){
-    std::vector<std::pair<std::uint32_t,std::uint32_t>> awake;
-    const auto base=static_cast<std::uint32_t>(world.static_count());
+// The dynamic triangles the host's world copies take (the off-board / respawn BoardWorld, main loop on `dirty`): the collision world's
+// dynamic part (past the static map) without the props whose bodies are awake (falling, pushed, rocking) or not in the pool yet (HOST:
+// a copy is ~0.4 s, so it is synced when a body freezes; the line-query world itself has every prop where it is now).
+// HOST (object-dropper, 2026-12-04, frame rate): only the dynamic tail is copied. The old form (resting_asset) copied the whole asset,
+// the map's 1.13 M static triangles included, on the main thread whenever a body was awake, and a prop just placed always is: 11..35 ms
+// on the place frame (the user's "placing objects stutters the game").
+inline std::vector<skate3::Triangle> resting_dynamic(const skate3::CollisionWorld& world,const std::string& map){
+    std::vector<std::pair<std::uint32_t,std::uint32_t>> awake; // dynamic-part indices
     const auto moving=[](std::uint64_t key){const auto* b=dmo_physics::find(key);return !b||!dmo_physics::frozen(*b);};
     if(const auto it=drops.find(map);it!=drops.end())for(std::size_t k=0;k<it->second.size()&&k<drop_ranges.size();++k)
-        if(it->second[k].body&&moving(it->second[k].body)&&drop_ranges[k].second>drop_ranges[k].first)awake.push_back({base+drop_ranges[k].first,base+drop_ranges[k].second});
+        if(it->second[k].body&&moving(it->second[k].body)&&drop_ranges[k].second>drop_ranges[k].first)awake.push_back(drop_ranges[k]);
     if(park_session::live)for(const auto& [serial,r]:park_session::object_ranges){const auto key=park_body|serial;const auto* b=dmo_physics::find(key);
         if((park_falling.count(serial)||(b&&!dmo_physics::frozen(*b)))&&r.second>r.first)
-            awake.push_back({base+static_cast<std::uint32_t>(park_offset+r.first),base+static_cast<std::uint32_t>(park_offset+r.second)});}
-    if(awake.empty())return std::nullopt;
+            awake.push_back({static_cast<std::uint32_t>(park_offset+r.first),static_cast<std::uint32_t>(park_offset+r.second)});}
+    const auto& in=world.asset().triangles;
+    const std::size_t base=std::min(world.static_count(),in.size());
+    const auto dynamic_count=static_cast<std::uint32_t>(in.size()-base);
+    std::vector<skate3::Triangle> out;out.reserve(dynamic_count);
     std::sort(awake.begin(),awake.end());
-    const auto& in=world.asset();
-    skate3::CollisionAsset out;out.name=in.name;out.spawn=in.spawn;out.heading=in.heading;out.mesh_names=in.mesh_names;out.filtered_meshes=in.filtered_meshes;
-    out.triangles.reserve(in.triangles.size());
     std::uint32_t at=0;
-    for(const auto& [first,end]:awake){if(first>at)out.triangles.insert(out.triangles.end(),in.triangles.begin()+at,in.triangles.begin()+first);at=std::max(at,end);}
-    if(at<in.triangles.size())out.triangles.insert(out.triangles.end(),in.triangles.begin()+at,in.triangles.end());
+    const auto copy=[&](std::uint32_t from,std::uint32_t to){if(to>from)out.insert(out.end(),in.begin()+static_cast<std::ptrdiff_t>(base+from),in.begin()+static_cast<std::ptrdiff_t>(base+to));};
+    for(const auto& [first,end]:awake){copy(at,std::min(first,dynamic_count));at=std::max(at,std::min(end,dynamic_count));}
+    copy(at,dynamic_count);
     return out;
 }
 inline void refresh_owned(skate3::viewer::DebugViewer& viewer,const std::string& map){
@@ -10729,12 +10761,64 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             catch(const std::exception& e){std::cout<<"PUSHING owner off: "<<e.what()<<'\n';}}
         // pool: the grabbed prop's pool body (dmo_physics; TU3's DMO the force goes to), 0 = the PROVISIONAL planar stand-in `body` (a prop
         // without a pool body); mass / tensor: what Enter's UpdateSpline took (1 / inverse mass, the Y tensor).
-        struct PushLive{std::size_t drop{};std::size_t grab{};offboard_pushing::Body body;bool active{};std::array<float,3> start{};float start_yaw{};
+        struct PushLive{std::size_t drop{};std::size_t grab{};offboard_pushing::Body body;bool active{};bool culled{}; /* ==== object dropper ==== the object HUD reset it (culled) */std::array<float,3> start{};float start_yaw{};
                         std::uint64_t pool{};float mass{},tensor{};
                         std::optional<unsigned> stats_type;
                         std::optional<std::array<float,3>> stats_position;};
         PushLive push_live;std::uint64_t pushing_entries=0,pushing_ticks=0;
         std::array<std::uint32_t,2> pushing_qualified_desc{}; // the qualified descriptor (Ground 152 / 156) of the last BipedGround tick
+        std::optional<std::size_t> dmo_hud_prop; // ==== object dropper ==== the object HUD's prop (an index into this map's live props), set each tick
+        // ==== object dropper ==== the session marker's objects (dmo_marker.hpp: SessionMarker's mDynamicObjectLocatorInfoMap) and the
+        // live props as its rules see them: each prop's world locator (0 = TU3's null asset id), where it is, its locator's initial stream
+        // transform (world_dmos::Locator::initial) and its model box (the dropper object's render bounds, PROVISIONAL for the hi-LOD volume).
+        dmo_marker::Marker marker_props;
+        const auto marker_prop_list=[&](){
+            const auto stem=options.map.stem().string();std::vector<dmo_marker::Prop> out;
+            for(const auto& d:dropper_live::drops[stem]){
+                dmo_marker::Prop p;p.locator=d.locator;p.now=world_spawner::rows_of({d.name,d.at,d.yaw,d.rot});
+                if(d.locator&&world_dmos::stem==stem)for(const auto& l:world_dmos::locators)if(l.id==d.locator){p.initial=l.initial;break;}
+                if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end())p.box={o->second->bounds_min,o->second->bounds_max};
+                out.push_back(p);}
+            return out;};
+        const auto marker_box_of=[&](std::uint64_t id)->std::optional<dmo_marker::Box>{ // a locator's model box (its live object's, else its locator's model)
+            const auto stem=options.map.stem().string();std::string name;
+            for(const auto& d:dropper_live::drops[stem])if(d.locator==id){name=d.name;break;}
+            if(name.empty()&&world_dmos::stem==stem)for(const auto& l:world_dmos::locators)if(l.id==id){name=l.name;break;}
+            const auto o=dropper_live::objects.find(name);if(o==dropper_live::objects.end())return std::nullopt;
+            return dmo_marker::Box{o->second->bounds_min,o->second->bounds_max};};
+        const auto marker_live_of=[&](std::uint64_t id)->std::optional<std::size_t>{
+            const auto& live=dropper_live::drops[options.map.stem().string()];
+            for(std::size_t k=0;k<live.size();++k)if(live[k].locator==id)return k;return std::nullopt;};
+        const auto marker_current_of=[&](std::uint64_t id)->std::optional<dmo_marker::Rows>{ // a locator's current transform (its live object's, else mTransform)
+            const auto stem=options.map.stem().string();
+            if(const auto k=marker_live_of(id)){const auto& d=dropper_live::drops[stem][*k];return world_spawner::rows_of({d.name,d.at,d.yaw,d.rot});}
+            if(world_dmos::stem==stem)for(const auto& l:world_dmos::locators)if(l.id==id)return l.rows;
+            return std::nullopt;};
+        // A reset's moves (82C4B780 / ResetLocator 82C510D8): a prop with a locator goes to its rows (its locator's mTransform with it) and
+        // comes back there at rest (the pool takes it in frozen, as a respawned object); one without a locator is culled (deleted). A culled
+        // marked locator (no live prop) only has its mTransform moved: the census spawns it there.
+        const auto apply_dmo_moves=[&](const std::vector<dmo_marker::Move>& moves,const char* why){
+            const auto stem=options.map.stem().string();auto& live=dropper_live::drops[stem];
+            std::vector<std::size_t> culls;std::size_t moved=0;
+            for(const auto& m:moves){
+                if(m.locator&&m.rows&&world_dmos::stem==stem)for(auto& l:world_dmos::locators)if(l.id==m.locator){l.rows=*m.rows;break;}
+                if(m.prop>=live.size())continue;
+                auto& d=live[m.prop];
+                if(push_live.active&&push_live.drop==m.prop)push_live.culled=true; // the held object is culled: the grab ends (its spline is gone)
+                if(!m.rows){if(!(push_live.active&&push_live.drop==m.prop))culls.push_back(m.prop);continue;} // (HOST: the pushed prop's entry stays until the grab ends)
+                if(d.body){dmo_physics::remove(d.body);dropper_live::synced_rows.erase(d.body);dropper_live::placed_moves.erase(d.body);d.body=0;}
+                dropper_live::follow(d,*m.rows);++moved;
+            }
+            std::sort(culls.rbegin(),culls.rend());culls.erase(std::unique(culls.begin(),culls.end()),culls.end());
+            for(const auto k:culls){
+                if(live[k].body){dmo_physics::remove(live[k].body);dropper_live::synced_rows.erase(live[k].body);dropper_live::placed_moves.erase(live[k].body);}
+                std::cout<<"DMO_HUD "<<why<<": "<<live[k].name<<" culled (no locator: an Object Dropper spawn)\n";
+                live.erase(live.begin()+static_cast<std::ptrdiff_t>(k));
+                if(push_live.active&&push_live.drop>k)--push_live.drop;
+                if(dropper_live::dragging){if(*dropper_live::dragging==k)dropper_live::dragging.reset();else if(*dropper_live::dragging>k)--*dropper_live::dragging;}
+            }
+            std::cout<<"DMO_HUD "<<why<<": "<<moved<<" props moved, "<<culls.size()<<" culled\n";
+            dropper_live::rebuild(viewer,stem,nullptr,true);dropper_live::save(stem);};
         // ==== retail object moving ==== PhysState_OffBoard_Pushing::Update 82D44A10's grab work, run by the 502 state update (the
         // OffBoardPushing case) between the FeetIK update and Skeleton::UpdateOffBoardPushing: Enter on the first tick, the continue
         // decision, UpdateSpline, ComputeTargetHandIK, UpdateTargetHandIKBlend, CalculateSkeletonPosition, MoveObject, the hand IK
@@ -10817,8 +10901,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             pushing->consider_emergency_exit(op::V{processed_736[0],processed_736[1],processed_736[2],0.f});
             if(wipeout){const auto& e=wipeout->collision_extra_errors[1];pushing->calculate_collision_response(op::V{e[0],e[1],e[2],0.f});}
             {const op::V reach=op::sub(pushing->current_hands[3],hips);const bool holding=(flags_2476&0x0040'0000u)!=0u;
-             const bool in_reach=reach[0]*reach[0]+reach[2]*reach[2]<6.25f;pushing->grab_object=holding&&in_reach&&!pushing->emergency_exit;
-             if(!pushing->grab_object){std::cout<<"PUSHING let go tick "<<lab.ticks()<<": "<<(pushing->emergency_exit?"emergency exit":holding?"out of reach":"GrabWorld released")<<" | com v "
+             const bool in_reach=reach[0]*reach[0]+reach[2]*reach[2]<6.25f;pushing->grab_object=holding&&in_reach&&!pushing->emergency_exit&&!push_live.culled; // (==== object dropper ==== a reset culled the held object: its grab spline is gone)
+             if(!pushing->grab_object){std::cout<<"PUSHING let go tick "<<lab.ticks()<<": "<<(pushing->emergency_exit?"emergency exit":push_live.culled?"the object was reset (culled)":holding?"out of reach":"GrabWorld released")<<" | com v "
                                                 <<offboard_p.velocity_608[0]<<','<<offboard_p.velocity_608[1]<<','<<offboard_p.velocity_608[2]<<'\n';hold_only();return;}}
             // MoveObject inputs (RECOVERED chain): the listener's OB_ObjectMvZ / X / Rot (TU3 8259C4B0) -> ActionGraph OffBoard
             // CreateMGIntentFromAGIntent -> MotionGraph MovingObjectNew AttachIntent -> ProcessAnimAttributes -> Processed
@@ -10877,7 +10961,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         };
         // After the fixed tick: the Ground qualification record, Exit, and this tick's Pushing Fill (OffBoard 304 / +0..+1C).
         const auto pushing_tick=[&]{
-            if(!pushing||!offboard)return;
+            if(!pushing||!offboard){dmo_hud_prop.reset();return;}
             namespace op=offboard_pushing;
             const auto stem=options.map.stem().string();auto& live=dropper_live::drops[stem];
             const auto& hip=offboard->ground.frame_80[3];const op::V hips{hip[0],hip[1],hip[2],0.f}; // the Biped frame (the Ground qualification's skater)
@@ -10891,6 +10975,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 std::cout<<'\n';}
             // The qualified descriptor of the last BipedGround tick (502's Enter reads it; the shared Ground Enter clears 152 / 156).
             if(state==PS::BipedGround&&offboard->ground.flags_144_to_150[0])pushing_qualified_desc={offboard->ground.counter_152,offboard->ground.counter_156};
+            // ==== object dropper ==== the object HUD's DMO (PhysOutModule_Hud::UpdateHUDsAndObjectGrabbing 82773788): off the board, the
+            // owner of the grab spline the skater holds or could take (GetGrabSplineOwnerObjectID), RECOVERED; the port's stand-in for that
+            // spline is the Ground's qualified tGrab (BipedGround) or the pushed prop's (502), INFERRED. The interactable-object half
+            // (mInteractableObjectID, 8275FD00) has no source here (its line batch sees no DMO assemblies: NoGrabWorld).
+            dmo_hud_prop.reset();
+            if(state==PS::BipedGround&&offboard->ground.flags_144_to_150[0]&&offboard->ground.counter_152==2u&&(offboard->ground.counter_156>>8u)>=0x10001u)
+                dmo_hud_prop=static_cast<std::size_t>((offboard->ground.counter_156>>8u)-0x10001u);
+            else if(state==PS::OffBoardPushing&&push_live.active)dmo_hud_prop=push_live.drop;
             if(!push_live.active)return;
             if(push_live.drop>=live.size()){push_live.active=false;return;}
             auto& d=live[push_live.drop];const auto it=dropper_live::objects.find(d.name);if(it==dropper_live::objects.end()){push_live.active=false;return;}
@@ -11255,6 +11347,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 else if(r.event==E::teleport)menu->queue_fe_sound(0xD28F7F21u);
             }
             if(r.event==viewer::marker::SessionMarker::Event::placed){
+                // ==== object dropper ==== a successful Set clears the marker's objects at once (UpdateSessionMarker 82898FC8: slot 0x3C
+                // ClearDynamicObjectLocatorsInSessionMarker 8289C2B8 right after slot 0x20; a scripted cMsgSetSessionMarker does not)
+                if(!marker_props.saved.empty()){std::cout<<"MARKER objects cleared ("<<marker_props.saved.size()<<", a new marker: 8289C2B8)\n";marker_props.clear();}
                 if(tu3){marker_return=*tu3;marker_return->on_board=spawn_mark||!off_board;}else marker_return.reset(); // (the spawn mark is stored on board)
                 std::cout<<"MARKER tick "<<lab.ticks()<<" placed at "<<here[3][0]<<','<<here[3][1]<<','<<here[3][2]<<(tu3?(off_board?" (off board)":" (on board)"):" (HOST deck)")
                          <<(spawn_mark?" (the challenge start: AI.RepositionAI repositionMarker)":"")<<'\n';
@@ -11263,6 +11358,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
             }
             if(r.event!=viewer::marker::SessionMarker::Event::teleport)return {r,false};
+            // ==== object dropper ==== the marker's objects go back to where they were added (ResetDynamicObjectLocatorsInSessionMarker
+            // 8289C1B8, slot 0x38, on the trigger tick just before the TeleportToPosition message; dmo_marker::restore). The set stays.
+            if(!marker_props.saved.empty()){
+                const auto props=marker_prop_list();
+                apply_dmo_moves(dmo_marker::restore(marker_props,props,marker_live_of,marker_box_of),"Go To Marker (8289C1B8)");}
 #if defined(SKATE3_HAS_MISSIONS)
             if(mission_host)mission_host->note_session_marker_used(); // ==== missions ==== ObjectiveSessionMarker.JustUsedSessionMarker
             // objectives_shared challenge_running/usemarker (90ec398f, research/FTL_BAIL_AND_RESPAWN.md): with ResetAILinesOnPlayerUseSessionMarker,
@@ -14649,7 +14749,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(!poster)settle_frames=0;
                 if(settle_frames>0){--settle_frames;poster_settling=true;}}
 #endif
-            const bool held = paused || (menu_open && !poster_settling) || scene_picker || debug_cam.has_value() || boot_seq.has_value() // the debug camera freezes the game; ==== startup sequence ==== the boot holds it
+            // ==== object dropper ==== (object-dropper 2026-12-04; user: "object dropper stops the game ticking so props dont move make sure
+            // the game ticks") TU3's FE states 53 (the skate.Park editor), 54 (its quick menu) and 55 (the open-world spawner) push no
+            // PauseMan state: byte 0 of their FE table rows (byte_83026088, stride 24), which StateManagerFrontEndBase::UpdateOnEnter 82D09998
+            // reads before PauseMan::Push(3 FRONTEND) 825EBE18, is 0 (1 for the pause menu, 56). SimController::Update1 8285C928 therefore keeps
+            // calling Simulation::SimUpdate1 82859E70 every tick under them (RECOVERED, side-session notes ce-object-dropper-ida-b.md). 55 keeps
+            // the skater (flow 122's cMsgPinPlayer: neutral pad, ForceBrake), so the whole game ticks; 53 has no skater (cMsgUnspawnPlayer ->
+            // DestroyPlayer), so the port steps the props there without him (editor_world_only below).
+            const bool editor_world=menu&&menu->object_dropper_open()&&menu->park_edit().sim;
+            const bool editor_world_only=editor_world&&!menu->park_edit().world_spawner;
+            const bool spawner_world_ticks=editor_world&&!editor_world_only;
+            const bool held = paused || (menu_open && !poster_settling && !spawner_world_ticks) || scene_picker || debug_cam.has_value() || boot_seq.has_value() // the debug camera freezes the game; ==== startup sequence ==== the boot holds it
                               || map_tutorial_wait // ==== career story ==== FrontEndState_MapTutorial over the game
                               || (menu && menu->presentation_locked()); // ==== challenge result ==== LockForPresentation: PauseMan::Push(6) under the result card
             pad_sim_held=held; // ==== pad poll rate ==== the next frame reads on the tick (not held) or on the timer clock (held)
@@ -14813,17 +14923,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(base>0){const auto& a=in.triangles.front().points[0];const auto& b=in.triangles[base-1].points[2];
                                 key+='|'+std::to_string(a.x)+','+std::to_string(a.z)+'|'+std::to_string(b.x)+','+std::to_string(b.z);}
                             if(!copy_static||key!=copy_static_key){copy_static=std::make_shared<const std::vector<skate3::Triangle>>(in.triangles.begin(),in.triangles.begin()+static_cast<std::ptrdiff_t>(base));copy_static_key=key;}}
-                        // ==== DMO physics ==== the props and the live park without the bodies that are awake (dropper_live::resting_asset's rule)
-                        std::vector<skate3::Triangle> dynamic;
-                        {const auto resting=dropper_live::resting_asset(world,stem); // nullopt: nothing awake
-                         const auto& src=resting?resting->triangles:in.triangles;const std::size_t from=resting?std::min(base,src.size()):base;
-                         // resting_asset keeps the static part first and unchanged, so its tail past `base` is the resting dynamic part
-                         dynamic.assign(src.begin()+static_cast<std::ptrdiff_t>(std::min(from,src.size())),src.end());}
+                        // ==== DMO physics ==== the props and the live park without the bodies that are awake (dropper_live::resting_dynamic)
+                        std::vector<skate3::Triangle> dynamic=dropper_live::resting_dynamic(world,stem);
                         // ==== world DMOs ==== the passive locators' objects where they would spawn (the census then needs no re-sync): their
                         // model-space meshes (decoded here once) and placements; the worker places them
                         struct Passive{std::shared_ptr<const std::vector<skate3::Triangle>> local;std::array<float,3> origin{};std::array<std::array<float,3>,3> rows{};};
                         std::vector<Passive> passive;
-                        if(world_dmos::stem==stem){std::map<std::string,std::shared_ptr<const std::vector<skate3::Triangle>>> meshes;
+                        // (HOST, object-dropper 2026-12-04: the model-space meshes are kept across copies; a model's decoded mesh never changes,
+                        // and copying each one again on every place / freeze was part of the place frame's snapshot time)
+                        if(world_dmos::stem==stem){static std::map<std::string,std::shared_ptr<const std::vector<skate3::Triangle>>> meshes;
                             for(const auto& l:world_dmos::locators)if(!l.live&&!l.name.empty())if(const auto o=dropper_live::objects.find(l.name);o!=dropper_live::objects.end()){
                                 auto& m=meshes[l.name];
                                 if(!m){std::vector<skate3::Triangle> probe;const dropper_live::Drop zero{l.name,{},0.f,std::nullopt};dropper_live::prop_triangles(*o->second,zero,probe); // decodes the cache
@@ -14875,8 +14983,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 for(int r=0;r<20;++r)for(const auto& h:service.query_lines(packet))hits+=h?1u:0u;
                                 std::cout<<"QUERY_LINES_PROBE at "<<x<<','<<y<<','<<z<<": "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-probe_began).count()/20.
                                          <<" ms per 7-line batch ("<<hits/20<<" hits)\n";}
-                            if(offboard){offboard->world=std::move(built);attach_grind_edges(*offboard->world);if(respawn)respawn->world=offboard->world.get();} // ==== drop-in ==== (main) level edges on the rebuilt world
-                            else if(respawn&&respawn->own_world){respawn->own_world=std::move(built);attach_grind_edges(*respawn->own_world);respawn->world=respawn->own_world.get();}
+                            // HOST (object-dropper 2026-12-04, frame rate): the copy it replaces is freed on a worker (a 1.27 M triangle world with
+                            // its query meshes: ~6 ms on the main thread, twice per placed prop: when it lands and when it falls asleep). Nothing
+                            // else holds it once swapped (respawn->world is re-pointed here); a detached thread is never waited for at exit.
+                            const auto retire=[](std::unique_ptr<obo::ob::board_world::BoardWorld> old){if(old)std::thread([w=std::move(old)]()mutable{w.reset();}).detach();};
+                            if(offboard){auto old=std::exchange(offboard->world,std::move(built));attach_grind_edges(*offboard->world);if(respawn)respawn->world=offboard->world.get();retire(std::move(old));} // ==== drop-in ==== (main) level edges on the rebuilt world
+                            else if(respawn&&respawn->own_world){auto old=std::exchange(respawn->own_world,std::move(built));attach_grind_edges(*respawn->own_world);respawn->world=respawn->own_world.get();retire(std::move(old));}
                         }catch(const std::exception& e){std::cout<<"DROPPER board world not rebuilt: "<<e.what()<<'\n';}
                         const auto t1=std::chrono::steady_clock::now();
                         std::size_t grab_objects=0,grab_splines=0;
@@ -14929,6 +15041,67 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     marker_progress=r.progress;
                     if(host_return)accumulator=0;
                 }
+                bool dmo_hud_up=false;
+                if(menu){ // ==== object dropper ==== the object HUD (object-dropper 2026-12-04; user: "cant set object to marker"). TU3
+                    // (side-session notes ce-object-dropper-ida-a.md; RECOVERED unless marked): PhysOutModule_Hud::UpdateHUDsAndObjectGrabbing
+                    // 82773788 shows the "signup" component (Sk8::HUD::SignUpHUD, data type 1 = a DMO) every frame while the skater is off the board
+                    // with an object to grab (dmo_hud_prop above) and hides "phonelist" meanwhile; hud2/actionoverlay2 state 4
+                    // (kActionOverlayState_DMOGrab), InitDMOHUD over HUDComponents.DMO_GetParams 8265D2E0. Its input (sub_82666430, the UI bits
+                    // of FE handler 825EC0E8 -> HUDManager2::UpdateComponentInput 82C10740): D-pad up = Upright (CanUpright 82C4B578: not held in a
+                    // hand) -> sound 0x2BDE9C0A, cMsgUprightDMO; down = Reset (CanResetDynamicObject 82C4B000) -> 0x773962FD, cMsgResetDMO; right
+                    // = Add (0x4000, no condition in the HUD) -> 0xBC07C945, cMsgAddDMOToSessionMarker; left = Remove (0x8000) -> 0xF7C02DF1. The
+                    // PlayerUI handlers: Add / Remove need a placed marker (slot 0x1C) and a locator: an Object Dropper spawn has the null asset
+                    // id, so Add does nothing for it (82899ED8 cmpld at 82899F64). INFERRED: the D-pad mapping (the FE button table order); HOST:
+                    // the D-pad acts only while LB is up (LB + D-pad is the session marker's).
+                    using EntryView=assets::MissionEntryModel::View;
+                    auto& entry=menu->mission_entry_model();
+                    const auto stem=options.map.stem().string();auto& live=dropper_live::drops[stem];
+                    std::optional<std::size_t> k=dmo_hud_prop;if(k&&(*k>=live.size()||!live[*k].mission.empty()))k.reset();
+                    const bool off_board=rf::state_category(state)==500u;
+                    static WORD dmo_held=0;const WORD dmo_pressed=static_cast<WORD>(marker_buttons&~dmo_held);dmo_held=marker_buttons;
+                    static bool dmo_hud_logged=false;
+                    if(k&&off_board&&(entry.view==EntryView::hidden||entry.view==EntryView::dmo)&&!menu->active()&&!menu->object_dropper_open()&&!world_spawner::pinned()){
+                        dmo_hud_up=true;
+                        const auto props=marker_prop_list();
+                        auto& d=live[*k];
+                        // CanResetDynamicObject's local skater capsule (82C49958 UpdateTransforms): height 0.35, world up (RECOVERED); its radius and
+                        // where it stands are NOT FOUND: the Biped frame's position, radius 0.3 (PROVISIONAL)
+                        std::array<float,3> at{f(lab.body()[4]),f(lab.body()[5]),f(lab.body()[6])};
+                        if(offboard){const auto& h=offboard->ground.frame_80[3];at={h[0],h[1],h[2]};}
+                        const dmo_marker::Capsule skater{{at[0],at[1],at[2]},{at[0],at[1]+0.35f,at[2]},0.3f};
+                        const bool can_reset=dmo_marker::can_reset(*k,props,marker_props,skater);
+                        const bool marker_valid=session_marker.mark().has_value();
+                        std::array<bool,5> params{false,!can_reset,marker_valid,d.locator!=0&&marker_props.contains(d.locator),false};
+                        // (the mission entry's fill rewrites the model every frame: the view and rows are set again each frame)
+                        static std::array<bool,5> logged_params{};
+                        if(!dmo_hud_logged||logged_params!=params){
+                            std::cout<<"DMO_HUD "<<(dmo_hud_logged?"rows":"up")<<" tick "<<lab.ticks()<<": "<<d.name<<(d.locator?"":" (an Object Dropper spawn: null asset id)")
+                                     <<" [cannot upright "<<params[0]<<", cannot reset "<<params[1]<<", marker "<<params[2]<<", on the marker "<<params[3]<<"]\n";
+                            dmo_hud_logged=true;logged_params=params;}
+                        entry.view=EntryView::dmo;entry.dmo_params=params;
+                        const bool lb_up=(marker_buttons&XINPUT_GAMEPAD_LEFT_SHOULDER)==0;
+                        if(lb_up&&(dmo_pressed&XINPUT_GAMEPAD_DPAD_UP)){ // Upright
+                            menu->queue_fe_sound(0x2BDE9C0Au);
+                            const bool ok=d.body&&dmo_physics::request_upright(d.body);
+                            std::cout<<"DMO_HUD tick "<<lab.ticks()<<": upright "<<d.name<<(ok?": the drive runs (82C4B8C0 -> sub_82C56780)":": no pool body")<<'\n';}
+                        else if(lb_up&&(dmo_pressed&XINPUT_GAMEPAD_DPAD_DOWN)&&can_reset){ // Reset
+                            menu->queue_fe_sound(0x773962FDu);
+                            std::vector<std::size_t> list;dmo_marker::reset_list(*k,props,marker_props,false,list);
+                            std::cout<<"DMO_HUD tick "<<lab.ticks()<<": reset "<<d.name<<": "<<list.size()<<" objects in the reset list (82C4A788)\n";
+                            apply_dmo_moves(dmo_marker::moves_of(list,props),"reset (82C4B5F0)");}
+                        else if(lb_up&&(dmo_pressed&XINPUT_GAMEPAD_DPAD_RIGHT)){ // Add
+                            menu->queue_fe_sound(0xBC07C945u);
+                            if(!marker_valid)std::cout<<"DMO_HUD tick "<<lab.ticks()<<": add "<<d.name<<": no marker placed (82899ED8: nothing)\n";
+                            else if(!d.locator)std::cout<<"DMO_HUD tick "<<lab.ticks()<<": add "<<d.name<<": an Object Dropper spawn has the null asset id (82899F64: nothing)\n";
+                            else{const auto r=marker_props.add(d.locator,props[*k].now,props[*k].box,marker_current_of,marker_box_of);
+                                std::cout<<"DMO_HUD tick "<<lab.ticks()<<": add "<<d.name<<" locator "<<std::hex<<d.locator<<std::dec<<": "<<(r==dmo_marker::Marker::Added::saved?"saved at ":"refused (50 already) at ")
+                                         <<props[*k].now[3][0]<<','<<props[*k].now[3][1]<<','<<props[*k].now[3][2]<<", "<<marker_props.saved.size()<<" on the marker (8289BC90)\n";}}
+                        else if(lb_up&&(dmo_pressed&XINPUT_GAMEPAD_DPAD_LEFT)){ // Remove
+                            menu->queue_fe_sound(0xF7C02DF1u);
+                            const bool removed=marker_valid&&d.locator&&marker_props.remove(d.locator);
+                            std::cout<<"DMO_HUD tick "<<lab.ticks()<<": remove "<<d.name<<": "<<(removed?"removed (8289BFD8)":"not on the marker")<<'\n';}
+                    }else{if(entry.view==EntryView::dmo)entry.view=EntryView::hidden;if(std::exchange(dmo_hud_logged,false))std::cout<<"DMO_HUD down tick "<<lab.ticks()<<'\n';}
+                }
                 if(menu){
                     auto& model=menu->phone_list_model();
                     if(auto* quick=menu->phone_list_screen()){
@@ -14938,7 +15111,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool music_rows=music_system&&music_system->quick_menu_music_available(menu->game_settings().music_volume);
                         if(model.music!=music_rows){model.music=music_rows;quick->refresh();std::cout<<"QUICK_MENU music rows "<<(music_rows?"on":"off")<<'\n';}
                         static int restart_ticks=-1,next_ticks=-1;
-                        if(lb&&!menu->active()){
+                        if(lb&&!menu->active()&&!dmo_hud_up){ // (==== object dropper ==== 82773788 hides "phonelist" while the object HUD is up)
                             if(!quick->is_open())menu->queue_fe_sound(0x61F19941u); // PhoneList ReceiveInput 826682B0: fe cellphone_activate on opening
                             quick->open();
                             // D-pad Left / Right while it is open (PhonelistHUD::ReceiveInput 826682B0: AptDLeft / AptDRight, the
@@ -14952,6 +15125,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const bool next=pulse((marker_buttons&XINPUT_GAMEPAD_DPAD_RIGHT)!=0,next_ticks);
                             if(music_rows&&restart){menu->queue_fe_sound(0xDB6349B1u);music_system->restart_song();std::cout<<"QUICK_MENU restart song\n";}
                             if(music_rows&&next){menu->queue_fe_sound(0xAEC71C38u);music_system->next_song();std::cout<<"QUICK_MENU next track\n";}
+                            // ==== skate.Park ==== Reset All Props: Y while it is open (PhonelistHUD::ReceiveInput 826682B0 mask 256; the row's
+                            // gate 826691D0 = GetPhoneListCanResetAllObjectsOption 82661180: a skate.Park world, offline, = model.reset_all_objects):
+                            // fe sound 0xF338B735, the phone closes (82668998; it opens again while LB stays held, sub_82667DD0), ResetAllLocators
+                            // 82C51140, no confirmation (RECOVERED, research/park_editor/fe.md 7). Before (HOST): LB + Back erased the dropped props.
+                            static bool reset_y_held=false;
+                            const bool y_held=(marker_buttons&XINPUT_GAMEPAD_Y)!=0;
+                            if(model.reset_all_objects&&quick->is_open()&&y_held&&!reset_y_held){
+                                menu->queue_fe_sound(0xF338B735u);quick->close();
+                                const auto moved=dropper_live::reset_park_props(viewer,options.map.stem().string());
+                                std::cout<<"QUICK_MENU reset all props (ResetAllLocators 82C51140): "<<park_session::park.objects.size()<<" park objects back at their placed transforms ("
+                                         <<moved<<" had moved)\n";}
+                            reset_y_held=y_held;
                         }else{quick->close();restart_ticks=next_ticks=-1;}
                     }
                     menu->set_teleport_progress(marker_progress);
@@ -15643,7 +15828,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 for(unsigned k=0;k<actor_test_copies&&k<viewer.extra_actor_count();++k){ // --actor-test: the same pose, 1.5 m apart along world x
                     auto copy=joints;for(auto& m:copy)m[12]+=1.5f*static_cast<float>(k+1);viewer.set_extra_actor_poses(k,std::move(copy));}
                 if(reel_sample)joints=reel_sample->joints; // ==== career story ==== a reel's scene: the recorded skater (and no recording of the playback)
-                else if(menu&&!reel_playing)menu->replay_capture((static_cast<double>(lab.ticks())-1.0+alpha)*step,replay_cut,snapshot,joints,frame_camera,{part_world[23][12],part_world[23][13],part_world[23][14]},&viewer); // ==== replay editor ==== presentation time, hips (part 23)
+                else if(menu&&!reel_playing&&!menu->object_dropper_open())menu->replay_capture((static_cast<double>(lab.ticks())-1.0+alpha)*step,replay_cut,snapshot,joints,frame_camera,{part_world[23][12],part_world[23][13],part_world[23][14]},&viewer); // ==== replay editor ==== presentation time, hips (part 23); ==== object dropper ==== none while it is open (55's OnEnter 825C5B78 turns the frame submissions off)
                 if(park_editor::hand&&park_editor::hand->active())viewer.set_character_joint_poses({}); // the editor: the skater is unspawned
                 else if(!nis_player_joints.empty())viewer.set_character_joint_poses(std::move(nis_player_joints)); // ==== cutscenes ==== the player in the cast
                 else viewer.set_character_joint_poses(std::move(joints));

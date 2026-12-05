@@ -144,7 +144,7 @@ ParkState ParkState::from_saved(const SavedPark& p) {
     }
     for (const auto& o : p.objects) {
         if (static_cast<std::uint32_t>(o.asset) == 0) continue;
-        st.objects.push_back({o.asset, park_rows(o.position, o.rotation), o.enabled, st.next_serial_++});
+        { const auto rows = park_rows(o.position, o.rotation); st.objects.push_back({o.asset, rows, o.enabled, st.next_serial_++, rows}); }
     }
     st.start_matrix = p.start_matrix;
     st.world_unlock = p.world_unlock;
@@ -232,7 +232,7 @@ std::vector<std::size_t> ParkState::view_order() const {
     return order;
 }
 std::uint32_t ParkState::add_object(std::uint64_t id, const ParkRows& rows) {
-    objects.push_back({id, rows, 1, next_serial_});
+    objects.push_back({id, rows, 1, next_serial_, rows});
     return next_serial_++;
 }
 bool ParkState::remove(std::uint32_t serial) {

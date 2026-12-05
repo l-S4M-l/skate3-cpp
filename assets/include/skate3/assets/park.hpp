@@ -41,9 +41,13 @@ inline constexpr std::uint32_t kParkTerrainBuckets = 709;
 std::vector<std::size_t> park_terrain_hash_order(std::span<const ParkPiece> pieces);
 struct ParkObject {                // DMO (block B record)
     std::uint64_t id = 0;          // the dynamic recipe <mod id>
-    ParkRows rows{};
+    ParkRows rows{};               // where it is now (follows its physics body)
     std::uint32_t enabled = 1;
     std::uint32_t serial = 0;
+    // Where it was loaded or last committed by the editor: its DMO locator's mTransform / initial stream transform, which the park
+    // chunk takes from the park record or the commit (82883C98 / 82884398; physics never moves it) and Reset All Props puts it back to
+    // (ResetAllLocators 82C51140; side-session notes ce-object-dropper-ida-b.md). Not saved: Save Park writes `rows`.
+    ParkRows placed{};
 };
 
 // The park data block in every shipped version (2, 3, 7, 10, 11, 12; research/PARK_TEMPLATES.md 3). A saved park is version 12.

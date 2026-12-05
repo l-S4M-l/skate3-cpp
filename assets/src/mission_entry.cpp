@@ -17,6 +17,7 @@ struct MissionEntryScreen::Movie : AptHost {
     double clock=0;
     std::string shown;
     int state=-1;
+    std::array<bool,5> shown_params{};
     std::set<std::string> missing;
     std::map<std::string,std::uint32_t,std::less<>> keys;
     Movie(std::shared_ptr<const AptMovieContext> movie,MissionEntryModel& m,TextureLookup lookup,bool overlay):model(m),textures(std::move(lookup)),is_overlay(overlay),context(std::move(movie)){
@@ -52,6 +53,7 @@ struct MissionEntryScreen::Movie : AptHost {
         if(method=="GetSignUpDescription")return AptValue::of(model.description);
         if(method=="CanSignUpToChallenge")return AptValue::of(model.can_accept);
         if(method=="IsDescriptionEnabled")return AptValue::of(true);
+        if(method=="DMO_GetParams"){std::vector<AptValue> items;for(const bool b:model.dmo_params)items.push_back(AptValue::of(b));return AptValue::of(AptScript::make_array(std::move(items)));}
         if(method=="IsObjectivesEnabled")return AptValue::of(!model.objectives.empty());
         if(method=="SignUp_GetNumObjectives")return AptValue::of(static_cast<double>((arg(0).to_boolean()?model.killed_objectives:model.objectives).size()));
         if(method=="IsChallengeKillable")return AptValue::of(model.killable&&!model.killed_objectives.empty());
@@ -93,6 +95,11 @@ struct MissionEntryScreen::Movie : AptHost {
         for(int n=0;clock>=dt&&n<16;++n){clock-=dt;player->advance();}
         if(ready&&!closing&&(state!=requested||shown!=model.title)){
             const AptValue args[]={AptValue::of(requested)};player->call_method(screen,"SetState",args);player->flush_actions();state=requested;shown=model.title;initialized=true;
+            shown_params=model.dmo_params;
+        }else if(ready&&!closing&&state==4&&shown_params!=model.dmo_params){ // ==== object dropper ==== the rows follow the object (TU3 sends
+            // SetState(4) every update while the data is a DMO's, sub_82665E88, so InitDMOHUD reads DMO_GetParams again); the port calls
+            // InitDMOHUD itself when they change, which keeps the intro from starting again every frame (HOST)
+            player->call_method(screen,"InitDMOHUD",{});player->flush_actions();shown_params=model.dmo_params;
         }
         if(!is_overlay&&ready&&!closing&&model.picking&&model.pick_key&&state==30){ // the chooser's input: UpdateInput(key, controller)
             const AptValue pick_args[]={AptValue::of(static_cast<int>(model.pick_key)),AptValue::of(0)};player->call_method(screen,"UpdateInput",pick_args);player->flush_actions();}
@@ -121,13 +128,13 @@ void MissionEntryScreen::update(double seconds){
     const auto view=model_.view;
     if(view==MissionEntryModel::View::confirmation&&previous_!=view)poster_->restart();
     if(previous_==MissionEntryModel::View::confirmation&&view!=previous_){poster_->closing=true;poster_->player->root().goto_label("outro",true);poster_->player->flush_actions();}
-    overlay_->update(seconds,view==MissionEntryModel::View::nearby?1:0);
+    overlay_->update(seconds,view==MissionEntryModel::View::nearby?1:view==MissionEntryModel::View::dmo?4:0); // 4 = kActionOverlayState_DMOGrab
     if(view==MissionEntryModel::View::confirmation||poster_->closing)poster_->update(seconds,model_.picking?30:20); // 30 = mState_Teammate_Selection
     previous_=view;
 }
 void MissionEntryScreen::render(std::vector<render::UiVertex>& vertices,std::vector<render::UiBatch>& batches)const{
     if(model_.view==MissionEntryModel::View::confirmation||poster_->closing)poster_->player->render(vertices,batches);
-    else if(model_.view==MissionEntryModel::View::nearby)overlay_->player->render(vertices,batches);
+    else if(model_.view==MissionEntryModel::View::nearby||model_.view==MissionEntryModel::View::dmo)overlay_->player->render(vertices,batches);
 }
 std::vector<std::u16string> MissionEntryScreen::visible_texts()const{
     std::vector<std::u16string> out;
@@ -137,7 +144,7 @@ std::vector<std::u16string> MissionEntryScreen::visible_texts()const{
         clip.for_each_child([&](const AptInstance& child){self(self,child,visible);});
     };
     if(model_.view==MissionEntryModel::View::confirmation||poster_->closing)collect(collect,poster_->player->root(),true);
-    else if(model_.view==MissionEntryModel::View::nearby)collect(collect,overlay_->player->root(),true);
+    else if(model_.view==MissionEntryModel::View::nearby||model_.view==MissionEntryModel::View::dmo)collect(collect,overlay_->player->root(),true);
     return out;
 }
 std::vector<std::string> MissionEntryScreen::warnings()const{std::vector<std::string> out;for(auto* m:{overlay_.get(),poster_.get()}){out.insert(out.end(),m->player->warnings().begin(),m->player->warnings().end());out.insert(out.end(),m->missing.begin(),m->missing.end());}return out;}

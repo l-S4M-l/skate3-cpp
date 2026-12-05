@@ -1,3 +1,27 @@
+RETAIL FIXES FROM THE COMMUNITY EDITION: SCORE PARITY + VARI FIX, OBJECT DROPPER / PARK EDITOR (2026-12-05, CE main session;
+  branch `retail-ports`, worktree ..\.CLAUDE WORKSPACES\skate3-retail-ports, from main 73f14711; user: "yk the points fix youve
+  done the "vari fix" can you also add all that to the skate cpp build as thats retail related ... while your there do the skate
+  object dropper fixes too"; rule: a CE fix that gets closer to retail goes into cpp too). CE main contains all of cpp main, so
+  these are CE commits cherry-picked / hand-ported without the CE-only parts.
+- Object dropper / park editor (CE b9541cd6): the world ticks under the open-world spawner (TU3 FE 53 / 54 / 55 push no PauseMan
+  state), no place hitch (snapshot dynamic tail, old copy freed on a worker, kept / prebuilt park tree), set object to marker
+  (dmo_marker.hpp, the object HUD), Reset Props on LB + Y (ResetAllLocators 82C51140), a new marker clears the marker's objects,
+  no Replay Editor capture while the dropper is open. Left out: CE's TAS / demo / online / Windows media code around it; cpp
+  already steps the props alone on frames without a game tick, so the editor (FE 53) needs no extra step.
+- Scoring (CE e6690315 vari fix, 6e54d32b, Drifty's score parity in 6e135300 / a66a54ac / 28a6a5e0; research/SCORE_PARITY_CLIPS.md,
+  copied, with a note on what cpp leaves out): the scorer reads the PREVIOUS tick's AnimOut (TU3 Update5_ProcessOutput 82DB6EC0),
+  so a flip before a quick dark catch scores; one clean / sketchy grade on the first ground tick after touchdown (graph_skater
+  score_landing; the animation keeps its own `landing`); the HUD label takes the grade when it is taken; the clean bonus shows in
+  the active number on a reward + bank tick; the HUD's number is the combo times the multiplier (Scoring2 +0x24); the switch /
+  fakie label is (1,0) / (0,1). Tests: scoring_retail_vault (comp clips 330 / 414 / 625 / 850 / 1075, clean bonus HUD, HUD
+  multiplier), new score_feed_goofy_dark_catch (1,182 / 1,148), new dmo_marker_units.
+- NOT ported (CE-only or a separate step): online facts / HUD record / S.K.A.T.E. patterns, Party Play's and online's
+  multiplier-off rule, config keys clean_landings / score_multiplier, the reward-delay option, Drifty's retained
+  I.landing_quality (d3dbac58: changes the landing animation blend), the challenges' manuals rule (6e54d32b: Spot Battles / Own
+  the Spot bank at the landing; needs ChallengeDatabase::set_field + a Host virtual from CE's Skate 2 online work).
+- Checks: worktree build/game Release clean; ctest 225 / 225 (cas_animation_playback crashed once under -j 8, passed alone and
+  in the full rerun); hidden Easy smoke at University (scratch profile): clean shutdown, validation_messages=0. NOT played by hand.
+
 SPAWN FIXES: EDIT SKATER RETURN, LAST POSITION, UNIVERSITY START (2026-12-03, CE bug-fix side session; branch `spawn-fixes`,
   worktree ..\skate3-spawn-fixes, from main 3d6545c4; user: "Leaving edit skater sometimes spawns U in the sky, Also skating around
   the game doesn't save your position, also the university spawn is wrong it should be back a bit facing the stairs ... Do all this

@@ -1163,7 +1163,9 @@ inline void ensure(skate3::viewer::DebugViewer& viewer, const std::optional<std:
                 else if (const auto serial = park_session::park.add_object(f->second.recipe, i.rows); dmo_committed) dmo_committed(serial);
                 fresh.erase(f);
             } else if (auto* p = park_session::park.piece(static_cast<std::uint32_t>(i.handle))) { p->rows = i.rows; park_session::park.recommit(p->serial); } // 0x8287BE50: a new serial, Added
-            else if (auto* o = park_session::park.object(static_cast<std::uint32_t>(i.handle))) { o->rows = i.rows; if (dmo_committed) dmo_committed(o->serial); }
+            else if (auto* o = park_session::park.object(static_cast<std::uint32_t>(i.handle))) { // 0x82882918: spawned again at the held matrix,
+                o->rows = i.rows; o->placed = i.rows;                                           // its locator's transform (Reset All Props' target)
+                if (dmo_committed) dmo_committed(o->serial); }
             hidden.erase(i.handle);
         }
         rebuild_teleporters();

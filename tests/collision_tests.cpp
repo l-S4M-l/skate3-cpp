@@ -1,4 +1,5 @@
 #include "skate3/collision.hpp"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <fstream>
@@ -96,6 +97,53 @@ int main() {
         require(ground_only && std::abs(*ground_only - 4.9f) < 1e-4f,"GroundPool-only sphere cast skips the body");
         require(!moving.move_dynamic(1,std::span(&lifted,1)) && !moving.move_dynamic(2,{}),"Only whole body ranges move");
         rejects([&]{ moving.set_dynamic({ground(1)},{{0u,2u}}); },"Body ranges stay inside the dynamic triangles");
+        { // A set_dynamic that changes only the bodies keeps the dynamic tree (a fused park's), one that moves a tree triangle rebuilds it
+            // (object-dropper 2026-12-04: a DMO placed in the park editor no longer rebuilds the whole park's tree)
+            CollisionAsset shell; shell.triangles = {ground(0)};
+            CollisionWorld park(std::move(shell));
+            std::vector<Triangle> pieces; for (int i = 0; i < 40; ++i) pieces.push_back(ground(1.f + 0.05f * static_cast<float>(i)));
+            auto first = pieces; first.push_back(ground(9));
+            park.set_dynamic(first,{{40u,41u}});
+            const auto body = park.debug_raycast({-1,10,-1},{0,-1,0},20);
+            require(body && body->triangle == 41 && body->distance == 1,"The body above the tree");
+            auto second = pieces; second.push_back(ground(9.5f)); second.push_back(ground(9));
+            park.set_dynamic(second,{{40u,42u}});
+            const auto bodies = park.debug_raycast({-1,10,-1},{0,-1,0},20);
+            require(bodies && bodies->triangle == 41 && bodies->distance == 0.5f,"The new bodies with the kept tree");
+            const auto low = park.query_bounds({-1,0.99f,-1},{1,1.01f,1});
+            require(std::find(low.begin(),low.end(),1u) != low.end(),"The kept tree still finds its own triangles");
+            const auto under = park.debug_raycast({-1,8.9f,-1},{0,-1,0},20);
+            require(under && under->triangle == 40 && std::abs(under->distance - 5.95f) < 1e-4f,"A ray under the bodies hits the kept tree's top");
+            auto moved = pieces; moved[39] = ground(5);
+            park.set_dynamic(moved);
+            const auto rebuilt = park.debug_raycast({-1,10,-1},{0,-1,0},20);
+            require(rebuilt && rebuilt->triangle == 40 && rebuilt->distance == 5,"A moved tree triangle rebuilds the tree");
+            const auto below = park.debug_raycast({-1,4.f,-1},{0,-1,0},20);
+            require(below && below->triangle == 39 && std::abs(below->distance - 1.1f) < 1e-4f,"The rebuilt tree no longer has the old pose");
+            // A tree built away from the world (the fuser job's) for the indices the triangles land at is taken, and the same as a build
+            // there; one for other indices or points is not used
+            std::vector<Triangle> cloud; for (int i = 0; i < 3000; ++i) { auto t = ground(0.001f * static_cast<float>(i)); for (auto& p : t.points) p.x += static_cast<float>(i % 37); cloud.push_back(t); }
+            const auto prebuilt = CollisionWorld::build_dynamic_tree(cloud, 1);
+            CollisionAsset s1; s1.triangles = {ground(-5)}; CollisionWorld built_here(std::move(s1));
+            CollisionAsset s2; s2.triangles = {ground(-5)}; CollisionWorld taken(std::move(s2));
+            built_here.set_dynamic(cloud);
+            taken.set_dynamic(cloud,{},&prebuilt);
+            for (int x = -8; x <= 40; x += 3) {
+                const auto a = built_here.debug_raycast({static_cast<float>(x),10,-1},{0,-1,0},20), b = taken.debug_raycast({static_cast<float>(x),10,-1},{0,-1,0},20);
+                require(a.has_value() == b.has_value() && (!a || (a->triangle == b->triangle && a->distance == b->distance)),"The prebuilt tree answers as the one built in place");
+                const auto qa = built_here.query_bounds({static_cast<float>(x),1.f,-1},{static_cast<float>(x)+1.f,2.f,1}), qb = taken.query_bounds({static_cast<float>(x),1.f,-1},{static_cast<float>(x)+1.f,2.f,1});
+                require(qa == qb,"The prebuilt tree's candidates are the in-place tree's");
+            }
+            const auto shifted = CollisionWorld::build_dynamic_tree(cloud, 2);
+            CollisionAsset s3; s3.triangles = {ground(-5)}; CollisionWorld refused(std::move(s3));
+            auto moved_one = cloud; moved_one[10] = ground(50);
+            refused.set_dynamic(moved_one,{},&shifted);
+            const auto refused_top = refused.debug_raycast({-1,60,-1},{0,-1,0},20);
+            require(refused_top && refused_top->triangle == 11 && refused_top->distance == 10,"A prebuilt tree for other indices is not taken (built here)");
+            refused.set_dynamic(moved_one,{},&prebuilt);
+            const auto top2 = refused.debug_raycast({-1,60,-1},{0,-1,0},20);
+            require(top2 && top2->triangle == 11 && top2->distance == 10,"Nor one for other points");
+        }
         std::cout << "PASS " << checks << " collision contract checks\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << "FAIL: " << e.what() << '\n'; return 1; }

@@ -47,6 +47,26 @@ struct ScoreFrame {
     std::uint8_t entities_under = 0;               // living world: bit 0 pedestrians, 1 vehicles, 2 AI skaters
 };
 
+// ==== vari fix ==== The animation side of the scorer's input: the trick data and stance bytes of one AnimOut packet.
+// TU3's ScoreModule runs inside the physics tick (PhysicalPlayerHiLOD::Update5_ProcessOutput 82DB6EC0), which copies them from
+// the AnimOut packet the PREVIOUS animation update published (RECOVERED): the trick data at 82DB7974..7980 (AnimOutPhysIn +0x2898
+// -> PhysOut_Trick mCurrentAnimData, read by ProcessAnimData 82DAC498) and the stance bytes at 82DB7A64..7AA4 (+0x2883 ->
+// PhysOut_Animation +0x9D switch, +0x2884 -> +0x9B fakie, +0x2886 -> +0x9E regular; read by AirCollector::Enter 82DA8078,
+// RewardAirSequence 82DA31F8 and the HUD's TricksBackEnd). A physics tick reads the packet of the animation tick before it
+// (graph_skater.cpp: "AnimOut stance byte of this tick (Processed2468 bit20 next tick)"). The viewer's TickOutput carries THIS
+// tick's packet, so the feed keeps it one tick and scores with the previous one. Without the delay a flip whose dark catch
+// starts on the first air tick (B held through the pop) was never seen in the air and only the catch scored.
+struct AnimOutScoring {
+    std::optional<anim::AttributeName> trick, grab, handplant;
+    std::string trick_name, grab_name, handplant_name;
+    std::uint32_t flags = 0;
+    bool riding_switch = false, riding_fakie = false, regular_stance = false;
+    static AnimOutScoring of(const TickOutput& out) {
+        return {out.score_trick, out.score_grab, out.score_handplant, out.score_trick_name, out.score_grab_name,
+                out.score_handplant_name, out.score_flags, out.riding_switch, out.riding_fakie, out.regular_stance};
+    }
+};
+
 // Per-tick facts the mission objectives read (ObjectiveLocomotion / Wipeout / Tricks natives; S2 objective_natives.rs
 // semantics, INFERRED for Skate 3). Produced from the scoring module, never from controller input.
 struct MissionTelemetry {
@@ -142,13 +162,15 @@ public:
         in.wheels_in_contact = f.wheels_in_contact;
         // PhysOut_Trick current animation (AnimOutTrickData): the ScoringTrick name and the Score bits (REF motion.score_packet);
         // a ScoringGrabs descriptor enters through bit 25 (Skate 2 port's adapter, INFERRED); a ScoringHandplant name
-        // through bit 24 (HOST).
-        in.anim_bits = out.score_flags;
-        if (out.score_trick) in.anim_name = out.score_trick_name;
-        else if (out.score_grab) { in.anim_name = out.score_grab_name; in.anim_bits |= 0x02000000u; }
-        else if (out.score_handplant) { in.anim_name = out.score_handplant_name; in.anim_bits |= 0x01000000u; }
-        in.switched = out.riding_switch; // animation +0x9D (REF packet riding_switch)
-        in.fakie = out.riding_fakie;     // animation +0x9B (REF packet byte 10372)
+        // through bit 24 (HOST). ==== vari fix ==== the previous animation tick's packet, as TU3's physics tick copies it
+        // (AnimOutScoring above); this tick's goes to the next tick.
+        const AnimOutScoring& a = anim_out_;
+        in.anim_bits = a.flags;
+        if (a.trick) in.anim_name = a.trick_name;
+        else if (a.grab) { in.anim_name = a.grab_name; in.anim_bits |= 0x02000000u; }
+        else if (a.handplant) { in.anim_name = a.handplant_name; in.anim_bits |= 0x01000000u; }
+        in.switched = a.riding_switch; // animation +0x9D <- AnimOut +0x2883 (REF packet riding_switch)
+        in.fakie = a.riding_fakie;     // animation +0x9B <- AnimOut +0x2884 (REF packet byte 10372)
         in.grind_id = static_cast<scoring::ScorableId>(f.grind_scorable);
         in.reverting = f.physical_state == 102u; // State +0x46 is set by RevertGround (INFERRED)
         const auto v3 = [](const std::array<float, 3>& a) { return scoring::Vec3{a[0], a[1], a[2]}; };
@@ -268,7 +290,8 @@ public:
         // The trick name: PhysOutModule_Hud::Update 82775328 feeds the trick index, spins and body flips into the
         // TricksBackEnd, TrickDisplayManager::Update 825E4F40 composes the name and calls RefreshTrickName (a new entry)
         // or RefreshTrickNameOnly (= CurrentTrickModified, the newest entry renamed) (research/BODY_TRICKS.md).
-        const auto named = display_->tick({&s, &module_->events(), out.riding_switch, out.riding_fakie, out.regular_stance});
+        // ==== vari fix ==== the stance bytes the HUD's TricksBackEnd reads are PhysOut's: the previous animation tick's packet.
+        const auto named = display_->tick({&s, &module_->events(), anim_out_.riding_switch, anim_out_.riding_fakie, anim_out_.regular_stance});
         if (named.new_trick || named.modified_trick) {
             events.new_trick = named.new_trick; events.modified_trick = named.modified_trick;
             name_ = display_->name();
@@ -290,20 +313,34 @@ public:
 
         assets::TrickDisplayInput next = input;
         next.available = true; // the movie hides its root until RefreshTrickName and fades its own score
-        next.sequence_score = s.hud_points;       // ScoreHolder::FillPhysOut: (int)sequence + (int)trick
-        next.line_score = s.line_points_int;
+        // ==== score parity ==== the landing grade reaches the HUD label as soon as it is taken (the first ground tick after
+        // the touchdown, research/SCORE_PARITY_CLIPS.md Round 7 / Round 10), while the combo's score is still up: the movie draws CLEAN /
+        // SKETCHY only for a score above 0 and the scorer's reward can come on the tick the combo banks. The points still
+        // take the grade at the reward (same rule as check_air_reward).
+        if (out.landing_analyzed && !landing_seen_ && s.hud_points > 0) {
+            const bool sk = out.landing_type == 1u && out.landing_side_speed > retail_->tuning.MinSideSpeedForSketchyLanding &&
+                            std::fabs(out.landing_spin) > 0.5f;
+            clean_ = out.landing_type == 0u; sketchy_ = sk;
+        }
+        landing_seen_ = out.landing_analyzed;
+        // ScoreHolder::FillPhysOut: (int)sequence + (int)trick, and the line. ==== clean bonus HUD ==== on a tick where the
+        // landing reward and the bank coincide these are the rewarded combo and the old line (the bank shows next tick), so
+        // the clean / sketchy factor appears in the active number, as in retail, not only in the line.
+        next.sequence_score = s.display_sequence_points;
+        next.line_score = s.display_line_points;
         const float rate = retail_->tuning.MomentumMeterPointsPerSecond;
         next.sequence_timer = rate > 0.f ? static_cast<int>(s.momentum_points / rate) : 0;
         next.line_time = s.line_seconds;
         next.line_capacity = retail_->tuning.LineTimerMaxPoints;
         next.multiplier = s.multiplier;
         next.clean = clean_; next.sketchy = sketchy_;
-        // GetCurrentTrickStance [0],[1],[3]: the movie shows 'switch' for (1,1,_,0) and 'fakie' for (0,1,_,0)
-        // (research/TRICKDISPLAY2_HUD.md UpdateStance). The flag meanings are UNKNOWN; these inputs produce the
-        // matching label (PROVISIONAL).
-        bool sw = out.riding_switch, fk = out.riding_fakie;
+        // GetCurrentTrickStance [0],[1],[3]: run in the port the movie's own UpdateStance shows 'switch' for (1,0,_,0) and 'fakie'
+        // for (0,1,_,0), and nothing for (1,1) or (0,0) (research/TRICKDISPLAY2_HUD.md; Community Edition's tests/rendering/hud_colour_dump
+        // walks all eight). The flag meanings are UNKNOWN; these inputs produce the matching label (PROVISIONAL). (Until 2026-11-30 this was
+        // {sw, sw || fk}: fakie showed, switch never did, because (1,1) is the empty state.)
+        bool sw = anim_out_.riding_switch, fk = anim_out_.riding_fakie; // ==== vari fix ==== PhysOut's (previous animation tick)
         if (sw && fk) sw = fk = false;
-        next.stance = {sw, sw || fk, false, false};
+        next.stance = {sw, fk, false, false};
         next.localized_trick_name = name_;
         // TrickDisplayCmdTranslator::sMethod_TrickDisplay_GetAllTrickData 825C2B80: [7, slotFull_i, text_i ...]; a big trick's
         // text is sub_82501FD0(index, measurement), formatted when the movie asks (ContextTrickDone), so it shows the value
@@ -333,6 +370,7 @@ public:
                     << '\t' << display_->name() << '\n';
         }
         input = std::move(next);
+        anim_out_ = AnimOutScoring::of(out); // ==== vari fix ==== this tick's packet: what the next physics tick reads
         return changed;
     }
 
@@ -500,7 +538,9 @@ private:
     int num_big_ = 0, num_context_ = 0, context_counter_ = 0, units_ = 0;
     bool dirty_ = false;
     bool clean_ = false, sketchy_ = false, was_teleporting_ = false;
+    bool landing_seen_ = false; // ==== score parity ==== the landing grade's rising edge (out.landing_analyzed)
     scoring::FrameInput last_input_{};
+    AnimOutScoring anim_out_{}; // ==== vari fix ==== the last tick's AnimOut (empty = AnimOutPhysIn reset 82590028: no trick, stance 0)
     std::unique_ptr<skate3::io::ofstream> trace_;
 };
 

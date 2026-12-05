@@ -64,6 +64,19 @@ public:
     // move_dynamic() can put one at its current pose every step without a rebuild (TU3's line batches see the DMOPool where each
     // body is, Island::AcquireLineBatch 82764AB0 flag 2: research/park_editor/entry_exit.md 5.14). Every query tests them too.
     void set_dynamic(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies = {});
+private:
+    struct Bounds { Vec3 minimum, maximum; };
+    struct Node { Bounds bounds; std::uint32_t first{}, count{}, left{}, right{}; };
+    struct Tree { std::vector<std::uint32_t> order; std::vector<Node> nodes; };
+public:
+    // A dynamic tree built away from the world (HOST frame rate, object-dropper 2026-12-04: the park editor's fuser job builds the fused
+    // park's tree on its worker, as TU3's fuserJob builds the volume it then swaps in): the tree over `triangles` placed at the absolute
+    // indices first..first + n. The same tree set_dynamic would build over them there: the build reads only the corner points, and its
+    // one tie-break compares indices, whose order a common offset keeps. set_dynamic takes it when its tree triangles are exactly those
+    // indices with the same points (checked), else builds as before.
+    struct PrebuiltTree { std::uint32_t first{}; std::vector<std::array<Vec3, 3>> points; Tree tree; };
+    static PrebuiltTree build_dynamic_tree(std::vector<Triangle> triangles, std::uint32_t first);
+    void set_dynamic(std::vector<Triangle> triangles, std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies, const PrebuiltTree* prebuilt);
     // Replaces the triangles of the body range that starts at index `first` (static_count() + its begin) with `triangles` (the same
     // count, in the same order) and refits that body's box. False, and nothing changed, when no body range starts there or the
     // count differs.
@@ -76,12 +89,13 @@ public:
     std::uint64_t generation() const { return generation_; }
 private:
     std::uint64_t generation_ = 0;
-    struct Bounds { Vec3 minimum, maximum; };
-    struct Node { Bounds bounds; std::uint32_t first{}, count{}, left{}, right{}; };
-    struct Tree { std::vector<std::uint32_t> order; std::vector<Node> nodes; };
     struct Body { std::uint32_t first{}, end{}; Bounds bounds; }; // a set_dynamic body range (absolute indices) and its box
     CollisionAsset asset_;
     Tree static_tree_, dynamic_tree_;
+    // The absolute indices (ascending) dynamic_tree_ was built over: a set_dynamic whose tree triangles are the same indices with the
+    // same corner points keeps the tree (the build depends on nothing else), so an edit that only changes bodies (a DMO placed, picked
+    // up or moved) does not rebuild a whole fused park's tree (HOST frame rate, object-dropper 2026-12-04).
+    std::vector<std::uint32_t> dynamic_tree_input_;
     std::vector<Body> bodies_;
     std::size_t static_count_{};
     Bounds bounds_of(std::uint32_t first, std::uint32_t end) const;
