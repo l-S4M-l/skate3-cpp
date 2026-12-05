@@ -101,6 +101,31 @@ the main checkout); build `skate 3 cpp\.TESTING BUILDS\builds\sounds` (VS 2022 g
 
 ## Log
 
+### 2026-12-05 - the DJ music follows the score multiplier (Community Edition, branch `music-x3-remix`)
+
+Report (pasted by the user): "Freeroam music should switch to the song's remix when entering 3x score mode, as it does in Skate 3
+... Freeroam music should pause while the in-game menu is open". TU3 (sounds-music-modes-tu3.md 3 / 3.1, sounds-pathfinder-events.md
+in the cpp sound session's notes):
+- The "remix" is the DJ songs' second mix (world.mpf: every node branches to the other chain above controller 75). The licensed
+  songs (ipod.mpf) have one chain, no second mix, in TU3 too. DJ songs play in DJ zones (University's `all_outdoor` zones, after
+  30 km/h held 5 updates).
+- DONE, `MusicSystem::update_interactive` = UpdateInteractiveMusic 8249D578: the multiplier word (0x8000 x1.5, 0x4000 x2, 0x2000
+  x3, main.cpp `audio_combo_flags`) picks aud_interactive `nomultiplier` / `times15` / `times2` / `times3`, read from db.big at run
+  time (fields by the low 32 bits of their keys, the class schema gives the full key): base 15 / 77 / 112 / 111-127, hold 3 / 10 /
+  10 / 5 s, boosts x1.5 +1500 -> 76 for 20 s, x2 +1000 -> 115 for 5 s (the line score: INFERRED for TU3's +0xA4), calm 21 after
+  3 s bailed. Any multiplier -> the second mix; the drop back waits for the hold / boost timers.
+- DONE, `MusicSystem::update_x3`: x3's "big moment" (event 0x162EA22): a hard cut, the song's section-2 stinger, then node D_k in
+  its second-mix half (the 25 D_k decoded from the event), latched, again only after 10 s (aud_interactive 0xCDF8A8BD).
+- Test aid: `SKATE3_TEST_COMBO=<hex>@<from>-<to>` (lab ticks) pins the multiplier for a stretch of a run.
+- RUN (hidden, bug-fix test folder, University, `--audio-out wav:`, pushing 30 s): x1.5 at tick 900-1100: DJ song 9 MB_SkateOn_Main,
+  controller 77, node 1760 -> 1920 (second mix), 10 s later 15, 1926 -> 1768 (first mix, the same place). x3 at 900-1200: song 7
+  Del_MannyMania_Main, controller 126, big moment = stinger node 5818 (5800 + 3 x 6, as decoded) then node 1556, back to the first
+  mix after the 5 s hold (1557 -> 1465).
+- cpp (branch `music-x3-remix` from cpp main fa188317, the same change; user: "Yes, cpp too"): hidden University run of the dev
+  build, x3 at 900-1200: song 23 JK_Khan_Main, stinger node 5866 (5800 + 3 x 22), then node 5018, the first mix after the hold.
+- NOT changed: the pause menu. TU3's FrontEndTrigger 82499468 handles PauseMenu as InGame (sounds-music-tu3.md 1.3): the music
+  plays on under the pause menu in the retail game. The report asked for a pause; the user kept retail ("Keep retail", 2026-12-05).
+
 ### 2026-11-13 (late) - sound from the game's own files only (for the playtest)
 
 - Every skating and menu sound now starts from the retail audio files alone (audiofiles.big, grains.big, wheels.big,

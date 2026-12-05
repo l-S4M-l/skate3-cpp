@@ -4395,6 +4395,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::unique_ptr<viewer::audio::AemsSeamsAudio> seams_audio; // Class_Seams (sidewalk cracks)
         float treatment_air_time=0.f; // the bridge's +236 (time in the air phase)
         float music_speed_kmh=0.f;bool music_bailed=false; // the player speed / bail the music zone gate reads (P+0x6C, P+0x98)
+        std::uint32_t music_combo_flags=0;int music_combo_score=0; // ==== music ==== the combo multiplier word and the line's score (the DJ controller)
         std::unique_ptr<viewer::audio::WheelsAudio> wheels_audio;
         std::unique_ptr<viewer::audio::AemsSkidAudio> wheel_skid_audio;
         std::unique_ptr<viewer::audio::AemsBoardSlideAudio> board_slide_audio;
@@ -10367,10 +10368,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // scoring feed's multiplier (HUD TrickDisplay_GetSequenceMultiplier). Read by SFXObj_Music::UpdateParams
                 // (Music DMix inputs 3 / 6) and SFXObj_Tricks::UpdateFunMeter 824CD170 (the flip sounds' fun meter).
                 const float audio_combo=hud_input.available?hud_input.multiplier:1.f;
-                // HOST diagnostics: SKATE3_TEST_COMBO=<hex flags> pins the word (mix measurements of the x3 state).
-                static const std::int32_t test_combo=[]{char*v=nullptr;std::size_t n=0;std::int32_t f=-1;if(_dupenv_s(&v,&n,"SKATE3_TEST_COMBO")==0&&v)f=static_cast<std::int32_t>(std::strtoul(v,nullptr,16));std::free(v);return f;}();
-                const std::uint32_t audio_combo_flags=test_combo>=0?static_cast<std::uint32_t>(test_combo)
+                // HOST diagnostics: SKATE3_TEST_COMBO=<hex flags> pins the word (mix measurements of the x3 state);
+                // "<hex>@<from>-<to>" only from tick <from> to <to> (lab ticks; 0 the rest: the music's multiplier switch and drop back).
+                struct TestCombo{std::int32_t flags=-1;std::uint64_t from=0,to=~0ull;};
+                static const TestCombo test_combo=[]{char*v=nullptr;std::size_t n=0;TestCombo t;
+                    if(_dupenv_s(&v,&n,"SKATE3_TEST_COMBO")==0&&v){char* end=nullptr;t.flags=static_cast<std::int32_t>(std::strtoul(v,&end,16));
+                        if(end&&*end=='@'){t.from=std::strtoull(end+1,&end,10);if(end&&*end=='-')t.to=std::strtoull(end+1,nullptr,10);}}
+                    std::free(v);return t;}();
+                const auto test_combo_tick=static_cast<std::uint64_t>(lab.ticks());const bool test_combo_now=test_combo.flags>=0&&test_combo_tick>=test_combo.from&&test_combo_tick<test_combo.to;
+                const std::uint32_t audio_combo_flags=test_combo.flags>=0?(test_combo_now?static_cast<std::uint32_t>(test_combo.flags):0u)
                                                      :audio_combo>=2.5f?0x2000u:audio_combo>=1.75f?0x4000u:audio_combo>=1.25f?0x8000u:0u;
+                music_combo_flags=audio_combo_flags;music_combo_score=hud_input.available?hud_input.sequence_score:0; // ==== music ==== (MusicSystem::set_combo)
                 if(board_audio){ // TU3's MAIN mixer objects SFXObj_Jitter / SFXObj_VU / the Music combo inputs, before the MixMap tick
                     static viewer::audio::MainMixObjects main_mix_objects;
                     main_mix_objects.update(*board_audio,lab.timestep(),music_system?music_system->vu():0.f,audio_combo_flags);
@@ -14101,6 +14109,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     music_system->sync_player(gs);
                     music_system->fe_state(menu->replay_active()?viewer::audio::FeMusicState::replay:menu->cas_open()?viewer::audio::FeMusicState::cac
                                            :viewer::audio::FeMusicState::in_game);
+                    music_system->set_combo(music_combo_flags,music_combo_score); // the DJ controller's multiplier table, the x3 big moment
                     if(world_emitters)music_system->set_zone(world_emitters->music_zone(),music_speed_kmh,music_bailed,static_cast<float>(frame_seconds));
                     if(board_audio)board_audio->set_music_inputs(music_system->playing(),gs.music_volume,music_system->zone_inside(),music_system->zone_latched());
                     held_mixer_tick(); // ==== volume sliders ==== (above) before the Music object's output is read
