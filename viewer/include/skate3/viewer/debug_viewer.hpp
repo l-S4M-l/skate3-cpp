@@ -458,6 +458,10 @@ public:
         std::optional<float> bloom_threshold, bloom_intensity;
     };
     void set_replay_look(std::optional<ReplayLook>);
+    // ==== cameraman ==== Game Settings > Cameraman (ProfileBackEnd +0xA5): while on, TU3's PostFX 0x827F4D28 picks post-effect set
+    // 4414 in play, whose bits 0x20 / 0x1000 draw the fisheye final pass (the Party Play intro's lens: postfx/main's warp and the
+    // vignette_gradient edge). Kept until changed; not over a skater photo.
+    void set_cameraman(bool);
     // While held, frames update as usual but draw and present nothing (the window keeps its last presented frame). The photo host
     // holds it while the photo's camera and pose stand in for the scene's, so they are never shown.
     void set_presentation_held(bool);
