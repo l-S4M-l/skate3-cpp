@@ -2155,7 +2155,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool script_realtime=false; // --script-realtime: --script-live with the ticks on the real-time accumulator (sounds at game speed; audio tests)
         bool frame_timing=false; // --frame-timing: a FRAME_SLOW line for each presented frame over 20 ms, with the host's rebuilds in it (HOST diagnostic)
         std::filesystem::path score_trace; // ==== scoring ==== --score-trace FILE
-        bool trick_analyzer_trace=false;std::optional<bool> natural_stance_override;std::optional<std::string> on_screen_help_preset;std::optional<int> camera_angle_preset; // ==== trick analyzer ====
+        bool trick_analyzer_trace=false;std::optional<bool> natural_stance_override;std::optional<std::string> on_screen_help_preset;std::optional<int> camera_angle_preset;std::optional<bool> cameraman_preset; // ==== trick analyzer ====
         std::filesystem::path camera_profile_path=retail_cache?retail_cache->camera_profile:std::filesystem::path("private/camera.s3cam");bool retail_camera=true,camera_goofy=false,camera_shake=true;std::uint64_t camera_trace_every=0;
         std::filesystem::path retail_xex, retail_update;
         bool menu_enabled=true,open_menu=false,open_freeskate_options=false,scene_picker=false;int scene_row=1;bool cas_scene=false,cas_resume=false,trick_guide_scene=false,call_skater_scene=false;viewer::host::PauseMenuOptions menu_options;std::string open_menu_screen,menu_inputs,party_play_arg;bool replay_trace=false;XINPUT_GAMEPAD replay_test_pad{};int replay_test_frames=0;
@@ -2509,6 +2509,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             else if(arg=="--physics-mode"){const std::string m=argv[++i];physics_mode=m=="easy"?0u:m=="normal"?1u:m=="hardcore"?2u:99u;
                 if(physics_mode==99u)throw std::invalid_argument("--physics-mode must be easy, normal or hardcore");}
             else if(arg=="--camera-trace") camera_trace_every=std::stoull(argv[++i]);
+            else if(arg=="--cameraman"){const std::string v=argv[++i];if(v!="on"&&v!="off")throw std::invalid_argument("--cameraman on|off");cameraman_preset=v=="on";menu_options.settings.cameraman=*cameraman_preset;} // ==== cameraman ==== preset Game Settings > Cameraman
             else if(arg=="--camera-angle"){const std::string v=argv[++i];if(v!="low"&&v!="high")throw std::invalid_argument("--camera-angle low|high");camera_angle_preset=v=="high"?1:0;menu_options.settings.camera_angle=*camera_angle_preset;} // ==== high camera ==== preset Options > Camera Angle
             else if(arg=="--menu-open") open_menu=std::string(argv[++i])!="0";
             else if(arg=="--menu-screen") open_menu_screen=argv[++i]; // ==== pause submenus ==== open this crossbar row's screen at start (captures)
@@ -3257,6 +3258,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             assets::save_hooks::apply_profile_save(profile_save,{&menu_options.settings}); // every component's hook (assets/save_hooks.hpp)
             if(on_screen_help_preset){menu_options.settings.trick_analyzer=*on_screen_help_preset=="analyzer";menu_options.settings.manual_meter=*on_screen_help_preset=="meter";} // ==== trick analyzer ==== the test preset wins over the save's settings
             if(camera_angle_preset)menu_options.settings.camera_angle=*camera_angle_preset; // ==== high camera ==== likewise --camera-angle
+            if(cameraman_preset)menu_options.settings.cameraman=*cameraman_preset; // ==== cameraman ==== likewise --cameraman
             assets::save_hooks::apply_content_saves(viewer::host::resolve_demo_asset(native_profile_dir)); // parks / replays / photos beside it
             // the career the save holds (challenge status + progression actions) becomes the port's (viewer/examples/career_save.hpp);
             // it wins over the career-progress sidecar above, which stays the fallback for a SKATER.P without a career
@@ -14759,6 +14761,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // dropper without a GodHand sim keeps them. The open world's spawner showed the viewer's reference lines (the 50 m world
                 // axes, the spawn arrow, the map's bounding box) all over the screen while it was open (bug-stuff, 2026-11-17).
                 if(menu_overlays_hidden)viewer.set_gizmos_visible(menu->object_dropper_open()&&!menu->park_edit().sim);
+                // ==== cameraman ==== Game Settings > Cameraman (ProfileBackEnd +0xA5): the fisheye lens in play (DebugViewer::set_cameraman)
+                viewer.set_cameraman(menu->game_settings().cameraman);
             }
             // The graphs see every connected slot; Start belongs to the menu and an
             // open menu leaves the skater's pad neutral (connected, nothing held).
