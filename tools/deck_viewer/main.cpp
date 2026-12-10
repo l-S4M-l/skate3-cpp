@@ -7133,6 +7133,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }
 #endif
             set_state(PS::PhysicsGround,nullptr,true);
+            // ==== teleport-respawn ==== TU3 resets the board (Skateboard::TeleportReset 82C05F50: every part rate zeroed, 82C0D680)
+            // BEFORE the reset continuation's SetPhysicsState 100 (Rust reference input_teleport.rs reset_player, then frame.rs
+            // enter_after_teleport), so Ground Enter 82D37538 seeds the speed model's target (entry_target_speed of the deck velocity)
+            // from a board at rest: 0. Every caller here resets the board (drop / drop_at) AFTER this call, and set_state skips Enter
+            // when the state is already 100, so the target kept the speed from before the teleport. UpdateSpeedModel 82C04F68 clamps
+            // it to speed + Friction_MaxSpeedChange (0.3 m/s smooth) and drives the board along its motion toward it: after a marker
+            // return made while rolling the parked board jittered and the push wind-up rolled it at min(that speed, 0.3 m/s), so the
+            // first push was up to 0.3 m/s faster than TU3's (2026-12-09, research/SESSION_MARKER.md "Return while rolling"; found and
+            // checked against the real game in the Community Edition, branch push-creep ce34be61).
+            speed_state.target_speed=0.f;
 #if defined(SKATE3_HAS_SKATER_DRIVES)
             if(offboard&&lab.skater()){ // ==== offboard ==== finish_teleport 82DB8E10..8E24: the standard board after SetPhysicsState(Ground)
                 auto c=offboard_context(nullptr);obo::LabBoard board{lab};auto e=obo::effects(*offboard,c,board);e.standard_board();obo::publish_board(*offboard,lab);

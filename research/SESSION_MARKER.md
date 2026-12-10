@@ -216,6 +216,36 @@ Rows:
 - Dev check: `--marker-test A,B` places at tick A, holds LB + D-pad up from tick B for 2 s, and logs `MARKER tick N placed` /
   `MARKER tick N teleport`.
 
+### Return while rolling (fixed 2026-12-09, branch push-creep)
+
+Found and checked against the real game in the Community Edition (its branch push-creep, ce34be61); the same code was here.
+
+**Symptom.** After a marker return made while the board was rolling, the first push came out up to 0.3 m/s faster than TU3's.
+Example: a user's demo (Industrial, CE build 619025) pushed 5.21 m/s on the port against 4.89 in the real game with the same input.
+
+**What the board did before the fix.**
+- At rest it jittered with a 4-tick cycle: deck vx +0.01, +0.12, -0.01, -0.12 m/s; the skater COM moved +-0.25 m/s.
+- In the push wind-up (`Push.PushStart`) it rolled at `min(speed before the return, 0.3)` m/s, either way along the board.
+- Across the demo's 27 returns: 0.124 -> 0.123, 0.201 -> 0.201, 0.30x -> 0.303 m/s. A return from rest crept 0 and pushed 4.90.
+
+**TU3 (RECOVERED).** The real game was run unattended through the recomp TU3Trace auto line: `marker` pokes the
+`Sk8::SessionMarker` at +5376..5452. It returned from rest and from 6.6 m/s in the empty Back Lot, with the same input after
+both. The two returns are the same tick for tick: the deck settles to 0.000, stays at 0.000 through PushStart and pushes
+4.87..4.89.
+
+**Cause.** The cause is the order of the reset and the Ground entry.
+- The speed model (`UpdateSpeedModel` 82C04F68, `ground_riding.hpp` `speed_model`) keeps `target_speed`. Each update
+  clamps it to `[speed - b, speed + b]` (b = `Friction_MaxSpeedChange`, smooth 0.3) and pushes the board toward it, along
+  its motion.
+- Ground Enter 82D37538 seeds the target from the deck velocity (`entry_target_speed`).
+- TU3 resets the board first. `Skateboard::TeleportReset` 82C05F50 zeroes the rates, then the reset continuation's
+  `SetPhysicsState` 100 runs (Rust reference `input_teleport.rs` `reset_player`, then `frame.rs` `enter_after_teleport`).
+  So the seed is 0.
+- The port's `teleport_player_state` entered Ground before `drop` / `drop_at` reset the board, so the seed was the
+  pre-teleport speed. When the state was already 100, Enter did not run at all and the old target stayed.
+
+**Fix.** `teleport_player_state` sets the target to 0, which is TU3's seed from the reset board.
+
 HOST (not ported yet):
 - **Checks:** `VerifyPosition` / `VerifyChallengeOkToSet` always pass. The safe check is the full 828977A8 rule (not 702,
   no State69, not State59 with Skeleton+604) since 2026-11-04.
