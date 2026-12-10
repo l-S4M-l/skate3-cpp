@@ -339,7 +339,7 @@ void check_cas_session(const std::filesystem::path& cas_dir, const std::vector<s
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
     if (real_save) std::ofstream(dir / "SKATER.P", std::ios::binary).write(reinterpret_cast<const char*>(real_save->data()), static_cast<std::streamsize>(real_save->size()));
-    cac::Record edited;
+    cac::Record edited, closet_other;
     {
         ProfileSave profile;
         profile.open(dir);
@@ -357,7 +357,19 @@ void check_cas_session(const std::filesystem::path& cas_dir, const std::vector<s
         s.record.morphs[2] = 0.125f;
         s.record.style = 1;
         edited = s.record;
+        { // ==== closet ==== (user 2026-12-10: a gender switch "sometimes resets the skater completely") the other gender's outfit,
+          // here the edited outfit marked the other gender with a recoloured top (the file round trip, not a dressed skater), is
+          // written beside the record and read back by the next session
+            auto other = edited;
+            other.male = !edited.male;
+            other.colours[9] = "#3A7F21";
+            s.closet[other.male ? 0 : 1] = other;
+            s.closet[edited.male ? 0 : 1] = edited; // (the worn gender's entry is the record: no file)
+            closet_other = other;
+        }
         s.save_record();
+        if (!std::filesystem::exists(s.closet_file(!edited.male)) || std::filesystem::exists(s.closet_file(edited.male)))
+            throw std::runtime_error("closet: Finish wrote the wrong closet files");
     }
     ProfileSave again;
     again.open(dir);
@@ -375,6 +387,13 @@ void check_cas_session(const std::filesystem::path& cas_dir, const std::vector<s
     if (r.truck != edited.truck || r.morphs[2] != edited.morphs[2] || r.style != edited.style || r.installed != edited.installed ||
         r.colours != edited.colours || r.male != edited.male || r.stamps != edited.stamps || r.placements != edited.placements)
         throw std::runtime_error("cas session: the skater read back differs from the one saved");
+    { // ==== closet ==== the other gender's outfit came back beside it (the record path's folder: s2's missing.txt is in it too)
+        const auto& back = s2.closet[closet_other.male ? 0 : 1];
+        if (!back || back->male != closet_other.male || back->installed != closet_other.installed || back->colours[9] != "#3A7F21")
+            throw std::runtime_error("closet: the other gender's outfit was not read back");
+        if (s2.closet[r.male ? 0 : 1]) throw std::runtime_error("closet: the worn gender has a closet entry after loading");
+        std::printf("closet: the %s outfit kept beside the record and read back\n", closet_other.male ? "male" : "female");
+    }
     if (again.save().root.children.size() != kSaveRegistry.size() + 1) throw std::runtime_error("cas session: the written save lost its group layout");
     if (g_recipe_db && real_save) { // the edited skater's recipe is the one its parts give (what the game will render)
         const auto skaters = again.skaters();

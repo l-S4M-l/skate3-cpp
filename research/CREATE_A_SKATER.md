@@ -422,3 +422,20 @@ Not changed here:
 `assets/include/skate3/assets/create_skater.hpp`, `assets/src/create_skater.cpp`: PartDb, AttribDb, Record, CasSession and
 CreateSkaterScreen (the FE state). HOST policy: every progression unlock is unlocked (there is no career save), so promo /
 special packs stay hidden and the rest is available. The skater is assembled in place ("The skater from its parts" above).
+
+## Closet kept between runs (2026-12-10, ported from the Community Edition)
+
+User (on the Community Edition): "switching genders now just sometimes resets the skater completely", then "put TS in cpp". CE main
+65e37ed4; the same code here.
+
+- Within a run the switch is right (the CE check: a cap came back after male -> female -> male). TU3 keeps the closet (CACRecord's two
+  outfits, StoreCurrentOutfitInCloset 0x82DDF3A0 / SwitchToOutfit 0x82DDF428) IN THE SAVE, so the other gender's look comes back after a
+  restart; the port kept CasSession::closet for the process only (the save's closet bytes are kept as read, not mapped), so the first
+  switch of a run gave InitializePlayer's new skater of that gender.
+- Now (HOST): save_record writes the player's other-gender outfit beside record_path (`closet-male.txt` / `closet-female.txt`,
+  Record::save's own text format; the worn gender's file is removed) and ensure_loaded reads it back into the closet (CAS_CLOSET log
+  line); a body part the file names that the run has not takes that gender's default part. Teammate slots (cac_slot != 0) are left as
+  they were.
+- Checked on the CE (same session code): a scratch playtest layout, run 1 male -> female with a red cap -> male -> Finish wrote
+  closet-female.txt; run 2, a new process, male -> female gave the capped female. Test: memcard_save_tests "closet" (runs with its
+  --cas data).
