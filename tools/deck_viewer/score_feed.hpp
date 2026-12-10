@@ -189,7 +189,16 @@ public:
         const float speed = std::sqrt(f.deck_velocity[0] * f.deck_velocity[0] + f.deck_velocity[1] * f.deck_velocity[1] +
                                       f.deck_velocity[2] * f.deck_velocity[2]);
         if (speed > 0.f) in.board_velocity_direction = {f.deck_velocity[0] / speed, f.deck_velocity[1] / speed, f.deck_velocity[2] / speed};
-        in.damped_com_velocity = v3(out.com_velocity); // HOST: skeleton COM velocity for SystemReckoning's damped one
+        // ==== stationary take-off ==== (user, 2026-12-10, on the Community Edition: "theres a bug with points calculations ... the
+        // issue is with low speed where normally a person would get full points, however in ours there not"; "Yes fix in cpp too")
+        // SystemReckoning's damped COM velocity (the port's CentreOfMassFilter 82DE56B0, graph_skater out.damped_com_velocity), as
+        // TU3 reads it: AirCollector::Enter 82DA8078 and the hippy-jump scalar 82DABE98 cut the points to a fifth below 4 m/s across
+        // the up vector. The raw skeleton COM velocity fed here before is ~0.5 m/s lower than the damped one at the pop (measured in
+        // both games), so take-offs at about 4-4.5 m/s scored a fifth where the real game gives full points (trace-mod check: TU3
+        // stored "not stationary" at a raw 3.64-3.74 m/s; research/SCORING_1TO1.md "Stationary take-off").
+        // SKATE3_SCORE_RAW_COM=1: the raw one, as before (A/B).
+        static const bool raw_com = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_SCORE_RAW_COM") == 0 && v && *v == '1'; std::free(v); return on; }();
+        in.damped_com_velocity = v3(raw_com ? out.com_velocity : out.damped_com_velocity);
         in.system_up = v3(out.reckoning_up);           // REF Reckoning96
         const auto& rs = out.reckoning_system;         // HOST: the system reckoning frame for the skeleton root matrix
         in.player = {{rs[0][0], rs[0][1], rs[0][2]}, {rs[1][0], rs[1][1], rs[1][2]}, {rs[2][0], rs[2][1], rs[2][2]}};
@@ -237,6 +246,23 @@ public:
         telemetry_.manual_length = s.manual_length; telemetry_.manual_time = s.manual_time; telemetry_.grind_length = s.grind_length;
         telemetry_.current_spin_degrees = s.air_spin_degrees;
         was_off_board_ = off_board;
+        { // ==== stationary take-off ==== each take-off's speed across the up vector (AirCollector::Enter: below 4 m/s the air scores x0.2),
+          // damped (what scoring reads) and raw (what it read before 2026-12-10)
+            const bool in_air = s.collector == scoring::CollectorState::air;
+            if (in_air && !was_in_air_) {
+                const auto across = [&](const std::array<float, 3>& v) {
+                    const auto& u = in.system_up;
+                    const float uu = u.x * u.x + u.y * u.y + u.z * u.z, along = uu > 0.f ? (v[0] * u.x + v[1] * u.y + v[2] * u.z) / uu : 0.f;
+                    const float x = v[0] - u.x * along, y = v[1] - u.y * along, z = v[2] - u.z * along;
+                    return std::sqrt(x * x + y * y + z * z);
+                };
+                char text[128];
+                std::snprintf(text, sizeof text, "SCORE takeoff @tick %d: across-up speed damped %.2f raw %.2f m/s%s", static_cast<int>(module_->tick()),
+                              across(out.damped_com_velocity), across(out.com_velocity), across(out.damped_com_velocity) < 4.f ? " (stationary: x0.2)" : "");
+                append_log(text);
+            }
+            was_in_air_ = in_air;
+        }
         for (const auto& e : module_->events()) {
             if (e.type == scoring::EventType::sequence_finished && !e.tap && !teleport) { telemetry_.sequence_completed = true; telemetry_.sequence_points = e.value; }
             if (e.type == scoring::EventType::air_rewarded) {
@@ -542,6 +568,7 @@ private:
     std::unique_ptr<TrickNameDisplay> display_;
     MissionTelemetry telemetry_;
     bool was_off_board_ = false;
+    bool was_in_air_ = false; // ==== stationary take-off ==== (the take-off log)
     std::string name_, current_identifier_, log_, why_;
     std::array<DisplayItem, 7> list_{};
     std::array<std::string, 7> logged_{};

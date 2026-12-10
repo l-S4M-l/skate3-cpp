@@ -1,3 +1,13 @@
+LOW-SPEED TRICKS SCORED A FIFTH: THE STATIONARY TAKE-OFF READS THE DAMPED COM VELOCITY (2026-12-10, branch `points-damped` from cpp
+  main a2820929, worktree ..\.CLAUDE WORKSPACES\skate3-points-damped; ported from the Community Edition's fix, CE main 9c75fbba;
+  user: "Yes fix in cpp too"). Details: research/SCORING_1TO1.md "Stationary take-off".
+- An air that takes off under 4 m/s across up scores x0.2 (AirCollector::Enter 82DA8078; hippy jumps 82DABE98). TU3 reads
+  SystemReckoning's damped COM velocity (CentreOfMassFilter 82DE56B0); score_feed fed the raw one (~0.5 m/s lower at the pop). Now
+  graph_skater publishes out.damped_com_velocity (the existing filter port) and score_feed uses it; SKATE3_SCORE_RAW_COM=1 = old.
+- Verified on the CE (same code): a user's demo and the real game (recomp trace mod: TU3 full points at a raw 3.64-3.74 m/s).
+  Here: playtest preset build, ctest 217/217 (score_feed_tests "stationary take-off": 300 at damped 4.4 / raw 3.6, 60 the other way).
+- State: MERGED into cpp main on the user's word ("Yes fix in cpp too", 2026-12-10). Not pushed. Branch + worktree kept.
+
 FIRST PUSH AFTER A MARKER RETURN WHILE ROLLING WAS UP TO 0.3 M/S FASTER (2026-12-09, branch `push-creep` from cpp main be901175,
   worktree ..\.CLAUDE WORKSPACES\skate3-push-creep; ported from the Community Edition's fix, CE push-creep ce34be61 = CE main
   42332862; user: "Yes, port it"). Details: research/SESSION_MARKER.md "Return while rolling".
