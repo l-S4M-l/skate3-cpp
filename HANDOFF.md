@@ -1,3 +1,20 @@
+FIRST PUSH AFTER A MARKER RETURN WHILE ROLLING WAS UP TO 0.3 M/S FASTER (2026-12-09, branch `push-creep` from cpp main be901175,
+  worktree ..\.CLAUDE WORKSPACES\skate3-push-creep; ported from the Community Edition's fix, CE push-creep ce34be61 = CE main
+  42332862; user: "Yes, port it"). Details: research/SESSION_MARKER.md "Return while rolling".
+- Cause: teleport_player_state (main.cpp) entered Ground (set_state -> ground_enter: the speed model's target_speed =
+  entry_target_speed of the deck velocity) BEFORE drop / drop_at reset the board, so the target kept the speed from before the
+  teleport. TU3 resets the board first (TeleportReset 82C05F50, then SetPhysicsState 100), so its seed is 0. UpdateSpeedModel 82C04F68
+  clamps the target to speed + 0.3 (Friction_MaxSpeedChange) and drove the parked board toward it: a 4-tick jitter at rest and, in
+  PushStart, a roll at min(pre-return speed, 0.3 m/s). Fix: teleport_player_state sets target_speed = 0 (same line as CE).
+- Check (playtest preset build of this branch, run in dev mode: retail profile, private/maps/BackLotParkDLC.skate, --world
+  dist_backlotpark_empty, the CE check's scripted rolling return at 7.7 m/s): the trace is identical cell for cell (734 ticks, 37
+  columns) to the fixed CE build's, which matches the real game (recomp TU3Trace) tick for tick: 0.000 at rest, push 4.897 vs 4.896.
+  The bug itself was shown on CE (same code here): before the fix the board jittered +-0.12 m/s and rolled 0.303 m/s through PushStart.
+- Old .s3demo / replays with a marker return made while rolling differ from that return on. No ctest target compiles
+  tools/deck_viewer/main.cpp (ctest not run). NOT RUN: Normal / Hardcore, a bail's automatic respawn (same path, same fix), online /
+  mission / challenge teleports (same function).
+- State: merged into cpp main (user: "Commit and merge", 2026-12-10). Not pushed.
+
 CAMERAMAN IS BACK: GAME SETTINGS > CAMERAMAN DRAWS THE FISHEYE LENS IN PLAY (2026-12-07, branch `cameraman` from cpp main 38df3c5e,
   worktree ..\.CLAUDE WORKSPACES\skate3-cameraman; user: "pls add the camera man mode back into the game like the fisheye lens ect").
 - The Cameraman row (GameSettings::cameraman, ProfileBackEnd +0xA5) was stored and saved but nothing read it. TU3 readers (IDA,
