@@ -179,7 +179,7 @@ raw = ((pending + air) + seq) -> scale < 1 ? raw x scale : raw -> meters -> EndS
 | runout request, retrieving board | State +0x4E, OffBoard +0x143 | publication State 78, OffBoard 323 | REF |
 | landing analysis | animation +167 / +96 / +84 / +92 | CalcLandingQuality port of this tick (reset each tick: TU3 ProcessOutput 82DE53F0 memcpy-resets every PhysOut component before the conditioners run, so "just analysed" lives one tick) | REF |
 | deck position, board velocity direction | SkateboardReckoning +0x90 / +0xA0 | deck body position, normalised deck velocity | HOST |
-| damped COM velocity, system up | SystemReckoning +0x00 / +0x60 | skeleton COM velocity, reckoning up | HOST / REF |
+| damped COM velocity, system up | SystemReckoning +0x00 / +0x60 | CentreOfMassFilter 82DE56B0 port (graph_skater out.damped_com_velocity; before 2026-12-10 the raw skeleton COM velocity), reckoning up | REF / REF |
 | skeleton-root matrix | Skeleton +0x170 | the system reckoning frame | HOST |
 | board matrix | SkateboardReckoning +0 | deck body basis | HOST |
 | ground / grind normal | Ground +0x50 / Grinds +0x20 | wheel normal / reckoning up | HOST |
@@ -299,3 +299,22 @@ The user reported that the Skate 2 port's Skate 3 scoring is very close to retai
 
 The per-tick traces (`--score-trace`) show the collector hand-over TU3 does (a flip scores once the Air collector
 owns it, ends when the animation's id clears in the air, pays after the 2-tick landing delay).
+
+## Stationary take-off: the damped COM velocity (2026-12-10, ported from the Community Edition)
+
+User (on the Community Edition): "theres a bug with points calculations ... the issue is with low speed where normally a person would
+get full points, however in ours there not", then "Yes fix in cpp too". The CE fix (CE main 9c75fbba) with the same code here.
+
+- The rule (AirCollector::Enter 82DA8078, listing): the in-air scalar x AirFromStationaryBonusScale (0.2) when
+  AirLaunchMinGroundSpeedForNonStationary (4 m/s)^2 > |v - up (v.up / up.up)|^2, v = `[[this+4]+36]` +0 (SystemReckoning
+  mDampedCentreOfMassVelocity), up = +96; the flag is stored at this+2390, the scalar at this+2380. The hippy-jump scalar 82DABE98 uses
+  the same velocity and threshold.
+- SystemReckoning +0 is written by CentreOfMassFilter 82DE56B0: damped = 0.75 damped + 0.25 (SystemReckoning +16, the raw COM
+  velocity), every physics tick (Skate 1's PhysOutConditioner_Physics::Update is the same). score_feed now feeds that filter's output
+  (graph_skater `out.damped_com_velocity`); before, it gave scoring the raw skeleton COM velocity, ~0.5 m/s lower at the pop, so
+  take-offs at about 4-4.5 m/s scored a fifth.
+- Checked on the CE (same scoring and graph code): a user's demo replayed bit-exact had 38 of 264 take-offs no longer cut (16 of its 37
+  tre flip airs), 8 newly cut; the real game (recomp + trace mod, the AirCollector's +2390 watched) stored "not stationary" for 6
+  kickflips at a raw 3.64-3.74 / damped ~4.0-4.1 m/s (the old port: x0.2) and "stationary" at a damped ~3.3-3.6 (the port too).
+- `SKATE3_SCORE_RAW_COM=1` brings the old feed back (A/B); a `SCORE takeoff` log line gives both speeds at each take-off. Test:
+  score_feed_tests "stationary take-off".

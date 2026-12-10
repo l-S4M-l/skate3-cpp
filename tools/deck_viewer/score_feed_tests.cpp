@@ -27,6 +27,7 @@ struct Rider {
     float z = 0.f, yaw_degrees = 0.f;
     explicit Rider(ScoreFeed& f) : feed(f) {
         out.com_velocity = {0.f, 0.f, 6.f};   // rolling at 6 m/s (not a stationary takeoff)
+        out.damped_com_velocity = out.com_velocity; // (scoring reads the damped one)
         out.reckoning_up = {0.f, 1.f, 0.f};
         frame.deck_velocity = {0.f, 0.f, 6.f};
     }
@@ -117,6 +118,26 @@ int main(int argc, char** argv) {
         const float flip = r.begun("n_360hardflip");
         std::printf("fakie byte set on the first air tick: n_360hardflip %.3f (x1.0)\n", flip);
         CHECK(flip == 300.f);
+    }
+    { // ==== stationary take-off ==== (user, 2026-12-10: low-speed tricks scored less than retail) AirCollector::Enter 82DA8078
+      // reads SystemReckoning's DAMPED COM velocity: under 4 m/s across up the air is x0.2. The real game (trace mod, 6 kickflips
+      // after a 10-tick push) stored "not stationary" with the raw COM speed 3.64-3.74 m/s and the damped one ~4.0-4.1; after a
+      // 6-tick push (damped ~3.3-3.6) it stored "stationary". The raw speed alone must not decide it.
+        const auto takeoff = [&](float damped, float raw) {
+            ScoreFeed feed;
+            feed.load(db, image, nullptr);
+            Rider r(feed);
+            r.out.damped_com_velocity = {0.f, 0.f, damped};
+            r.out.com_velocity = {0.f, 0.f, raw};
+            r.trick(nullptr); r.ground(30);
+            r.trick("N_360HARDFLIP"); r.ground(6);
+            r.air(20);
+            return r.begun("n_360hardflip");
+        };
+        const float rolling = takeoff(4.4f, 3.6f), slow = takeoff(3.6f, 4.4f);
+        std::printf("take-off damped 4.4 / raw 3.6 m/s: n_360hardflip %.3f; damped 3.6 / raw 4.4: %.3f\n", rolling, slow);
+        CHECK(rolling == 300.f); // full points, as the real game at a damped ~4.0-4.1 with the raw under 4
+        CHECK(slow == 60.f);     // x AirFromStationaryBonusScale 0.2
     }
     std::printf(failures ? "score feed: %d failure(s)\n" : "score feed: all passed\n", failures);
     return failures ? 1 : 0;

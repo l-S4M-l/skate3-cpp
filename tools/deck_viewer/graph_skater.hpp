@@ -330,6 +330,9 @@ struct TickOutput {
     std::uint32_t landing_type{};
     float landing_side_speed{}, landing_spin{};
     std::array<float, 3> com_velocity{};
+    // ==== stationary take-off ==== SystemReckoning +0 mDampedCentreOfMassVelocity (CentreOfMassFilter 82DE56B0: 0.75 old + 0.25
+    // this tick's COM velocity), what TU3's scoring reads for a stationary take-off and a hippy jump (score_feed.hpp)
+    std::array<float, 3> damped_com_velocity{};
     std::optional<float> audible_footstep_strength;
     float deck_impact{}; // Contacts +668: max of the last four deck contact acceleration samples
     std::uint32_t deck_audio_surface{};

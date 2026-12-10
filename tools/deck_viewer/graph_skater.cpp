@@ -1815,7 +1815,8 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     out.landing_side_speed = I.score_landing.sideways_speed_84;
     out.landing_spin = I.score_landing.spin_92;
     out.com_velocity = {com_velocity[0], com_velocity[1], com_velocity[2]};
-    out.deck_impact = *std::max_element(I.deck_impact_ring.begin(), I.deck_impact_ring.end());
+    out.damped_com_velocity = {external_velocity[0], external_velocity[1], external_velocity[2]}; // ==== stationary take-off ====
+    out.deck_impact =*std::max_element(I.deck_impact_ring.begin(), I.deck_impact_ring.end());
     out.deck_audio_surface = I.board_ground && !I.board_ground->unridden ? I.board_ground->deck_audio_surface : 0u;
     for (const auto& a : skater.attributes.entries()) {
         // ==== plants: process_attributes.rs sends every non-contact attribute (kind != 3) to the
