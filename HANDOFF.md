@@ -1,3 +1,12 @@
+EDIT SKATER: THE OTHER GENDER'S OUTFIT IS KEPT BETWEEN RUNS (2026-12-10, branch `gender-closet` from cpp main 3a1ff714, worktree
+  ..\.CLAUDE WORKSPACES\skate3-points-damped; ported from the Community Edition's fix, CE main 65e37ed4; user: "Ye merge into main also
+  put TS in cpp"). Details: research/CREATE_A_SKATER.md "Closet kept between runs".
+- TU3 keeps the closet (each gender's last outfit) in the save; the port kept it in memory only, so the first gender switch of a run
+  gave a new default skater. CasSession::save_closet (on save_record) writes the other gender's outfit beside record_path
+  (closet-male.txt / closet-female.txt); ensure_loaded reads it back (CAS_CLOSET line). Player slot only.
+- Verified on the CE (same code: two runs of a scratch playtest layout). Here: playtest preset build + ctest (see the merge line).
+- State: MERGED into cpp main on the user's word (2026-12-10). Not pushed. Branch + worktree kept.
+
 LOW-SPEED TRICKS SCORED A FIFTH: THE STATIONARY TAKE-OFF READS THE DAMPED COM VELOCITY (2026-12-10, branch `points-damped` from cpp
   main a2820929, worktree ..\.CLAUDE WORKSPACES\skate3-points-damped; ported from the Community Edition's fix, CE main 9c75fbba;
   user: "Yes fix in cpp too"). Details: research/SCORING_1TO1.md "Stationary take-off".

@@ -1140,8 +1140,18 @@ bool CasSession::switch_slot(int s) {
     }
 }
 
+// ==== closet ==== (HOST) the player's other-gender outfit beside the readable record (ensure_loaded reads it back); the worn
+// gender's file goes, its outfit is the record itself
+void CasSession::save_closet() const {
+    std::error_code ec;
+    const bool other = !record.male;
+    if (const auto& o = closet[other ? 0 : 1]; o && o->male == other) o->save(closet_file(other), parts);
+    else skate3::io::remove(closet_file(other), ec);
+    skate3::io::remove(closet_file(record.male), ec);
+}
 void CasSession::save_record() {
     if (cac_slot == 0) record.save(record_path, parts); // (the readable mirror is the player's)
+    if (cac_slot == 0) save_closet(); // ==== closet ====
     if (!profile) return;
     try {
         auto cac = profile->skaters().value_or(CacBackEndData{});
@@ -1333,6 +1343,23 @@ bool CasSession::ensure_loaded() {
     if (record.installed[arm] >= 0) {
         const auto& body = parts.text(parts.parts[static_cast<std::size_t>(record.installed[arm])], skin_normal);
         if (!body.empty() && record.body == "average") record.body = body;
+    }
+    // ==== closet ==== (HOST) the other gender's outfit an earlier run kept (save_closet): the first switch wears it, as TU3's closet in
+    // the save does; a body part its file names that this run has not takes that gender's default part
+    if (cac_slot == 0) {
+        const bool other = !record.male;
+        Record o;
+        o.morphs = default_morphs;
+        if (o.load(closet_file(other), parts) && o.male == other) {
+            const Assembler a{parts};
+            int filled = 0;
+            for (const int s : {arm, feet, hair, organ, rostral})
+                if (o.installed[static_cast<std::size_t>(s)] < 0)
+                    if (const int d = a.default_part(s, other); d >= 0) { o.installed[static_cast<std::size_t>(s)] = d; ++filled; }
+            std::cout << "CAS_CLOSET the " << (other ? "male" : "female") << " outfit kept from an earlier visit (" << closet_file(other).generic_string()
+                      << ")" << (filled ? ", " + std::to_string(filled) + " body part(s) at the default" : std::string()) << '\n';
+            closet[other ? 0 : 1] = std::move(o);
+        }
     }
     undo = record;
     morph_undo = record.morphs;

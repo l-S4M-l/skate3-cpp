@@ -185,9 +185,15 @@ struct CasSession {
     std::array<float, 21> morph_undo{};     // RestoreMorphsToLastUndoPoint
     // ==== gender switch ==== CACRecord's closet (two outfits, 0 male / 1 female: StoreCurrentOutfitInCloset 0x82DDF3A0,
     // SwitchToOutfit 0x82DDF428): the outfit each gender last wore in this session, as whole records (the switch takes their parts,
-    // colours, morphs, stamps, body, stance and style). HOST: the profile's own closet bytes are kept as read, not mapped here,
-    // so a gender seen first in this session starts as InitializePlayer's new skater.
+    // colours, morphs, stamps, body, stance and style). HOST: the profile's own closet bytes are kept as read, not mapped here.
+    // ==== closet ==== (HOST, ported from the Community Edition, user 2026-12-10: "switching genders now just sometimes resets the
+    // skater completely", "put TS in cpp") TU3 keeps the closet in the save, so the other gender's outfit comes back after a
+    // restart; the port kept it for the process only, so the first switch of a run gave InitializePlayer's new skater. The player's
+    // other-gender outfit is now written beside record_path on every save_record (closet_file: closet-male.txt / closet-female.txt,
+    // the record's own text format) and read back by ensure_loaded.
     std::array<std::optional<cac::Record>, 2> closet;
+    std::filesystem::path closet_file(bool male) const { return record_path.parent_path() / (male ? "closet-male.txt" : "closet-female.txt"); }
+    void save_closet() const;               // the other gender's outfit to its closet file (none: the file removed)
     std::array<float, 21> default_morphs{}; // cac_morph_params defaults (CASMorphParams::GetDefaultSetting), InitializePlayer's
     int preview = -1;                       // CASSimManager::PreviewItem part (-1 none)
     std::uint64_t camera_key = 0xAD454A0ECD0E2EDFull; // SetCACCameraPresentationState (cac_camera key), "standing"
