@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <cwctype>
 #include <memory>
@@ -185,6 +186,7 @@ struct Volume {
     std::uint64_t first_table = 0;
     std::uint32_t shift = 0, allocated = 0;
     std::uint8_t separation = 0;
+    std::uint64_t top_copy = 0;          // which copy of the top hash table is current (0 or 0x1000)
     mutable std::mutex chain_mutex;
     mutable std::unordered_map<std::uint32_t, std::shared_ptr<const std::vector<std::uint32_t>>> chains; // node -> blocks
 
@@ -218,19 +220,26 @@ private:
 };
 
 std::uint32_t next_block(const Volume& v, BlockCache& cache, std::uint32_t block) {
-    const std::uint32_t step = v.shift ? 0xAC : 0xAB;
+    const std::uint64_t step0 = v.shift ? 0xAC : 0xAB, step1 = v.shift ? 0x723A : 0x718F; // backing blocks between level-0 / level-1 tables
     std::uint64_t table = 0;
     if (block >= kPerTable) {
-        table = std::uint64_t(block / kPerTable) * step + (std::uint64_t(block / kPerLevel1 + 1) << v.shift);
+        table = std::uint64_t(block / kPerTable) * step0 + (std::uint64_t(block / kPerLevel1 + 1) << v.shift);
         if (block >= kPerLevel1) table += std::uint64_t(1) << v.shift;
     }
-    std::uint64_t at = v.first_table + (table << 12) + std::uint64_t(block % kPerTable) * 0x18;
-    // Which copy of the table is current: the descriptor's bit 1 at the top level, the level-1 entry's status bit 0x40 below it.
-    if (v.allocated <= kPerTable) {
-        at += std::uint64_t(v.separation & 2) << 0xB;
-    } else {
-        const std::uint64_t level1 = v.first_table + (std::uint64_t(step) << 12) + (std::uint64_t(v.separation & 2) << 0xB);
-        at += std::uint64_t(cache.byte(level1 + std::uint64_t(block / kPerTable) * 0x18 + 0x14) & 0x40) << 6;
+    const auto table_at = [&](std::uint64_t backing) { return v.first_table + (backing << 12); };
+    // Which copy of a table is current (only packages with two-block tables have a second copy): the descriptor's bit 1 for the top
+    // table, the status bit 0x40 of its entry in the table above for the others.
+    const auto copy_of = [&](std::uint64_t entry) { return v.shift ? std::uint64_t(cache.byte(entry + 0x14) & 0x40) << 6 : 0; };
+    const std::uint64_t top = v.top_copy;
+    std::uint64_t at = table_at(table) + std::uint64_t(block % kPerTable) * 0x18;
+    if (v.allocated <= kPerTable) at += top;
+    else if (v.allocated <= kPerLevel1) at += copy_of(table_at(step0) + top + std::uint64_t(block / kPerTable) * 0x18);
+    else { // the top is a level-2 table (over 0x70E4 blocks): its entry picks the level-1 table's copy, that one's the level-0 table's.
+        // Before (2026-12-13) the level-1 table was taken as the top: every link from block 0x70E4 on read another entry, which broke
+        // the fragmented files of a large package (a player's Danny Way's Hawaiian Dream: its .big's last 8 MB unreadable)
+        const std::uint64_t level1 = block < kPerLevel1 ? step0 : (std::uint64_t(1) << v.shift) + std::uint64_t(block / kPerLevel1) * step1;
+        const std::uint64_t level1_copy = copy_of(table_at(step1) + top + std::uint64_t(block / kPerLevel1) * 0x18);
+        at += copy_of(table_at(level1) + level1_copy + std::uint64_t((block / kPerTable) % kPerTable) * 0x18);
     }
     return std::uint32_t(cache.byte(at + 0x15)) << 16 | std::uint32_t(cache.byte(at + 0x16)) << 8 | cache.byte(at + 0x17);
 }
@@ -339,7 +348,17 @@ void mount_package(Volume& v, const RandomFile& file) {
         std::array<std::uint8_t, 20> a{}, b{};
         file.read_exact(v.first_table, a.data(), a.size());
         file.read_exact(v.first_table + kStfsBlock, b.data(), b.size());
-        if (std::any_of(a.begin(), a.end(), [](std::uint8_t x) { return x != 0; }) && a == b) v.shift = 1;
+        if (std::any_of(a.begin(), a.end(), [](std::uint8_t x) { return x != 0; }) && a == b) {
+            v.shift = 1;
+            // its descriptor's copy bit means nothing then: the current top table is the copy whose first entry is in use (status 0x80;
+            // 8B9253EB...: copy 0 has no links, copy 1 does)
+            std::array<std::uint8_t, 1> first{}, second{};
+            file.read_exact(v.first_table + 0x14, first.data(), 1);
+            file.read_exact(v.first_table + kStfsBlock + 0x14, second.data(), 1);
+            v.top_copy = (first[0] & 0x80) == 0 && (second[0] & 0x80) != 0 ? kStfsBlock : 0;
+        }
+    } else if (v.shift) {
+        v.top_copy = std::uint64_t(v.separation & 2) << 0xB;
     }
     const std::uint32_t table_blocks = h[0x37C] | h[0x37D] << 8;
     std::uint32_t block = u24le(&h[0x37E]);
@@ -372,7 +391,21 @@ void mount_package(Volume& v, const RandomFile& file) {
             node.size = raw[i].size;
             node.first_block = raw[i].first;
             node.blocks = raw[i].blocks;
-            node.contiguous = raw[i].contiguous;
+            // (test hook SKATE3_STFS_FOLLOW_CHAINS=1: every file read through its hash-table chain, as a fragmented one is; the real-
+            // package test then checks the chains against SETUP's extraction)
+            static const bool follow_chains = [] {
+#ifdef _MSC_VER
+                char* e = nullptr;
+                std::size_t n = 0;
+                const bool on = _dupenv_s(&e, &n, "SKATE3_STFS_FOLLOW_CHAINS") == 0 && e && *e == '1';
+                std::free(e);
+                return on;
+#else
+                const char* e = std::getenv("SKATE3_STFS_FOLLOW_CHAINS");
+                return e && *e == '1';
+#endif
+            }();
+            node.contiguous = raw[i].contiguous && !follow_chains;
         }
         node_of[i] = static_cast<std::uint32_t>(v.nodes.size());
         v.nodes.push_back(std::move(node));

@@ -1,3 +1,12 @@
+DLC PACKAGES: THE STFS READER FOLLOWS LEVEL-2 HASH TABLES (2026-12-13, from CE 4fb79c74; user: "add to cpp").
+- assets/src/game_volume.cpp next_block took the level-1 table as the top in packages over 0x70E4 blocks (the top is a level-2
+  table there): every hash link from block 0x70E4 on read another entry. Contiguous files never walk links; a fragmented copy of a
+  large pack (a CE player's Danny Way's Hawaiian Dream) read garbage past block 28,900. Now the level-2 entry picks the level-1
+  table and its copy; "Time is Money"'s CON layout picks its live top-table copy (Volume::top_copy). Test hook
+  SKATE3_STFS_FOLLOW_CHAINS=1 reads every package file through its chain.
+- Checked: game_volume ctest (real ISO + 9 DLC against SETUP's extraction) passes; with the hook all 9 packages match too (only the
+  synthetic contiguous-file case fails then, by design). CE's research notes: its HANDOFF (2026-12-13 DLC entry).
+
 EDIT SKATER: THE OTHER GENDER'S OUTFIT IS KEPT BETWEEN RUNS (2026-12-10, branch `gender-closet` from cpp main 3a1ff714, worktree
   ..\.CLAUDE WORKSPACES\skate3-points-damped; ported from the Community Edition's fix, CE main 65e37ed4; user: "Ye merge into main also
   put TS in cpp"). Details: research/CREATE_A_SKATER.md "Closet kept between runs".
