@@ -408,6 +408,16 @@ void check_cas_session(const std::filesystem::path& cas_dir, const std::vector<s
         }
         if (!cac_record_valid(slot)) throw std::runtime_error("cas session: the saved skater is not valid for the game");
     }
+    { // ==== closet ==== (user 2026-12-14: "it still fully resets your skater if you haven't been on the other gender for awhile")
+      // an emptied in-memory closet (Customize Teammate's) and a save: the other gender's file stays and is read back
+        const bool other = !s2.record.male;
+        s2.closet = {};
+        s2.save_record();
+        if (!std::filesystem::exists(s2.closet_file(other))) throw std::runtime_error("closet: a save with an empty closet removed the other gender's outfit");
+        if (!s2.load_closet() || !s2.closet[other ? 0 : 1] || s2.closet[other ? 0 : 1]->colours[9] != "#3A7F21")
+            throw std::runtime_error("closet: the kept outfit was not read back into an empty entry");
+        std::printf("closet: kept through an emptied closet and a save\n");
+    }
     std::filesystem::remove_all(dir);
 }
 } // namespace

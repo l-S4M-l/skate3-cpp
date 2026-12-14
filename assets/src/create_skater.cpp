@@ -1130,6 +1130,7 @@ bool CasSession::switch_slot(int s) {
         closet = {};
         preview = -1;
         cac_slot = s;
+        load_closet(); // ==== closet ==== back at the player (slot 0): their other-gender outfit again (a teammate has none)
         dirty = false;
         ++revision;
         std::cout << "CAS_SAVE editing CAC slot " << s << " of " << profile->path().string() << '\n';
@@ -1140,14 +1141,49 @@ bool CasSession::switch_slot(int s) {
     }
 }
 
-// ==== closet ==== (HOST) the player's other-gender outfit beside the readable record (ensure_loaded reads it back); the worn
-// gender's file goes, its outfit is the record itself
+// ==== closet ==== (HOST) the player's other-gender outfit beside their save (load_closet reads it back); the worn gender's file
+// goes, its outfit is the record itself. The other gender's file is only ever replaced, never removed: an entry this session
+// does not hold (create_skater.hpp) is still the player's outfit.
+namespace {
+const char* closet_name(bool male) { return male ? "closet-male.txt" : "closet-female.txt"; }
+}
+std::filesystem::path CasSession::closet_file(bool male) const {
+    return (profile && !profile->path().empty() ? profile->path().parent_path() : record_path.parent_path()) / closet_name(male);
+}
 void CasSession::save_closet() const {
     std::error_code ec;
     const bool other = !record.male;
-    if (const auto& o = closet[other ? 0 : 1]; o && o->male == other) o->save(closet_file(other), parts);
-    else skate3::io::remove(closet_file(other), ec);
+    if (const auto& o = closet[other ? 0 : 1]; o && o->male == other) {
+        o->save(closet_file(other), parts);
+        // (the file an older build kept beside record_path: read once by load_closet, then this one is the outfit)
+        if (const auto old = record_path.parent_path() / closet_name(other); old != closet_file(other)) skate3::io::remove(old, ec);
+    }
     skate3::io::remove(closet_file(record.male), ec);
+    skate3::io::remove(record_path.parent_path() / closet_name(record.male), ec);
+}
+bool CasSession::load_closet() {
+    if (cac_slot != 0) return false;
+    const bool other = !record.male;
+    auto& entry = closet[other ? 0 : 1];
+    if (entry) return true;
+    Record o;
+    o.morphs = default_morphs;
+    auto file = closet_file(other);
+    if (!o.load(file, parts)) { // an older build's place
+        file = record_path.parent_path() / closet_name(other);
+        if (!o.load(file, parts)) return false;
+    }
+    if (o.male != other) return false;
+    // a body part its file names that this run has not takes that gender's default part
+    const Assembler a{parts};
+    int filled = 0;
+    for (const int s : {arm, feet, hair, organ, rostral})
+        if (o.installed[static_cast<std::size_t>(s)] < 0)
+            if (const int d = a.default_part(s, other); d >= 0) { o.installed[static_cast<std::size_t>(s)] = d; ++filled; }
+    std::cout << "CAS_CLOSET the " << (other ? "male" : "female") << " outfit kept from an earlier visit (" << file.generic_string() << ")"
+              << (filled ? ", " + std::to_string(filled) + " body part(s) at the default" : std::string()) << '\n';
+    entry = std::move(o);
+    return true;
 }
 void CasSession::save_record() {
     if (cac_slot == 0) record.save(record_path, parts); // (the readable mirror is the player's)
@@ -1345,22 +1381,8 @@ bool CasSession::ensure_loaded() {
         if (!body.empty() && record.body == "average") record.body = body;
     }
     // ==== closet ==== (HOST) the other gender's outfit an earlier run kept (save_closet): the first switch wears it, as TU3's closet in
-    // the save does; a body part its file names that this run has not takes that gender's default part
-    if (cac_slot == 0) {
-        const bool other = !record.male;
-        Record o;
-        o.morphs = default_morphs;
-        if (o.load(closet_file(other), parts) && o.male == other) {
-            const Assembler a{parts};
-            int filled = 0;
-            for (const int s : {arm, feet, hair, organ, rostral})
-                if (o.installed[static_cast<std::size_t>(s)] < 0)
-                    if (const int d = a.default_part(s, other); d >= 0) { o.installed[static_cast<std::size_t>(s)] = d; ++filled; }
-            std::cout << "CAS_CLOSET the " << (other ? "male" : "female") << " outfit kept from an earlier visit (" << closet_file(other).generic_string()
-                      << ")" << (filled ? ", " + std::to_string(filled) + " body part(s) at the default" : std::string()) << '\n';
-            closet[other ? 0 : 1] = std::move(o);
-        }
-    }
+    // the save does
+    load_closet();
     undo = record;
     morph_undo = record.morphs;
     loaded = true;
@@ -2300,6 +2322,7 @@ void CreateSkaterScreen::select(int index) { // OnMenuSelect 0x825FE3C0
             const std::size_t from = rec.male ? 0 : 1, to = 1 - from;
             s_.closet[from] = rec;
             const bool male = !rec.male;
+            s_.load_closet(); // ==== closet ==== (HOST) an entry this session does not hold yet, from the player's save folder
             if (const auto& stored = s_.closet[to]) { // SwitchToOutfit: the outfit's look; truck / wheel / gestures / posture stay
                 rec.installed = stored->installed;
                 rec.colours = stored->colours;

@@ -1,3 +1,16 @@
+EDIT SKATER: THE OTHER GENDER'S SKATER IS NO LONGER LOST AFTER CUSTOMIZE TEAMMATE OR A CLEARED CACHE (2026-12-14, from CE 5280b165,
+  branch `gender-closet-2`, worktree ..\.CLAUDE WORKSPACES\skate3-gender-closet-2; user, from CE testers: "it still fully resets your
+  skater if you haven't been on the other gender for awhile", then "Yes, port it").
+- The 2026-12-10 closet fix (851e5af5) still lost the other gender's outfit two ways here: CasSession::switch_slot (Customize
+  Teammate) emptied the in-memory closet and the player's next Finish REMOVED the file; and the file was beside record_path, which
+  in a player's install is gamedata\cache\files (the working folder), not their save.
+- Now: closet-male.txt / closet-female.txt are beside the profile save (an older build's file is read once and moved);
+  CasSession::load_closet fills an empty entry (ensure_loaded, back at slot 0, before a gender switch); save_closet never removes
+  the other gender's file. Not ported: the CE's Swap Skater parts (no Swap Skater / cosmetics packs here).
+- Checks: memcard_save_tests by hand with `--cas private\menu\cas --db-big <db.big> --cas-db <cas_db_xfd1ca62f_000.xml out of
+  createacharacter.big>`: "closet: kept through an emptied closet and a save" (run with the older `installed` comparison of the
+  read-back check skipped: with these inputs new_player's other-gender skater has 4 body parts the file's reader fills in, so
+  that older comparison fails before and after this change; ctest's run passes neither --cas nor --cas-db). NOT run in the game.
 DLC PACKAGES: THE STFS READER FOLLOWS LEVEL-2 HASH TABLES (2026-12-13, from CE 4fb79c74; user: "add to cpp").
 - assets/src/game_volume.cpp next_block took the level-1 table as the top in packages over 0x70E4 blocks (the top is a level-2
   table there): every hash link from block 0x70E4 on read another entry. Contiguous files never walk links; a fragmented copy of a

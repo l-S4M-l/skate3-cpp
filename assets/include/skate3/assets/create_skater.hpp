@@ -189,11 +189,17 @@ struct CasSession {
     // ==== closet ==== (HOST, ported from the Community Edition, user 2026-12-10: "switching genders now just sometimes resets the
     // skater completely", "put TS in cpp") TU3 keeps the closet in the save, so the other gender's outfit comes back after a
     // restart; the port kept it for the process only, so the first switch of a run gave InitializePlayer's new skater. The player's
-    // other-gender outfit is now written beside record_path on every save_record (closet_file: closet-male.txt / closet-female.txt,
-    // the record's own text format) and read back by ensure_loaded.
+    // other-gender outfit is now written on every save_record (closet_file: closet-male.txt / closet-female.txt, the record's own
+    // text format) and read back by load_closet.
+    // (ported from the Community Edition, user 2026-12-14: "it still fully resets your skater if you haven't been on the other
+    // gender for awhile", "Yes, port it") It was still lost two ways here: Customize Teammate emptied the in-memory closet and the
+    // player's next save removed the file; and the file was beside record_path, which in a player's install is the game's working
+    // folder (gamedata\cache\files), not their save. Now: the file is beside the profile save; an empty entry is read from its
+    // file (back at slot 0, before a gender switch); a save never removes the other gender's file.
     std::array<std::optional<cac::Record>, 2> closet;
-    std::filesystem::path closet_file(bool male) const { return record_path.parent_path() / (male ? "closet-male.txt" : "closet-female.txt"); }
-    void save_closet() const;               // the other gender's outfit to its closet file (none: the file removed)
+    std::filesystem::path closet_file(bool male) const; // beside the profile save, else (no profile) beside record_path
+    bool load_closet();                     // the other gender's kept outfit into its empty closet entry (true: the entry holds one)
+    void save_closet() const;               // the other gender's outfit to its closet file; the worn gender's file removed
     std::array<float, 21> default_morphs{}; // cac_morph_params defaults (CASMorphParams::GetDefaultSetting), InitializePlayer's
     int preview = -1;                       // CASSimManager::PreviewItem part (-1 none)
     std::uint64_t camera_key = 0xAD454A0ECD0E2EDFull; // SetCACCameraPresentationState (cac_camera key), "standing"
