@@ -559,6 +559,10 @@ public:
     // ==== nocomply-speed ==== --host-reckoning-order: keep the viewer's extra ground reckoning update at a
     // 103 -> 601 / 602 entry (the old behaviour; diagnostic A/B).
     void set_host_reckoning_order(bool host);
+    // A take-off (GroundAnimation 103 after ground / slide / revert) keeps the heading of TU3's last ground update, a tick
+    // older than the viewer's: undo the viewer's last heading step. Returns the new reckoning system frame (nullopt: nothing
+    // to undo, or --host-reckoning-order).
+    std::optional<std::array<std::array<float, 4>, 4>> undo_takeoff_heading_step();
     // ==== nate pop ==== --host-reckoning-attributes: run the ground reckoning on the previous tick's animation attributes
     // (Balance, coffin) instead of this tick's (the old order; diagnostic A/B).
     void set_host_reckoning_attributes(bool host);

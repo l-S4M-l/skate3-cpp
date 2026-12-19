@@ -501,6 +501,21 @@ void GraphSkater::reset_host_trackers() {
     impl_->steering_damped_turn = 0.f;
 }
 
+// TU3 runs the ground reckoning in the state's Update on the previous tick's PhysOut; the viewer runs it after the step, so
+// its update on tick t is TU3's on t+1. The last ground / slide / revert tick's heading step is then TU3's first
+// GroundAnimation 103 tick, which keeps the heading: undo it (measured: Driifty's revert into a dark catch, TU3's frozen
+// root is the deck heading a tick older, 5.7 deg). --host-reckoning-order keeps it.
+std::optional<std::array<std::array<float, 4>, 4>> GraphSkater::undo_takeoff_heading_step() {
+    auto& I = *impl_;
+    if (I.host_reckoning_order || !I.before_ground_update || !I.reckoning) return std::nullopt;
+    const auto& r = *I.reckoning;
+    I.frames.heading = I.before_ground_update->frames.heading;
+    I.frames.calculate_transform(r.up, r.ground_normal);
+    I.frames.calculate_dynamic_lean(r.up, r.dynamic_up);
+    I.frames.calculate_tilt(I.skater->packet.board_flipped, I.tilt_vs_rotation, I.tilt_vs_slope);
+    return I.frames.system;
+}
+
 // ==== teleport-respawn ==== (graph_skater.hpp) ResetSystems 82DB92D0: Reckoning::Reset 82D8C3A8, heading = the board's Z (82DB9348),
 // dynamic up = J (82DB9344), then UpdateGroundStatesFixedHeading 82D8C8F0 (82DB9350). RECOVERED: the Reset words, the re-seed and the order.
 // PROVISIONAL (HOST): 82D8C8F0's GroundOrientation step on 82D8E5C0's Processed inputs is not run here (those are the completed
@@ -1045,6 +1060,9 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
         if (!grind->applied) run_grind_reckoning(I, grind);
     } else if (ground_reckoning || grind_trick_phase) { // ==== slide/revert: Slide / Revert run 82D8C8F0 too (riding_outputs.rs update_slide_reckoning) ====
         if (!grind_trick_phase) { // ==== nocomply-speed ====
+            if (phase == PhysicalPhase::takeoff && (I.previous_phase == PhysicalPhase::ground ||
+                                                    I.previous_phase == PhysicalPhase::slide || I.previous_phase == PhysicalPhase::revert))
+                (void)undo_takeoff_heading_step(); // the viewer already did it at the selection; a second call changes nothing
             using Held = std::remove_cvref_t<decltype(I.before_ground_update)>::value_type;
             I.before_ground_update = Held{reckoning, I.frames, I.body_spin};
         }
