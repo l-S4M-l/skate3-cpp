@@ -1,3 +1,23 @@
+RELEASE v0.1.3 ON GITHUB (2026-12-20; user: "make a build of skate cpp put it in its releases, v0.1.3 ... use skate.3.exe and have it
+  have the skate 3 icon like we do for S3CE skate exe"; first release of l-S4M-l/skate3-cpp, which had no releases or tags before).
+- https://github.com/l-S4M-l/skate3-cpp/releases/tag/v0.1.3 : tag v0.1.3 (annotated) on main d75f4db9 (the retail-direct merge),
+  build id 968406. Assets: skate.3.exe (30,078,919 bytes, the exe CE-style; GitHub turns the space into a dot) and
+  skate3-cpp-v0.1.3.zip (`skate3-cpp-v0.1.3\skate 3.exe` + README.txt). Notes: Story / career mode doesn't work well; recent changes.
+- The exe: `cmake --build --preset playtest` in the main checkout (has src\generated, so NATIVE_CHARACTER is in), then
+  `python tools/make_playtest.py <scratch> --build-id 968406 --no-game-files`: 29.7 MB program + 0 MB packed (only
+  skate3_controller_config.exe, our own program). Same skate3.ico as CE (identical file), output name `skate 3`: no change needed.
+  Release folder build-dist\release-v0.1.3 (git-ignored). No game file, save, profile, config, log or key in either asset; the exe
+  has no user path / e-mail / key strings.
+- Smoke (the shipped bytes, md5 2c7d7b98d06b): a folder on C: (M:\ has private\ and work\ at its root, which walk-up finders could
+  see) with only gamedata\iso.txt -> the ISO, a TU3 copy and the 9 DLC copies; hidden run `--hidden --mute-audio --no-controller
+  --no-startup-sequence --frames 1500`, BelowNormal, fresh profile: exit 0 in 36 s; CAS_DEFAULT built from
+  SavedRecipeFallbackMale.bin (11 / 11 parts), default board 3 parts / 7 bodies, WORLDS 47, WORLD_DISTRICT University from the
+  ISO, LIVING_WORLD_DATA built, SHUTDOWN clean presented=1500 validation_messages=0. Not checked: Edit Skater, DLC maps, career,
+  living world with config.ini living_world = on, a visible run.
+- Push: GitHub main 851e5af5..d75f4db9 fast-forward (nothing new from Drifty; no force). Scan of the 9 outgoing commits: no
+  private/local/work files, no binaries, no key / e-mail / user-path patterns. ctest 226 / 226 in the retail-direct worktree
+  (every target built there); main's own build ran the playtest preset only (same tree).
+
 RETAIL DIRECT: THE PLAYTEST EXE PACKS NO CONVERTED GAME FILES (2026-12-20, branch `retail-direct` from cpp main 17cf634f, worktree
   ..\.CLAUDE WORKSPACES\skate3-retail-direct; user, for the first public release v0.1.3: "Port CE's loading first").
 - The playtest exe still packed ~150 converted private/ files (skater rig / model / materials, retail board, OnBoard / OffBoard,
