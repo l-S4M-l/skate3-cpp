@@ -1454,7 +1454,10 @@ std::optional<std::string> CasSession::slot_profile_text(int slot) const {
     std::optional<CacBackEndData> cac;
     try { cac = profile->skaters(); } catch (const std::exception&) { return std::nullopt; }
     const auto& data = cac ? cac->records[static_cast<std::size_t>(slot)] : std::optional<CacRecordData>{};
-    if (!data || !data->unparsed.empty() || !cac_record_valid(*data)) return std::nullopt;
+    return data ? record_text(*data) : std::nullopt;
+}
+std::optional<std::string> CasSession::record_text(const CacRecordData& data) const {
+    if (!loaded || !data.unparsed.empty() || !cac_record_valid(data)) return std::nullopt;
     Record defaults; // the authored morph defaults, as ensure_loaded (zones the save does not carry keep them)
     for (const auto* m : attrib.of_class("cac_morph_params")) {
         const auto zone = attrib.field(*m, kMorphZone);
@@ -1463,7 +1466,7 @@ std::optional<std::string> CasSession::slot_profile_text(int slot) const {
             if (z < defaults.morphs.size()) defaults.morphs[z] = field_float(attrib, *m, kMorphDefault);
         }
     }
-    return record_profile_text(parts, attrib, corrected_record(parts, attrib, record_from_save(*data, parts, attrib, defaults), true));
+    return record_profile_text(parts, attrib, corrected_record(parts, attrib, record_from_save(data, parts, attrib, defaults), true));
 }
 namespace {
 std::string record_profile_text(const PartDb& parts, const AttribDb& attrib, const Record& r) {
