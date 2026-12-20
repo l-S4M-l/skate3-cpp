@@ -15,6 +15,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <fstream>
 #include <stdexcept>
 
@@ -26,7 +27,8 @@ constexpr std::uint32_t kModelHeader = 0x00EB000D; // the model's header: its ow
 constexpr std::uint32_t kMorphDesc = 0x00EB000E; // retail_character TYPE_MORPH_DESC
 // renderengine::VertexFormat codes rx2_skeleton.VTX_FORMATS decodes (anything else is skipped as it skips it).
 constexpr std::uint32_t kShort4 = 0x001A215A, kUbyte4 = 0x001A2286, kShort2N = 0x002C2159, kFloat2 = 0x002C23A5,
-                        kPacked111110 = 0x002A2190, kMorphFactor = 0x002C83A4;
+                        kPacked111110 = 0x002A2190, kMorphFactor = 0x002C83A4,
+                        kHalf4 = 0x001A2360; // ==== living world ==== vehicle positions: four big-endian float16 (tools/livingworld/lw_common.py)
 enum Usage : std::uint8_t { position = 0, blend_weight = 1, blend_indices = 2, normal = 3, texcoord = 5, tangent = 6, binormal = 7 };
 
 std::runtime_error fail(std::string_view slot, const std::string& what) {
@@ -106,6 +108,11 @@ const std::string& canonical_parent(std::string_view joint) {
                               "rightloweyelid", "rightmouth", "rightnose", "rightoutereyebrow", "rightupcheek",
                               "rightupeyelid", "rightupperlip", "upperlip"})
             p.emplace(f, "face"); // _P.setdefault: flat children of Face in the shipped face rigs
+        // ==== living world ==== the pedestrian rig's own bones (tools/livingworld/convert_peds.py PED_PARENT_FIXUPS)
+        for (const auto& [child, parent] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"eyelids", "head"}, {"headend", "head"}, {"eyebrow", "head"}, {"mouth", "head"},
+                 {"lefthandthumb", "lefthand"}, {"righthandthumb", "righthand"}})
+            p.emplace(child, parent);
         return p;
     }();
     static const std::string none;
@@ -131,6 +138,15 @@ Descriptor vertex_descriptor(const Be& be, std::uint64_t base, std::uint32_t siz
 // One decoded stream of _decode_vertices (`width` components per vertex, 0 = absent).
 struct Stream { std::uint32_t width = 0; std::vector<std::array<double, 4>> v; };
 
+// IEEE 754 binary16 -> double (subnormals, infinities and NaN included).
+double half_to_double(std::uint16_t h) {
+    const int sign = h >> 15, exponent = (h >> 10) & 0x1F, mantissa = h & 0x3FF;
+    double v = exponent == 0 ? std::ldexp(mantissa, -24)
+             : exponent == 31 ? (mantissa ? std::numeric_limits<double>::quiet_NaN() : std::numeric_limits<double>::infinity())
+                              : std::ldexp(mantissa + 1024, exponent - 25);
+    return sign ? -v : v;
+}
+
 // rx2_skeleton._dec_11_11_10: signed 11/11/10 normalised, x in the low bits.
 std::array<double, 4> packed_11_11_10(std::uint32_t u) {
     std::array<double, 4> out{};
@@ -149,6 +165,7 @@ void decode_stream(const Be& be, std::uint64_t vb, std::uint32_t count, std::uin
     const auto at = [&](std::uint32_t v) { return vb + std::uint64_t(v) * stride + e.offset; };
     std::uint32_t width = 0, bytes = 0;
     if (e.usage == position && e.format == kShort4) width = 3, bytes = 6;
+    else if (e.usage == position && e.format == kHalf4) width = 3, bytes = 6; // unbiased metres, as lw_common.parse_model reads them
     else if (e.format == kPacked111110) width = 3, bytes = 4;
     else if (e.format == kShort2N || e.format == kFloat2) width = 2, bytes = e.format == kFloat2 ? 8 : 4;
     else if (e.format == kUbyte4) width = 4, bytes = 4;
@@ -161,6 +178,8 @@ void decode_stream(const Be& be, std::uint64_t vb, std::uint32_t count, std::uin
         const auto o = at(v);
         if (e.usage == position && e.format == kShort4)
             r = {be.s16(o) / 16384.0, be.s16(o + 2) / 16384.0 + 0.8, be.s16(o + 4) / 16384.0, 0.0};
+        else if (e.usage == position && e.format == kHalf4)
+            r = {half_to_double(be.u16(o)), half_to_double(be.u16(o + 2)), half_to_double(be.u16(o + 4)), 0.0};
         else if (e.format == kPacked111110) r = packed_11_11_10(be.u32(o));
         else if (e.format == kShort2N) r = {be.s16(o) / 32768.0, be.s16(o + 2) / 32768.0, 0.0, 0.0};
         else if (e.format == kFloat2) r = {be.f32(o), be.f32(o + 4), 0.0, 0.0};

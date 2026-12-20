@@ -335,8 +335,11 @@ struct PhysicalLeaderIo {
 
 class System {
 public:
-    System(Policy policy, const Census* census, const Roads* roads, const std::filesystem::path& pedestrian_dir,
-           const std::filesystem::path& vehicle_dir, const std::vector<std::filesystem::path>& ai_skaters, const std::filesystem::path& board,
+    // ==== retail direct ==== `model_for(recipe, vehicle)`: a census recipe's model (the host builds it from livingworld.big at run time;
+    // empty = none); a converted <recipe>.lod2.s3skater beside it is used as its LOD 2.
+    using ModelFor = std::function<std::filesystem::path(const std::string& recipe, bool vehicle)>;
+    System(Policy policy, const Census* census, const Roads* roads, const ModelFor& model_for,
+           const std::vector<std::filesystem::path>& ai_skaters, const std::filesystem::path& board,
            const std::vector<std::filesystem::path>& called = {}, const std::filesystem::path& leader = {},
            const std::function<std::filesystem::path(const std::filesystem::path&)>& board_for = {},
            const std::vector<std::filesystem::path>& other_leaders = {}) // ==== career story ==== the district's other follow leaders (select_leader)
@@ -348,18 +351,20 @@ public:
         };
         if (census_) {
             for (const auto& recipe : census_->recipes(false)) {
-                const auto model = pedestrian_dir / (recipe + ".s3skater");
-                if (skate3::io::exists(model) && peds_.size() < policy.pedestrian_cap) {
+                if (peds_.size() >= policy.pedestrian_cap) break;
+                const auto model = model_for ? model_for(recipe, false) : std::filesystem::path{};
+                if (!model.empty() && skate3::io::exists(model)) {
                     peds_.push_back({recipe, model});
                     peds_.back().look.model = census_->look(recipe);
                     // The recipe's LOD 2 (livingworld recipes `<lod idx=0|2>`, tools/livingworld/convert_peds.py <recipe>.lod2.s3skater).
-                    if (const auto lod2 = pedestrian_dir / (recipe + ".lod2.s3skater"); skate3::io::exists(lod2)) peds_.back().lod2_model = lod2;
+                    if (const auto lod2 = model.parent_path() / (recipe + ".lod2.s3skater"); skate3::io::exists(lod2)) peds_.back().lod2_model = lod2;
                 }
             }
             if (roads_)
                 for (const auto& recipe : census_->recipes(true)) {
-                    const auto model = vehicle_dir / (recipe + ".s3skater");
-                    if (skate3::io::exists(model) && cars_.size() < policy.vehicle_cap) { cars_.push_back({recipe, model}); cars_.back().look.model = census_->look(recipe); }
+                    if (cars_.size() >= policy.vehicle_cap) break;
+                    const auto model = model_for ? model_for(recipe, true) : std::filesystem::path{};
+                    if (!model.empty() && skate3::io::exists(model)) { cars_.push_back({recipe, model}); cars_.back().look.model = census_->look(recipe); }
                 }
         }
         // The ambient pool: one slot per character the caller found (TU3: the SkaterAssetManager's loaded recipes, AISkaterManager + 64,

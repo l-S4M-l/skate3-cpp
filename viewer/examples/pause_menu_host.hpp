@@ -98,6 +98,15 @@ inline std::filesystem::path resolve_demo_asset(const std::filesystem::path& req
     return requested;
 }
 
+// ==== retail direct ==== the cache the game builds from the player's db.big / miscload.big at start (tools/retail_cache: the host
+// sets this once skate3::retail_cache::ensure returned), and the Free Play roster in it (db.big characters_marquee; the converted
+// private/menu/freeplay-roster.txt only when there is no cache).
+inline std::filesystem::path& retail_cache_root() { static std::filesystem::path root; return root; }
+inline std::filesystem::path freeplay_roster_path() {
+    if (const auto& root = retail_cache_root(); !root.empty() && skate3::io::exists(root / "freeplay-roster.txt")) return root / "freeplay-roster.txt";
+    return resolve_demo_asset("private/menu/freeplay-roster.txt");
+}
+
 struct PauseMenuOptions {
     std::filesystem::path exe_image;                // Legacy explicit mapped image override
     std::shared_ptr<const std::vector<std::uint8_t>> retail_executable;
@@ -462,19 +471,25 @@ public:
     // ==== Party Play ==== the gFETrickGuideGestures name of a scoring_trick's first input (TrickButtonInputs Hash_03ACC9F200807B87
     // [0], 58 / 59 -> none), read from db.big at run time; "" when the trick or the field is missing
     std::string trick_gesture(std::string_view identifier){
-        if(identifier.empty()||!sound_db)return {};
+        if(identifier.empty())return {};
         if(const auto it=trick_gestures_.find(identifier);it!=trick_gestures_.end())return it->second;
-        std::string out;
+        const auto input=trick_first_input(identifier);
+        const std::string out=input?assets::TrickAnalyzerHud::gesture_name(*input):std::string();
+        trick_gestures_.emplace(std::string(identifier),out);
+        return out;}
+    // A scoring_trick's first input (TrickButtonInputs Hash_03ACC9F200807B87 [0], 58 / 59 -> 0) from db.big; nullopt when the trick or
+    // the field is missing (==== retail direct ==== the trick analyzer's converted private/menu/analyzer.txt held the same values)
+    std::optional<int> trick_first_input(std::string_view identifier) const{
+        if(identifier.empty()||!sound_db)return std::nullopt;
         try{const auto& db=*sound_db;
             const auto* c=db.find_collection("scoring_trick",identifier);
             if(!c){std::string low(identifier);for(auto& ch:low)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));c=db.find_collection("scoring_trick",low);}
             if(c)if(const auto f=db.resolve_field(*c,0x03ACC9F200807B87ull);f&&f->value&&f->value->array&&!f->value->array->items.empty()&&f->value->array->items.front().size()>=4){
                 const auto& b=f->value->array->items.front();
                 const int input=static_cast<int>(std::uint32_t{b[0]}<<24|std::uint32_t{b[1]}<<16|std::uint32_t{b[2]}<<8|b[3]);
-                out=assets::TrickAnalyzerHud::gesture_name(input==58||input==59?0:input);}
+                return input==58||input==59?0:input;}
         }catch(const std::exception&){}
-        trick_gestures_.emplace(std::string(identifier),out);
-        return out;}
+        return std::nullopt;}
     assets::LeaderboardHudScreen* contest_leaderboard_screen()const{return contest_leaderboard_.get();} // ==== career story ==== hud2/leaderboardhud
     assets::DpoHudScreen* contest_dpo_screen()const{return contest_dpo_.get();}                         // ==== career story ==== hud2/dpo
     // A pad input for the open end screen; the resolved choice once it is made (the screen then closes).
@@ -1041,7 +1056,7 @@ public:
         // SetTrick 8266B560: TrickScoringSettings(trick) -> scoring_trick TrickButtonInputs[0] (58 / 59 -> 0) -> gFETrickGuideGestures;
         // a trick without a scoring_trick record keeps the previous art.
         std::optional<std::string> gesture;
-        if(const auto found=analyzer_inputs_.find(identifier);found!=analyzer_inputs_.end())gesture=assets::TrickAnalyzerHud::gesture_name(found->second);
+        if(const auto input=trick_first_input(identifier))gesture=assets::TrickAnalyzerHud::gesture_name(*input);
         // cMsgTrickBegun +28 = is_regular_stance ? started_switched : !started_switched (82DF0B78..0B9C); 82693EA0 passes
         // isRegular = (+28 == 0) to SetTrick: the art follows the effective stance (regular XOR switch); fakie does not change
         // it (nollie tricks carry their own gesture).
@@ -1105,7 +1120,7 @@ public:
     // whenever the picker opens). False when it is already listed or not in the roster.
     bool add_unlocked_skater(const std::string& recipe){
         for(const auto& r:spawn_model.rows)if(!r.header&&r.recipe==recipe)return false;
-        skate3::io::ifstream roster(resolve_demo_asset("private/menu/freeplay-roster.txt"));
+        skate3::io::ifstream roster(freeplay_roster_path());
         for(std::string line;std::getline(roster,line);){
             if(!line.empty()&&line.back()=='\r')line.pop_back();
             std::vector<std::string> fields;std::istringstream stream(line);for(std::string field;std::getline(stream,field,'|');)fields.push_back(std::move(field));
@@ -1581,6 +1596,24 @@ private:
         audio_volume=std::clamp(o.audio_volume,0.f,1.f);mute_audio=o.mute_audio;
         const auto& db_path = db_path_;
         if(skate3::io::is_regular_file(db_path)){try{sound_db=assets::shared_attrib_database(db_path);}catch(const std::exception& e){std::cerr<<"FE_AUDIO database unavailable: "<<e.what()<<'\n';}}
+        // ==== retail direct ==== Options > Music Player's song list (GetDefaultSongList, the static IPOD order): aud_playlists
+        // `ipod_playlist`'s IPodSongInfo entries {u32 song id, f32 volume, i32} from db.big, as the music system reads them
+        // (viewer/src/music_system.hpp load_playlist_from), entries 1..N: GetMusicPlayerSongIDFromIndex reads element i + 1
+        // (tools/menus/export_menu_data.py; the converted private/menu/music.txt held the same 45 ids).
+        if(sound_db&&!music_backend.default_songs)try{
+            std::vector<std::uint32_t> ids;
+            if(const auto* list=sound_db->find_collection("aud_playlists","ipod_playlist"))
+                for(const auto& f:sound_db->resolve_all(*list))
+                    if(f.value&&f.value->array&&sound_db->name(f.value->type)=="Sk8::Audio::IPodSongInfo")
+                        for(const auto& item:f.value->array->items)
+                            if(item.size()>=12)ids.push_back(std::uint32_t(item[0])<<24|std::uint32_t(item[1])<<16|std::uint32_t(item[2])<<8|item[3]);
+            if(!ids.empty())ids.erase(ids.begin()); // element 0 is not a player song (index i reads element i + 1)
+            if(!ids.empty()){
+                char first[16];std::snprintf(first,sizeof first,"%08X",ids.front());
+                std::cout<<"MUSIC_PLAYER "<<ids.size()<<" songs from db.big aud_playlists ipod_playlist (first "<<first<<")\n";
+                music_backend.default_songs=[ids]{return ids;};
+            }
+        }catch(const std::exception& e){std::cerr<<"MUSIC_PLAYER song list unavailable: "<<e.what()<<'\n';}
         auto audio_big=o.game_big_dir?o.game_big_dir->parent_path()/"audio/audiofiles.big":resolve_demo_asset("../data/audio/audiofiles.big");
         // tools/prepare_audio.py (step "startup") writes the decoded sk8_menu bank to private/startup-audio/sk8_menu.
         if(o.decoded_fe_audio.empty()){const auto prepared=resolve_demo_asset("private/startup-audio/sk8_menu");if(skate3::io::is_directory(prepared))o.decoded_fe_audio=prepared;}
@@ -1601,7 +1634,6 @@ private:
             }catch(const std::exception& e){std::cerr<<"FE_MIXMAP unavailable: "<<e.what()<<'\n';mixmap_audio.reset();}
         }else std::cout<<"FE_MIXMAP unavailable: retail MixMapSK8.mxb not found; using recovered free-skate master default\n";
         const std::filesystem::path authored_root="data/fe";
-        const auto legacy_images=resolve_demo_asset("work/retail-ui/authored/source/images");
         const std::filesystem::path buttons_path=authored_root/"source/images/buttons/xbox360/buttons.rx2";
         pause_localization=build_localization(frontend_files,assets::apt_language());
         // data/fe/fonts/*.bmpFont, bound by their Family field.
@@ -2001,11 +2033,6 @@ private:
                         rgb[k]=std::bit_cast<float>(std::uint32_t(q[0])<<24|std::uint32_t(q[1])<<16|std::uint32_t(q[2])<<8|std::uint32_t(q[3]));}
                     trick_analyzer_->set_colour(rgb);
                 }
-            skate3::io::ifstream in(resolve_demo_asset("private/menu/analyzer.txt"));
-            for(std::string line;std::getline(in,line);){
-                const auto a=line.find('\t'),b=a==std::string::npos?a:line.find('\t',a+1);
-                if(b!=std::string::npos)analyzer_inputs_.emplace(line.substr(a+1,b-a-1),std::atoi(line.c_str()+b+1));
-            }
         }
         // skate.Park > New Park (FE state 58, skatepark/parksetup) and its thumbnails (LoadRX2Texture "fe\\source\\images\\skatepark\\<name>").
         if(const auto context=load_movie("source/screens/skatepark/parksetup")){
@@ -2222,8 +2249,12 @@ private:
                             auto blank=decoded.front();blank.name="cas_thumb_"+std::to_string(k);std::fill(blank.rgba.begin(),blank.rgba.end(),std::uint8_t{0});
                             pause_textures.push_back(std::move(blank));
                         }
-                        cas_logo_dir_=legacy_images/"sponsor_logos";
-                        if(const auto logo=assets::decode_rx2_ui_textures(read(cas_logo_dir_/"default.rx2"),"default.rx2");!logo.empty())
+                        // ==== retail direct ==== the sponsor logos from the same archive (data/fe/source/images/sponsor_logos), not the
+                        // converted work/retail-ui copy (cas_image_bytes reads them through the archive, then the DLC packs)
+                        cas_logo_dir_=cas_fe_big_->path()/"data/fe/source/images/sponsor_logos";
+                        std::vector<std::uint8_t> logo_bytes;
+                        if(!cas_image_bytes(cas_logo_dir_,"default",logo_bytes))throw std::runtime_error("no data/fe/source/images/sponsor_logos/default.rx2 in "+cas_fe_big_->path().string());
+                        if(const auto logo=assets::decode_rx2_ui_textures(logo_bytes,"default.rx2");!logo.empty())
                             for(std::size_t k=0;k<cas_logo_bindings_.size();++k){
                                 cas_logo_bindings_[k]={static_cast<std::uint32_t>(pause_textures.size()),logo.front().width,logo.front().height};
                                 auto blank=logo.front();blank.name="cas_logo_"+std::to_string(k);std::fill(blank.rgba.begin(),blank.rgba.end(),std::uint8_t{0});
@@ -2418,7 +2449,10 @@ private:
                         const auto a=line.find('\t',9);
                         if(a!=std::string::npos)park_request_=ParkRequest{line.substr(9,a-9),"","",line.substr(a+1)};
                     }
-                    std::cout<<"SKATE_PARK Tutorial: "<<(park_request_?"to the tut_skpk_01 sign-up in StartPark":"no tutorial record in private/menu/parks.txt")<<'\n';
+                    // ==== retail direct ==== no converted record: the locator itself, which the host finds among the game's global
+                    // locators (content/global_locators, read with the challenge catalogue)
+                    if(!park_request_)park_request_=ParkRequest{"DIST_StartPark","","","locator:tut_park_01_challengelocator_01"};
+                    std::cout<<"SKATE_PARK Tutorial: to the tut_skpk_01 sign-up in StartPark ("<<park_request_->spawn<<")\n";
                     return false;
                 }
                 std::cout<<"SKATE_PARK sub-option "<<sub<<" Community Parks: online\n";
@@ -2439,7 +2473,7 @@ private:
         };
         // Free Play skater picker (cas/spawnskater). HOST rows: private/menu/skater-roster.txt (tools/skater_roster.py).
         if(const auto picker=load_movie("source/screens/cas/spawnskater")){
-            skate3::io::ifstream roster(resolve_demo_asset("private/menu/freeplay-roster.txt"));
+            skate3::io::ifstream roster(freeplay_roster_path());
             const auto text16=[](std::string_view s){std::u16string out;for(char c:s)out.push_back(static_cast<char16_t>(static_cast<unsigned char>(c)));return out;};
             // Retail capture: header 'You' / the player's skater 'The Legend' / header 'Pro Skaters:' / the pros alphabetically.
             // HOST: the strings are literal (their FE label ids are not recovered).
@@ -2725,13 +2759,15 @@ private:
     }
     // An image of the pool: the part thumbnails from the retail fedynamic.big's data/fe/cas, and a part thumbnail the base game lacks
     // from the DLC packs' data/fe/cas (==== DLC ==== TU3 loads "fe\cas\..." through every mounted device, the DLC bigs included);
-    // the sponsor logos from their folder.
+    // the sponsor logos the same way from data/fe/source/images/sponsor_logos (==== retail direct ====).
     bool cas_image_bytes(const std::filesystem::path& dir,const std::string& key,std::vector<std::uint8_t>& bytes){
-        if(dir!=cas_thumb_dir_){try{bytes=read(dir/(key+".rx2"));return true;}catch(const std::exception&){}return false;}
-        if(cas_fe_big_)try{if(const auto* e=cas_fe_big_->find("data/fe/cas/"+key+".rx2")){bytes=cas_fe_big_->read(*e);return true;}}catch(const std::exception&){}
+        const char* folder=dir==cas_thumb_dir_?"data/fe/cas/":dir==cas_logo_dir_?"data/fe/source/images/sponsor_logos/":nullptr;
+        if(!folder){try{bytes=read(dir/(key+".rx2"));return true;}catch(const std::exception&){}return false;}
+        const std::string entry=folder+key+".rx2";
+        if(cas_fe_big_)try{if(const auto* e=cas_fe_big_->find(entry)){bytes=cas_fe_big_->read(*e);return true;}}catch(const std::exception&){}
         const auto& sources=cas_session().sources;
         if(!sources)return false;
-        try{if(auto dlc=sources->read_dlc("data/fe/cas/"+key+".rx2")){bytes=std::move(*dlc);return true;}}catch(const std::exception&){}
+        try{if(auto dlc=sources->read_dlc(entry)){bytes=std::move(*dlc);return true;}}catch(const std::exception&){}
         return false;
     }
     const assets::AptTextureBinding* cas_thumbnail(std::string_view name){return cas_pooled_image(cas_thumb_dir_,cas_thumb_bindings_,cas_thumb_names_,cas_thumb_used_,name);}
@@ -2915,7 +2951,6 @@ private:
     std::unique_ptr<assets::LeaderboardHudScreen> contest_leaderboard_; // ==== career story ====
     std::unique_ptr<assets::DpoHudScreen> contest_dpo_; // ==== career story ====
     std::unique_ptr<assets::TrickAnalyzerHud> trick_analyzer_;
-    std::map<std::string,int,std::less<>> analyzer_inputs_; // scoring_trick -> first input (private/menu/analyzer.txt)
     assets::TrickAnalyzerInput analyzer_input_; // ==== trick analyzer ==== GameInputManager + 112
     bool trace_analyzer_=false;
     assets::OptionsScreen* options_=nullptr;

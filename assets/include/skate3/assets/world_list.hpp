@@ -12,6 +12,9 @@
 //  - the start: the start locator's matrix in content/global_locators/**/<stream>/*.rx2 (and the DLC packs'); a DLC world that is
 //    not a skate park takes its own fe_locations row instead (World 7565CD2A80E93A5E, location 61422BD0D7AC4BF6), the Challenge
 //    Map's entry to it.
+//  - the Challenge Map's world -> map transform (sub_8268DB68): tMapInfo 20BBC594CD2FAEF8 (a texture reference, then A..F as
+//    big-endian int32) and the Vector2 offset B88A4034D63E905E, what tools/mission_data exported to private/mission-data/
+//    world-mapinfo.tsv.
 #include <array>
 #include <filesystem>
 #include <optional>
@@ -24,6 +27,7 @@ struct WorldRow {
     std::string world, package, stream, render_location, start_locator, title, park;
     bool skate_park = false, parks_tab = false;
     std::optional<std::array<float, 16>> start; // row major: x, y, z axes and the position, each with w (0, 0, 0, 1)
+    std::optional<std::array<float, 8>> map_info; // tMapInfo A, B, C, D, E, F and the Vector2 offset x, y (MissionHost::map_offset)
 };
 
 // `data_dir`: the folder holding big/ and content/. Rows sorted by (package, world). Throws std::runtime_error when db.big is

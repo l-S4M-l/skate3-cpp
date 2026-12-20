@@ -40,7 +40,7 @@ using assets::attrib_hash64;
 
 namespace {
 // Bump when any builder's output changes, so existing caches are rebuilt.
-constexpr const char* kVersion = "retail-cache 1";
+constexpr const char* kVersion = "retail-cache 2"; // 2: + freeplay-roster.txt
 
 constexpr std::array<std::uint32_t, 804> kDeckSeedWords{
 #include "deck_seed.inc"
@@ -136,7 +136,41 @@ Paths paths(const fs::path& root) {
     p.deck_seed = root / "deck.s3deck";
     p.board_profile = root / "board-v4.s3deck";
     p.camera_profile = root / "camera.s3cam";
+    p.freeplay_roster = root / "freeplay-roster.txt";
     return p;
+}
+
+std::string freeplay_roster_text(const assets::AttribDatabase& db) {
+    const auto marquee = assets::attrib_hash64("characters_marquee"), pros = assets::attrib_hash64("pro_skaters"), ip = assets::attrib_hash64("ip");
+    constexpr std::uint64_t recipe_field = 0x6C9F05D8DBE7A492ull, enabled = 0x95E4332C22316FF9ull, label_field = 0x174B301910A902C9ull,
+                            regular_field = 0xA43E91B7F8380244ull;
+    const auto text = [&](const assets::AttribCollection& c, std::uint64_t field) {
+        const auto f = db.resolve_field(c, field);
+        return f && f->value && f->value->is_text() ? f->value->text() : std::string();
+    };
+    const auto flag = [&](const assets::AttribCollection& c, std::uint64_t field) {
+        const auto f = db.resolve_field(c, field);
+        return f && f->value && std::any_of(f->value->raw.begin(), f->value->raw.end(), [](std::uint8_t b) { return b != 0; });
+    };
+    struct Row { std::string recipe, line; };
+    std::vector<Row> rows;
+    std::vector<std::uint64_t> seen;
+    for (const auto& c : db.collections()) {
+        if (c.class_key != marquee || (c.parent != pros && c.parent != ip)) continue;
+        if (std::find(seen.begin(), seen.end(), c.key) != seen.end()) continue;
+        seen.push_back(c.key);
+        const auto recipe = text(c, recipe_field);
+        if (recipe.empty() || !flag(c, enabled)) continue;
+        const bool initial = std::any_of(std::begin(kNewProfileCharacters), std::end(kNewProfileCharacters), [&](const char* n) { return recipe == n; });
+        char key[17];
+        std::snprintf(key, sizeof key, "%016llX", static_cast<unsigned long long>(c.key));
+        rows.push_back({recipe, std::string(c.parent == pros ? "pro" : "other") + '|' + recipe + '|' + text(c, label_field) + '|' + (initial ? "1" : "0") + '|' +
+                                    (flag(c, regular_field) ? "1" : "0") + '|' + key + '\n'});
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.recipe < b.recipe; });
+    std::string out;
+    for (const auto& r : rows) out += r.line;
+    return out;
 }
 
 void extract_stock_tree(const fs::path& miscload_big, const fs::path& stock_root) {
@@ -477,6 +511,7 @@ Paths ensure(const fs::path& game_big_dir, const fs::path& root, std::ostream& l
         write_bytes(p.deck_seed, std::span<const char>(reinterpret_cast<const char*>(seed.data()), seed.size()));
         write_board_profile(db, std::move(seed), p.board_profile);
         write_camera_profile(db, p.camera_profile);
+        write_text(p.freeplay_roster, freeplay_roster_text(db));
         write_text(work / "manifest.txt", manifest);
     } catch (...) {
         std::error_code ec;
