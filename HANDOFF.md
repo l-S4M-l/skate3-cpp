@@ -1,3 +1,19 @@
+RETAIL DIRECT: THE PLAYTEST EXE PACKS NO CONVERTED GAME FILES (2026-12-20, branch `retail-direct` from cpp main 17cf634f, worktree
+  ..\.CLAUDE WORKSPACES\skate3-retail-direct; user, for the first public release v0.1.3: "Port CE's loading first").
+- The playtest exe still packed ~150 converted private/ files (skater rig / model / materials, retail board, OnBoard / OffBoard,
+  peds, vehicles, living-world census / roads / navmesh / AI paths, retail-ui, menu txt, mission data), which a public release
+  cannot ship. Cherry-picked (-x) the Community Edition's four retail-direct commits of 2026-11-23: 4dfed92f (small rows),
+  ec8a4ba1 (medium rows: retail-ui, menus, trick analyzer, music list), 4c4bed31 (default skater from miscload.big
+  SavedRecipeFallbackMale.bin, default board from createacharacter.big + db.big physics_skeleton, Free Play roster, map info,
+  unlocks), 82e9b5df (living world from the Sim stream + db.big + livingworld.big: tools/deck_viewer/living_world_data.cpp).
+  Conflicts kept cpp's code: CE's online, custom-map and Skate 2 parts left out; research/COMMUNITY_EDITION_SESSION.md and the
+  deleted assets/tools/skater_setup_tool.cpp dropped. CasSession::record_text added (split out of slot_profile_text; CE got it with
+  Swap Skater). tools/playtest_files.txt now packs nothing; a checkout that still has the converted files keeps using them.
+- Checked: worktree playtest build clean, every target built, ctest 226 / 226 (-E world_query_candidate). The worktree has no
+  src\generated junction, so its exe lacks NATIVE_CHARACTER (renderer 8.9 MB vs 16.7 MB); main's checkout has it, and the release
+  exe is built there. Not ported: CE's build-time character_native.glsl generation (cpp still needs src\generated for that).
+- State: merged into cpp main (user's choice covers merge + push for v0.1.3). Smoke run and release: see the v0.1.3 entry.
+
 EDIT SKATER: THE OTHER GENDER'S SKATER IS NO LONGER LOST AFTER CUSTOMIZE TEAMMATE OR A CLEARED CACHE (2026-12-14, from CE 5280b165,
   branch `gender-closet-2`, worktree ..\.CLAUDE WORKSPACES\skate3-gender-closet-2; user, from CE testers: "it still fully resets your
   skater if you haven't been on the other gender for awhile", then "Yes, port it").
