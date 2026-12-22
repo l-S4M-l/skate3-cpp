@@ -51,7 +51,13 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::vector<HintObjective> hints;                // S3MIS020: hint callbacks (ECAEB8E619A68AF3)
     // S3MIS020: FailureObjectives (40D40861DD9A6CC6): inline handlers; `text` = the failure HAL id (slot 12), often empty.
     struct Failure { std::string name, source, text; };
-    std::vector<Failure> failures; };
+    std::vector<Failure> failures;
+    // ==== Hall of Meat ==== (run-time catalogue only) RECOVERED: the evaluation triggers (tObjectiveTriggers D4965ED3BD43EC44, bit n = its
+    // byte n, matched in TU3 82C6FBB8; nullopt: evaluated every tick) and the script that says whether a score counts for this
+    // objective (41CBF3F0889DE6B3, run by 82C75690).
+    static constexpr std::uint32_t on_wipeout_over=1u<<0,on_sequence=1u<<1,on_volume=1u<<2,every_tick=1u<<12,in_wipeout=1u<<13;
+    std::optional<std::uint32_t> evaluation_triggers;
+    std::string points_source; };
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
@@ -64,6 +70,10 @@ struct Mission {
     std::string central_complete, central_failed, central_return_to_area, central_team_indication;
     std::string audio_player_restart, audio_player_failed, audio_player_quit, audio_player_succeed, audio_player_won;
     std::uint32_t challenge_type=0xffffffffu;
+    // ==== Hall of Meat ==== RECOVERED: the single-player Hall of Meat type (group +536 in TU3) and its local Bool 59F6A63F5900A8C9: a bail
+    // that ends takes the points and vars of every objective still active (82C6D460; dwtn_03, dwtn_06, univ_03, univ_07).
+    static constexpr std::uint32_t hall_of_meat_type=31u;
+    bool reset_objectives_on_wipeout{};
     std::vector<std::string> map_tags;
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
@@ -236,6 +246,8 @@ inline constexpr std::uint32_t kObjectiveFailedEvent = 0xFFFFFFFFu;
 // ==== career story ==== a finished sequence was banked but the group's point requirement is not met (TU3
 // EvaluateCompletionObjetive posts cMsgDidNotGetEnoughPoints: the points objective is the only one left incomplete).
 inline constexpr std::uint32_t kNotEnoughPointsEvent = 0xFFFFFFFEu;
+// ==== Hall of Meat ==== an objective got a score (TU3 82C75690 posts cMsgObjectivePointsAdded); event.arg2 = the points.
+inline constexpr std::uint32_t kPointsAddedEvent = 0xFFFFFFFDu;
 PredicateResult evaluate_map_filter(const Mission&,const MapFilter&);
 class ObjectiveRuntime {
 public:

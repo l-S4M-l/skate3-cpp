@@ -1399,6 +1399,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.out_of_bounds_seconds = timing("OutOfBoundsTime");
     m.replay_wait_seconds = timing("TimeToWaitBeforeReplay");
     const auto flag = [&](std::string_view name) { return number_of(local_field(attrib_hash64(name))).is_true(); };
+    m.reset_objectives_on_wipeout = number_of(local_field(0x59F6A63F5900A8C9ull)).is_true(); // ==== Hall of Meat ====
     m.spawn_offboard = flag("SpawnOffboard");
     m.reset_ai_lines_on_bail = flag("ResetAILinesOnBail");
     m.reset_ai_lines_on_session_marker = flag("ResetAILinesOnPlayerUseSessionMarker");
@@ -1724,6 +1725,13 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // RECOVERED schema type: eTriggerActivationMode; mode 5 has sequence-begin/complete behaviour
         if (const auto mode = model.field(r, Keys::activation_mode, scope); mode && !mode.value->array && mode.value->raw.size() >= 4)
             o.trigger_activation_mode = be32(mode.value->raw, 0);
+        // ==== Hall of Meat ==== RECOVERED: when the objective is evaluated, and whether a score counts for it (runtime.hpp)
+        if (const auto on = model.field(r, 0xD4965ED3BD43EC44ull, scope); on && !on.value->array && on.value->raw.size() >= 14) {
+            o.evaluation_triggers = 0u;
+            for (unsigned bit = 0; bit < 14; ++bit)
+                if (on.value->raw[bit]) *o.evaluation_triggers |= 1u << bit;
+        }
+        o.points_source = objective_source(model.field(r, 0x41CBF3F0889DE6B3ull, scope));
         m.objectives.push_back(std::move(o));
     }
     // ---- objective groups (prepare_district.py:356-390)

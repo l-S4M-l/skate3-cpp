@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "skate3/missions/runtime.hpp"
+#include "skate3/missions/bail_output.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -12,6 +13,42 @@ Mission synthetic(std::string source){Mission m;m.id="synthetic";m.district="DIS
 Frame known(){Frame f;f.in_sequence=f.sequence_completed=f.went_off_board=f.wiping_out=f.used_session_marker=false;f.trick_groups=f.trick_groups_this_frame=std::set<std::string>{};return f;}
 }
 int main(int argc, char** argv){try{
+    { // Hall of Meat: a bail's score goes to the objectives that take it when the bail ends, not while it runs
+        Mission m=synthetic("return ObjectivePoints.GetAccumulatedPoints() >= ObjectivePoints.GetGroupPointsRequirement()");
+        m.challenge_type=Mission::hall_of_meat_type;
+        m.objectives[0].trigger_activation_mode=4u;m.objectives[0].evaluation_triggers=Objective::on_wipeout_over;m.objectives[0].points_source="return true";
+        m.objectives.push_back({"bones","bones","",R"(
+            InitVars(vars,"broken",0)
+            vars.broken=vars.broken+ObjectiveHOM.GetNumBonesAtDamageLevel(ObjectiveHOM.EDamageLevel.BreakPart)
+            return vars.broken>=3 and ObjectiveHOM.GetBoneState(ObjectiveHOM.EBoneIndex.HIPS)==4
+        )","synthetic"});
+        m.objectives[1].trigger_activation_mode=0u;m.objectives[1].evaluation_triggers=Objective::on_wipeout_over;
+        m.owned_objectives={0,1};m.owned_point_requirement=1000;
+        BailOutput bail;
+        auto f=known();f.values["Wipeout.IsWipeoutOver"]=0;f.booleans.insert("Wipeout.IsWipeoutOver");
+        f.host=[&](std::string_view api,const std::vector<NativeValue>& args)->std::optional<NativeValue>{
+            return api.starts_with("ObjectiveHOM.")?bail_native(bail,api.substr(13),args):std::nullopt;};
+        const auto fall=[&](ObjectiveRuntime& r,int score){
+            bail={};bail.score=score;bail.bones[22]=4;bail.bones[0]=4;
+            f.wiping_out=true;r.update(f);r.update(f);
+            const auto running=r.group_points(0);
+            f.values["Wipeout.IsWipeoutOver"]=1;r.update(f);r.update(f); // the flag may stay up: one bail, one score
+            f.values["Wipeout.IsWipeoutOver"]=0;f.wiping_out=false;bail={};r.update(f);
+            return running;};
+        ObjectiveRuntime r(m);r.update(f);
+        require(r.status(0)==ObjectiveStatus::enabled&&r.status(1)==ObjectiveStatus::active,"a bail objective was live before a bail");
+        require(fall(r,600)==0&&r.group_points(0)==600,"a bail did not bank its score once, when it ended");
+        require(r.status(0)==ObjectiveStatus::enabled,"a bail objective did not wait for the next bail");
+        require(fall(r,399)==600&&r.status(0)!=ObjectiveStatus::complete&&!r.group_complete(),"999 of 1000 points completed the objective");
+        require(r.status(1)==ObjectiveStatus::complete,"two bails with two broken bones each did not add up");
+        fall(r,1);
+        require(r.group_complete()&&r.group_points(0)==1000,"the third bail did not complete the group");
+        const auto events=r.take_group_events(0);
+        require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.event.type==kPointsAddedEvent;})==3,"a banked bail was not announced");
+        m.reset_objectives_on_wipeout=true; // 82C6D460: the objectives still active lose their vars, the waiting ones keep their points
+        ObjectiveRuntime again(m);fall(again,600);fall(again,400);
+        require(again.group_points(0)==1000&&again.status(1)!=ObjectiveStatus::complete,"the reset on a bail took the wrong objective");
+    }
     {
         // Alternative groups may share the same objective record while requiring different scores.
         Mission m=synthetic("return true");

@@ -666,6 +666,8 @@ public:
             const auto it = ai_sequence_score_.find(skater);
             return challenge::Value{it == ai_sequence_score_.end() ? 0.f : it->second};
         }
+        // ==== Hall of Meat ==== the last finished bail (TU3 0x82856A68: ChallengeHOMManager +28)
+        if (r.name == "Trick.GetHOMScore" || r.name == "HOM.GetHOMScore") return challenge::Value{integer(r, 0) <= 0 ? static_cast<float>(host_.last_bail_score()) : 0.f};
         if (r.name == "Trick.GetCompletedSequenceGrindDistance") return challenge::Value{last_sequence_grind_};
         // Trick.GetNumTrickType(id, Trick.eTrickType): how many tricks of that type the skater's sequence holds (the contest's
         // grind / grab rounds zero a sequence without one). A model contestant's sequence is of the round's type. The player:

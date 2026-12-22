@@ -1,5 +1,6 @@
 #pragma once
 #include "skate3/missions/entry.hpp"
+#include "skate3/missions/bail_output.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/challenge_map.hpp"
@@ -33,6 +34,7 @@ struct GameplayTelemetry {
     bool in_sequence = false, sequence_completed = false, wiping_out = false, went_off_board = false;
     std::set<std::string> begun_tricks, begun_trick_groups;
     std::optional<bool> wipeout_over;
+    missions::BailOutput bail;         // ==== Hall of Meat ==== the running bail (read only while wiping_out)
     std::vector<std::set<std::string>> completed_trick_groups; // groups of each trick completed this tick
     std::vector<std::string> completed_tricks;                 // their scoring_trick collection names
     bool off_board = false, on_ground = false, in_air = false, riding_fakie = false, grinding = false, manualing = false, nose_manual = false;
@@ -466,6 +468,7 @@ public:
             if(!photographer_)return V{1000.0};
             const auto& m=*photographer_;const double dx=last_point_[0]-m[12],dy=last_point_[1]-m[13],dz=last_point_[2]-m[14];
             return V{std::sqrt(dx*dx+dy*dy+dz*dz)};}
+        if(api.starts_with("ObjectiveHOM."))return missions::bail_native(bail_,api.substr(13),args); // ==== Hall of Meat ====
         if(api=="Input.IsLeftBumperHeld")return V{left_bumper_};
         if(api=="Input.IsRightBumperHeld")return V{right_bumper_};
         const auto text=[&](std::size_t i)->std::string{if(i>=args.size())return {};if(const auto* s=std::get_if<std::string>(&args[i]))return *s;
@@ -556,6 +559,7 @@ public:
         return std::nullopt;
     }
     // The tutorial callout text id to show (nullopt = hidden) and the scripts' side-effect requests since the last call.
+    int last_bail_score()const{return last_bail_score_;} // ==== Hall of Meat ==== ChallengeHOMManager +28 (WipeoutOverMsg 825694D8)
     const std::optional<std::string>& callout()const{return callout_;}
     const std::vector<std::string>& callout_buttons()const{return callout_buttons_;}
     // A park-editor control action (the editor's action table at 0x8302C56C: General_Back, General_QuickMenu, ...) -> the controller
@@ -897,6 +901,9 @@ public:
                 for(const auto& groups:telemetry->completed_trick_groups)graph_feed_.trick_groups.insert(graph_feed_.trick_groups.end(),groups.begin(),groups.end());
                 if(telemetry->grind_finished_length){graph_feed_.grind_completed=true;graph_feed_.grind_length=*telemetry->grind_finished_length;}
                 if(telemetry->wipeout_over.value_or(false)&&!wipeout_over_seen_)graph_feed_.wipeout_over=true;
+                // ==== Hall of Meat ==== nothing is written after the tick the wipeout ended on (bail_output.hpp)
+                bail_=telemetry->wiping_out&&!wipeout_over_seen_?telemetry->bail:missions::BailOutput{};
+                if(graph_feed_.wipeout_over)last_bail_score_=bail_.score;
                 wipeout_over_seen_=telemetry->wipeout_over.value_or(false);
                 sequence_active_=telemetry->in_sequence;
                 frame.in_sequence=telemetry->in_sequence;frame.sequence_completed=telemetry->sequence_completed;
@@ -1005,7 +1012,7 @@ public:
         if(!runtime_)return;
         for(auto& r:runtime_->take_requests())requests_.push_back(std::move(r));
         for(auto& e:runtime_->take_events()){
-            if(e.event.type==missions::kNotEnoughPointsEvent)continue; // the retail graph's didnotgetenoughpoints (the host's own flow has no use for it)
+            if(e.event.type==missions::kNotEnoughPointsEvent||e.event.type==missions::kPointsAddedEvent)continue; // the retail graph's didnotgetenoughpoints (the host's own flow has no use for it)
             if(e.event.type==missions::kObjectiveFailedEvent){ // EvaluateFailureObjectives -> objectivefailed (0x2DB67C46)
                 const auto& m=runtime_->mission();
                 if(m.family=="tutorial"){ // tutorials e4473d6f: Objectives.ResetObjective(group, ObjectiveIndex, true, false)
@@ -1155,6 +1162,7 @@ public:
         sequence_active_=false;callout_.reset();presentations_.clear();
     }
 private:
+    missions::BailOutput bail_;int last_bail_score_{}; // ==== Hall of Meat ====
     bool retail_graph_{},leader_arrival_{},graph_distance_meter_{},wipeout_over_seen_{};
     GraphFeed graph_feed_;
     std::optional<RetailCareer> retail_career_;

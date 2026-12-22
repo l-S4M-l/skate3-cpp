@@ -338,6 +338,10 @@ void Managers::sync_groups() {
                 runtime_.post(Message{hash32("cMsgDidNotGetEnoughPoints"), {{"ObjectiveGroup", LightPointer{group.get()}}, {"PlayerID", static_cast<float>(group->player < 0 ? 0 : group->player)}}});
                 continue;
             }
+            if (event.event.type == missions::kPointsAddedEvent) { // ==== Hall of Meat ==== 82C75690 (its third field, the points, has no known name and no graph reads it)
+                runtime_.post(Message{hash32("cMsgObjectivePointsAdded"), {{"ObjectiveGroup", LightPointer{group.get()}}, {"ObjectiveIndex", static_cast<float>(index)}}});
+                continue;
+            }
             // An activation event or a hint the objective started (tChallengePresentationEvent {type, arg1, arg2}): the host's.
             Request request;
             request.name = "Objectives.PresentationEvent";

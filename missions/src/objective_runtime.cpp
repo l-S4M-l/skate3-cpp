@@ -45,6 +45,7 @@ struct Script {
     const std::set<std::uint64_t>* inside{};
     const std::set<std::uint64_t>* entered{};
     Shared* shared{};
+    const double* own_points{}; // ==== Hall of Meat ==== this objective's points (+700); null: Frame::values answers
     bool sequence_gated{};
     std::size_t allocated{};
     int budget{}, vars_ref{LUA_NOREF};
@@ -123,6 +124,8 @@ struct Script {
         if(api==generic_value||api==generic_member){
             const char* key=lua_tostring(l,lua_upvalueindex(3));
             if(api==generic_value){
+                // ObjectivePoints.GetAccumulatedPoints 82C65108: the objective's own +700
+                if(p.own_points&&std::string_view(key)=="ObjectivePoints.GetAccumulatedPoints"){lua_pushnumber(l,static_cast<lua_Number>(*p.own_points));return 1;}
                 const auto it=p.frame->values.find(key);
                 if(it==p.frame->values.end())return luaL_error(l,"missing gameplay telemetry %s",key);
                 if(p.frame->booleans.contains(key))lua_pushboolean(l,it->second!=0.0);else lua_pushnumber(l,static_cast<lua_Number>(it->second));return 1;
@@ -288,6 +291,18 @@ struct Script {
         // 2026-11-12 Anywhere photos: AnywherePhoto.HasUserPlacedPhotographer / GetDistanceToPhotographer and Input.IsLeft/RightBumperHeld
         // (photo_anyw_*) are answered by the host (the photographer the LB quick menu places; the pad).
         for(const char* name:{"AnywherePhoto","Input"})host_module(name);
+        // ==== Hall of Meat ==== the bail's values, the pedestrians and the hand gestures, answered by the host; their tables RECOVERED
+        // (research/TU3_LUA_ENUMS.tsv: builders 82C67300, 82C67C90, 82C67F08, 828A95D0).
+        for(const char* name:{"ObjectiveHOM","Pedestrian","Gesture"})host_module(name);
+        const auto numbers=[&](const char* module_name,const char* table,std::initializer_list<const char*> names){
+            lua_getglobal(lua,module_name);lua_newtable(lua);int value=0;
+            for(const char* name:names){lua_pushinteger(lua,value++);lua_setfield(lua,-2,name);}
+            lua_setfield(lua,-2,table);lua_pop(lua,1);};
+        numbers("ObjectiveHOM","EBoneIndex",{"NECK1","NECK","LEFTHAND","LEFTFOREARM","LEFTARM","LEFTSHOULDER","RIGHTHAND","RIGHTFOREARM","RIGHTARM","RIGHTSHOULDER",
+            "SPINE3","SPINE2","SPINE1","SPINE","LEFTTOEBASE","LEFTFOOT","LEFTLEG","LEFTUPLEG","RIGHTTOEBASE","RIGHTFOOT","RIGHTLEG","RIGHTUPLEG","HIPS","FACE","GROIN"});
+        numbers("ObjectiveHOM","EDamageLevel",{"Scrape","Bruise","Sprain","Dislocate","BreakPart","BreakAll"});
+        numbers("ObjectiveHOM","EWipeoutBodyTweakIndex",{"Cannonball","SwanDive","Judokick","Tweak4"});
+        numbers("Pedestrian","ePedestrianState",{"Idle","KnockDown"});
         {lua_getglobal(lua,"Grind");lua_pushlightuserdata(lua,this);lua_pushinteger(lua,host_call);lua_pushstring(lua,"Grind.IsGrindingGUID");lua_pushcclosure(lua,dispatch,3);lua_setfield(lua,-2,"IsGrindingGUID");lua_pop(lua,1);}
         for(const char* name:{"DMOs","WorldScripting"}){lua_getglobal(lua,name);lua_pushlightuserdata(lua,this);lua_pushinteger(lua,create_guid);lua_pushcclosure(lua,dispatch,2);lua_setfield(lua,-2,"CreateGuid");lua_pop(lua,1);}
         // DMOs.InvalidTesterID() is a function in TU3's binding table (0x82323BF0 -> 0x82C649F0); the sentinel value is HOST (-1).
@@ -309,9 +324,11 @@ struct Script {
         compile(o.name,o.source);
         for(const auto& h:o.hints)compile(h.name,h.source);
         for(const auto& f:o.failures)compile(f.name,f.source); // after the hints: refs 1 + hints.size() + k
+        if(!o.points_source.empty())compile(o.name+"_points",o.points_source); // last
         lua_newtable(lua);vars_ref=luaL_ref(lua,LUA_REGISTRYINDEX);
     }
     ~Script(){if(lua)lua_close(lua);}
+    void clear_vars(){luaL_unref(lua,LUA_REGISTRYINDEX,vars_ref);lua_newtable(lua);vars_ref=luaL_ref(lua,LUA_REGISTRYINDEX);} // TU3 82C75C48
     Script(const Script&)=delete;Script& operator=(const Script&)=delete;
     // Script k (0 = completion, 1.. = hints) against this tick's frame.
     PredicateResult run(std::size_t k,const std::string& name,const Frame& f,const std::set<std::uint64_t>& occupied,const std::set<std::uint64_t>& newly_entered){
@@ -367,6 +384,40 @@ struct ObjectiveGroupRuntime {
     std::vector<std::string> firing_hint;
     bool was_in_sequence{};
     std::vector<RuntimeEvent> events;
+    // ==== Hall of Meat ==== TU3's group +536 (challenge type 31): bails give the points and run objectives (bail_begin / bail_over)
+    bool hall_of_meat{},was_wiping{},was_over{};
+    std::vector<double> own_points; // per objective, +700; the group's points are their sum
+    // The tick's score to every Active objective whose points script takes it (82C6F2B8 -> 82C75690).
+    void add_score(double score,const Frame& frame,const std::set<std::uint64_t>& inside,std::vector<PredicateResult>& results){
+        if(!(score>0))return;
+        for(auto i:group){
+            const auto& o=definition.objectives[i];
+            if(status[i]!=ObjectiveStatus::active||o.points_source.empty())continue;
+            auto r=scripts[i]->run(scripts[i]->function_refs.size()-1,o.name+"_points",frame,inside,entered_since[i]);
+            const bool counts=r.error.empty()&&r.value.value_or(false);
+            if(!r.error.empty())results.push_back(std::move(r));
+            if(!counts)continue;
+            own_points[i]+=score;points+=score;
+            events.push_back(RuntimeEvent{o.name,std::string(),PresentationEvent{kPointsAddedEvent,std::string(),std::to_string(static_cast<long long>(score))}});
+        }
+    }
+    // cChallengeObjectiveGroup 82C71BD8, a bail starts: the Enabled mode-4 objectives go live with the volumes the skater is in
+    // (82C75960); an Enabled objective evaluated during wipeouts starts with clean vars.
+    void bail_begin(const std::set<std::uint64_t>& inside){
+        for(auto i:group){
+            if(status[i]!=ObjectiveStatus::enabled)continue;
+            const auto& o=definition.objectives[i];
+            if(o.trigger_activation_mode==4u){status[i]=ObjectiveStatus::active;entered_since[i]=inside;}
+            if(o.evaluation_triggers.value_or(0)&Objective::in_wipeout)scripts[i]->clear_vars();
+        }
+    }
+    // 82C71D20, after the objectives were evaluated for the bail that ended: the mode-4 ones wait for the next bail (82C75740; points and
+    // vars stay), then the challenge's reset flag takes the points and vars of the objectives still active (82C6D460).
+    void bail_end(){
+        for(auto i:group)if(status[i]==ObjectiveStatus::active&&definition.objectives[i].trigger_activation_mode==4u)status[i]=ObjectiveStatus::enabled;
+        if(!definition.reset_objectives_on_wipeout)return;
+        for(auto i:group)if(status[i]==ObjectiveStatus::active){points-=own_points[i];own_points[i]=0;entered_since[i].clear();scripts[i]->clear_vars();}
+    }
     void start_events(std::size_t i,std::string_view source,const std::vector<PresentationEvent>& list){
         for(const auto& e:list)events.push_back(RuntimeEvent{definition.objectives[i].name,std::string(source),e});
     }
@@ -380,7 +431,8 @@ struct ObjectiveGroupRuntime {
         const auto mode=definition.objectives[i].trigger_activation_mode.value_or(0);
         // INFERRED: mode 1 (ScoringBoundary) with the career chain's null boundary (Hash_D4965ED3BD43EC44 all zero) is entered at once;
         // the boundary-enter path (TriggerEnterMsg) is not ported. Mode 5 waits for the sequence (OnSequenceBegin 0x82C6DA68).
-        s=mode==5u?ObjectiveStatus::enabled:ObjectiveStatus::active;
+        // ==== Hall of Meat ==== mode 4 waits for a bail (bail_begin).
+        s=mode==5u||(hall_of_meat&&mode==4u)?ObjectiveStatus::enabled:ObjectiveStatus::active;
         if(i<entered_since.size())entered_since[i].clear();
         start_events(i,"activate",definition.objectives[i].activation_events);
         return true;
@@ -405,13 +457,15 @@ struct ObjectiveGroupRuntime {
         script_disabled.assign(definition.objectives.size(),false);
         entered_since.assign(definition.objectives.size(),{});
         firing_hint.assign(definition.objectives.size(),{});
+        own_points.assign(definition.objectives.size(),0.0);
+        hall_of_meat=definition.challenge_type==Mission::hall_of_meat_type;
         scripts.resize(definition.objectives.size());
         for(auto i:members)if(i<definition.objectives.size()&&std::find(group.begin(),group.end(),i)==group.end())group.push_back(i);
         // No authored group (a synthetic probe, a definition the packer found no ObjectivesOwned for): every objective is evaluated,
         // as before S3MIS020; group_complete() stays false for it.
         authored=!group.empty();
         if(!authored&&probe_without_members)for(std::uint32_t i=0;i<definition.objectives.size();++i)group.push_back(i);
-        for(auto i:group)scripts[i]=std::make_unique<Script>(definition,definition.objectives[i],&shared);
+        for(auto i:group){scripts[i]=std::make_unique<Script>(definition,definition.objectives[i],&shared);if(hall_of_meat)scripts[i]->own_points=&own_points[i];}
         activate_group();
     }
     bool complete() const {
@@ -436,6 +490,7 @@ struct ObjectiveGroupRuntime {
             status[i]=ObjectiveStatus::disabled;
             script_disabled[i]=false;
             entered_since[i].clear();
+            own_points[i]=0; // 82C6F430
         }
         activate_group();
     }
@@ -483,6 +538,13 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         }
     }
     if(frame.in_sequence.has_value())im.was_in_sequence=in_sequence;
+    // ==== Hall of Meat ==== a frame without new telemetry says nothing about the bail: the last state stands
+    const bool wiping=frame.wiping_out.value_or(im.was_wiping);
+    const auto over_value=frame.values.find("Wipeout.IsWipeoutOver");
+    const bool over=frame.wiping_out?wiping&&over_value!=frame.values.end()&&over_value->second!=0.0:im.was_over;
+    const bool in_bail=wiping&&!im.was_over,bail_over=im.hall_of_meat&&over&&!im.was_over;
+    if(im.hall_of_meat&&wiping&&!im.was_wiping)im.bail_begin(inside);
+    im.was_wiping=wiping;im.was_over=over;
     // The objectives evaluated this tick: Active ones, and Enabled mode-5 ones while a sequence runs or completes (RECOVERED candidate
     // TU3: OnSequenceBegin activates them, OnSequenceComplete resets them). Snapshot first: one activated by a completion this tick
     // is evaluated from the next tick.
@@ -498,8 +560,19 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
     for(auto i:live)im.entered_since[i].insert(entered.begin(),entered.end());
     const auto finished_score=frame.values.find("ObjectivePoints.GetFinishedSequenceScore");
     bool banked_this_tick=false,not_enough_reported=false;
-    for(auto i:live){
+    // ==== Hall of Meat ==== the objectives of one evaluation, by their triggers (82C6FBB8). INFERRED order: the tick's own evaluation
+    // (82C6F998) sees the bail's last tick before the wipeout-over message resets the vars, else "Wipeout.IsWipeoutOver() and
+    // vars.InVol1" (dwtn_06, univ_07) could never be true.
+    std::uint32_t triggers=~0u;
+    if(im.hall_of_meat)triggers=Objective::every_tick|(in_bail?Objective::in_wipeout:0u)|(entered.empty()?0u:Objective::on_volume)|
+        (frame.sequence_completed.value_or(false)&&!wiping?Objective::on_sequence:0u);
+    if(im.hall_of_meat&&frame.sequence_completed.value_or(false)&&!wiping&&finished_score!=frame.values.end()) // OnSequenceComplete 82C6DB50
+        im.add_score(finished_score->second,frame,inside,results);
+    const auto evaluate=[&]{for(auto i:live){
         if(!is_live(i))continue;
+        if(im.hall_of_meat&&im.definition.objectives[i].evaluation_triggers&&!(*im.definition.objectives[i].evaluation_triggers&triggers)){
+            if(triggers!=Objective::on_wipeout_over){PredicateResult waiting;waiting.objective=im.definition.objectives[i].name;results.push_back(std::move(waiting));}
+            continue;}
         const auto& objective=im.definition.objectives[i];auto& script=*im.scripts[i];
         const auto& entered_list=im.entered_since[i];
         // ExecuteHintObjectives 0x82C755B8: in order, the first hint returning true starts its presentation group, the rest wait.
@@ -545,7 +618,7 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         if(done&&im.authored){
             // INFERRED host score admission. TU3 82C6DB50 -> 82C6F2B8 evaluates points per objective
             // on a finished sequence. Only bank a landed score when this group's predicate qualifies.
-            if(!banked_this_tick&&frame.sequence_completed.value_or(false)&&finished_score!=frame.values.end()){
+            if(!im.hall_of_meat&&!banked_this_tick&&frame.sequence_completed.value_or(false)&&finished_score!=frame.values.end()){
                 im.points+=finished_score->second;
                 banked_this_tick=true;
             }
@@ -564,6 +637,13 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
             hints();failures();
             if(im.apply_flow_changes())break;
         }
+    }};
+    evaluate();
+    if(bail_over){ // 82C6D890: the bail's score, then the objectives that wait for a finished bail
+        std::optional<NativeValue> score;if(frame.host)score=frame.host("ObjectiveHOM.GetScore",{});
+        if(const auto* n=score?std::get_if<double>(&*score):nullptr)im.add_score(*n,frame,inside,results);
+        triggers=Objective::on_wipeout_over;evaluate();
+        im.bail_end();
     }
     if(frame.sequence_completed.value_or(false)) // OnSequenceComplete resets the mode-5 objectives
         for(auto i:im.group)if(im.definition.objectives[i].trigger_activation_mode==5u)im.entered_since[i].clear();
@@ -625,6 +705,7 @@ void ObjectiveRuntime::reset_objective(std::size_t objective){
     if(group.status[objective]==ObjectiveStatus::complete)--group.shared.completed_objectives;
     group.status[objective]=ObjectiveStatus::disabled;
     group.entered_since[objective].clear();
+    group.points-=group.own_points[objective];group.own_points[objective]=0;
     group.activate_group();
 }
 void ObjectiveRuntime::reset(){impl_=std::make_unique<Impl>(impl_->definition);}
