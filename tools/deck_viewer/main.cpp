@@ -75,6 +75,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "discord_presence.hpp" // ==== discord ==== the Discord status
 #include <deque>
 #include "challenge_ai_lines.hpp" // ==== missions ==== follow-the-leader lines
+#include "race_routes.hpp" // ==== races ==== the line of each opponent
 #include "nis_speech.hpp"         // ==== cutscenes ==== the scenes' speech (nis.big)
 #include "magazine_cover.hpp"     // ==== career story ==== the magazine / billboard picture of a cover photo challenge
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
@@ -3956,7 +3957,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         if(mission_host&&session.career_progress)mission_host->restore_career(*session.career_progress);
         // ==== missions ==== follow the leader: the accepted challenge's retail AI lines, the leader's recent positions (the
         // --mission-follow-diag trail), the bail edge and the follow-indicator request last reported.
-        std::optional<lw::ChallengeLines> rider_lines;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
+        std::optional<lw::ChallengeLines> rider_lines;std::optional<lw::RaceRoutes> race_routes;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
         std::uint64_t leader_accepts=0,leader_follow_next=0;float leader_start_countdown=0.f;std::optional<lw::ChallengeLines> leader_lines;std::deque<std::array<float,3>> leader_trail;
         bool leader_wiping=false;std::optional<int> leader_indicator;
         ftl_ribbon::Trail ftl_trail;ftl_ribbon::Style trail_style;bool trail_textures=false; // ==== missions ==== follow trail
@@ -9947,7 +9948,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     for(const int landed:lw_system->take_rider_landings())if(challenge_bridge&&challenge_bridge->running())challenge_bridge->rider_landed(landed); // ==== career story ==== the score model lands with the rider
                     if(challenge_bridge&&challenge_bridge->running()&&active&&!follow){
                         if(rider_accepts!=mission_host->accepts()){rider_accepts=mission_host->accepts();
-                            lw_system->stop_riders();challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();
+                            lw_system->stop_riders();challenge_bridge->clear_riders();race_routes.reset();rider_lines.reset();rider_failed.clear();
                             if(options.game_big_dir)try{rider_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception&){}
                             if(rider_lines)std::cout<<"CHALLENGE_RIDER "<<active->id<<": "<<rider_lines->routes.size()<<" AI path chain(s), "<<active->start_slots.size()<<" start slot(s)"<<std::endl;}
                         for(auto& teleport:challenge_bridge->take_ai_teleports())rider_places[teleport.id]=std::move(teleport);
@@ -9985,7 +9986,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                         const auto head=lw::sample_path(rider_lines->lines.paths[rider_lines->routes[k].front()],0.f).position;
                                         const float dx=head[0]-spot[12],dy=head[1]-spot[13],dz=head[2]-spot[14],d=dx*dx+dy*dy+dz*dz;
                                         if(d<best_d){best_d=d;best=k;}}
-                                    std::vector<const lw::AiPath*> route;for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
+                                    std::vector<const lw::AiPath*> route;
+                                    if(!challenge_bridge->race_points("SplitTimeTriggers").empty()){ // ==== races ==== TU3's path choice (race_routes.hpp)
+                                        if(!race_routes)race_routes.emplace(*rider_lines,static_cast<std::uint32_t>(lab.ticks()));
+                                        route=race_routes->plan(id,{spot[12],spot[13],spot[14]},{spot[8],spot[9],spot[10]});
+                                    }else for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
                                     // ==== career story ==== a CONTEST rider rides on when his line ends (npc-animation-review.md finding 3:
                                     // riders on a one-path chain rode about 20 s and stood still for the rest of the 90 s round): the route
                                     // goes on with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's
@@ -10014,24 +10019,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 }else std::cout<<"CHALLENGE_RIDER "<<id<<": locator "<<place->second.locator<<" is not in the challenge's group"<<std::endl;
                                 rider_places.erase(place);}
                             lw_system->pin_rider(id,challenge_bridge->pinned(id)||!challenge_bridge->path_started(id));
-                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]},lw_system->rider_seconds_left(id));
+                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]});
                         }
-                        // ==== career story ==== the player's time to finish, in the riders' measure (HOST: retail's race manager estimates
-                        // it from the racer's gate progress, not traced): the recorded seconds left on the longest AI chain from the
-                        // node nearest the player (the riders' rider_seconds_left is the same measure on their own chains).
-                        if(rider_lines&&!rider_lines->routes.empty()){
-                            const auto& chain=rider_lines->routes.front();
-                            float best=std::numeric_limits<float>::max(),left=0.f;
-                            for(std::size_t k=0;k<chain.size();++k){
-                                const auto& path=rider_lines->lines.paths[chain[k]];
-                                float after=0.f;for(std::size_t j=k+1;j<chain.size();++j)after+=rider_lines->lines.paths[chain[j]].seconds();
-                                for(std::size_t i=0;i<path.nodes.size()&&i<path.time.size();++i){
-                                    const auto& q=path.nodes[i].position;
-                                    const float dx=q[0]-player_at[0],dy=q[1]-player_at[1],dz=q[2]-player_at[2],d=dx*dx+dy*dy+dz*dz;
-                                    if(d<best){best=d;left=path.seconds()-path.time[i]+after;}}}
-                            challenge_bridge->set_player_eta(left);
-                        }
-                    }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();rider_lines.reset();rider_accepts=~0ull;}
+                    }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();race_routes.reset();rider_lines.reset();rider_accepts=~0ull;}
 #endif
                 }
                 { // ==== skate.Park ==== the park's teleporters (block E -> 8286D6E8) whenever the park's slots change (load, edit, reload)
@@ -13885,12 +13875,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(menu)if(auto* dpo=menu->contest_dpo_screen()){
                     std::optional<assets::DpoHudModel> model;
                     if(challenge_bridge){challenge_bridge->dpo_movie=true;if(challenge_bridge->running())model=challenge_bridge->dpo_model();}
-                    if(model&&!model->title.empty()&&!model->title.starts_with('#'))if(const auto text=menu->localize(model->title)){
+                    for(assets::DpoBox* box:{static_cast<assets::DpoBox*>(model?&*model:nullptr),model&&model->other?&*model->other:nullptr})
+                    if(box&&!box->title.empty()&&!box->title.starts_with('#'))if(const auto text=menu->localize(box->title)){
                         std::string utf8="#";for(const char16_t c:*text){
                             if(c<0x80)utf8.push_back(static_cast<char>(c));
                             else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
                             else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}
-                        model->title=std::move(utf8);}
+                        box->title=std::move(utf8);}
                     dpo->set(std::move(model));}
 #endif
                 if(const auto left=mission_host->follow_remaining();left&&!timer_logged){timer_logged=true;std::cout<<"MISSION_TIMER countdown started at presented frame "<<viewer.presented_frames()<<" (hud2/hudtimer "<<(menu&&menu->hud_timer_screen()?menu->hud_timer_screen()->describe():std::string("not loaded"))<<")"<<'\n';}
@@ -15177,7 +15168,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== worlds ==== a walk-in teleport the player signed up for (the `teleports` challenges: University <-> Stadium / PCU Training
                 // / skate.School, Downtown <-> Downtown park, Industrial <-> Team HQ, skate.School "Back to the top"): the exit world at the
                 // exit locator. TU3: Teleport.ToWorldFileLocation 82D5C8F0 -> TeleportLocalToWorldLocation (a load when the world differs).
-                if(mission_host)if(const auto id=mission_host->take_teleport_request();!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
+                // First its question (graph `teleport`, wait_for_confirmation: Popup.ShowYesNoPopup(self.Title, 'ID_PAUSEMENU_CONFIRM'),
+                // No is the default; 'hudyes' travels, 'hudno' waits again). RECOVERED
+                static std::string teleport_confirmed;
+                if(mission_host&&menu&&menu->has_park_popup())if(const auto asked=mission_host->take_teleport_request();!asked.empty())if(const auto* exit=mission_host->teleport_exit(asked))
+                    menu->show_park_popup("ID_PAUSEMENU_CONFIRM",{"ID_COMMON_NO","ID_COMMON_YES"},0,[asked](int choice){if(choice==1)teleport_confirmed=asked;},exit->title_id);
+                if(mission_host)if(const auto id=teleport_confirmed.empty()?mission_host->take_teleport_request():std::exchange(teleport_confirmed,{});!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
                     const auto& t=exit->transform;const float yaw=viewer::host::MissionHost::locator_yaw(t);
                     if(!viewer::host::MissionHost::iequals(exit->stream,mission_host->active_district())){
                         const auto map=worlds.map(exit->world);

@@ -16,20 +16,24 @@ namespace skate3::assets {
 //    12 losing, 13 winning, 14 primary hidden: the game sends 10 + status after DPOSetStatus and 3 after a value change.
 //  * HUDComponents.DPO_GetParams() -> [text 1, text 2, title, icon, colour state] (10 values with a second DPO);
 //    DPO_IsUsingTwoDPOs(). The movie stacks itself above the Leaderboard HUD (_global.LeaderboardHUD_Height).
+//    0x8265D420: the second DPO (the component's +840, HUD2.DPOUseSecondDPO) adds the same five values of the second record.
 //  * DPOSetParams formats by eDPOFormat: Ints 0, Points 1 ("{0:points} pts"), Time 2, Distance 3, Players 4 ("{0:d} Finished").
-// HOST: one DPO (the second slot is not used by the single-player graphs seen). INFERRED: the number grouping; the distance
-// text uses the port's distance format (mission_host.hpp format_objective).
-struct DpoHudModel {
+// INFERRED: the number grouping; the distance text uses the port's distance format (mission_host.hpp format_objective).
+struct DpoBox {
     std::string title;      // as DPOSetTitle gave it (a string id or a '#' literal)
     int format = 0;         // eDPOFormat
     int status = 0;         // eDPOStatus: None 0, Close 1, Failed 2, Success 3, Off 4
     int colour = 1;
     float first = -1.f, second = -1.f; // DPOSetParams (-1: not set)
+    bool operator==(const DpoBox&) const = default;
+};
+struct DpoHudModel : DpoBox {
+    std::optional<DpoBox> other; // the second DPO (team races: the place beside the Killed It time)
     bool operator==(const DpoHudModel&) const = default;
 };
 
 // The two texts DPOSetParams builds (sub_8266AF68): [0] the numerator (no '#'), [1] the denominator.
-std::pair<std::string, std::string> dpo_hud_texts(const DpoHudModel&);
+std::pair<std::string, std::string> dpo_hud_texts(const DpoBox&);
 
 class DpoHudScreen final : public AptHost {
 public:

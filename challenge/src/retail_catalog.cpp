@@ -1669,6 +1669,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             exit.locator = locator;
             exit.transform = to_floats(found->matrix);
             exit.volume = volume;
+            if (const auto title = model.field(g, k.title, scope); is_text(title)) exit.title_id = text_of(title);
             m.teleport = std::move(exit);
         }();
     }
