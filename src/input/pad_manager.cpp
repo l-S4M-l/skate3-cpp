@@ -3,6 +3,7 @@
 #include "skate3/io/long_path.hpp"
 
 #include "skate3/input/hid.hpp"
+#include "skate3/input/winmm_guard.hpp"
 
 #include <windows.h>
 #include <Xinput.h>
@@ -451,7 +452,8 @@ std::vector<std::uint16_t> Manager::Impl::joystick_values(UINT id) {
     JOYINFOEX info{};
     info.dwSize = sizeof(info);
     info.dwFlags = JOY_RETURNALL;
-    if (joyGetDevCapsW(id, &caps, sizeof(caps)) != JOYERR_NOERROR || joyGetPosEx(id, &info) != JOYERR_NOERROR) {
+    // ==== winmm joysticks ==== guarded: a faulting joystick driver switches them off for the run (winmm_guard.hpp)
+    if (winmm_guard::joy_get_dev_caps(id, &caps) != JOYERR_NOERROR || winmm_guard::joy_get_pos_ex(id, &info) != JOYERR_NOERROR) {
         joystick_retry[id] = now + 1s;
         return {};
     }
@@ -811,11 +813,11 @@ std::vector<DeviceListing> Manager::devices() const {
         }
     }
     if (options_.real_devices)
-        for (UINT id = 0; id < std::min<UINT>(joyGetNumDevs(), 16); ++id) {
+        for (UINT id = 0; id < std::min<UINT>(winmm_guard::joy_get_num_devs(), 16); ++id) { // ==== winmm joysticks ==== guarded
             JOYINFOEX info{};
             info.dwSize = sizeof(info);
             info.dwFlags = JOY_RETURNALL;
-            if (joyGetPosEx(id, &info) == JOYERR_NOERROR) out.push_back({Handler::mm, "Joystick #" + std::to_string(id + 1), ""});
+            if (winmm_guard::joy_get_pos_ex(id, &info) == JOYERR_NOERROR) out.push_back({Handler::mm, "Joystick #" + std::to_string(id + 1), ""});
         }
     return out;
 }

@@ -5,6 +5,7 @@
 #if defined(_WIN32)
 #include "skate3/input/pad_manager.hpp"
 #include "skate3/input/pad_editor.hpp"
+#include "skate3/input/winmm_guard.hpp"
 #endif
 #include "skate3/input/ps_pads.hpp"
 #include "skate3/input/yaml_lite.hpp"
@@ -654,6 +655,24 @@ void reconnect_tests() {
 }
 #endif
 
+#if defined(_WIN32)
+// ==== winmm joysticks ==== (winmm_guard.hpp) A tester's joystick driver wrote through a null pointer inside joyGetPosEx. With
+// SKATE3_TEST_WINMM_FAULT=1 the guard makes that fault itself inside the call: it is caught, the call answers JOYERR_UNPLUGGED,
+// and winmm joysticks stay off for the run (no further calls, 0 devices). Run last: the switch stays set in this process.
+void winmm_guard_tests() {
+    namespace wg = skate3::input::pad::winmm_guard;
+    _putenv_s("SKATE3_TEST_WINMM_FAULT", "1");
+    CHECK(wg::test_fault() && !wg::faulted());
+    JOYINFOEX info{};
+    info.dwSize = sizeof(info);
+    info.dwFlags = JOY_RETURNALL;
+    CHECK(wg::joy_get_pos_ex(0, &info) == JOYERR_UNPLUGGED); // the null write, caught
+    CHECK(wg::faulted());
+    JOYCAPSW caps{};
+    CHECK(wg::joy_get_num_devs() == 0 && wg::joy_get_dev_caps(0, &caps) == JOYERR_UNPLUGGED && wg::joy_get_pos_ex(1, &info) == JOYERR_UNPLUGGED);
+}
+#endif
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc >= 2 && std::string_view(argv[1]) == "--probe") return probe(argc, argv);
@@ -672,6 +691,7 @@ int main(int argc, char** argv) {
     capture_tests();
     manager_and_editor_tests();
     reconnect_tests();
+    winmm_guard_tests(); // last: it leaves the test fault switched on
 #endif
     if (failures) {
         std::cerr << failures << " check(s) failed\n";
