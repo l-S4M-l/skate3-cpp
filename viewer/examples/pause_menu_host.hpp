@@ -998,6 +998,7 @@ public:
         const auto eye=replay_screen_->resolve_collision(pose,av);
         const auto c=replay_camera(pose,eye,take,replay_screen_->shake_takes);
         viewer.set_gameplay_camera(c);
+        viewer.set_replay_stream_focus(std::array<Vec3,2>{c.position,s.hips}); // the world's detail around the camera and the recorded skater
         { // ==== replay-camera-menu ==== the editor's look: the ICELITE user channels' UpdateFrameEnd at the playhead (a value counts only
           // while its interval's *_OVERRIDE is on: 0x82686DF0 / 0x82687FD8 / 0x826888B8 / 0x82688E78) and the Replay Mode flags
             DebugViewer::ReplayLook look;

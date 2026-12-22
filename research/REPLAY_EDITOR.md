@@ -226,3 +226,11 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   playhead's place. Paused, scrubbing, slow motion and reverse are silent. The held game's world voices are off meanwhile
   (`main.cpp` set_world_open); music and ambience play on live.
 - Test: `replay_sound_tests` (placement within a block of the rendered time, holds, a new recording, silence outside it).
+
+## The world's detail at the playhead (2026-12-22, from the Community Edition beb6a99e)
+
+- Before: while the editor is open the world streamed around the held skater, so footage shot more than a cell away showed the
+  low-resolution textures and the proxy buildings.
+- R: TU3 streams around the camera in a replay (`User_ICESceneManager::StreamerControlConnect` 82674560, WORLD_STREAMING_TEXTURES.md).
+- Now `DebugViewer::set_replay_stream_focus` gives the texture stream and the resident cells the editor's camera and, HOST, the
+  recorded skater. Test: `rendering_tests` (the replay camera and skater both keep their full detail).

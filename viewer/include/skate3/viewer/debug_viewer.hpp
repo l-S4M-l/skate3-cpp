@@ -265,6 +265,8 @@ public:
     // ==== world streaming ==== the stream focus (TU3: the local skater; the scene camera in scene-controlled cases). nullopt (the
     // default): the skater body (options.skater_body_id), else the followed body, else the camera.
     void set_stream_focus(std::optional<std::array<float, 3>>);
+    // Replay-only presentation focus: camera and recorded skater, in world space. Empty restores gameplay streaming.
+    void set_replay_stream_focus(std::optional<std::array<Vec3, 2>>);
     void set_gameplay_camera(const render::FreeFlyCamera&);
     // The camera one camera tick earlier at this frame's interpolation phase (the park post effects' motion blur, TU3
     // GetMatrixPrevious 827E1E30: research/park_editor/remaining.md 6.2.5). Call after set_gameplay_camera, which clears it; frames

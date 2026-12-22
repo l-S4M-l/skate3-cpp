@@ -1494,6 +1494,11 @@ void test_frustum_cull() {
         require(rf.set_drawn[0] && rf.set_drawn[1] && !rf.set_drawn[2] && rf.set_drawn[3], "Full-detail sets draw while any of their cells is resident");
         require(rf.set_drawn[4] && !rf.set_drawn[5] && rf.set_drawn[6], "A proxy draws exactly while its full cell is not resident; one without a cell always");
         require(rf.full_sets_drawn == 2 && rf.proxy_sets_drawn == 2, "Drawn set counters");
+        std::vector<std::uint8_t> replay_cells;
+        residency_wanted_cells(m, Vec3{10.f, 7.f, 20.f}, m.reach, replay_cells, Vec3{360.f, 12.f, 20.f});
+        select_residency_sets(m, replay_cells, true, rf);
+        require(rf.cell_resident[cell(50, 50)] && rf.cell_resident[cell(350, 50)] && rf.set_drawn[2] && !rf.set_drawn[4],
+                "The replay camera and skater both keep their full detail, replacing the skater's proxy");
         select_residency(m, {-0.5f, 0.f, -0.5f}, true, rf);
         require(rf.focus_cell.x == -50.f && rf.focus_cell.z == -50.f && !rf.cell_resident[cell(250, 250)] && rf.cell_resident[cell(-250, -250)],
                 "A focus just below 0 takes the cell centred at -50");
