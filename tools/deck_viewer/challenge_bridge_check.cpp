@@ -10,7 +10,8 @@
 //        [--sequence FRAME:SCORE] ...         the player lands a sequence worth SCORE (1-Up, Own the Lot accumulation)
 //        [--sequence-every N:SCORE]           such a sequence every N frames while the player is free to skate
 //        [--contest SCORE]                    plays a contest: the player stands in a spot of the round and lands a sequence worth SCORE
-//                                             every 6 s (0: he bails each one), as the game's scoring feed reports it; dialogs: Continue
+//                                             every 6 s (0: he bails each one), as the game's scoring feed reports it; dialogs: Continue;
+//                                             the first --goto takes him out of the spot for good
 //        [--points FRAME:POINTS] ...          a banked score for the owned group (score challenges: Own the Spot)
 //        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume whose name contains NAME
 //        [--rider FRAME:ID:NAME] ...          challenge AI skater ID moves into that volume (race opponents)
@@ -352,7 +353,8 @@ int main(int argc, char** argv) try {
         if (contest_score) { // no forced objective, no faked message: what score_feed.hpp reports of a sequence, through MissionHost::step
             const bool riding = bridge.running() && bridge.state() == "run_round" && !bridge.pinned(0);
             contest_frames = riding ? contest_frames + 1 : 0;
-            if (const auto* spot = riding ? bridge.contest_spot() : nullptr) at = spot->center;
+            if (!gotos.empty() && frame >= gotos.begin()->first) {} // --goto took him elsewhere (a timed run's end)
+            else if (const auto* spot = riding ? bridge.contest_spot() : nullptr) at = spot->center;
             else if (mission->start) at = {(*mission->start)[12], (*mission->start)[13], (*mission->start)[14]};
             const int beat = contest_frames % 360;
             telemetry.in_sequence = beat > 120 && beat < 240;

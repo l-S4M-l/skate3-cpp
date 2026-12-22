@@ -216,7 +216,7 @@ inline std::map<int, Ride> plan_round(const lw::ChallengeLines& lines, const Rou
         if (n.event == 1 && n.trick >= 0) {
             r.trick = r.issued = n.trick;
             if (type_of(n.trick) == 5) r.grind = n.trick;
-        } else if (n.event == 2) r.trick = -1;
+        } else if (n.event == 2) r.trick = r.grind = -1;
         if (r.airborne) r.grind = -1;
         // (the catch can lie past the touchdown: the landing animation replaces the trick's)
         else if (was_airborne && r.trick >= 0 && n.event != 1 && type_of(r.trick) <= 4) r.trick = -1;

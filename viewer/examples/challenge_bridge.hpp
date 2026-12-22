@@ -1282,7 +1282,7 @@ private:
         ContestRound out;
         out.variant = static_cast<int>(number_of("ContestVariant", 0.f));
         out.run_type = static_cast<int>(number_of("RunType", 0.f));
-        out.time = number_of("RoundTime", 90.f);
+        if (const auto* time = value("RoundTime"); time && time->raw.size() >= 2) out.time = static_cast<float>(time->raw[0] << 8 | time->raw[1]); // a 16-bit value (vert_ind_01: 15)
         out.adjust = number_of("AIScoreAdjustment", 1.f);
         if (out.adjust <= 0.f) out.adjust = 1.f;
         if (const auto* v = value("CumulativeScoring")) out.cumulative = std::any_of(v->raw.begin(), v->raw.end(), [](std::uint8_t b) { return b != 0; });
