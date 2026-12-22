@@ -201,7 +201,15 @@ int main(int argc, char** argv) {
                 if (trace || l.starts_with("STATE") || l.starts_with("ERROR") || l.starts_with("MISSING") || l.starts_with("print"))
                     std::cout << "[" << f << "] " << l << '\n';
             for (const auto& l : game.take_log()) std::cout << "[" << f << "] GAME " << l << '\n';
-            if (game.finished()) { std::cout << "FINISHED at frame " << f << '\n'; break; }
+            if (game.finished()) {
+                std::cout << "FINISHED at frame " << f << '\n' << "RESULT winner " << ctx.winner << '\n';
+                for (const auto& row : ctx.results.rows) {
+                    std::cout << "RESULT " << row.name;
+                    for (const auto& value : row.values) std::cout << ' ' << show(value);
+                    std::cout << '\n';
+                }
+                break;
+            }
         }
         std::cout << "VARS " << show(rt.vars_snapshot(2)) << '\n';
         return rt.failed() ? 1 : 0;

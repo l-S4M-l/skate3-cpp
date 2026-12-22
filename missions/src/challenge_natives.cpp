@@ -758,7 +758,7 @@ void HeadlessPartyGame::policy(ChallengeRuntime& rt) {
     };
     const double skill_score = 5000.0 - 1500.0 * p;
     if (st == "wait_for_scoring" || st == "wait_for_copy" || st == "perform_run" || st == "challenge_running") at_[p].clear(); // skating off
-    const bool hom = self && self->field("ScoringBoundary") && !self->field("NumSequencesToEndTurn");
+    const bool hom = context && context->challenge_type == 33; // Hall of Meat (its record has NumSequencesToEndTurn too: 0)
     if (st == "wait_for_leader" || st == "wait_for_follower") {
         if (f == 20) post("triggerexitcollision", {{"VolumeID", V::string(field_str("TurnBasedStartVolume"))}, {"PlayerID", V::number(p)}});
     } else if (st == "wait_for_scoring" || st == "wait_for_copy") {

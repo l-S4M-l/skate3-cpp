@@ -78,6 +78,11 @@ if(BUILD_TESTING)
       add_test(NAME party_play_${_party_challenge} COMMAND skate3_challenge_lab "${_party_db}" ${_party_challenge} --party 3 --auto --frames 120000)
       set_tests_properties(party_play_${_party_challenge} PROPERTIES PASS_REGULAR_EXPRESSION "FINISHED at frame" FAIL_REGULAR_EXPRESSION "\\] ERROR|\\] MISSING")
     endforeach()
+    # ==== Hall of Meat ==== a battle player 1 wins and one he loses, decided by the bails' scores (the best one counts)
+    add_test(NAME party_play_hom_dwtn_01_won COMMAND skate3_challenge_lab "${_party_db}" hom_dwtn_01 --party 2 --auto)
+    set_tests_properties(party_play_hom_dwtn_01_won PROPERTIES PASS_REGULAR_EXPRESSION "RESULT winner 0[^0-9].*Player 1 1 5000[^0-9].*Player 2 2 3500")
+    add_test(NAME party_play_hom_dwtn_01_lost COMMAND skate3_challenge_lab "${_party_db}" hom_dwtn_01 --party 2 --script "${CMAKE_CURRENT_LIST_DIR}/tests/hom_battle_lost.txt")
+    set_tests_properties(party_play_hom_dwtn_01_lost PROPERTIES PASS_REGULAR_EXPRESSION "RESULT winner 1[^0-9].*Player 1 2 1000[^0-9].*Player 2 1 4000")
     # ==== manuals connect ==== the challenge's rule for manuals from its global data (TU3 8256C840): a plain Spot Battle sets
     # it off (Library Exit), a Session Spot sets none (Megapark), a 1-Up sets it on
     add_test(NAME manuals_rule_ots_univ_04_ol COMMAND skate3_challenge_lab "${_party_db}" ots_univ_04_ol --manuals)

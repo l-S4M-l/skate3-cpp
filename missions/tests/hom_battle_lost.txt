@@ -1,0 +1,13 @@
+# hom_dwtn_01, two players: player 1 (id 0) bails for 1000 and 900, player 2 for 4000 and 3000; nobody bails in round 3 (the time runs out).
+509 hom PlayerID=0 Score=1000
+509 wipeout PlayerID=0 IsAPhysicsTeleport=false
+609 wipeoutover PlayerID=0
+1208 hom PlayerID=1 Score=4000
+1208 wipeout PlayerID=1 IsAPhysicsTeleport=false
+1308 wipeoutover PlayerID=1
+1907 hom PlayerID=0 Score=900
+1907 wipeout PlayerID=0 IsAPhysicsTeleport=false
+2007 wipeoutover PlayerID=0
+2606 hom PlayerID=1 Score=3000
+2606 wipeout PlayerID=1 IsAPhysicsTeleport=false
+2706 wipeoutover PlayerID=1
