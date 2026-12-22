@@ -6,7 +6,8 @@
 // N-1 / N blended by it (camera: CameraFrame::Lerp 0x828E0FD8, skater: UpdateSkater 0x8278D5A0 / joints 0x8278C9E8; quaternions
 // nlerp above cos 5 degrees, slerp below; positions lerp; a hard-cut / teleport frame is not blended).
 // HOST: the port records what its renderer is fed (board bodies, skater joint palette, gameplay camera, the hips), stamped
-// with the presentation time, at most one sample per sim tick; particles and audio are not recorded. The living-world actors
+// with the presentation time, at most one sample per sim tick; particles are not recorded, the sound is by
+// viewer/src/replay_sound.hpp. The living-world actors
 // (pedestrians, traffic, AI skaters; TU3's LivingWorldPresentation records them too) are recorded as they are drawn: every
 // shown extra actor's joint poses, packed (a quaternion of int16s, the translation and scale: ReplayActorPose), and the
 // actor look slots (colours, fade), and the editor draws them back over the held world (record_actors / apply_actors).

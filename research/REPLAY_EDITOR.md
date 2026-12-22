@@ -64,8 +64,8 @@ code/data), **I** INFERRED, **H** HOST (port-only), **M** MISSING. The base-XEX 
   head. `ManualTimeController` (0x82728628..) is the film / photo path, not the editor.
 - H Port recorder (`ReplayRecorder`): one sample per sim tick of what the renderer is fed (board bodies, skater joint palette,
   gameplay camera, hips = physical part 23), stamped with the presentation time `(tick - 1 + alpha) x step`; samples are blended
-  with TU3's rule (nlerp / slerp at cos 5 deg, lerp) at the exact take time each rendered frame. M living-world actors, particles,
-  audio and the visual director are not recorded (TU3 records them: `LivingWorldPresentation`, `ParticlePresentation`, ...).
+  with TU3's rule (nlerp / slerp at cos 5 deg, lerp) at the exact take time each rendered frame. M particles and the visual
+  director are not recorded (TU3 records them: `ParticlePresentation`, ...). The sound: "The recorded sound" below.
 - I Take length = recorded seconds (`pTakeData->Length`; the writer of Length for the live recording was not read).
 
 ## 3. Edit model = the ICELITE take (R)
@@ -154,7 +154,7 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   camera against the same frame without shake): 0 on unshaken clips, median 1.84 deg / max 2.97 deg and 2.5 / 3.5 cm while
   the Medium clip plays (the Jog take peaks at 3.9 deg / 3 cm before the sin(fov / 2) / sin 30 scale).
 - HOST / not ported: photos, saved replays, upload / render-to-web (CanSaveMedia false: the menu falls back to TU3's quit popup);
-  the CCF0007 colour channels; Replay Mode (green screen); the online instant replay; living-world / particle / audio replay.
+  the CCF0007 colour channels; Replay Mode (green screen); the online instant replay; particle replay.
 - INFERRED: the 30 Hz camera-update rate; the take length; instant-replay A -> edit timeline; avatar orientations for the hips;
   the collision slide and when the collision manager resets.
 - Help text (2026-11-06 follow-up). R: Apt's `AptCIH::EnsureStringAllocated` 0x82E59760 fills `AptAllocateStringParameters`
@@ -215,3 +215,14 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   builder also wraps on width only in multiline fields while the port wraps on wordWrap (left as is; not a Replay Editor
   change). The scripted ride does not repeat exactly between real-time runs, so captures of one place cannot be repeated on
   demand.
+
+## The recorded sound (2026-12-22, from the Community Edition 62053f05)
+
+- Before: the editor drew the recorded poses and played no sound of the ride. TU3 records the audio presentation with the frames.
+- HOST (`viewer/src/replay_sound.hpp`): while the game records replay frames, the audio engine's voices (`rwac/audio_engine.hpp`,
+  before the host sources: music and the world ambience are not recorded) and the other continuous streams
+  (`AudioCapture::stream`) go into a 2 min ring on the recording's clock, each captured frame's place marked on it.
+- In the editor, while the playhead runs at 1x forward, a stream of its own (`replay_sound_output.hpp`) plays the ring from the
+  playhead's place. Paused, scrubbing, slow motion and reverse are silent. The held game's world voices are off meanwhile
+  (`main.cpp` set_world_open); music and ambience play on live.
+- Test: `replay_sound_tests` (placement within a block of the rendered time, holds, a new recording, silence outside it).

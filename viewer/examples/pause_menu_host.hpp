@@ -941,10 +941,12 @@ public:
     // ==== replay editor ==== (replay_host.hpp, research/REPLAY_EDITOR.md) The recording runs while the game runs: one sample of
     // the presentation per sim tick, stamped with its presentation time (TU3 DataSysMan, 5400 frames).
     // `actors_from`: the viewer whose living-world actors (as drawn this frame) go into the sample too (replay_host.hpp record_actors).
-    void replay_capture(double time,bool cut,const render::TransformSnapshot& snapshot,const std::vector<render::Mat4>& joints,const std::optional<render::FreeFlyCamera>& camera,Vec3 hips,const DebugViewer* actors_from=nullptr){
-        if(pause_fe->active())return; // the sim is held (PauseMan) while a pause screen is up
+    // True when the recording runs (the game is not held).
+    bool replay_capture(double time,bool cut,const render::TransformSnapshot& snapshot,const std::vector<render::Mat4>& joints,const std::optional<render::FreeFlyCamera>& camera,Vec3 hips,const DebugViewer* actors_from=nullptr){
+        if(pause_fe->active())return false; // the sim is held (PauseMan) while a pause screen is up
         replay_rec_.capture(time,cut,snapshot,joints,camera,hips,actors_from);
         replay_model_.seconds=replay_rec_.seconds();
+        return true;
     }
     bool replay_active()const{return replay_screen_&&replay_screen_->is_open();}
     // ==== career story ==== the recording under a highlight reel's scenes (the game replays the run, main.cpp): its last
@@ -952,6 +954,7 @@ public:
     bool replay_recorded()const{return !replay_rec_.empty();}
     double replay_first_time()const{return replay_rec_.first();}
     double replay_last_time()const{return replay_rec_.first()+replay_rec_.seconds();}
+    double replay_shown_time()const{return replay_shown_time_;} // the editor's playhead, on the same clock
     ReplaySample replay_sample_at(double time)const{return replay_rec_.sample(time);}
     // Back (AptSelect, FE keycode 1 = Back.pressed; PS Select through the controller layer) opens the editor from play. TU3: not an FE
     // state's input but the FE state manager's global pre-handler 0x825EB998 (called by StateManagerFrontEnd::ReceiveInput 0x825EC0E8
@@ -985,7 +988,8 @@ public:
         if(replay_exit_){replay_exit_=false;replay_rec_.clear();replay_model_.seconds=0.0;if(pause_fe->active())pause_fe->toggle();return;} // Flow 145, ResetSystem
         if(replay_rec_.empty())return;
         const auto& take=replay_screen_->take();
-        const auto s=replay_rec_.sample(replay_rec_.first()+take.param*take.length);
+        replay_shown_time_=replay_rec_.first()+take.param*take.length;
+        const auto s=replay_rec_.sample(replay_shown_time_);
         viewer.publish(s.snapshot);
         viewer.set_character_joint_poses(s.joints);
         ReplayRecorder::apply_actors(viewer,s.actors); // ==== living world in replays ==== the recorded pedestrians / traffic / AI skaters
@@ -1032,6 +1036,7 @@ public:
     }
     bool replay_trace_=false; // --replay-trace: one line per presented editor frame
     bool replay_pad_seeded_=false; // replay_frame has handed the editor the pad it opened with (reset while the editor is closed)
+    double replay_shown_time_=0.0;
     std::uint64_t replay_frames_=0;std::vector<std::uint64_t> replay_shots_;std::string replay_shot_dir_;
 
     // ==== pause submenus ==== On Screen Help feeds: the Manual Meter per game frame (balance = -right stick Y).

@@ -250,6 +250,16 @@ public:
         // Send into the "Master" SubMix would: one bus, one fold-down for everything.
         std::array<float, FRAME_SAMPLES * 6> mix{};
         std::copy_n(frame.data(), std::min(frame.size(), mix.size()), mix.begin());
+        { // ==== replay sound ==== the voices alone into the Replay Editor's recording (not the host sources: music and ambience play on live)
+            std::array<std::int16_t, FRAME_SAMPLES * 2> voices{};
+            const float level = 32768.f, centre = std::bit_cast<float>(0x3f34fdf4u);
+            for (std::size_t i = 0; i < FRAME_SAMPLES; ++i) {
+                const float* f = mix.data() + i * 6;
+                voices[i * 2] = static_cast<std::int16_t>(std::clamp((f[2] * centre + f[0] + f[4]) * level, -32768.f, 32767.f));
+                voices[i * 2 + 1] = static_cast<std::int16_t>(std::clamp((f[2] * centre + f[1] + f[5]) * level, -32768.f, 32767.f));
+            }
+            skate3::viewer::audio::ReplaySound::get().feed(this, voices.data(), FRAME_SAMPLES, 2, "rwac_voices");
+        }
         for (auto& [id, source] : host_sources_) source(std::span<float>(mix));
         const float gain = std::bit_cast<float>(0x3f34fdf4u);
         for (std::size_t i = 0; i < FRAME_SAMPLES; ++i) {
