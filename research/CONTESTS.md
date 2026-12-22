@@ -64,15 +64,14 @@ I, not proven: TU3's contestant is a physical skater steered along that line. Th
 are missing: falls his physics makes, the clean / sketchy landing scale, gap points, whether he rides fakie. The size is right: over all contests the 60 s totals lie on
 the scale of the authored solo ranges (table below); a real capture of a round's standings would settle it.
 
-| round | contestants' totals | authored solo range |
+| round | contestants' totals in the headless run | authored solo range of the same contest |
 |---|---|---|
-| street_univ_01 R1 | 2.3 - 7.0k | 2 - 3.5k |
-| vert_univ_01 R1 | 4.7 - 9.3k | 4 - 6k |
-| vert_skp5_01 R1 | 14 - 23k | 12.5 - 17k |
-| vert_dwmc_01 R3 | 11 - 31k | 18 - 24k |
-| vert_indu_01 R2 | 3.5 - 4.6k | 5.5 - 7.5k |
-
-(Prototype, before the spot-volume rule.)
+| street_univ_01 R2 | 6.9 - 9.6k | 2 - 3.5k (R1) |
+| vert_univ_01 R2 | 6.3 - 12.1k | 4 - 6k (R1) |
+| vert_skp5_01 R2 | 17.6 - 22.5k | 12.5 - 17k (R1) |
+| vert_mmcp_01 R2 | 14.5 - 21.1k | (R1 is one best grind) |
+| street_dwtn_01 R1 / R2 / R3 | 5.0 - 9.0k / 1.3 - 1.8k (one air) / 4.9 - 12.5k | none |
+| vert_dwtn_01 R1 (grind metres, team) | 9.0 against 5.6 + the player's | none |
 
 The old model (a draw from the ranges) stays for the rounds without a usable line: `street_dwtn_04`, `street_dwgh_01`, `vert_dwgh_01`, `vert_ind_01`
 (no path file), `vert_dwtn_03` round 3 (its names are not in the file). Unknown: `tRoundPaths` +804 (params +60); the round
@@ -88,3 +87,19 @@ Shortcut: a contestant the script repositions in mid-round is planned again alon
 ## 5. Not acted on, nothing to see
 
 `SequenceConnector.SetContestRound` 82856CF8 rebuilds the round's spot list and resets those volumes at set-up; `run_round` resets them itself.
+
+## 6. Found on the way and fixed
+
+* **`street_dwtn_01` (a story contest) could not be won**: no volume, no start slot, so no sequence counted and nobody rode. The game's data
+  spells its mission group `street_dtwn_01`, its Location says `street_dwtn_01_challengeLocator_02`; only its RequiredChallengeHulls field
+  (0x876BF0819AA58858) names the group that exists. The catalogue now falls back to it (R, data).
+* **Rounds after a round of several solo runs**: the bridge counted `run_round` entries, so round 2 of `vert_mmcp_01` was taken for round 4:
+  no contestant scored in it. The number now comes from `SequenceConnector.SetContestRound`, which the script calls at each set-up.
+* **Grind length**: a recorded grind ends at its end event too, not only at the next air (66 m -> 9 m for the AI team of `vert_dwtn_01`).
+* `RoundTime` is a 16-bit value (`vert_ind_01`: 15 s).
+
+## 7. Headless results (2026-12-22)
+
+`--contest 60000` wins all 29 contests of the graph but `vert_univ_04`, which needs `--goto 3000:spotvolume_010` (its path end), and `--contest 100`
+loses all but `street_univ_03` and `vert_univ_03`: those two have no competitors in the data and are never activated by the career.
+`vert_mmcp_01 --contest 1760` is second, then first, ties at 9 points and wins. Seven of these runs are ctests (`challenge_bridge_*_won / _lost / _tie`).

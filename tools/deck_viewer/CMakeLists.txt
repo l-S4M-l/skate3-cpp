@@ -432,6 +432,8 @@ if(TARGET skate3_missions)
     # (vert_univ_04, a timed run: the points count only when he reaches the end of the path; street_dwtn_01: its volumes are in a misspelt group)
     add_test(NAME challenge_bridge_vert_univ_04_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" vert_univ_04 --contest 60000 --goto 3000:spotvolume_010 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_street_dwtn_01_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" street_dwtn_01 --contest 60000 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # (vert_mmcp_01: second in a round of three solo runs, first in the jam after it: a tie for the most points is a win)
+    add_test(NAME challenge_bridge_vert_mmcp_01_tie COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" vert_mmcp_01 --contest 1760 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()

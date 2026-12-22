@@ -141,6 +141,7 @@ public:
             runtime_.restart_main();
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDRetry"), {}});
             new_attempt();
+            redo_dmo_operations();
         } else {
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDContinue"), {}});
         }
@@ -158,6 +159,7 @@ public:
         std::cout << "CHALLENGE_HOST Restart Challenge: restartchallenge" << std::endl;
         runtime_.restart_main();
         new_attempt();
+        redo_dmo_operations();
         return true;
     }
 
@@ -245,6 +247,7 @@ public:
             if (const int type = integer(r, 0); type >= 0 && type < scoring::kTrickTypeCount) trick_types_[static_cast<std::size_t>(type)] = true;
             return;
         }
+        if (n == "SequenceConnector.SetContestRound") { contest_round_ = integer(r, 0); return; } // setup_round: the round every solo run of it plays
         if (n == "DMO.RunDMOOperations") { run_dmo_operations(); return; } // 8283B7D0: contest_shared, at each round's set-up
         if (n == "AI.PinAI") {
             pinned_.insert(integer(r, 0));
@@ -510,9 +513,6 @@ public:
             if (n == "HUD2.ShowCentralMessage") {
                 for (std::size_t i = 2; i < 6 && i < r.args.size(); ++i) message.args.push_back(shown(r, i));
                 while (!message.args.empty() && message.args.back().empty()) message.args.pop_back();
-                // the contest's round number message is the round the next run_round plays
-                if (message.key == "ID_CONTEST_CENTRALMESSAGE_ROUNDNUMBER" && !message.args.empty() && std::atoi(message.args.front().c_str()) > 0)
-                    contest_round_ = std::atoi(message.args.front().c_str()) - 1;
             } else {
                 std::string list = shown(r, 2), item;
                 for (const char c : list) { if (c == ',') { message.args.push_back(item); item.clear(); } else item.push_back(c); }
@@ -942,9 +942,7 @@ public:
     }
     const std::map<std::uint64_t, TriggerIndicator>& trigger_indicators() const { return trigger_indicators_; }
     int contest_round() const {
-        if (contest_state_ == "run_round") return contest_round_;
-        if (contest_state_ == "setup_round" || contest_state_ == "countdown") return contest_round_ + 1;
-        return 0;
+        return contest_state_ == "setup_round" || contest_state_ == "countdown" || contest_state_ == "run_round" ? contest_round_ : 0;
     }
     // An AI skater on the player's side (Online.SetTeam): his index among the player's teammates (0-based, by id).
     std::optional<int> teammate_index(int id) const {
@@ -1332,6 +1330,10 @@ private:
         dmo_requests_.push_back(std::move(request));
         dmo_active_ = true;
     }
+    void redo_dmo_operations() { // RestartChallenge
+        if (const auto* redo = activity_ && activity_->records.local_data ? db_.field(activity_->records.local_data, std::uint64_t{0x53688086474E81EBull}) : nullptr; redo && !redo->array && !redo->raw.empty() && redo->raw.front())
+            run_dmo_operations();
+    }
     // ==== contests ==== a contestant's start slot (AI.RepositionAI), nullopt when the challenge's group has no such locator
     std::optional<std::array<float, 16>> contest_slot(int id) const {
         const auto* mission = host_.active_mission();
@@ -1423,15 +1425,11 @@ private:
         if (state == contest_state_) return;
         contest_state_ = state;
         if (state == "run_round") {
-            ++contest_round_;
             start_contest_ai();
         } else {
             contest_ai_.clear();
             if (!contest_riding_.empty()) contest_rides_.clear(); // (rides planned in setup_round stay for their run_round)
             contest_riding_.clear();
-            // (results_screen also shows between rounds: it does not end the count)
-            if (state == "end_options" || state == "photo" || state == "end_challenge" || state == "initial" || state == "setup_code" || state == "complete")
-                contest_round_ = 0;
         }
     }
     void start_contest_ai() {
@@ -1692,8 +1690,7 @@ private:
             placed_ = true;
             runtime_.restart_main();
             new_attempt();
-            if (const auto* redo = activity_->records.local_data ? db_.field(activity_->records.local_data, std::uint64_t{0x53688086474E81EBull}) : nullptr; redo && !redo->array && !redo->raw.empty() && redo->raw.front())
-                run_dmo_operations();
+            redo_dmo_operations();
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
             return;
         }
