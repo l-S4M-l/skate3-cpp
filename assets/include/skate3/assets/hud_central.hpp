@@ -179,7 +179,7 @@ public:
     // SetState(0). RECOVERED: session notes owned-emblem-report.md. `name`: the movie, for messages.
     explicit KilledItScreen(std::shared_ptr<const AptMovieContext>, std::string name = "killedit");
     ~KilledItScreen() override;
-    void show();
+    void show(int state = 1);                        // phototreatment's 2: the sound of a sequence photo's flash
     void hide();
     bool showing() const { return showing_; }
     void update(double seconds);

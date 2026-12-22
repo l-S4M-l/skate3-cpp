@@ -66,6 +66,7 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::optional<std::uint32_t> triggers;                          // objective_trigger bits; absent (a probe, an old bundle): see ObjectiveRuntime
     std::string points_valid;                                       // the PointsValid script (41CBF3F0889DE6B3): do these points count for the group
     bool master{};                                                  // completing it completes the whole group
+    std::string highlight_scene;                                    // the scene its replay plays (HighlightDefinition 928F9D693922D585 +16)
     std::vector<PresentationEvent> completion_events,failure_events; };
 struct Mission {
     std::string id, title, description, family, district;

@@ -3811,6 +3811,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // 0x8267F168: the scene stands for FREEZE_TIME 10 frames (INFERRED 1/3 s), sub_8267F778 puts in the B&W photo grade (kept to
             // the scene's end) and cMsgNISFEEvent shows hudComponents/phototreatment's snapshot (shutter sound, flash, viewfinder frame).
             bool white=false,photo_grade=false;std::size_t next_shot=0;double freeze=0.;
+            std::size_t next_copy=0;std::vector<viewer::host::ReplayActorPose> copies; // a sequence photo: the skater and his board as they stood at its flashes so far
             bool skip_at_once=false,skipped=false;}; // TU3 IsNISSkippable 82820068: only STORY / SPOT_INTRO / PRO_CHALLENGE_INTRO scenes hold the skip for 2 s (set for the celebrations, type 27, and the replays) // `current_player`: the live skater and his board // challenge: asked by the running challenge's graph
         std::optional<StoryNis> story_nis;
         std::optional<viewer::host::ReplayActors> reel_live_actors; // the people and cars of the standing game while a replay shows the recorded ones
@@ -3918,6 +3919,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             for(const auto& [scene,count]:census)
                 std::cout<<"STORY_NIS census "<<scene<<": "<<count[0]<<" cast entries, "<<count[1]<<" placed (incl. the player), "<<count[2]<<" boards, "<<count[3]<<" not placed"<<std::endl;
             if(!scenes.empty())std::cout<<"STORY_NIS cast: "<<cutscene_cast.size()<<" actors of "<<scenes.size()<<" scene(s), "<<built<<" character models, "<<board_models<<" boards, "<<peds<<" pedestrians"<<std::endl;
+        }
+        // ==== career story ==== a "sequence" photo leaves a copy of the skater standing at each of its flashes (TU3
+        // SceneCharacterManager::InstanceFrozenSkater 8282CEE8): his model and his board once per flash, in a district with such a photo.
+        // shortcut: the skater as he was when the district loaded; swap the copies with him if new clothes must show in them at once
+        const std::size_t photo_copy_first=options.extra_actor_models.size();std::size_t photo_copies=0;
+        if(retail_career&&retail_challenges&&options.game_big_dir&&options.skinned_character_model&&!scene_picker){
+            for(const auto& m:retail_challenges->catalog.missions)for(const auto& o:m.objectives)
+                if(!photo_copies&&o.highlight_scene.starts_with("photo_generic_seq_")&&viewer::host::MissionHost::iequals(m.district,npc_district))
+                    if(const auto take=assets::trick_guide::load_camera_tracks(*options.game_big_dir/"scene.big",assets::trick_guide::scene_hash(o.highlight_scene));!take.empty())
+                        photo_copies=take.front().copy_marks.size();
+            for(std::size_t k=0;k<photo_copies;++k){options.extra_actor_models.push_back(*options.skinned_character_model);options.extra_actor_models.push_back(board_model);}
+            if(photo_copies)std::cout<<"STORY_NIS "<<photo_copies<<" copies of the skater for the sequence photos of "<<npc_district<<std::endl;
         }
         std::unique_ptr<viewer::StartupMovie> story_movie;double story_movie_seconds=0;WORD story_movie_buttons=0;std::string story_movie_name;
         bool map_tutorial_wait=false; // ==== career story ==== the story tail waits for the map tutorial screen (Events type 68)
@@ -13136,7 +13149,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(asked->frames&&menu->replay_recorded()){
                         auto& take=story_nis->tracks.front();
                         story_nis->replay=std::array<double,2>{(*asked->frames)[0]/60.,(*asked->frames)[1]/60.};
-                        for(auto& mark:take.photo_marks)mark*=story_nis->length()/take.length;
+                        for(auto* marks:{&take.photo_marks,&take.copy_marks})for(auto& mark:*marks)mark*=story_nis->length()/take.length;
                         story_nis->white=story_nis->skip_at_once=true;story_nis->lead=1.;
                         std::cout<<"STORY_NIS "<<scene<<": shows the recorded run from "<<(*story_nis->replay)[0]<<" to "<<(*story_nis->replay)[1]<<" s (the recording ends at "<<menu->replay_last_time()<<" s)"<<std::endl;}
                     return true;}()){
@@ -15672,6 +15685,25 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             shot.look={shot.eye[0]+x*cu+z*su,shot.eye[1]+dy*c-flat*s,shot.eye[2]-x*su+z*cu};}}
                     FreeFlyCamera nc=cam;nc.position={shot.eye[0],shot.eye[1],shot.eye[2]};nc.look_at({shot.look[0],shot.look[1],shot.look[2]});nc.roll=0.f;nc.fov_y=std::clamp(shot.fov_y_radians()+photo_lens,0.05f,2.2f);
                     viewer.set_gameplay_camera(nc);viewer.set_gameplay_camera_previous(nc);frame_camera=nc;nis_focus=shot.eye;
+                    // ==== career story ==== a sequence photo's flash (PhotoShot_FixedFrame, FireEvent 8267F168): only with the skater in the
+                    // picture (HOST: a metre around his hips), and a copy of him and his board stays where he is (UpdateFrameEnd 8267EDF8)
+                    while(reel_sample&&story_nis->next_copy<track.copy_marks.size()&&story_nis->time>=track.copy_marks[story_nis->next_copy]){
+                        ++story_nis->next_copy;
+                        const auto seen_by=nc.view_projection(viewer.render_aspect());
+                        const auto clip=[&](int r){return seen_by[r]*reel_sample->hips.x+seen_by[4+r]*reel_sample->hips.y+seen_by[8+r]*reel_sample->hips.z+seen_by[12+r];};
+                        const auto within=[&](int r){return std::abs(clip(r))<clip(3)+std::hypot(seen_by[r],seen_by[4+r],seen_by[8+r]);};
+                        if(clip(3)<=0.f||!within(0)||!within(1))continue;
+                        story_nis->freeze=10.0/30.0;story_nis->photo_grade=true;
+                        if(auto* snap=menu->photo_treatment_screen())snap->show(2);
+                        const auto bind=viewer.board_root_bind();const auto& bodies=reel_sample->snapshot.bodies;
+                        if(const auto k=story_nis->copies.size();k<2*photo_copies&&bind&&deck_index<bodies.size()){
+                            const auto& deck=bodies[deck_index];const auto basis=quaternion_to_basis(deck.rotation,reel_sample->snapshot.conventions.quaternion_order);
+                            Mat4 place{};place[15]=1.f;
+                            for(unsigned c=0;c<3;++c){place[4*c]=basis[c].x;place[4*c+1]=basis[c].y;place[4*c+2]=basis[c].z;place[12+c]=deck.position[c];}
+                            const auto board=photo_copy_first+k+1; // every joint of the board on its root, as the cast's boards
+                            story_nis->copies.push_back(viewer::host::replay_math::pack_actor(static_cast<std::uint32_t>(photo_copy_first+k),reel_sample->joints));
+                            story_nis->copies.push_back(viewer::host::replay_math::pack_actor(static_cast<std::uint32_t>(board),std::vector<Mat4>(viewer.extra_actor_joint_names(board).size(),multiply(place,*bind))));}
+                        std::cout<<"STORY_NIS "<<story_nis->name<<" flash "<<story_nis->next_copy<<" of "<<track.copy_marks.size()<<" at "<<story_nis->time<<" s: a copy of the skater stays ("<<story_nis->copies.size()/2<<")"<<std::endl;}
                     for(const auto& actor:story_nis->actors){ // the cast at the scene's clock (the clip holds its last frame)
                         const float at=std::clamp(static_cast<float>(story_nis->time)+actor.start,0.f,lw::ClipBank::duration(*actor.clip));
                         const auto globals=actor.bank->globals(actor.bank->sample(*actor.clip,at,false,false));
@@ -16235,6 +16267,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(reel_sample){ // ==== career story ==== a replay's scene: the recorded skater, people and cars (and no recording of the playback)
                     joints=reel_sample->joints;
                     if(!reel_live_actors)reel_live_actors=viewer::host::ReplayRecorder::record_actors(viewer);
+                    reel_sample->actors.shown.insert(reel_sample->actors.shown.end(),story_nis->copies.begin(),story_nis->copies.end()); // (the last instances)
                     viewer::host::ReplayRecorder::apply_actors(viewer,reel_sample->actors);
                 }else if(const auto actors_now=std::exchange(reel_live_actors,std::nullopt))viewer::host::ReplayRecorder::apply_actors(viewer,*actors_now);
                 if(menu&&challenge_bridge){ // ==== career story ==== the frames the challenge's highlights have pinned stay recorded, those of the scene on show too

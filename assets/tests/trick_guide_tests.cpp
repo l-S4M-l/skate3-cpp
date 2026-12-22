@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <tuple>
 
 using namespace skate3::assets;
 
@@ -79,6 +80,11 @@ int main(int argc, char** argv) {
             if (!near(replay.eye[0], 10., 0.01) || !near(replay.eye[1], 21.47, 0.01) || !near(replay.eye[2], 30., 0.01)) fail("generic replay: eye " + std::to_string(replay.eye[1]));
             if (!near(replay.look[0], 1., 0.01) || !near(replay.look[1], 2. - 0.921 + 0.777, 0.01) || !near(replay.look[2], 3., 0.01)) fail("generic replay: look " + std::to_string(replay.look[1]));
         }
+    }
+    // the flashes of a photo: those the picker offers, and the ones that leave a copy of the skater standing (a "sequence" photo's)
+    for (const auto& [scene, shots, copies] : {std::tuple{"photo_generic_mid", 8u, 0u}, std::tuple{"photo_generic_seq_wide", 0u, 8u}}) {
+        const auto take = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash(scene));
+        if (take.empty() || take[0].photo_marks.size() != shots || take[0].copy_marks.size() != copies) fail(std::string(scene) + ": flashes");
     }
 
     // the clips' entries

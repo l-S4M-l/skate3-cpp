@@ -76,6 +76,9 @@ struct CameraTrack {
     // ==== cutscenes ==== channel 34 FREEZE_CMD token 4 (PhotoShot): the take's photo moments, seconds into the take. TU3
     // NIS.GetPhotoNISCount 0x8285F220 counts them (8 for photo_generic_mid / long / wide; session notes photo-outro-flow.md).
     std::vector<double> photo_marks;
+    // Token 5 (PhotoShot_FixedFrame): the moments a "sequence" photo leaves a copy of the skater standing (photo_generic_seq_*: 8). Not
+    // counted, so the picker of such a photo has no shots to choose from.
+    std::vector<double> copy_marks;
 };
 // The camera tracks of `scene` in data/scene/ice_000.bin (index = trickbook_camera_tracks number). Empty when unreadable.
 std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_big, std::uint32_t scene = kViewScene,

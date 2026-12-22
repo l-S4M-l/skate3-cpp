@@ -394,7 +394,7 @@ void KilledItScreen::state(int value) {
 }
 // Show 8266A520: SetState(0), SetState(1) (1 = the movie's "Start"; the kIntro_* / kOutro constants are only numbers the movie
 // compares with 1: any other value hides it). Hide 8266A588: SetState(0).
-void KilledItScreen::show() { outro_complete_ = false; state(0); state(1); showing_ = true; }
+void KilledItScreen::show(int value) { outro_complete_ = false; state(0); state(value); showing_ = true; }
 void KilledItScreen::hide() { if (!showing_) return; state(0); showing_ = false; }
 void KilledItScreen::update(double seconds) {
     const auto step = std::max(1u, player_->milliseconds_per_frame()) / 1000.;

@@ -1796,6 +1796,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // RECOVERED schema type: eTriggerActivationMode; mode 5 has sequence-begin/complete behaviour
         if (const auto mode = model.field(r, Keys::activation_mode, scope); mode && !mode.value->array && mode.value->raw.size() >= 4)
             o.trigger_activation_mode = be32(mode.value->raw, 0);
+        if (const auto highlight = model.field(r, 0x928F9D693922D585ull, scope); highlight && !highlight.value->array && highlight.value->raw.size() >= 144)
+            o.highlight_scene = heap_string(highlight.value->heap, be32(highlight.value->raw, 16));
         m.objectives.push_back(std::move(o));
     }
     // ---- objective groups (prepare_district.py:356-390)

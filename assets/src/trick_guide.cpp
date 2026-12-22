@@ -344,8 +344,8 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             track.overlays.push_back({i == 0 ? 0.0 : r.params[kOverlayChannel][i - 1] / 65535.0, static_cast<int>(r.raw(OVERLAY_ID, i))});
                         for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) // ICEUserChannelFreeze: the command fires entering interval i
                             if (r.raw(FREEZE_CMD, i) == kTrickGuideLoop) { track.loop_param = i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0; break; }
-                        for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) // ==== cutscenes ==== PhotoShot marks (token 4)
-                            if (r.raw(FREEZE_CMD, i) == 4) track.photo_marks.push_back(i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0 * track.length);
+                        for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) // ==== cutscenes ==== PhotoShot (4) and PhotoShot_FixedFrame (5) marks
+                            if (const auto command = r.raw(FREEZE_CMD, i); command == 4 || command == 5) (command == 4 ? track.photo_marks : track.copy_marks).push_back(i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0 * track.length);
                         for (const int channel : {kSpeechChannel, kPostChannel}) // ==== cutscenes ==== the scene's speech events
                             for (unsigned i = 0; i < r.ni[channel]; ++i) {
                                 const bool post = channel == kPostChannel;

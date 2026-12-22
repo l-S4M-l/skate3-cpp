@@ -62,7 +62,7 @@ the OnEnter default), 3 trickguide_airs (grabs, flips in the air), 18 jump, 19 a
   camera vtable +8 (`82674BA0`) -> the ScenePlayer's vfunc +0xB8(f1). I: the scene's time multiplier (clip and camera run at
   75 % on tracks 0, 1, 3).
 - **Loop**: FREEZE_CMD (element 143, channel 34) token table `83025C20` = None, Timeout, Permanent, Owned, PhotoShot,
-  PhotoShot_FixedFrame, Killable, Jump, LoadScreenAnimChange, **TrickGuideLoop (9)**. `8267F168` ICEUserChannelFreeze::FireEvent
+  PhotoShot_FixedFrame (4 and 5: CAREER_STORY.md 52), Killable, Jump, LoadScreenAnimChange, **TrickGuideLoop (9)**. `8267F168` ICEUserChannelFreeze::FireEvent
   case 9: the active scene's SetTime(0) (+ `8267F860`, a post-fx reset). Fired entering the interval: at param 65098 / 65535 of
   the take (tracks 0, 1, 3) or 65031 / 65535 (18, 20); track 19 has none.
 
