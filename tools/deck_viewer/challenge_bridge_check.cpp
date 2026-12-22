@@ -46,7 +46,8 @@ using namespace skate3;
 int main(int argc, char** argv) try {
     if (argc < 3) {
         std::cerr << "usage: skate3_challenge_bridge_check <game data folder> <challenge id> [--frames N] [--trace] [--force FRAME[:GROUP]] "
-                     "[--choice FRAME:continue|retry|quit] [--leader-arrive FRAME] [--wipeout FRAME] [--quit FRAME] [--restart FRAME] [--expect owned|killed|abandoned|running]\n";
+                     "[--choice FRAME:continue|retry|quit] [--leader-arrive FRAME] [--wipeout FRAME] [--quit FRAME] [--restart FRAME] [--expect owned|killed|abandoned|running] "
+                     "[--goofy] [--expect-ai ID:NAME[|NAME...]]\n";
         return 2;
     }
     const std::filesystem::path data = argv[1];
@@ -66,6 +67,8 @@ int main(int argc, char** argv) try {
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
     std::string expect;
+    bool goofy = false;                      // ==== mission characters ==== the local skater's natural stance
+    std::map<int, std::string> expected_ai;  // AI id -> the ai_characters names he may have, '|' between
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -82,6 +85,11 @@ int main(int argc, char** argv) try {
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
         else if (arg == "--expect") expect = next();
+        else if (arg == "--goofy") goofy = true;
+        else if (arg == "--expect-ai") {
+            const auto spec = next();
+            if (const auto colon = spec.find(':'); colon != std::string::npos) expected_ai[std::atoi(spec.c_str())] = spec.substr(colon + 1);
+        }
         else if (arg == "--force") {
             const auto spec = next();
             const auto colon = spec.find(':');
@@ -263,6 +271,8 @@ int main(int argc, char** argv) try {
     // Content-browser admission: any challenge can be signed up for, whatever the career has unlocked.
     viewer::host::MissionHost host(catalog, std::filesystem::path{}, id, mission->district, true, false);
     viewer::host::ChallengeBridge bridge(db, catalog, host, trace);
+    bridge.player_regular = !goofy;
+    std::map<int, std::string> ai; // who each spawned AI skater is
     // The sign-up poster when the host has one for it; else started as the Challenge Map / a Retry starts it.
     bool accepted = false;
     try {
@@ -356,6 +366,12 @@ int main(int argc, char** argv) try {
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(1.f / 60.f);
+        for (int skater = 1; skater < 7 && bridge.running(); ++skater)
+            if (bridge.spawned(skater) && !ai.contains(skater)) {
+                ai[skater] = bridge.ai_character(skater).value_or("");
+                std::cout << "CHALLENGE_BRIDGE [" << frame << "] AI skater " << skater << ": " << (ai[skater].empty() ? "(a team mate of the player's)" : ai[skater]) << " \""
+                          << bridge.hud_name(skater) << "\"\n";
+            }
         while (const auto central = bridge.take_central()) {
             ++centrals;
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] central message " << central->key << " colour " << central->colour << " audio " << central->audio << (central->modified ? " (modified)" : "") << '\n';
@@ -375,6 +391,14 @@ int main(int argc, char** argv) try {
     std::cout << "CHALLENGE_BRIDGE end: " << id << " outcome=" << outcome << " state=" << bridge.state() << " completions=" << host.completions() << " failures=" << host.failures()
               << " presented wins=" << host.presented_wins() << " end dialogs=" << dialogs << " central messages=" << centrals << " missing natives=" << bridge.runtime().missing_natives().size() << '\n';
     for (const auto& name : bridge.runtime().missing_natives()) std::cout << "CHALLENGE_BRIDGE missing native " << name << '\n';
+    std::set<std::string> seen;
+    for (const auto& [skater, names] : expected_ai) {
+        const auto who = ai.contains(skater) ? ai[skater] : std::string("nobody");
+        if (("|" + names + "|").find("|" + who + "|") == std::string::npos || !seen.insert(who).second) {
+            std::cout << "CHALLENGE_BRIDGE FAILED: AI skater " << skater << " is " << who << ", expected one of " << names << ", each once\n";
+            return 1;
+        }
+    }
     if (!expect.empty() && expect != outcome) {
         std::cout << "CHALLENGE_BRIDGE FAILED: expected " << expect << '\n';
         return 1;

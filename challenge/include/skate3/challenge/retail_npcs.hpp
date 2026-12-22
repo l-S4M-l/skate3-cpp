@@ -41,6 +41,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace skate3::challenge {
@@ -97,15 +98,36 @@ struct MissionDmo {
 // recipe; the `_contests` / `_race` suffix of the ai record only selects its skill profile.
 struct Competitor {
     std::string challenge;        // the challenge id
-    std::uint32_t index{};        // position in the list: the script's AI slot is index + 1
+    std::string list;             // "Competitors", or "regular team" / "goofy team" / "online" (see RetailNpcs)
+    std::uint32_t index{};        // position in the list
     std::string ai_record;        // puig_contests, reynolds_race ...
+    bool in_retail = false;       // an ai_characters record has that name; false: TU3 loads no character for it (find: ai_characters)
     std::string recipe;           // lucas_puig ...; "" when it does not resolve
     std::optional<bool> regular;  // the recipe's natural stance
     std::string district;         // the challenge's world stream
 };
 
+// ==== mission characters ==== the lists a challenge takes its AI skaters from besides Competitors (RECOVERED, TU3 8256D4F0 /
+// 8256D970): with the Bool IsGVR (Goofy vs Regular: street_indu_03) both teams come from two lists of their own, the player's
+// team from the one of his stance; an online game uses a third list.
+inline constexpr std::uint64_t kIsGoofyVsRegular = 0x16FD5744C575EB3Full;
+inline constexpr std::uint64_t kRegularTeam = 0x28A62C38AF3D1420ull;
+inline constexpr std::uint64_t kGoofyTeam = 0x59256683F52EC31Eull;
+inline constexpr std::uint64_t kOnlineCompetitors = 0x598056F37D38D27Aull;
+// The names of such a list (or of Competitors), in list order; empty when the record has none.
+std::vector<std::string> competitor_names(const assets::ChallengeDb& db, const assets::ChallengeDb::Ref& global_data, std::uint64_t list);
+bool goofy_vs_regular(const assets::ChallengeDb& db, const assets::ChallengeDb::Ref& global_data);
+
+// Every ai_characters record by its `name` field. RECOVERED (TU3 82566DF0): a list entry is compared with that field of every
+// record, not with the collection's key; the last match wins and a name without a record is key 0, for which 82567B28 loads no
+// character (`alex_chalmers` in the dominations' list).
+std::unordered_map<std::string, assets::ChallengeDb::Ref> ai_characters(const assets::ChallengeDb& db);
+// The string id of the name the HUD shows for one (RECOVERED, TU3 824FF158: ID_COMMON_LUCAS_PUIG ...); "" when it has none.
+std::string ai_character_name_id(const assets::ChallengeDb::Ref& ai_character);
+
 struct RetailNpcs {
-    std::vector<Competitor> competitors;     // every challenge's Competitors, challenge order
+    std::vector<Competitor> competitors;     // every challenge's Competitors (its two teams for Goofy vs Regular), challenge order
+    std::vector<Competitor> online_competitors; // the lists only an online game uses
     std::vector<SpawnCharacter> characters;  // every spawn record of every challenge (located or not), challenge order
     std::vector<SpawnCharacter> leaders;     // the records of the follow_the_leaders challenges, sorted (challenge, index)
     std::vector<SignupIndicator> indicators; // challenges with an indicator spline and a sign-up locator

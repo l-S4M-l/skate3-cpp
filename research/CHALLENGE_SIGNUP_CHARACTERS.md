@@ -113,3 +113,41 @@ style instead of SplineIndicator's three crossed strips and the indicator's ribb
   Own the Spot challenges): `private/missions/signup-characters-keep-others.txt`.
 * Rig: the 25 shared bones have equal lengths; the 10-11 deg RightShoulder / LeftHand rest differences are rest-pose differences, so the
   pedestrian rotations are used directly (no retarget).
+
+## 8. Who the characters of a challenge are (2026-12-22, headless; not verified in the game)
+
+Records: `challenge_global_data`, `ai_characters`, `characters_marquee` (db.big and the DLC packs' own vaults).
+Port: `challenge/src/retail_npcs.cpp`, `ChallengeBridge::ai_character`, `tools/deck_viewer/marquee_skater.hpp`.
+
+RECOVERED (TU3)
+* Set-up 82566740: the challenge has six AI slots. 82566DF0 compares each `Competitors` entry with the `name` field of every
+  `ai_characters` record (strcmp); the last match wins and no match is key 0. The record's Hash_4B60FF565334CCD6 names the
+  `characters_marquee` record, whose `recipe` is the character. All 329 retail entries are plain names (type 0).
+* A name without a record: 82567B28 loads characters for the non-zero slots only, and the spawn 8284A248 -> 8245DA78 -> 8245D6D0
+  gets recipe -1 from 82461308, so nothing is bound. `alex_chalmers` (template `dominations`, all its children, and
+  `vert_ind_01`) is the only such name: no `ai_characters` and no `characters_marquee` record in db.big or a pack. The domination
+  graph never spawns an AI skater in single player, so it shows nowhere there. `vert_ind_01` (no sign-up poster) spawns it: the port
+  lets nobody ride. INFERRED: that such an actor is not drawn (no binding was found; not seen in the retail game).
+* Order: the slots are shuffled unless the challenge has `Teams` (68341E15DD55A179) or its Bool Hash_DE4FA13F38FB5D7D is false (the
+  follow challenges).
+* Team mates (8256D4F0): only with `Teams`; Competitors - 1 of them, in the first AI slots, the opponents after them. Entry
+  `teammate_0N` (83043F24) while the career has that member, else `ambient_skater_0N` (83043F2C) = `ai_skater_01` / `_02`.
+  8284BC50 `AI.GetNumCompetitors` adds them to the count; only the 1-Up and S.K.A.T.E. graphs call it and none of those
+  challenges has `Teams`, so the port's plain count is right.
+* Goofy vs Regular (Bool 16FD5744C575EB3F, only `street_indu_03`): regular list 28A62C38AF3D1420 = cole, reynolds, lizard king;
+  goofy list 59256683F52EC31E = busenitz, kalis, koston. The player's own stance picks his side: his two mates come from that list in
+  random order, the three opponents are the other list. The graph asks `AI.GetIfSkaterIsRegularStance(0)` (8284B910).
+* Name on screen (824FF158): the text of the `ai_characters` string id F515336391215B3B (the short one, B95F05E301B01FFB, is the
+  same in every record); a team mate shows the TeamData name; "DefaultName" (824FF47C) otherwise.
+* Stance: `characters_marquee` A43E91B7F8380244, true = regular.
+
+Data
+* Recipes in a pack: `danny_way_vert` (dway_park_00000000.big), `slappy` and `z_kook_1` (creator_00000000.big). They use textures of
+  marquee.big as well, so both archives are searched.
+* The pros' `.recipe` files end after their part lists: no colour rows, so white modulate colours are right.
+* No height or scale record exists for a character: height and build are in his own meshes, on one common skeleton.
+* `characters_marquee` Hash_34418CAD1C23BC94 is 4 for pat_duffy, pj_ladd, john_rattray, rob_dyrdek, ryan_smith, colin_mckay and 0
+  for the others. Its reader was not found: not used.
+* Judges and cameramen have no character record of their own. Contest crowds are sound (`aud_crowds`) and LargeCrowdData.
+* Win celebrations (`Sk3_Win_*`, `Online_*`) cast 3 or 4 `dynamic` skaters (the standings) and 19 or 20 `livingworld` people. The
+  port plays the player's part only: NOT DONE.
