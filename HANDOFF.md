@@ -19,9 +19,12 @@ BUG FIXES FROM THE COMMUNITY EDITION'S REVIEW (2026-12-22, branch `ce-review-fix
   dropper; University and DownTown starts pixel-equal to dc0d46d6. In the game, old exe next to new: DownTown's
   parked car hides the leg and the board behind its tyre; the skater on glass is pixel-equal; "apply to all" on a style: main closes the menu
   with no popup and stays in mode 6, the branch shows the popup, Yes goes back to Properties, No keeps the list and a second try works; Edit
-  Skater after a bail returns to him (main: to the board, 1.6 m off) and after a walk to the ground (main: 0.7 m above it).
-- Not checked: by hand; a board left more than 30 m behind (the spot no longer depends on the board); Undo after a colour "apply to all";
-  a real PC whose code page lacks the letters; the keyboard profile's Enter in the game (read only).
+  Skater after a bail returns to him (main: to the board, 1.6 m off) and after a walk to the ground (main: 0.7 m above it). Undo after a colour
+  "apply to all" gives the exact old colour back and keeps the placed piece.
+- One hidden StartPark run lost the GPU (13:33, nvlddmkm 153, at the catalogue's first preview): not seen again in 24 repeats, 12 on dc0d46d6 and
+  12 on this. Sync and GPU-assisted validation there and at the parked car give the same messages on both: no illegal access; the sync mode
+  reports PRESENT_AFTER_WRITE on the swapchain and 2 WRITE_AFTER_WRITE, both already in dc0d46d6. Taken for the old rare loss (grep "VkResult -4").
+- Not checked: by hand; a board left more than 30 m behind (the spot no longer depends on the board); a real PC whose code page lacks the letters; the keyboard profile's Enter in the game (read only).
 - Not brought over from the CE (older fixes cpp still lacks, the user's call): the object dropper with the board not in hand and its opening
   sound (fcc07fd8), the object HUD while grabbing a prop (0118fe87), Go To Marker after a hand plant (a4879572), slow-walk mount in fakie
   (d1dba833), Party Play Hawaii Five-Up's black screen (21a65b3e), the marker lost after Edit Skater (b85a7fdb), replay sound (62053f05).
