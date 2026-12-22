@@ -68,11 +68,11 @@ struct Session {
     std::vector<std::string> shown; // what the player saw, in order: movies, cutscenes, teleports, popups, pages
 
     Session(const Data& d, std::filesystem::path folder, bool answer) : data(d), dir(std::move(folder)), yes(answer) {
-        std::filesystem::remove_all(dir);
-        std::filesystem::create_directories(dir);
+        skate3::io::remove_all(dir);
+        skate3::io::create_directories(dir);
         load();
     }
-    ~Session() { std::error_code e; std::filesystem::remove_all(dir, e); }
+    ~Session() { std::error_code e; skate3::io::remove_all(dir, e); }
 
     void load() {
         career = std::make_unique<RetailCareer>(data.db, data.packs);
@@ -206,8 +206,8 @@ int check_rewards(const Data& data, const std::filesystem::path& dir) {
     const auto text = [](const Counters& c) { return "sales " + std::to_string(c[0]) + '+' + std::to_string(c[1]) + " cash " + std::to_string(c[4]) + '/' + std::to_string(c[5]); };
     // the save after `id`, read back: the same tier and the same totals
     const auto saved = [&](const std::string& id) {
-        std::filesystem::remove_all(dir);
-        std::filesystem::create_directories(dir);
+        skate3::io::remove_all(dir);
+        skate3::io::create_directories(dir);
         assets::ProfileSave save;
         save.open(dir);
         viewer::host::store_career(career, save);
@@ -281,7 +281,7 @@ int check_rewards(const Data& data, const std::filesystem::path& dir) {
         saved(m.id);
     }
     std::error_code ignored;
-    std::filesystem::remove_all(dir, ignored);
+    skate3::io::remove_all(dir, ignored);
     std::cout << "REWARDS " << challenges << " challenges, " << paying << " pay something (all blocks together: board sales " << total_sales << ", cash " << total_cash << "), " << parents << " lots; wrong: " << bad << '\n';
     return bad ? 1 : 0;
 }
@@ -393,7 +393,7 @@ int main(int argc, char** argv) try {
     twin.reset();
     session.reset();
     std::error_code ignored;
-    std::filesystem::remove_all(temp, ignored);
+    skate3::io::remove_all(temp, ignored);
     return bad || errors ? 1 : 0;
 } catch (const std::exception& error) {
     std::cerr << "WALK error: " << error.what() << '\n';

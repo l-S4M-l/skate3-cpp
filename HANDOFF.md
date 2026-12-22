@@ -1,27 +1,42 @@
-MISSION SYSTEMS, THEIR POINTS, PROS / NPCS AND ANIMATIONS (2026-12-22, IN PROGRESS, local branches; user: "SWARM WITH AS MANY AGENTS AS
-  NESSESARY TO FULLY BUILD EACH IN GAME MISSION SYSTEM AND THERE RESPECTIVE POINTS SYSTEM PROS NPC CHARICTER MODELS AND ANIMATIONS").
-  NOT merged into main, NOT pushed: ask the user first. Nothing of it has been run in the game yet.
-- Starting point: every challenge played headless (`skate3_challenge_bridge_check <data> --all --tsv`, 797da8ec): 555 challenges, 382 end,
-  173 never do. The sweep forces objectives, so "ends" says nothing about the points. 82 of the 173 rest by design (free-skate
-  locations, teleporters, the goto's wait).
-- Twelve tracks, one branch `mission/<track>` each, worktrees in the session's scratch folder (`git worktree list`). `integration-e` =
-  retail-fixes-s3ce + GitHub main 9acdb021 + the finished tracks; its merge commits say how overlaps were settled.
-- FINISHED, reviewed, merged into integration-e: races (research/RACES.md: TU3's race manager, opponents' paths to the finish, teleporters
-  ask first, the goto); spot-battle (CAREER_STORY.md 49: which line counts, target + personal best, Spot Found, battles in the sweep);
-  contests (CONTESTS.md: opponents score their recorded lines, trick types per round, props cleared and put back, street_dwtn_01's
-  misspelt group); npc-models (CHALLENGE_SIGNUP_CHARACTERS.md 8: all 122 shipped characters build, DLC packs, retail's order, teams and
-  names); career-points (CAREER_STORY.md 50, SAVE_CAREER.md: the story stopped for good after Yes at "leave Skate School?"; 199 challenges
-  now play to its end, save + load after each loses nothing, board sales as retail pays them).
-- STILL WORKING (their branches hold WIP commits): domination, skate-1up, hall-of-meat, own-the-lot, film-photo, follow-tutorial, npc-anim.
-- KNOWN GAPS so far: race_dwtn_03_ol has no AI path file; contests without a usable recorded line keep the score model (street_dwtn_04,
+MISSION SYSTEMS, THEIR POINTS, PROS / NPCS (2026-12-22, five of twelve parts on main; user: "SWARM WITH AS MANY AGENTS AS NESSESARY TO
+  FULLY BUILD EACH IN GAME MISSION SYSTEM AND THERE RESPECTIVE POINTS SYSTEM PROS NPC CHARICTER MODELS AND ANIMATIONS", then "stop swarming
+  pls push what i got to main for sam to mess with"). Pushed together with the retail fixes below.
+- DONE, reviewed, tested headless:
+  races (research/RACES.md: TU3's race manager, opponents' paths to the finish, teleporters ask first, the goto);
+  Own the Spot (CAREER_STORY.md 49: which line counts, target + personal best, Spot Found; battles in the sweep);
+  contests (CONTESTS.md: opponents score their recorded lines, trick types per round, props cleared and put back, street_dwtn_01's group);
+  pros / NPC models (CHALLENGE_SIGNUP_CHARACTERS.md 8: all 122 shipped characters build, DLC packs, retail's order, teams, names);
+  career (CAREER_STORY.md 50, SAVE_CAREER.md: Yes at "leave Skate School?" stopped the story for good; now 199 challenges play to its end,
+  save + load after each loses nothing, board sales as retail pays them. An old save's totals are raised to what it completed: HOST).
+- SEEN IN THE GAME (hidden runs, University; the player only stood still): race_univ_01 with three pros home in 71.6 / 71.7 / 72.5 s, its
+  gates, names, gaps and Killed It box; ots_univ_02's two score boxes and goal; street_univ_01's opponents' scores. NOT run in the game:
+  the other missions, the career, saves, teleporters, any win or loss. Nobody has played any of it by hand.
+- BUILD / TESTS: Release, all targets, exit 0; ctest -E world_query_candidate: 255 tests, 248 passed, 18 of them only skips (below).
+  Failed for October's converted files in a copied private/ only: camera_rig_vs_rust, cas_material_tests, mission_map_catalog,
+  freeskate_options_authored_ui, marquee_skater_tests, retail_npcs_characters (passes without that private/). long_paths_runtime_opens
+  failed for two test tools; fixed since, with the bridge, race, career and Party Play tests run again.
+- NOT DONE, and NOT ON MAIN: seven parts stopped half-way, on local branches `mission/<name>` of the PC they were made on, unreviewed.
+  What each has: domination (won and lost headless, spots per player), hall-of-meat (missions score the real bail, people to hit stand
+  at their spots), film-photo (when TU3 judges, trick groups, the picker's thirds), own-the-lot (survival runs, 15 trigger volumes work again:
+  ots_indu_02, ots_univ_01 and vert_indu_01 wait for them), skate-1up (the copied trick's half turns, the pro's turn), follow-tutorial
+  (the leaders' own warnings, tutorial conditions), npc-anim (the AI's recorded tricks as graph intents; WIP). Without them on main,
+  by the sweep and those branches' own notes (not tried in the game): Dominations and Own the Lot survival never end, a S.K.A.T.E.
+  challenge started outside Party Play waits for a leader for ever, and Hall of Meat missions do not read the real bail.
+- HOW TO CHECK: `skate3_challenge_bridge_check <game data> --all --tsv` plays all 555 challenges without the game (options in its header:
+  --goto, --rider, --contest, --only); `skate3_career_walk <game data>` plays the whole career; in the game, hidden: `retail
+  University.skate --physical-skater --living-world --mission-inspect race_univ_01 --career-activate race_univ_01 --mission-entry-input
+  "240:up,420:accept,600:accept" --challenge-trace --hidden --mute-audio --no-controller --no-startup-sequence --profile-dir <scratch>
+  --frames 3000 --mission-shot-at 1000 a.png`.
+- KNOWN GAPS: race_dwtn_03_ol has no AI path file; contests without a usable recorded line keep the score model (street_dwtn_04,
   street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); win celebrations show only the player; pros always draw their finest
-  model; Challenge Map row order (0x82647B80); the brand-tier billboards. Opponents' difficulty was never compared with the real game.
+  model (up to 20 load per district, about 190 MB more at worst, estimated); Challenge Map row order (0x82647B80); brand-tier billboards.
+  Opponents' difficulty was never compared with the real game.
 - TRAP: a worktree below %LOCALAPPDATA% / %TEMP% builds stale code. MSBuild's file tracker ignores files there, so a header edit rebuilds
-  nothing and the build still says exit 0. This checkout is fine. Build outside AppData, or delete the objects older than their headers.
+  nothing and the build still says exit 0. Build outside AppData.
 
 RETAIL FIXES FROM THE COMMUNITY EDITION (2026-12-22, local branch `retail-fixes-s3ce` from main 44416c8; user: "start a new core chat for
   the skate cpp wich is the retail game with no mods and also port anything into that wich is a fix for retail game things", "i mean
-  including physics"). NOT merged into main, NOT pushed: ask the user first.
+  including physics"). Pushed to main with the mission systems above.
 - Source: S3CE main f1d59327, every non-merge commit since 2026-12-05 plus the older "NOT ported" ones. One commit here per fix; each
   message names the S3CE commit and its evidence. Only the retail part of a mixed commit was taken.
 - PHYSICS / ANIMATION: Go To Marker reaches Teleporting a tick later (9392beb7); trucks follow the previous tick's targets, the player and
