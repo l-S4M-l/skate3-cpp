@@ -34,7 +34,7 @@ void runout_begin(RunoutState& state, const std::optional<RunoutObservation>& ob
     if (!observation) return;
     namespace ws = core::wipeout_state;
     const auto& velocity = observation->offboard_flag_331 ? observation->offboard_velocity_128 : observation->reckoning_velocity_16;
-    float angle = ws::orientation::projected_angle(observation->skeleton_vector_0, velocity, observation->reckoning_up_96);
+    float angle = ws::orientation::projected_angle(observation->effective_root_forward, velocity, observation->reckoning_up_96);
     if (observation->animation_mirrored) angle = -angle;
     state.speed_12 = ws::math::length(velocity);
     state.angle_degrees_8 = ws::math::wrap_angle(angle) * std::bit_cast<float>(0x42652EE1u);

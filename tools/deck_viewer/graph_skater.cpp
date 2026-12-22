@@ -1371,11 +1371,11 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
         offboard.angle_36,            // REF yaw: OffBoard 36 (bone 11 against the possession frame)
         offboard.angle_40};           // REF pitch: Fill writes 0.0
     m.runout_physical = motion::offboard::RunoutObservation{
-        offboard.trajectory_valid_331, // REF OffBoard 331 (BipedAir Fill; reset 0) ==== offboard ====
-        offboard.vector_64,            // REF OffBoard 64 (the shared Biped velocity 512, every state) ==== offboard ====
+        offboard.trajectory_valid_331, // REF OffBoard 331 (82DB6E18: the off-board selector's launch) ==== offboard ====
+        offboard.vector_128,           // REF OffBoard 128 (its trajectory's velocity) ==== offboard ====
         com_velocity,         // REF Reckoning16 = Skeleton+16176 (HOST deck velocity without a skater)
         up,                   // REF Reckoning96 = reckoning up
-        offboard.drive_frame_0_x ? *offboard.drive_frame_0_x : effective_x, // REF Skeleton12624 drive frame 0 X (HOST deck X without the off-board owner)
+        root_z,               // REF PhysOut Skeleton+0 = the effective root's world forward (HOST deck Z before the first root)
         mirrored};            // REF animation stance
     // ==== wipeout: Wipeout300 Fill 82D3EEE8 of the completed tick (wipeout_owner.hpp); without a
     // publication (--host-air-owner) or outside state 300 the ProcessOutput resets ====

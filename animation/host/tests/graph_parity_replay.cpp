@@ -391,7 +391,7 @@ void apply_hosts(Table& t, SkaterAnimation& s) {
         v.offboard_velocity_128 = t.fa<4>(p + ".offboard_velocity_128");
         v.reckoning_velocity_16 = t.fa<4>(p + ".reckoning_velocity_16");
         v.reckoning_up_96 = t.fa<4>(p + ".reckoning_up_96");
-        v.skeleton_vector_0 = t.fa<4>(p + ".skeleton_vector_0");
+        v.effective_root_forward = t.fa<4>(p + ".skeleton_vector_0");
         v.animation_mirrored = t.b(p + ".animation_mirrored");
         m.runout_physical = v;
     }

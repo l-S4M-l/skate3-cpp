@@ -80,8 +80,12 @@ struct OffboardPublication {
     float anim_obj_mov_z_0{}, anim_obj_mov_x_4{}, anim_obj_force_z_8{}, anim_obj_force_x_12{}, anim_crouch_28{};
     // Biped contact correction (OffBoard 288 iff OffBoard 333): the listener's analog off-board input.
     std::optional<std::array<float, 4>> biped_correction;
-    // Skeleton12624 drive frame 0 X of the completed tick (AddRunoutAttribs 82BBA620).
-    std::optional<std::array<float, 4>> drive_frame_0_x;
+    // OffBoard +128: the selected launch trajectory's velocity while 331 is set (82DB6E18; AddRunoutAttribs 82BBA5AC reads it).
+    std::array<float, 4> vector_128{};
+    // PhysOut +36's vector 144 / byte 164 (BipedGround Fill 82D32F10..F30, that state only): the walking velocity without its part
+    // along the body's up. ProcessInput 82DB4A00..4A28 makes it Processed944 / 2488 bit 21, which a bail's Enter blends into the body.
+    std::array<float, 4> walking_velocity_144{};
+    bool walking_velocity_valid_164{};
     // ==== surfaces ==== the fields the special-surface publication 82DB8120 reads: the feet bytes 306 / 307
     // (BipedGround Fill / feet Fill 82D785F8) and BipedAir Fill's landing surface category 144 / height 148.
     std::array<bool, 2> flags_306_307{};

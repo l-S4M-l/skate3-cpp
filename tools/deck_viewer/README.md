@@ -1092,7 +1092,7 @@ is not run, and the extra COM followers 24 / 25 are put at the targets' COM fram
 (wipeout) 702 runs no skeleton update (the ragdoll holds for its two ticks) and its
 State61 is not published (its State8 is, as Processed2496); the KnownAir apex latch of the
 upside-down check (water / special surfaces, Processed2488 bit 30 / 2924, are REF
-since the surface port, see Surfaces); the external impulse (2488 bit 21 / 944), the living-world
+since the surface port, see Surfaces); the living-world
 push (2468 bit 2 / 1520) and the interaction probe (1792); MoveBoard (2472 bit
 11 / 816, the grind's Wipeout16 impulse is not published; WipeoutGround
 throws if it ever appears); the skeleton controller's ground / air driven

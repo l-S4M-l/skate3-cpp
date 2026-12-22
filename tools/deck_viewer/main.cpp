@@ -7516,6 +7516,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const auto& oa=out.offboard;const auto af=oa.packet_flags_10932;const auto& opub=publication.offboard;
                 replace_bit(flags_2476,6,(af>>31)&1u);replace_bit(flags_2476,5,(af>>30)&1u);replace_bit(flags_2476,4,(af>>29)&1u);
                 replace_bit(flags_2488,24,(af>>22)&1u);
+                replace_bit(flags_2488,21,opub.walking_velocity_valid_164);wipeout_p.walking_velocity_944=opub.walking_velocity_144; // 82DB4A00..4A28
                 replace_bit(flags_2476,21,opub.flag_304);replace_bit(flags_2476,17,opub.scalar_32<=0.f);replace_bit(flags_2480,15,opub.flag_311);
                 replace_bit(flags_2476,16,opub.flag_315);replace_bit(flags_2476,8,opub.flag_316);replace_bit(flags_2480,1,opub.flag_318);
                 replace_bit(flags_2484,23,opub.flag_314);replace_bit(flags_2484,16,opub.flag_328);
@@ -9367,6 +9368,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(offboard&&lab.skater()){
                 const bool was_pending=offboard->selector.core.sampling.pending_8492&&offboard->selector.completed_launch.has_value();
                 obo::consume_selector(*offboard,offboard_p);
+                obo::publish_selector(*offboard,publication.offboard); // ==== run-outs ==== 82DB6E18, before this tick's graphs
                 if(offboard_trace&&was_pending){const auto& core=offboard->selector.core;
                     std::cout<<"OFFBOARD tick "<<lab.ticks()<<" selector launch consumed: kind "<<core.launch.kind_108<<" position "<<core.launch.position_32[0]<<','<<core.launch.position_32[1]<<','<<core.launch.position_32[2]
                              <<" velocity "<<core.launch.velocity_0[0]<<','<<core.launch.velocity_0[1]<<','<<core.launch.velocity_0[2]<<" | candidates";
@@ -9408,6 +9410,25 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
              if(simulated)party_set_shapes();}
 #endif
             {const skate3::viewer::frame_profile::Scope tick_scope(skate3::viewer::frame_profile::lab_tick);lab.tick(world);}
+#if defined(SKATE3_HAS_SKATER_DRIVES)
+            if(wipeout_trace&&lab.skater()){ // ==== bail physics ==== after the solve: the skater's mass centre, speed, spin and energy, and the contact rows that pushed hardest
+                const auto& parts=lab.skater()->state.parts;double m=0,c[3]{},v[3]{},energy=0,fastest=0;unsigned fast=0;std::array<double,26> mass{};
+                for(unsigned i=0;i<26;++i){const float inv=f(parts[i].body[31]);if(!(inv>0.f))continue;mass[i]=1.0/inv;m+=mass[i];
+                    double q2=0;for(unsigned k=0;k<3;++k){const double x=f(parts[i].body[8+k]);c[k]+=mass[i]*f(parts[i].body[4+k]);v[k]+=mass[i]*x;q2+=x*x;}
+                    energy+=0.5*mass[i]*q2;if(q2>fastest){fastest=q2;fast=i;}}
+                if(m>0){for(unsigned k=0;k<3;++k){c[k]/=m;v[k]/=m;}
+                    double l[3]{},inertia=0;for(unsigned i=0;i<26;++i){double r[3],u[3];for(unsigned k=0;k<3;++k){r[k]=f(parts[i].body[4+k])-c[k];u[k]=f(parts[i].body[8+k])-v[k];}
+                        for(unsigned k=0;k<3;++k)l[k]+=mass[i]*(r[(k+1)%3]*u[(k+2)%3]-r[(k+2)%3]*u[(k+1)%3]);inertia+=mass[i]*(r[0]*r[0]+r[1]*r[1]+r[2]*r[2])*2.0/3.0;}
+                    std::cout<<"BAIL_BODY tick "<<lab.ticks()<<" state "<<rf::state_value(state)<<" com "<<c[0]<<','<<c[1]<<','<<c[2]<<" v "<<v[0]<<','<<v[1]<<','<<v[2]
+                             <<" spin "<<(inertia>0?std::sqrt(l[0]*l[0]+l[1]*l[1]+l[2]*l[2])/inertia:0.0)<<" energy "<<energy/m+9.81*c[1]<<" fast "<<fast<<':'<<std::sqrt(fastest)<<" mass "<<m;
+                    const auto& deck=lab.body();std::cout<<" deck "<<f(deck[4])<<','<<f(deck[5])<<','<<f(deck[6])<<" v "<<f(deck[8])<<','<<f(deck[9])<<','<<f(deck[10]);
+                    const auto& solved=lab.solved_contacts();std::map<std::pair<std::size_t,std::size_t>,std::pair<double,unsigned>> pushes;
+                    for(const auto& row:solved.rows){auto& push=pushes[{row[31],row[43]}];push.first+=f(row[20]);++push.second;}
+                    std::vector<std::pair<double,std::pair<std::size_t,std::size_t>>> order;for(const auto& [ids,push]:pushes)order.push_back({std::abs(push.first),ids});std::sort(order.rbegin(),order.rend());
+                    const auto name=[&](std::size_t id){return id==solved.world_id?std::string("world"):id>=solved.actor_base&&id<solved.actor_base+26?"part"+std::to_string(id-solved.actor_base):id<7?"board"+std::to_string(id):"id"+std::to_string(id);};
+                    std::cout<<" rows "<<solved.rows.size();for(std::size_t i=0;i<order.size()&&i<6;++i)std::cout<<' '<<name(order[i].second.first)<<'/'<<name(order[i].second.second)<<'='<<pushes[order[i].second].first<<'x'<<pushes[order[i].second].second;
+                    std::cout<<'\n';}}
+#endif
 #if defined(SKATE3_HAS_MISSIONS)&&defined(SKATE3_HAS_SKATER_DRIVES)
             if(!party_ghosts.empty()&&wipeout&&lab.skater()){ // ==== Party Play ==== a hit knocks a waiting player over; the knocked ones fall (party_ghost_body.hpp)
                 const auto& ws=wipeout->s;const auto& solved=lab.solved_contacts();
@@ -10195,6 +10216,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 publication.state_59=(wipeout_p.flags_2468&0x0004'0000u)!=0u;
                 publication.state_65=wipeout_wiping_out;
                 publication.state_78=wpo::wo::requests_runout(o.requests,ri);
+                if(offboard&&publication.state_78)obo::launch_runout(*offboard,offboard_p); // ==== run-outs ==== 82DB7298..72E8
                 if(o.requests.reasons!=before){
                     std::cout<<"WIPEOUT tick "<<lab.ticks()<<": state "<<rf::state_value(state)<<" requests";
                     for(std::size_t r=0;r<o.requests.reasons.size();++r)if(o.requests.reasons[r]&&!before[r])std::cout<<' '<<r<<(o.requests.values[r]!=0.f?"="+std::to_string(o.requests.values[r]):"");
