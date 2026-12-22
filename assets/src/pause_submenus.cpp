@@ -2433,7 +2433,11 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
             if (style_ != style_saved_) apply_style(style_saved_, false);
             style_ = style_saved_;
             sub_ = 0; queue_state(9); send_row();
-        } else if (key == 5) { if (!catalogue) { apply_style(style_, true); return true; } }
+        } else if (key == 5) { // X: applied to every held / grouped piece, the list stays up (as the colour grid's X). (user 2026-12-20:
+            // "apply to all" softlocked: TU3's ReceiveInput 1 = handled was ported as true = leave, so the host popped the screen
+            // without closed(), and the editor never got its mode back). Applied, so B keeps it instead of restoring the style before.
+            if (!catalogue) { apply_style(style_, true); style_saved_ = style_; }
+        }
         else { picker_armed_ = true; update_input(key_of(in)); }
         return false;
     }
