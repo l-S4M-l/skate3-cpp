@@ -74,6 +74,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "discord_presence.hpp" // ==== discord ==== the Discord status
 #include <deque>
 #include "challenge_ai_lines.hpp" // ==== missions ==== follow-the-leader lines
+#include "race_routes.hpp" // ==== races ==== the line of each opponent
 #include "nis_speech.hpp"         // ==== cutscenes ==== the scenes' speech (nis.big)
 #include "magazine_cover.hpp"     // ==== career story ==== the magazine / billboard picture of a cover photo challenge
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
@@ -3947,7 +3948,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         if(mission_host&&session.career_progress)mission_host->restore_career(*session.career_progress);
         // ==== missions ==== follow the leader: the accepted challenge's retail AI lines, the leader's recent positions (the
         // --mission-follow-diag trail), the bail edge and the follow-indicator request last reported.
-        std::optional<lw::ChallengeLines> rider_lines;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
+        std::optional<lw::ChallengeLines> rider_lines;std::optional<lw::RaceRoutes> race_routes;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
         std::uint64_t leader_accepts=0,leader_follow_next=0;float leader_start_countdown=0.f;std::optional<lw::ChallengeLines> leader_lines;std::deque<std::array<float,3>> leader_trail;
         bool leader_wiping=false;std::optional<int> leader_indicator;
         ftl_ribbon::Trail ftl_trail;ftl_ribbon::Style trail_style;bool trail_textures=false; // ==== missions ==== follow trail
@@ -9896,7 +9897,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     for(const int landed:lw_system->take_rider_landings())if(challenge_bridge&&challenge_bridge->running())challenge_bridge->rider_landed(landed); // ==== career story ==== the score model lands with the rider
                     if(challenge_bridge&&challenge_bridge->running()&&active&&!follow){
                         if(rider_accepts!=mission_host->accepts()){rider_accepts=mission_host->accepts();
-                            lw_system->stop_riders();challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();
+                            lw_system->stop_riders();challenge_bridge->clear_riders();race_routes.reset();rider_lines.reset();rider_failed.clear();
                             if(options.game_big_dir)try{rider_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception&){}
                             if(rider_lines)std::cout<<"CHALLENGE_RIDER "<<active->id<<": "<<rider_lines->routes.size()<<" AI path chain(s), "<<active->start_slots.size()<<" start slot(s)"<<std::endl;}
                         for(auto& teleport:challenge_bridge->take_ai_teleports())rider_places[teleport.id]=std::move(teleport);
@@ -9934,7 +9935,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                         const auto head=lw::sample_path(rider_lines->lines.paths[rider_lines->routes[k].front()],0.f).position;
                                         const float dx=head[0]-spot[12],dy=head[1]-spot[13],dz=head[2]-spot[14],d=dx*dx+dy*dy+dz*dz;
                                         if(d<best_d){best_d=d;best=k;}}
-                                    std::vector<const lw::AiPath*> route;for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
+                                    std::vector<const lw::AiPath*> route;
+                                    if(!challenge_bridge->race_points("SplitTimeTriggers").empty()){ // ==== races ==== TU3's path choice (race_routes.hpp)
+                                        if(!race_routes)race_routes.emplace(*rider_lines,static_cast<std::uint32_t>(lab.ticks()));
+                                        route=race_routes->plan(id,{spot[12],spot[13],spot[14]},{spot[8],spot[9],spot[10]});
+                                    }else for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
                                     // ==== career story ==== a CONTEST rider rides on when his line ends (npc-animation-review.md finding 3:
                                     // riders on a one-path chain rode about 20 s and stood still for the rest of the 90 s round): the route
                                     // goes on with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's
@@ -9965,7 +9970,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             lw_system->pin_rider(id,challenge_bridge->pinned(id)||!challenge_bridge->path_started(id));
                             if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]});
                         }
-                    }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();rider_lines.reset();rider_accepts=~0ull;}
+                    }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();race_routes.reset();rider_lines.reset();rider_accepts=~0ull;}
 #endif
                 }
                 { // ==== skate.Park ==== the park's teleporters (block E -> 8286D6E8) whenever the park's slots change (load, edit, reload)
