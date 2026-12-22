@@ -19,6 +19,7 @@
 //                                             people (they also knock the world script's first people down), cars, objects, push (score x 100;
 //                                             pushes: how often), tweak (0..3; 4: each in turn), gesture (1); line=1: a landed
 //                                             line of that length instead of a bail. Prints what completed
+//        [--stored 1|2]                       the career already has the challenge Owned (1) / Killed (2): a Kill It replay
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
@@ -55,7 +56,7 @@ int main(int argc, char** argv) try {
     }
     const std::filesystem::path data = argv[1];
     const std::string id = argv[2];
-    int frames = 1800;
+    int frames = 1800, stored = 0;
     bool trace = false, no_dlc = false;
     float leader_distance = 5.f;
     std::multimap<int, int> forces;
@@ -95,6 +96,7 @@ int main(int argc, char** argv) try {
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
         else if (arg == "--expect") expect = next();
+        else if (arg == "--stored") stored = std::atoi(next().c_str());
         else if (arg == "--force") {
             const auto spec = next();
             const auto colon = spec.find(':');
@@ -276,6 +278,7 @@ int main(int argc, char** argv) try {
     // Content-browser admission: any challenge can be signed up for, whatever the career has unlocked.
     viewer::host::MissionHost host(catalog, std::filesystem::path{}, id, mission->district, true, false);
     viewer::host::ChallengeBridge bridge(db, catalog, host, trace);
+    bridge.completion_type = [&](std::string_view) { return stored; };
     // The sign-up poster when the host has one for it; else started as the Challenge Map / a Retry starts it.
     bool accepted = false;
     try {
