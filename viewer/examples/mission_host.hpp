@@ -653,11 +653,12 @@ public:
             // retail Int16 field and constructor default. Do not infer checkbox/fraction layout
             // from FTL, Photo, Film or any mission ID.
             model.checkbox_rows.push_back(mission->objectives[index].checkbox_row);
+            model.fractions.push_back({runtime_->group_fraction(kill_it_replay_?1:0,place),mission->objectives[index].fraction_total});
         }
         // ==== career story ==== the retail graph's score HUD (HUD2 DPO and leaderboard components: the 1-Up's leader / run score and
         // letters, an accumulation target, contest standings) as plain rows of this box until those HUD movies are ported (HOST).
         for(const auto& row:graph_rows_){
-            model.objectives.push_back(row);model.completed.push_back(false);model.states.push_back(3);model.active_rows.push_back(true);model.checkbox_rows.push_back(false);}
+            model.objectives.push_back(row);model.completed.push_back(false);model.states.push_back(3);model.active_rows.push_back(true);model.checkbox_rows.push_back(false);model.fractions.emplace_back();}
         return model;
     }
     assets::HudDistanceModel distance_hud_model()const{

@@ -82,6 +82,7 @@ struct HudObjectiveModel {
     std::vector<bool> completed;
     std::vector<bool> active_rows;
     std::vector<bool> checkbox_rows;
+    std::vector<std::pair<int, int>> fractions; // n and N of an "n/N" row; N 0: none
     std::vector<int> states;      // ==== career chain ==== per row: the APT kObjective_* value (SUCCESS 1, INACTIVE 2, ACTIVE 3, DISABLED 4, FAIL 0); empty = derive
     bool skatepark_tutorial{};    // Mission.IsInSkateParkTutorial
 };

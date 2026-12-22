@@ -7,6 +7,8 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
+#include <utility>
 namespace skate3::assets {
 HudCentralScreen::HudCentralScreen(std::shared_ptr<const AptMovieContext> movie) : movie_(std::move(movie)) {
     if (!movie_) throw std::runtime_error("Original hudcentral movie missing");
@@ -145,16 +147,27 @@ void HudObjectiveScreen::set_model(HudObjectiveModel model) {
     const bool changed = model.visible != model_.visible || model.activity_title != model_.activity_title ||
         model.activity_type != model_.activity_type || model.objectives != model_.objectives ||
         model.completed != model_.completed || model.active_rows != model_.active_rows ||
-        model.checkbox_rows != model_.checkbox_rows || model.states != model_.states || model.skatepark_tutorial != model_.skatepark_tutorial;
-    model_ = std::move(model);
+        model.checkbox_rows != model_.checkbox_rows || model.states != model_.states || model.fractions != model_.fractions ||
+        model.skatepark_tutorial != model_.skatepark_tutorial;
+    const auto before = std::exchange(model_, std::move(model));
     if (!changed) return;
     if (!model_.visible) {
         if (initialized_) state(2); // movie-owned outro
         initialized_ = false;
     } else {
         if (!initialized_) state(1); // retail introCycle: the screen manager sends this on entry.
-        state(100); // original movie: Show + SetupObjectives
-        if (!model_.objectives.empty()) state(4); // original movie: populate objective row zero
+        if (!initialized_ || model_.objectives != before.objectives) state(100); // Show + SetupObjectives: every row from the start
+        else { // the filler 0x82664CC8: 4 + row for a row whose state changed (its animation and sound), then every row's text
+            const auto row = [](const HudObjectiveModel& m, std::size_t i) {
+                return std::tuple(i < m.states.size() ? m.states[i] : -1, i < m.completed.size() && m.completed[i], i < m.active_rows.size() && m.active_rows[i]);
+            };
+            for (std::size_t i = 0; i < model_.objectives.size() && i < 4; ++i) {
+                if (i < model_.fractions.size() && i < before.fractions.size() && model_.fractions[i].first == before.fractions[i].first + 1)
+                    sounds.push_back("FE sound 0x1B560B43"); // PlayMenuSound: the count went up by one
+                if (row(model_, i) != row(before, i)) state(4 + static_cast<int>(i));
+            }
+            state(3);
+        }
         initialized_ = true;
     }
 }
@@ -217,7 +230,11 @@ AptValue HudObjectiveScreen::invoke(const AptValue& object, std::string_view met
         if (method == "Objective_GetObjectiveTitle")
             return AptValue::of(index >= 0 && static_cast<std::size_t>(index) < model_.objectives.size()
                 ? model_.objectives[static_cast<std::size_t>(index)] : std::string{});
-        if (method == "Objective_GetObjectiveValue") return AptValue::of("");
+        if (method == "Objective_GetObjectiveValue") {
+            const auto row = static_cast<std::size_t>((std::max)(index, 0));
+            if (row >= model_.fractions.size() || model_.fractions[row].second == 0) return AptValue::of("");
+            return AptValue::of("#" + std::to_string(model_.fractions[row].first) + "/" + std::to_string(model_.fractions[row].second));
+        }
         // The retail movie selects its checkbox timeline for a truthy type.
         if (method == "Objective_GetObjectiveType")
             return AptValue::of(index >= 0 && static_cast<std::size_t>(index) < model_.checkbox_rows.size() &&
