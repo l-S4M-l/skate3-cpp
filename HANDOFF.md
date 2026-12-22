@@ -42,6 +42,10 @@ RETAIL FIXES FROM THE COMMUNITY EDITION (2026-12-22, local branch `retail-fixes-
 - FOLLOW-UP (older than this work): a hidden run from the build folder finds the old `G:/Skate 3 recomp/private/skater-skinned.s3skater`
   (resolve_demo_asset climbs 8 folders), skips the default skater and stops with "Living world actors need the skinned character". Copy
   the exe elsewhere, or drop that converted-file check in launch_player_skater.
+- FOLLOW-UP (older than this work, S3CE has it too): with no prepared game files above the current folder and no SKATE3_FILES, the dev exe dies
+  silently (0xC0000409) instead of saying "put them in 'skate 3 files' and run SETUP.cmd": game_files.hpp executable_dir() calls
+  _get_wpgmptr, which aborts in a program with a narrow main (a six-line test program does the same). VIEW_SKATER.cmd is fine when the files
+  are set up: the same exe started from the repo folder without the variable ran clean.
 
 RELEASE v0.1.3 ON GITHUB (2026-12-20; user: "make a build of skate cpp put it in its releases, v0.1.3 ... use skate.3.exe and have it
   have the skate 3 icon like we do for S3CE skate exe"; first release of l-S4M-l/skate3-cpp, which had no releases or tags before).
