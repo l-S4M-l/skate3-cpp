@@ -491,6 +491,11 @@ IPOD list (8302E108 ids / 8302E048 names) is the right order, checked against th
   Player mode (TU3 hook 8249A7E8 checks state 7 only; whether free-skate songs raise it is UNKNOWN), 5 s then the
   outro. HOST glue: the movie's chyron class gets no instance in the port's Apt player (mThis / mScreen
   undefined), so the host plays the movie's own intro / shown / outro labels and sets its three text fields.
+  Long lines (2026-12-08, user: "make the text not extend out the edge instead do the ..."): the class's FixUpString /
+  FixUpSmallString (RECOVERED from the movie's ActionScript: artist through mcChyron.testlength against artist._width, title
+  and album through testlengthsmall against song._width; drop the last character and add "..." while the measuring field,
+  autoSize left, is at least as wide) are done by the host too (`hud_central.cpp` fix_up_string), which empties and hides the
+  measuring field once it has measured.
 - Contacts (commit 63d0e11): take-off / landing Splices now follow their MixMap outputs per frame (pop 2, scrape
   7, ollie L4 12, land L4 13) with TU3's DMix triggers. Pop and take-off roll render. Ollie / land L4 stay at 0:
   RECOVERED their outputs are tied to SFXObj_Music (MixMap 0x40000010; in3 special audio state gives a -84 dB
