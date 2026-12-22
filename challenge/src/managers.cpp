@@ -1296,7 +1296,7 @@ void Managers::bind_modes() {
     forward("SequenceConnector", "SetContestRound");
 
     // ---- Trick (the scoring module's state for a player): the game answers; without it "nothing" (false / 0 / nil).
-    for (const char* name : {"IsSkaterInAir", "IsInSequence", "IsWipingOut", "IsInAirWithValidLaunchTrick", "IsDoingTrick"}) ask("Trick", name, false);
+    for (const char* name : {"IsSkaterInAir", "IsInSequence", "IsInManual", "IsWipingOut", "IsInAirWithValidLaunchTrick", "IsDoingTrick"}) ask("Trick", name, false);
     for (const char* name : {"GetNumTrickType", "GetCompletedAirDegreesOfSpin", "GetCompletedAir180Count", "GetCompletedAirNumFlips", "GetCompletedAirHeight",
                              "GetCompletedAirTime", "GetCompletedAirGrabTime", "GetCompletedAirHorizontalDistance", "GetCompletedGrindDistance", "GetCompletedSequenceGrindDistance",
                              "GetCompletedSequenceScore", "GetHOMScore", "GetTrickTypeFromScorableID"})

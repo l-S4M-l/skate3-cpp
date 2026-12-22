@@ -39,6 +39,7 @@ struct GameplayTelemetry {
     float manual_length = 0, manual_time = 0, grind_length = 0, current_spin_degrees = 0;
     std::optional<float> grind_finished_length, sequence_points;
     bool air_finished = false; float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0;
+    float board_speed = 0; // ==== own the lot ==== |deck velocity|, m/s (PhysOut SkateboardMotion +160: cMsgSkaterMoving)
 };
 // ==== career chain ==== what the park / DMO natives read, refreshed by the viewer every tick (HOST adapters over the port's own
 // park editor, live props and grind owner; the native calls themselves are the retail scripts').
@@ -856,6 +857,7 @@ public:
             for(const auto& m:catalog_.missions)if(m.spot_trigger_volume_id&&iequals(m.district,active_district_)&&!retail_career_->discovered(m.id))
                 for(const auto& v:m.volumes)if(v.id==*m.spot_trigger_volume_id&&v.supported&&v.overlaps(point,point,0.3f,0.5f,1.74f)){retail_career_->discover(m.id);break;}
         entries_.update(point);last_point_=point;
+        if(telemetry)skater_now_={telemetry->off_board,telemetry->in_sequence,telemetry->manualing,telemetry->board_speed};
         if(photographer_&&!photographer_option()){photographer_.reset();++photographer_version_;} // the challenge ended: he leaves
         const auto* was=teleport_nearby_;teleport_nearby_=nullptr;
         if(!runtime_&&!modal())for(const auto& m:catalog_.missions){
@@ -1084,6 +1086,9 @@ public:
     GraphFeed take_graph_feed(){return std::exchange(graph_feed_,{});}
     void set_graph_distance_meter(bool visible){graph_distance_meter_=visible;} // HUD2.Show(group, DistanceMeter, on) of the retail graph
     bool wiping()const{return wiping_;}
+    // ==== own the lot ==== what the player is doing now (the last step's telemetry), for the graphs' messages and Trick queries.
+    struct SkaterNow{bool off_board{},in_sequence{},manualing{};float board_speed{};};
+    const SkaterNow& skater_now()const{return skater_now_;}
     std::uint64_t objective_tick()const{return last_tick_;}
     // The graph's HUD timer (HUD2.StartTimer on a ChallengeTimer): what hud2/hudtimer shows; reaching zero plays fe timer_end.
     void set_graph_timer(std::optional<float> seconds){
@@ -1157,6 +1162,7 @@ public:
 private:
     bool retail_graph_{},leader_arrival_{},graph_distance_meter_{},wipeout_over_seen_{};
     GraphFeed graph_feed_;
+    SkaterNow skater_now_;
     std::optional<RetailCareer> retail_career_;
     bool graph_flow_{};
     std::vector<std::string> graph_rows_;

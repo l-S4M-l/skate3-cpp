@@ -666,6 +666,9 @@ public:
             const auto it = ai_sequence_score_.find(skater);
             return challenge::Value{it == ai_sequence_score_.end() ? 0.f : it->second};
         }
+        // ==== own the lot ==== PhysOut's in-sequence flag (8283CAC0) and a manual among the scorables being done (8283CBB8)
+        if (r.name == "Trick.IsInSequence" && integer(r, 0) <= 0) return challenge::Value{host_.skater_now().in_sequence};
+        if (r.name == "Trick.IsInManual" && integer(r, 0) <= 0) return challenge::Value{host_.skater_now().manualing};
         if (r.name == "Trick.GetCompletedSequenceGrindDistance") return challenge::Value{last_sequence_grind_};
         // Trick.GetNumTrickType(id, Trick.eTrickType): how many tricks of that type the skater's sequence holds (the contest's
         // grind / grab rounds zero a sequence without one). A model contestant's sequence is of the round's type. The player:
@@ -805,6 +808,7 @@ private:
     std::optional<EndDialog> end_dialog_;
     std::string last_modified_;
     bool sim_paused_{}, pause_menu_{true}, placed_{}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
+    bool was_off_board_{}, was_stopped_{}; // ==== own the lot ==== the last cMsgSkaterOffboard / cMsgSkaterMoving sent
     std::map<std::pair<int, std::uint64_t>, bool> inside_; // (skater, volume): inside the challenge's trigger volumes
     int camera_skater_{};
     std::set<int> rider_landed_, contest_ridden_; // riders that landed a line this tick / in this round
@@ -1610,6 +1614,17 @@ private:
         if (feed.wipeout_over) runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", 0.f}}});
         if (feed.set_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgSetMarker"), {{"PlayerID", 0.f}}});
         if (feed.use_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgUseMarker"), {{"PlayerID", 0.f}}});
+        // ==== own the lot ==== cMsgSkaterOnboard (E63BD84D) / cMsgSkaterOffboard (13A63736): the edges of being on the board
+        // (RECOVERED 82DF1630..16A8); then cMsgSkaterMoving (4E787322) when the deck's speed crosses 1.2 m/s (RECOVERED
+        // 82DF1B88..1C94, the constant 821659F4). The Own the Lot survival graph runs on them.
+        const auto& now = host_.skater_now();
+        if (now.off_board != was_off_board_)
+            runtime_.post(challenge::Message{challenge::hash32(now.off_board ? "cMsgSkaterOffboard" : "cMsgSkaterOnboard"), {{"PlayerID", 0.f}}});
+        was_off_board_ = now.off_board;
+        if (const bool stopped = now.board_speed < 1.2f; stopped != was_stopped_) {
+            runtime_.post(challenge::Message{challenge::hash32("cMsgSkaterMoving"), {{"PlayerID", 0.f}, {"IsMoving", !stopped}}});
+            was_stopped_ = stopped;
+        }
         // cMsgTriggerEnterCollision / cMsgTriggerExitCollision {VolumeID, PlayerID}: the leader (AI 1) reaching FTLEndVolume, the
         // player crossing the challenge's boundary volumes (a point in the authored box stands in for the physics trigger).
         const auto* mission = host_.active_mission();
