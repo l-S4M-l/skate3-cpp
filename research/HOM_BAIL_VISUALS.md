@@ -74,26 +74,37 @@ curve +2340. Type: <recipe>.E356ED00ABF1D7F0 -> scoring_entities.8B670C504A363A7
 Port: hom_entities.hpp, hom_bail.hpp.
 
 **Owned and Killed.** Two objective groups; the Killed group's own list is stricter (below). There is no loss: a bail under the target leaves the
-mission running until the player quits (abandoned). hom_ind_01 (graph hall_of_meat_sp) has a single score, 5101.
+mission running until the player quits (abandoned). hom_ind_01 (graph hall_of_meat_sp) has a single score, 5101; its group comes from the plain
+Objectives list (Objectives.MakeObjectives, challenge_running/stateenter f3331d66). hom_dwtn_05 calls itself a placeholder in its own title and text.
+
+**After a bail (R).** hom_challenge run_challenge/wipeoutover 311e3918 (and timerexpired 60b75188, out of bounds) calls AI.RepositionAI: the
+player goes back to the start and no objective is reset, so points, bones and people add up over the bails. The host used to restart the
+objectives there. contest_shared run_round/wipeoutover e8bc510a has the same call.
+
+**Results (R).** results/stateenter a1f635de: menu type 6, one row with the points from calculate_scores and the time from the run's timer
+(Results_SetPlayerData, Results_SetPlayerTime), columns rank / name / objectives / time, options 10 (continue) and 11 (retry). The graph's
+HighestScore takes Trick.GetHOMScore = the bail that just ended (HOM manager +28). An Owned group ends the run 0.5 s later, unless the career
+already has the mission Owned or Killed (Progression.GetChallengeCompletionType 828384A8): then only the Killed group ends it. The career is
+written at `complete`, so after a direct Retry the graph still aims at Owned; the port's objective card then lists Kill It (older, all families).
 
 | mission | Owned | Killed |
 |---|---|---|
 | dwtn_01, dwtn_05, univ_05, univ_06 | bail through volumes | more / other volumes |
 | dwtn_02 | two volumes | 3 objects hit |
 | dwtn_03 | bones and score steps | 300,000 |
-| dwtn_04 | push-offs over the awnings | 80,000 bail |
+| dwtn_04 | a bail over all four awnings | push-offs off three of them and an 80,000 bail |
 | dwtn_06 | 200,000 through the hoop | 275,000 and the four tweaks |
 | dwtn_07, dwtn_08 | volumes | dwtn_08: each bail 40,000 |
 | dwtn_09 | the reporter knocked down | and 3 broken bones |
 | indu_01 | a vehicle hit | torpedo, then a vehicle within 30 ticks |
 | indu_02 | 1 commuter down | 2 commuters |
-| indu_03 | one step | 1,000,000, 50 / 75 bones, 3 / 6 push-offs, 13 / 20 s, tweaks, a hand gesture |
+| indu_03 | 1,000,000 in all, a 90,000 bail, 50 bones, 3 push-offs, 13 s, all 4 tweaks, a hand gesture, seven spots | the same with a 110,000 bail, 75 bones, 6 push-offs, 20 s |
 | indu_04, indu_05 | 12 s | 18 s |
 | indu_06 | 5 objects | 8 objects |
 | indu_07 | 50,000 | 90,000 |
 | indu_08 | volumes | 5 broken bones |
 | univ_01 | cannonball and push-off | 50,000 |
-| univ_02 | tweaks into volumes | more of them |
+| univ_02 | five volumes from the tower | the same in the right tweak |
 | univ_03 | 100,000 | 200,000 and 20 broken bones |
 | univ_04 | tutorial: triggers and sticks | |
 | univ_07 | 150,000 | 200,000 and the 6 pillars |
@@ -125,5 +136,6 @@ ran out at 0; they bail now.
 
 ## Tests
 
-`party_play_hom_dwtn_01_won` / `_lost` (skate3_challenge_lab), `challenge_bridge_hom_*` (skate3_challenge_bridge_check --bail),
-`hom_bail_bonus`, skate3_mission_tests.
+`party_play_hom_dwtn_01_won` / `_lost` (skate3_challenge_lab), `challenge_bridge_hom_*` (skate3_challenge_bridge_check --bail: indu_07 short /
+owned / killed, indu_02, dwtn_03), `hom_bail_bonus`, skate3_mission_tests. With fed bails 24 of the 26 missions end Owned or Killed; hom_univ_06
+and hom_univ_08 need their rounded trigger volumes (drop_volume_1, rock_3_volume_1), which this branch cannot read yet.
