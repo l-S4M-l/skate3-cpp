@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The career host (viewer/examples/retail_career.hpp) on the retail progression graphs, without the renderer: the order the
+// story's scenes and the reward screens come in.
+//
+//   skate3_retail_career_tests <game data folder>
+#include "retail_career.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+
+using skate3::viewer::host::RetailCareer;
+
+namespace {
+void check(bool ok, const char* what) {
+    if (ok) return;
+    std::fprintf(stderr, "FAILED: %s\n", what);
+    std::exit(1);
+}
+// The graphs run on; a yes / no question gets `yes`, a Skate 101 note is closed. How many questions there were.
+int answer(RetailCareer& career, bool yes) {
+    int asked = 0;
+    for (int i = 0; i < 2000; ++i) {
+        career.update();
+        if (const auto popup = career.take_popup()) {
+            asked += popup->yes_no;
+            career.popup_closed(popup->yes_no, yes);
+        } else if (!career.progression().busy()) break;
+    }
+    check(!career.progression().busy(), "the progression graphs come to an end");
+    return asked;
+}
+} // namespace
+
+int main(int argc, char** argv) try {
+    if (argc < 2) return std::fputs("usage: skate3_retail_career_tests <game data folder>\n", stderr), 2;
+    const skate3::assets::ChallengeDb db(std::filesystem::path(argv[1]) / "big" / "db.big", {});
+    const auto career_of = [&] {
+        auto career = std::make_unique<RetailCareer>(db, std::vector<std::filesystem::path>{});
+        career->interactive_popups = true;
+        return career;
+    };
+
+    // ---- deferred scenes come after the reward screens, then what follows them
+    auto story = career_of();
+    story->begin(std::nullopt);
+    answer(*story, false);
+    check(!story->tail_pending(), "a new career starts with nothing to show");
+    for (const char* id : {"ftl_univ_02", "photo_univ_08", "film_univ_05"}) {
+        story->complete(id, false);
+        answer(*story, false);
+        check(story->tail_pending() && story->rewards_due(), "a completion waits for its reward screens");
+        check(!story->take_event_movie() && !story->take_event_teleport(), "nothing is played before them");
+        story->shown_rewards_done();
+        check(!story->rewards_due(), "the reward screens are over");
+    }
+    check(story->take_event_movie() == "nis:02_Reda_Passes_Baton", "then Reda passes the baton");
+    check(!story->take_event_movie(), "(the teleport is next)");
+    check(story->take_event_teleport().has_value() && !story->tail_pending(), "and the player is put at the next start");
+    check(story->pending_auto_signup() == "ftl_univ_03", "with its sign-up");
+
+    // ---- executed scenes come before them: a billboard is unveiled when its photo is done
+    const auto skip_scenes = [&] {
+        story->shown_rewards_done();
+        while (story->take_event_movie() || story->take_event_teleport()) {}
+    };
+    for (const char* id : {"ftl_univ_03", "film_univ_09", "film_skpk_univ_01", "photo_univ_05", "photo_univ_02"}) {
+        story->complete(id, false);
+        if (std::string_view(id) == "photo_univ_02") story->rewards(15000, 0, 0); // the first milestone
+        answer(*story, false);
+        skip_scenes();
+    }
+    check(story->pending_auto_signup() == "photo_anyw_11", "the first milestone leads to the billboard photo");
+    story->complete("photo_anyw_11", false);
+    answer(*story, false);
+    check(story->rewards_due() && story->take_event_teleport().has_value() && story->take_event_movie() == "nis:billboard_1", "the billboard comes before the reward screens");
+
+    std::puts("retail career tests passed");
+    return 0;
+} catch (const std::exception& error) {
+    std::fprintf(stderr, "ERROR: %s\n", error.what());
+    return 1;
+}

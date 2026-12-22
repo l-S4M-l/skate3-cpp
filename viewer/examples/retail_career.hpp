@@ -5,8 +5,8 @@
 // completed and reports completions (MissionHost::RetailCareer hooks); the save keeps using the snapshot form
 // (viewer/examples/career_save.hpp), with the id names taken from the database instead of converted lists.
 //
-// HOST gaps, logged when they happen: the progression graphs' presentation events (cutscenes, movies, teleports, the map
-// tutorial: `CAREER_EVENT`) and the Skate 101 popup are not shown yet and finish at once.
+// To a graph its presentation events (cutscenes, movies, teleports, the map tutorial: `CAREER_EVENT`) end at once; the game
+// shows them one after the other when the graphs are done (tail_pending).
 #pragma once
 #include "career_save.hpp"
 #include "mission_host.hpp"
@@ -15,6 +15,7 @@
 #include "skate3/challenge/progression.hpp"
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -98,7 +99,8 @@ public:
             std::cout << ' ' << (item ? std::string(challenge::Progression::unlock_category_name(item->category)) + ":" + item->name : progression_.name_of(key));
         }
         std::cout << std::endl;
-        settle(); // the completion's graphs (their events finish at once for now)
+        settle(); // the completion's graphs
+        rewards_due_ = true;
         return before == challenge::Progression::kNotCompleted || (killed && before == 0);
     }
     // RewardData totals of the save (board sales, cash balance, lifetime cash) into the board-sales / cash triggers.
@@ -111,36 +113,40 @@ public:
     }
     std::optional<std::string> pending_auto_signup() const { return auto_signup_; }
     void consume_auto_signup() { auto_signup_.reset(); }
-    // Events type 8 of the progression graphs: where the story puts the player (a locator name and a world collection name).
-    struct EventTeleport { std::string locator, world; };
-    std::optional<EventTeleport> take_event_teleport() {
-        drain_teleports();
-        return std::exchange(event_teleport_, std::nullopt);
-    }
-    // The story's presentations in the order the graphs asked for them: Events type 64 movies (fe_movie record names), type 5
-    // cutscenes ("nis:<scene>") and type 8 teleports ("tp:<locator>|<world>"). A teleport ends the pass: the movies and
-    // cutscenes before it have played, the game applies it (take_event_teleport), and what follows plays after the arrival
-    // (events_held; TU3 runs the events one after the other, e.g. the movie skate_park_flyby, the teleport back to University,
-    // then the cutscene 04_Meet_Photographers there).
+    // ---- The story's presentations, one after the other. TU3's order after a completion (827CF570, 827CD298, 827C5B68): when the
+    // graphs are idle, what they executed (Events.ExecuteEvents), then the reward screens, then what they
+    // deferred (Events.DeferEvents), then the auto sign-up. What is deferred without a completion waits for the next one.
+    bool tail_pending() const { return rewards_due_ || !events_.empty(); }
+    bool rewards_due() const { return rewards_due_; } // a completion's reward screens have not been shown yet
+    // The next one: an Events type 64 movie (fe_movie record name), a type 5 cutscene ("nis:<scene>") or the map tutorial ("mapt:").
+    // None when a teleport comes first.
     std::optional<std::string> take_event_movie() {
-        if (drain_teleports()) return std::nullopt;
-        if (event_movies_.empty()) return std::nullopt;
-        auto name = std::move(event_movies_.front());
-        event_movies_.erase(event_movies_.begin());
+        if (events_.empty() || events_.front().starts_with("tp:")) return std::nullopt;
+        auto name = std::move(events_.front());
+        events_.erase(events_.begin());
         return name;
     }
-    bool events_held() const { return held_ && !event_movies_.empty(); } // presentations wait behind a teleport
-    void release_events() { held_ = false; }
-    // A presentation (movie, cutscene, teleport) is still queued: a sign-up poster waits for them.
-    bool events_pending() const { return !event_movies_.empty() || event_teleport_.has_value(); }
+    // Type 8: where the story puts the player (a locator name and a world collection name), when that comes next; the last of a run of them.
+    struct EventTeleport { std::string locator, world; };
+    std::optional<EventTeleport> take_event_teleport() {
+        std::optional<EventTeleport> out;
+        while (!events_.empty() && events_.front().starts_with("tp:")) {
+            const auto entry = events_.front().substr(3);
+            events_.erase(events_.begin());
+            const auto bar = entry.find('|');
+            out = EventTeleport{entry.substr(0, bar), entry.substr(bar + 1)};
+        }
+        return out;
+    }
     // The cutscenes still queued (their cast is loaded with the world).
     std::vector<std::string> queued_scenes() const {
         std::vector<std::string> out;
-        for (const auto& entry : event_movies_)
-            if (entry.starts_with("nis:")) out.push_back(entry.substr(4));
+        for (const auto* list : {&events_, &deferred_})
+            for (const auto& entry : *list)
+                if (entry.starts_with("nis:")) out.push_back(entry.substr(4));
         return out;
     }
-    void queue_event_movie(std::string name) { event_movies_.push_back(std::move(name)); } // the --play-movie test hook
+    void queue_event_movie(std::string name) { events_.push_back(std::move(name)); } // the --play-movie test hook
     // The rewards the progression saved to show on their own pages (RewardTracker +8: Unlock.UnlockProgressionReward(name,
     // true), the board-sales milestones), as the milestone unlock screen reads them; cleared when that screen is done
     // (0x827CD150's last branch).
@@ -150,7 +156,12 @@ public:
             if (auto reward = progression_.reward(key)) out.push_back(std::move(*reward));
         return out;
     }
-    void shown_rewards_done() { progression_.clear_pending_rewards(); }
+    void shown_rewards_done() { // the reward screens are over: what the graphs deferred comes next (827CD298)
+        progression_.clear_pending_rewards();
+        rewards_due_ = false;
+        events_.insert(events_.end(), std::make_move_iterator(deferred_.begin()), std::make_move_iterator(deferred_.end()));
+        deferred_.clear();
+    }
     // The teammates the story signed that have not had their screen yet (RewardTracker +24) and the team's size.
     int pending_teammates() const { return static_cast<int>(progression_.tracker.teammates); }
     int team_size() const { return progression_.teammates; }
@@ -158,6 +169,7 @@ public:
         count = count < 1 ? 1 : count > 4 ? 4 : count;
         progression_.tracker.teammates = count;
         if (progression_.teammates < count + 1) progression_.teammates = count + 1;
+        rewards_due_ = true;
     }
     // ---- Own the Spot discovery (TU3 cChallengeOtsDiscoveryManager). The spots are not activated by the progression: they
     // are offered once discovery is allowed (Discovery.AllowDiscovery, the action after photo_anyw_11_complete) and the player
@@ -205,7 +217,7 @@ public:
         }
         return true;
     }
-    void test_show_reward(std::string_view name) { progression_.tracker.shown.push_back(assets::attrib_hash64(name)); } // the --test-milestone hook
+    void test_show_reward(std::string_view name) { progression_.tracker.shown.push_back(assets::attrib_hash64(name)); rewards_due_ = true; } // the --test-milestone hook
     // The end screen's More Activities (825F13F8 case 18): SignUp.SetAutoSignUp(<the activity's lot>).
     void request_auto_signup(std::string id) { auto_signup_ = std::move(id); std::cout << "CAREER auto sign-up " << *auto_signup_ << " (More Activities)" << std::endl; }
     Snapshot snapshot() const {
@@ -283,34 +295,33 @@ public:
             return;
         }
         if (r.name == "Events.ExecuteEvents" || r.name == "Events.DeferEvents") { // ([id,] "graph/state", then {type, arg1, arg2} per event)
-            std::size_t at = r.name == "Events.ExecuteEvents" ? 1 : 0;
-            const auto where = text(at++);
+            const bool deferred = r.name == "Events.DeferEvents";
+            std::size_t at = deferred ? 0 : 1;
+            const auto where = text(at++) + (deferred ? " (after the rewards)" : "");
+            auto& queue = deferred ? deferred_ : events_;
             for (; at + 2 < r.args.size(); at += 3) {
-                // Type 8: teleport the player to a locator of a world (after the NIS / movie of the same list). The game applies the
-                // last one once the end screen is left (take_event_teleport); the others are not presented yet and finish at once.
+                // Type 8: teleport the player to a locator of a world.
                 // Type 64: a movie (FMV 822FFF70: FrontEndState_MoviePlayer::mMovieKey = hash64(arg1), an fe_movie record).
                 if (number(at) == 64) {
-                    event_movies_.push_back(text(at + 1));
+                    queue.push_back(text(at + 1));
                     std::cout << "CAREER_EVENT " << where << " movie " << text(at + 1) << std::endl;
                     continue;
                 }
-                // Type 5: an in-engine cutscene (NIS; RunBasicNIS 0x8285E968, the scene named in scene_000.bin / ice_000.bin). It
-                // joins the movie queue in order, as "nis:<scene>".
+                // Type 5: an in-engine cutscene (NIS; RunBasicNIS 0x8285E968, the scene named in scene_000.bin / ice_000.bin).
                 if (number(at) == 5) {
-                    event_movies_.push_back("nis:" + text(at + 1));
+                    queue.push_back("nis:" + text(at + 1));
                     std::cout << "CAREER_EVENT " << where << " cutscene " << text(at + 1) << std::endl;
                     continue;
                 }
                 // Type 68: ShowMapTutorial (RECOVERED, menu-tutorial-tsm-report.md: photo_univ_05_stategraph/initial, the only one in the
-                // career): FE state 71 FrontEndState_MapTutorial -> screen 99 FMV_tutorial_map = tutorial_videos/map_tutorial. In order
-                // with the movies, as "mapt:".
+                // career): FE state 71 FrontEndState_MapTutorial -> screen 99 FMV_tutorial_map = tutorial_videos/map_tutorial.
                 if (number(at) == 68) {
-                    event_movies_.push_back("mapt:");
+                    queue.push_back("mapt:");
                     std::cout << "CAREER_EVENT " << where << " map tutorial (tutorial_videos/map_tutorial)" << std::endl;
                     continue;
                 }
                 if (number(at) == 8) {
-                    event_movies_.push_back("tp:" + text(at + 1) + "|" + text(at + 2)); // in order with the movies / cutscenes
+                    queue.push_back("tp:" + text(at + 1) + "|" + text(at + 2));
                     std::cout << "CAREER_EVENT " << where << " teleport to " << text(at + 1) << " in " << text(at + 2) << std::endl;
                     continue;
                 }
@@ -335,27 +346,13 @@ private:
     CareerNames names_;
     bool begun_{};
     std::optional<std::string> auto_signup_;
-    std::optional<EventTeleport> event_teleport_;
-    bool held_ = false;
-    // The teleports at the head of the queue become the teleport to apply (the last of a run of them, as before).
-    bool drain_teleports() {
-        bool any = false;
-        while (!event_movies_.empty() && event_movies_.front().starts_with("tp:")) {
-            const auto entry = event_movies_.front().substr(3);
-            event_movies_.erase(event_movies_.begin());
-            const auto bar = entry.find('|');
-            event_teleport_ = EventTeleport{entry.substr(0, bar), bar == std::string::npos ? std::string() : entry.substr(bar + 1)};
-            any = true;
-        }
-        if (any) held_ = !event_movies_.empty();
-        return any;
-    }
+    std::vector<std::string> events_, deferred_; // to show now / after the next reward screens
+    bool rewards_due_ = false;
     bool discovery_allowed_ = false;
     std::set<std::uint64_t> discovered_; // attrib_hash64(challenge name)
     std::vector<Popup> popups_;
     std::vector<bool> yes_no_answers_;
     int pending_yes_no_ = 0, pending_101_ = 0, skate101_closed_ = 0;
-    std::vector<std::string> event_movies_;
     std::vector<Unlock> new_unlocks_;
 
     static std::string name(const std::unordered_map<std::uint64_t, std::string>& by_id, std::uint64_t key) {

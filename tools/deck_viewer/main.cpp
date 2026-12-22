@@ -3932,7 +3932,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // min(frames / count, 1); tKilledItEffect (challenge_local_data 5A3736171601C40C) = (saturation 0.2, add -0.4, contrast 1.5,
         // count 15) in all 492 records that author it.
         std::optional<unsigned> killed_it_effect_frames;
-        std::optional<assets::RewardSummaryModel> reward_pending; // ==== career chain ==== the last payout, shown after the result's Continue
+        static std::optional<assets::RewardSummaryModel> reward_pending; // ==== career chain ==== the last payout, shown after the result's Continue (static: a story teleport to another world can come first)
         const std::array<std::array<float,4>,3> killed_it_rows=[]{
             const float c=1.5f,m=0.5f,s=0.2f,b=-0.4f;
             const float sat[3][3]={{0.3f+0.7f*s,0.6f*(1.f-s),0.1f*(1.f-s)},{0.3f*(1.f-s),0.6f+0.4f*s,0.1f*(1.f-s)},{0.3f*(1.f-s),0.6f*(1.f-s),0.1f+0.9f*s}};
@@ -5009,7 +5009,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<std::string> deferred_signup;bool deferred_signup_accept=false;
         bool presentations_first=false;
 #if defined(SKATE3_HAS_CHALLENGE)
-        presentations_first=retail_career&&retail_career->events_pending();
+        presentations_first=retail_career&&retail_career->tail_pending();
 #endif
         if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;
             std::cout<<"MISSION_ENTRY arrival sign-up "<<arrival->id<<" waits for the story's presentations"<<std::endl;}
@@ -12756,8 +12756,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(auto* r=menu->reward_summary()){for(const auto& e:r->events)if(e.rfind("trace ",0)!=0)std::cout<<"REWARDS event "<<e<<'\n';for(const auto& m:r->missing())std::cout<<"REWARDS native not answered: "<<m<<'\n';}}
                 }
 #if defined(SKATE3_HAS_CHALLENGE)
+                const auto rewards_done=[&]{if(retail_career)retail_career->shown_rewards_done();graph_continue_frames=1;}; // the story's tail goes on
+                const auto hold_black=[&]{nis_fade_out=1.1;if(menu)menu->set_screen_fade(1.f);}; // until the tail's next step, or play fades up
                 // ==== career story ==== the milestone unlock pages (FE state 65): after the rewards overlay, one page per reward the
-                // progression saved to show; A pages and leaves. The teammate screen (state 66) that would follow is not ported.
+                // progression saved to show; A pages and leaves.
                 if(std::exchange(milestone_after_rewards,false)&&retail_career&&menu){
                     const auto shown=retail_career->shown_rewards();
                     assets::MilestoneUnlockModel pages;
@@ -12784,7 +12786,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     for(int t=model.index;pending>0&&t<model.teammates;++t)career_story_assign_teammate(options.game_big_dir,t); // HOST: every pending teammate at once (TU3: one screen each)
                     menu->teammate_name_prompt=retail_career->interactive_popups; // a scripted hidden run does not type a name
                     if(pending>0&&menu->open_teammate_unlock(model))std::cout<<"REWARDS unlock_teammate opened (teammate "<<model.index<<" of a team of "<<model.teammates<<")"<<std::endl;
-                    else{if(pending>0)std::cout<<"REWARDS unlock_teammate unavailable: "<<pending<<" new teammate(s) not shown"<<std::endl;retail_career->shown_rewards_done();}
+                    else{if(pending>0)std::cout<<"REWARDS unlock_teammate unavailable: "<<pending<<" new teammate(s) not shown"<<std::endl;rewards_done();}
                 }
                 if(menu&&menu->teammate_unlock_active()){
                     static WORD teammate_buttons=0;const WORD pad=pad_state.Gamepad.wButtons;const auto edge=[&](WORD bit){return (pad&bit)&&!(teammate_buttons&bit);};
@@ -12803,9 +12805,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const int row=menu->teammate_chosen_row();
                         if(row==1&&menu->open_teammate_presets())std::cout<<"REWARDS unlock_teammate: Preset Skaters (ImportSkater, teammate "<<menu->teammate_index()<<")"<<std::endl;
                         else{
-                            if(row==0){teammate_cas_slot=menu->teammate_index();menu->request_cas_enter();
+                            if(row==0){teammate_cas_slot=menu->teammate_index();menu->request_cas_enter();if(retail_career)retail_career->shown_rewards_done(); // (the tail goes on after it)
                                 std::cout<<"REWARDS unlock_teammate: Customize Teammate (Create-A-Skater on CAC slot "<<teammate_cas_slot<<")"<<std::endl;}
-                            if(retail_career)retail_career->shown_rewards_done();}}
+                            else rewards_done();}}
                 }
                 if(menu&&menu->teammate_presets_running()){ // ==== career story ==== the Preset Skaters list: a pick installs it; both return
                     menu->keep_presets_over_world();
@@ -12815,7 +12817,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(preset)career_story_assign_teammate(options.game_big_dir,menu->teammate_index(),*preset);
                         else std::cout<<"REWARDS Preset Skaters left with B: the teammate keeps his skater"<<std::endl;
                         if(menu->reopen_teammate_unlock())std::cout<<"REWARDS unlock_teammate shown again (teammate "<<menu->teammate_index()<<")"<<std::endl;
-                        else if(retail_career)retail_career->shown_rewards_done();}
+                        else rewards_done();}
                 }
 #endif
                 // ==== career story ==== the Continue tail (rewards overlay, auto sign-up): at the end screen's Continue on the host's own flow;
@@ -12823,21 +12825,23 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 bool continue_tail=false;
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(!boot_seq&&graph_continue_frames>0&&--graph_continue_frames==0)continue_tail=true; // ==== startup sequence ==== nothing goes on under the boot
-                // ==== career story ==== presentations that wait behind a story teleport (RetailCareer::events_held) go on a second
-                // after the arrival, once no reward screen is open (HOST timing: TU3 runs the next event under its load fade)
+                // ==== career story ==== what is left of the tail after a world load or Create-A-Skater (RetailCareer::tail_pending) goes on
+                // a second after the arrival, the screen black until then (HOST timing: TU3 runs the next event under its load fade)
                 {static int held_frames=0;
-                    if(!boot_seq&&retail_career&&retail_career->events_held()&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis&&menu&&!menu->end_challenge_active()
-                       &&!menu->reward_summary_active()&&!menu->milestone_unlock_active()&&!menu->teammate_unlock_active()&&!(challenge_bridge&&challenge_bridge->running())){
-                        if(++held_frames>=60){held_frames=0;retail_career->release_events();continue_tail=true;std::cout<<"CAREER_EVENT the presentations behind the teleport go on"<<std::endl;}
+                    if(!boot_seq&&!scene_picker&&challenge_bridge&&!challenge_bridge->running()&&!mission_host->active_mission()&&retail_career&&retail_career->tail_pending()&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis&&!map_tutorial_wait
+                       &&menu&&!menu->active()&&!menu->end_challenge_active()&&!menu->reward_summary_active()&&!menu->milestone_unlock_active()&&!menu->teammate_unlock_active()&&!menu->teammate_presets_running()){
+                        hold_black();
+                        if(++held_frames>=60){held_frames=0;continue_tail=true;std::cout<<"CAREER_EVENT the story goes on"<<std::endl;}
                     }else held_frames=0;}
+                // (TU3 shows none of this while a progression graph runs: its own popup is answered first)
+                if(continue_tail&&retail_career&&retail_career->progression().busy()){continue_tail=false;graph_continue_frames=1;}
                 // ==== career story ==== the arrival's sign-up poster, once the presentations are over and gameplay has faded up
-                if(!boot_seq&&deferred_signup&&mission_host&&!(retail_career&&retail_career->events_pending())&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis&&nis_fade_out<=0.
+                if(!boot_seq&&deferred_signup&&mission_host&&!(retail_career&&retail_career->tail_pending())&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis&&nis_fade_out<=0.
                    &&menu&&!menu->reward_summary_active()&&!menu->milestone_unlock_active()&&!menu->teammate_unlock_active()){
                     mission_host->map_signup(*deferred_signup);if(deferred_signup_accept)mission_host->accept_selected();
                     std::cout<<"MISSION_ENTRY arrival sign-up "<<*deferred_signup<<" after the presentations"<<std::endl;deferred_signup.reset();}
                 // ==== story movies ==== progression Events type 64 (FMV 822FFF70 -> FE state 24, the movie player): the next
-                // queued movie plays before the rest of the tail (TU3 runs the progression graph's events before the reward
-                // screens); when it ends or is skipped (A / Start, scripted accept) the tail runs again.
+                // queued movie plays before the rest of the tail; when it ends or is skipped (A / Start, scripted accept) the tail runs again.
                 // ==== cutscenes ==== a scene placed by its frame (career_story_scene_matrix): the frame for a take keyed in the scene
                 // frame, and, for a WIN CELEBRATION, the winner: the player plays the scene's first `dynamic` cast member (TU3
                 // AddEntities 0x82823F88: entry k = the k-th submitted character, the standings order).
@@ -13007,6 +13011,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(ended){
                         std::cout<<"STORY_MOVIE "<<story_movie_name<<(skip?" skipped":" ended")<<" at "<<story_movie_seconds<<" s"<<std::endl;
                         story_movie.reset();menu->set_movie_overlay(false);graph_continue_frames=1; // the tail goes on next frame
+                        if(retail_career&&retail_career->tail_pending())hold_black();
                     }
                     continue_tail=false;
                 }else if(continue_tail&&retail_career&&retail_challenges&&menu&&menu->movie_slot()&&options.game_big_dir){
@@ -13183,7 +13188,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(const auto* active=mission_host->active_mission())if(const auto* lot=mission_host->lot_of(active->id))retail_career->request_auto_signup(lot->id);
                             challenge_bridge->end_choice(*choice==assets::EndMissionOption::Retry?Choice::retry:*choice==assets::EndMissionOption::Quit?Choice::quit:Choice::continue_);}
 #endif
+#if defined(SKATE3_HAS_CHALLENGE)
+                        if(!graph_end&&*choice==assets::EndMissionOption::Continue)graph_continue_frames=1; // (next frame: the story's events come first)
+#else
                         if(!graph_end&&*choice==assets::EndMissionOption::Continue)continue_tail=true;
+#endif
                         if(!graph_end&&*choice==assets::EndMissionOption::Retry)mission_host->restart(end_screen_lost?mission_host->last_failed_id():mission_host->last_completed_id());
                         if(*choice==assets::EndMissionOption::ChangeDifficulty)std::cout<<"MISSION_END_SCREEN Change Difficulty: difficulty screen not ported"<<'\n';
                         end_screen_lost=false;
@@ -13191,19 +13200,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }else end_screen_buttons=pad_state.Gamepad.wButtons;
                 if(continue_tail){
 #if defined(SKATE3_HAS_CHALLENGE)
-                        if(!reward_pending)milestone_after_rewards=true; // no overlay to wait for: the saved rewards' pages come now
-#endif
-                        if(reward_pending){ // ==== career chain ==== the rewards overlay
-                            if(menu->open_reward_summary(*reward_pending))std::cout<<"REWARDS unlockoverlay opened (board sales "<<reward_pending->total_before<<" + owned "
-                                <<reward_pending->owned_reward<<" + killed "<<reward_pending->killed_reward<<")"<<'\n';
-                            reward_pending.reset();}
-#if defined(SKATE3_HAS_CHALLENGE)
-                        // ==== career story ==== the story's teleport (progression Events type 8: locator, world). With an auto sign-up
-                        // pending the sign-up arrival below places the player (TU3 shows the poster next); else the player goes to the
-                        // locator: in this world Actor::Teleport, in another one a world load (as a walk-in teleport).
-                        // (an Anywhere auto sign-up starts where the player stands: the story's teleport goes first)
-                        const auto pending_signup=mission_host->pending_auto_signup();
-                        if(retail_career&&retail_challenges)if(const auto event=retail_career->take_event_teleport();event&&(!pending_signup||mission_host->is_anywhere(*pending_signup))){
+                        if(retail_career)while(retail_career->take_event_movie()){} // (one is left only where none can be shown)
+                        // ==== career story ==== the story's teleport (progression Events type 8: locator, world) in its place among the movies and
+                        // cutscenes: in this world Actor::Teleport, in another one a world load (as a walk-in teleport). When it is the
+                        // last thing before an auto sign-up, that one's arrival below places the player (an Anywhere one starts where he stands).
+                        if(retail_career&&retail_challenges)if(const auto event=retail_career->take_event_teleport();event&&
+                            (retail_career->tail_pending()||!mission_host->pending_auto_signup()||mission_host->is_anywhere(*mission_host->pending_auto_signup()))){
                             const auto* entry=worlds.find(event->world);
                             const std::string stream=entry&&!entry->stream.empty()?entry->stream:event->world;
                             const skate3::challenge::RetailCatalogStats::GlobalLocator* found=nullptr;
@@ -13216,6 +13218,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(viewer::host::MissionHost::iequals(stream,mission_host->active_district())){
                                     spawn={t[12],t[13],t[14]};
                                     std::cout<<"CAREER_EVENT teleport in place to "<<event->locator<<(location_teleport(t,true)?"":" (no game owner systems: not moved)")<<'\n';
+                                    hold_black();graph_continue_frames=1;continue_tail=false;
                                 }else{
                                     const auto map=worlds.map(event->world);
                                     if(map.empty()||!viewer::map_available(map,options.game_big_dir))std::cout<<"CAREER_EVENT teleport: no map for "<<event->world<<" ("<<event->locator<<")\n";
@@ -13230,8 +13233,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 }
                             }
                         }
+                        const bool staged=retail_career&&retail_career->rewards_due(); // the tail goes on when the reward screens are over (rewards_done)
 #endif
-                        if(const auto next=mission_host->pending_auto_signup()){
+                        if(continue_tail&&reward_pending){ // ==== career chain ==== the rewards overlay
+                            if(menu->open_reward_summary(*reward_pending))std::cout<<"REWARDS unlockoverlay opened (board sales "<<reward_pending->total_before<<" + owned "
+                                <<reward_pending->owned_reward<<" + killed "<<reward_pending->killed_reward<<")"<<'\n';
+                            reward_pending.reset();}
+#if defined(SKATE3_HAS_CHALLENGE)
+                        if(continue_tail&&staged){continue_tail=false;if(!menu->reward_summary_active())milestone_after_rewards=true;} // no overlay to wait for: the saved rewards' pages come now
+#endif
+                        if(continue_tail)if(const auto next=mission_host->pending_auto_signup()){
                             const auto district=mission_host->destination_district(*next);
                             if(mission_host->is_anywhere(*next)){ // ==== career story ==== no location: it starts here, as from the Challenge Map
                                 mission_host->consume_auto_signup();
@@ -13466,7 +13477,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ==== career story ==== a popup a progression graph waits on, on the game's own popup (popup/sk8popup): yes / no
                     // (Popup.ShowYesNoPopup: No is the default selection) or the Skate 101 note (Notifications101.Show101; HOST: the
                     // same popup with Continue stands in for FE state 30)
-                    if(menu&&menu->has_park_popup())if(const auto popup=retail_career->take_popup()){
+                    if(menu)if(const auto popup=retail_career->take_popup()){
                         const bool yes_no=popup->yes_no;
                         menu->show_park_popup(popup->description,yes_no?std::vector<std::string>{"ID_COMMON_NO","ID_COMMON_YES"}:std::vector<std::string>{"ID_COMMON_CONTINUE"},0,
                             [yes_no](int choice){if(retail_career)retail_career->popup_closed(yes_no,choice==1);},popup->title.empty()?std::string("ID_COMMON_WARNING_TITLE"):popup->title);}
@@ -14702,7 +14713,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     static std::uint64_t completions_seen=mission_host->completions();static bool autosave_due=false;static float quiet=0.f;
                     if(mission_host->completions()!=completions_seen){completions_seen=mission_host->completions();autosave_due=true;quiet=0.f;}
                     if(autosave_due){
-                        const bool screens=menu->end_challenge_active()||menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active();
+                        bool screens=menu->end_challenge_active()||menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active();
+#if defined(SKATE3_HAS_CHALLENGE)
+                        screens=screens||graph_continue_frames>0||story_movie||story_nis||map_tutorial_wait||(retail_career&&retail_career->tail_pending());
+#endif
                         quiet=screens?0.f:quiet+static_cast<float>(frame_seconds);
                         if(quiet>=0.5f){
                             autosave_due=false;
@@ -14920,7 +14934,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 challenge_pinned=challenge_bridge&&challenge_bridge->running()&&challenge_bridge->pinned(0);
                 // (a story movie, the reward pages and the teammate screen take the pad too: TU3 pins the player for them, cMsgPinPlayer{1})
-                if(story_movie||story_nis||(menu&&(menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active())))challenge_pinned=true;
+                if(story_movie||story_nis||nis_fade_out>=1.||(menu&&(menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active())))challenge_pinned=true;
 #endif
                 if(menu_open||world_spawner::pinned()||challenge_pinned)raw_pad={}; // ==== world spawner ==== flow 122's cMsgPinPlayer(1): no player input
                 // ==== bug-stuff ==== and the pinned actor's ForceBrake intent (82594310): a rolling skater brakes to the stop flow 122

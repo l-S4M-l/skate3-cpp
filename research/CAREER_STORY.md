@@ -395,8 +395,7 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   (`<FileName>_english_ntsc.vp6` under `movies\`), its `volume` the level. The four story movies: `skate_park_flyby` ->
   `skate_park` (after DIY Skate Park), `create_industrial_intro` (milestone 2), `create_plaza_intro` (milestone 4),
   `filmer_end_outro` -> `film_ender_outro` (the final milestone: the ending); `create_stadium_intro` with the Monster contest.
-* The game plays them when the end screen is left, before the rewards overlay, the story's teleport and the next sign-up
-  (TU3 runs the progression graph's events before the reward screens): the startup viewer's movie reader
+* The game plays them when the end screen is left, in the order of section 50: the startup viewer's movie reader
   (`viewer/src/startup_movie.hpp`: VP6 through FFmpeg on PATH, EA-XA audio), the picture in a reserved UI texture drawn over
   everything, A / Start skips. HOST stand-in for the FE movie player state. `--play-movie <fe_movie name>` plays one at
   frame 200 (test hook).
@@ -531,10 +530,10 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   `tut_skpk_univ_01/initial` = the movie `skate_park_flyby` then a teleport back to University;
   `tut_skpk_univ_01/meet_photographers` = cutscene 04, an achievement, a teleport in University. So a teleport sits BETWEEN
   presentations: `Create_start_intro` plays in the training park, 04 plays in University.
-* In the game: `RetailCareer` keeps the teleports in the presentation queue; a pass of the Continue tail plays the movies /
-  cutscenes up to the next teleport, the teleport is applied (in place or by a world load), and the rest plays after the
-  arrival (HOST timing: one second of idle gameplay, no reward screen open; TU3 goes on under its load fade). The cast of
-  the cutscenes still queued is loaded with the new world.
+* In the game: `RetailCareer` keeps the teleports in the presentation queue; the Continue tail plays the movies / cutscenes up to the
+  next teleport, the teleport is applied (in place or by a world load), and the rest plays after the arrival (HOST timing after a
+  world load: one second of black; TU3 goes on under its load fade). The cast of the cutscenes still queued is loaded with the new
+  world. Where the reward screens come in: section 50.
 
 ## 22. Unlock accounting, the teammates, and the first playtest (2026-11-14 night)
 
@@ -1734,3 +1733,20 @@ RECOVERED unless marked; the slot rule also from a recording of the real game (p
   box (`GenerateTesterBBox` 82DD7F68: his position -/+ 0.29 m in x and z, 1.74 m tall), not with a point. Slot 0 is often just outside:
   of 420 challenges with a place, 129 "Go there" arrivals stand in front of the character and the player walks up to him, as in retail;
   23 more are inside for the body and were outside for the port's point.
+
+## 50. What comes after a completion, and in which order (2026-12-22, story audit)
+
+RECOVERED (827CF570, the progression manager's update; 827CD298, the end of the reward screens; 827C5B68 / 827CFC58, the deferred groups):
+
+1. The completion's progression graphs run, one after the other. Nothing else happens while one runs or waits (a yes / no question, a
+   Skate 101 note). What a graph gives to `Events.ExecuteEvents*` plays at once. In the whole career that is only the unveiling of the
+   five billboards (`photo_anyw_01 / 11 / 21 / 31 / 41`: a teleport, then the cutscene `billboard_N`).
+2. The reward screens: the overlay (FE state 64), the milestone pages (65), a new teammate (66).
+3. What the graphs gave to `Events.DeferEvents`, one group after the other: every other story cutscene, movie and teleport.
+4. The auto sign-up (`SignUp.SetAutoSignUp`), and the autosave.
+
+What is deferred without a completion (a graph that runs at load) waits for the next one.
+
+* Until this the port played step 3 before step 2.
+* Port: `RetailCareer` keeps two lists (executed / deferred); `tail_pending`, `rewards_due`, `shown_rewards_done`. The main loop's tail takes
+  one step per pass and holds the screen black between two steps. HOST: one second of black before it goes on after a world load.
