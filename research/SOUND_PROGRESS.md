@@ -101,6 +101,58 @@ the main checkout); build `skate 3 cpp\.TESTING BUILDS\builds\sounds` (VS 2022 g
 
 ## Log
 
+### 2026-12-06 - footplant sounds: "our footplants sounds are wrong client side" (Community Edition, branch `online-sync`)
+
+TU3's SFXObj_OffBoard read again for plants (IDB copy `sk83_tu3-footplantsnd.i64`, dumps `symbols/footplantsnd/`; the long
+table is in the session notes, `ce-online-sync-tools/footplant_tu3.md`). Addresses: UpdateParams 824E9270, CheckForJumps
+824E9678, CheckForCloth 824E9D10, CheckForFootSteps 824E9FD8, UpdateJumps 824E9AB8, UpdateFootSteps 824EAEA8; the audio
+PlayerPhysics fill sub_824B0DA8; `AudioPresentation::FillSkaterData` 827A1B78 (not 827F4C48, which is PostFX); the landing
+conditioner 82772B88, UpdateHippyJumpStrength 82772D30.
+
+- RECOVERED, NOT CHANGED: a boneless and a no comply (Boneless 602) have no foot sound of their own. The plant publications
+  Air 447..450 / 224 are written only by sub_82D71040 from the FootPlantManager, whose "imminent" (626) the KnownAir approach
+  sets (82D70070: armed and <= 0.017 s to contact) and whose "in plant" (627) only PhysState_FootPlant::Enter sets (82D704B0 <-
+  82D4C568). PhysState_Boneless (Update 82D4C9B8, DoJump, CalcBonelessJump) touches none of them, and 600..602 are
+  PHYSICS_CATEGORY_GROUNDTRICK (GetPhysicsCategory 82D2D908), not off board (500..599): CheckForCloth (off board only,
+  824E95A8) does not run, the feet bytes 306 / 307 have no writer there (82D785F8 is the off-board states'), and CheckForJumps
+  has no edge. What a boneless sounds like in TU3 is what the port had: the level 0 pop (audio tricks 33 / 34) and the landing.
+- RECOVERED, NOT CHANGED: the board's landing (LandGround, the L4 layer) at the moment of an aerial footplant is TU3's. The
+  record's in-air bit is Air 438, and Update5_ProcessOutput 82DB7604..766C writes it as "state in 200..299 and no wheel in
+  contact", so FootPlant 601 ends the air for Contacts and the plant's exit starts it again (no pop: audio trick 31 is excluded).
+- FOUND, the plant's foot step played as the LARGEST landing. sub_824B0DA8 forces the landing bucket to 1 unless the filtered
+  state was OFFBOARD_AIR within 20 ticks (+0x2CE reloads +720); nothing there reads Air 448. The port kept that window open
+  while a plant was on (marked INFERRED), so a plant out of board air stepped with bucket 4 (run `fp_before`:
+  `FOOTPLANT_AUDIO tick 447 ... bucket=4`). FIXED (main.cpp): the window is the off-board air's only -> bucket 1.
+- FOUND, missing: the jump cloth of a plant's end and of the hippy jump. CheckForJumps starts a jump-up cloth on (1) the rising
+  edge of OFFBOARD_AIR while off board (aud_clothing 200AB82413E0FF3D = sk8_foley 65), (2) the rising edge of "the scorable is
+  ID_TRICK_HIPPYJUMP, 234" (PlayerPhysics +0x174), (3) the tick a foot plant ends (+0x300, Air 448, fell; any skater, no
+  off-board or local test). (2) and (3) pick by the hippy jump strength (+0x130): 0 -> FCBAFB90598F3B83 = 67, 1 ->
+  65E8997F265A4191 = 69, 2 -> 76DE6529A45AC896 = 71; the strength is kept (+0x1D8). The jump-up splice (+0x1BC) is freed only by
+  the next start or by the apex (UpdateJumps never frees it when it runs out): the tick the vertical speed stops being positive
+  with one held, both splices go and the jump-down plays: 66 (A3A1BB4E3ACD6927) after (1), else 68 / 70 / 72
+  (F0F46BA2D527E511 / 9913D205D51E5F24 / 8AA9F40C9CEABCA6). The port had (1) only, and ended it on leaving the off-board air.
+  ADDED (collision_audio_output.hpp `update_offboard_foley`, `OffboardJumpFrame`; cues read from db.big `aud_clothing default`).
+- RECOVERED, the hippy jump strength: UpdateHippyJumpStrength 82772D30 compares PhysOut_Ground +0x12C with aud_clothing
+  468752B0BEE65CDB = [0.45, 0.75] (above [1] = 2, above [0] = 1, else 0), and Update5_ProcessOutput 82DB74E4..EC copies
+  Processed 2624, the animation's jump strength, to Ground +0x12C. `CollisionAudioTuning::hippy_level(out.jump.jump_strength)`.
+- FOUND: while a plant is on (Air 448) FillSkaterData gives BOTH feet the plant contact's surface (Air 224); the port gave it
+  to the planted foot only (INFERRED). FIXED.
+- FOUND: the shoe step's "initiate jump" (UpdateFootSteps: its ten ticks after a plant, OR a jump-up splice held) stayed true for
+  the rest of the session after the first off-board jump (`offboard_jump_held_` was never cleared). FIXED: it is the held splice.
+- The other players' skater (branch online-sync): the heard skater's OffBoard gets the same three starts from its record
+  (`raw_scorable_id == 234`, `is_foot_planting`, `hippy_jump_strength`), and this port now sends `hippy_jump_strength` (it was 0).
+- RUN (hidden, `--script-realtime`, sound to a WAV, University, Easy; `tools/deck_viewer/scripts`):
+  * `footplant.txt` (100 -> 103 -> 201 -> 601 -> 201 -> 100): before `bucket=4` at the plant and no cloth; after `bucket=1`,
+    `CONTACTS_ENGINE offboard plant_jump cue=67` the tick the plant ends, `jump_apex cue=68` 14 ticks later.
+  * `hippy_jump.txt`: `hippy_jump cue=69` then `jump_apex cue=70`, twice (none before).
+  * `offboard_jump.txt`: `jump cue=65` / `jump_apex cue=66` and the walk / carry steps as before. `boneless.txt`: no OffBoard line,
+    `takeoff level=0`, as before.
+  * Start-up line: `COLLISION_AUDIO jump cloth: up=65,67,69,71 down=66,68,70,72 hippy=0.45,0.75 (10 of 10 from db.big)`.
+  * Two clients on the local server, the rider doing the footplant: the watcher logs `plant_jump cue=67` and `jump_apex cue=68`.
+- NOT DONE: TU3's "filtered" physics state (OFFBOARD_AIR) is the port's `state == BipedAir`; the step cloth is off board by
+  category in TU3 (500..599, BipedAir included), `is_biped` (500 / 502) here; the shoe splice tables sub_82493E60 / 82493690
+  were not read. A held jump-up splice with no apex (walking off a kerb) waits for the next one, as TU3's code does.
+
 ### 2026-12-05 - the DJ music follows the score multiplier (Community Edition, branch `music-x3-remix`)
 
 Report (pasted by the user): "Freeroam music should switch to the song's remix when entering 3x score mode, as it does in Skate 3

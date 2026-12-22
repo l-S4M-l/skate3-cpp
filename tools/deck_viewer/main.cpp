@@ -4598,6 +4598,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                              <<" occluded="<<tuning.dark_land_occluded_id<<'/'<<tuning.dark_land_occluded_long_id
                              <<" air="<<tuning.dark_land_air<<" scuff_soft="<<tuning.scuff_ids_soft[0]<<','<<tuning.scuff_ids_soft[1]
                              <<" tap_soft="<<tuning.tap_ids_soft[0][0]<<','<<tuning.tap_ids_soft[1][0]<<','<<tuning.tap_ids_soft[2][0]<<'\n';
+                    std::cout<<"COLLISION_AUDIO jump cloth: up="<<tuning.jump_up_ids[0]<<','<<tuning.jump_up_ids[1]<<','<<tuning.jump_up_ids[2]<<','<<tuning.jump_up_ids[3]
+                             <<" down="<<tuning.jump_down_ids[0]<<','<<tuning.jump_down_ids[1]<<','<<tuning.jump_down_ids[2]<<','<<tuning.jump_down_ids[3]
+                             <<" hippy="<<tuning.hippy_strength[0]<<','<<tuning.hippy_strength[1]<<" ("<<tuning.jump_cloth_fields<<" of 10 from db.big)\n";
                     std::cout<<"COLLISION_AUDIO grind_material:";
                     for(std::uint32_t m=0;m<95;++m)std::cout<<' '<<tuning.grind_material(m);
                     std::cout<<" none="<<tuning.grind_material(143)<<'\n';
@@ -8830,8 +8833,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool audio_braking{},audio_special{},audio_trick_active{},audio_push_contact{};
         float audio_deck_impact{};
         bool audio_is_dark{}; // Processed2484 IsDark 0x00200000 (graph attribute kIsDark)
+        float audio_jump_strength{}; // Processed 2624 (the animation's jump strength) -> PhysOut_Ground +0x12C (82DB74E4): the hippy jump strength's input
         std::uint32_t audio_deck_surface{};
         std::string audio_scorable_name;
+        // ID_TRICK_HIPPYJUMP (scorable 234, "hippyjump"): the trick SFXObj_OffBoard's jump cloth starts on (PlayerPhysics +0x174)
+        const auto audio_is_hippy_jump=[](std::string_view name){
+            constexpr std::string_view hippy="hippyjump";
+            return name.size()==hippy.size()&&std::equal(name.begin(),name.end(),hippy.begin(),
+                [](char a,char b){return (a>='A'&&a<='Z'?static_cast<char>(a-'A'+'a'):a)==b;});};
         std::int32_t audio_trick_id_latched=-1,audio_trick_id_2_latched=-1;
         std::string graph_tree_name; // HOST diagnostic: the MotionGraph's current tree after the last graph tick (PUSHING log)
         const auto graph_tick=[&]{
@@ -8899,6 +8908,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                              <<(down?" knocked down":" (already down)")<<'\n';}
                 audio_deck_impact=out.deck_impact;graph_tree_name=out.tree;
                 audio_is_dark=(out.attribute_flags_2484&0x0020'0000u)!=0u;
+                audio_jump_strength=out.jump.jump_strength;
                 audio_deck_surface=out.deck_audio_surface;
                 audio_steering_turn=out.ground.turn_2676;
                 audio_deck_tilt=out.truck_tilt;
@@ -10861,10 +10871,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(collision_audio&&board_audio){
                     const std::array<bool,2> feet{publication.offboard.flags_306_307[1],publication.offboard.flags_306_307[0]};
                     const float com_speed=std::hypot(spatial.com_velocity[0],spatial.com_velocity[1],spatial.com_velocity[2]);
+                    // CheckForJumps 824E9678's other two starts (RECOVERED, research/SOUND_PROGRESS.md 2026-12-06): the hippy
+                    // jump trick (FillSkaterData 827A1B78: the scorable is ID_TRICK_HIPPYJUMP) and the end of a foot plant
+                    // (Air 448), with the hippy jump strength. A boneless / no comply (602) gives neither.
+                    viewer::audio::CollisionAudioOutput::OffboardJumpFrame foot_jump;
+                    foot_jump.hippy_jump=audio_trick_active&&audio_is_hippy_jump(audio_scorable_name);
+                    foot_jump.planting=publication.footplant_448;
+                    foot_jump.hippy_strength=collision_audio->tuning().hippy_level(audio_jump_strength);
                     collision_audio->update_offboard_foley(is_biped(state),feet,com_speed,
                                                            state==PS::BipedAir,spatial.com_velocity[1],
                                                            publication.offboard.flag_311, // board held in hand (CheckForCloth)
-                                                           *board_audio);
+                                                           *board_audio,foot_jump);
                     collision_audio->update_collisions(spatial,lab.timestep(),*board_audio); // TU3 collision states on the audio engine
                 }
                 if(collision_audio&&board_audio&&riding){
@@ -10905,9 +10922,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     frame.footstep_strength=audio_footstep_strength;
                     frame.footplant=publication.footplant_448;
                     frame.jump_held=collision_audio&&collision_audio->offboard_jump_held();
-                    // INFERRED: a footplant is a foot landing out of board air, so the plant (FootPlant 448, set from the
-                    // approach through the plant) keeps the landing-bucket window open like off-board air does.
-                    frame.landing_bucket=audio_foot_landing.update(spatial.com_velocity[1],state==PS::BipedAir||publication.footplant_448,audio_trick_active,
+                    // RECOVERED (audio PlayerPhysics fill sub_824B0DA8): the landing bucket counts only within 20 ticks of the
+                    // off-board air state (+0x2CE reloads +720); a foot plant does not open that window (nothing there reads Air
+                    // 448), so a plant out of board air steps with bucket 1. A footplant trick (audio trick 31) is only
+                    // exempt from the "trick under way" override.
+                    frame.landing_bucket=audio_foot_landing.update(spatial.com_velocity[1],state==PS::BipedAir,audio_trick_active,
                         collision_audio?collision_audio->tuning().audio_trick_id(audio_scorable_name):-1);
 #if defined(SKATE3_HAS_SKATER_DRIVES)
                     if(const auto* actor=lab.skater()){
@@ -10916,11 +10935,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const auto& v=actor->record.velocities[parts[foot]];
                             frame.foot_xz_speed[foot]=std::hypot(f(v[0]),f(v[2]));
                             frame.foot_vertical_speed[foot]=std::abs(f(actor->state.parts[ankles[foot]].body[13]));
-                            const auto tag=offboard_lines[1-foot].surface&0x7fu;
+                            // RECOVERED (FillSkaterData 827A1B78): while a foot plant is on (Air 448) BOTH feet's surfaces
+                            // are the plant contact's (Air 224) in place of the off-board feet's.
+                            const auto tag=(publication.footplant_448?publication.footplant_surface_224:offboard_lines[1-foot].surface)&0x7fu;
                             frame.foot_material[foot]=tag?tag-1u:143u;
-                            // INFERRED: a planted toe stands on the plant contact's surface (FootPlant 224).
-                            const bool planted=foot==0?publication.footplant_right_450:publication.footplant_left_449;
-                            if(planted&&(publication.footplant_surface_224&0x7fu)!=0u)frame.foot_material[foot]=(publication.footplant_surface_224&0x7fu)-1u;
                         }
                         frame.step_code=audio_step_code.update(
                             {publication.offboard.flags_306_307[0],publication.offboard.flags_306_307[1]},
