@@ -1,6 +1,7 @@
 #include "skate3/render/vk_renderer.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/render/png_writer.hpp"
+#include "skate3/render/game_closing.hpp" // ==== closing ====
 #include "skate3/assets/xenos_texture.hpp"
 #include <windows.h>
 #include <vulkan/vulkan.h>
@@ -638,6 +639,9 @@ struct VulkanRenderer::Impl {
         std::future<std::array<VkPipeline, mp_count>> pending;
         std::chrono::steady_clock::time_point started{};
     } prepared_map;
+    // ==== closing ==== (render/game_closing.hpp) a per-map layout's compile whose load was given up (the window closed while it
+    // ran): kept here so the renderer's end knows of it (compiling) instead of the load's own future waiting in its destructor
+    std::future<std::array<VkPipeline, mp_count>> load_compile_left;
     struct RetainedMapPipelines {
         VkPipeline opaque{},blend{},hair_back{},hair_front{};
         VkPipelineLayout layout{};
@@ -4131,7 +4135,8 @@ struct VulkanRenderer::Impl {
         const auto compile=[&]{return compile_map_pipelines(map_layout);};
         std::array<VkPipeline,mp_count> ready;
         if(progress){auto pending=std::async(std::launch::async,compile);
-            while(pending.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)progress();
+            try{while(pending.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)progress();}
+            catch(...){load_compile_left=std::move(pending);throw;} // ==== closing ==== the load was given up: the compile is not waited for here
             ready=pending.get();
         }else ready=compile();
         adopt_map_pipelines(ready);
@@ -6043,12 +6048,24 @@ struct VulkanRenderer::Impl {
         return presented == VK_SUCCESS || presented == VK_SUBOPTIMAL_KHR;
     }
 
+    // ==== closing ==== (render/game_closing.hpp) a map pipeline compile still running on worker threads: the start-up compile, a
+    // given-up load's
+    bool compiling() {
+        const auto running = [](std::future<std::array<VkPipeline, mp_count>>& f) {
+            return f.valid() && f.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+        };
+        return running(prepared_map.pending) || running(load_compile_left);
+    }
+
     ~Impl() {
         if (device) {
             vkDeviceWaitIdle(device);
             destroy_ui();
             if(prepared_map.pending.valid()){ // ==== loading times ==== a start-up compile no map took
                 try{for(const auto pipeline:prepared_map.pending.get())if(pipeline)vkDestroyPipeline(device,pipeline,nullptr);}catch(...){}
+            }
+            if(load_compile_left.valid()){ // ==== closing ==== a given-up load's compile (waited for: the device goes below)
+                try{for(const auto pipeline:load_compile_left.get())if(pipeline)vkDestroyPipeline(device,pipeline,nullptr);}catch(...){}
             }
             if(prepared_map.layout)vkDestroyPipelineLayout(device,prepared_map.layout,nullptr);
             if(prepared_map.set_layout)vkDestroyDescriptorSetLayout(device,prepared_map.set_layout,nullptr);
@@ -6159,7 +6176,16 @@ VulkanRenderer::VulkanRenderer(NativeWindow window, std::uint32_t width, std::ui
     std::cout << "LOADING renderer_init ms=" << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << steps.str() << '\n';
 }
 
-VulkanRenderer::~VulkanRenderer() = default;
+// ==== closing ==== (render/game_closing.hpp) While the game closes, a renderer with a map pipeline compile still running is kept
+// for the process's end instead of waiting for the driver (~70 s for a cold start-up compile: the
+// "frozen" close): the compile's threads use it until the host ends the process (end_process_if_compiles_left).
+VulkanRenderer::~VulkanRenderer() {
+    if (impl_ && game_closing() && impl_->compiling()) {
+        std::cout << "SHUTDOWN renderer kept for the process's end: a map pipeline compile is still running\n";
+        note_compiles_left_running();
+        (void)impl_.release();
+    }
+}
 
 void VulkanRenderer::prepare_map_pipelines() { impl_->start_map_pipelines(); }
 
