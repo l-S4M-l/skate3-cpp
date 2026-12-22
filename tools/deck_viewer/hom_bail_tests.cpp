@@ -76,6 +76,7 @@ int main(int argc, char** argv) {
         check(tweaks.body_tweak_score() == tweaks.tweak_points(0), "a held tweak scores its points once");
         check(tweaks.current_tweak() >= 0, "the held tweak is current");
         check(tweaks.bonus() >= tweaks.tweak_points(0), "the bonus holds the tweak's points");
+        check(tweaks.take_news().tweak == static_cast<int>(tweaks.tweak_points(0)) && !tweaks.take_news().tweak, "the tweak is told once, with its points");
     }
     { // the entity scorers (82DAF948 / 82DAFBC0 / 82DAFE38): each thing once, 8 of a kind, its points by the retail lists, none before the bail
         using viewer::hom::Kind;
@@ -98,6 +99,9 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3; ++i) hit.update(h);
         check(hit.hits(Kind::person) == 1 && hit.hits(Kind::vehicle) == 1 && hit.hits(Kind::prop) == 0, "each thing counts once");
         check(hit.bonus() >= before + 2500u && hit.bonus() < before + 2600u, "the bonus holds the hits' points");
+        const auto news = hit.take_news();
+        check(news.hits[0] == std::vector<int>{1000} && news.hits[1] == std::vector<int>{1500} && news.hits[2].empty() && !news.tweak, "each hit is told with its points");
+        check(hit.take_news().hits[0].empty(), "each hit is told once");
         h.touching.clear();
         for (std::uint64_t id = 0; id < 12; ++id) h.touching.push_back({Kind::prop, id, 0});
         hit.update(h);

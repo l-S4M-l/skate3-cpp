@@ -963,7 +963,7 @@ public:
             feed_air_start_.reset();}
         for(const auto& trick:e.tricks)feed.trick_groups.insert(feed.trick_groups.end(),trick.groups.begin(),trick.groups.end());
         if(e.grind_length){feed.grind_completed=true;feed.grind_length=*e.grind_length;}
-        if(t.bail&&!t.bail->scoring)feed.wipeout_over=true;
+        if(t.bail&&!t.bail->scoring){feed.wipeout_over=true;feed.bail_score=t.bail->score;}
         wiping_=t.wiping_out;
     }
     // The tick for the objectives: its events, and the natives they ask by name (research/OBJECTIVE_ENGINE.md).
@@ -1106,7 +1106,7 @@ public:
     bool take_leader_arrival(){return std::exchange(leader_arrival_,false);}
     // The player's scoring events since the last call (see step()).
     struct GraphFeed{bool sequence_begin{},sequence_complete{},sequence_wiped{},air_completed{},air_wiped{},grind_completed{},wipeout_over{},use_marker{},set_marker{};
-        float sequence_score{},grind_length{},air_height{},air_distance{};int sequence_tricks{};
+        float sequence_score{},grind_length{},air_height{},air_distance{},bail_score{};int sequence_tricks{};
         std::vector<std::string> trick_groups;}; // the trick groups of the tricks completed since the last take (grab, flip, grind ...)
     GraphFeed take_graph_feed(){return std::exchange(graph_feed_,{});}
     void set_graph_distance_meter(bool visible){graph_distance_meter_=visible;} // HUD2.Show(group, DistanceMeter, on) of the retail graph

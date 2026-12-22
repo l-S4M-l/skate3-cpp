@@ -77,10 +77,12 @@ void HudHomScoringScreen::show(bool on) {
     shown_ = on;
     if (is_open()) set_state(on ? 1 : 2); // OnShow 0x82667450 / OnHide 0x82666FF0
 }
-void HudHomScoringScreen::set(Data d) {
-    if (d == data_) return;
+void HudHomScoringScreen::set(Data d, News news) {
+    if (d == data_ && news.empty()) return;
     data_ = std::move(d);
-    if (shown_ && is_open()) set_state(3); // 0x82667498: UpdateScoring while shown
+    news_ = std::move(news);
+    if (shown_ && is_open()) set_state(3); // (the movie asks for the data before this returns)
+    news_ = {};
 }
 // BuildTimeFormatString 0x8290EB38 as GetLocalizedTime 0x825AAC08 calls it (R): the seconds (clamped at 0) split into hours, minutes,
 // seconds and hundredths (the fraction x 100, truncated); a field prints when it is non-zero or after a printed field, at max(its
@@ -167,10 +169,19 @@ std::optional<AptValue> HudHomScoringScreen::native(std::string_view object, std
         for (int i = 0; i < 5; ++i) out.push_back(AptValue::of(false));
         return array(std::move(out));
     }
-    if (method == "HOM_GetBonusCollisionData")                         // 0x82660130: [cars d+68, DMOs d+76, d+84, pedestrians d+72, d+80]
-        return array({AptValue::of(0), AptValue::of(0), AptValue::of(false), AptValue::of(0), AptValue::of(0)});
-    if (method == "HOM_GetBonusCollisionScore")                        // 0x826601E8: cars, DMOs, pedestrians; [" "] for an empty list
-        return array({array({AptValue::of(" ")}), array({AptValue::of(" ")}), array({AptValue::of(" ")})});
+    if (method == "HOM_GetBonusCollisionData") {                       // 0x82660130: [cars d+68, DMOs d+76, d+84, pedestrians d+72, d+80 (always 0)]
+        const auto count = [](const std::vector<int>& hit) { return AptValue::of(static_cast<int>(hit.size())); };
+        return array({count(news_.cars), count(news_.props), AptValue::of(news_.tweak.has_value()), count(news_.people), AptValue::of(0)});
+    }
+    if (method == "HOM_GetBonusCollisionScore") {                      // 0x826601E8: cars, DMOs, the tweak's number, pedestrians, skaters; [" "] for an empty list
+        const auto points = [&](const std::vector<int>& hit) {
+            std::vector<AptValue> out;
+            for (const int v : hit) out.push_back(AptValue::of(v));
+            if (out.empty()) out.push_back(AptValue::of(" "));
+            return array(std::move(out));
+        };
+        return array({points(news_.cars), points(news_.props), AptValue::of(news_.tweak.value_or(0)), points(news_.people), points({})});
+    }
     return std::nullopt;
 }
 }

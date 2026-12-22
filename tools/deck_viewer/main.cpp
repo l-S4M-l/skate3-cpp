@@ -5390,6 +5390,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         const void* party_hud_ctx=nullptr;int party_skate_serial=0;double party_dpo_a=-1,party_dpo_b=-1;std::string party_dpo_text_a,party_dpo_text_b;
         bool party_bail_on=false;int party_bail_score=0;bool party_hom_bail=false; // party_hom_bail: the HUD side has seen this bail start
         viewer::hom::Metrics party_hom_metrics{}; // this bail's metric / bonus pairs for hud2/homscoring
+        // 8275F430, the physics' external input word: whether a bail shows its score (bit 0x200) and a broken bone slows the camera (bit 4). None
+        // in the front end; in a challenge as its ChallengeHOMManager says (+0x2C); else Game Settings' "Hall of Meat mode" (profile +0xB8).
+        const auto hom_visuals=[&]{
+            if(!menu||menu->active())return false;
+            if(party&&party->running())return party->context().hom_visuals;
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(challenge_bridge&&challenge_bridge->running())return challenge_bridge->hom_visuals();
+#endif
+            return menu->game_settings().hom_mode==1&&!(mission_host&&mission_host->active_mission());};
         int party_central_serial=0;double party_central_hide=0.0;int party_countdown_shown=-1;double party_countdown_hide=0.0;
         int party_nis_overlay=0; // the NIS overlay id last seen (2 = SpotFound_BottomLeft: challenge/spotfound)
         std::int32_t party_last_score_tick=-1;
@@ -9099,16 +9108,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         hf.touching=hom_touching;
                         hom_bonus->update(hf);
                         if(hom_bonus->wiping())if(const auto bail=stats_feed.bail_result())hom_bonus->bones(bail->levels);
-                        // the external-input word's bit 4 (8275F430): 0 in the front end; 0xFFFFFFF7 with a main challenge whose
-                        // ChallengeHOMManager +0x2C is set (Party Play's Hall of Meat); else the Game Settings "Hall of Meat mode"
-                        // (profile +0xB8): 0xFFFFF7F7 out of challenges (INFERRED here: no career challenge running), 0x1C0 otherwise
-                        bool bit4=false;
-                        if(!menu->active()){
 #if defined(SKATE3_HAS_MISSIONS)
-                            if(party&&party->running())bit4=party->context().hom_visuals;else
+                        const bool slowmo=hom_bonus->broken_bone_slowmo()&&hom_visuals();
+#else
+                        const bool slowmo=hom_bonus->broken_bone_slowmo()&&!menu->active()&&menu->game_settings().hom_mode==1;
 #endif
-                            bit4=menu->game_settings().hom_mode==1&&!(mission_host&&mission_host->active_mission());} // HOST: a career challenge = 0x1C0
-                        const bool slowmo=bit4&&hom_bonus->broken_bone_slowmo();
                         if(slowmo&&!hom_camera_slowmo)std::cout<<"HOM broken-bone slow motion (camera WipeOut.SlowMo, shake) at tick "<<lab.ticks()<<'\n';
                         hom_camera_slowmo=slowmo;
                     }
@@ -12383,22 +12387,28 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 static bool hom_mode_test=[]{char* e=nullptr;std::size_t n=0;const bool on=_dupenv_s(&e,&n,"SKATE3_TEST_HOM_MODE")==0&&e!=nullptr;std::free(e);return on;}();
                 if(std::exchange(hom_mode_test,false)){menu->game_settings().hom_mode=1;std::cout<<"TEST Game Settings: Hall of Meat mode on\n";}
             }
-            if(!(party&&party->running())&&menu)if(auto* hom=menu->hud_homscoring_screen()){
-                // ==== Party Play ==== free skate's Hall of Meat mode: StartWipeout 0x82774E88 shows hud2/homscoring when the external
-                // input word has bit 0x200, which 8275F430 sets out of challenges with Game Settings' Hall of Meat mode (0xFFFFF7F7);
-                // UpdateHoM 0x82774828 writes the score each tick of the bail, ReactivateScoring 0x82774648 hides it at the recovery.
-                // HOST: a career challenge running stands for 0x1C0 (the mission host keeps no Hall of Meat flag).
-                const bool word_200=!menu->active()&&menu->game_settings().hom_mode==1&&!(mission_host&&mission_host->active_mission());
-                if(party_bail_on&&!hom->showing()&&word_200&&!party_hom_bail){hom->set({});hom->show(true);std::cout<<"FREE_SKATE HoM score shown\n";}
+            // The bail's score (hud2/homscoring) in Party Play, in a challenge and in free skate: StartWipeout 0x82774E88 shows it while hom_visuals()
+            // is on, UpdateHoM 0x82774828 writes the bail's data on each of its ticks, ReactivateScoring 0x82774648 hides it at the recovery.
+            if(menu)if(auto* hom=menu->hud_homscoring_screen()){
+                if(party_bail_on&&!hom->showing()&&!party_hom_bail&&hom_visuals()){hom->set({});hom->show(true);std::cout<<"HoM score shown\n";}
                 if(party_bail_on)party_hom_bail=true;
                 else if(party_hom_bail){party_hom_bail=false;if(hom->showing()){hom->show(false);const auto& m=party_hom_metrics;
-                    std::cout<<"FREE_SKATE HoM score hidden ("<<party_bail_score<<"; speed "<<m.scores[0]<<" ("<<m.values[0]<<" m/s), drop "<<m.scores[1]<<" ("<<m.values[1]
+                    std::cout<<"HoM score hidden ("<<party_bail_score<<"; speed "<<m.scores[0]<<" ("<<m.values[0]<<" m/s), drop "<<m.scores[1]<<" ("<<m.values[1]
                              <<" m), air "<<m.scores[2]<<" ("<<m.values[2]<<" s), duration "<<m.scores[3]<<" ("<<m.values[3]<<" s), rotation "<<m.scores[4]<<" ("<<m.values[4]
                              <<" deg), body tweaks "<<(hom_bonus?hom_bonus->body_tweak_score():0u)<<")\n";}}
                 if(hom->showing()){hom->units=menu->game_settings().units;assets::HudHomScoringScreen::Data d;d.score=party_bail_score;
+                    // HOM_GetBonusScores / HOM_GetBonusData: speed, drop, air time, bail duration, rotation (hom_bail.hpp Metrics)
                     for(std::size_t i=0;i<5;++i){d.bonus_scores[i]=party_hom_metrics.scores[i];d.bonus_data[i]=party_hom_metrics.values[i];}
-                    hom->set(d);}
+                    assets::HudHomScoringScreen::News news;
+                    if(hom_bonus){using Kind=viewer::hom::Kind;auto fresh=hom_bonus->take_news();const auto of=[&](Kind kind){return std::move(fresh.hits[static_cast<std::size_t>(kind)]);};
+                        news={of(Kind::vehicle),of(Kind::prop),of(Kind::person),fresh.tweak};
+                        if(!news.empty())std::cout<<"HoM score bonus: "<<news.cars.size()<<" cars, "<<news.props.size()<<" props, "<<news.people.size()<<" people, tweak "<<news.tweak.value_or(0)<<'\n';}
+                    hom->set(d,std::move(news));}
+                static std::set<std::string> hom_missing;for(const auto& m:hom->missing())if(hom_missing.insert(m).second)std::cout<<"HoM score native not answered: "<<m<<'\n';
             }
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(menu&&party_play_arg.empty())menu->set_trick_display_hidden(challenge_bridge&&challenge_bridge->trick_display_hidden());
+#endif
             if(menu&&!party_play_arg.empty()){ // ==== Party Play ==== (party_play_host.hpp)
                 if(!party&&viewer.presented_frames()>=30&&options.game_big_dir&&(!party_prepared.valid()||party_prepared.wait_for(std::chrono::seconds(0))==std::future_status::ready)){ // the scene has settled (the arrival's own teleport is done) and its data is read
                     party=std::make_unique<party_play::Host>();
@@ -12575,21 +12585,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         bool on=false;for(const auto& [name,group]:ctx.hud.groups)if(const auto it=group.shown.find(15);it!=group.shown.end()&&it->second)on=true;
                         if(on!=dpo->showing()){dpo->show(on);if(on)party_shot("dpo",40);std::cout<<"PARTY_PLAY DPO "<<(on?"shown":"hidden")<<" \""<<party_dpo_text_a<<"\" / \""<<party_dpo_text_b<<"\" "<<p.title<<"\n";}
                         static std::set<std::string> dpo_missing;for(const auto& m:dpo->missing())if(dpo_missing.insert(m).second)std::cout<<"PARTY_PLAY DPO native not answered: "<<m<<'\n';}
-                    // Hall of Meat's bail score (hud2/homscoring): PhysOutModule_Hud shows it at a bail's start while the HoM visuals are on
-                    // (StartWipeout 0x82774E88: ChallengeHOMManager +0x2C, on for Hall of Meat), writes the score each tick of the bail
-                    // (UpdateHoM 0x82774828) and hides it when the skater recovers (ReactivateScoring 0x82774648). PROVISIONAL: the score is
-                    // the bone score alone (section 5), the metric and bonus rows stay under their thresholds.
-                    if(auto* hom=menu->hud_homscoring_screen()){
-                        if(party_bail_on&&!hom->showing()&&ctx.hom_visuals&&!party_hom_bail){hom->set({});hom->show(true);party_shot("homscoring",45);std::cout<<"PARTY_PLAY HoM score shown\n";}
-                        if(party_bail_on)party_hom_bail=true;
-                        else if(party_hom_bail){party_hom_bail=false;if(hom->showing()){hom->show(false);const auto& m=party_hom_metrics;
-                            std::cout<<"PARTY_PLAY HoM score hidden ("<<party_bail_score<<"; speed "<<m.scores[0]<<" ("<<m.values[0]<<" m/s), drop "<<m.scores[1]<<" ("<<m.values[1]
-                                     <<" m), air "<<m.scores[2]<<" ("<<m.values[2]<<" s), duration "<<m.scores[3]<<" ("<<m.values[3]<<" s), rotation "<<m.scores[4]<<" ("<<m.values[4]<<" deg))\n";}}
-                        if(hom->showing()){hom->units=menu->game_settings().units;assets::HudHomScoringScreen::Data d;d.score=party_bail_score;
-                            // HOM_GetBonusScores / HOM_GetBonusData: speed, drop, air time, bail duration, rotation (hom_bail.hpp Metrics)
-                            for(std::size_t i=0;i<5;++i){d.bonus_scores[i]=party_hom_metrics.scores[i];d.bonus_data[i]=party_hom_metrics.values[i];}
-                            hom->set(d);}
-                        static std::set<std::string> hom_missing;for(const auto& m:hom->missing())if(hom_missing.insert(m).second)std::cout<<"PARTY_PLAY HoM score native not answered: "<<m<<'\n';}
+                    if(const auto* hom=menu->hud_homscoring_screen();hom&&hom->showing())party_shot("homscoring",45);
                     // HUD2.StartCountdown: the 3-2-1-GO (hud2/hudcountdown) follows the countdown timer's whole seconds (INFERRED)
                     if(auto* cd=menu->hud_countdown_screen()){
                         std::optional<double> left;

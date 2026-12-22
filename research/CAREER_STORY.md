@@ -1757,3 +1757,18 @@ What is deferred without a completion (a graph that runs at load) waits for the 
 * **The story's flags** are the one Lua table every progression graph gets as `globalvars` (save component 0x51B2EBB6, SAVE_CAREER.md 3.6).
   They are loaded before the first graph runs and saved when a graph changed them. A port save from before that has none: the ones a
   script reads are derived from the completed challenges.
+
+## 51. The HUD group of a challenge (2026-12-22, story audit)
+
+RECOVERED (82C0FDD0 FixupActiveComponents, 82C0F870 HUDManager2::Update, 828501E0 HUD2.ShowGroup):
+
+* The active HUD groups are a list, the newest first, "main" the last. For each component the FIRST group that has it decides.
+* A component starts hidden in its group (`HUD2.CreateGroup`). So one the challenge lists and never shows is HIDDEN, and one it does not
+  list stays as "main" has it. This matters for the trick display (component 8): `hom_challenge` lists it and shows `false`, `race_shared`
+  lists it and never shows it, so no trick names in a Hall of Meat or a race; `contest_shared`, the dominations, Own the Lot's own graph
+  and the online kinds show it; `objectives_shared`, `tutorials`, `ownthespot`, `photo_skate2` and `1up` do not list it (main's stays);
+  `skate` hides main's.
+* `HUD2.ShowGroup(name, on)` sets every component of the group. Only `contest_shared/end_round` uses it: the HUD leaves for the results of
+  a round, `setup_round` and `run_round` show it again.
+* Every graph makes ONE group, so the port keeps one table of components (`ChallengeBridge::components_`).
+* A bail's score (`hud2/homscoring`) is no group's: PARTY_PLAY.md section 22.

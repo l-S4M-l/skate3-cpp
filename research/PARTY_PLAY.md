@@ -591,7 +591,7 @@ mark the spot once the turn runs.
   in-game group "main"'s TrickDisplayHUD (gHUDComponentNames[8], movie hud2/trickdisplay2) visible byte; HUDManager2::Update 0x82C0F870
   sends it OnHide and its update 0x82666BC0 stops: no trick text, spins, multiplier or score for the whole game. The port's HUD2.Show
   only knew challenge groups: now `ChallengeHud::trick_display`, and PauseMenuHost::set_trick_display_hidden stops the trick display's
-  movie (reset when the party's scene ends). Not done: HOM.EnableHOMVisuals.
+  movie (reset when the party's scene ends). HOM.EnableHOMVisuals: section 15.
 - **The ABD column (R).** `hud2/hudabd` (fedata / fedynamic), component ABDHUD (index 14, vtable 0x82305CD8): OnShow 0x82667450 state 1
   (show + update all), OnHide 0x82666FF0 state 2, Update 0x826675E0 while ABDHUDData is dirty: list 4, set trick 5, copy trick 6, list
   visible 7 / hidden 8. The movie reads `HUDComponents.ABD_GetNumTricksInList`, `ABD_GetTrickHalNames` (the names then the spins),
@@ -658,15 +658,13 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   (d+12 = BailScoringOutData word 299), HOM_GetMultiplier, HOM_GetBonusScores / HOM_GetBonusData (five metric pairs: speed, drop, air
   time, bail duration, rotation), HOM_GetBonusCollisionData / HOM_GetBonusCollisionScore (cars, DMOs, pedestrians; [" "] when empty).
   The movie shows a metric only above its threshold (mSpeedThreshold 1, drop 1, air time 5, bail time 1, rotation 9) or with its flag.
-  Port: `HudHomScoringScreen`; PROVISIONAL: the score is the bone score (section 5), the metrics and bonuses 0, so the movie shows the
-  score alone.
+  Port: `HudHomScoringScreen` (the score and the metric rows: sections 17 to 19; the rows for hits and tweaks: section 22).
 - **HOM.EnableHOMVisuals (R).** 0x82856BE8 -> ChallengeHOMManager (Simulation +0xDC +0x200) 0x82569450: byte +0x2C = the flag (+0x28 = the
   activity when off). The activity's start (0x82568EE0, I: the name) calls it with type == 31 || type == 33, so Hall of Meat has it on
   without Lua; skate's setup_skate / 1up / spot_battle turn it off, skate's complete on. Its reader 0x8275F430 builds the physics
   external-input word: 0xFFFFFFF7 with a main challenge and the flag (0x4 broken-bone slow motion, 0x200 the homscoring HUD, 0x800 HoM
   stats), else 0x1C0, or 0xFFFFF7F7 out of challenges with the Game Settings "Hall of Meat mode" on. Port: `ChallengeContext::hom_visuals`
-  gates the homscoring HUD. Not done: the broken-bone slow motion (main.cpp's camera keeps `broken_bone_slowmo` off) and free skate's
-  Hall of Meat mode option.
+  gates the homscoring HUD. The broken-bone slow motion: section 17; free skate's Hall of Meat mode: section 18; the story: section 22.
 - **Checked** (hidden, `--validation`, 0 messages; scratch runs_hud15 / runs_hud16): 1-Up (1up_univ_01) the bar above the leaderboard
   "Set a Score 0 / 0 pts", then "Player 1 115 / 0 pts" during the run (the leaderboard's height moves it up, as SetupDPO does); Hall of
   Meat (hom_univ_01) "THRASHER Hall of Meat 1,450" at the bottom left through each bail, hidden at the recovery (the score through
@@ -752,7 +750,7 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
 - **Free skate's Hall of Meat mode (R).** PhysOutModule_Hud::StartWipeout 0x82774E88 sets homscoring's visibility from the input
   word's bit 0x200 (Scoring2's copy), which 8275F430 sets with a Hall of Meat challenge (0xFFFFFFF7) and, out of challenges, with
   Game Settings' Hall of Meat mode (0xFFFFF7F7). The port now runs the bail score (bone score + bonus) and hud2/homscoring outside
-  parties with the option on (HOST: a running career challenge counts as 0x1C0). `SKATE3_TEST_HOM_MODE` turns the option on for a
+  parties with the option on (a running career challenge: section 22). `SKATE3_TEST_HOM_MODE` turns the option on for a
   hidden run. Checked: homfree1 (University pavilion, `launch 32`): "FREE_SKATE HoM score shown", broken-bone camera at tick 126,
   hidden at the recovery with 12,850.
 - **The metric rows' text (R).** The movie writes statText with FELanguage natives: speed = GetLocalizedFormatStringCustom
@@ -813,3 +811,21 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   they are not -1. A person's or vehicle's type: livingworld_entities -> ScoringEntityType (E356ED00ABF1D7F0) -> EntityType.
 - **Port.** `hom::BailBonus::hits` / `points` (hom_bail.hpp); main.cpp reads the solve's rows right after the tick (`hom_touching`). A row with an
   impulse stands for the contact spy; the distance limits have no use there (a touching thing is nearer than that). Test `hom_bail_bonus`.
+
+## 22. Hall of Meat in the story: the bail's score, its rows for hits and tweaks (2026-12-22, story audit)
+
+- **Which challenges (R).** The rule of section 15 holds for every activity: 82568EE0 turns the visuals on for the challenge types 31 (the
+  story's Hall of Meat) and 33 (its battles) and off for the rest. The other graphs switch them off once more in their setup and on again in
+  `complete`; `objectives_multiplayer/setup_code_common`, which `hom_challenge` runs, does so only for a challenge with `DisableHOM`.
+  Until this the port knew the flag only in a party, so no Hall of Meat of the story ever showed a bail's score or its slow-motion shot.
+- **The rows for hits and tweaks (R, the movie's UpdateBonusScoring).** HOM_GetBonusCollisionData = [cars, props, tweak (boolean), people,
+  skaters]: how many are NEW; HOM_GetBonusCollisionScore = [each new car's points, each new prop's, the tweak's points (a number), each
+  person's, each skater's], an empty list = [" "]. The movie adds what it gets to its own totals, so every hit is handed over once.
+  Port: `hom::BailBonus::take_news` -> `HudHomScoringScreen::News`. They were always empty, in a party and in free skate too.
+- **A metric row shows (R, UpdateMetricsScoring)** above its threshold, or when its flag (HOM_GetBonusData [5 + i]) is set.
+- **`Trick.GetHOMScore(id)` (R, 8283DDE0)** = BailScoringOutData word 299, the number on the display. `hom_challenge`'s
+  `run_challenge/wipeoutover` compares it with the best bail so far and pins the better one for the highlight reel.
+- **Port.** main.cpp has one block for a party, a challenge and free skate (`hom_visuals`: the external-input word's bits 4 and 0x200);
+  `ChallengeBridge::hom_visuals`. Log: "HoM score shown", "HoM score hidden (...)", "HoM score bonus: ..." (before: PARTY_PLAY / FREE_SKATE
+  in front). Not ported: states 999 / 1000 (nothing in the story needs them) and the free-skate activity `hall_of_meat_sp_flow_manager`,
+  which ChallengeHOMManager starts after a bail that is a personal best. Test: ctest `challenge_bridge_hom_univ_01`, `hom_bail_bonus`.

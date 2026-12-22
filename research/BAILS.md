@@ -181,8 +181,7 @@ Evidence: the agent report `research/private/bail-physics-2026-11-11/agent-repor
    active with ChallengeHOMManager+0x2C set (Lua `HOM.EnableHOMVisuals`, HoM challenges) or, with no challenge, when the
    profile option +184 = Game Settings "Hall of Meat mode" (`ID_GAMESETTINGS_HOM_MODE_OPTIONS`, option enum 29) is ON;
    its default is OFF (824FFAB0). So a free-skate bail with the default options never takes `wipeout_slowmo`: the port's
-   `false` is equivalent. Not ported (only matters with HoM mode on or in HoM challenges): the option, the bone scorer, the
-   x20 one-shot shake kick on the first slow-mo tick and the `|| Subject+688` term of ShakeEffect[0]'s enable.
+   `false` was equivalent. Ported since, for the option, a party and the story's Hall of Meat: PARTY_PLAY.md sections 17, 18, 22.
 3. **Subject+689** (RECOVERED) is not an option: it is byte +0xE of the Sk8ChallengeSystem sub-object at +0x1C0 (copied
    at 8252FF7C), written non-zero only by the front-end command `SetKilledItShakeActivation` (825C0178, registered by
    MissionCmdTranslator::Initialize 825BAD80): the "Killed It" challenge celebration. When set, ShakeEffect[1]

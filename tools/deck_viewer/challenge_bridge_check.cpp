@@ -487,6 +487,7 @@ int main(int argc, char** argv) try {
     std::optional<int> finished;
     std::size_t dialogs = 0, centrals = 0;
     bool held = false;
+    bool bail_scores = false, tricks_hidden = false; // HOM.EnableHOMVisuals, and the HUD group that has the trick display
     if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
@@ -571,6 +572,8 @@ int main(int argc, char** argv) try {
         if (!bridge.simulation_paused()) host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(0u, 1.f / 60.f, telemetry.pad);
         if (held != bridge.simulation_paused()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] the game is " << ((held = !held) ? "paused" : "running again") << '\n';
+        if (bail_scores != bridge.hom_visuals()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] a bail " << ((bail_scores = !bail_scores) ? "shows its score" : "shows no score") << '\n';
+        if (tricks_hidden != bridge.trick_display_hidden()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] the trick names are " << ((tricks_hidden = !tricks_hidden) ? "hidden" : "shown") << '\n';
         if (const auto move = bridge.take_player_move()) {
             at = {move->at[12], move->at[13], move->at[14]};
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] the player goes to " << at[0] << ',' << at[1] << ',' << at[2] << (move->on_board ? " on board" : " off board") << '\n';

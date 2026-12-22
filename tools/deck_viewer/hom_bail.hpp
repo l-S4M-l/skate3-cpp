@@ -33,6 +33,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace skate3::viewer::hom {
@@ -177,6 +178,14 @@ public:
         return points(kind, it == types_.end() ? -1 : it->second);
     }
 
+    // The bail's hits and body tweaks since the last call, for the bonus rows of hud2/homscoring, which add them up themselves (UpdateHoM
+    // 82774828 writes a tick's into the display's data, +68 .. +168, +84 and +248). Those of the run-up are not shown.
+    struct News {
+        std::array<std::vector<int>, 3> hits; // each one's points, by Kind
+        std::optional<int> tweak;             // the points of the body tweaks
+    };
+    News take_news() { return std::exchange(news_, {}); }
+
     // the bonus sum 82DADA30
     std::uint32_t bonus() const {
         const std::uint32_t duration = score(curve(2980, static_cast<float>(moving_frames_) * kDt));
@@ -246,7 +255,7 @@ private:
         bail_speed_score_ = rotation_score_ = max_rotation_score_ = 0;
         current_ = max_ = total_ = Drop{};
         for (auto& h : hit_) h.clear();
-        hit_score_ = 0;
+        hit_score_ = 0; news_ = {};
         airborne_ = false; speed_scored_ = false;
         response_sum_ = 0.f;
         apex_ = start_ = {};
@@ -350,6 +359,7 @@ private:
             auto& known = hit_[static_cast<std::size_t>(h.kind)];
             if (known.size() >= 8 || std::find(known.begin(), known.end(), h.id) != known.end()) continue;
             known.push_back(h.id); hit_score_ += h.points;
+            news_.hits[static_cast<std::size_t>(h.kind)].push_back(static_cast<int>(h.points));
             if (current_tweak_ == 2 || previous_tweak_ == 2) ++tweak_entity_score_;
         }
         if (airborne_) air_drop(f);
@@ -357,6 +367,7 @@ private:
         rotation_scores();
         if (!f.air_locked) { ++overall_frames_; if (!f.skeleton_over) ++moving_frames_; }
         if (f.response_strength > 0.f) response_sum_ += f.response_strength;
+        if (just_tweaked_) news_.tweak = news_.tweak.value_or(0) + static_cast<int>(current_tweak_score_);
     }
     // 82DAEDC8: the window's run-up (the heavy landing memory: PROVISIONAL none)
     void outside(const Frame& f) {
@@ -391,6 +402,7 @@ private:
     std::unordered_map<std::string, int> types_;            // EEntityType by recipe
     std::array<std::vector<std::uint64_t>, 3> hit_;         // the things this bail hit, by Kind
     std::uint32_t hit_score_ = 0;
+    News news_;
     std::vector<Tweak> tweaks_;
     float tweak_threshold_ = 0.f, toe_scale_ = 0.f;
     // +2100 last rotation, +2120 / +2136 / +2152 per tweak longest hold / total hold / rotation, +2168 tweak-2 entity hits, +2176 previous

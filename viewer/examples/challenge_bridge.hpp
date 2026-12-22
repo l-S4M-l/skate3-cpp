@@ -208,6 +208,14 @@ public:
         const auto it = components_.find(component);
         return it != components_.end() && it->second;
     }
+    // The newest HUD group that has a component decides over it, and what a group never showed is hidden (82C0FDD0, 82C0F870, RECOVERED): the
+    // names of the tricks, which are the game's own otherwise, are not seen in a Hall of Meat or a race.
+    bool trick_display_hidden() const {
+        const auto it = components_.find(kTrickDisplayHud);
+        return it != components_.end() && !it->second;
+    }
+    // ChallengeHOMManager +0x2C (82569450): a bail shows its score and a broken bone slows the camera. HOM.EnableHOMVisuals.
+    bool hom_visuals() const { return running_ && hom_visuals_; }
     std::optional<float> timer_seconds() const { return seconds_of(hud_timer_); }         // HUD2.StartTimer
     std::optional<float> countdown_seconds() const { return seconds_of(hud_countdown_); } // HUD2.StartCountdown
     std::optional<Central> take_central() {
@@ -400,7 +408,16 @@ public:
             return;
         }
         if (n == "Teleport.TeleportLocalPlayerToSessionMarker") { marker_return_request_ = true; return; } // an anywhere challenge starts over
-        if (n == "HUD2.CreateGroup" || n == "HUD2.SetActiveGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
+        if (n == "HUD2.SetActiveGroup" || n == "HUD2.SetHOMHudGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
+        if (n == "HUD2.CreateGroup") {
+            for (std::size_t i = 0; i < r.list.size() && static_cast<int>(i) < integer(r, 1); ++i) components_.try_emplace(static_cast<int>(r.list[i]), false);
+            return;
+        }
+        if (n == "HUD2.ShowGroup") { // 828501E0: a contest's HUD leaves for the results of a round
+            for (auto& [component, on] : components_) on = boolean(r, 1);
+            return;
+        }
+        if (n == "HOM.EnableHOMVisuals") { hom_visuals_ = boolean(r, 0); return; }
         if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); board_.clear(); return; }
         // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
         // the objective box shows (graph_rows).
@@ -699,6 +716,7 @@ public:
             const auto it = ai_sequence_score_.find(skater);
             return challenge::Value{it == ai_sequence_score_.end() ? 0.f : it->second};
         }
+        if (r.name == "Trick.GetHOMScore") return challenge::Value{integer(r, 0) == 0 ? bail_score_ : 0.f}; // 8283DDE0
         if (r.name == "Trick.GetCompletedSequenceGrindDistance") return challenge::Value{last_sequence_grind_};
         // Trick.GetNumTrickType(id, Trick.eTrickType): how many tricks of that type the skater's sequence holds (the contest's
         // grind / grab rounds zero a sequence without one). A model contestant's sequence is of the round's type. The player:
@@ -812,7 +830,7 @@ public:
 private:
     static constexpr float kStep = 1.f / 60.f;
     static constexpr const char* kSelected = "TeleportManager.OnChallengeSelect";
-    static constexpr int kDpoHud = 15, kLeaderboardHud = 10;
+    static constexpr int kDpoHud = 15, kLeaderboardHud = 10, kTrickDisplayHud = 8;
     static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
 
     const assets::ChallengeDb& db_;
@@ -837,6 +855,8 @@ private:
     // per attempt
     std::set<int> pinned_, spawned_, started_;
     std::map<int, bool> components_;
+    bool hom_visuals_{};
+    float bail_score_{}; // the last bail's
     std::optional<int> hud_timer_, hud_countdown_;
     std::deque<Central> centrals_;
     std::vector<std::pair<std::string, float>> high_scores_;
@@ -1660,7 +1680,9 @@ private:
         // holds for this challenge (the ones its records reference).
         player_volumes_.clear();
         prop_operations_ = false; // (the accept runs them)
+        hom_visuals_ = false;
         if (const auto* mission = host_.active_mission()) {
+            hom_visuals_ = mission->challenge_type == 31 || mission->challenge_type == 33; // Hall of Meat and its battles (82568EE0)
             for (const auto& volume : mission->volumes)
                 if (volume.supported && volume.id) player_volumes_.push_back(volume.id);
             world_scripts_.begin(catalog_, *mission);
@@ -1741,7 +1763,10 @@ private:
                                              {{"PlayerID", 0.f}, {"SequenceScore", feed.sequence_score}, {"StartVisualGameTick", sim_frame}, {"StartTick", sim_frame},
                                               {"TotalTrickCount", static_cast<float>(feed.sequence_tricks)}, {"StoredTrickCount", static_cast<float>(feed.sequence_tricks)},
                                               {"Wipedout", feed.sequence_wiped}, {"UsedSessionMarker", false}, {"StartSimGameTick", sim_frame}}});
-        if (feed.wipeout_over) runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", 0.f}}});
+        if (feed.wipeout_over) {
+            bail_score_ = feed.bail_score;
+            runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", 0.f}}});
+        }
         // cMsgWipeout {PlayerID, IsAPhysicsTeleport} (7BC66040): the local player bailed; after the sequence it lost (sender 82DF0878).
         const bool wiping = host_.wiping();
         if (wiping && !was_wiping_)
