@@ -591,6 +591,11 @@ LocalSkater local_skater(DeckLab& lab){
 // Host session survives renderer/map reloads; native mode tables and original settings UI consume it.
 struct FreePlaySession { bool active=false; assets::FreeSkateOptionsModel settings; std::string recipe="player"; std::optional<bool> regular_stance; std::filesystem::path career_map,career_character;
     std::optional<std::array<std::array<float,4>,4>> career_transform,picker_transform;
+    // ==== session marker ==== (user 2026-12-19: "going in and out of edit skater gets rid of your marker") the marker as the last run of a
+    // map ended (Edit Skater's set, Play Mode and Call Skater reload the map): the next run of that map sets it again. A scene's run (the
+    // Edit Skater set, the picker) leaves it as it is; any other map's run replaces it (none there: none kept).
+    struct KeptMarker{std::filesystem::path map;std::array<std::array<float,4>,4> mark{};std::uint32_t stance=0;bool on_board=true;};
+    std::optional<KeptMarker> kept_marker;
     // ==== worlds ==== every map folder this run has loaded a map from: the installed base maps stay searchable after travel into a
     // DLC world (whose map is in private/maps); without them every base-world row lost can_travel and its "Teleport" option.
     std::vector<std::filesystem::path> map_dirs;
@@ -11725,6 +11730,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             return true;
         };
         if(arrival_teleport&&!location_teleport(*arrival_teleport,arrival_teleport_on_board))std::cout<<"WORLD location teleport: no game owner systems, the HOST drop stays\n";
+        if(!marker_preset&&!scene_picker&&session.kept_marker&&last_position_same_map(session.kept_marker->map,options.map)){ // ==== session marker ==== (FreePlaySession::kept_marker)
+            const auto& k=*session.kept_marker;
+            (void)session_marker.tick(true,false,k.mark,true);
+            marker_return=MarkerReturn{k.mark,k.stance,k.on_board};
+            std::cout<<"MARKER kept from the last run of this map at "<<k.mark[3][0]<<','<<k.mark[3][1]<<','<<k.mark[3][2]<<(k.on_board?" on board":" off board")<<'\n';
+        }
         if(marker_preset){ // --marker-preset: an off-board mark as SetSessionMarker stores it (HOST test placement for recorded marker returns)
             const auto& p=*marker_preset;const float a=p[3]*0.017453292519943295f,sn=std::sin(a),cs=std::cos(a);
             viewer::marker::Mark m=rf::kIdentity;m[0]={cs,0.f,-sn,0.f};m[2]={sn,0.f,cs,0.f};m[3]={p[0],p[1],p[2],1.f}; // Ri, Up, At, translation
@@ -16895,6 +16906,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #else
             viewer.set_status(menu&&menu->active()?std::string(menu->status()):std::string(status));
 #endif
+        }
+        if(!scene_picker){ // ==== session marker ==== kept for the next run of this map (FreePlaySession::kept_marker)
+            if(const auto& m=session_marker.mark())
+                session.kept_marker=FreePlaySession::KeptMarker{options.map,*m,marker_return?marker_return->stance:0u,marker_return?marker_return->on_board:true};
+            else session.kept_marker.reset();
         }
 #if defined(SKATE3_HAS_MISSIONS)
         { // ==== skate.Park editor ==== 828A2A08 (the world-unload handler; the unloaded world's IsSkatePark 0C54AD24155E3220 set) ->

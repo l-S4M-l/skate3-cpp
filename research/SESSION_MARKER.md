@@ -273,3 +273,11 @@ StateLoading::DoTeleport -> SendTeleportMsg (sim message 0x8FCDC5E2) -> SkaterMa
 Actor::Teleport. INFERRED: the message hop is the extra tick (the hold's static and sound stay on the hold tick).
 Port: `marker_step` stores the hold's tick and sets the reply on the marker step after the next physics tick (`send_marker_teleport`);
 `--host-marker-teleport-now` keeps the old timing.
+
+## Kept through Edit Skater (2026-12-19, Community Edition; ported 2026-12-22)
+
+User: "going in and out of edit skater gets rid of your marker". HOST: Edit Skater's set is another map's run and the way back reloads
+the map, so the marker (run state) was lost. `FreePlaySession::kept_marker` (main.cpp) holds the marker as a map's run ends (the map,
+the mark, the return's stance and on-board); the next run of the same map sets it again the --marker-preset way (SessionMarker::tick
+set, MarkerReturn). Play Mode and Call Skater reload the map too and keep it now. A scene's run (the set, the picker) leaves it;
+another map's run replaces it.
