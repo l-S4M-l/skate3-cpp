@@ -12,13 +12,19 @@
 //        [--points FRAME:POINTS] ...          a banked score for the owned group (score challenges: Own the Spot)
 //        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume whose name contains NAME
 //        [--rider FRAME:ID:NAME] ...          challenge AI skater ID moves into that volume (race opponents)
+//        [--skate FRAME:SCORE:NAME] ...       the scripted player grinds in the volume named NAME and lands the sequence 20 frames
+//                                             later for SCORE, through the objective's own predicate (--wipeout FRAME+20: bails)
+//        [--session N]                        N skaters in an online session (player ids 0..N-1, no teams): the only mode in which
+//                                             a Domination has a winner; the port has no such mode in the game yet
+//        [--rival FRAME:ID:OBJECTIVE:SCORE] ... session skater ID lands SCORE on objective OBJECTIVE (0-based) of the challenge
 //        [--volumes]                          list the challenge's trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
 //        [--wipeout FRAME]                    the player bails (one tick)
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
-//        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
+//        [--expect owned|killed|abandoned|running|won|lost]   exit 1 unless the challenge ended that way (won / lost: the
+//                                             player's place in the final results of a --session)
 //
 //   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv]
 //
@@ -46,7 +52,7 @@ using namespace skate3;
 int main(int argc, char** argv) try {
     if (argc < 3) {
         std::cerr << "usage: skate3_challenge_bridge_check <game data folder> <challenge id> [--frames N] [--trace] [--force FRAME[:GROUP]] "
-                     "[--choice FRAME:continue|retry|quit] [--leader-arrive FRAME] [--wipeout FRAME] [--quit FRAME] [--restart FRAME] [--expect owned|killed|abandoned|running]\n";
+                     "[--choice FRAME:continue|retry|quit] [--leader-arrive FRAME] [--wipeout FRAME] [--quit FRAME] [--restart FRAME] [--expect owned|killed|abandoned|running|won|lost]\n";
         return 2;
     }
     const std::filesystem::path data = argv[1];
@@ -63,6 +69,9 @@ int main(int argc, char** argv) try {
     std::map<int, std::string> gotos;
     std::map<int, float> distance_changes;
     std::multimap<int, std::pair<int, std::string>> rider_moves;
+    std::map<int, std::pair<float, std::string>> skates;
+    std::multimap<int, std::tuple<int, int, float>> rivals;
+    int session = 1;
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
     std::string expect;
@@ -96,6 +105,21 @@ int main(int argc, char** argv) try {
             const auto first = spec.find(':');
             const auto second = first == std::string::npos ? first : spec.find(':', first + 1);
             if (second != std::string::npos) rider_moves.emplace(std::atoi(spec.c_str()), std::make_pair(std::atoi(spec.c_str() + first + 1), spec.substr(second + 1)));
+        } else if (arg == "--session") {
+            session = std::atoi(next().c_str());
+        } else if (arg == "--skate") {
+            std::istringstream spec(next());
+            int frame = 0;
+            float score = 0.f;
+            char colon = 0;
+            std::string name;
+            if (spec >> frame >> colon >> score >> colon && std::getline(spec, name)) skates[frame] = {score, name};
+        } else if (arg == "--rival") {
+            std::istringstream spec(next());
+            int frame = 0, rival = 0, objective = 0;
+            float score = 0.f;
+            char colon = 0;
+            if (spec >> frame >> colon >> rival >> colon >> objective >> colon >> score) rivals.emplace(frame, std::make_tuple(rival, objective, score));
         } else if (arg == "--sequence") { // FRAME:SCORE: the player lands a sequence worth SCORE (the owned group's next objective completes)
             const auto spec = next();
             if (const auto colon = spec.find(':'); colon != std::string::npos) {
@@ -158,7 +182,7 @@ int main(int argc, char** argv) try {
                     int timed_frames = 0;
                     // Contests play several timed rounds (about 100 s each) with a results dialog between them.
                     const bool contest = m.family.find("street") != std::string::npos || m.family.find("vert") != std::string::npos || m.family.find("demos") != std::string::npos;
-                    const int limit = contest || m.family.find("1ups") != std::string::npos ? frames * 12 : frames; // several rounds
+                    const int limit = contest || m.family.find("1ups") != std::string::npos || m.family.find("dominations") != std::string::npos ? frames * 12 : frames; // several rounds; a Domination ends with its 180 s clock only
                     for (int frame = 1; frame <= limit && !finished; ++frame) {
                         used = frame;
                         telemetry.tick = static_cast<std::uint64_t>(frame);
@@ -263,6 +287,12 @@ int main(int argc, char** argv) try {
     // Content-browser admission: any challenge can be signed up for, whatever the career has unlocked.
     viewer::host::MissionHost host(catalog, std::filesystem::path{}, id, mission->district, true, false);
     viewer::host::ChallengeBridge bridge(db, catalog, host, trace);
+    if (session > 1) { // the answers of TU3's network game (Challenge.GameMode.OnlineChallenge 5)
+        auto& runtime = bridge.runtime();
+        runtime.bind("Challenge", "GetGameMode", [](challenge::Call& call) { return call.push(5); });
+        runtime.bind("Online", "GetNumOnlineSkaters", [session](challenge::Call& call) { return call.push(session); });
+        runtime.bind("Online", "LeaveGame", [](challenge::Call&) { return 0; });
+    }
     // The sign-up poster when the host has one for it; else started as the Challenge Map / a Retry starts it.
     bool accepted = false;
     try {
@@ -303,6 +333,31 @@ int main(int argc, char** argv) try {
             } else {
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] no box volume named *" << it->second << "*" << std::endl;
             }
+        }
+        telemetry.sequence_completed = false;
+        telemetry.sequence_points.reset();
+        telemetry.grind_finished_length.reset();
+        telemetry.completed_trick_groups.clear();
+        if (const auto it = skates.find(frame); it != skates.end()) {
+            if (const auto* volume = volume_named(it->second.second)) {
+                at = volume->center;
+                telemetry.in_sequence = telemetry.grinding = true;
+            } else {
+                std::cout << "CHALLENGE_BRIDGE [" << frame << "] no box volume named *" << it->second.second << "*" << std::endl;
+            }
+        } else if (const auto landed = skates.find(frame - 20); landed != skates.end() && telemetry.in_sequence) {
+            telemetry.in_sequence = telemetry.grinding = false;
+            telemetry.sequence_completed = true;
+            telemetry.sequence_points = telemetry.wiping_out ? 0.f : landed->second.first;
+            telemetry.grind_finished_length = 5.f;
+            telemetry.completed_trick_groups.push_back({"grinds"});
+            std::cout << "CHALLENGE_BRIDGE [" << frame << "] the player " << (telemetry.wiping_out ? "bails" : "lands") << " in " << landed->second.second << " for " << *telemetry.sequence_points << std::endl;
+        }
+        const auto rival_landings = rivals.equal_range(frame);
+        for (auto it = rival_landings.first; it != rival_landings.second; ++it) {
+            const auto [rival, objective, score] = it->second;
+            const bool known = bridge.test_rival_sequence(rival, objective, score);
+            std::cout << "CHALLENGE_BRIDGE [" << frame << "] skater " << rival << (known ? " lands " : " has no group for ") << score << " on objective " << objective << std::endl;
         }
         const auto moves = rider_moves.equal_range(frame);
         for (auto it = moves.first; it != moves.second; ++it)
@@ -371,7 +426,11 @@ int main(int argc, char** argv) try {
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] finished type " << *type << '\n';
         }
     }
-    const std::string outcome = finished ? (*finished == 2 ? "killed" : *finished == 1 ? "owned" : "abandoned") : bridge.running() ? "running" : "stopped";
+    const auto results = bridge.results_tables();
+    if (session > 1)
+        for (const auto& table : results)
+            for (const auto& row : table.rows) std::cout << "CHALLENGE_BRIDGE result " << row.place << ' ' << row.name << " points " << row.score << " score " << row.number << '\n';
+    const std::string outcome = session > 1 && bridge.state() == "complete" && !results.empty() ? (results.back().self_rank == 1 ? "won" : "lost") : finished ? (*finished == 2 ? "killed" : *finished == 1 ? "owned" : "abandoned") : bridge.running() ? "running" : "stopped";
     std::cout << "CHALLENGE_BRIDGE end: " << id << " outcome=" << outcome << " state=" << bridge.state() << " completions=" << host.completions() << " failures=" << host.failures()
               << " presented wins=" << host.presented_wins() << " end dialogs=" << dialogs << " central messages=" << centrals << " missing natives=" << bridge.runtime().missing_natives().size() << '\n';
     for (const auto& name : bridge.runtime().missing_natives()) std::cout << "CHALLENGE_BRIDGE missing native " << name << '\n';

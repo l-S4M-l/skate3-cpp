@@ -220,6 +220,18 @@ public:
         if (spot) runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerExitCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", 0.f}}});
     }
 
+    // The check tool's stand-in for another skater of a session: skater `id` lands a sequence worth `score` that completes objective
+    // `objective` of that skater's own group (a Domination spot). False without such a group.
+    bool test_rival_sequence(int id, int objective, float score) {
+        for (const auto& group : managers_.groups())
+            if (group->activity == activity_ && group->player == id && objective >= 0 && objective < static_cast<int>(group->objectives.size())) {
+                ai_sequence_score_[id] = score;
+                managers_.complete(*group, objective);
+                return true;
+            }
+        return false;
+    }
+
     // ---- challenge::Host ------------------------------------------------------------------------------------------------
     void request(const challenge::Request& r) override {
         if (trace_) print(r);

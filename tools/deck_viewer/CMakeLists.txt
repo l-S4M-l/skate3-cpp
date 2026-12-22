@@ -424,6 +424,10 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # a Domination between two skaters (research/CAREER_STORY.md 15b). Won: a spot retaken without leaving it, a grind spot. Lost: a bailed run on a
+    # spot takes nothing.
+    add_test(NAME challenge_bridge_domination_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" dom_dwtn_01 --session 2 --skate 400:1000:spot_1_volume_1 --rival 450:1:1:1500 --skate 500:2000:spot_1_volume_1 --skate 600:900:spot_2_volume_1 --wipeout 620 --skate 700:800:spot_6_volume_1 --rival 800:1:2:700 --frames 11600 --expect won WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_domination_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" dom_dwtn_01 --session 2 --skate 400:1000:spot_1_volume_1 --skate 600:900:spot_2_volume_1 --wipeout 620 --rival 700:1:3:300 --rival 800:1:4:300 --frames 11600 --expect lost WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()
