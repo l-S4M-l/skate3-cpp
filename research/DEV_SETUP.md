@@ -30,7 +30,10 @@ the in-repo XEX2 reader, `research/XEX_READER.md`); writes
 when a generator changes): the TU3 image (`skate3_xex_dump`, the in-repo XEX2 reader), the 9 physics transcriptions (`skate3_ppc_listing` +
 `prepare_generated_code.py`) and the native world / shadow shaders (`skate3_xenos_translate` + `shader_math.py` +
 generators). All 13 files are **byte-identical** to the hand-made `src/generated` set. `src/generated` is only a warned
-fallback for checkouts without game files (and still the source of `character_native.glsl`, Tier 3).
+fallback for checkouts without game files. Since 2026-11-23 (Community Edition) `character_native.glsl` too: the same build
+step translates the 16 character effects' `default` + 12 `skatepark` programs and `generate_character_shader.program_include`
+writes the include, byte-identical to the hand-made one (a clean clone used to draw every character with the fallback
+shading: glowing edges, flat hair).
 
 **The game builds the rest itself at startup** (`tools/retail_cache`, into `local/cache/retail`, keyed by db.big and
 miscload.big, about 5 s once): the stock animation tree (568 miscload.big members, byte for byte), `skater-drives.s3skel`,
@@ -234,7 +237,8 @@ follow-up session (section 5).
 | 9 DLC packages | a | Xenia-extracted `.big` files in `xbox modding\...`, 7 STFS files in `skate 3 data\dlc` | `skate 3 files\DLC` → `prepared\dlc` |
 | `src\generated\*.inc` (9) | b | Made by hand; needs the TU3 image + ReXGlue | Built in the build folder (section 3) |
 | `src\generated\{world,shadow}_native.*` | b | Made by hand into ignored `src\generated`; goes stale | Built in the build folder |
-| `src\generated\character_native.glsl`, `private\character-native.s3matx`, `character-native-programs.json` | b | `export_character_inputs.py` needs the Rust checkout + recomp installation | **Tier 3.** A clean clone builds without native character shading until then. |
+| `src\generated\character_native.glsl` | b | now made by the build from shaders_final.big (2026-11-23) | **Done.** |
+| `private\character-native.s3matx`, `character-native-programs.json` | b | `export_character_inputs.py` needs the Rust checkout + recomp installation | **Tier 3** (the default skater's retail material sidecar; the programs list only narrows which CAS effects count as translated). |
 | `tu3-mapped.bin` (`private\menu`) | b | `prepare_tu3.py` + an SDK that is no longer on this PC | Built in the build folder; the game reads xex + TU3 itself |
 | Lua 5.1.5 (`private\third-party`) | c | Missions configure FATALs without it | Commit to `third_party\lua-5.1.5` (MIT, 1 MB) |
 | ReXGlue SDK (`private\tools\rexglue-sdk`, gone) | c, external | Missing, so build-main silently has no runtime TU3 reader | Pinned download to `.deps` |

@@ -33,30 +33,33 @@ set(SKATE3_SHADER_SOURCES
 set(SKATE3_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 set(SKATE3_SHADER_HEADERS)
 # Native shader equations (game-derived GLSL that map.frag / shadow_post.frag include; never committed).
-# World + shadow: the build makes them from your own shaders_final.big (tools/setup/generate_native_shaders.py,
-# research/DEV_SETUP.md), so they follow every change to the generators. Character: still made by hand into the ignored
-# src/generated (tools/generate_character_shader.py needs the old recomp exports; DEV_SETUP.md Tier 3), used when present.
+# World, shadow and character: the build makes them from your own shaders_final.big (tools/setup/generate_native_shaders.py,
+# research/DEV_SETUP.md), so they follow every change to the generators. Without game files an old hand-made copy in the
+# ignored src/generated is used when present.
 set(_skate3_legacy_generated "${CMAKE_CURRENT_SOURCE_DIR}/../src/generated")
 set(SKATE3_NATIVE_CHARACTER_INC "${_skate3_legacy_generated}/character_native.glsl")
 if(SKATE3_HAVE_GAME_FILES AND SKATE3_PYTHON)
   set(SKATE3_NATIVE_SHADER_DIR "${SKATE3_GENERATED_DIR}")
   set(SKATE3_NATIVE_WORLD_INC "${SKATE3_NATIVE_SHADER_DIR}/world_native.glsl")
   set(SKATE3_NATIVE_SHADOW_INC "${SKATE3_NATIVE_SHADER_DIR}/shadow_native.glsl")
+  set(SKATE3_NATIVE_CHARACTER_INC "${SKATE3_NATIVE_SHADER_DIR}/character_native.glsl")
   set(_skate3_native_tools "${CMAKE_CURRENT_SOURCE_DIR}/../tools")
   add_custom_command(
     OUTPUT "${SKATE3_NATIVE_WORLD_INC}" "${SKATE3_NATIVE_SHADER_DIR}/world_native.json"
-           "${SKATE3_NATIVE_SHADOW_INC}" "${SKATE3_NATIVE_SHADER_DIR}/shadow_native.json"
+           "${SKATE3_NATIVE_SHADOW_INC}" "${SKATE3_NATIVE_SHADER_DIR}/shadow_native.json" "${SKATE3_NATIVE_CHARACTER_INC}"
     COMMAND "${SKATE3_PYTHON}" -B "${_skate3_native_tools}/setup/generate_native_shaders.py"
             "${SKATE3_RETAIL_DATA_DIR}" $<TARGET_FILE:skate3_xenos_translate> "${SKATE3_NATIVE_SHADER_DIR}"
     DEPENDS skate3_xenos_translate "${SKATE3_RETAIL_DATA_DIR}/big/shaders_final.big"
             "${_skate3_native_tools}/setup/generate_native_shaders.py" "${_skate3_native_tools}/shader_math.py"
             "${_skate3_native_tools}/generate_world_shader.py" "${_skate3_native_tools}/generate_shadow_shader.py"
             "${_skate3_native_tools}/generate_character_shader.py"
-    COMMENT "Making the native world and shadow shader equations from your shaders_final.big"
+    COMMENT "Making the native world, shadow and character shader equations from your shaders_final.big"
     VERBATIM)
   set(_skate3_native_world ON)
   set(_skate3_native_shadow ON)
+  set(_skate3_native_character_from_game ON)
 else()
+  set(_skate3_native_character_from_game OFF)
   set(SKATE3_NATIVE_SHADER_DIR "${_skate3_legacy_generated}")
   set(SKATE3_NATIVE_WORLD_INC "${SKATE3_NATIVE_SHADER_DIR}/world_native.glsl")
   set(SKATE3_NATIVE_SHADOW_INC "${SKATE3_NATIVE_SHADER_DIR}/shadow_native.glsl")
@@ -75,11 +78,11 @@ else()
     message(STATUS "Native world / shadow equations unavailable (no game files): run SETUP.cmd")
   endif()
 endif()
-set(_skate3_native_character OFF)
-if(EXISTS "${SKATE3_NATIVE_CHARACTER_INC}")
+set(_skate3_native_character ${_skate3_native_character_from_game}) # made by the build step above
+if(NOT _skate3_native_character AND EXISTS "${SKATE3_NATIVE_CHARACTER_INC}")
   set(_skate3_native_character ON)
-else()
-  message(STATUS "Native character equations unavailable: no src/generated/character_native.glsl (research/DEV_SETUP.md Tier 3)")
+elseif(NOT _skate3_native_character)
+  message(STATUS "Native character equations unavailable: no game files and no src/generated/character_native.glsl (run SETUP.cmd)")
 endif()
 set(SKATE3_NATIVE_CHARACTER_FLAGS)
 set(SKATE3_NATIVE_CHARACTER_DEPENDENCY)
