@@ -274,6 +274,8 @@ public:
     // Deck wobble sample (skeleton_output/wobble.rs): rolls the drawn deck about its
     // forward axis, moves it along the rolled up axis, and feeds board.rs truck tilt.
     void set_board_wobble(float tilt,float squish);
+    // HOST: the board's trucks drawn as built, not leaned by its wheel bodies (a board held in a hand: the skater sets)
+    void set_board_at_rest(bool at_rest);
     // Skinned character: joint names of the loaded model, and one bind-space ->
     // world matrix per joint (presentation copy; empty hides the character).
     std::vector<std::string> character_joint_names() const;

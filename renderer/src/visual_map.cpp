@@ -423,7 +423,7 @@ float wrap_board_angle(float angle) {
 
 std::array<Mat4,7> board_skin_poses(const assets::SkaterModel::BoardRig& rig,
     const std::array<Mat4,7>& bodies,const std::array<Mat4,2>& truck_frames,
-    float rest_height,std::array<float,2> steering,float wobble_tilt,float wobble_squish) {
+    float rest_height,std::array<float,2> steering,float wobble_tilt,float wobble_squish,bool at_rest) {
     // Recovered worker graph, adapted from unchanged Rust skeleton_output/board.rs.
     // Render-only host float policy, not a new native numerical kernel.
     std::array<Mat4,7> global, output;
@@ -440,13 +440,13 @@ std::array<Mat4,7> board_skin_poses(const assets::SkaterModel::BoardRig& rig,
         // so BOTH solved axle directions compare with -X. The rear constructor
         // sphere positions do not define this reference: joints exchange their
         // geometric sides as the initial assembly settles.
-        const float angle=wrap_board_angle(signed_board_angle(axle,{-1,0,0},column(frames[end],0)));
+        const float angle=at_rest?0.f:wrap_board_angle(signed_board_angle(axle,{-1,0,0},column(frames[end],0)));
         const float wobble=wobble_tilt*rig.settings[2];
         const float tilt=std::clamp(-rig.settings[0]*angle+(end?-wobble:wobble),-rig.settings[1],rig.settings[1]);
         const float h0=inverse_direction(deck,column(bodies[end*2],3)-column(deck,3)).y;
         const float h1=inverse_direction(deck,column(bodies[end*2+1],3)-column(deck,3)).y;
         float compression=(h0+h1)*.5f-rest_height;
-        if(compression<.001f)compression=0.f; // native 0x3A83126F
+        if(compression<.001f||at_rest)compression=0.f; // native 0x3A83126F
         const float displacement=std::clamp(compression-wobble_squish,0.f,rig.settings[3]);
         auto local=multiply(inverse_rigid(rig.bind[6]),rig.bind[4+end]);
         local=multiply(local,rotation_x(tilt));local[13]+=displacement;

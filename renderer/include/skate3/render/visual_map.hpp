@@ -185,10 +185,12 @@ void skin_character_vertices_range(const assets::SkaterModel&, std::span<const M
 // Board-only pose adapter based on TU3 worker 82DB993C..A55C. Uses the native
 // common -X axle reference with opposite front/rear wheel subtraction order.
 // Host float policy; full animated carrier/wobble controller remains separate.
+// at_rest (HOST, 2026-12-07): the trucks as built (no lean from the wheel bodies, no compression): a board held in a hand
+// (the skater sets: Edit Skater, Swap Skater, the Free Play / Call Skater pickers), whose wheel bodies are a physics snapshot.
 std::array<Mat4, 7> board_skin_poses(const assets::SkaterModel::BoardRig&,
     const std::array<Mat4, 7>& bodies, const std::array<Mat4, 2>& truck_frames,
     float truck_rest_height, std::array<float, 2> steering,
-    float wobble_tilt = 0.f, float wobble_squish = 0.f);
+    float wobble_tilt = 0.f, float wobble_squish = 0.f, bool at_rest = false);
 
 // Map (not actor) blended triangles with their centres, for per-frame sorting.
 struct BlendTriangle { std::array<std::uint32_t, 3> indices; Vec3 centre; };

@@ -15754,6 +15754,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_SKATER_DRIVES)
             if(scene_picker&&update_cas_pose){
                 viewer.set_board_steering({0.f,0.f});viewer.set_board_wobble(0.f,0.f);
+                // (user, 2026-12-07: "truck falls to the side in edit skater it shouldnt") the held board is the physics bodies of the
+                // set's load (scene_board_rest), whose wheels may not have settled level: drawn with its trucks as built
+                viewer.set_board_at_rest(true);
                 if(!scene_root_frozen||std::exchange(scene_reground,false)){
                     // HOST set placement: ground the frame-zero skin once. A CAS
                     // presentation must not inherit falling/rolling simulation roots.

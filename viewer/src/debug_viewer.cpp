@@ -752,6 +752,7 @@ struct DebugViewer::Impl {
     float character_hand_curl{};
     std::array<float,2> board_steering{};
     float board_wobble_tilt=0.f,board_wobble_squish=0.f;
+    bool board_at_rest=false; // set_board_at_rest: the trucks as built (a held board)
     std::size_t board_vertex_count = 0;
     std::optional<RetailShadowData> retail_shadows;
     DebugDraw debug;
@@ -2773,7 +2774,7 @@ struct DebugViewer::Impl {
                     }
                     poses = board_skin_poses(*rigid_board->board_rig, poses, options.board_truck_frames,
                                             options.board_truck_rest_height, board_steering,
-                                            board_wobble_tilt, board_wobble_squish);
+                                            board_wobble_tilt, board_wobble_squish, board_at_rest);
                 }
                 else for(std::size_t i=0;i<7;++i) poses[i]=multiply(poses[i],options.board_inverse_rest[i]);
                 // ==== cheat codes ==== hoverboards (mcfly): TU3's pose pass 0x8278E270 sets the local scale of Truck_Front and
@@ -3306,6 +3307,7 @@ void DebugViewer::set_gameplay_camera_previous(const render::FreeFlyCamera& came
 void DebugViewer::set_follow_speed(float speed) { impl_->follow_speed = std::max(0.f, speed); }
 void DebugViewer::set_board_steering(std::array<float,2> radians) { impl_->board_steering=radians; }
 void DebugViewer::set_board_wobble(float tilt,float squish) { impl_->board_wobble_tilt=tilt;impl_->board_wobble_squish=squish; }
+void DebugViewer::set_board_at_rest(bool at_rest) { impl_->board_at_rest=at_rest; }
 std::vector<std::string> DebugViewer::character_joint_names() const { return impl_->character ? impl_->character->skin->joint_names : std::vector<std::string>{}; }
 std::vector<std::int32_t> DebugViewer::character_joint_parents() const { return impl_->character ? impl_->character->skin->joint_parents : std::vector<std::int32_t>{}; }
 std::vector<Mat4> DebugViewer::character_joint_inverse_bind() const {
