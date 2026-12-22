@@ -774,7 +774,14 @@ struct VulkanRenderer::Impl {
         info.ppEnabledExtensionNames = extensions.data();
         info.enabledLayerCount = static_cast<std::uint32_t>(layers.size());
         info.ppEnabledLayerNames = layers.data();
-        check(vkCreateInstance(&info, nullptr, &instance), "vkCreateInstance");
+        // the playtest's message box shows this: a tester's "vkCreateInstance failed (VkResult -3)" told them nothing (2026-12-13)
+        if (const VkResult r = vkCreateInstance(&info, nullptr, &instance); r != VK_SUCCESS)
+            throw std::runtime_error("Vulkan could not start on this PC (vkCreateInstance, VkResult " + std::to_string(static_cast<int>(r)) + "). "
+                "The game draws with Vulkan, so:\n"
+                "- install the latest graphics driver from NVIDIA, AMD or Intel's own site (not the one Windows Update installs);\n"
+                "- close overlay and recording programs (RivaTuner / MSI Afterburner, ReShade, screen recorders) and try again;\n"
+                "- it does not run over Remote Desktop or in a virtual machine;\n"
+                "- a graphics card without Vulkan support (an Intel laptop chip from before about 2015, say) cannot run it.");
 
         if (options.validation) {
             VkDebugUtilsMessengerCreateInfoEXT m{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
