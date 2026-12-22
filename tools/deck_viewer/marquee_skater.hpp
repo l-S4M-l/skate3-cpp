@@ -268,7 +268,8 @@ inline std::filesystem::path character_archive(const std::string& recipe, const 
         std::map<std::string, std::filesystem::path> out;
         constexpr std::string_view folder = "data/content/recipe/marquee/";
         for (const auto& pack : assets::find_dlc_bigs()) try {
-            for (const auto& entry : assets::BigArchive(pack).entries())
+            const assets::BigArchive archive(pack); // (named: a temporary would not outlive the loop head)
+            for (const auto& entry : archive.entries())
                 if (entry.path.starts_with(folder) && entry.path.ends_with(".xml"))
                     out.emplace(entry.path.substr(folder.size(), entry.path.size() - folder.size() - 4), pack);
         } catch (const std::exception& e) { std::cout << "MARQUEE_SKATER pack " << pack.string() << " not read: " << e.what() << '\n'; }

@@ -387,7 +387,7 @@ int main(int argc, char** argv) {
                             const auto path = viewer::host::marquee_id_path(root + "model/" + recipe + "/" + m.slot + "/", lod.arena);
                             const auto* model = archive->find(path);
                             if (!model) lost += " model " + m.slot + " LOD " + std::to_string(lod.index);
-                            else if (banks) (void)assets::read_cas_part_geometry(archive->read(*model), m.slot, false);
+                            else if (banks) (void)assets::read_cas_part_geometry(archive->read(*model), m.slot, false, lod.index != 0); // (a LOD 2 without a normal map has no tangents)
                             ++models;
                             lod2 += lod.index == 2 ? 1 : 0;
                         }
