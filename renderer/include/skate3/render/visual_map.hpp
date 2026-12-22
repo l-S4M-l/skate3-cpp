@@ -43,6 +43,10 @@ inline constexpr std::uint32_t decal_clamp = 1u << 0;   // INFERRED by the Rust 
 inline constexpr std::uint32_t decal_shader = 1u << 1;  // Attribulator name starts with "environment.decal"
 inline constexpr std::uint32_t two_sided = 1u << 2;     // retail render flag 4 (INFERRED by the Rust writer)
 inline constexpr std::uint32_t dynamic_lit = 1u << 3;   // HOST: skater/board sun + ambient + normal map path (map.frag)
+// An environment.decal2 world material (SkateMaterial::host_decal2_uv, research/WORLD_MATERIALS_DECAL2.md): its vertices carry both
+// decal coordinates as packed halves in decal_uv's bits; map.vert unpacks them (decal_uv = i_decal's, decal2_uv = i_decal2's).
+// Bit 22 is in the look-slot byte too, which only colorize materials (actors) use: set only on world materials.
+inline constexpr std::uint32_t decal2_uv = 1u << 22;
 inline constexpr std::uint32_t hair_passes = 1u << 4;   // strand alpha blend, never a fixed alpha cutoff
 inline constexpr std::uint32_t native_world = 1u << 6; // original world PS input bank
 inline constexpr std::uint32_t native_frame = 1u << 5; // full-float authored T/B packed in S3SKTR05/06 vertex
