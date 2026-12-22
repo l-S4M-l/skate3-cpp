@@ -839,3 +839,26 @@ capped (~33 ms frames; FRAME_PROFILE / --frame-timing / --park-edit-timing; logs
 - Reset Props (`park_reset2.txt` + editor inputs): `QUICK_MENU reset all props ... (1 had moved)`, the rail back at its committed
   transform (the raised held matrix) and falling again.
 - Not tried by hand in the game: any of it (hidden runs only); the HUD's look on screen was not captured.
+
+## Update (2026-12-09, branch dropper-time): the skate.Park editor (FE 53) ticks the game too
+
+User: "make it so object dropper dont pause time" (where not said). Checked first (hidden, Easy, scratch profiles; main's build
+f62972c2): the open-world dropper (FE 55) already ticked since the 2026-12-04 update: University, `--dropper-open-at 150
+--menu-input 230:back`, a screenshot every frame (`SKATE3_SHOT_EVERY=1`): every frame 1..300 advanced the tick, the entry and the
+leave included. The skate.Park editor (FE 53) held the game: StartPark (`retail StartPark.skate --world dist_startpark_full`), the
+tick stayed at 334 from the entry (frame 150) to the leave (frame 260); only the props stepped (by the frame clock), the world sound
+was off (`set_world_open(!held)`) and everything in the tick (`fixed_tick`: the emitters, ambience, reverb, the challenge's tick work)
+stopped. The port has no time-of-day clock (the weather's runs on the frame time either way).
+
+- **Change** (main.cpp): `held` leaves out FE 53 as FE 55 (`spawner_world_ticks = editor_world`; TU3 runs SimUpdate1 under both,
+  RECOVERED above). HOST: TU3 destroys 53's player (cMsgUnspawnPlayer); the port keeps him, now pinned (`graph->set_pinned`, ForceBrake;
+  the pads were already neutral under the menu) and still not drawn (the editor's publish without bodies, empty joint poses); the
+  leave respawns him as before. The props step with the game's ticks (the frame-clock stepping for 53 is gone); the challenge
+  objectives step on the game's tick with the editor's view (in_dropper / fe_mode / held / hover); the editor's own 60 Hz objective
+  step only runs while the game is held. The world DMO census skips while the editor is open (as for the spawner).
+- **Checks** (this branch's build/game Release): StartPark, the tick runs on in the editor (366 -> 626 over frames 150..250); catalogue
+  (X), pick (A), raise (D-pad up) and place (A) twice: `PARK_EDITOR placed 1 item(s)` x2, the fuser jobs land; leave (B) respawns the
+  skater; he stays in state 100 (no bail, no score) the whole time. University (FE 55): unchanged.
+- **Left / HOST**: the kept skater still collides while unspawned (a piece placed over his spot, a prop dropped on him) and his
+  sounds play from his spot (he stands braked, so little is heard); the off-board / respawn world copy is still synced only after the
+  editor closes.

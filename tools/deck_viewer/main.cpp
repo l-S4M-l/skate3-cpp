@@ -11781,6 +11781,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(world_dmos::locators.empty()||world_dmos::stem!=stem)return;
             if(dropper_live::dragging||push_live.active)return;                       // HOST: a prop index is held (RB carry / off-board pushing)
             if(world_spawner::hand&&world_spawner::hand->active())return;              // HOST: the open-world spawner holds the live list
+            if(park_editor::hand&&park_editor::hand->active())return;                  // (and the skate.Park editor, which ticks the game too since dropper-time)
             const bool initial=!world_dmos::filled;
             const auto ticks=static_cast<std::uint64_t>(lab.ticks());
             bool due=initial;
@@ -15038,7 +15039,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(menu_open||world_spawner::pinned()||challenge_pinned)raw_pad={}; // ==== world spawner ==== flow 122's cMsgPinPlayer(1): no player input
                 // ==== bug-stuff ==== and the pinned actor's ForceBrake intent (82594310): a rolling skater brakes to the stop flow 122
                 // waits for (before, he rolled on, and after 4 s nothing opened: "sometimes it just doesn't work")
-                if(graph)graph->set_pinned(world_spawner::pinned());
+                if(graph)graph->set_pinned(world_spawner::pinned()||(park_editor::hand&&park_editor::hand->active()));
+                // (==== object dropper ==== and the skate.Park editor's unspawned skater: the game ticks under FE 53 too, HOST: he is kept, pinned and not drawn)
                 // Hide debug overlays under the menu; restore the viewer's own defaults when it closes.
                 if(menu->active()!=menu_overlays_hidden) {
                     menu_overlays_hidden=menu->active();
@@ -15086,10 +15088,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // reads before PauseMan::Push(3 FRONTEND) 825EBE18, is 0 (1 for the pause menu, 56). SimController::Update1 8285C928 therefore keeps
             // calling Simulation::SimUpdate1 82859E70 every tick under them (RECOVERED, side-session notes ce-object-dropper-ida-b.md). 55 keeps
             // the skater (flow 122's cMsgPinPlayer: neutral pad, ForceBrake), so the whole game ticks; 53 has no skater (cMsgUnspawnPlayer ->
-            // DestroyPlayer), so the port steps the props there without him (editor_world_only below).
+            // DestroyPlayer).
+            // (dropper-time 2026-12-09) 53 ticks the whole game too now: before, the port held every tick under it and stepped only the
+            // props (the world's sound went quiet, the ambience / emitters, the challenge's own tick work and everything else stopped
+            // until the editor closed). HOST: the port keeps 53's skater instead of destroying him: pinned (ForceBrake, neutral pad:
+            // set_pinned above), not drawn (the editor's publish / joint poses below), respawned by the editor's leave as before. The
+            // challenge objectives step on the game's tick then (the editor's own 60 Hz step below only while the game is held).
             const bool editor_world=menu&&menu->object_dropper_open()&&menu->park_edit().sim;
-            const bool editor_world_only=editor_world&&!menu->park_edit().world_spawner;
-            const bool spawner_world_ticks=editor_world&&!editor_world_only;
+            const bool spawner_world_ticks=editor_world; // FE 55 and FE 53
             const bool held = paused || (menu_open && !poster_settling && !spawner_world_ticks) || scene_picker || debug_cam.has_value() || boot_seq.has_value() // the debug camera freezes the game; ==== startup sequence ==== the boot holds it
                               || map_tutorial_wait // ==== career story ==== FrontEndState_MapTutorial over the game
                               || (menu && menu->presentation_locked()); // ==== challenge result ==== LockForPresentation: PauseMan::Push(6) under the result card
@@ -16477,8 +16483,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ==== career chain ==== the skater is unspawned while the editor is open (no physics tick, so no mission step): the
                     // running challenge's objectives still evaluate every editor frame (TU3's objective group updates on its own
                     // manager tick, not the skater's). DIY Skate Park's "Open the Park Editor" (ObjectDropper.IsInDropper) and the park
-                    // tutorials' dropper objectives need it.
-                    if(mission_host&&mission_host->active_mission()){
+                    // tutorials' dropper objectives need it. (dropper-time: only while the game is held; else the game's
+                    // own tick steps them with the editor's view, in_dropper / fe_mode / held / hover, set per tick above)
+                    if(mission_host&&mission_host->active_mission()&&held){
                         auto view=mission_host->world_view();
                         view.in_dropper=park_editor::hand->active();view.fe_mode=pe.fe_mode;view.held.clear();view.highlighted.clear();view.pieces.clear();view.park_objects.clear();
                         view.grabbing=false;view.grind_guids.reset();
