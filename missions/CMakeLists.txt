@@ -78,6 +78,12 @@ if(BUILD_TESTING)
       add_test(NAME party_play_${_party_challenge} COMMAND skate3_challenge_lab "${_party_db}" ${_party_challenge} --party 3 --auto --frames 120000)
       set_tests_properties(party_play_${_party_challenge} PROPERTIES PASS_REGULAR_EXPRESSION "FINISHED at frame" FAIL_REGULAR_EXPRESSION "\\] ERROR|\\] MISSING")
     endforeach()
+    # ... and lost by player 0: S.K.A.T.E. with all 5 letters, each for a copy with a half turn too many (MatchedPattern 82847C08);
+    # 1-Up with its 3
+    add_test(NAME party_play_skate_loss COMMAND skate3_challenge_lab "${_party_db}" skate_dwtn_01 --party 2 --auto --best 1 --frames 120000)
+    set_tests_properties(party_play_skate_loss PROPERTIES PASS_REGULAR_EXPRESSION "RESULT player 0: place 2, 5")
+    add_test(NAME party_play_1up_loss COMMAND skate3_challenge_lab "${_party_db}" 1up_dwtn_02 --party 2 --auto --best 1 --frames 120000)
+    set_tests_properties(party_play_1up_loss PROPERTIES PASS_REGULAR_EXPRESSION "RESULT player 0: place 2, 3")
     # ==== manuals connect ==== the challenge's rule for manuals from its global data (TU3 8256C840): a plain Spot Battle sets
     # it off (Library Exit), a Session Spot sets none (Megapark), a 1-Up sets it on
     add_test(NAME manuals_rule_ots_univ_04_ol COMMAND skate3_challenge_lab "${_party_db}" ots_univ_04_ol --manuals)

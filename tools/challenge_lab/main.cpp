@@ -3,6 +3,7 @@
 // Lua handlers into the challenge runtime and (with --party) plays a scripted Party Play game against the headless party game.
 //   skate3_challenge_lab <db.big> <challenge> [--dlc pack.big ...] [--list] [--fields a,b] [--party N] [--script FILE]
 //                        [--frames N (default 72000 = 20 min at 60 Hz)] [--trace]
+//   --best P: with --auto, player P (0 = the first) lands everything and wins (default 0)
 //   --party-all N: every placed Party Play challenge (types 53 / 4 / 33 / 32 with a World that has a WorldStream; base + the
 //   --dlc packs) played headless with N players and the auto policy; prints one line each and fails if any does not finish.
 #include "skate3/missions/challenge_data.hpp"
@@ -47,7 +48,7 @@ int main(int argc, char** argv) {
     std::vector<std::filesystem::path> dlc;
     bool list = false, trace = false, auto_play = false, manuals = false;
     std::string fields, script, spatial;
-    int party = 0, party_all = 0, rematches = 0, frames = 60 * 60 * 20; // 20 min: 4-player Spot Battles with TU3's fades run ~16
+    int party = 0, party_all = 0, rematches = 0, best = 0, frames = 60 * 60 * 20; // 20 min: 4-player Spot Battles with TU3's fades run ~16
     for (int i = 3; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--dlc" && i + 1 < argc) dlc.emplace_back(argv[++i]);
@@ -59,6 +60,7 @@ int main(int argc, char** argv) {
         else if (a == "--fields" && i + 1 < argc) fields = argv[++i];
         else if (a == "--party" && i + 1 < argc) party = std::stoi(argv[++i]);
         else if (a == "--party-all" && i + 1 < argc) party_all = std::stoi(argv[++i]);
+        else if (a == "--best" && i + 1 < argc) best = std::stoi(argv[++i]);
         else if (a == "--rematch" && i + 1 < argc) rematches = std::stoi(argv[++i]);
         else if (a == "--script" && i + 1 < argc) script = argv[++i];
         else if (a == "--frames" && i + 1 < argc) frames = std::stoi(argv[++i]);
@@ -79,28 +81,9 @@ int main(int argc, char** argv) {
                 ++played;
                 std::string result;
                 try {
-                    const auto graph = db.graph(c);
-                    const auto self = db.data(c);
-                    HeadlessPartyGame game(party_all);
-                    game.auto_play = true;
-                    game.self = self;
-                    ChallengeRuntime rt(graph, self, c.key);
-                    ChallengeContext ctx;
-                    ctx.game_mode = 2;
-                    ctx.challenge_name = c.name;
-                    ctx.challenge_type = c.type;
-                    game.context = &ctx;
-                    register_challenge_natives(rt, game, ctx);
-                    rt.start();
-                    int errors = 0, end = -1;
-                    for (int fr = 0; fr < frames && end < 0; ++fr) {
-                        game.frame(rt, fr);
-                        rt.tick();
-                        for (const auto& l : rt.take_log()) if (l.starts_with("ERROR") || l.starts_with("MISSING")) { ++errors; if (errors < 3) std::cout << "  " << c.name << ": " << l << '\n'; }
-                        game.take_log();
-                        if (game.finished()) end = fr;
-                    }
-                    result = end >= 0 && errors == 0 && !rt.failed() ? "FINISHED at frame " + std::to_string(end) : "NOT FINISHED (state " + rt.state() + ", " + std::to_string(errors) + " errors)";
+                    const auto r = play_headless(db, c, party_all, best, frames);
+                    if (r.errors) std::cout << "  " << c.name << ": " << r.first_error << '\n';
+                    result = r.end >= 0 && r.errors == 0 ? "FINISHED at frame " + std::to_string(r.end) : "NOT FINISHED (state " + r.state + ", " + std::to_string(r.errors) + " errors)";
                 } catch (const std::exception& e) { result = std::string("ERROR ") + e.what(); }
                 if (!result.starts_with("FINISHED")) ++failed;
                 std::cout << "PARTY " << c.name << " (type " << c.type << ", " << f->value->text() << "): " << result << '\n';
@@ -178,6 +161,7 @@ int main(int argc, char** argv) {
         }
         HeadlessPartyGame game(party);
         game.auto_play = auto_play;
+        game.best = best;
         game.rematches = rematches;
         game.self = self;
         if (!script.empty()) {
@@ -203,6 +187,8 @@ int main(int argc, char** argv) {
             for (const auto& l : game.take_log()) std::cout << "[" << f << "] GAME " << l << '\n';
             if (game.finished()) { std::cout << "FINISHED at frame " << f << '\n'; break; }
         }
+        for (std::size_t p = 0; p < ctx.results.rows.size(); ++p)
+            if (const auto& v = ctx.results.rows[p].values; v.size() >= 2) std::cout << "RESULT player " << p << ": place " << v[0].n << ", " << v[1].n << '\n';
         std::cout << "VARS " << show(rt.vars_snapshot(2)) << '\n';
         return rt.failed() ? 1 : 0;
     } catch (const std::exception& e) {

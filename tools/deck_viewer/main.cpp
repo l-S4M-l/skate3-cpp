@@ -9617,7 +9617,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(score_feed.module().tick()!=party_last_score_tick){ // the module stepped this tick: its events are new
                         party_last_score_tick=score_feed.module().tick();
                         pt.events=&score_feed.module().events();pt.went_off_board=t.went_off_board;
-                        pt.sequence_completed=t.sequence_completed;pt.sequence_points=t.sequence_points;pt.air_spin_180=score_feed.module().state().finished.air_spin_180;}}
+                        pt.sequence_completed=t.sequence_completed;pt.sequence_points=t.sequence_points;pt.air_spin_180=score_feed.module().state().finished.air_spin_180;pt.air_first_trick=score_feed.module().state().air_first_trick;}}
                 if(pt.wiping_out)if(const auto bail=stats_feed.bail_result()){ // Hall of Meat: this bail's bone score and broken bones
                     pt.hom_bone_score=bail->score;for(const auto level:bail->levels)if(level>=assets::BailDamageLevel::break_part)++pt.bones_broken;
                     // BailScoringOutData word 299 = the bone score + the bonus sum 82DADA30 (OutputBailData 82DADC48; hom_bail.hpp)

@@ -9,6 +9,7 @@
 // skater, switching the active player, fades, highlight reels, presentations) go to ChallengeGame, which posts the completion
 // messages the graphs wait for.
 #pragma once
+#include "skate3/missions/challenge_data.hpp"
 #include "skate3/missions/challenge_runtime.hpp"
 #include <array>
 #include <cstdint>
@@ -112,7 +113,7 @@ struct ChallengeResults {               // FrontEnd.Results_* (the challenge res
 
 // cSkateChallengeManager (S.K.A.T.E.'s trackers).
 struct SkateTrackers {
-    struct Item { int trick = -1; int player = -1; int spin = 0; bool flag = false; };
+    struct Item { int trick = -1; int player = -1; int spin = 0; bool switched = false; }; // +36 |180s|, +40 the air started switch
     std::vector<Item> already_done;     // AddTrickToAlreadyBeenDoneList
     int list_limit = 5;                 // SetAlreadyBeenDoneListItemLimit / ABDListItemLimit
     int current = -1;                   // +220
@@ -201,8 +202,10 @@ public:
     virtual std::string trick_hal(int scorable) const { return trick_name(scorable); }
     virtual std::string trick_gesture(int scorable) const { (void)scorable; return "none"; }
     virtual int trick_index(int scorable) const = 0;           // TrickScoringSettings::LookupTrick
-    // The player's current trick for Skate.MatchedPattern / UpdateAttemptItem: scorable id (+9840) and flip-in flags.
-    virtual std::optional<std::pair<int, bool>> last_trick(int id) const = 0;
+    // RECOVERED: the player's running or just-ended sequence holds this exact scorable (the trick pattern: 0x82DA2140, run by
+    // ScoreHolder::AnnounceTrickEnding 0x82DA5F98 for each trick that ends; output +5764 / +5767 behind +14626 / +14629)
+    virtual bool sequence_has_trick(int id, int trick) const = 0;
+    virtual bool completed_air_switched(int id) const = 0;     // Trick.DidCompletedAirStartSwitched 0x8283D9A8 (output +9858)
     virtual double random(double lo, double hi) = 0;            // Sk8::IRandom::GetRandom
     virtual void session_marker(bool set) = 0;
     virtual void reset_dmos() = 0;
@@ -272,9 +275,10 @@ public:
     explicit HeadlessPartyGame(int players);
     void add_script_line(const std::string&);
     // Auto-play: each player acts on the graph's waiting states (skate: leave the start volume, enter the spot, land a flip
-    // trick; 1up / spot_battle: score a line; hall_of_meat: bail). Player p scores 5000 - 1500 p; in S.K.A.T.E. player 0 copies
-    // every trick and the others miss.
+    // trick; 1up / spot_battle: score a line; hall_of_meat: bail). The k-th player from `best` on scores 5000 - 1500 k; in
+    // S.K.A.T.E. `best` sets and copies every trick, the next one lands it a half turn too far (no copy), the others land another trick.
     bool auto_play = false;
+    int best = 0;
     int rematches = 0;  // the end dialog answers Retry / Rematch (hudretry) this many times before Continue
     std::shared_ptr<const ChallengeDataProvider> self;
     void frame(ChallengeRuntime&, int frame);
@@ -297,13 +301,14 @@ public:
     void enter_nis(ChallengeRuntime&, const ChallengeValue&) override;
     void play_highlights(ChallengeRuntime&, int group) override;
     int hom_score(int id) const override;
-    int completed_air_180s(int) const override { return 0; }
+    int completed_air_180s(int id) const override { const auto it = spins_.find(id); return it == spins_.end() ? 0 : it->second; }
     double completed_sequence_score(int id) const override { const auto it = seq_.find(id); return it == seq_.end() ? 0 : it->second; }
     bool in_air_with_valid_launch(int) const override { return false; }
     int trick_type(int scorable) const override;
     std::string trick_name(int scorable) const override;
     int trick_index(int scorable) const override { return scorable; }
-    std::optional<std::pair<int, bool>> last_trick(int id) const override;
+    bool sequence_has_trick(int id, int trick) const override { const auto it = last_trick_.find(id); return it != last_trick_.end() && it->second == trick; }
+    bool completed_air_switched(int) const override { return false; }
     double random(double lo, double hi) override;
     void session_marker(bool) override {}
     void reset_dmos() override {}
@@ -315,7 +320,7 @@ private:
     std::vector<Event> script_;
     std::vector<std::pair<int, std::pair<std::string, ChallengeValue>>> delayed_; // frames left, message
     std::map<int, int> hom_;
-    std::map<int, std::pair<int, bool>> last_trick_;
+    std::map<int, int> last_trick_, spins_;            // each player's landed trick and its half turns
     std::map<int, std::string> at_;                    // the locator each player stands at ("" once the player skates off)
     std::map<int, std::pair<std::uint64_t, std::string>> teleported_; // each player's last teleport: graph state entry, locator
     ChallengeFades fades_;                             // TU3's effects / faded teleports / loading fader
@@ -330,5 +335,13 @@ private:
     int policy_frames_ = 0, set_trick_ = 10;
     void policy(ChallengeRuntime&);
 };
+
+// One Party Play event played by auto-players from its first state to CompleteChallenge.
+struct HeadlessResult {
+    int end = -1, errors = 0;           // the frame it ended at (-1: not within `frames`), script errors and missing natives
+    std::string state, first_error;
+    std::vector<int> places, letters;   // the results screen's rows by player
+};
+HeadlessResult play_headless(const ChallengeDatabase&, const ChallengeDatabase::Challenge&, int players, int best, int frames);
 
 } // namespace skate3::missions

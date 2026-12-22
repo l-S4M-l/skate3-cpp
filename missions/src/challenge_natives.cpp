@@ -434,7 +434,7 @@ void register_challenge_natives(ChallengeRuntime& rt, ChallengeGame& g, Challeng
     add("Skate", "SetAlreadyBeenDoneListItemLimit", [&c](ChallengeRuntime&, Args a) -> Out { c.skate.list_limit = std::min(geti(a, 0, 5), 5); return {}; }); // 0x82848218: min(n, 5)
     add("Skate", "AddTrickToAlreadyBeenDoneList", [&c, &g](ChallengeRuntime&, Args a) -> Out { // 0x82848188 -> 0x8256CE20
         const int trick = geti(a, 0), player = geti(a, 1);
-        SkateTrackers::Item item{trick, player, g.completed_air_180s(player), false};
+        SkateTrackers::Item item{trick, player, std::abs(g.completed_air_180s(player)), false};
         // RECOVERED (0x8256CE20): refused when the trick with the same spin count is in the first `limit` slots; else the ring of
         // `limit` 44-byte slots advances (index = (index + 1) mod limit, -1 at first) and the slot is written
         const int limit = std::clamp(c.skate.list_limit, 1, 5);
@@ -442,7 +442,7 @@ void register_challenge_natives(ChallengeRuntime& rt, ChallengeGame& g, Challeng
             const auto& d = c.skate.already_done[static_cast<std::size_t>(i)];
             if (d.trick == trick && d.spin == item.spin) return {boolean(false)}; // already been done
         }
-        if (const auto t = g.last_trick(player)) item.flag = t->second;
+        item.switched = g.completed_air_switched(player);
         c.skate.current = (c.skate.current + 1) % limit;
         if (static_cast<int>(c.skate.already_done.size()) <= c.skate.current) c.skate.already_done.resize(static_cast<std::size_t>(c.skate.current) + 1);
         c.skate.already_done[static_cast<std::size_t>(c.skate.current)] = item;
@@ -450,17 +450,17 @@ void register_challenge_natives(ChallengeRuntime& rt, ChallengeGame& g, Challeng
         return {boolean(true)};
     });
     add("Skate", "UpdateAttemptItem", [&c, &g](ChallengeRuntime&, Args a) -> Out { // 0x82848278: the attempt (+228..+268)
-        SkateTrackers::Item item{geti(a, 0), geti(a, 1), g.completed_air_180s(geti(a, 1)), false}; // the attempt's spin count, as the list's
-        if (const auto t = g.last_trick(geti(a, 1))) item.flag = t->second;
+        SkateTrackers::Item item{geti(a, 0), geti(a, 1), std::abs(g.completed_air_180s(geti(a, 1))), false}; // the attempt's spin count, as the list's
+        item.switched = g.completed_air_switched(geti(a, 1));
         c.skate.attempt = item;
         return {};
     });
     add("Skate", "MatchedPattern", [&c, &g](ChallengeRuntime&, Args a) -> Out { // 0x82847C08
-        // TU3: the player's current trick (+9840, absolute value) equals the set item's trick (+36 of the current ABD row) and the
-        // flip-in flags (+5764 / +5767 gated by +14626 / +14629) are set. INFERRED: last_trick() gives the scorable id and flag.
-        const auto t = g.last_trick(geti(a, 0));
-        const bool ok = t && t->second && c.skate.set && std::abs(t->first) == c.skate.set->trick;
-        return {boolean(ok)};
+        // RECOVERED: a copy is the set trick's exact scorable anywhere in the player's sequence AND the same number of half turns:
+        // |output +9840| (AirPeriodData's 180 count) == the set item's +36. The stance (+40) and the difficulty are not looked at.
+        const int player = geti(a, 0);
+        return {boolean(c.skate.set && g.sequence_has_trick(player, c.skate.set->trick) &&
+                        std::abs(g.completed_air_180s(player)) == c.skate.set->spin)};
     });
     add("Skate", "ChallengeCompleted", none); // 0x8283D650 (a debug flag)
     add("Skate", "StartSkatePath", none);     // 0x82847FB8: AI pros only
@@ -678,7 +678,7 @@ std::string HeadlessPartyGame::player_name(int id) const {
     if (id < 0 || id >= players_) return {};
     return "Player " + std::to_string(id + 1);
 }
-void HeadlessPartyGame::set_input_player(int id) { input_ = id; log_.push_back("input player " + std::to_string(id)); }
+void HeadlessPartyGame::set_input_player(int id) { input_ = active_ = id; log_.push_back("input player " + std::to_string(id)); }
 void HeadlessPartyGame::set_active_player(int id) { active_ = id; log_.push_back("active player " + std::to_string(id)); }
 // cChallengeTeleportManager::TeleportPlayer 0x82D54C90 (ChallengeFades::teleport): a transition > 0.001 s queues the teleport
 // behind one FadeOut (t / 2); the queue moves when it ends, 30 updates later a FadeIn (t / 2) runs and its end sends one
@@ -716,11 +716,6 @@ void HeadlessPartyGame::play_highlights(ChallengeRuntime&, int) { delayed_.push_
 int HeadlessPartyGame::hom_score(int id) const { const auto it = hom_.find(id); return it == hom_.end() ? 0 : it->second; }
 int HeadlessPartyGame::trick_type(int scorable) const { return scorable >= 100 ? 1 : 2; } // lab: < 100 flip tricks, else air
 std::string HeadlessPartyGame::trick_name(int scorable) const { return "trick" + std::to_string(scorable); }
-std::optional<std::pair<int, bool>> HeadlessPartyGame::last_trick(int id) const {
-    const auto it = last_trick_.find(id);
-    if (it == last_trick_.end()) return std::nullopt;
-    return it->second;
-}
 double HeadlessPartyGame::random(double lo, double hi) {
     seed_ = seed_ * 1664525u + 1013904223u;
     return lo + (hi - lo) * ((seed_ >> 8) / 16777216.0);
@@ -756,17 +751,20 @@ void HeadlessPartyGame::policy(ChallengeRuntime& rt) {
         log_.push_back(std::string("auto ") + msg + " (player " + std::to_string(p) + ")");
         rt.post(msg, m);
     };
-    const double skill_score = 5000.0 - 1500.0 * p;
+    const int behind = (p - best + players_) % players_; // 0: the best player
+    const double skill_score = 5000.0 - 1500.0 * behind;
     if (st == "wait_for_scoring" || st == "wait_for_copy" || st == "perform_run" || st == "challenge_running") at_[p].clear(); // skating off
     const bool hom = self && self->field("ScoringBoundary") && !self->field("NumSequencesToEndTurn");
     if (st == "wait_for_leader" || st == "wait_for_follower") {
         if (f == 20) post("triggerexitcollision", {{"VolumeID", V::string(field_str("TurnBasedStartVolume"))}, {"PlayerID", V::number(p)}});
     } else if (st == "wait_for_scoring" || st == "wait_for_copy") {
         if (f == 10) for (const auto& v : volumes()) post("triggerentercollision", {{"VolumeID", V::string(v)}, {"PlayerID", V::number(p)}});
-        if (f == 30) {
+        if (f == 30 && st == "wait_for_scoring" && behind) post("wipeout", {{"PlayerID", V::number(p)}, {"IsAPhysicsTeleport", V::boolean(false)}}); // the lead passes on
+        else if (f == 30) {
             const int trick = st == "wait_for_scoring" ? set_trick_++
-                            : (p == 0 && context && context->skate.set ? context->skate.set->trick : 60 + p);
-            last_trick_[p] = {trick, true};
+                            : (behind <= 1 && context && context->skate.set ? context->skate.set->trick : 60 + p);
+            last_trick_[p] = trick;
+            spins_[p] = st == "wait_for_copy" && behind == 1 ? 1 : 0;
             post("aircompleted", {{"PlayerID", V::number(p)}, {"FirstScorableId", V::number(trick)}, {"Wipedout", V::number(0)}});
         }
     } else if (st == "perform_run" || (st == "challenge_running" && !hom)) {
@@ -825,8 +823,9 @@ void HeadlessPartyGame::frame(ChallengeRuntime& rt, int frame) {
             if (k == "PlayerID") player = static_cast<int>(m.fields.back().second.n);
         }
         if (e.message == "hom") { hom_[player] = static_cast<int>(m.get("Score") ? m.get("Score")->n : 0); continue; }
-        if (e.message == "trick") { // set the player's last trick (scorable, flip-in flag) before an aircompleted
-            last_trick_[player] = {static_cast<int>(m.get("Scorable") ? m.get("Scorable")->n : -1), true};
+        if (e.message == "trick") { // set the player's last trick (Scorable) and its half turns (Spins) before an aircompleted
+            last_trick_[player] = static_cast<int>(m.get("Scorable") ? m.get("Scorable")->n : -1);
+            spins_[player] = static_cast<int>(m.get("Spins") ? m.get("Spins")->n : 0);
             continue;
         }
         log_.push_back("post " + e.message);
@@ -844,6 +843,42 @@ void HeadlessPartyGame::frame(ChallengeRuntime& rt, int frame) {
         }
     } else dialog_frames_ = 0;
     if (context && context->challenge_completed && !finished_) { finished_ = true; log_.push_back("challenge complete"); }
+}
+
+HeadlessResult play_headless(const ChallengeDatabase& db, const ChallengeDatabase::Challenge& c, int players, int best, int frames) {
+    HeadlessResult out;
+    const auto graph = db.graph(c);
+    const auto self = db.data(c);
+    HeadlessPartyGame game(players);
+    game.auto_play = true;
+    game.best = best;
+    game.self = self;
+    ChallengeRuntime rt(graph, self, c.key);
+    ChallengeContext ctx;
+    ctx.game_mode = 2; // Challenge.GameMode.PartyPlay
+    ctx.challenge_name = c.name;
+    ctx.challenge_type = c.type;
+    game.context = &ctx;
+    register_challenge_natives(rt, game, ctx);
+    rt.start();
+    for (int f = 0; f < frames && out.end < 0; ++f) {
+        game.frame(rt, f);
+        rt.tick();
+        for (const auto& l : rt.take_log())
+            if (l.starts_with("ERROR") || l.starts_with("MISSING")) {
+                if (!out.errors++) out.first_error = l;
+            }
+        game.take_log();
+        if (game.finished()) out.end = f;
+    }
+    if (rt.failed() && !out.errors) out.errors = 1;
+    out.state = rt.state();
+    for (const auto& row : ctx.results.rows) {
+        const auto value = [&](std::size_t i) { return i < row.values.size() ? static_cast<int>(row.values[i].n) : 0; };
+        out.places.push_back(value(0));
+        out.letters.push_back(value(1));
+    }
+    return out;
 }
 
 } // namespace skate3::missions

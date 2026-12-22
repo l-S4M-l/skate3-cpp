@@ -431,7 +431,8 @@ struct ModuleImpl {
         // during the reward delay leaves the previous flags. tap carries just_landed for the HUD.
         if (just_landed) { m.state_.landing_clean = clean; m.state_.landing_sketchy = sketchy; }
         air_rewarded_now = just_landed && landed_ok; // ==== clean bonus HUD ====
-        emit(EventType::air_rewarded, kInvalidId, seq - before, scalar, just_landed);
+        emit(EventType::air_rewarded, air_first.valid_id(), seq - before, scalar, just_landed); // air_reset runs after this
+        m.events_.back().switched = started_switched;
         m.events_.back().landed_ok = landed_ok; // the output's +0x2686 (cMsgAirCompleted Wipedout = !landed_ok)
         reward_pending = false; reward_frames = 0; air = 0.f; pending = 0.f;
     }
@@ -1398,6 +1399,7 @@ struct ModuleImpl {
         s.collector = kind;
         const Scorable* cur = kind == CollectorState::air ? &air_s : kind == CollectorState::grind ? &grind_s
                             : kind == CollectorState::handplant ? &plant_s : kind == CollectorState::offboard ? &hippy_s : nullptr;
+        s.air_first_trick = kind == CollectorState::air ? air_first.valid_id() : kInvalidId;
         s.current_trick = cur ? cur->valid_id() : kInvalidId;
         s.current_trick_announced = cur && cur->begun;
         s.spin_180_count = kind == CollectorState::air ? spin180 : 0;

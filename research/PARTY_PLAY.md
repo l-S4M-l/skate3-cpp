@@ -805,3 +805,33 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   top edge falls 19 px over 400 px in retail (325 -> 344 at x 200..600 of the 800-wide panel); the port's was flat (346 -> 347) and
   now falls 19 px (338 -> 357). Hidden run dutch1: 0 validation messages.
 - Still not done: the take's audio (99_9133_ots_carve).
+
+## 21. S.K.A.T.E.'s rules, read whole from the graph and TU3 (2026-12-22)
+
+The retail graph `skate` (db.big, decompiled) holds every rule; the natives below were read in the TU3 image.
+
+- **Who plays (R).** All 11 `skate_*` records and the 1-Ups other than the pro ones name no `Competitors`, no `SkateChallengePaths`, and
+  miscload.big has no AIPATH file for them: they are Party Play / online events. TU3 has an AI branch (AI.StartSkatePath 0x82847FB8,
+  FollowTrickPattern, FilterPaths) but the disc has no data for it. In game mode 0 the graph fails at once (`wait_for_leader`: LeaderID is
+  nil; 1up `end_round`: CurrentCompetitorIndex is nil). `Mission::party_event` marks them: the career host does not start one, and
+  `skate3_challenge_bridge_check --all` plays them in the party runtime.
+- **Turns (R).** Party: the first leader is `Random.GetRandomNumber(NumSkaters)`. An attempt starts when the skater leaves
+  `TurnBasedStartVolume` or after 5 s, and lasts `TimeLimit` = 15 s. The leader sets the trick with the first trick of a landed air
+  (`Wipedout` ~= 1, inside the spot): type Flip or Air (ollie, nollie), not one of the last 5 set (same trick and same half turns,
+  0x8256CE20). A leader who bails, leaves, runs out of time or repeats gets no letter: the lead goes to FollowerOrder[1]. After a set
+  trick every follower has one attempt; bail, time, leaving the spot or another trick = one letter. The same leader sets again
+  (online only: when all copied, the next one leads).
+- **The end (R).** `ABDListItemLimit` = 5 letters put a skater out (1 with the speed-rounds option); the last one in wins, rank by the order
+  of leaving. Completion is Owned or Abandoned; the graph has no Killed.
+- **The copy (R), was wrong.** Skate.MatchedPattern 0x82847C08 = the set trick's flag in the trick pattern (output +5764 behind +14626
+  "sequence just ended", +5767 behind +14629 "sequence running") AND |output +9840| == the set item's +36. The pattern is matched by
+  exact scorable id at each trick's end anywhere in the sequence (0x82DA2140 -> 0x82DA1EC8 -> 0x82DA1D68, from ScoreHolder::AnnounceTrickEnding
+  0x82DA5F98); +9840 is the finished air's 180 count. So a copy is the same trick AND the same number of half turns (either way round);
+  stance (item +40 = output +9858, stored for the HUD) and difficulty are never compared; a nollie trick (`n_*`) is another trick.
+  The port compared the trick only, so a kickflip answered a 360 kickflip. FirstScorableId is AirCollector +384, the air's first
+  trick (0x82DA91C0 / 0x82DA971C): `ScoreEvent::id` of `air_rewarded` carries it. A bail no longer sends a second cMsgAirCompleted (TU3 sends
+  one, at the reward).
+- **Checked headless.** ctest `party_play_skate_dwtn_01` (three players, player 1 wins, 8421 frames) and `party_play_skate_loss` (two players,
+  player 1 out with 5 letters, 5417 frames): the winner copies all, the next one lands the set trick a half turn too far and gets a letter
+  each time (before, that counted as a copy and he never got one). `skate3_challenge_lab ... --best P` chooses the winner. The headless game
+  now takes the turn from SwitchCamera as the viewer's host does; before, every 1-Up turn there was scored as player 1's.

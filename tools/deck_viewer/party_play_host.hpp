@@ -44,6 +44,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace party_play {
@@ -147,6 +148,7 @@ struct Tick {
     bool sequence_completed = false;
     std::optional<float> sequence_points;
     int air_spin_180 = 0;                                   // the finished air's half turns (ScoreState::finished)
+    int air_first_trick = -1;                               // the running air's first trick (ScoreState::air_first_trick)
     // Hall of Meat: this bail's bone damage (stats_feed.hpp BailDamage = WipeoutScorer UpdateBones 82DAE9A8 / DamageBone 82DAE6F0).
     // Trick.GetHOMScore reads BailScoringOutData word 299 (PhysOut+60 +13532, ChallengeHOMManager::WipeoutOverMsg 825694D8) =
     // GetBoneScore 82DAD448 + the bonus sum 82DADA30 (moving / drop time graphs, rotation, body tweaks, entity hits; OutputBailData
@@ -414,6 +416,7 @@ public:
             if (!was.placed || dx * dx + dy * dy + dz * dz > 1.f) { was.at[12] = position_[0]; was.at[13] = position_[1]; was.at[14] = position_[2]; was.locator.clear(); was.placed = true; }
         }
         shown_ = id;
+        sequence_tricks_.clear();
         auto& p = players_[static_cast<std::size_t>(id)];
         if (show_player) show_player(id, p.recipe);
         if (p.placed && teleport) {
@@ -514,13 +517,14 @@ public:
     int hom_score(int id) const override { const auto it = hom_.find(id); return it == hom_.end() ? 0 : it->second; }
     int completed_air_180s(int id) const override { const auto it = spins_.find(id); return it == spins_.end() ? 0 : it->second; }
     double completed_sequence_score(int id) const override { const auto it = sequence_.find(id); return it == sequence_.end() ? 0 : it->second; }
-    bool in_air_with_valid_launch(int) const override { return in_air_ && air_first_ >= 0 && (trick_type(air_first_) == 1 || trick_type(air_first_) == 2); }
+    bool in_air_with_valid_launch(int) const override { return in_air_ && (trick_type(air_first_) == 1 || trick_type(air_first_) == 2); } // R 0x8283CC30
     int trick_type(int id) const override { const auto* s = scorable ? scorable(id) : nullptr; return s ? static_cast<int>(s->type) : 0; }
     std::string trick_name(int id) const override { return trick_label ? trick_label(id) : std::to_string(id); }
     std::string trick_hal(int id) const override { return trick_hal_name ? trick_hal_name(id) : "##" + trick_name(id); }
     std::string trick_gesture(int id) const override { const auto g = trick_gesture_name ? trick_gesture_name(id) : std::string(); return g.empty() ? std::string("none") : g; }
-    int trick_index(int id) const override { return id; } // INFERRED: TrickScoringSettings::LookupTrick's index = the scorable id here
-    std::optional<std::pair<int, bool>> last_trick(int id) const override { const auto it = last_trick_.find(id); if (it == last_trick_.end()) return std::nullopt; return it->second; }
+    int trick_index(int id) const override { return id; } // R: LookupTrick(the scorable's name) gives that collection's ScorableID, the same id for all 314 collections
+    bool sequence_has_trick(int id, int trick) const override { return id == shown_ && sequence_tricks_.contains(trick); }
+    bool completed_air_switched(int id) const override { return switched_.contains(id); }
     double random(double lo, double hi) override { std::uniform_real_distribution<double> d(lo, hi); return d(rng_); }
     void session_marker(bool) override {}
     void reset_dmos() override {}
@@ -702,6 +706,7 @@ private:
             }
         // ScoreModule events -> the challenge messages (PhysOutModule_MissionSystem::GenerateScoringMessages; INFERRED mapping)
         in_air_ = t.in_air;
+        air_first_ = t.air_first_trick;
         if (t.events)
             for (const auto& e : *t.events) {
                 using skate3::scoring::EventType;
@@ -709,24 +714,24 @@ private:
                     log.push_back("PARTY_PLAY score event " + std::to_string(static_cast<int>(e.type)) + " id " + std::to_string(e.id) + " tap " + std::to_string(e.tap) +
                                   " in_air " + std::to_string(t.in_air) + " value " + std::to_string(e.value) + " " + e.name);
                 if (e.type == EventType::sequence_began) post_now("sequencebegin", {{"PlayerID", pid}});
-                if (e.type == EventType::trick_begun && air_first_ < 0 && t.in_air && !e.tap) air_first_ = e.id;
+                // R (AnnounceTrickEnding 82DA5F98 -> the trick pattern 82DA2140): each trick that ends counts for the running sequence.
+                // The flags of a finished sequence stay readable (+14626) until the next one's first trick.
+                if (e.type == EventType::trick_ended) {
+                    if (std::exchange(sequence_over_, false)) sequence_tricks_.clear();
+                    sequence_tricks_.insert(e.id);
+                }
+                if (e.type == EventType::sequence_finished) sequence_over_ = true;
                 if (e.type == EventType::air_rewarded) { // the finished air (RewaredAirSequence 82DA6468 -> the output's +0x3932)
                     // R (GenerateScoringMessages 82DF0878): cMsgAirCompleted's Wipedout = (output +0x2686 == 0), ScoreHolder +0x1C56: a
                     // wipeout, runout or off-board during the reward delay takes the reward and clears it. Before, every reward went out
                     // as landed, so a trick landed and bailed straight after (the user's clip, 2026-11-16) set S.K.A.T.E.'s trick.
                     const bool landed = e.landed_ok;
                     spins_[id] = std::abs(t.air_spin_180);
-                    last_trick_[id] = {air_first_, true};
-                    post_now("aircompleted", {{"PlayerID", pid}, {"FirstScorableId", V::number(air_first_)}, {"Wipedout", V::number(landed ? 0 : 1)}});
-                    log.push_back("PARTY_PLAY player " + std::to_string(id + 1) + (landed ? " landed " : " bailed out of ") + (air_first_ >= 0 ? trick_name(air_first_) : std::string("an air")));
-                    air_first_ = -1;
-                }
-                if (e.type == EventType::bailed && air_first_ >= 0) {
-                    post_now("aircompleted", {{"PlayerID", pid}, {"FirstScorableId", V::number(air_first_)}, {"Wipedout", V::number(1)}});
-                    air_first_ = -1;
+                    if (e.switched) switched_.insert(id); else switched_.erase(id);
+                    post_now("aircompleted", {{"PlayerID", pid}, {"FirstScorableId", V::number(e.id)}, {"Wipedout", V::number(landed ? 0 : 1)}});
+                    log.push_back("PARTY_PLAY player " + std::to_string(id + 1) + (landed ? " landed " : " bailed out of ") + (e.id >= 0 ? trick_name(e.id) : std::string("an air")));
                 }
             }
-        if (!t.in_air && !t.wiping_out && air_first_ >= 0 && !t.events) air_first_ = -1;
         if (t.sequence_completed && t.sequence_points) {
             sequence_[id] = *t.sequence_points;
             log.push_back("PARTY_PLAY player " + std::to_string(id + 1) + " line " + std::to_string(static_cast<int>(*t.sequence_points)));
@@ -765,12 +770,12 @@ private:
     bool position_valid_ = false, spawn_on_board_ = true, finished_reported_ = false;
     std::optional<bool> manuals_rule_;              // ==== manuals connect ==== the challenge's rule (nullopt: it sets none)
     std::array<bool, 4> manuals_{true, true, true, true}; // each player's row byte +0x74 while the challenge runs
-    bool in_air_ = false, wiping_ = false, wipeout_over_ = false;
+    bool in_air_ = false, wiping_ = false, wipeout_over_ = false, sequence_over_ = false;
     int air_first_ = -1, bones_ = -1;
     std::uint64_t frame_ = 0;
     std::map<int, int> hom_, spins_;
     std::map<int, double> sequence_;
-    std::map<int, std::pair<int, bool>> last_trick_;
+    std::set<int> sequence_tricks_, switched_;      // the running sequence's tricks; the players whose last air started switched
     std::mt19937 rng_{0x5EED5u}; // HOST: Sk8::IRandom is not ported; a fixed seed keeps scripted runs repeatable
 };
 

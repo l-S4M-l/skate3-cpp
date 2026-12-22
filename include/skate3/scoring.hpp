@@ -237,8 +237,10 @@ struct ScoreEvent {
     float value2 = 0.f;
     bool tap = false;
     std::string name;     // collection name of the trick (trick events)
-    bool switched = false; // trick_begun: the scorable's started-switched flag (Scorable +0xBF, cMsgTrickBegun source +0xB3)
-    // air_rewarded: ScoreHolder +0x1C56 as RewaredAirSequence 82DA6468 copies it to the output (+0x2686), which
+    bool switched = false; // trick_begun: the scorable's started-switched flag (Scorable +0xBF, cMsgTrickBegun source +0xB3);
+                           // air_rewarded: the air started switched (AirCollector +0x954 -> output +9858)
+    // air_rewarded: id = the air's first trick (AirCollector +384 -> output +7404, cMsgAirCompleted's FirstScorableId), and
+    // ScoreHolder +0x1C56 as RewaredAirSequence 82DA6468 copies it to the output (+0x2686), which
     // GenerateScoringMessages 82DF0878 sends as cMsgAirCompleted's Wipedout = (it == 0): false when a wipeout / runout / off-board
     // took the reward during its delay
     bool landed_ok = false;
@@ -272,6 +274,7 @@ struct ScoreState {
     bool in_sequence = false, running_out = false;
     int trick_count = 0, tapped_trick_count = 0;
     CollectorState collector = CollectorState::teleport;
+    ScorableId air_first_trick = kInvalidId; // the running air's first trick (AirCollector +384 -> output +9876), announced or not
     ScorableId current_trick = kInvalidId;
     bool current_trick_announced = false;
     int spin_180_count = 0;

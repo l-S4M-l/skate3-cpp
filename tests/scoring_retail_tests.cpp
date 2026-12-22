@@ -157,6 +157,7 @@ int main(int argc, char** argv) {
         int clean_rewards = 0; bool clean_ok = false;
         for (const auto& e : a.log) if (e.type == EventType::air_rewarded) { ++clean_rewards; clean_ok = e.landed_ok; }
         CHECK(clean_rewards == 1 && clean_ok);
+        for (const auto& e : a.log) if (e.type == EventType::air_rewarded) CHECK(rs.catalog.info(e.id) && rs.catalog.info(e.id)->name == "kickflip"); // FirstScorableId
         Run b(rs); b.ticks(5, ground()); b.ticks(40, air("kickflip")); b.ticks(1, landing(0));
         FrameInput w; w.filtered = FilteredState::wipeout; w.physical_state = 300; b.ticks(10, w);
         int bailed_rewards = 0; bool bailed_ok = false;
