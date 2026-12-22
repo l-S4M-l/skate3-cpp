@@ -125,6 +125,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "../../viewer/examples/mission_host.hpp"
 #include "skate3/missions/career_progress_save.hpp"
 #include "../../viewer/examples/retail_career.hpp" // ==== career story ==== the session's career: the retail progression graphs (research/CAREER_STORY.md sections 9, 10)
+#include "../../viewer/examples/career_profile.hpp" // ==== saves ==== the whole career <-> SKATER.P
 #include "../../viewer/examples/challenge_bridge.hpp" // ==== career story ==== the running challenge's retail state graph (research/CAREER_STORY.md section 11)
 #include "mission_npcs.hpp" // ==== career story ==== the mission NPC tables (retail archives at run time; converted sidecars with --mission-bundle)
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -192,12 +193,6 @@ static const skate3::viewer::host::CareerNames& career_names(){
 #if defined(SKATE3_HAS_CHALLENGE)
 // ==== career story ==== The save's ChallengeStatusData is a large value (about 45 KB): these stay out of main's own stack frame
 // (the chunk lives on the heap here).
-// The Killed It tier of the save's completions (tier-1 list): a replay then knows the challenge is already Killed.
-static void career_story_killed_tiers(skate3::viewer::host::RetailCareer& career){
-    const auto status=std::make_unique<std::optional<skate3::assets::NativeChallengeStatusChunk>>(skate3::viewer::host::PauseMenuHost::profile_save().challenge_status());
-    if(!*status)return;
-    for(const auto id:(*status)->status_ids[1])if(id&&career.progression().status(id)==0)career.progression().challenge_status[id]=1;
-}
 // ChallengeStatus.GetHighScore: the personal bests of the save (score map: challenge id -> float bits).
 static void career_story_load_high_scores(skate3::viewer::host::ChallengeBridge& bridge){
     const auto status=std::make_unique<std::optional<skate3::assets::NativeChallengeStatusChunk>>(skate3::viewer::host::PauseMenuHost::profile_save().challenge_status());
@@ -219,27 +214,26 @@ static void career_story_store_high_score(const std::string& name,float value){
         if(slot!=status->scores.end()){slot->challenge_id=id;slot->value_bits=bits;profile.set_challenge_status(*status);profile.write();}
     }catch(const std::exception& error){std::cerr<<"CAREER_SCORE not written: "<<error.what()<<std::endl;}
 }
-// The team of the save into the career: active members (Progression::TeamData; member 0 is the player), the team-brand bit set
-// (Progression::TeamBrandManagerData) and the pending-reward state (Progression::RewardTracker: tuple 0 the MilestoneEarned
-// counter, tuple 1 the UnlockTeammate counter, then the reward keys to show).
-static void career_story_load_team(skate3::viewer::host::RetailCareer& career){
-    using namespace skate3::assets;
-    auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
-    auto& p=career.progression();
-    p.teammates=1; // a career has its player; a save's own count replaces it
+// The save's career into the retail progression, once, before its load step (career_profile.hpp). False: the save has no career.
+static bool career_story_writable=true; // (a career that did not decode is never written over)
+static bool career_story_load(skate3::viewer::host::RetailCareer& career){
     try{
-        if(const auto* leaf=profile.leaf(save_tag::career_group,kSaveTeamBrandTag))p.brand_bits=decode_save_team_brand(*leaf).bits;
-        if(const auto* leaf=profile.leaf(save_tag::career_group,kSaveTeamDataTag)){
-            const auto team=std::make_unique<SaveTeamData>(decode_save_team_data(*leaf));
-            int active=0;for(const auto& member:team->members)active+=member.active!=0;
-            p.teammates=(std::max)(1,active);}
-        if(const auto* leaf=profile.leaf(save_tag::career_group,kSaveRewardTrackerTag)){
-            const auto tracker=decode_save_reward_tracker(*leaf);
-            p.tracker.milestones=tracker.consumed;p.tracker.teammates=tracker.pending;
-            for(const auto key:tracker.speeches)if(key)p.tracker.shown.push_back(key);}
-    }catch(const std::exception& error){std::cerr<<"CAREER_TEAM not loaded: "<<error.what()<<std::endl;}
-    std::cout<<"CAREER_TEAM loaded: "<<p.teammates<<" member(s), "<<std::count_if(p.brand_bits.begin(),p.brand_bits.end(),[](std::uint8_t b){return b!=0;})<<" brand byte(s) set, "
-             <<p.tracker.shown.size()<<" reward(s) to show"<<std::endl;
+        const bool saved=skate3::viewer::host::load_career(career,skate3::viewer::host::PauseMenuHost::profile_save());
+        const auto& p=career.progression();
+        std::cout<<"CAREER_SAVE career "<<(saved?"loaded":"not in the save")<<": board sales "<<p.rewards[0]+p.rewards[1]+p.rewards[2]+p.rewards[3]<<", cash "<<p.rewards[4]<<", "<<p.teammates<<" team member(s)"<<std::endl;
+        return saved;
+    }catch(const std::exception& error){career_story_writable=false;std::cerr<<"CAREER_SAVE not loaded, and not written over: "<<error.what()<<std::endl;return false;}
+}
+// ... and back when it changed, once no progression graph runs (store_career).
+static void career_story_store(skate3::viewer::host::RetailCareer& career){
+    static std::optional<decltype(skate3::viewer::host::career_state(career.progression()))> written;
+    auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
+    if(!career_story_writable||profile.path().empty()||career.progression().busy())return;
+    auto now=skate3::viewer::host::career_state(career.progression());
+    if(written==now)return;
+    try{if(skate3::viewer::host::store_career(career,profile)&&profile.write())std::cout<<"CAREER_SAVE written"<<std::endl;}
+    catch(const std::exception& error){std::cerr<<"CAREER_SAVE not written: "<<error.what()<<std::endl;}
+    written=std::move(now);
 }
 // ==== career story ==== a new teammate's skater. TU3 state 66 (the "New Teammate!" screen), sub_82650170: when the screen is
 // ready and the teammate's Create-A-Skater slot t holds no skater, a random one of the ten presets (the
@@ -380,31 +374,6 @@ static void career_story_save_discovery(skate3::viewer::host::RetailCareer& care
         profile.mark_dirty();profile.write();
         std::cout<<"CAREER_DISCOVERY written: "<<career.discovered_keys().size()<<" discovered spot(s)"<<std::endl;
     }catch(const std::exception& error){std::cerr<<"CAREER_DISCOVERY not written: "<<error.what()<<std::endl;}
-}
-static void career_story_save_team(skate3::viewer::host::RetailCareer& career){
-    using namespace skate3::assets;
-    static std::array<std::uint8_t,64> saved_bits{};static int saved_members=-1;static std::uint32_t saved_milestones=0,saved_pending=0;static std::size_t saved_shown=0;
-    auto& p=career.progression();
-    const auto remember=[&]{saved_bits=p.brand_bits;saved_members=p.teammates;saved_milestones=p.tracker.milestones;saved_pending=p.tracker.teammates;saved_shown=p.tracker.shown.size();};
-    if(saved_members<0){remember();return;} // the state the save was loaded with
-    if(saved_bits==p.brand_bits&&saved_members==p.teammates&&saved_milestones==p.tracker.milestones&&saved_pending==p.tracker.teammates&&saved_shown==p.tracker.shown.size())return;
-    auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
-    if(!profile.path().empty())try{
-        {auto& leaf=profile.ensure_component(save_tag::career_group,kSaveTeamBrandTag,0);
-         SaveTeamBrand brand=leaf.tuples.empty()?SaveTeamBrand{}:decode_save_team_brand(leaf);brand.bits=p.brand_bits;encode_save_team_brand(brand,leaf);}
-        {auto& leaf=profile.ensure_component(save_tag::career_group,kSaveRewardTrackerTag,0);
-         SaveRewardTracker tracker=leaf.tuples.empty()?SaveRewardTracker{}:decode_save_reward_tracker(leaf);
-         tracker.consumed=p.tracker.milestones;tracker.pending=p.tracker.teammates;tracker.speeches.fill(0);
-         for(std::size_t i=0;i<p.tracker.shown.size()&&i<tracker.speeches.size();++i)tracker.speeches[i]=p.tracker.shown[i];
-         encode_save_reward_tracker(tracker,leaf);}
-        if(saved_members!=p.teammates){auto& leaf=profile.ensure_component(save_tag::career_group,kSaveTeamDataTag,8);
-            auto team=std::make_unique<SaveTeamData>(leaf.tuples.empty()?SaveTeamData{}:decode_save_team_data(leaf));
-            for(std::size_t i=0;i<team->members.size();++i)if(static_cast<int>(i)<p.teammates)team->members[i].active=1;
-            encode_save_team_data(*team,leaf);}
-        profile.mark_dirty();profile.write();
-        std::cout<<"CAREER_TEAM written: "<<p.teammates<<" member(s), milestones "<<p.tracker.milestones<<", rewards to show "<<p.tracker.shown.size()<<std::endl;
-    }catch(const std::exception& error){std::cerr<<"CAREER_TEAM not written: "<<error.what()<<std::endl;}
-    remember();
 }
 #endif
 #endif
@@ -3669,13 +3638,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool career_test_tail=false; // --career-complete ran: its queued presentations start at frame 200
         if(mission_host&&retail_career&&!mission_bundle_explicit){
             if(!retail_career->begun()){
-                career_story_load_team(*retail_career); // before the load step: an action that fires at load may unlock a teammate
-                career_story_save_team(*retail_career);  // (takes the loaded state as the baseline: what the load step or a test hook changes is written)
+                const bool from_save=career_story_load(*retail_career); // before the load step: an action that fires at load may unlock a teammate
                 career_story_load_discovery(*retail_career);
                 career_story_save_discovery(*retail_career); // (baseline)
-                retail_career->begin(session.career_progress); // once: the save's career, or a new one (starting_action)
-                // the Killed It tier of the save's completions (ChallengeStatusData tier-1 list): a replay then knows it is already Killed
-                career_story_killed_tiers(*retail_career);
+                retail_career->begin(from_save?std::nullopt:session.career_progress); // once: the save's career (loaded above), the old sidecar's, or a new one (starting_action)
                 for(std::size_t at=0;at<career_activate.size();){ // --career-activate: a test's way to a challenge the save has not reached
                     const auto comma=career_activate.find(',',at);const auto id=career_activate.substr(at,comma==std::string::npos?std::string::npos:comma-at);
                     if(!id.empty()&&retail_career->progression().active_challenges.insert(retail_career->progression().key_of(id)).second)std::cout<<"CAREER test hook: "<<id<<" activated (--career-activate)"<<std::endl;
@@ -13666,7 +13632,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool yes_no=popup->yes_no;
                         menu->show_park_popup(popup->description,yes_no?std::vector<std::string>{"ID_COMMON_NO","ID_COMMON_YES"}:std::vector<std::string>{"ID_COMMON_CONTINUE"},0,
                             [yes_no](int choice){if(retail_career)retail_career->popup_closed(yes_no,choice==1);},popup->title.empty()?std::string("ID_COMMON_WARNING_TITLE"):popup->title);}
-                    career_story_save_team(*retail_career);
                     career_story_save_discovery(*retail_career);
                     for(const auto& u:retail_career->take_unlocks()){ // UnlockablesBackEndCore::Unlock(category, FNV-1(name), false) 82503C30
                         const auto hash=assets::native_unlock_name_hash(u.name);
@@ -14923,7 +14888,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     static std::uint64_t completions_seen=mission_host->completions();static bool autosave_due=false;static float quiet=0.f;
                     if(mission_host->completions()!=completions_seen){completions_seen=mission_host->completions();autosave_due=true;quiet=0.f;}
                     if(autosave_due){
-                        const bool screens=menu->end_challenge_active()||menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active();
+                        bool screens=menu->end_challenge_active()||menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active();
+#if defined(SKATE3_HAS_CHALLENGE)
+                        screens=screens||(retail_career&&retail_career->progression().busy());
+#endif
                         quiet=screens?0.f:quiet+static_cast<float>(frame_seconds);
                         if(quiet>=0.5f){
                             autosave_due=false;
@@ -14933,6 +14901,24 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         }
                     }
                 }
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(mission_host&&mission_host->retail_career()){ // ==== career story ==== a completion's reward summary, then the career into SKATER.P (career_profile.hpp)
+                    if(!mission_host->accepted_career_results().empty()){
+                        auto& p=retail_career->progression();auto& paid=p.tracker; // what the completion paid and unlocked (RewardTracker's transient part)
+                        assets::RewardSummaryModel model;
+                        model.owned_reward=paid.sales_owned;model.killed_reward=paid.sales_killed;
+                        model.total_before=static_cast<std::uint32_t>(p.rewards[0]+p.rewards[1]+p.rewards[2]+p.rewards[3]-paid.sales_owned-paid.sales_killed);
+                        for(const auto& tab:p.reward_tabs(paid.last)){
+                            assets::RewardSummaryModel::Tab shown;shown.id=tab.id;shown.name=tab.hal;shown.list=tab.list;
+                            for(const auto& item:tab.rewards){shown.items.push_back(item.hal);shown.icons.push_back(item.icon);shown.online.push_back(item.online);}
+                            std::cout<<"REWARDS tab "<<tab.id<<' '<<tab.hal<<": "<<tab.rewards.size()<<" unlock(s)"<<std::endl;
+                            model.tabs.push_back(std::move(shown));}
+                        p.reward_summary_done(); // FERewardSummary's OnLeave clears the transient list and the accumulators
+                        if(model.owned_reward||model.killed_reward||!model.tabs.empty())reward_pending=model;
+                        mission_host->clear_accepted_career_results();}
+                    career_story_store(*retail_career);
+                }else
+#endif
                 if(mission_host&&!career_names().empty()){ // ==== saves ==== the port's career progress into SKATER.P whenever it changes (career_save.hpp)
                     static std::optional<missions::CareerProgression::Snapshot> career_written;
                     const auto same=[](const auto& a,const auto& b){return a.available==b.available&&a.completed==b.completed&&a.actions==b.actions&&a.fired==b.fired;};
@@ -14954,18 +14940,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             model.total_before = static_cast<std::uint32_t>(before.total_board_sales());
                             model.owned_reward = after.board_sales_first_completion - before.board_sales_first_completion;
                             model.killed_reward = after.board_sales_tier1_upgrade - before.board_sales_tier1_upgrade;
-#if defined(SKATE3_HAS_CHALLENGE)
-                            if (retail_career && mission_host->retail_career()) { // ==== career story ==== what the completion unlocked (RewardTracker's transient list), in the overlay's tabs
-                                auto& tracker_owner = retail_career->progression();
-                                for (const auto& tab : tracker_owner.reward_tabs(tracker_owner.tracker.last)) {
-                                    assets::RewardSummaryModel::Tab shown; shown.id = tab.id; shown.name = tab.hal; shown.list = tab.list;
-                                    for (const auto& item : tab.rewards) { shown.items.push_back(item.hal); shown.icons.push_back(item.icon); shown.online.push_back(item.online); }
-                                    std::cout << "REWARDS tab " << tab.id << ' ' << tab.hal << ": " << tab.rewards.size() << " unlock(s)" << std::endl;
-                                    model.tabs.push_back(std::move(shown));
-                                }
-                                tracker_owner.reward_summary_done(); // FERewardSummary's OnLeave clears the transient list and the accumulators
-                            }
-#endif
                             if (model.owned_reward || model.killed_reward || !model.tabs.empty()) reward_pending = model;
                         }
                         rewards_fed=true;

@@ -257,6 +257,8 @@ public:
         std::function<bool()> discovery_allowed;
         std::function<bool(std::string_view)> discovered;
         std::function<void(std::string_view)> discover;
+        std::function<void(std::string_view)> started; // a challenge begins: it is no longer "new" on the Challenge Map (TU3 0x827CD038)
+        std::function<bool(std::string_view)> fresh;   // offered and never started
     };
     void set_retail_career(RetailCareer career){
         retail_career_=std::move(career);
@@ -289,6 +291,7 @@ public:
         return m&&m->spot_trigger_volume_id&&retail_career_->discovered(id);}
     bool career_completed(std::string_view id)const{return retail_career_?retail_career_->completed(id):career_.completed(id);}
     // ==== career story ==== completed as Killed It (the stored tier; the packed career does not keep it)
+    void career_started(std::string_view id){if(retail_career_&&retail_career_->started)retail_career_->started(id);}
     bool career_killed(std::string_view id)const{return retail_career_&&retail_career_->killed&&retail_career_->killed(id);}
     // The rows of a challenge's first Killed It group, as the poster / map list them.
     std::vector<std::string> killed_rows(const missions::Mission& m)const{
@@ -440,7 +443,7 @@ public:
     bool start_anywhere(std::string_view id){
         const auto* m=catalog_.find(id);if(freeplay_||!m||!anywhere(*m)||(!content_browser_&&!career_available(id)))return false;
         entries_.leave();initial_=m;reset();
-        runtime_=std::make_unique<missions::ObjectiveRuntime>(*m);
+        runtime_=std::make_unique<missions::ObjectiveRuntime>(*m);career_started(m->id);
         kill_it_replay_=career_completed(m->id)&&!m->killed_it_groups.empty();
         photographer_.reset();++photographer_version_;
         ++accepts_;completed_title_.clear();follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;
@@ -666,7 +669,8 @@ public:
                 // ==== career story ==== the Kill It list, the standing and the row's icon (menu_picker SetIconState: owned / killed)
                 for(const auto& line:killed_rows(m))row.killed_objectives.push_back(text(line));
                 row.killable=!m.killed_it_groups.empty();row.owned=!content_browser_&&career_completed(m.id);row.killed=!content_browser_&&career_killed(m.id);
-                if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";
+                const bool fresh=!content_browser_&&retail_career_&&retail_career_->fresh&&retail_career_->fresh(m.id);
+                if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";else if(fresh)row.icon="new"; // TU3 0x826481B8
                 if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);row.rewards_shown=true;row.owned_reward=reward[0];row.killed_reward=reward[1];}
                 if(m.start)row.map_offset=map_offset(m.start_district(),(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
                 (!content_browser_&&career_completed(m.id)?done_category:category).children.push_back(std::move(row));
@@ -760,7 +764,7 @@ public:
         if(const auto* activity=graph_flow_?next_lot_activity(*chosen):nullptr){
             std::cout<<"MISSION_ENTRY Own the Lot "<<chosen->id<<" starts its activity "<<activity->id<<std::endl;chosen=activity;}
         const auto& mission=*chosen;
-        runtime_=std::make_unique<missions::ObjectiveRuntime>(mission);
+        runtime_=std::make_unique<missions::ObjectiveRuntime>(mission);career_started(mission.id);
         kill_it_replay_=career_completed(mission.id)&&!mission.killed_it_groups.empty();
         entries_.accept();++accepts_;follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;results_.clear();completed_groups_.clear();latched_.clear();completed_title_.clear();completed_names_.clear();acc_={};last_tick_=(std::numeric_limits<std::uint64_t>::max)();
         std::cout<<"MISSION_ENTRY accept "<<definition().id<<" (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;return true;}

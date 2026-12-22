@@ -177,7 +177,7 @@ bool Progression::activate_action(std::string_view name) { // sub_82C1BF50
     const auto key = key_of(name);
     if (!record("progression_action", key)) return false;
     if (std::find(active_actions.begin(), active_actions.end(), key) != active_actions.end()) return true;
-    if (!evaluate(key)) active_actions.push_back(key);
+    if (!evaluate(key)) active_actions.insert(active_actions.begin(), key); // the list's head (0x825C4858): the newest is evaluated first
     return true;
 }
 
@@ -192,25 +192,69 @@ void Progression::evaluate_actions() { // sub_82C1C178
         if (std::find(active_actions.begin(), active_actions.end(), key) != active_actions.end() && evaluate(key)) std::erase(active_actions, key);
 }
 
-void Progression::challenge_changed(std::uint64_t challenge_key) { // sub_82C1C698
+void Progression::evaluate_where(const std::function<bool(std::uint32_t, std::uint64_t)>& watches) {
     const auto snapshot = active_actions;
     for (const auto key : snapshot) {
         const auto action = record("progression_action", key);
         const auto* triggers = action ? db_.field(action, kActionTriggers) : nullptr;
         if (!triggers || !triggers->array) continue;
-        bool watches = false;
-        for (const auto& raw : triggers->array->items) {
-            const auto kind = be32(raw, 0);
-            const auto target = be64(raw, 8);
-            if (kind == 2) watches |= target == challenge_key;
-            else if (kind == 1) {
-                if (const auto group = record("progression_group", target))
-                    if (const auto* members = db_.field(group, kGroupMembers); members && members->array)
-                        for (const auto& member : members->array->items) watches |= element_key(member) == challenge_key;
-            }
-        }
-        if (watches && std::find(active_actions.begin(), active_actions.end(), key) != active_actions.end() && evaluate(key)) std::erase(active_actions, key);
+        const auto& items = triggers->array->items;
+        if (std::any_of(items.begin(), items.end(), [&](const auto& raw) { return watches(be32(raw, 0), be64(raw, 8)); }) &&
+            std::find(active_actions.begin(), active_actions.end(), key) != active_actions.end() && evaluate(key))
+            std::erase(active_actions, key);
     }
+}
+
+void Progression::challenge_changed(std::uint64_t challenge_key) { // sub_82C1C698
+    evaluate_where([&](std::uint32_t kind, std::uint64_t target) {
+        if (kind == 2) return target == challenge_key;
+        if (kind != 1) return false;
+        const auto group = record("progression_group", target);
+        const auto* members = group ? db_.field(group, kGroupMembers) : nullptr;
+        return members && members->array &&
+               std::any_of(members->array->items.begin(), members->array->items.end(), [&](const auto& member) { return element_key(member) == challenge_key; });
+    });
+}
+
+void Progression::evaluate_counters(std::initializer_list<std::uint32_t> kinds) { // sub_82C1C498 / sub_82C1C2A0
+    evaluate_where([&](std::uint32_t kind, std::uint64_t) { return std::find(kinds.begin(), kinds.end(), kind) != kinds.end(); });
+}
+
+bool Progression::activate_challenge(std::uint64_t key) { // 0x82C1D7D0
+    if (!key || status(key) != kNotCompleted || !active_challenges.insert(key).second) return false;
+    new_challenges.insert(key);
+    return true;
+}
+
+// ------------------------------------------------------------------------------------------------------- shared variables
+namespace {
+constexpr const char* kSharedVars = "SharedVarsTable_0xce5b5265bcf0388c"; // the registry field Runtime::deliver passes as `globalvars`
+}
+std::vector<std::pair<std::string, bool>> Progression::shared_vars() {
+    std::vector<std::pair<std::string, bool>> out;
+    auto* L = runtime_.lua();
+    const int top = lua_gettop(L);
+    lua_getfield(L, LUA_REGISTRYINDEX, kSharedVars);
+    if (lua_istable(L, -1))
+        for (lua_pushnil(L); lua_next(L, -2) != 0; lua_pop(L, 1))
+            if (lua_type(L, -2) == LUA_TSTRING && lua_isboolean(L, -1)) out.emplace_back(lua_tostring(L, -2), lua_toboolean(L, -1) != 0);
+    lua_settop(L, top);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void Progression::set_shared_var(std::string_view name, bool value) {
+    auto* L = runtime_.lua();
+    const int top = lua_gettop(L);
+    lua_getfield(L, LUA_REGISTRYINDEX, kSharedVars);
+    if (!lua_istable(L, -1)) {
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, LUA_REGISTRYINDEX, kSharedVars);
+    }
+    lua_pushboolean(L, value);
+    lua_setfield(L, -2, std::string(name).c_str());
+    lua_settop(L, top);
 }
 
 // ----------------------------------------------------------------------------------------------------------- natives
@@ -257,7 +301,7 @@ void Progression::bind() {
     runtime_.bind("ChallengeStatus", "ActivateChallenge", [this](Call& call) {
         const auto name = call.string(1);
         const auto key = key_of(name);
-        if (status(key) == kNotCompleted && active_challenges.insert(key).second) host().request(make_request("ChallengeStatus.ActivateChallenge", call));
+        if (activate_challenge(key)) host().request(make_request("ChallengeStatus.ActivateChallenge", call));
         return 0;
     });
     runtime_.bind("ChallengeStatus", "DeactivateChallenge", [this](Call& call) { // the same function as Actions.DeactivateAction in TU3's table
@@ -272,7 +316,7 @@ void Progression::bind() {
         if (const auto* members = group ? db_.field(group, kGroupMembers) : nullptr; members && members->array)
             for (const auto& member : members->array->items) {
                 const auto key = element_key(member);
-                if (key && status(key) == kNotCompleted && active_challenges.insert(key).second) {
+                if (activate_challenge(key)) {
                     Request request;
                     request.name = "ChallengeStatus.ActivateChallenge";
                     request.args = {U64{key}};
