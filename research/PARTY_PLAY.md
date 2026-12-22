@@ -374,6 +374,13 @@ mark the spot once the turn runs.
   (MotionGraphIncludes/forcebrake.xml: R_STAND_IDLE2_N_0_CYC, mongo R_STAND_IDLE_MONGO_0_CYC), and the ForceBrake intent keeps
   gestures from starting (CharacterGesture). I: the pin command raises that AG intent. The port: `GraphSkater::set_force_brake`
   adds the ForceBrake action intent each tick while the party pin is on (the pad stays neutral too).
+- **Gestures while held (2026-12-07, Community Edition; user: "i mean when its doing the 3 2 1"; ported 2026-12-22).**
+  R: ForceBrake does not stop a D-pad gesture starting in play: CharacterGesture's start test is `!(ForceBrake && !bypass)` and the
+  bypass (Actor +44 virtual 24) is true outside FE states 55 / 27 (animation/host motion/gesture.cpp, graph_skater.cpp's
+  `force_brake_bypass`). The port's hold made the whole pad neutral, so no gesture could start during the 3-2-1. main.cpp's hold now
+  keeps the D-pad's four buttons (the pin still stops the skater: no sticks, triggers, face buttons); not during a cutscene (the
+  game is paused) or while the pause menu or Party Play's end options / results are up (they take the D-pad). INFERRED: the rest
+  of the pad stays neutral as before.
 - **Waiting players.** The capture's waiting player stands the same way. R: ActionGraph `NoInputBrake` (TimeSinceLastInput > 10 s,
   noinputbrake.xml: MG intent Brake) takes an idle skater to the stationary brake stand. The ghosts play R_STAND_IDLE2_N_0_CYC
   (I: the B_STAND tree's leaf).
