@@ -1836,8 +1836,9 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     const auto owned_groups = objective_groups(k.objectives_owned, "ObjectivesOwned", false);
     for (const auto& group : owned_groups) m.owned_objectives.insert(m.owned_objectives.end(), group.members.begin(), group.members.end());
     const auto killed_it_groups = objective_groups(k.objectives_killed_it, "ObjectivesKilledIt", true);
-    if (owned_refs.empty() && info.template_name == "tutorial") {
+    if (owned_refs.empty() && (info.template_name == "tutorial" || info.template_name == "hall_of_meats")) {
         // S3MIS020: the tutorials graph builds its group with Objectives.MakeObjectives over challenge_global_data.Objectives
+        // (and hall_of_meat_sp, challenge_running/stateenter f3331d66, for hom_ind_01)
         for (const auto key : ref_keys(model.field(g, k.objectives, scope)))
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
     }
