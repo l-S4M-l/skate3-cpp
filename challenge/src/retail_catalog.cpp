@@ -1370,7 +1370,20 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         const bool underscored = groups.contains(under) || spatial.mission_locators_by_group.contains(under);
         return !plain && underscored ? under : id;
     }();
-    const std::string asset_group = asset_group_of(location_name(model.field(g, k.location, scope))).value_or(own_group);
+    // ---- challenge hulls (session notes challenge-props-design.md): the groups the challenge needs loaded
+    if (const auto hulls = model.field(g, 0x876BF0819AA58858ull, scope); hulls && hulls.value->array)
+        for (const auto raw : hulls.value->array->items) {
+            if (raw.size() < 4) continue;
+            auto name = lower(heap_string(hulls.value->heap, be32(raw, 0)));
+            if (!name.empty()) m.required_hulls.push_back(std::move(name));
+        }
+    std::string asset_group = asset_group_of(location_name(model.field(g, k.location, scope))).value_or(own_group);
+    // ==== contests ==== street_dwtn_01's group is spelled `street_dtwn_01` in the game's data; only its required hull names it (RECOVERED)
+    const auto in_data = [&](const std::string& group) {
+        return (scope >= 0 ? spatial.group_triggers_package[static_cast<std::size_t>(scope)] : spatial.group_triggers_base).contains(group) || spatial.mission_locators_by_group.contains(group);
+    };
+    if (!in_data(own_group) && !in_data(asset_group))
+        if (const auto hull = std::find_if(m.required_hulls.begin(), m.required_hulls.end(), in_data); hull != m.required_hulls.end()) m.asset_group = asset_group = *hull;
     // the challenge's own trigger volumes: the volumes of the mission group named like the challenge
     std::vector<const Trigger*> volumes;
     {
@@ -1798,15 +1811,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     {
         const auto location = model.field(g, k.location, scope);
         const auto group = asset_group_of(location_name(location));
-        m.asset_group = group ? *group : m.id;
+        if (m.asset_group.empty()) m.asset_group = group ? *group : m.id;
     }
-    // ---- challenge hulls (session notes challenge-props-design.md): the groups the challenge needs loaded
-    if (const auto hulls = model.field(g, 0x876BF0819AA58858ull, scope); hulls && hulls.value->array)
-        for (const auto raw : hulls.value->array->items) {
-            if (raw.size() < 4) continue;
-            auto name = lower(heap_string(hulls.value->heap, be32(raw, 0)));
-            if (!name.empty()) m.required_hulls.push_back(std::move(name));
-        }
     if (const auto flow = model.field(g, Keys::objective_flow, scope); flow && !flow.value->array && flow.value->raw.size() == 8) {
         m.flow_type = be32(flow.value->raw, 0);
         m.flow_count = be32(flow.value->raw, 4);
