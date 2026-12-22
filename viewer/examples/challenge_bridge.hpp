@@ -187,6 +187,7 @@ public:
     std::optional<float> timer_seconds() const { return seconds_of(hud_timer_); }         // HUD2.StartTimer
     std::optional<float> countdown_seconds() const { return seconds_of(hud_countdown_); } // HUD2.StartCountdown
     std::optional<Central> take_central() {
+        if (host_.take_spot_found()) return Central{"ID_EVENT_SPOT_FOUND", 2, 0, false, {}}; // RECOVERED 8255BC80..BD2C: green, no sound
         if (centrals_.empty()) return std::nullopt;
         auto out = std::move(centrals_.front());
         centrals_.pop_front();
@@ -377,9 +378,14 @@ public:
             return;
         }
         if (n == "HUD2.CreateGroup" || n == "HUD2.SetActiveGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
-        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); dpo2_ = {}; board_.clear(); return; }
+        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); dpo2_ = {}; board_.clear(); host_.clear_objective_texts(); return; }
         // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
         // the objective box shows (graph_rows).
+        if (n == "Objectives.ChangeObjectiveText") { // (group, objective, HAL id)
+            const auto id = text(r, 2);
+            host_.set_objective_text(static_cast<std::size_t>(integer(r, 1)), localize ? localize(id).value_or(id) : id);
+            return;
+        }
         // The slot is the last argument, both slots without one (RECOVERED 82852E78 / 82852D20); DPOUseSecondDPO 828530B8 shows slot 1.
         const auto dpo_slot = [&](std::size_t at) { return r.args.size() > at ? integer(r, at) : -1; };
         if (n == "HUD2.DPOUseSecondDPO") { dpo2_.two = boolean(r, 1); return; }
