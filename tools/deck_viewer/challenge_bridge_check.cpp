@@ -15,6 +15,10 @@
 //        [--volumes]                          list the challenge's trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
 //        [--wipeout FRAME]                    the player bails (one tick)
+//        [--bail FRAME:key=N,...] ...         a bail (ticks, default 60) whose values the objectives read: score, seconds, bones (broken ones),
+//                                             people (they also knock the world script's first people down), cars, objects, push (score x 100;
+//                                             pushes: how often), tweak (0..3; 4: each in turn), gesture (1); line=1: a landed
+//                                             line of that length instead of a bail. Prints what completed
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
@@ -65,6 +69,7 @@ int main(int argc, char** argv) try {
     std::multimap<int, std::pair<int, std::string>> rider_moves;
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
+    std::map<int, std::map<std::string, int>> bails; // ==== Hall of Meat ====
     std::string expect;
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -79,6 +84,14 @@ int main(int argc, char** argv) try {
         }
         else if (arg == "--leader-arrive") arrivals.insert(std::atoi(next().c_str()));
         else if (arg == "--wipeout") wipeouts.insert(std::atoi(next().c_str()));
+        else if (arg == "--bail") {
+            std::istringstream spec(next());
+            std::string part;
+            std::getline(spec, part, ':');
+            auto& values = bails[std::atoi(part.c_str())];
+            while (std::getline(spec, part, ','))
+                if (const auto equals = part.find('='); equals != std::string::npos) values[part.substr(0, equals)] = std::atoi(part.c_str() + equals + 1);
+        }
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
         else if (arg == "--expect") expect = next();
@@ -282,6 +295,9 @@ int main(int argc, char** argv) try {
     telemetry.on_ground = true;
     std::optional<int> finished;
     std::size_t dialogs = 0, centrals = 0;
+    int spawned = 0, people_down = 0; // ==== Hall of Meat ==== a world script's people: the bail's `people` knock the first ones down
+    host.set_people({[&](const std::string&, const std::array<float, 16>&) { return ++spawned; }, [&](int) { --spawned; },
+                     [&](int handle) { return handle <= people_down; }, [] { return std::string("male_adult_1"); }});
     if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
@@ -293,6 +309,35 @@ int main(int argc, char** argv) try {
     for (int frame = 1; frame <= frames; ++frame) {
         telemetry.tick = static_cast<std::uint64_t>(frame);
         telemetry.wiping_out = wipeouts.contains(frame);
+        const auto next_bail = bails.upper_bound(frame); // ==== Hall of Meat ==== the values grow over its ticks; the last one ends it
+        const auto bail_ticks = [](const std::map<std::string, int>& values) { const auto it = values.find("ticks"); return it == values.end() ? 60 : it->second; };
+        const auto bail = next_bail == bails.begin() || frame - std::prev(next_bail)->first >= bail_ticks(std::prev(next_bail)->second) ? bails.end() : std::prev(next_bail);
+        telemetry.wipeout_over = false;
+        telemetry.in_sequence = telemetry.sequence_completed = false;
+        telemetry.gesturing = false;
+        telemetry.bail = {};
+        people_down = 0;
+        if (bail != bails.end()) {
+            const int tick = frame - bail->first + 1, ticks = bail_ticks(bail->second);
+            const auto value = [&](const char* key, int none) { const auto it = bail->second.find(key); return it == bail->second.end() ? none : it->second; };
+            const bool line = value("line", 0) != 0;
+            telemetry.wiping_out = !line;
+            telemetry.wipeout_over = !line && tick == ticks;
+            telemetry.in_sequence = line && tick < ticks;
+            telemetry.sequence_completed = line && tick == ticks;
+            telemetry.gesturing = value("gesture", 0) != 0;
+            auto& out = telemetry.bail;
+            out.score = value("score", 0) * tick / ticks;
+            out.seconds = static_cast<float>(value("seconds", 0) * tick) / static_cast<float>(ticks);
+            out.tweak = value("tweak", -1) == 4 ? (tick - 1) * 4 / ticks : value("tweak", -1);
+            for (int bone = 0; bone < std::min(value("bones", 0), 25) && tick >= 10; ++bone) out.bones[static_cast<std::size_t>(bone)] = 4;
+            out.pedestrians = value("people", 0);
+            people_down = tick >= 10 ? out.pedestrians : 0;
+            out.vehicles = value("cars", 0);
+            out.dmos = value("objects", 0);
+            out.pushed_off = tick % std::max(1, ticks / (value("pushes", 1) + 1)) == 0 && tick < ticks && value("push", -1) >= 0;
+            out.push_off_score = out.pushed_off ? static_cast<float>(value("push", 0)) / 100.f : 0.f;
+        }
         if (const auto it = distance_changes.find(frame); it != distance_changes.end()) leader_distance = it->second;
         host.set_leader_telemetry(leader_distance, leader_distance);
         if (arrivals.contains(frame)) host.leader_arrived();
@@ -356,6 +401,16 @@ int main(int argc, char** argv) try {
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(1.f / 60.f);
+        if (telemetry.wipeout_over.value_or(false))
+            if (const auto* objectives = host.objective_runtime()) {
+                std::cout << "CHALLENGE_BRIDGE [" << frame << "] bail over:";
+                for (std::size_t group = 0; group < objectives->group_count(); ++group) {
+                    std::size_t done = 0;
+                    for (const auto index : objectives->group_objectives(group)) done += objectives->group_status(group, index) == missions::ObjectiveStatus::complete;
+                    std::cout << " group " << group << ' ' << done << '/' << objectives->group_objectives(group).size() << " (" << objectives->group_points(group) << " points)";
+                }
+                std::cout << std::endl;
+            }
         while (const auto central = bridge.take_central()) {
             ++centrals;
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] central message " << central->key << " colour " << central->colour << " audio " << central->audio << (central->modified ? " (modified)" : "") << '\n';
