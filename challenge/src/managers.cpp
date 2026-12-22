@@ -109,6 +109,23 @@ Request Managers::make_request(std::string_view name, Call& call) const {
     return request;
 }
 
+Request Managers::place_request(std::string_view name, Call& call) const {
+    auto request = make_request(name, call);
+    if (request.args.size() < 2) return request;
+    const auto* pointer = std::get_if<LightPointer>(&request.args[1]); // a tLocationID: its first word is the name's offset
+    if (!pointer) return request;
+    std::string location;
+    if (const auto element = runtime_.element(pointer->pointer); element.bytes.size() >= 4) {
+        const std::size_t at = std::size_t{element.bytes[0]} << 24 | std::size_t{element.bytes[1]} << 16 | std::size_t{element.bytes[2]} << 8 | element.bytes[3];
+        if (at && at < element.heap.size()) {
+            const auto from = element.heap.begin() + static_cast<std::ptrdiff_t>(at);
+            location.assign(from, std::find(from, element.heap.end(), std::uint8_t{0}));
+        }
+    }
+    request.args[1] = std::move(location);
+    return request;
+}
+
 void Managers::forward(std::string_view module, std::string_view name) {
     const auto full = std::string(module) + "." + std::string(name);
     runtime_.bind(module, name, [this, full](Call& call) {
@@ -159,24 +176,106 @@ void Managers::update() {
         const auto skipped = host().query(Request{"NIS.Skipped", {}, {}, nullptr});
         runtime_.post(Message{hash32("cMsgNISComplete"), {{"NISSkipped", skipped && std::holds_alternative<bool>(*skipped) && std::get<bool>(*skipped)}}});
     }
-    // cChallengeEffectsManager (sub_82D5BB80, 60 Hz): a running effect counts down; a FadeOut reports when it ends.
-    for (int effect = 0; effect < 4; ++effect)
-        if (effects_[effect] > 0 && --effects_[effect] == 0 && effect != 0) // INFERRED for FadeIn / FadeOutFadeIn: the 1-Up graph waits for `effectfinished {Effect = FadeIn}` after StartEffect(FadeIn, 0.5) (the trace only names FadeOut)
-            runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", static_cast<float>(effect)}}});
-    // AI.RepositionAI: after the fade the teleport manager queues cMsgTeleportTransitionFinished.
-    // The skater's own teleport is announced with cMsgSkaterTeleportComplete {PlayerID} (INFERRED sender: the simulation,
-    // when the reposition has been applied).
-    while (!teleports_pending_.empty() && host().finished("teleport:" + std::to_string(teleports_pending_.front()))) {
-        const int player = teleports_pending_.front();
-        teleports_pending_.erase(teleports_pending_.begin());
-        runtime_.post(Message{hash32("cMsgTeleportTransitionFinished"), {}});
-        runtime_.post(Message{hash32("cMsgSkaterTeleportComplete"), {{"PlayerID", static_cast<float>(player)}}});
-    }
+    update_screen();
     // AI.SpawnAIAtLocation: cMsgSkaterCreated {PlayerID} once the skater exists in the world (INFERRED sender: the simulation).
     while (!spawns_pending_.empty() && host().finished("spawn:" + std::to_string(spawns_pending_.front()))) {
         const int player = spawns_pending_.front();
         spawns_pending_.erase(spawns_pending_.begin());
         runtime_.post(Message{hash32("cMsgSkaterCreated"), {{"PlayerID", static_cast<float>(player)}}});
+    }
+}
+
+// ----------------------------------------------------------------------------------------- the screen and the skaters' moves
+void Managers::effect_finished(int effect) {
+    runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", static_cast<float>(effect)}}});
+    transition_.ended.push_back(effect);
+}
+
+// StartEffect 82D5BEB0
+void Managers::start_effect(Effect effect, float seconds) {
+    if (effects_[FadeOut].held) { // the screen is already black
+        if (effect == FadeOut) effect_finished(FadeOut);
+        else if (effect != OOB) effects_[FadeOut] = {};
+    }
+    auto& slot = effects_[effect];
+    slot.active = true;
+    slot.left = slot.total = seconds;
+}
+
+void Managers::reset_effect(Effect effect) { // 82D5BFB0
+    if (effects_[effect].active) effects_[effect].resetting = true;
+}
+
+void Managers::reset_screen() {
+    effects_ = {};
+    transition_ = {};
+    teleports_pending_.clear();
+}
+
+float Managers::fade() const { // the value 82D5BB80 posts for the slot
+    const auto share = [](float part, float whole) { return whole > 0.f ? std::clamp(part / whole, 0.f, 1.f) : 1.f; };
+    const auto& in = effects_[FadeIn];
+    const auto& out = effects_[FadeOut];
+    const auto& both = effects_[FadeOutFadeIn];
+    float value = 0.f;
+    if (in.active && in.left > 0.f) value = share(in.left, in.total);
+    if (out.active) value = std::max(value, out.held ? 1.f : share(out.total - out.left, out.total));
+    if (both.active && both.left > 0.f) value = std::max(value, share(std::min(both.left, both.total - both.left), both.total * 0.5f));
+    return value;
+}
+
+// AI.RepositionAI: TeleportPlayer 82D54C90.
+void Managers::teleport(Request request, float seconds) {
+    if (seconds <= 0.001f && !transition_.running) return move(request);
+    transition_.waiting.push_back(std::move(request));
+    if (std::exchange(transition_.running, true)) return;
+    transition_.half = seconds * 0.5f;
+    start_effect(FadeOut, transition_.half);
+}
+
+void Managers::move(const Request& request) {
+    const auto* id = request.args.empty() ? nullptr : std::get_if<float>(&request.args.front());
+    host().request(request);
+    teleports_pending_.push_back(id ? static_cast<int>(*id) : 0);
+}
+
+void Managers::update_screen() {
+    // The teleport manager: an effect's end reaches it as a message (82D55940), so a tick after it happened. The screen stays
+    // black for 30 ticks (82D55A20), here also until the game has put everyone down.
+    const auto move_waiting = [&] { for (const auto& request : std::exchange(transition_.waiting, {})) move(request); };
+    for (const int effect : std::exchange(transition_.ended, {})) {
+        if (!transition_.running) break;
+        if (effect == FadeOut) {
+            move_waiting();
+            transition_.black = 30;
+        } else if (effect == FadeIn) {
+            transition_.running = false;
+            transition_.black = 0;
+            move_waiting();
+            runtime_.post(Message{hash32("cMsgTeleportTransitionFinished"), {}});
+        }
+    }
+    // The skater's own arrival: cMsgSkaterTeleportComplete {PlayerID} (INFERRED sender: the simulation, once he is there).
+    std::erase_if(teleports_pending_, [&](int player) {
+        if (!host().finished("teleport:" + std::to_string(player))) return false;
+        runtime_.post(Message{hash32("cMsgSkaterTeleportComplete"), {{"PlayerID", static_cast<float>(player)}}});
+        return true;
+    });
+    if (transition_.black > 0 && teleports_pending_.empty() && --transition_.black == 0) start_effect(FadeIn, transition_.half);
+    // The effects manager 82D5BB80, 60 Hz.
+    for (int effect = 0; effect < 4; ++effect) {
+        auto& slot = effects_[static_cast<std::size_t>(effect)];
+        if (slot.resetting) {
+            slot = {};
+            effect_finished(effect);
+        } else if (slot.active && slot.linger > 0) {
+            if (--slot.linger == 0) slot.resetting = true;
+        } else if (slot.active) {
+            slot.left -= 1.f / 60.f;
+            if (slot.left > 0.f) continue;
+            if (effect != FadeOut) slot.linger = 5;
+            else if (!std::exchange(slot.held, true)) effect_finished(FadeOut);
+        }
     }
 }
 
@@ -336,6 +435,7 @@ void Managers::shutdown(Activity& activity) {
     std::erase_if(running_reels_, [&](const Handle* h) { return h->activity == &activity; });
     std::erase_if(handles_, [&](const auto& h) { return h->activity == &activity; });
     std::erase_if(hud_groups_, [&](const HudGroup& g) { return g.activity == &activity; });
+    std::erase_if(transition_.waiting, [&](const Request& r) { return r.activity == &activity; });
     runtimes_.erase(&activity);
     adopted_.erase(&activity);
 }
@@ -833,17 +933,18 @@ void Managers::bind_actors() {
         return 0;
     });
     runtime_.bind("AI", "LoadPaths", [](Call& call) { return call.push(0); }); // a stub in retail: returns 0
-    // AI.RepositionAI(id, location, posID = id, marker = false, time = 1.0, setCamera, makeLocal): the teleport with its fade;
-    // cMsgTeleportTransitionFinished follows (update()).
+    // AI.RepositionAI(id, location, posID = id, marker = false, time = 1.0, makeLocal, offboard) 0x8284A950: see teleport()
     runtime_.bind("AI", "RepositionAI", [this](Call& call) {
-        host().request(make_request("AI.RepositionAI", call));
-        teleports_pending_.push_back(call.integer(1));
+        auto request = place_request("AI.RepositionAI", call);
+        request.args.resize(std::max<std::size_t>(request.args.size(), 7));
+        if (!std::holds_alternative<float>(request.args[2])) request.args[2] = static_cast<float>(call.integer(1));
+        teleport(std::move(request), call.number(5, 1.f));
         return 0;
     });
     // AI.SpawnAIAtLocation(id, location) / UnspawnAI(id): the slot holds a skater (cMsgSpawnAi / cMsgUnspawnAi go to the sim).
     runtime_.bind("AI", "SpawnAIAtLocation", [this](Call& call) {
         if (const int id = call.integer(1); id >= 0 && id < 7) spawned_[id] = true;
-        host().request(make_request("AI.SpawnAIAtLocation", call));
+        host().request(place_request("AI.SpawnAIAtLocation", call));
         spawns_pending_.push_back(call.integer(1));
         return 0;
     });
@@ -918,29 +1019,15 @@ void Managers::bind_misc() {
     for (const char* name : {"ClearSessionMarker", "DisableSetSessionMarker", "DisableUseSessionMarker", "EnableSetSessionMarker", "EnableUseSessionMarker", "SetSessionMarker"})
         forward("SessionMarker", name);
     for (const char* name : {"StartKilledItEffect", "StopKilledItEffect"}) forward("Effects", name);
-    // Effects.StartEffect(effect, totalTime) 0x82D5B7B8 (eChallengeEffect: OOB 0, FadeIn 1, FadeOut 2, FadeOutFadeIn 3): the effects
-    // manager's 60 Hz update posts cMsgEffectFinished {Effect = 2} when a FadeOut's time reaches 0 (the contest graphs wait for
-    // it in cleanup_round); with FadeOutFadeIn active a FadeOut reports at once. Effects.ResetEffect(effect) 0x82D5B860 stops
-    // a slot and posts its Effect.
+    // Effects.StartEffect(effect, totalTime) 0x82D5B7B8, ResetEffect(effect) 0x82D5B860: cMsgEffectFinished {Effect} follows each
     runtime_.bind("Effects", "StartEffect", [this](Call& call) {
-        const int effect = call.integer(1, 0);
         host().request(make_request("Effects.StartEffect", call));
-        if (effect < 0 || effect > 3) return 0;
-        if (effect == 2 && effects_[3] > 0) {
-            runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", 2.f}}});
-            return 0;
-        }
-        if (effect != 0) effects_[3] = 0;
-        effects_[effect] = std::max(1, static_cast<int>(call.number(2) * 60.0f));
+        if (const int effect = call.integer(1, 0); effect >= 0 && effect <= 3) start_effect(static_cast<Effect>(effect), call.number(2));
         return 0;
     });
     runtime_.bind("Effects", "ResetEffect", [this](Call& call) {
-        const int effect = call.integer(1, 0);
         host().request(make_request("Effects.ResetEffect", call));
-        if (effect >= 0 && effect <= 3 && effects_[effect] > 0) {
-            effects_[effect] = 0;
-            runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", static_cast<float>(effect)}}});
-        }
+        if (const int effect = call.integer(1, 0); effect >= 0 && effect <= 3) reset_effect(static_cast<Effect>(effect));
         return 0;
     });
     forward("HOM", "EnableHOMVisuals");
@@ -1253,11 +1340,20 @@ void Managers::bind_modes() {
     ask("AI", "FollowTrickPattern", false);
     ask("AI", "GetCharacterPercentageWillDoABDTrick", 0.f);
     ask("AI", "GetIfSkaterIsRegularStance", true);
-    ask("AI", "SkaterDistanceFromLocation", 0.f);
+    runtime_.bind("AI", "SkaterDistanceFromLocation", [this](Call& call) { // 0x8284BAF8: metres to the locator's own position
+        const auto answer = host().query(place_request("AI.SkaterDistanceFromLocation", call));
+        return call.push(answer ? *answer : Value{0.f});
+    });
     for (const char* name : {"SetScoreBiasMultiplier", "FilterPaths", "StartLapPaths", "ClearBehavior", "SetAIRespawnBehaviour"}) forward("AI", name);
-    runtime_.bind("AI", "ClearTeleports", [this](Call& call) { // cancels queued teleports
-        teleports_pending_.clear();
+    runtime_.bind("AI", "ClearTeleports", [this](Call& call) { // 82D55E88: who still waits is not moved, and a running transition is over
         host().request(make_request("AI.ClearTeleports", call));
+        transition_.waiting.clear();
+        if (transition_.running) {
+            reset_effect(FadeOut);
+            reset_effect(FadeIn);
+            runtime_.post(Message{hash32("cMsgTeleportTransitionFinished"), {}});
+        }
+        transition_ = {};
         return 0;
     });
 

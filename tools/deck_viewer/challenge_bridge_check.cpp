@@ -193,6 +193,7 @@ int main(int argc, char** argv) try {
         for (int i = 3; i < argc; ++i) tsv = tsv || std::string(argv[i]) == "--tsv";
         if (frames == 1800) frames = 3600;
         std::map<std::string, std::size_t> outcomes;
+        std::set<std::string> lost; // the places a graph named that are not in the data
         std::size_t total = 0, bad = 0;
         auto* const out = std::cout.rdbuf();
         for (const auto& m : catalog.missions) {
@@ -293,6 +294,7 @@ int main(int argc, char** argv) try {
                         if (frame == answer_at) bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
                         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
                         bridge.advance(1.f / 60.f);
+                        if (const auto move = bridge.take_player_move()) at = {move->at[12], move->at[13], move->at[14]};
                         while (bridge.take_central()) {}
                         if (bridge.take_end_dialog()) answer_at = frame + 30;
                         finished = bridge.take_finished();
@@ -309,6 +311,9 @@ int main(int argc, char** argv) try {
             std::cout.rdbuf(out);
             const auto text = log.str();
             for (std::size_t pos = 0; (pos = text.find("CHALLENGE_LUA", pos)) != std::string::npos; ++pos) ++errors;
+            std::istringstream lines(text);
+            for (std::string line; std::getline(lines, line);)
+                if (line.find("no place named") != std::string::npos) lost.insert(line);
             ++total;
             ++outcomes[outcome.starts_with("error") ? "error" : outcome];
             const bool ok = outcome.starts_with("owned") || outcome.starts_with("killed") || outcome == "no sign-up";
@@ -317,6 +322,7 @@ int main(int argc, char** argv) try {
             if (tsv) std::cout << m.id << tab << m.family << tab << m.district << tab << vault << tab << graph << tab << outcome << tab << state << tab << used << tab << errors << std::endl;
             else if (!ok || errors) std::cout << "CHALLENGE_BRIDGE " << m.id << " (" << m.family << ", " << graph << "): " << outcome << " state=" << state << " frames=" << used << " script errors=" << errors << std::endl;
         }
+        for (const auto& line : lost) std::cout << line << '\n';
         std::cout << "CHALLENGE_BRIDGE sweep: challenges=" << total;
         for (const auto& [name, count] : outcomes) std::cout << ' ' << name << '=' << count;
         std::cout << std::endl;
@@ -423,6 +429,10 @@ int main(int argc, char** argv) try {
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(1.f / 60.f);
+        if (const auto move = bridge.take_player_move()) {
+            at = {move->at[12], move->at[13], move->at[14]};
+            std::cout << "CHALLENGE_BRIDGE [" << frame << "] the player goes to " << at[0] << ',' << at[1] << ',' << at[2] << (move->on_board ? " on board" : " off board") << '\n';
+        }
         while (const auto central = bridge.take_central()) {
             ++centrals;
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] central message " << central->key << " colour " << central->colour << " audio " << central->audio << (central->modified ? " (modified)" : "") << '\n';

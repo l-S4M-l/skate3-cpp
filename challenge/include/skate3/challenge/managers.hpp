@@ -103,6 +103,19 @@ public:
     // EvaluateCompletionObjetive's failure path: objectivefailed {ObjectiveGroup, ObjectiveIndex, FailedIndex} (queued).
     void fail(ObjectiveGroup& group, int index, int failed_index);
 
+    // ---- the screen's fades and the skaters' moves (cChallengeEffectsManager, cChallengeTeleportManager) ----------------
+    enum Effect { OOB, FadeIn, FadeOut, FadeOutFadeIn }; // eChallengeEffect
+    void start_effect(Effect effect, float seconds);
+    void reset_effect(Effect effect);
+    bool effect_over(Effect effect) const { return !effects_[effect].active || effects_[effect].held; }
+    // "AI.RepositionAI" (id, location name, position, repositionMarker, seconds, makeLocal, offboard) reaches the host when the
+    // skater is to be moved: at once without `seconds`, else in the dark between a fade out and a fade in of half of them each.
+    // Everyone who is asked for while such a transition runs joins it. host().finished("teleport:<id>") = he stands there.
+    void teleport(Request request, float seconds);
+    bool transition_running() const { return transition_.running; }
+    float fade() const; // how black the screen is, 0 .. 1
+    void reset_screen(); // GameUnload 82D5C080: no effect, no transition
+
     // ---- what the host reads -------------------------------------------------------------------------------------
     struct HudGroup { std::string name; std::vector<int> components; Activity* activity{}; bool announced{}; };
     const std::vector<HudGroup>& hud_groups() const { return hud_groups_; }
@@ -156,10 +169,17 @@ private:
     std::deque<std::unique_ptr<Handle>> handles_; // highlight groups, presentation groups, indicator groups
     std::vector<Handle*> running_presentations_, running_reels_;
     int next_id_{}, next_pin_{};
-    std::vector<int> teleports_pending_, spawns_pending_; // player slots
+    std::vector<int> teleports_pending_, spawns_pending_; // player slots: moved / created by the host, not there yet
     bool nis_running_{};
     bool reel_scene_held_{}; // a reel's scene was played by the game and may still be held (the photo under its picker): NIS.KillNIS reaches the game
-    int effects_[4]{}; // cChallengeEffectsManager slots (OOB, FadeIn, FadeOut, FadeOutFadeIn): frames left
+    // cChallengeEffectsManager's four slots: `held` = a finished FadeOut keeps the screen black until something fades in;
+    // `linger` = the 5 ticks the other effects stay after their end.
+    struct EffectSlot { bool active{}, resetting{}, held{}; float left{}, total{}; int linger{}; };
+    std::array<EffectSlot, 4> effects_{};
+    struct Transition { bool running{}; float half{}; int black{}; std::vector<Request> waiting; std::vector<int> ended; } transition_; // (`ended`: the effects that ended last tick)
+    void effect_finished(int effect);
+    void update_screen();
+    void move(const Request& request);
 
     const missions::Catalog* catalog_{};
     std::map<Activity*, std::unique_ptr<missions::ObjectiveRuntime>> runtimes_;
@@ -178,6 +198,7 @@ private:
     void bind_modes();
     void forward(std::string_view module, std::string_view name);
     Request make_request(std::string_view name, Call& call) const;
+    Request place_request(std::string_view name, Call& call) const; // (id, location, ...) with the location's name for its pointer
 };
 
 } // namespace skate3::challenge

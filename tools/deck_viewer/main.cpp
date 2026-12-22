@@ -3757,7 +3757,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<StoryNis> story_nis;
         std::optional<double> reel_end;int reel_idle_frames=0; // the recording time the running reel ends at (kept across its scenes)
         std::vector<std::string> round_hulls; // ==== career story ==== the contest round's props hulls the graph has loaded
-        std::map<int,viewer::host::ChallengeBridge::AiTeleport> rider_places; // ==== career story ==== AI.RepositionAI of the riders, until applied
+        std::map<int,std::array<float,16>> rider_places; // ==== career story ==== where the graph puts the riders, until applied
         float photo_contrast=0.f;
         // The picker's effects are STEPS of float tables (TU3 input handler sub_82617458: an index per effect into the Attrib
         // collection nis_custom_photo, class 5CFA2765DFA23B43 of data/db/skatercollections, read here from db.big): brightness
@@ -3914,6 +3914,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // --mission-follow-diag trail), the bail edge and the follow-indicator request last reported.
         std::optional<lw::ChallengeLines> rider_lines;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
         std::uint64_t leader_accepts=0,leader_follow_next=0;float leader_start_countdown=0.f;std::optional<lw::ChallengeLines> leader_lines;std::deque<std::array<float,3>> leader_trail;
+        const auto place_leader=[&](const std::optional<std::array<float,16>>& at){ // at the head of his line
+            std::vector<const lw::AiPath*> route;for(const auto i:leader_lines->route)route.push_back(&leader_lines->lines.paths[i]);
+            return lw_system->start_leader(std::move(route),at);};
         bool leader_wiping=false;std::optional<int> leader_indicator;
         ftl_ribbon::Trail ftl_trail;ftl_ribbon::Style trail_style;bool trail_textures=false; // ==== missions ==== follow trail
         std::map<std::uint64_t,std::pair<std::uint32_t,std::uint32_t>> ribbon_colour_textures; // ==== career story ==== ribbon_spline_colour key -> (front, back)
@@ -9670,7 +9673,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
                 if(lw_system){ // ==== missions ==== the follow-the-leader leader (challenge_ai_lines.hpp)
                     const auto* active=mission_host->active_mission();
-                    if(mission_host->accepts()!=leader_accepts){leader_accepts=mission_host->accepts();leader_lines.reset();leader_start_countdown=0.f;
+                    const bool follow=active&&active->follow_max_distance_meters.has_value();
+                    if(std::exchange(leader_accepts,mission_host->accepts())!=mission_host->accepts()&&!mission_host->restarted()){leader_lines.reset();leader_start_countdown=0.f;
                         if(active&&options.game_big_dir)try{leader_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception& e){std::cout<<"MISSION_LEADER lines unavailable: "<<e.what()<<'\n';}
                         if(leader_lines&&!leader_lines->route.empty()){
                             // ==== missions ==== the line tricks' scorable class / name from the user's TU3 image (default.xex + TU3)
@@ -9711,6 +9715,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             std::cout<<"MISSION_LEADER "<<active->id<<' '<<(started?"spawned":"not spawned (no leader slot / skater bank)")<<" on "<<leader_lines->entry<<": "<<leader_lines->lines.paths.size()<<" paths, route serials "<<serials<<", "<<seconds<<" s"<<(leader_lines->route.size()<leader_lines->lines.paths.size()?" (PROVISIONAL: the chain covers "+std::to_string(leader_lines->route.size())+" of the paths; branches / several leaders not ported)":"")<<'\n';
                         }else if(active){leader_lines.reset();std::cout<<"MISSION_LEADER "<<active->id<<": no challenge AI lines"<<'\n';}
                     }
+#if defined(SKATE3_HAS_CHALLENGE)
+                    if(follow&&leader_lines&&challenge_bridge&&challenge_bridge->running()){ // ==== career story ==== the graph puts him on his slot and holds him until its AI.StartPath
+                        leader_start_countdown=0.f;
+                        for(const auto& move:challenge_bridge->take_ai_teleports())if(move.id==1)place_leader(move.at);
+                        if(challenge_bridge->pinned(1)||!challenge_bridge->path_started(1))lw_system->pin_leader();else lw_system->unpin_leader();}
+#endif
                     if(leader_start_countdown>0.f){leader_start_countdown=std::max(0.f,leader_start_countdown-1.f/60.f);if(leader_start_countdown==0.f){lw_system->unpin_leader();std::cout<<"MISSION_LEADER countdown expired at simulation tick "<<lab.ticks()<<"; route playback started"<<'\n';}}
                     if(!active&&leader_lines){lw_system->stop_leader();leader_lines.reset();leader_trail.clear();leader_start_countdown=0.f;std::cout<<"MISSION_LEADER removed"<<'\n';}
                     const bool wiping=score_feed.loaded()&&telemetry.wiping_out;
@@ -9732,7 +9742,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ==== career chain ==== a follow challenge's AI is its leader (AI.EnterAiBasedChallenge; ambient AI skaters are not part
                     // of it: INFERRED), and its objectives evaluate only once the leader is out and CountdownDelay has expired
                     // (objectives_shared countdown/timerexpired -> Objectives.SetEvaluationStatus(true), RECOVERED handler 3eab71e2).
-                    const bool follow=active&&active->follow_max_distance_meters.has_value();
                     mission_host->set_leader_telemetry(to_leader,follow?to_leader:lw_system->nearest_ai_distance(me));
                     mission_host->set_objective_evaluation(!follow||(lp&&leader_start_countdown<=0.f));
                     lw_system->set_leader_follower(me,wiping);
@@ -9748,13 +9757,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // the living world's ambient cast (they need AI skaters loaded: --living-world).
                     for(const int landed:lw_system->take_rider_landings())if(challenge_bridge&&challenge_bridge->running())challenge_bridge->rider_landed(landed); // ==== career story ==== the score model lands with the rider
                     if(challenge_bridge&&challenge_bridge->running()&&active&&!follow){
-                        if(rider_accepts!=mission_host->accepts()){rider_accepts=mission_host->accepts();
-                            lw_system->stop_riders();challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();
+                        if(std::exchange(rider_accepts,mission_host->accepts())!=mission_host->accepts()&&!mission_host->restarted()){
+                            lw_system->stop_riders();challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();rider_places.clear();
                             if(options.game_big_dir)try{rider_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception&){}
                             if(rider_lines)std::cout<<"CHALLENGE_RIDER "<<active->id<<": "<<rider_lines->routes.size()<<" AI path chain(s), "<<active->start_slots.size()<<" start slot(s)"<<std::endl;}
-                        for(auto& teleport:challenge_bridge->take_ai_teleports())rider_places[teleport.id]=std::move(teleport);
+                        for(const auto& move:challenge_bridge->take_ai_teleports())rider_places[move.id]=move.at;
                         for(int id=1;id<=5;++id){
-                            if(!challenge_bridge->spawned(id))continue;
+                            if(!challenge_bridge->spawned(id)){lw_system->stop_riders(id);continue;}
                             if(!lw_system->rider_active(id)&&rider_lines&&!rider_lines->routes.empty()&&!rider_failed.contains(id)){
                                 const auto& chain=rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()];
                                 std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
@@ -9769,51 +9778,43 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(!lw_system->start_rider(id,std::move(route),slot,own_model)){rider_failed.insert(id);
                                     std::cout<<"CHALLENGE_RIDER "<<id<<": no free AI skater to ride (the living world's AI skaters are not loaded)"<<std::endl;}
                             }
-                            // ==== career story ==== AI.RepositionAI(id, location, position): the rider at that slot of the challenge's
-                            // locator, on the recorded chain that begins nearest to it (HOST: TU3's AI picks among the round's
-                            // FilterPaths set); held there until the graph starts its path again.
+                            // ==== career story ==== AI.SpawnAIAtLocation / RepositionAI: the rider there, on the recorded chain that begins
+                            // nearest to it (HOST: TU3's AI picks among the round's FilterPaths set); held there until the graph starts
+                            // its path again.
                             if(const auto place=rider_places.find(id);place!=rider_places.end()&&lw_system->rider_active(id)&&rider_lines&&!rider_lines->routes.empty()){
-                                // (a record names a locator that begins with a digit with a leading underscore: `_1up_univ_01_startlocator_round_1`
-                                // for the group's `1up_univ_01_startlocator_round_1`; both spellings are tried)
-                                auto found=active->locator_slots.find(place->second.locator);
-                                if(found==active->locator_slots.end()&&place->second.locator.starts_with('_'))found=active->locator_slots.find(place->second.locator.substr(1));
-                                if(found==active->locator_slots.end())found=active->locator_slots.find('_'+place->second.locator);
-                                if(found!=active->locator_slots.end()&&!found->second.empty()){
-                                    const auto& slots=found->second;
-                                    const auto spot=slots[(std::min)(static_cast<std::size_t>((std::max)(0,place->second.position)),slots.size()-1)];
-                                    std::size_t best=0;float best_d=std::numeric_limits<float>::max();
-                                    for(std::size_t k=0;k<rider_lines->routes.size();++k){
-                                        if(rider_lines->routes[k].empty())continue;
-                                        const auto head=lw::sample_path(rider_lines->lines.paths[rider_lines->routes[k].front()],0.f).position;
-                                        const float dx=head[0]-spot[12],dy=head[1]-spot[13],dz=head[2]-spot[14],d=dx*dx+dy*dy+dz*dz;
-                                        if(d<best_d){best_d=d;best=k;}}
-                                    std::vector<const lw::AiPath*> route;for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
-                                    // ==== career story ==== a CONTEST rider rides on when his line ends (npc-animation-review.md finding 3:
-                                    // riders on a one-path chain rode about 20 s and stood still for the rest of the 90 s round): the route
-                                    // goes on with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's
-                                    // FindNewPath search (another path first, else the same one again), up to 150 s. HOST: TU3's AI picks
-                                    // among the round's FilterPaths set.
-                                    if(challenge_bridge->contest_round()>0){
-                                        float route_seconds=0.f;for(const auto* p:route)route_seconds+=p->seconds();
-                                        while(route_seconds<150.f&&route.size()<64){
-                                            const auto& end=route.back()->nodes.back().position;const lw::AiPath* next=nullptr;float nearest=16.f;
-                                            for(int pass=0;pass<2&&!next;++pass)for(const auto& p:rider_lines->lines.paths){
-                                                if(p.nodes.size()<2||((&p==route.back())!=(pass==1)))continue;
-                                                const auto& head=p.nodes.front().position;const float ex=head[0]-end[0],ey=head[1]-end[1],ez=head[2]-end[2],gap=ex*ex+ey*ey+ez*ez;
-                                                if(gap<nearest){nearest=gap;next=&p;}}
-                                            if(!next)break;
-                                            route.push_back(next);route_seconds+=next->seconds();}}
-                                    std::filesystem::path own_model;
-                                    if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
-                                       models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];
+                                const auto spot=place->second;
+                                std::size_t best=0;float best_d=std::numeric_limits<float>::max();
+                                for(std::size_t k=0;k<rider_lines->routes.size();++k){
+                                    if(rider_lines->routes[k].empty())continue;
+                                    const auto head=lw::sample_path(rider_lines->lines.paths[rider_lines->routes[k].front()],0.f).position;
+                                    const float dx=head[0]-spot[12],dy=head[1]-spot[13],dz=head[2]-spot[14],d=dx*dx+dy*dy+dz*dz;
+                                    if(d<best_d){best_d=d;best=k;}}
+                                std::vector<const lw::AiPath*> route;for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
+                                // ==== career story ==== a CONTEST rider rides on when his line ends (npc-animation-review.md finding 3:
+                                // riders on a one-path chain rode about 20 s and stood still for the rest of the 90 s round): the route
+                                // goes on with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's
+                                // FindNewPath search (another path first, else the same one again), up to 150 s. HOST: TU3's AI picks
+                                // among the round's FilterPaths set.
+                                if(challenge_bridge->contest_round()>0){
+                                    float route_seconds=0.f;for(const auto* p:route)route_seconds+=p->seconds();
+                                    while(route_seconds<150.f&&route.size()<64){
+                                        const auto& end=route.back()->nodes.back().position;const lw::AiPath* next=nullptr;float nearest=16.f;
+                                        for(int pass=0;pass<2&&!next;++pass)for(const auto& p:rider_lines->lines.paths){
+                                            if(p.nodes.size()<2||((&p==route.back())!=(pass==1)))continue;
+                                            const auto& head=p.nodes.front().position;const float ex=head[0]-end[0],ey=head[1]-end[1],ez=head[2]-end[2],gap=ex*ex+ey*ey+ez*ez;
+                                            if(gap<nearest){nearest=gap;next=&p;}}
+                                        if(!next)break;
+                                        route.push_back(next);route_seconds+=next->seconds();}}
+                                std::filesystem::path own_model;
+                                if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
+                                   models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];
                                 if(own_model.empty())if(const auto mate=challenge_bridge->teammate_index(id)){ // a teammate: his own skater (the chooser's pick for that place, else roster order)
-                                    std::size_t roster=static_cast<std::size_t>(*mate);
-                                    if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
-                                    if(roster<teammate_models.size())own_model=teammate_models[roster];}
-                                    lw_system->start_rider(id,std::move(route),spot,own_model);
-                                    std::cout<<"CHALLENGE_RIDER "<<id<<" placed at "<<place->second.locator<<" slot "<<place->second.position<<" ("<<spot[12]<<','<<spot[13]<<','<<spot[14]
-                                             <<"), chain "<<best<<" begins "<<std::sqrt(best_d)<<" m away"<<std::endl;
-                                }else std::cout<<"CHALLENGE_RIDER "<<id<<": locator "<<place->second.locator<<" is not in the challenge's group"<<std::endl;
+                                std::size_t roster=static_cast<std::size_t>(*mate);
+                                if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
+                                if(roster<teammate_models.size())own_model=teammate_models[roster];}
+                                lw_system->start_rider(id,std::move(route),spot,own_model);
+                                std::cout<<"CHALLENGE_RIDER "<<id<<" placed at "<<spot[12]<<','<<spot[13]<<','<<spot[14]
+                                         <<", chain "<<best<<" begins "<<std::sqrt(best_d)<<" m away"<<std::endl;
                                 rider_places.erase(place);}
                             lw_system->pin_rider(id,challenge_bridge->pinned(id)||!challenge_bridge->path_started(id));
                             if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]},lw_system->rider_seconds_left(id));
@@ -11507,6 +11508,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         const auto marker_step=[&](bool set,bool use)->std::pair<viewer::marker::SessionMarker::Result,bool>{
 #if defined(SKATE3_HAS_CHALLENGE)
             bool spawn_mark=false; // ==== career story ==== the challenge start as the marker (AI.RepositionAI repositionMarker)
+            const bool graph_runs=challenge_bridge&&challenge_bridge->running();
+            // an anywhere challenge starts over (Teleport.TeleportLocalPlayerToSessionMarker 0x82864510): back to the marker, no use of it
+            const bool graph_returns=graph_runs&&state!=PS::Teleporting&&challenge_bridge->take_marker_return()&&session_marker.mark();
             if(challenge_bridge){ // ==== career story ==== the running challenge's marker overrides and requests (ChallengeBridge)
                 // TeleportPlayerNow posts cMsgSetSessionMarker after the move: here a few ticks after the request, once the accept /
                 // restart has put the player at the start (the marked transform is the player's there; TU3: the raw spawn matrix)
@@ -11548,20 +11552,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(mission_host)mission_host->note_session_marker_set(); // ==== career chain ==== ObjectiveSessionMarker.JustSetSessionMarker (cMsgSetMarker)
 #endif
             }
-            if(r.event!=viewer::marker::SessionMarker::Event::teleport)return {r,false};
+            if(r.event!=viewer::marker::SessionMarker::Event::teleport&&!graph_returns)return {r,false};
             // ==== object dropper ==== the marker's objects go back to where they were added (ResetDynamicObjectLocatorsInSessionMarker
             // 8289C1B8, slot 0x38, on the trigger tick just before the TeleportToPosition message; dmo_marker::restore). The set stays.
             if(!marker_props.saved.empty()){
                 const auto props=marker_prop_list();
                 apply_dmo_moves(dmo_marker::restore(marker_props,props,marker_live_of,marker_box_of),"Go To Marker (8289C1B8)");}
 #if defined(SKATE3_HAS_MISSIONS)
-            if(mission_host)mission_host->note_session_marker_used(); // ==== missions ==== ObjectiveSessionMarker.JustUsedSessionMarker
+            if(mission_host&&!graph_returns)mission_host->note_session_marker_used(); // ==== missions ==== ObjectiveSessionMarker.JustUsedSessionMarker
             // objectives_shared challenge_running/usemarker (90ec398f, research/FTL_BAIL_AND_RESPAWN.md): with ResetAILinesOnPlayerUseSessionMarker,
             // AI.SpawnAIAtLocation(leader, StartLocation) and a 1.0 s RestartAIPath timer whose expiry runs AI.StartPath: the leader goes back to
             // the challenge's start slot (not his current line) and rides the route from its head again after 1.0 s, wherever the player's marker is.
-            if(lw_system&&leader_lines&&mission_host&&mission_host->active_mission()){
-                std::vector<const lw::AiPath*> route;for(const auto i:leader_lines->route)route.push_back(&leader_lines->lines.paths[i]);
-                if(lw_system->start_leader(std::move(route),mission_host->active_leader_spawn_transform())){lw_system->pin_leader();leader_start_countdown=1.f;
+            // (The retail graph does that itself; this is the host's own flow.)
+            if(lw_system&&leader_lines&&mission_host&&mission_host->active_mission()&&!graph_runs){
+                if(place_leader(mission_host->active_leader_spawn_transform())){lw_system->pin_leader();leader_start_countdown=1.f;
                     std::cout<<"MISSION_LEADER respawned at StartLocation (ResetAILinesOnPlayerUseSessionMarker: SpawnAIAtLocation, StartPath after the 1.0 s RestartAIPath timer)"<<'\n';}}
 #endif
             if(marker_return&&respawn&&wipeout&&graph&&lab.skater()){
@@ -11930,6 +11934,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             roots.supplied_prediction=std::array<float,4>{f(lab.body()[4]),f(lab.body()[5]),f(lab.body()[6]),0.f}; // teleport 82BDFE58
             board_animation.reset(); // reset_board 82C0606C
         };
+#if defined(SKATE3_HAS_MISSIONS)
+        // ==== career story ==== a challenge puts the player at a locator: Actor::Teleport (Teleporting 702 -> 100, or 500 off the
+        // board), which leaves whatever state the skater was in, in his natural stance (user 2026-11-19: "sometimes in a challenge it
+        // spawns me in switch"). A scene without the game owner systems drops the deck there, 1 m up.
+        const auto place_player=[&](const std::array<float,16>& at,bool on_board){
+            const auto foot=graph?std::optional<std::uint32_t>(graph->natural_checkpoint_stance()):std::nullopt;
+            spawn={at[12],at[13],at[14]};
+            if(location_teleport(at,on_board,foot))return;
+            teleport_here(std::atan2(at[8],at[10])*57.29578f);
+            if(graph)graph->request_checkpoint_stance(*foot);
+        };
+#endif
         const double step = lab.timestep();
         auto previous = std::chrono::steady_clock::now();
         if(preloader){loading_host->report_loading();preloader.reset();loading_host=nullptr;}
@@ -13182,7 +13198,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(viewer::host::MissionHost::iequals(locator.district,stream)){found=&locator;break;}}
                             if(!found)std::cout<<"CAREER_EVENT teleport: no global locator "<<event->locator<<" ("<<event->world<<")\n";
                             else{
-                                std::array<float,16> t{};for(std::size_t i=0;i<16;++i)t[i]=static_cast<float>(found->matrix[i]);
+                                const auto& t=found->arrival;
                                 if(viewer::host::MissionHost::iequals(stream,mission_host->active_district())){
                                     spawn={t[12],t[13],t[14]};
                                     std::cout<<"CAREER_EVENT teleport in place to "<<event->locator<<(location_teleport(t,true)?"":" (no game owner systems: not moved)")<<'\n';
@@ -13304,42 +13320,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         }
                     }
                 }
-                if(mission_host->accepts()!=mission_spawn_accepts){mission_spawn_accepts=mission_host->accepts(); // every accept, including an end-screen Retry
-                    // ==== missions ==== accepting a challenge places the player at its retail-authored start locator.
-                    // Prefer the mission-local start over the signup transform. The host deck spawn lift is +1 m.
-                    // ==== career chain ==== objectives_shared countdown: AI.RepositionAI(LocalPlayerID, StartLocation, ..., SpawnOffboard) is a
-                    // real teleport. Off the board (or a SpawnOffboard challenge) the host drop below moved only the deck and left the off-board
-                    // body behind, which launched the skater (58 m/s) and tripped the retail distance failures: take the Actor::Teleport route.
-                    const bool accept_off_board=rf::state_category(state)==500u;
+                // ==== missions ==== accepting a challenge places the player at its retail-authored start locator
+                if(std::exchange(mission_spawn_accepts,mission_host->accepts())!=mission_host->accepts()){
                     const auto* accepted=mission_host->active_mission();
-                    // ==== career story ==== (user 2026-11-19: "sometimes in a challenge it spawns me in switch") the leading foot is the
-                    // profile's natural stance (RepositionAI / Actor::Teleport with the profile stance, as the map's Location teleport):
-                    // natural_checkpoint_stance() (1 regular, 0 goofy). The on-board accept passed foot 1, which is switch for a goofy
-                    // skater; the off-board one kept whatever foot he last rode.
-                    const auto natural_foot=graph?std::optional<std::uint32_t>(graph->natural_checkpoint_stance()):std::nullopt;
-                    if(const auto start_slot=mission_host->active_spawn_transform();start_slot&&(accept_off_board||(accepted&&accepted->spawn_offboard))&&location_teleport(*start_slot,false,natural_foot)){
-                        std::cout<<"MISSION_SPAWN accepted at retail locator "<<(*start_slot)[12]<<','<<(*start_slot)[13]<<','<<(*start_slot)[14]<<" via Actor::Teleport (off board)"<<std::endl;
-                    // ==== career story ==== on the board too (user play 2026-11-15: the start teleport "bugs out sometimes"): the same
-                    // Actor::Teleport (Teleporting 702 -> 100) as the session marker and the story's teleports, which leaves whatever
-                    // state the skater was in (air, grind, bail); the host deck drop below only replaced the deck's transform. The
-                    // natural forward stance as before (foot 1). The drop stays for a scene without the game owner systems.
-                    }else if(start_slot&&location_teleport(*start_slot,true,natural_foot)){
-                        spawn={(*start_slot)[12],(*start_slot)[13],(*start_slot)[14]};
-                        std::cout<<"MISSION_SPAWN accepted at retail locator "<<(*start_slot)[12]<<','<<(*start_slot)[13]<<','<<(*start_slot)[14]<<" via Actor::Teleport (on board)"<<std::endl;
-                    }else if(const auto authored=mission_host->active_spawn_transform()){
-                        rsp::Matrix deck=rf::kIdentity;
-                        for(unsigned c=0;c<4;++c)for(unsigned row=0;row<4;++row)deck[c][row]=(*authored)[4*c+row];
-                        deck[3][1]+=1.f;
-                        teleport_player_state();if(air!=Air::ground&&lab.has_hook())lab.enter_ground();
-                        lab.restore_linear_drag();drop_at(deck);air=Air::ground;
-                        // The locator's +Z is the travel direction; the skater must take it in the natural (forward) stance,
-                        // not the switch/fakie stance it was riding in before the accept (user playtest: spawn spun 180).
-                        // INFERRED: the same request as the respawn's ResetToGivenStance, foot 1 = natural forward.
-                        if(graph)graph->request_checkpoint_stance(graph->natural_checkpoint_stance()); // the natural stance (1 regular, 0 goofy)
-                        if(graph)graph->reset_host_trackers();accumulator=0;camera_force_reset=true;
-                        roots.supplied_prediction=std::array<float,4>{deck[3][0],deck[3][1],deck[3][2],0.f};
-                        board_animation.reset();spawn={deck[3][0],deck[3][1]-1.f,deck[3][2]};
-                        std::cout<<"MISSION_SPAWN accepted at retail locator "<<deck[3][0]<<','<<deck[3][1]<<','<<deck[3][2]<<" heading Z "<<std::atan2(deck[2][0],deck[2][2])*57.29578f<<" deg\n";
+#if defined(SKATE3_HAS_CHALLENGE)
+                    if(challenge_bridge)challenge_bridge->watch_accepts();
+#endif
+                    if(mission_host->retail_graph())std::cout<<"MISSION_SPAWN left to the retail state graph"<<std::endl; // it moves everyone in the dark
+                    else if(const auto start=mission_host->active_spawn_transform()){
+                        const bool on_board=rf::state_category(state)!=500u&&!(accepted&&accepted->spawn_offboard);
+                        place_player(*start,on_board);
+                        std::cout<<"MISSION_SPAWN accepted at retail locator "<<(*start)[12]<<','<<(*start)[13]<<','<<(*start)[14]<<(on_board?" (on board)":" (off board)")<<std::endl;
                     }else std::cout<<"MISSION_SPAWN unavailable: mission bundle has no authored start transform\n";
                 }
                 // ==== missions ==== the challenge map listings (Active / Completed) follow the career: rebuild them after
@@ -13484,6 +13475,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ==== career story ==== the object dropper is not a pause: a challenge's objectives drive the dropper (DIY Skate Park's
                     // "Open the Park Editor" completes inside it and its next objective opens New Object; diy-park-report.md)
                     if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),static_cast<float>(frame_seconds));
+                    if(const auto move=challenge_bridge->take_player_move()){ // AI.RepositionAI of the player
+                        place_player(move->at,move->on_board);
+                        std::cout<<"CHALLENGE_HOST the player goes to "<<move->at[12]<<','<<move->at[13]<<','<<move->at[14]<<(move->on_board?" (on board)":" (off board)")<<" at tick "<<lab.ticks()<<std::endl;
+                    }else if(challenge_bridge->player_moving()&&!teleport_reply_pending&&state!=PS::Teleporting)challenge_bridge->player_arrived();
                     while(const auto message=challenge_bridge->take_central()){ // HUD2.Show*CentralMessage (eMessageColour Red 1; eMessageAudioHook Fail 1, Success 2, Owned 3)
                         if(menu&&menu->hud_central_screen()&&!message->key.empty()){
                             // A text with {0}, {1:points} ... placeholders (ShowCustomCentralMessage and the argument forms): the game's
@@ -14207,6 +14202,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     menu->pad_triggers={std::max(menu->pad_triggers[0],menu_test_pad.lt),std::max(menu->pad_triggers[1],menu_test_pad.rt)};}
                 menu->park_edit().trace_keys=!menu_inputs.empty(); // the editors' key-code trace for the controls tests
                 menu->set_challenge_active(mission_host&&mission_host->follow_active());
+#if defined(SKATE3_HAS_CHALLENGE)
+                menu->set_challenge_fade(challenge_bridge?challenge_bridge->fade():0.f);
+#endif
                 {const skate3::viewer::frame_profile::Scope profile_hud(skate3::viewer::frame_profile::hud);menu->frame(viewer,menu_buttons,options.screenshot?1.0/60.0:frame_seconds);} // HOST diagnostic scope
                 if(pad_trace){ // ==== pad poll rate ==== each button press the menus got (their `pressed`: down now, up last frame)
                     if(const WORD pressed=static_cast<WORD>(menu_buttons&~pad_trace_menu_buttons))

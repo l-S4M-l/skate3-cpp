@@ -197,7 +197,7 @@ private:
     std::optional<std::array<float,16>> photographer_;std::uint64_t photographer_version_{};
     missions::Point last_point_{};bool left_bumper_{},right_bumper_{};
     bool marker_used_{};
-    std::uint64_t accepts_{},completions_{};
+    std::uint64_t accepts_{},completions_{};bool restarted_{};
     std::string last_completed_id_;
 public:
     struct CareerResult { std::string id; unsigned tier; };
@@ -393,6 +393,8 @@ public:
     // Shown in the world (sign-up marker, sign-up character, walk-in sign-up): available and not completed yet.
     bool challenge_signup_shown(std::string_view id)const{return challenge_available(id)&&(content_browser_||!career_completed(id));}
     std::uint64_t accepts()const{return accepts_;}
+    // ==== career story ==== the last accept restarted the challenge whose retail graph runs: the graph moves everyone itself.
+    bool restarted()const{return restarted_;}
     // The follow countdown (seconds left) while it runs; leader_arrived() starts it once per attempt.
     std::optional<float> follow_remaining()const{return follow_remaining_;}
     bool leader_reached_end_volume()const{return leader_end_volume_reached_;}
@@ -624,7 +626,7 @@ public:
         const auto& mission=runtime_->mission();
         // The retail StartLocation's player slot 0 (objectives_shared spawn: AI.RepositionAI(LocalPlayerID, StartLocation)),
         // exported for every challenge from missions.big. The sign-up locator is only a fallback.
-        return mission.challenge_start ? mission.challenge_start : mission.start;
+        return mission.challenge_start ? mission.challenge_start : mission.arrival ? mission.arrival : mission.start;
     }
     std::optional<std::array<float,16>> active_leader_spawn_transform()const{
         if(!runtime_)return std::nullopt;
@@ -742,7 +744,7 @@ public:
         for(const auto& location:catalog_.locations)if(location.id==id){runtime_.reset();entries_.leave();reset();const auto& s=location.transform;teleport_matrix_=s;std::cout<<"MISSION_MAP location "<<location.id<<" locator="<<location.locator<<'\n';return {s[12],s[13],s[14]};}
         for(const auto& d:catalog_.map_districts)for(const auto& location:d.locations)if(location.id==id&&iequals(location_world(d,location),active_district_)){runtime_.reset();entries_.leave();reset();const auto& s=location.transform;teleport_matrix_=s;std::cout<<"MISSION_MAP location "<<location.id<<" locator="<<location.locator<<" district="<<location_world(d,location)<<'\n';return {s[12],s[13],s[14]};}
         const auto* m=catalog_.find(id);if(freeplay_||!m||!m->start||m->district!=active_district_||(!content_browser_&&!career_available(id)))throw std::runtime_error("Invalid or locked map mission entry");
-        runtime_.reset();entries_.leave();initial_=m;reset();const auto& s=*m->start;teleport_matrix_=s; // "Go there": the challenge's start (MapStartLocation / Location)
+        runtime_.reset();entries_.leave();initial_=m;reset();const auto& s=m->arrival?*m->arrival:*m->start;teleport_matrix_=s; // "Go there": the challenge's MapStartLocation / Location
         std::cout<<"MISSION_MAP teleport "<<m->id<<" (HOST locator reset; native travel pending)\n";return {s[12],s[13],s[14]};
     }
     // ==== missions ==== FrontEndState_EndChallengeOptions OptionSelect 825F13F8 Retry: run the challenge again from its
@@ -793,7 +795,7 @@ public:
     bool objectives_view_open()const{return objectives_view_;}
     void open_objectives_view(){if(runtime_){objectives_view_=true;std::cout<<"MISSION_PAUSE Challenge Objectives "<<runtime_->mission().id<<std::endl;}}
     // The game put the skater back at his start. With the retail graph that is no event of the challenge: the graph has its goals reset
-    // when it restarts (graph_reposition).
+    // when it restarts.
     void reset(){
         last_tick_=(std::numeric_limits<std::uint64_t>::max)();
         if(runtime_&&retail_graph_)return;
@@ -1005,6 +1007,7 @@ public:
     void leave_challenge(){runtime_.reset();entries_.leave();new_attempt();}
     // The run of a challenge starts: its goals from the beginning, on the Kill It card when it is a replay.
     void start_run(const missions::Mission& m){
+        restarted_=retail_graph_&&runtime_&&runtime_->mission().id==m.id;
         new_attempt();requests_.clear();testers_.clear();tester_guids_.clear();
         runtime_=std::make_unique<missions::ObjectiveRuntime>(m);
         kill_it_replay_=career_completed(m.id)&&!m.killed_it_groups.empty();
@@ -1126,9 +1129,8 @@ public:
         last_completed_killed_it_=killed_it;last_completed_id_=m.id;++presented_wins_;
         std::cout<<"MISSION_RESULT "<<m.id<<(killed_it?" Killed It":" Owned It")<<" [retail state graph]"<<std::endl;
     }
-    // AI.RepositionAI(LocalPlayerID, StartLocation ...) of a restarted challenge: the objectives start over and the viewer's
-    // accept edge places the player and the leader again.
-    void graph_reposition(){
+    // Retry in the end dialog: the same run of the challenge from its start; the graph resets the objectives and moves everyone.
+    void graph_retry(){
         if(!runtime_)return;
         const auto& m=runtime_->mission();
         const std::string id=m.id;
@@ -1139,8 +1141,8 @@ public:
         // retry after Owning still listed "Trick Into the Bank").
         const bool won_before=career_completed(id)||(last_completed_id_==id&&presented_wins_>0);
         kill_it_replay_=won_before&&!m.killed_it_groups.empty();
-        new_attempt();++accepts_;completed_title_.clear();
-        std::cout<<"MISSION_ENTRY restart "<<id<<" [retail state graph] (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;
+        new_attempt();completed_title_.clear();
+        std::cout<<"MISSION_ENTRY retry "<<id<<" [retail state graph] (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;
     }
     // Challenge.CompleteChallenge(self, Owned / Killed) reached by the graph's `complete` state: the career advances and the
     // challenge ends (the result screens were the graph's).

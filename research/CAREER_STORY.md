@@ -208,7 +208,7 @@ presentation group / highlight reel has played, a teleport fade has ended; defau
 * Presentation groups: `AddPresentationGroup(self)`, `AddPresentationEvent(group, event struct)`, `StartPresentation`;
   `cMsgPresentationEventGroupFinished {ChallengePresentationGroup}` queued after the last event.
 * Highlight reels: pins by id; an empty reel completes at once; `cMsgHighlightReelComplete` is sent immediately.
-* `AI.RepositionAI` -> teleport fade -> `cMsgTeleportTransitionFinished` queued; `AI.PinAI / UnpinAI` flag the slot
+* `AI.RepositionAI` -> teleport fade -> `cMsgTeleportTransitionFinished` queued (the whole rule: section 49); `AI.PinAI / UnpinAI` flag the slot
   (0 = the career human); `AI.LoadPaths` is a stub returning 0.
 * Simplifications still in managers.cpp (each marked there): fraction objectives are counted like plain ones;
   RequiresHighlight, the unique-trick group and the failure HAL text come from host queries; the points objective's
@@ -302,7 +302,7 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   exposes what the graph asked for (pins, HUD components, timers, central messages, the end dialog, the result).
 * MissionHost in retail-graph mode: `graph_won` (the result presentation edge: `presented_wins()`), `graph_failed`,
   `graph_completed` (the career, after the end dialog's Continue reached `complete`), `graph_abandoned`,
-  `graph_reposition` (a restart places the player and leader again through the accept edge).
+  `graph_retry` (Retry; the graph moves everyone itself: section 49).
 * `skate3_challenge_bridge_check <data> <id> [...]` drives both without the renderer; `--all` runs every catalogue
   challenge (2026-11-14: 100 of 545 end Owned: films, follow, Hall of Meat, tutorials, 1-Up; where the other families stop
   is in the session notes `bridge-sweep-20261114.tsv`).
@@ -788,8 +788,8 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   `<challenge>_photographer` AlternateLocation while his challenge runs.
 * **Opponents are the challenge's own competitors** (992fa33, b7c5f10). RECOVERED: `Competitors` -> `ai_characters` ->
   field 4B60FF565334CCD6 -> a `characters_marquee` recipe. Contest, race and 1-Up riders take the competitor's own model
-  (at most 9 recipes built per world) and `AI.RepositionAI(id != 0)` puts a rider on the nearest chain head of its round
-  start slot. HOST: a rider follows one chain; its score is the bridge's timer model, not its tricks.
+  (at most 9 recipes built per world) and `AI.RepositionAI(id != 0)` puts a rider on his slot (section 49), from where he takes the
+  nearest chain head. HOST: a rider follows one chain; its score is the bridge's timer model, not its tricks.
 * **Team challenges** (461a885 and the result screen after it). The Competitors list is the OPPOSING team; `Online.SetTeam`
   / `Teams.SetName` give the sides and names; the standings box uses the movie's team layout; the result is screen 35
   `hudComponents/endchallenge_teams` (both panels, team scores). NOT YET: team logos, the teammate picker, the teammate's
@@ -869,8 +869,8 @@ Commits 08c83c2 and the one after it on `career-story`. Session notes: filmer-re
   its own route (HOST: which line TU3 gives the pro each turn is not recovered). `Online.SwitchCamera(id)` /
   `ChallengeManager.SwitchCamera(id)` put a trailing camera on that rider (HOST: 4 m behind, 1.2 m up; TU3 uses the
   skater's own gameplay camera). A record names a locator that begins with a digit with a leading underscore
-  (`_1up_univ_01_startlocator_round_1`); both spellings are tried for `AI.RepositionAI`, but that locator is still not
-  found in the challenge's group (OPEN: the pro starts on the first line, not at the round's own start). Seen: Cardiel rides the pool
+  (`_1up_univ_01_startlocator_round_1`); both spellings are tried for `AI.RepositionAI` (that locator was not found in the
+  challenge's group then: a district locator; solved in section 49). Seen: Cardiel rides the pool
   on his turn with the camera on him, his score counts up, "The Legend, your turn!" brings the camera back.
 * **The photo picker's contrast** (D-pad left / right, the Replay Editor's contrast value; neutral 0 INFERRED).
 * **Closed: the filmer.** The retail scripts and data never spawn one: no filmer / camera-man / follow-player native
@@ -1641,7 +1641,7 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
 
 * Objective card on a Retry: objectives_shared make_objectives (bcdc99d4) stores the completion type and 8090c369 binds the
   Owned group 1 when it is Abandoned, else the Killed group 1 (RECOVERED, session notes hud-objective-killit-report.md); one
-  group per attempt, never both. The port re-picks it in MissionHost::graph_reposition: after this session's Owned / Killed
+  group per attempt, never both. The port re-picks it in MissionHost::graph_retry: after this session's Owned / Killed
   result the Retry lists the Kill It rows (the graph records the career result only at Continue).
 * OWNED / KILLED stamp: the movie was right, the host hid it after 186 / 198 PRESENTED FRAMES (3.1 / 3.3 s only at 60 fps; about
   0.5 s at the game's real rate). HUD display timers now run on seconds (hud_clock), also the central messages and Party Play's.
@@ -1663,7 +1663,7 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
 * Session marker at the challenge start (RECOVERED): AI.RepositionAI 0x8284A950's 4th argument repositionMarker ->
   cChallengeTeleportManager::TeleportPlayer 0x82D54C90 -> TeleportPlayerNow 0x82D550A8 posts cMsgSetSessionMarker after the move;
   PlayerUI::ReceiveSetSessionMarkerMsg 0x82899E08 sets it forced, on board. objectives_shared make_objectives passes true. Port:
-  ChallengeBridge::take_marker_spawn -> marker_step places it 3 marker steps later (the accept's respawn restarts the tick count).
+  ChallengeBridge::take_marker_spawn, once he stands there -> marker_step places it 3 marker steps later.
 * Map tutorial (RECOVERED): photo_univ_05 (First Thrasher Photo) -> Events type 68 ShowMapTutorial -> FE state 71 -> screen 99
   tutorial_videos/map_tutorial (no input, ~1395 frames, ends at ScreenManager.OutroComplete; Progression.TriggerMapTutorialSpeech
   not ported). Port: "mapt:" in the story queue, PauseMenuHost::start_map_tutorial over the FE blur (dark), the game held.
@@ -1693,3 +1693,39 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   centre is inside or it overlaps the volume (Volume::overlaps_box, 15-axis SAT). ObjectDropper.Is*SimilarToSelectedItem: dot > 0.999
   on rows 0 / 1, |dy| < 0.15, distance under arg 3 (default 0.1). With these the DIY ramp (lowered with Elevate onto the outlined pad)
   passes hint 5 and places.
+
+
+## 49. Where a challenge puts everyone, and the fade around it (2026-12-22, story audit)
+
+RECOVERED unless marked; the slot rule also from a recording of the real game (photo_univ_05: the player stands 0.44 m from slot 0 and
+4.02 m from the locator itself).
+
+* **A place's position slots.** `cLocationManager::GetSpawnLocation(name, index)` 82910DC0 / 82910EB0 answers every place a skater is
+  put at. A locator record has slots (count +96, pointer +100, 112 bytes each, matrix first). `index` in range: that slot, as it is.
+  Out of range: slot 0 with -5 m x index along the world's Z. No slots: the locator itself, likewise. An unknown name: the origin.
+  The local player's id is 0, so **the player always stands on slot 0**; AI skater n on slot n. That holds for the challenge starts,
+  the district's own locators ("Go there", the Location rows, walk-in teleports, the story's teleports) and the session marker. 268 of
+  the 1023 global locators have a slot 0 away from their centre: 2-4 m in front of the sign-up character, turned to him.
+  `Catalog::place` is that function; `GetLocationPosition` 82911008 (`AI.SkaterDistanceFromLocation`) is the locator's own position.
+* This replaces the November rule for photo and film challenges (the locator's centre with slot 0's heading, FTL_SIGNUP_MANIFESTO.md
+  8.1): Get Your Trick On and This Is How We Do It start 3 m further back, facing the same way. 53 other challenges started 0.6 to
+  135 m from their place (photo_indu_02 135 m, ots_indu_04 68 m, photo_indu_01 .. 06 36-63 m, race_indu_02 21 m).
+* **The move.** `AI.RepositionAI(id, location, position = id, repositionMarker = false, time = 1.0, makeLocal, offboard)` 8284A950 ->
+  `cChallengeTeleportManager::TeleportPlayer` 82D54C90. With a time, or while a transition runs, the request waits in line: FadeOut over
+  half the time -> everyone in line is moved -> 30 ticks of black -> FadeIn over half the time -> cMsgTeleportTransitionFinished, once.
+  With time 0 and no transition: at once, and NO transition message. cMsgSkaterTeleportComplete {PlayerID} follows each move (INFERRED
+  sender: the simulation). Any FadeOut that ends while a transition runs moves the line, also the graph's own. The place becomes the
+  session marker when asked for, after the move. `AI.ClearTeleports` 82D55E88 drops the line and ends the transition.
+* **The sign-up's own move.** Accepting a challenge calls `OnChallengeSelect` 82D55BF0: the same move to `MapStartLocation`, else
+  `Location`, on the board and with 1 s, so the graph's first `AI.RepositionAI` joins it. Not for ChallengeType 9 (Own the Spot), 35, 37
+  and 39 (anywhere photos and films) and 52 (Own the Lot, which has no graph of its own).
+* **The effects manager** (82D5BB80, 60 Hz; OOB 0, FadeIn 1, FadeOut 2, FadeOutFadeIn 3): cMsgEffectFinished {Effect} when a FadeOut
+  reaches black (it then stays black) and six ticks after the others end. A FadeIn clears a black FadeOut; a FadeOut asked for while the
+  screen is black reports at once. The end of the main challenge clears it.
+* Port: `Managers::{teleport, start_effect, update_screen, fade}`; the bridge resolves the places (`place`, `place_ai`), the main loop
+  moves the player (`take_player_move`, `place_player`) and says when he stands there (`player_arrived`). HOST: the black lasts until he
+  does. The leader and the riders go where the graph puts them and start with its `AI.StartPath`. Restart and Retry move nobody
+  themselves any more: the graph does, in the dark (`MissionHost::restarted`, `graph_retry`).
+* Until this the player stood at the challenge's sign-up in every contest round, 1-Up and S.K.A.T.E. turn (up to 633 m from the round's own
+  start), and each of those moves reset the attempt.
+* A restarted anywhere film or photo goes back to the session marker (`Teleport.TeleportLocalPlayerToSessionMarker` 82D5CA98).

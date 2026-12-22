@@ -709,6 +709,8 @@ public:
     // `white`: TU3's BLOOM_TO_WHITE transition (RunReplayNIS 0x8285ECE4 BeginTransition 6 -> presentation 0x82795428: the replay /
     // photo scenes) as a white quad (HOST: TU3 ramps the post-FX bloom); otherwise BLACK_FADE.
     void set_screen_fade(float alpha,bool white=false){screen_fade_=alpha<0.f?0.f:alpha>1.f?1.f:alpha;screen_fade_white_=white;}
+    // ==== career story ==== the running challenge's own black (Managers::fade), a second layer under the cutscenes' fade
+    void set_challenge_fade(float alpha){challenge_fade_=alpha;}
     bool cutscene()const{return cutscene_;}
     std::optional<std::uint32_t> photo_backdrop_slot()const{return photo_backdrop_slot_;} // ==== skater photo ==== same size
     // ==== pause submenus ==== the profile settings block (Game Settings, Music Player, On Screen Help); main.cpp carries it
@@ -1395,11 +1397,12 @@ public:
             else{loading_screen->update(dt);loading_screen->render(pause_vertices,pause_batches);if(loading_screen->outro_complete())loading_outro=false;}
         }
         render_save_indicator();save_icon_shot_frame(viewer);
-        if(screen_fade_>0.f&&movie_slot_){ // ==== cutscenes ==== the black fade over the HUD and the menus
+        // ==== cutscenes ==== the black fades over the HUD and the menus
+        for(const auto& [alpha,white]:{std::pair{challenge_fade_,false},std::pair{screen_fade_,screen_fade_white_}})if(alpha>0.f&&movie_slot_){
             const auto first=static_cast<std::uint32_t>(pause_vertices.size());
             const float corners[6][2]={{-1.f,-1.f},{1.f,-1.f},{1.f,1.f},{-1.f,-1.f},{1.f,1.f},{-1.f,1.f}};
             for(const auto& c:corners){render::UiVertex v;v.position[0]=c[0];v.position[1]=c[1];v.uv[0]=v.uv[1]=.5f;
-                v.colour[0]=v.colour[1]=v.colour[2]=screen_fade_white_?1.f:0.f;v.colour[3]=screen_fade_;v.texture=screen_fade_white_?0xffffffffu:*movie_slot_;pause_vertices.push_back(v);}
+                v.colour[0]=v.colour[1]=v.colour[2]=white?1.f:0.f;v.colour[3]=alpha;v.texture=white?0xffffffffu:*movie_slot_;pause_vertices.push_back(v);}
             pause_batches.push_back(render::UiBatch{first,6u,false});
         }
         if(boot_black_){ // ==== startup sequence ==== black, then the open boot screen; nothing of the game's own UI under it
@@ -2647,7 +2650,7 @@ private:
     assets::TeammateUnlockModel teammate_model_;        // ==== career story ==== the New Teammate screen's model (reopened after the presets)
     std::optional<int> teammate_preset_;bool teammate_presets_=false;
     std::optional<std::uint32_t> portrait_slot_;
-    bool cutscene_=false;float screen_fade_=0.f;bool screen_fade_white_=false;
+    bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f;bool screen_fade_white_=false;
     std::unique_ptr<BootScreen> boot_legal_,boot_press_;bool boot_black_=false; // ==== startup sequence ====
     std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;
     std::optional<std::uint32_t> movie_slot_;bool movie_overlay_=false;float movie_aspect_=16.f/9.f,movie_screen_aspect_=16.f/9.f;

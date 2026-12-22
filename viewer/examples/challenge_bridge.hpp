@@ -54,7 +54,7 @@ public:
     enum class Choice { continue_, retry, quit };
 
     ChallengeBridge(const assets::ChallengeDb& db, const missions::Catalog& catalog, MissionHost& host, bool trace = false)
-        : db_(db), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), trace_(trace) {
+        : db_(db), catalog_(catalog), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), trace_(trace) {
         managers_.set_catalog(&catalog);
         host_.set_graph_flow(true);
         runtime_.trace = trace;
@@ -133,6 +133,7 @@ public:
             runtime_.restart_main();
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDRetry"), {}});
             new_attempt();
+            host_.graph_retry();
         } else {
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDContinue"), {}});
         }
@@ -178,6 +179,17 @@ public:
     bool take_marker_set() { return std::exchange(marker_set_request_, false); }
     // AI.RepositionAI(local player, ..., repositionMarker = true): the marker goes to the challenge start once the player stands there.
     bool take_marker_spawn() { return std::exchange(marker_spawn_request_, false); }
+    bool take_marker_return() { return std::exchange(marker_return_request_, false); } // Teleport.TeleportLocalPlayerToSessionMarker
+    // ==== career story ==== where the graph puts the player (once per move). The game answers with player_arrived() when he stands
+    // there; until then the screen stays black.
+    struct PlayerMove { std::array<float, 16> at; bool on_board; };
+    std::optional<PlayerMove> take_player_move() { return std::exchange(player_move_, std::nullopt); }
+    bool player_moving() const { return player_moving_; }
+    void player_arrived() {
+        player_moving_ = false;
+        if (std::exchange(marker_on_arrival_, false)) marker_spawn_request_ = true;
+    }
+    float fade() const { return running_ ? managers_.fade() : 0.f; } // the challenge's black screen, 0 .. 1
     bool take_marker_clear() { return std::exchange(marker_clear_request_, false); }
     bool component_visible(int component) const { // HUD2.Show (HUD2.eHUDComponent)
         const auto it = components_.find(component);
@@ -238,7 +250,7 @@ public:
         if (n == "AI.SetPreferredAIPathSkillLevel") { ai_level_[integer(r, 0)] = integer(r, 1); return; }
         if (n == "AI.SetScoreBiasMultiplier") { ai_bias_[integer(r, 0)] = real(r, 1, 1.f); return; }
         if (n == "AI.UnpinAI") { pinned_.erase(integer(r, 0)); return; }
-        if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); return; }
+        if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); place_ai(r, integer(r, 0)); return; } // (his id is the slot)
         if (n == "NIS.EnterNISUsingDefinition" && presents_nis) {
             nis_queue_.push_back({-1, text(r, 0)});
             nis_kill_ = false;
@@ -341,40 +353,29 @@ public:
             if (integer(r, 0) > 0 && activity_ && activity_->graph.name == "1up") start_pro_run(integer(r, 0));
             return;
         }
-        if (n == "AI.RepositionAI") {
-            // ==== career story ==== (id, location, position, ...) for an AI skater: the game places its rider at slot `position`
-            // of the named locator (the round's start / wait locator); its path starts again with the next AI.StartPath.
-            if (const int id = integer(r, 0); id != 0) {
-                std::string name;
-                if (r.args.size() > 1)
-                    if (const auto* pointer = std::get_if<challenge::LightPointer>(&r.args[1])) {
-                        const auto element = runtime_.element(pointer->pointer);
-                        if (element.bytes.size() >= 4) {
-                            const std::size_t at = std::size_t(element.bytes[0]) << 24 | std::size_t(element.bytes[1]) << 16 | std::size_t(element.bytes[2]) << 8 | element.bytes[3];
-                            if (at && at < element.heap.size()) {
-                                const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
-                                const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
-                                name.assign(begin, std::find(begin, end, '\0'));
-                            }
-                        }
-                    }
-                for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                started_.erase(id);
-                if (!name.empty()) ai_teleports_.push_back({id, std::move(name), integer(r, 2)});
-                else note(n);
-                return;
-            }
-            // ==== career story ==== the 4th argument, repositionMarker (RECOVERED, marker-on-spawn-report.md): AI.RepositionAI 0x8284A950 ->
-            // cChallengeTeleportManager::TeleportPlayer 0x82D54C90 -> TeleportPlayerNow 0x82D550A8 posts cMsgSetSessionMarker with the
-            // start location after the move when it is 1 (objectives_shared make_objectives passes true): the challenge start becomes
-            // the session marker, forced (PlayerUI::ReceiveSetSessionMarkerMsg 0x82899E08: force 1, on board 1).
-            if (boolean(r, 3)) { marker_spawn_request_ = true; std::cout << "CHALLENGE_HOST the challenge start becomes the session marker (AI.RepositionAI repositionMarker)" << std::endl; }
-            // The accept (or a host restart) already placed the player and the leader for this attempt.
-            if (std::exchange(placed_, false)) return;
-            host_.graph_reposition();
-            seen_accepts_ = host_.accepts();
+        if (n == kSelected) { // the sign-up's move (start())
+            const auto at = host_.active_spawn_transform();
+            if (!at) return;
+            player_move_ = PlayerMove{*at, true};
+            marker_on_arrival_ = false;
+            player_moving_ = true;
+            if (!presents_nis) player_arrived();
             return;
         }
+        if (n == "AI.RepositionAI") { // ==== career story ==== (Managers::teleport): the skater is moved now
+            if (integer(r, 0) != 0) return place_ai(r, integer(r, 2));
+            const auto at = place(r, integer(r, 2));
+            if (!at) return;
+            player_move_ = PlayerMove{*at, !boolean(r, 6)};
+            // The 4th argument, repositionMarker (RECOVERED, marker-on-spawn-report.md): TeleportPlayerNow 0x82D550A8 posts
+            // cMsgSetSessionMarker with the place after the move: it becomes the session marker, forced and on board
+            // (PlayerUI::ReceiveSetSessionMarkerMsg 0x82899E08).
+            marker_on_arrival_ = boolean(r, 3);
+            player_moving_ = true;
+            if (!presents_nis) player_arrived();
+            return;
+        }
+        if (n == "Teleport.TeleportLocalPlayerToSessionMarker") { marker_return_request_ = true; return; } // an anywhere challenge starts over
         if (n == "HUD2.CreateGroup" || n == "HUD2.SetActiveGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
         if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); board_.clear(); return; }
         // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
@@ -641,6 +642,13 @@ public:
             const int player = integer(r, 0);
             return challenge::Value{player == 0 || spawned_.contains(player)};
         }
+        if (r.name == "AI.SkaterDistanceFromLocation") {
+            const auto* mission = host_.active_mission();
+            const auto* place = mission ? catalog_.locator(*mission, text(r, 1)) : nullptr;
+            if (!place || integer(r, 0) != 0) return std::nullopt;
+            const auto at = host_.last_point();
+            return challenge::Value{std::hypot(place->matrix[12] - at[0], place->matrix[13] - at[1], place->matrix[14] - at[2])};
+        }
         if (r.name == "NIS.Skipped") return challenge::Value{false};
         if (r.name == "NIS.GetPhotoNISCount") return challenge::Value{static_cast<float>(photo_shots ? photo_shots(text(r, 0)) : 0)};
         // ==== career story ==== team challenges: the save's team name; a skater's team (1 | 2); a string id's text as the
@@ -758,6 +766,7 @@ public:
     std::function<int(const std::string& scene)> photo_shots;
     bool take_nis_kill() { return std::exchange(nis_kill_, false); }
     bool finished(std::string_view what) override {
+        if (what == "teleport:0") return !player_moving_;
         if (presents_nis) { // a wait ends when no cutscene of it is queued or playing
             const auto waits = [&](int group) { return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.first == group; }); };
             if (what == "nis") return !waits(-1);
@@ -768,8 +777,8 @@ public:
                 if (reels_played_.contains(reel)) return true;
             }
         }
-        // Nothing the graph waits for is presented by the game yet (cutscenes, presentation groups, highlight reels, the
-        // teleport fade): each finishes at once.
+        // Nothing the graph waits for is presented by the game yet (cutscenes, presentation groups, highlight reels): each
+        // finishes at once.
         if ((what == "nis" || what.starts_with("presentation:") || what.starts_with("reel:")) && skipped_.insert(std::string(what.substr(0, what.find(':')))).second)
             std::cout << "CHALLENGE_HOST not presented, finished at once: " << what.substr(0, what.find(':')) << std::endl;
         return true;
@@ -777,10 +786,12 @@ public:
 
 private:
     static constexpr float kStep = 1.f / 60.f;
+    static constexpr const char* kSelected = "TeleportManager.OnChallengeSelect";
     static constexpr int kDpoHud = 15, kLeaderboardHud = 10;
     static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
 
     const assets::ChallengeDb& db_;
+    const missions::Catalog& catalog_;
     MissionHost& host_;
     challenge::Runtime runtime_;
     challenge::Managers managers_;
@@ -805,7 +816,7 @@ private:
     std::vector<std::pair<std::string, float>> high_scores_;
     std::optional<EndDialog> end_dialog_;
     std::string last_modified_;
-    bool sim_paused_{}, pause_menu_{true}, placed_{}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
+    bool sim_paused_{}, pause_menu_{true}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
     std::map<std::pair<int, std::uint64_t>, bool> inside_; // (skater, volume): inside the challenge's trigger volumes
     int camera_skater_{};
     std::set<int> rider_landed_, contest_ridden_; // riders that landed a line this tick / in this round
@@ -843,7 +854,7 @@ private:
     std::string board_variant_;
     std::vector<std::pair<std::string, bool>> hull_requests_; // (group, load) in call order
 public:
-    struct AiTeleport { int id{}; std::string locator; int position{}; }; // AI.RepositionAI of an AI skater
+    struct AiTeleport { int id{}; std::array<float, 16> at{}; }; // AI.SpawnAIAtLocation / RepositionAI: he stands there until AI.StartPath
     std::vector<AiTeleport> take_ai_teleports() { return std::exchange(ai_teleports_, {}); }
     // The contest round whose indicators are up (1-based; 0 none): the graph adds them in setup_round and removes them when
     // the round is cleaned up, so the coming round counts from its set-up and the results screen shows none.
@@ -930,7 +941,8 @@ private:
     std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
     std::optional<float> player_eta_;                         // set_player_eta
     bool marker_set_blocked_ = false, marker_use_blocked_ = false, marker_set_request_ = false, marker_clear_request_ = false; // SessionMarker.*
-    bool marker_spawn_request_ = false; // AI.RepositionAI's repositionMarker
+    bool marker_spawn_request_ = false, marker_return_request_ = false, marker_on_arrival_ = false, player_moving_ = false;
+    std::optional<PlayerMove> player_move_;
     std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
@@ -950,6 +962,19 @@ private:
         if (const auto* n = std::get_if<float>(&r.args[index])) return static_cast<int>(*n);
         if (const auto* b = std::get_if<bool>(&r.args[index])) return *b ? 1 : 0;
         return 0;
+    }
+    // Position slot `slot` of the place a request names (its 2nd argument).
+    std::optional<std::array<float, 16>> place(const challenge::Request& r, int slot) const {
+        const auto* mission = host_.active_mission();
+        const auto name = text(r, 1);
+        auto at = mission ? catalog_.place(*mission, name, slot) : std::nullopt;
+        if (!at) std::cout << "CHALLENGE_HOST " << id_ << " " << r.name << ": no place named \"" << name << "\"" << std::endl;
+        return at;
+    }
+    void place_ai(const challenge::Request& r, int slot) {
+        const int id = integer(r, 0);
+        started_.erase(id);
+        if (const auto at = place(r, slot)) ai_teleports_.push_back({id, *at});
     }
     // The HUD name of a skater: the player; an opponent: the challenge's Competitors entry (the character record's name, e.g.
     // joey_brezinski), else what the title names ("Joey Brezinski - 1-Up"), else a numbered label.
@@ -1469,6 +1494,7 @@ private:
         contest_state_.clear();
     }
 
+public:
     // An accept the bridge did not cause: a new challenge starts its graph; the same challenge again (the host's own restart)
     // restarts it.
     void watch_accepts() {
@@ -1479,7 +1505,6 @@ private:
         if (!mission) return;
         if (running_ && activity_ && id_ == mission->id) {
             adopt();
-            placed_ = true;
             runtime_.restart_main();
             new_attempt();
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
@@ -1489,6 +1514,7 @@ private:
         start(mission->id);
     }
 
+private:
     void start(const std::string& id) {
         marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = marker_clear_request_ = false; // (the overrides are the activity's)
         indicator_groups_.clear();
@@ -1529,7 +1555,9 @@ private:
         pause_menu_ = true;
         was_wiping_ = false;
         new_attempt();
-        placed_ = true; // the accept placed the player at the challenge's start
+        ai_teleports_.clear();
+        player_move_.reset();
+        player_moving_ = marker_on_arrival_ = marker_spawn_request_ = marker_return_request_ = false;
         // TU3 (cTriggerVolumeMessageGroup::Update 0x82DD70E8) tests the player against EVERY trigger volume of the "Challenge"
         // group of the loaded arenas, whatever challenge runs; the graphs compare VolumeID with their own fields
         // (ChallengeBoundary, PhotoChallengeBoundary, OTSTriggerBoundary, FTLEndVolume ...). Here: the volumes the catalogue
@@ -1540,6 +1568,11 @@ private:
                 if (volume.supported && volume.id) player_volumes_.push_back(volume.id);
         host_.set_retail_graph(true);
         adopt();
+        // The sign-up takes him to the start in the dark, on his board (cChallengeTeleportManager::OnChallengeSelect 82D55BF0, 1 s): not at an
+        // Own the Spot (ChallengeType 9), an anywhere photo or film (35, 37, 39) or a lot (52). A move of the graph's joins it.
+        if (const auto* mission = host_.active_mission(); mission && host_.active_spawn_transform())
+            if (const auto type = mission->challenge_type; type != 9 && type != 35 && type != 37 && type != 39 && type != 52)
+                managers_.teleport(challenge::Request{kSelected, {0.f}, {}, activity_}, 1.f);
         std::cout << "CHALLENGE_HOST " << id << ": retail state graph " << activity_->graph.name << " started" << std::endl;
     }
 
@@ -1570,6 +1603,8 @@ private:
         components_.clear();
         sim_paused_ = false;
         pause_menu_ = true;
+        player_moving_ = false;
+        managers_.reset_screen();
     }
 
     void tick() {

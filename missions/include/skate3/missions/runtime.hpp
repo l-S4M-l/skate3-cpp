@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -84,16 +85,13 @@ struct Mission {
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).
     std::optional<std::array<float,16>> start;
+    std::optional<std::array<float,16>> arrival; // ==== career story ==== where a player sent to `start` stands (its position slot 0; run-time catalogue only)
     std::optional<std::array<float,16>> challenge_start;
     // S3MIS015: second authored mission-start spawn slot (FTL AI leader).
     std::optional<std::array<float,16>> leader_start;
     // ==== career story ==== every position slot of the challenge's start locator (run-time catalogue only, not serialized):
     // slot n is where AI.RepositionAI / SpawnAIAtLocation puts skater n (0 the player; a race's opponents 1..).
     std::vector<std::array<float,16>> start_slots;
-    // ==== career story ==== every locator of the challenge's missions.big group by lower-case name: its position slots (a
-    // locator without slots: itself). AI.RepositionAI(id, location, position) places an AI skater at slot `position` (the
-    // contests' round start / wait locators, the races' start grid). Run-time catalogue only.
-    std::map<std::string,std::vector<std::array<float,16>>> locator_slots;
     struct EndpointIndicator {
         std::uint64_t spline_guid;
         std::array<float,16> transform;
@@ -153,6 +151,9 @@ struct Mission {
     // discovers the spot (TU3 cChallengeOtsDiscoveryManager 0x8255BD38). Run-time catalogue only, not serialized.
     std::optional<std::uint64_t> spot_trigger_volume_id;
 };
+// ==== career story ==== a named place of the game world: one of a district's global locators (`scope` = its stream directory) or
+// of a missions.big group's own (`scope` = the group), lower case. Its position slots are where skater n of a request stands.
+struct Locator { std::string scope; bool global{}; std::array<float,16> matrix{}; std::vector<std::array<float,16>> slots; };
 struct MapFilter { std::string id,label,helper,source; };
 struct MapLocation { std::string id,title,description,locator; std::array<float,16> transform{}; };
 struct MapDistrict { std::string world,title,helper; std::vector<MapLocation> locations; };
@@ -179,6 +180,15 @@ public:
     std::vector<MapDistrict> map_districts; // v8: Locations tab districts in the retail listing order
     std::vector<ProgressionOperation> career_start;
     std::vector<CompletionAction> completion_actions;
+    // ==== career story ==== every locator by name (run-time catalogue only), for the places a challenge's graph names
+    void add_locator(std::string_view name,Locator);
+    // The challenge's own (its hulls' groups), else its district's, else another group's: TU3 asks the arenas that are loaded, and
+    // the names are unique but for a few hall of meat markers. nullptr: no such place.
+    const Locator* locator(const Mission&,std::string_view name) const;
+    // Where position `slot` of a locator is (RECOVERED cLocationManager::GetSpawnLocation 82910EB0).
+    std::optional<std::array<float,16>> place(const Mission&,std::string_view name,int slot=0) const;
+private:
+    std::unordered_map<std::string,std::vector<Locator>> locators_;
 };
 // Original startup calls and the supported single-completion Observatory actions.
 // Only an authoritative completion event may advance this state; signup and

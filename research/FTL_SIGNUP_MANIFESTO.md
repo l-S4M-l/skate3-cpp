@@ -317,6 +317,8 @@ checkpoint, no commit.
   Photo and film locators have one slot, the camera AI, about 3 m from the locator and facing
   across it. The player stands on the locator position with slot 0's heading: the camera starts behind the skater.
   The user rejected both the plain locator heading and the slot position. `prepare_district.py` encodes this rule.
+- SUPERSEDED 2026-12-22 (CAREER_STORY.md section 49): TU3 puts the player on slot 0 of every place, and a recording of the real game
+  shows him there (photo_univ_05). The one slot of a photo or film challenge is his, not the camera AI's. The table is the old rule.
 
 | Challenge | Locator base (pos, yaw) | Slots | Player uses |
 |---|---|---|---|

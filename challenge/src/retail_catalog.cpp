@@ -569,6 +569,7 @@ struct MissionSpline {
 struct Locator {
     std::string district, name;
     Matrix matrix{};
+    std::vector<std::array<float, 16>> slots; // ==== career story ==== its position slots (see arrival())
     bool rx2 = true;
 };
 struct ArenaDictEntry {
@@ -862,11 +863,12 @@ std::vector<Locator> parse_loc_xml(std::string_view xml, const std::string& dist
 std::vector<Locator> rx2_locators(Bytes arena, const std::string& district) {
     std::vector<Locator> out;
     if (!is_arena(arena)) return out;
-    arena_locations(arena, arena_dictionary(arena), [&](std::string name, const std::array<float, 16>& matrix, std::vector<std::array<float, 16>>) {
+    arena_locations(arena, arena_dictionary(arena), [&](std::string name, const std::array<float, 16>& matrix, std::vector<std::array<float, 16>> slots) {
         Locator l;
         l.district = district;
         l.name = std::move(name);
         for (std::size_t i = 0; i < 16; ++i) l.matrix[i] = matrix[i];
+        l.slots = std::move(slots);
         out.push_back(std::move(l));
     });
     return out;
@@ -1144,6 +1146,10 @@ std::array<float, 16> to_floats(const Matrix& m) {
     for (std::size_t i = 0; i < 16; ++i) out[i] = static_cast<float>(m[i]);
     return out;
 }
+// ==== career story ==== where a player sent to a locator stands: its position slot 0, or the locator itself without slots
+// (RECOVERED cLocationManager::GetSpawnLocation 82910EB0; the user's TU3 session tu3-20261217-132309 stands on slot 0 of
+// photo_univ_05_challengelocator_01, 4 m from the locator, which marks the sign-up character).
+std::array<float, 16> arrival(const Locator& l) { return l.slots.empty() ? to_floats(l.matrix) : l.slots.front(); }
 // The first-stage facts of a `challenges` row (export.py derive: the mission index row).
 struct MissionRow {
     int row = -1, scope = -1;
@@ -1437,25 +1443,11 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             }
         if (variants.size() == 1) {
             const auto& l = *variants.front();
-            // FTL: slot 0 is the player and the locator itself (slot 1) the leader. Photo / film: slot 0 is the camera AI behind
-            // the skater; the player stands on the locator with slot 0's heading (INFERRED, prepare_district.py:156).
-            if (!l.slots.empty() && follow_distance > 0) m.challenge_start = l.slots[0];
-            else if (!l.slots.empty()) {
-                auto start = l.slots[0];
-                for (std::size_t i = 12; i < 16; ++i) start[i] = l.matrix[i];
-                m.challenge_start = start;
-            } else m.challenge_start = l.matrix;
+            m.challenge_start = l.slots.empty() ? l.matrix : l.slots[0]; // AI.RepositionAI(0, StartLocation, 0): see arrival()
             if (follow_distance > 0 && l.slots.size() > 1) m.leader_start = l.slots[1];
             m.start_slots.assign(l.slots.begin(), l.slots.end()); // ==== career story ==== every position slot (AI.RepositionAI(id, StartLocation, slot ...))
         } else if (follow_distance > 0 && !start_name.empty()) warn(m.id + ": Missing or ambiguous mission-local start " + start_name);
     }
-    if (group_locators) // ---- every group locator's slots (AI.RepositionAI)
-        for (const auto* l : *group_locators) {
-            auto& slots = m.locator_slots[lower(l->name)];
-            if (!slots.empty()) continue; // the first record of that name
-            if (l->slots.empty()) slots.push_back(l->matrix);
-            else slots.assign(l->slots.begin(), l->slots.end());
-        }
     // ---- spline VisualIndicators (prepare_district.py:169-245): kind 0 = a ribbon_indicator at a locator of the challenge's
     // arena (its ribbon_spline GUID); kind 1 = an EB0021 spline of the arena, world space
     struct Indicator {
@@ -1673,7 +1665,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             exit.world = world;
             exit.stream = stream;
             exit.locator = locator;
-            exit.transform = to_floats(found->matrix);
+            exit.transform = arrival(*found);
             exit.volume = volume;
             m.teleport = std::move(exit);
         }();
@@ -1683,7 +1675,10 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         std::vector<const Locator*> located;
         for (const auto* l : info.location_matches)
             if (l->district == info.world_stream) located.push_back(l);
-        if (located.size() == 1) m.start = to_floats(located[0]->matrix);
+        if (located.size() == 1) {
+            m.start = to_floats(located[0]->matrix);
+            m.arrival = arrival(*located[0]);
+        }
         else if (!located.empty()) warn(m.id + ": Ambiguous start locator; no position selected.");
     }
     for (const auto* t : volumes) {
@@ -1904,7 +1899,7 @@ struct World {
     std::string name, package_name, stream, start_locator, title;
     int package = -1;
     bool skate_park = false, parks_tab = false;
-    std::optional<Matrix> start;
+    std::optional<std::array<float, 16>> start;
 };
 
 std::map<std::string, World> build_worlds(const Builder& b) {
@@ -1929,7 +1924,7 @@ std::map<std::string, World> build_worlds(const Builder& b) {
         const std::string title = b.world_text(row, Keys::w_title);
         w.title = title.empty() ? std::string() : b.language.localized(title); // some world titles have no English string
         if (!w.stream.empty() && !w.start_locator.empty())
-            if (const auto* l = b.spatial.first(w.stream, w.start_locator)) w.start = l->matrix;
+            if (const auto* l = b.spatial.first(w.stream, w.start_locator)) w.start = arrival(*l);
         // A DLC world that is not a park has no start locator in use (Art Gallery's z_ArtGallery is a 0,0,0 dummy): its start
         // is its own fe_locations row, the Challenge Map's entry to it.
         if (!w.skate_park && w.package >= 0) {
@@ -1944,7 +1939,7 @@ std::map<std::string, World> build_worlds(const Builder& b) {
                 if (name.empty()) continue;
                 if (const auto* l = b.spatial.first(w.stream, name)) {
                     w.start_locator = name;
-                    w.start = l->matrix;
+                    w.start = arrival(*l);
                     break;
                 }
             }
@@ -1980,7 +1975,7 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
         out.title = b.language.localized(text_of(model.own(row, Keys::fe_title)), &unresolved);
         out.description = b.language.localized(text_of(model.own(row, k.description)), &unresolved);
         out.locator = name;
-        out.transform = to_floats(matches[0]->matrix);
+        out.transform = arrival(*matches[0]);
         catalog.locations.push_back(std::move(out));
     }
     // ---- the Challenge Map filters, in the menu's order (prepare_district.py:490)
@@ -2089,7 +2084,7 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
                 location.id = "park:" + w->name;
                 location.title = w->title;
                 location.locator = w->start_locator;
-                location.transform = to_floats(*w->start);
+                location.transform = *w->start;
                 out.locations.push_back(std::move(location));
             }
             catalog.map_districts.push_back(std::move(out));
@@ -2118,7 +2113,7 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
             location.title = b.language.localized(text_of(model.own(row, Keys::fe_title)), &unresolved);
             location.description = b.language.localized(text_of(model.own(row, Keys::fe_description)), &unresolved);
             location.locator = name;
-            location.transform = to_floats(matches[0]->matrix);
+            location.transform = arrival(*matches[0]);
             if (out.locations.empty()) member_district = matches[0]->district;
             out.locations.push_back(std::move(location));
         }
@@ -2443,7 +2438,7 @@ missions::Catalog build_retail_catalog(const assets::ChallengeDb& db, const Reta
         const auto expose = [&](const std::vector<Locator>& list, int package) {
             for (const auto& l : list) {
                 locator_index.emplace(&l, static_cast<std::uint32_t>(stats.locators.size()));
-                stats.locators.push_back({l.district, l.name, l.matrix, package});
+                stats.locators.push_back({l.district, l.name, l.matrix, package, arrival(l)});
             }
         };
         expose(spatial.base_locators, -1);
@@ -2491,6 +2486,12 @@ missions::Catalog build_retail_catalog(const assets::ChallengeDb& db, const Reta
         catalog.missions.push_back(std::move(*mission));
     }
     stats.missions_ms = now_ms() - t;
+
+    // ==== career story ==== every named place, for the graphs' AI.RepositionAI and the objectives' teleports
+    for (const auto& l : spatial.mission_locators) catalog.add_locator(l.name, {l.group, false, l.matrix, l.slots});
+    for (const auto& l : spatial.base_locators) catalog.add_locator(l.name, {l.district, true, to_floats(l.matrix), l.slots});
+    for (const auto& package : spatial.package_locators_deduped)
+        for (const auto& l : package) catalog.add_locator(l.name, {l.district, true, to_floats(l.matrix), l.slots});
 
     // ---- the Challenge Map
     t = now_ms();

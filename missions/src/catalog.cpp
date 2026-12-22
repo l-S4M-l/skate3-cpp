@@ -3,6 +3,7 @@
 #include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -200,4 +201,27 @@ Catalog Catalog::read(const std::filesystem::path& path){
     if(!r.done())throw std::runtime_error("Trailing mission bundle bytes");return c;
 }
 const Mission* Catalog::find(std::string_view id)const{const auto i=std::find_if(missions.begin(),missions.end(),[&](const auto& m){return m.id==id;});return i==missions.end()?nullptr:&*i;}
+namespace {
+std::string lower_case(std::string_view text){std::string out(text);for(auto& c:out)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return out;}
+// (a record names a locator that begins with a digit with a leading underscore: `_1up_univ_01_startlocator_round_1`)
+std::string locator_key(std::string_view name){if(name.starts_with('_'))name.remove_prefix(1);return lower_case(name);}
+}
+void Catalog::add_locator(std::string_view name,Locator locator){locator.scope=lower_case(locator.scope);locators_[locator_key(name)].push_back(std::move(locator));}
+const Locator* Catalog::locator(const Mission& mission,std::string_view name)const{
+    const auto found=locators_.find(locator_key(name));if(found==locators_.end())return nullptr;
+    const auto id=lower_case(mission.id),home=lower_case(mission.district);
+    const auto own=[&](const Locator& l){return !l.global&&(l.scope==id||l.scope=="_"+id||l.scope==lower_case(mission.asset_group)
+        ||std::find(mission.required_hulls.begin(),mission.required_hulls.end(),l.scope)!=mission.required_hulls.end());};
+    const Locator* best=nullptr;int rank=0;
+    for(const auto& l:found->second)
+        if(const int r=own(l)?3:l.global&&l.scope==home?2:!l.global?1:0;r>rank){best=&l;rank=r;} // the first record of the best kind
+    return best;
+}
+std::optional<std::array<float,16>> Catalog::place(const Mission& mission,std::string_view name,int slot)const{
+    const auto* l=locator(mission,name);if(!l)return std::nullopt;
+    if(slot>=0&&static_cast<std::size_t>(slot)<l->slots.size())return l->slots[static_cast<std::size_t>(slot)];
+    auto out=l->slots.empty()?l->matrix:l->slots.front();
+    out[14]-=5.f*static_cast<float>(slot); // a skater past the list: 5 m apart along the world's Z
+    return out;
+}
 } // namespace skate3::missions

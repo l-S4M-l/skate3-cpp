@@ -627,10 +627,10 @@ public:
         for (std::size_t k = a->rider_link + 1; k < a->rider_route.size(); ++k) left += a->rider_route[k]->seconds();
         return left;
     }
-    // The challenge is over: its riders go back to the ambient pool.
-    void stop_riders() {
+    // The challenge is over, or it took rider `only` out (AI.UnspawnAI): back to the ambient pool.
+    void stop_riders(int only = 0) {
         for (auto& a : ais_)
-            if (a.rider > 0) {
+            if (a.rider > 0 && (only == 0 || a.rider == only)) {
                 a.active = false; a.gone = "challenge over";
                 a.leader = false; a.reserved = a.was_leader; // (a competitor's own slot stays out of the ambient pool)
                 a.rider = 0; a.line = nullptr; a.pinned = false; a.rider_route.clear(); a.rider_link = 0;

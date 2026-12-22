@@ -12,6 +12,9 @@ after each completion; not yet confirmed on screen by the user).
 
 ## 1. Spawns still backwards in some areas
 
+**SOLVED 2026-12-22:** `AI.RepositionAI` is traced; the player stands on position slot 0 of the start locator in every challenge type
+(CAREER_STORY.md section 49). What follows is the state of 2026-11-03.
+
 - **Symptom:** the user still gets spawned facing the wrong way at some challenges.
 - **What is known:**
   - Spawns come from each challenge's StartLocation (EB0009 record, exported for every challenge since 2026-11-03).
