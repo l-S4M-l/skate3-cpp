@@ -10,7 +10,9 @@
 //        [--sequence FRAME:SCORE] ...         the player lands a sequence worth SCORE (1-Up, Own the Lot accumulation)
 //        [--sequence-every N:SCORE]           such a sequence every N frames while the player is free to skate
 //        [--points FRAME:POINTS] ...          a banked score for the owned group (score challenges: Own the Spot)
-//        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume named NAME, else the first whose name contains it
+//        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume named NAME, else the first whose name contains it;
+//                                             NAME `away`: 200 m above where he is
+//        [--press FRAME:sign-up|yes|no] ...   a teleporter's D-pad Up, and the answer to a yes / no popup
 //        [--rider FRAME:ID:NAME] ...          challenge AI skater ID moves into that volume (race opponents)
 //        [--volumes]                          list the challenge's trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
@@ -58,7 +60,7 @@ int main(int argc, char** argv) try {
     std::map<int, float> sequences;
     int sequence_every = 0;
     float sequence_every_score = 0.f;
-    std::map<int, std::string> gotos;
+    std::map<int, std::string> gotos, presses;
     std::map<int, float> distance_changes;
     std::multimap<int, std::pair<int, std::string>> rider_moves;
     bool list_volumes = false;
@@ -89,6 +91,9 @@ int main(int argc, char** argv) try {
         } else if (arg == "--goto") {
             const auto spec = next();
             if (const auto colon = spec.find(':'); colon != std::string::npos) gotos[std::atoi(spec.c_str())] = spec.substr(colon + 1);
+        } else if (arg == "--press") {
+            const auto spec = next();
+            if (const auto colon = spec.find(':'); colon != std::string::npos) presses[std::atoi(spec.c_str())] = spec.substr(colon + 1);
         } else if (arg == "--rider") {
             const auto spec = next();
             const auto first = spec.find(':');
@@ -276,8 +281,15 @@ int main(int argc, char** argv) try {
         if (const auto it = distance_changes.find(frame); it != distance_changes.end()) leader_distance = it->second;
         host.set_leader_telemetry(leader_distance, leader_distance);
         if (arrivals.contains(frame)) host.leader_arrived();
+        if (const auto it = presses.find(frame); it != presses.end()) {
+            if (it->second == "sign-up") { // SignUpHUD::UpdateDPadUp 826660F0
+                const auto* activity = bridge.runtime().activity(id);
+                bridge.runtime().post({challenge::hash32("cMsgTeleporterSignUp"), {{"ActivityKey", static_cast<float>(activity ? activity->graph.id : 0)}}});
+            } else bridge.runtime().post({challenge::hash32(it->second == "yes" ? "cMsgHUDYes" : "cMsgHUDNo"), {}});
+        }
         if (const auto it = gotos.find(frame); it != gotos.end()) {
-            if (const auto* volume = volume_named(it->second)) {
+            if (it->second == "away") at[1] += 200.f;
+            else if (const auto* volume = volume_named(it->second)) {
                 at = volume->center;
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] player moved into " << volume->name << std::endl;
             } else {

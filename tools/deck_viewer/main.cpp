@@ -15098,7 +15098,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== worlds ==== a walk-in teleport the player signed up for (the `teleports` challenges: University <-> Stadium / PCU Training
                 // / skate.School, Downtown <-> Downtown park, Industrial <-> Team HQ, skate.School "Back to the top"): the exit world at the
                 // exit locator. TU3: Teleport.ToWorldFileLocation 82D5C8F0 -> TeleportLocalToWorldLocation (a load when the world differs).
-                if(mission_host)if(const auto id=mission_host->take_teleport_request();!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
+                // First its question (graph `teleport`, wait_for_confirmation: Popup.ShowYesNoPopup(self.Title, 'ID_PAUSEMENU_CONFIRM'),
+                // No is the default; 'hudyes' travels, 'hudno' waits again). RECOVERED
+                static std::string teleport_confirmed;
+                if(mission_host&&menu&&menu->has_park_popup())if(const auto asked=mission_host->take_teleport_request();!asked.empty())if(const auto* exit=mission_host->teleport_exit(asked))
+                    menu->show_park_popup("ID_PAUSEMENU_CONFIRM",{"ID_COMMON_NO","ID_COMMON_YES"},0,[asked](int choice){if(choice==1)teleport_confirmed=asked;},exit->title_id);
+                if(mission_host)if(const auto id=teleport_confirmed.empty()?mission_host->take_teleport_request():std::exchange(teleport_confirmed,{});!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
                     const auto& t=exit->transform;const float yaw=viewer::host::MissionHost::locator_yaw(t);
                     if(!viewer::host::MissionHost::iequals(exit->stream,mission_host->active_district())){
                         const auto map=worlds.map(exit->world);

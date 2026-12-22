@@ -1032,6 +1032,13 @@ void Managers::bind_misc() {
         return call.push(0.f);
     });
     forward("Teleport", "TeleportLocalPlayerToSessionMarker");
+    // The walk-in teleporters (graph `teleport`) and the goto: Teleport.ToWorldFileLocation 0x82D5C8F0, Popup.ShowYesNoPopup
+    // 0x828556D8 (answered by cMsgHUDYes / cMsgHUDNo), Challenge.IsChallengeAboutToStartDuringLoad 0x82840318 (a flag at
+    // 0x830B7C29) and IsSigningup 0x828403C0: both false unless the host says so (the goto compares with `false`). RECOVERED
+    forward("Teleport", "ToWorldFileLocation");
+    forward("Popup", "ShowYesNoPopup");
+    ask("Challenge", "IsChallengeAboutToStartDuringLoad", false);
+    ask("Challenge", "IsSigningup", false);
     // ==== career story ==== ChallengeSpeech (session notes challenge-speech-report.md 1.2, TU3 82843468..828440E0): every
     // native ends in AudioSystem::PlayMissionSpeech(character, id, param). A record argument is a tSpeechInfo (BE int32
     // character, BE int16 id); character 104 or id 0 = nothing. The game gets ChallengeSpeech.PlayMissionSpeech(character,

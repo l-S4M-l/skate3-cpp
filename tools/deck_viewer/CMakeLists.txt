@@ -432,6 +432,12 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_race_timeout COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --frames 12500 --choice 11800:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_race_team_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_univ_02 --rider 900:3:race_univ_02_racegate_FINISH --goto 1000:race_univ_02_racegate_FINISH --choice 1700:continue --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_race_team_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_univ_02 --rider 900:3:race_univ_02_racegate_FINISH --rider 950:4:race_univ_02_racegate_FINISH --goto 1000:race_univ_02_racegate_FINISH --choice 1700:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # the travel challenges: a teleporter ridden into, signed up for and confirmed; the same declined; the goto ridden into
+    add_test(NAME challenge_bridge_teleport_yes COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" tele_sksc_01 --trace --frames 300 --goto 10:away --goto 60:tele_sksc_01 --press 120:sign-up --press 180:yes WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_teleport_yes PROPERTIES PASS_REGULAR_EXPRESSION "Teleport.ToWorldFileLocation\\(0.*missing natives=0")
+    add_test(NAME challenge_bridge_teleport_no COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" tele_sksc_01 --trace --frames 300 --goto 10:away --goto 60:tele_sksc_01 --press 120:sign-up --press 180:no WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_teleport_no PROPERTIES PASS_REGULAR_EXPRESSION "wait_for_confirmation -> wait_for_teleport_volume" FAIL_REGULAR_EXPRESSION "ToWorldFileLocation")
+    add_test(NAME challenge_bridge_goto COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" goto_ind_01 --goto 100:away --goto 200:goto --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()

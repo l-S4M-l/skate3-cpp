@@ -114,7 +114,7 @@ struct Mission {
     std::vector<ObjectiveGroup> killed_it_groups;
     // v9: a `teleports` challenge (ChallengeType 45) moves the skater to TeleportExitLocation: a world (collection name, e.g.
     // dist_megapark_full, and its WorldStream) and a locator of that world; entered through the TeleporterTrigger volume.
-    struct TeleportExit { std::string world, stream, locator; std::array<float,16> transform{}; std::uint64_t volume{}; };
+    struct TeleportExit { std::string world, stream, locator; std::array<float,16> transform{}; std::uint64_t volume{}; std::string title_id; }; // title_id: the text key its yes/no popup shows
     std::optional<TeleportExit> teleport;
     // S3MIS020: the challenge's world collection (e.g. dist_startpark_progression: the park layout its stream is entered as) and
     // challenges.ObjectiveFlow {type, count} (RECOVERED 82C5FEE0 / 82C6D168: 0 = every objective active at the start,
