@@ -995,7 +995,7 @@ private:
         ground_state_.push_suppressed_2730 = false;
         (void)ground_state_.begin_update_at(wheel_count_, t.position);
         const rf::V4 normal = out.wheel_normal, velocity = deck_v4(8), angular = deck_v4(12);
-        const rf::V4 ground_normal{out.reckoning_ground_normal[0], out.reckoning_ground_normal[1], out.reckoning_ground_normal[2], 0.f};
+        const rf::V4 ground_normal = out.update_ground_normal;
         const rf::V4 up{out.reckoning_up[0], out.reckoning_up[1], out.reckoning_up[2], 0.f};
         const float along = rf::dot3(velocity, ground_normal);
         rf::V4 velocity_416{};
@@ -1015,7 +1015,7 @@ private:
         in.pump_force_ = {flags_2476_, s.unintentional_pump_scalar, g.pump_acceleration, t.mass, dt, t.forward_velocity, gr::normal_threshold()};
         in.straighten_ = {0.f, kWheelHardness, g.turn_2676, t.forward, velocity, normal};
         in.heading = {g.balance_2720, g.spin_2672, flags_2472_, dt, t.speed_2612, speed_2652, g.raw_turn_2712, g.heading_adjust_2740,
-                      t.forward_velocity, normal, angular, out.reckoning_ground};
+                      t.forward_velocity, normal, angular, out.update_ground};
         in.anti_flip_ = {flags_2468_, g.balance_2720, t.deck_z, t.deck_x, up};
         auto& mi = in.manual_;
         mi.balance = g.balance_2720; mi.flipped_controls = t.control_sign;
@@ -1023,7 +1023,7 @@ private:
         mi.absolute_speed = t.absolute_2616; mi.animation_noise = g.board_at_y_delta_2768; mi.timestep = dt;
         mi.braking = (flags_2468_ & 0x2000'0000u) != 0u; mi.positive_balance_contact = (flags_2472_ & 0x0800'0000u) != 0u;
         mi.negative_balance_contact = (flags_2472_ & 0x0400'0000u) != 0u; mi.reversed_point_selection = (flags_2468_ & 0x0010'0000u) != 0u;
-        mi.reference_x = out.reckoning_ground[0]; mi.reference_z = out.reckoning_ground[2]; mi.deck_z = t.deck_z;
+        mi.reference_x = out.update_ground[0]; mi.reference_z = out.update_ground[2]; mi.deck_z = t.deck_z;
         mi.velocity_frame_z = effective_anim_z_224_; mi.angular_velocity_world = velocity_416;
         if (lab_.full_board()) {
             const auto trucks = lab_.truck_base_translations();
@@ -1053,7 +1053,7 @@ private:
     void prepare_jump(const gs::TickOutput& out) { // Processed704: the PrepareJump tick's ground velocity, then the slope's gravity
         const auto& d = lab_.body();
         const rf::V4 v{f(d[8]), f(d[9]), f(d[10]), 0.f};
-        const rf::V4 n{out.reckoning_ground_normal[0], out.reckoning_ground_normal[1], out.reckoning_ground_normal[2], 0.f};
+        const rf::V4 n = out.update_ground_normal;
         const rf::V4 ground = rf::sub(v, rf::scale(n, rf::dot3(v, n)));
         if (out.jump.prepare_jump) { prepared_jump_ = ground; return; }
         const float squared = rf::dot3(ground, ground), inverse = rf::inverse_length_squared(squared, 2);
