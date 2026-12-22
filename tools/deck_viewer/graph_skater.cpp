@@ -320,6 +320,7 @@ struct GraphSkater::Impl {
     std::optional<BoardGroundObservation> board_ground; // ==== wallride ==== set_board_ground (BoardGround 82C07D20 of the completed tick)
     std::optional<std::array<std::array<float, 3>, 3>> camera_basis; // set_camera_basis: the completed presentation camera frame
     bool pinned{}; // set_pinned: Actor+0x770 bit 0x04000000 (cMsgPinPlayer)
+    std::uint32_t input_restriction{}; // set_input_restriction: Actor+1908
     // ==== plants: the HandPlant Update's plant reckoning call (set_plant_reckoning), consumed once ====
     std::optional<std::pair<V4, V4>> plant_reckoning;
     // ==== nocomply-speed ==== the reckoning before this tick's ground update (restored on a 601 / 602 entry)
@@ -655,6 +656,7 @@ KnownAirReckoningFrames GraphSkater::apply_ground_entry_reckoning(const KnownAir
 }
 void GraphSkater::set_camera_basis(std::optional<std::array<std::array<float, 3>, 3>> basis) { impl_->camera_basis = basis; }
 void GraphSkater::set_pinned(bool pinned) { impl_->pinned = pinned; }
+void GraphSkater::set_input_restriction(std::uint32_t mask) { impl_->input_restriction = mask; }
 
 std::optional<std::vector<std::array<float, 2>>> GraphSkater::pattern(const std::string& file, const std::string& name) const {
     const auto it = impl_->patterns.find(file);
@@ -1280,6 +1282,7 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
         const float value = actions.value(65);
         const float lower = -1.f - value >= -0.f ? -1.f : value;
         transition_action = 1.f - lower >= -0.f ? lower : 1.f;
+        if (I.input_restriction & 4u) transition_action = 0.f;
     }
     // ==== offboard: the completed tick's off-board PhysOut (all zero: the reset, without the owner) ====
     const OffboardPublication offboard = publication ? publication->offboard : OffboardPublication{};
@@ -1288,15 +1291,15 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     context.magnitude_held = {I.profile.magnitude_threshold, 0.f};
     context.state_502 = false; // REF PlayerControls: bumper arbitration states never set
     context.state_104 = false;
-    context.actor_flags = 0;   // REF PlayerControls actor_flags (free skate)
+    context.actor_flags = I.input_restriction; // 0 in free skate
     // PhysOut+52 byte 58 (Ground Fill auto push) and PhysOut_Animation+156 (AnimOut 0x2882, the mirrored stance: right foot)
     context.preferences = {publication && publication->auto_push_58, mirrored};
     // REF ConditionerCapabilityContext (no FE, HoM or challenge): 0x1C0.
     context.physical_capabilities_204 = 0x1C0u;
     // REF PhysOut Air 452: the ProcessOutput reset (82DB6EE8 -> 82DE53F0) clears it
     // every tick; KnownAir Fill 82D36880 sets it only under Processed2468 bit 3
-    // (no producer in the viewer) and the wipeout output is not run.
-    context.air_reckoning_active = false;
+    // (a challenge holds him in the air) and the wipeout output is not run.
+    context.air_reckoning_active = publication && publication->air_452;
     // REF produce_analog runs every frame with the effective skeleton root Z;
     // REF biped correction absent (biped contact inactive on board).
     // ==== offboard: REF the Biped contact correction (OffBoard 288 iff 333) of the completed tick ====

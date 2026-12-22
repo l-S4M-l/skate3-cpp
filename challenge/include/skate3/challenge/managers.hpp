@@ -116,6 +116,9 @@ public:
     float fade() const; // how black the screen is, 0 .. 1
     void reset_screen(); // GameUnload 82D5C080: no effect, no transition
 
+    // A presentation event's line (8257C308): the speaker by his eSk8Characters name, Unknown = the activity's AudioCharacterOverride.
+    void speak(Activity& activity, std::string_view speaker, int line);
+
     // ---- what the host reads -------------------------------------------------------------------------------------
     struct HudGroup { std::string name; std::vector<int> components; Activity* activity{}; bool announced{}; };
     const std::vector<HudGroup>& hud_groups() const { return hud_groups_; }
@@ -185,6 +188,9 @@ private:
     std::map<Activity*, std::unique_ptr<missions::ObjectiveRuntime>> runtimes_;
     std::map<Activity*, missions::ObjectiveRuntime*> adopted_;
     void sync_group(ObjectiveGroup& group);
+    int activity_int(const Activity* activity, std::string_view field, int fallback) const; // an int32 field of its records
+    // ChallengeSpeech.PlayMissionSpeech(character, id, param, the activity's HostCharacter) to the host; character 104 or id 0: nothing.
+    void mission_speech(Activity* activity, int character, int id, int param);
     void attach(ObjectiveGroup& group);
     bool requires_highlight(const ObjectiveItem& objective) const;
     Host& host() { return host_ ? *host_ : fallback_; }

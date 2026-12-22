@@ -3786,8 +3786,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // the ids under 5000: SPCH events (spch_speech.hpp). The camera man's (character 40: cameramanspeech.big; parameter 1 =
         // who hosts: camera man 1, Reda 2, Skate Coach 4) and the announcers' (35 Cuz / 36 Cyrus: announcerspeech.big;
         // parameter 1 = the announcer 1 / 2) are played; a sentence that needs the leading pro's mask (parameter 2, from
-        // aud_characteristics) or the player's (parameter 4) finds no match and stays silent: NOT YET. The main cast's lines
-        // are EALayer3 (no decoder in the port) and the living-world voices are not wired: NOT played.
+        // aud_characteristics) or the player's (parameter 4) finds no match and stays silent: NOT YET.
         std::map<std::string,std::shared_ptr<viewer::spch_speech::Project>> spch_projects;
         std::unique_ptr<viewer::spch_speech::Line> spch_line;std::mt19937 spch_random{std::random_device{}()};double spch_clock=0.;
         // the main cast (maincastspeech.big, EALayer3): the sentence of the mission line whose bank is the speaker's. HOST gates in
@@ -7355,7 +7354,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             std::int32_t wheel_count=0;for(const bool w:wheel)wheel_count+=w?1:0; // Collision wheel_count_0 -> Processed2556
             score_wheel_count=wheel_count; // ==== scoring ==== Score2 ground worthiness (wheelsInContact < 3 keeps a sequence)
             time_without_wheels_7692=wheel_count>0?0.f:time_without_wheels_7692+dt;
-            flags_2468=0x2000u|(flags_2468&8u)|(out.jump.jump?0x0040'0000u:0u)|(out.jump.prepare_jump?0x0020'0000u:0u)
+            bool held_in_air=false; // ==== career story ==== a presentation event's FixSkaterInAir (Actor+1904 bit 23)
+#if defined(SKATE3_HAS_CHALLENGE)
+            held_in_air=challenge_bridge&&challenge_bridge->fix_in_air(state==PS::KnownAir);
+#endif
+            flags_2468=0x2000u|(held_in_air?8u:0u)|(out.jump.jump?0x0040'0000u:0u)|(out.jump.prepare_jump?0x0020'0000u:0u)
                       |out.attribute_flags_2468 // FrontFlip / BackFlip / Grabbing / WantsAirGrab
                       |(out.board_flipped?0x0010'0000u:0u)|(deck_contact?0x0001'0000u:0u)|(truck_contact?0x0002'0000u:0u) // Collision 3475 / 3472
                       // Collision 3477 -> bit 14 (ProcessInput 82DB4C74..4C80): any board part in contact, FillPhysOut 82C03438..3468 =
@@ -8769,7 +8772,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 publication.air_144=physics_air.landing_normal();
             } else if(state==PS::KnownAir){
                 publication.air_184=ka::time_until_collision_184(known_air,flags_2468);
-                publication.air_437=true;
+                publication.air_437=true;publication.air_452=(flags_2468&8u)!=0; // Fill 82D36880
                 publication.air_32=publication.air_144=known_air.landing_normal_64;
                 published_ttl.push_back({lab.ticks(),publication.air_184});
             }
@@ -9316,6 +9319,100 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                       <<" updated "<<updated[0]<<updated[1]<<updated[2]<<updated[3]<<" parts written "<<writes<<'\n';
         };
 #endif
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== career story ==== the running challenge's voice lines: once per physics tick, and once per frame while the challenge holds the game
+        const auto speak_challenge_lines=[&](double seconds){
+            const auto speech_lines=challenge_bridge->take_speech_requests();
+            spch_time+=seconds;
+            for(const auto& line:speech_lines){
+                if(line.id<5000){
+                    static std::set<std::pair<int,int>> told;
+                    const auto once=[&](const char* why){if(told.insert({line.character,line.id}).second)std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": "<<why<<std::endl;};
+                    const char* project=line.character==40?"cameraman":(line.character==35||line.character==36)?"announcer":nullptr;
+                    const bool cast=!project;if(cast)project="maincast";
+                    if(menu_options.mute_audio||!options.game_big_dir||!viewer::audio::rwac::AudioEngine::enabled())continue;
+                    if(spch_line||story_nis)continue; // one voice-over at a time (TU3: an event without the interrupt bit is dropped)
+                    const auto bank_of=[&](const char* name){ // the speech project, read from the game's archive on first use
+                        auto known=spch_projects.find(name);
+                        if(known==spch_projects.end()){
+                            std::shared_ptr<viewer::spch_speech::Project> loaded;
+                            try{loaded=std::make_shared<viewer::spch_speech::Project>(options.game_big_dir->parent_path()/"audio"/"english"/(std::string(name)+"speech.big"),name);
+                                std::cout<<"SPCH_SPEECH "<<name<<": "<<loaded->events()<<" events, "<<loaded->banks()<<" banks"<<std::endl;}
+                            catch(const std::exception& error){std::cout<<"SPCH_SPEECH "<<name<<" unavailable: "<<error.what()<<std::endl;}
+                            known=spch_projects.emplace(name,std::move(loaded)).first;}
+                        return known;};
+                    auto found=bank_of(project);
+                    if(!found->second)continue;
+                    std::array<std::uint32_t,8> parameters{};
+                    if(line.character==40)parameters[1]=line.host==30?2u:line.host==31?4u:1u;
+                    else{parameters[1]=line.character==35?1u:2u;
+                        // the call's own parameter (the round number of the round lines): bit 1 << (param - 1) of parameter 2
+                        // (TU3 sub_824AC898; seen in the data: 403 with 1 / 2 / 4 draws the rnd1 / rnd2 / rnd3 sentences)
+                        if(line.param>=1&&line.param<=32)parameters[2]=1u<<(line.param-1);
+                        // a line about a skater (param = -100 - his index; the new-leader line 411): the player is parameter 4 = 1
+                        // (seen in the data: 411 with it draws 411_35_Newlead_Plyr); a pro needs his pro_id_ANN mask: NOT YET
+                        if(line.param==-100)parameters[4]=1u;}
+                    auto samples=cast?found->second->pick_speaker(line.id,line.character,spch_random):found->second->pick(line.id,parameters,spch_random);
+                    // an announcer's line about a pro (param = -100 - his AI id, e.g. the new-leader line): the sentence whose
+                    // bank names him (spch_speech.hpp pick_named), from his recipe name, else his standings name
+                    if(!cast&&samples.empty()&&line.param<-100){
+                        const int pro=-100-line.param;std::string who=challenge_bridge->hud_name(pro);
+                        if(const auto* speech_mission=mission_host?mission_host->active_mission():nullptr)
+                            if(const auto speech_models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(speech_mission->id));speech_models!=mission_opponent_models.end())
+                                if(const auto speech_entry=challenge_bridge->competitor_index(pro);speech_entry&&static_cast<std::size_t>(*speech_entry)<speech_models->second.size()&&!speech_models->second[static_cast<std::size_t>(*speech_entry)].empty())
+                                    who=speech_models->second[static_cast<std::size_t>(*speech_entry)].stem().string();
+                        samples=found->second->pick_named(line.id,line.character,who,spch_random);}
+                    // a speaker who is not in the main cast bank is a living-world voice (TU3 PlayLivingWorldMissionSpeech 824AB590:
+                    // the character's aud_pedestrian class decides; here the bank that has the speaker's sentence)
+                    if(cast&&samples.empty())if(const auto street=bank_of("livingworld");street->second){
+                        samples=street->second->pick_speaker(line.id,line.character,spch_random);
+                        if(!samples.empty()){found=street;project="livingworld";}}
+                    if(samples.empty()){once(cast?"no main cast sentence of this speaker (a living-world voice, or none: silent)":"no SPCH sentence for these parameters (silent)");continue;}
+                    {   // the event's tuning, in TU3's order (sub_824A8C78, then sub_824A75F0): the speaker's repeat of this line,
+                        // the speaker's gap, the probability roll, the player's speed window
+                        const std::string_view bank=project;
+                        const int type=bank=="maincast"?0:bank=="livingworld"?1:bank=="cameraman"?2:3;
+                        if(!spch_tuning_tried){spch_tuning_tried=true;
+                            if(retail_challenges&&retail_challenges->db)if(const auto* vault=retail_challenges->db->vault("data/db/skatercollections")){
+                                spch_tuning=std::make_unique<viewer::spch_speech::TuningTable>(*vault);
+                                std::cout<<"SPCH_SPEECH tuning: "<<spch_tuning->size()<<" event records (aud_speecheventtuning)"<<std::endl;}}
+                        const auto line_events=found->second->events_of(line.id);
+                        viewer::spch_speech::Tuning tune;if(spch_tuning&&!line_events.empty())tune=spch_tuning->get(type,line_events.front());
+                        const double repeat=type==0&&line.character==30?tune.reda_repeat:type==0&&line.character==31?tune.coach_repeat:tune.repeat;
+                        if(const auto said=spch_said.find({type,line.character,line.id});said!=spch_said.end()&&spch_time-said->second<repeat)continue;
+                        if(tune.speaker_gap>0.f)if(const auto spoke=spch_spoke.find({type,line.character});spoke!=spch_spoke.end()&&spch_time-spoke->second<tune.speaker_gap)continue;
+                        if(tune.probability<100.f&&std::uniform_real_distribution<float>(0.f,100.f)(spch_random)>=tune.probability)continue;
+                        if((tune.speed_min>0.f&&music_speed_kmh<tune.speed_min)||(tune.speed_max>0.f&&music_speed_kmh>tune.speed_max))continue;
+                        spch_said[{type,line.character,line.id}]=spch_time;spch_spoke[{type,line.character}]=spch_time;
+                        spch_start_delay=(std::clamp)(tune.delay,0.f,3.f);} // (+0: a start delay, INFERRED)
+                    spch_line=std::make_unique<viewer::spch_speech::Line>(found->second,std::move(samples),std::string(project)+" line "+std::to_string(line.id));
+                    spch_clock=0.;continue;}
+                if(menu_options.mute_audio||!options.game_big_dir||!viewer::audio::rwac::AudioEngine::enabled())continue;
+                if(challenge_speech||story_nis){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<" dropped: a line is playing"<<std::endl;continue;}
+                if(!nis_speech_tried){nis_speech_tried=true;
+                    try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big");
+                        std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids in audio/english/nis.big"<<std::endl;}
+                    catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}}
+                if(!nis_speech_bank||!nis_speech_bank->has(line.id)){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": no stream in nis.big (silent, as in the game)"<<std::endl;continue;}
+                challenge_speech=std::make_unique<viewer::nis_speech::Scene>(nis_speech_bank,"challenge line "+std::to_string(line.character)+"/"+std::to_string(line.id),
+                    std::vector<viewer::nis_speech::Scene::Event>{{0.,line.id}});
+                challenge_speech_clock=0.;}
+            if(spch_line){
+                spch_clock+=seconds;
+                if(spch_clock>=spch_start_delay)spch_line->update(menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
+                if(spch_line->finished()||spch_clock>30.)spch_line.reset();}
+            if(challenge_speech){
+                challenge_speech_clock+=seconds;
+                challenge_speech->update(challenge_speech_clock,menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
+                if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
+            if(mission_host)mission_host->set_speaking(spch_line||challenge_speech); // (a presentation event may wait for its line)
+        };
+#endif
+#if defined(SKATE3_HAS_MISSIONS)
+        const auto pad_telemetry=[](const gs::PadState& pad){ // the pad as the objective scripts read it
+            const auto stick=[](std::int16_t v){return (std::max)(-1.f,static_cast<float>(v)/32767.f);};
+            return viewer::host::GameplayTelemetry::Pad{static_cast<float>(pad.left_trigger)/255.f,static_cast<float>(pad.right_trigger)/255.f,{stick(pad.left_x),stick(pad.left_y)},{stick(pad.right_x),stick(pad.right_y)}};};
+#endif
         const auto fixed_tick=[&]{
             capture_previous();
 #if defined(SKATE3_HAS_SKATER_DRIVES)
@@ -9500,8 +9597,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     telemetry.speed=std::hypot(f(b[8]),f(b[9]),f(b[10]));
                     if(publication.air_443)telemetry.time_to_grind=publication.air_184;
                     if(const auto& pad=tick_pads[tick_device<tick_pads.size()?tick_device:0]){
-                        const auto stick=[](std::int16_t v){return (std::max)(-1.f,static_cast<float>(v)/32767.f);};
-                        telemetry.pad={static_cast<float>(pad->left_trigger)/255.f,static_cast<float>(pad->right_trigger)/255.f,{stick(pad->left_x),stick(pad->left_y)},{stick(pad->right_x),stick(pad->right_y)}};}
+                        telemetry.pad=pad_telemetry(*pad);}
                     const bool wipe_known=hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.ticks(); // the wipeout fill runs later in the tick: the latest one
                     telemetry.wipeout_over=t.wiping_out&&wipeout&&(wipeout->state.over||(wipe_known&&(hom_wipe.countdown||hom_wipe.teleport)));
                     if(hom_bonus){ // the Hall of Meat scorer's bail
@@ -9532,96 +9628,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const auto* active=mission_host->active_mission();std::string want=active?active->id:std::string{};
                     if(want.empty()&&menu&&menu->end_challenge_active())want=mission_dmo_id;
 #if defined(SKATE3_HAS_CHALLENGE)
-                    if(challenge_bridge){ // ==== career story ==== the challenge's voice lines
-                        auto speech_lines=challenge_bridge->take_speech_requests();
-                        // a presentation event's speech (Objectives.PresentationEvent(.., 3, "Reda", "308")): the character by name
-                        // (TU3 hashes it through the eSk8Characters table: the two names the retail events use)
-                        if(mission_host)for(const auto& [name,id]:mission_host->take_presentation_speech()){
-                            const int character=name=="Reda"?30:name=="SkateCoach"?31:name=="CameraMan"?40:-1;
-                            if(character>=0&&id>0)speech_lines.push_back({character,id,0,104});}
-                        spch_time+=static_cast<double>(lab.timestep());
-                        for(const auto& line:speech_lines){
-                            if(line.id<5000){
-                                static std::set<std::pair<int,int>> told;
-                                const auto once=[&](const char* why){if(told.insert({line.character,line.id}).second)std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": "<<why<<std::endl;};
-                                const char* project=line.character==40?"cameraman":(line.character==35||line.character==36)?"announcer":nullptr;
-                                const bool cast=!project;if(cast)project="maincast";
-                                if(menu_options.mute_audio||!options.game_big_dir||!viewer::audio::rwac::AudioEngine::enabled())continue;
-                                if(spch_line||story_nis)continue; // one voice-over at a time (TU3: an event without the interrupt bit is dropped)
-                                const auto bank_of=[&](const char* name){ // the speech project, read from the game's archive on first use
-                                    auto known=spch_projects.find(name);
-                                    if(known==spch_projects.end()){
-                                        std::shared_ptr<viewer::spch_speech::Project> loaded;
-                                        try{loaded=std::make_shared<viewer::spch_speech::Project>(options.game_big_dir->parent_path()/"audio"/"english"/(std::string(name)+"speech.big"),name);
-                                            std::cout<<"SPCH_SPEECH "<<name<<": "<<loaded->events()<<" events, "<<loaded->banks()<<" banks"<<std::endl;}
-                                        catch(const std::exception& error){std::cout<<"SPCH_SPEECH "<<name<<" unavailable: "<<error.what()<<std::endl;}
-                                        known=spch_projects.emplace(name,std::move(loaded)).first;}
-                                    return known;};
-                                auto found=bank_of(project);
-                                if(!found->second)continue;
-                                std::array<std::uint32_t,8> parameters{};
-                                if(line.character==40)parameters[1]=line.host==30?2u:line.host==31?4u:1u;
-                                else{parameters[1]=line.character==35?1u:2u;
-                                    // the call's own parameter (the round number of the round lines): bit 1 << (param - 1) of parameter 2
-                                    // (TU3 sub_824AC898; seen in the data: 403 with 1 / 2 / 4 draws the rnd1 / rnd2 / rnd3 sentences)
-                                    if(line.param>=1&&line.param<=32)parameters[2]=1u<<(line.param-1);
-                                    // a line about a skater (param = -100 - his index; the new-leader line 411): the player is parameter 4 = 1
-                                    // (seen in the data: 411 with it draws 411_35_Newlead_Plyr); a pro needs his pro_id_ANN mask: NOT YET
-                                    if(line.param==-100)parameters[4]=1u;}
-                                auto samples=cast?found->second->pick_speaker(line.id,line.character,spch_random):found->second->pick(line.id,parameters,spch_random);
-                                // an announcer's line about a pro (param = -100 - his AI id, e.g. the new-leader line): the sentence whose
-                                // bank names him (spch_speech.hpp pick_named), from his recipe name, else his standings name
-                                if(!cast&&samples.empty()&&line.param<-100){
-                                    const int pro=-100-line.param;std::string who=challenge_bridge->hud_name(pro);
-                                    if(const auto* speech_mission=mission_host?mission_host->active_mission():nullptr)
-                                        if(const auto speech_models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(speech_mission->id));speech_models!=mission_opponent_models.end())
-                                            if(const auto speech_entry=challenge_bridge->competitor_index(pro);speech_entry&&static_cast<std::size_t>(*speech_entry)<speech_models->second.size()&&!speech_models->second[static_cast<std::size_t>(*speech_entry)].empty())
-                                                who=speech_models->second[static_cast<std::size_t>(*speech_entry)].stem().string();
-                                    samples=found->second->pick_named(line.id,line.character,who,spch_random);}
-                                // a speaker who is not in the main cast bank is a living-world voice (TU3 PlayLivingWorldMissionSpeech 824AB590:
-                                // the character's aud_pedestrian class decides; here the bank that has the speaker's sentence)
-                                if(cast&&samples.empty())if(const auto street=bank_of("livingworld");street->second){
-                                    samples=street->second->pick_speaker(line.id,line.character,spch_random);
-                                    if(!samples.empty()){found=street;project="livingworld";}}
-                                if(samples.empty()){once(cast?"no main cast sentence of this speaker (a living-world voice, or none: silent)":"no SPCH sentence for these parameters (silent)");continue;}
-                                {   // the event's tuning, in TU3's order (sub_824A8C78, then sub_824A75F0): the speaker's repeat of this line,
-                                    // the speaker's gap, the probability roll, the player's speed window
-                                    const std::string_view bank=project;
-                                    const int type=bank=="maincast"?0:bank=="livingworld"?1:bank=="cameraman"?2:3;
-                                    if(!spch_tuning_tried){spch_tuning_tried=true;
-                                        if(retail_challenges&&retail_challenges->db)if(const auto* vault=retail_challenges->db->vault("data/db/skatercollections")){
-                                            spch_tuning=std::make_unique<viewer::spch_speech::TuningTable>(*vault);
-                                            std::cout<<"SPCH_SPEECH tuning: "<<spch_tuning->size()<<" event records (aud_speecheventtuning)"<<std::endl;}}
-                                    const auto line_events=found->second->events_of(line.id);
-                                    viewer::spch_speech::Tuning tune;if(spch_tuning&&!line_events.empty())tune=spch_tuning->get(type,line_events.front());
-                                    const double repeat=type==0&&line.character==30?tune.reda_repeat:type==0&&line.character==31?tune.coach_repeat:tune.repeat;
-                                    if(const auto said=spch_said.find({type,line.character,line.id});said!=spch_said.end()&&spch_time-said->second<repeat)continue;
-                                    if(tune.speaker_gap>0.f)if(const auto spoke=spch_spoke.find({type,line.character});spoke!=spch_spoke.end()&&spch_time-spoke->second<tune.speaker_gap)continue;
-                                    if(tune.probability<100.f&&std::uniform_real_distribution<float>(0.f,100.f)(spch_random)>=tune.probability)continue;
-                                    if((tune.speed_min>0.f&&music_speed_kmh<tune.speed_min)||(tune.speed_max>0.f&&music_speed_kmh>tune.speed_max))continue;
-                                    spch_said[{type,line.character,line.id}]=spch_time;spch_spoke[{type,line.character}]=spch_time;
-                                    spch_start_delay=(std::clamp)(tune.delay,0.f,3.f);} // (+0: a start delay, INFERRED)
-                                spch_line=std::make_unique<viewer::spch_speech::Line>(found->second,std::move(samples),std::string(project)+" line "+std::to_string(line.id));
-                                spch_clock=0.;continue;}
-                            if(menu_options.mute_audio||!options.game_big_dir||!viewer::audio::rwac::AudioEngine::enabled())continue;
-                            if(challenge_speech||story_nis){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<" dropped: a line is playing"<<std::endl;continue;}
-                            if(!nis_speech_tried){nis_speech_tried=true;
-                                try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big");
-                                    std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids in audio/english/nis.big"<<std::endl;}
-                                catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}}
-                            if(!nis_speech_bank||!nis_speech_bank->has(line.id)){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": no stream in nis.big (silent, as in the game)"<<std::endl;continue;}
-                            challenge_speech=std::make_unique<viewer::nis_speech::Scene>(nis_speech_bank,"challenge line "+std::to_string(line.character)+"/"+std::to_string(line.id),
-                                std::vector<viewer::nis_speech::Scene::Event>{{0.,line.id}});
-                            challenge_speech_clock=0.;}
-                        if(spch_line){
-                            spch_clock+=static_cast<double>(lab.timestep());
-                            if(spch_clock>=spch_start_delay)spch_line->update(menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
-                            if(spch_line->finished()||spch_clock>30.)spch_line.reset();}
-                        if(challenge_speech){
-                            challenge_speech_clock+=static_cast<double>(lab.timestep()); // (this block runs once per physics tick)
-                            challenge_speech->update(challenge_speech_clock,menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
-                            if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
-                    }
+                    if(challenge_bridge)speak_challenge_lines(static_cast<double>(lab.timestep()));
                     { // ==== career story ==== the challenge's hulls: its own groups from the accept to its end (TU3 loads them in
                       // wait_for_assetload), a contest round's props between the graph's Load / UnloadAdditionalChallengeHull
                         if(challenge_bridge)for(auto& [group,load]:challenge_bridge->take_hull_requests()){
@@ -11207,7 +11214,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         const bool sim_rate_log=[]{char* e=nullptr;std::size_t n=0;const bool on=_dupenv_s(&e,&n,"SKATE3_SIM_RATE_LOG")==0&&e!=nullptr;std::free(e);return on;}();int sim_rate_logged_hz=60;
         const auto control_tick = [&](float push,float steer,bool brake=false) {const skate3::viewer::frame_profile::Scope profile_control(skate3::viewer::frame_profile::control_tick);
             { // ==== camera ==== Update1's dispatch of the posted cMsgSetSimRate (OnRequestSetSimRate 82857EC8); online speed = the network game's 1/60
-                sim_rate.dispatch(online_speed);
+                // ==== career story ==== a lesson's SetSimRate: posted every tick for one tick (8256E4F0), also at online speed (HOST: a
+                // challenge of the story is no network game)
+                bool slow=false;
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(challenge_bridge&&challenge_bridge->hold().rate>0.f){slow=true;sim_rate.post({1.f/challenge_bridge->hold().rate,1});}
+#endif
+                sim_rate.dispatch(online_speed&&!slow);
                 if(sim_rate.timer_hz()!=sim_rate_logged_hz&&(sim_rate_log||sim_rate.timer_hz()==60||sim_rate_logged_hz==60))
                     std::cout<<"SIM_RATE tick "<<lab.ticks()<<" timer "<<sim_rate.timer_hz()<<" Hz\n";
                 sim_rate_logged_hz=sim_rate.timer_hz();
@@ -11452,7 +11465,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(state==PS::WipeoutGround&&wipeout){ // Fill 82D3EEE8: Air452 while retained velocity (82D3F008), Collision64 = the predicted impact
                         s.fixed_in_air=wipeout->state.retained_velocity_active;
                         s.compass_look_target=c3(wipeout->state.predicted_position);
-                    }
+                    }else if(state==PS::KnownAir)s.fixed_in_air=publication.air_452;
                     if(s.wiping_out&&!s.root_valid){ // 82DF80D8 with State59: the effective skeleton root (82BE3650), which 82BDFBE8 keeps on the ragdoll
                         const auto root=camera_native::effective_skeleton_root(roots.animation_to_world,flags_2476);
                         s.root_valid=true;s.root_x=c3(root[0]);s.root_y=c3(root[1]);s.root_z=c3(root[2]);s.board=c3(root[3]);
@@ -12001,7 +12014,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // SetTimerHz 82966910) while each tick steps 1/60 s; game time runs online_speed_percent faster than the clock
             // (default 62 / 60, playtest_config.hpp, research/ONLINE_SPEED.md).
             // ==== camera ==== slow motion: the timer wakes the loop at sim_rate.timer_hz() (SetTimerHz), each tick still 1/60 s of game time
-            accumulator += online_speed ? frame_seconds*(1.+online_speed_percent/100.) : frame_seconds*sim_rate.speed();
+            const double game_speed=online_speed&&sim_rate.timer_hz()==60?1.+online_speed_percent/100.:sim_rate.speed();
+            accumulator += frame_seconds*game_speed;
             previous = now;
             XINPUT_STATE pad_state{};
             int found_slot=-1;
@@ -12012,7 +12026,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 pad_clock+=raw_frame_seconds;
                 if(!read){
                     // the game timer's rate (sim_rate / online speed, as the accumulator above): TU3's TimerHz
-                    const double timer_hz=60.*(online_speed?1.+online_speed_percent/100.:sim_rate.speed());
+                    const double timer_hz=60.*game_speed;
                     const double period=pad_reads_per_tick?1./std::max(timer_hz,1.):1./pad_poll_hz;
                     if(pad_reads_per_tick&&!pad_sim_held){
                         read=accumulator>=step; // this frame runs a tick: its read
@@ -13475,7 +13489,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ==== career story ==== the object dropper is not a pause: a challenge's objectives drive the dropper (DIY Skate Park's
                     // "Open the Park Editor" completes inside it and its next objective opens New Object; diy-park-report.md)
                     // (its clock is the simulation's, also in slow motion; real time only while the simulation is held)
-                    if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f);
+                    if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f,
+                        found_slot>=0&&frame_pads[static_cast<std::size_t>(found_slot)]?pad_telemetry(*frame_pads[static_cast<std::size_t>(found_slot)]):viewer::host::GameplayTelemetry::Pad{});
+                    if(menu)for(const auto& sound:challenge_bridge->take_ui_sounds())menu->queue_fe_sound(static_cast<std::uint32_t>(assets::attrib_hash64(sound)>>32)); // 8257C490 -> PlayMenuSound
                     if(const auto move=challenge_bridge->take_player_move()){ // AI.RepositionAI of the player
                         place_player(move->at,move->on_board);
                         std::cout<<"CHALLENGE_HOST the player goes to "<<move->at[12]<<','<<move->at[13]<<','<<move->at[14]<<(move->on_board?" (on board)":" (off board)")<<" at tick "<<lab.ticks()<<std::endl;
@@ -14909,6 +14925,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== bug-stuff ==== and the pinned actor's ForceBrake intent (82594310): a rolling skater brakes to the stop flow 122
                 // waits for (before, he rolled on, and after 4 s nothing opened: "sometimes it just doesn't work")
                 if(graph)graph->set_pinned(world_spawner::pinned()||challenge_pinned);
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(graph)graph->set_input_restriction(challenge_bridge?challenge_bridge->hold().input_mask:0u); // ==== career story ==== EnableInputRestrictions
+#endif
                 // Hide debug overlays under the menu; restore the viewer's own defaults when it closes.
                 if(menu->active()!=menu_overlays_hidden) {
                     menu_overlays_hidden=menu->active();
@@ -14974,6 +14993,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(viewer::audio::rwac::AudioEngine::enabled())viewer::audio::rwac::AudioEngine::get().set_world_open(!held||reel_shown||(menu&&menu->replay_active()));
             if (held) {
                 accumulator = 0.0;
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(challenge_held)speak_challenge_lines(frame_seconds); // ==== career story ==== what a challenge says over the game it holds
+#endif
             } else if (record_script && !record_dir && script_realtime) {
                 // --script-realtime: the script feeds the pad of each real-time fixed tick (as a player's pad would), so
                 // sounds play at game speed; the run ends 2 s after the script (HOST test automation).
@@ -16087,6 +16109,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                              <<enter.saved_eye[1]<<','<<enter.saved_eye[2]<<", "<<enter.volumes.size()<<" park volumes\n";
                 }
                 if(!open&&editing&&park_editor::hand){ // 825CB440: start matrix from the marker, the session marker, G.Leave, flow 119
+#if defined(SKATE3_HAS_CHALLENGE)
+                    if(challenge_bridge)challenge_bridge->unpin_player(); // ==== career story ==== cMsgPinPlayer 0 (entry_exit.md 3.6): a lesson pinned him until he had been here
+#endif
                     const auto marker=park_editor::leave_editor(viewer);
                     park_editor::hand->leave();dropper_live::park_ghosts.clear();
                     park_session::item_techniques.clear();park_session::ghost_technique=park_session::ItemTechnique::normal;
@@ -16273,7 +16298,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(open){
                     auto& pe=menu->park_edit();
 #if defined(SKATE3_HAS_MISSIONS)
-                    if(mission_host){ // ==== career story ==== the running challenge's dropper controls (MissionHost::play_presentation)
+                    if(mission_host){ // ==== career story ==== the running challenge's dropper controls (MissionHost::present_event)
                         pe.input_filter=mission_host->dropper_filter();pe.in_challenge=mission_host->dropper_in_challenge();
                         // 53 / 54 Show / HideObjectDropperUI: E+552 and the movie's SetState(20 EnableUI / 21 DisableUI) (diy-park-report.md)
                         if(const bool ui=mission_host->dropper_ui();ui!=pe.ui_enabled){pe.ui_enabled=ui;if(pe.send_state)pe.send_state(ui?20:21);

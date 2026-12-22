@@ -154,6 +154,7 @@ struct PhysicalPublication {
     float grind_crouch_132{};
     std::int32_t grind_scorable_152{-1};
     bool air_443{};                                   // selector grind locked to middle (9653)
+    bool air_452{};                                   // KnownAir Fill 82D36880: held in the air (Processed2468 bit 3)
     bool targeting_grind_213{};                       // KnownAir targeting grind (FilteredState 201)
     // ==== wipeout (wipeout_owner.hpp) ====
     // State flags of the common ProcessOutput 82DB7580..7790: 59 = Processed2468 bit 18, 63 = the
@@ -571,6 +572,9 @@ public:
     // SkaterManager::OnCommand 82597A70 case 7): Actor::GenerateActionGraphIntents 82594310 then skips the pad Fill and sets
     // ForceBrake = 1 (the open-world dropper's flow 122 waits for the skater to stop under it).
     void set_pinned(bool pinned);
+    // ==== career story ==== Actor+1908, the inputs a challenge's EnableInputRestrictions takes from the skater (82592510 -> the
+    // action listener's Fill; bit 2 also the transition action, 82DB4330). 0: none.
+    void set_input_restriction(std::uint32_t mask);
     // Scripted flick: the stock pattern's coordinates (controller Y, i.e. the
     // authored Y negated) from the loaded PAT file, nullopt when absent.
     std::optional<std::vector<std::array<float, 2>>> pattern(const std::string& file, const std::string& name) const;

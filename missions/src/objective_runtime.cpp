@@ -966,6 +966,10 @@ void ObjectiveRuntime::reset_objective(std::size_t group, std::size_t index, boo
 void ObjectiveRuntime::set_group_evaluation(std::size_t group, bool on) {
     if (auto* g = impl_->at(group)) g->evaluate = on;
 }
+bool ObjectiveRuntime::group_evaluation(std::size_t group) const {
+    const auto* g = impl_->at(group);
+    return g && g->evaluate;
+}
 double ObjectiveRuntime::group_points(std::size_t group) const {
     const auto* g = impl_->at(group);
     return g ? g->points() : 0.0;

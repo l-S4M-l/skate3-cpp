@@ -649,3 +649,7 @@ endif()
 add_executable(skate3_sim_rate_tests sim_rate_tests.cpp)
 target_link_libraries(skate3_sim_rate_tests PRIVATE skate3_core)
 add_test(NAME sim_rate COMMAND skate3_sim_rate_tests)
+# ==== career story ==== the queue of the challenges' presentation groups
+add_executable(skate3_presentation_director_tests presentation_director_tests.cpp)
+target_link_libraries(skate3_presentation_director_tests PRIVATE skate3_missions)
+add_test(NAME presentation_director COMMAND skate3_presentation_director_tests)

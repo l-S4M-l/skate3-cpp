@@ -212,6 +212,33 @@ void Managers::reset_screen() {
     teleports_pending_.clear();
 }
 
+int Managers::activity_int(const Activity* activity, std::string_view field, int fallback) const {
+    if (activity)
+        for (const auto* records : {&activity->records.local_data, &activity->records.global_data, &activity->records.definition})
+            if (*records)
+                if (const auto* value = runtime_.db().field(*records, assets::attrib_hash64(field)); value && !value->array && value->raw.size() >= 4)
+                    return static_cast<int>(be32(value->raw, 0));
+    return fallback;
+}
+
+// (the 4th value: the activity's HostCharacter, which the audio side reads for the camera man's lines: Reda 30 or
+// the Skate Coach 31 hosting makes him speak them; 104 = none)
+void Managers::mission_speech(Activity* activity, int character, int id, int param) {
+    if (character == 104 || id == 0) return;
+    Request request;
+    request.name = "ChallengeSpeech.PlayMissionSpeech";
+    request.activity = activity;
+    request.args = {static_cast<float>(character), static_cast<float>(id), static_cast<float>(param), static_cast<float>(activity_int(activity, "HostCharacter", 104))};
+    host().request(request);
+}
+
+void Managers::speak(Activity& activity, std::string_view speaker, int line) {
+    int character = enum_number("eSk8Characters", speaker).value_or(-1); // (a misspelt name: the lines from 5000 on need no speaker)
+    if (character == 39) // Unknown
+        if (const int other = activity_int(&activity, "AudioCharacterOverride", 104); other != 104) character = other;
+    mission_speech(&activity, character, line, 0);
+}
+
 float Managers::fade() const { // the value 82D5BB80 posts for the slot
     const auto share = [](float part, float whole) { return whole > 0.f ? std::clamp(part / whole, 0.f, 1.f) : 1.f; };
     const auto& in = effects_[FadeIn];
@@ -1094,24 +1121,8 @@ void Managers::bind_misc() {
     // native ends in AudioSystem::PlayMissionSpeech(character, id, param). A record argument is a tSpeechInfo (BE int32
     // character, BE int16 id); character 104 or id 0 = nothing. The game gets ChallengeSpeech.PlayMissionSpeech(character,
     // id, param). The player-index variants (playerID >= 0: a skater's own voice) are only forwarded.
-    const auto activity_int = [this](std::string_view field, int fallback) { // an int32 field of the running activity's records
-        if (const auto* activity = runtime_.current())
-            for (const auto* records : {&activity->records.local_data, &activity->records.global_data, &activity->records.definition})
-                if (*records)
-                    if (const auto* value = runtime_.db().field(*records, assets::attrib_hash64(field)); value && !value->array && value->raw.size() >= 4)
-                        return static_cast<int>(be32(value->raw, 0));
-        return fallback;
-    };
-    // (the 4th value: the activity's HostCharacter, which the audio side reads for the camera man's lines: Reda 30 or
-    // the Skate Coach 31 hosting makes him speak them; 104 = none)
-    const auto mission_speech = [this, activity_int](int character, int id, int param) {
-        if (character == 104 || id == 0) return;
-        Request request;
-        request.name = "ChallengeSpeech.PlayMissionSpeech";
-        request.activity = runtime_.current();
-        request.args = {static_cast<float>(character), static_cast<float>(id), static_cast<float>(param), static_cast<float>(activity_int("HostCharacter", 104))};
-        host().request(request);
-    };
+    const auto activity_int = [this](std::string_view field, int fallback) { return this->activity_int(runtime_.current(), field, fallback); };
+    const auto mission_speech = [this](int character, int id, int param) { this->mission_speech(runtime_.current(), character, id, param); };
     const auto speech_info = [this](const void* pointer) -> std::optional<std::pair<int, int>> {
         const auto element = runtime_.element(pointer);
         if (element.bytes.size() < 6) return std::nullopt;

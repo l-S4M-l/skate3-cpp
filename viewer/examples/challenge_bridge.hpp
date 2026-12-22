@@ -68,8 +68,12 @@ public:
         };
         seen_accepts_ = host_.accepts();
         host_.set_accept_hook([this] { watch_accepts(); }); // the graph starts before the host evaluates the accepted challenge
+        host_.set_event_player([this](const missions::PresentationEvent& event) { return present(event); });
     }
-    ~ChallengeBridge() override { host_.set_accept_hook({}); }
+    ~ChallengeBridge() override {
+        host_.set_accept_hook({});
+        host_.set_event_player({});
+    }
 
     // The career's stored completion of a challenge (0 none, 1 Owned, 2 Killed), for Progression.GetChallengeCompletionType.
     std::function<int(std::string_view)> completion_type;
@@ -104,7 +108,8 @@ public:
     // The same on the simulation's clock: one challenge tick per simulation tick (`sim_ticks` is the simulation's running
     // 60 Hz tick count), so timers agree with the game however long a frame takes; while the simulation stands still (the
     // graph's own pause under the end dialog) real time carries it.
-    void advance(std::uint64_t sim_ticks, float seconds) {
+    void advance(std::uint64_t sim_ticks, float seconds, const GameplayTelemetry::Pad& pad = {}) {
+        pad_ = pad;
         watch_accepts();
         const std::uint64_t passed = ticks_known_ && sim_ticks > seen_ticks_ ? sim_ticks - seen_ticks_ : 0;
         seen_ticks_ = sim_ticks;
@@ -145,15 +150,6 @@ public:
         runtime_.post(challenge::Message{challenge::hash32("cMsgAbandonChallenge"), {}});
         return true;
     }
-    // The pause menu's Restart Challenge: RestartMainChallenge (restartchallenge).
-    bool restart() {
-        if (!running_) return false;
-        std::cout << "CHALLENGE_HOST Restart Challenge: restartchallenge" << std::endl;
-        runtime_.restart_main();
-        new_attempt();
-        return true;
-    }
-
     // A challenge AI skater (slot 1..: the leader, race opponents): where it is this tick and how long it still needs to
     // the end of its path. Its trigger-volume crossings are posted like the player's (TU3 tests every skater), and
     // Race.GetEstimatedTimeToFinish answers from `seconds_to_finish`.
@@ -169,7 +165,19 @@ public:
     bool pinned(int player) const { return pinned_.contains(player); }           // AI.PinAI / UnpinAI (0 = the player)
     bool spawned(int player) const { return spawned_.contains(player); }         // AI.SpawnAIAtLocation / UnspawnAI
     bool path_started(int player) const { return started_.contains(player); }    // AI.StartPath
-    bool simulation_paused() const { return running_ && sim_paused_; }           // Pause.PauseSimulation
+    bool simulation_paused() const { return running_ && (sim_paused_ || hold_.paused); } // Pause.PauseSimulation, a presentation's PauseSim
+    // ==== career story ==== what the challenge's presentation events hold until they or its end let go (research/PRESENTATION_DIRECTOR.md)
+    struct Hold {
+        bool paused{}, evaluate{}, fixed_in_air{}, pinned{}; // (`evaluate`: the goals are judged while the simulation is paused)
+        float rate{};                                        // the game's speed in Hz, 0: as always
+        std::uint32_t input_mask{};                          // what of the pad does not reach the skater
+    };
+    const Hold& hold() const { return hold_; }
+    // One tick of FixSkaterInAir (8256E4F0): whether the skater is held where he is. It ends by itself once he is not in the air.
+    bool fix_in_air(bool in_the_air) { return std::exchange(hold_.fixed_in_air, hold_.fixed_in_air && in_the_air); }
+    // cMsgPinPlayer 0: by the graph, by an event, and from the object dropper when he leaves it (entry_exit.md 3.6).
+    void unpin_player() { hold_.pinned = false; pinned_.erase(0); }
+    std::vector<std::string> take_ui_sounds() { return std::exchange(ui_sounds_, {}); } // the events' SFX, by name
     bool pause_menu_enabled() const { return !running_ || pause_menu_; }         // Pause.Enable / DisablePauseMenuAndBackpack
     // ==== career story ==== SessionMarker.Disable / EnableSetSessionMarker and Disable / EnableUseSessionMarker (0x82D4E4E0 / 488,
     // 0x82D4E590 / 538, RECOVERED: the challenge teleport manager's per-activity overrides: while one is on the player can not set /
@@ -249,7 +257,11 @@ public:
         // The 1-Up graph only SETS the opponent's strength: which recorded path set it follows and a multiplier on its scores.
         if (n == "AI.SetPreferredAIPathSkillLevel") { ai_level_[integer(r, 0)] = integer(r, 1); return; }
         if (n == "AI.SetScoreBiasMultiplier") { ai_bias_[integer(r, 0)] = real(r, 1, 1.f); return; }
-        if (n == "AI.UnpinAI") { pinned_.erase(integer(r, 0)); return; }
+        if (n == "AI.UnpinAI") {
+            if (integer(r, 0) == 0) unpin_player();
+            else pinned_.erase(integer(r, 0));
+            return;
+        }
         if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); place_ai(r, integer(r, 0)); return; } // (his id is the slot)
         if (n == "NIS.EnterNISUsingDefinition" && presents_nis) {
             nis_queue_.push_back({-1, text(r, 0)});
@@ -259,8 +271,6 @@ public:
             return;
         }
         if (n == "NIS.KillNIS" && presents_nis) { nis_kill_ = true; return; }
-        // ChallengePresentation.StartPresentation(group id, event...): each event is a tChallengePresentationEvent {type, arg1,
-        // arg2} (argument words into the record's string pool). Type 5 is a cutscene (arg1 = the scene name): it is queued and
         // ==== career story ==== a challenge voice line (Managers: every ChallengeSpeech native ends here): character, id, param
         // ==== career story ==== Trigger.ResetTriggerVolumeState(volume): the volume forgets who is inside, so a skater who
         // already stands in it enters it again on the next test (contest_shared run_round calls it for every spot volume: a
@@ -328,24 +338,32 @@ public:
                 }
             return;
         }
-        // the group's wait ("presentation:<id>") lasts until its cutscenes are done. The other events are not presented here.
-        if (n == "ChallengePresentation.StartPresentation" && presents_nis) {
-            const int group = integer(r, 0);
+        // ==== career story ==== ChallengePresentation.StartPresentation(group id, event...): each event is a
+        // tChallengePresentationEvent {type, arg1, arg2, mask} (argument words into the record's string pool). The mission host's one
+        // director plays the group; the graph's wait is "presentation:<id>".
+        if (n == "ChallengePresentation.StartPresentation") {
+            std::vector<missions::PresentationEvent> events;
             for (std::size_t i = 1; i < r.args.size(); ++i)
                 if (const auto* pointer = std::get_if<challenge::LightPointer>(&r.args[i])) {
                     const auto element = runtime_.element(pointer->pointer);
-                    if (element.bytes.size() < 8) continue;
+                    if (element.bytes.size() < 12) continue;
                     const auto word = [&](std::size_t at) { return std::uint32_t(element.bytes[at]) << 24 | std::uint32_t(element.bytes[at + 1]) << 16 | std::uint32_t(element.bytes[at + 2]) << 8 | element.bytes[at + 3]; };
-                    if (trace_) std::cout << "CHALLENGE_BRIDGE presentation group " << group << " event type " << word(0) << std::endl;
-                    if (word(0) != 5) continue;
-                    const auto at = word(4);
-                    if (!at || at >= element.heap.size()) continue;
-                    const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
-                    const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
-                    const std::string scene(begin, std::find(begin, end, '\0'));
-                    if (!scene.empty()) nis_queue_.push_back({group, scene});
+                    const auto words = [&](std::size_t at) {
+                        const std::size_t from = word(at);
+                        if (!from || from >= element.heap.size()) return std::string{};
+                        const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + from;
+                        const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
+                        return std::string(begin, std::find(begin, end, '\0'));
+                    };
+                    events.push_back({word(0), words(4), words(8)});
                 }
-            return note(n);
+            host_.start_presentation("presentation:" + std::to_string(integer(r, 0)), std::move(events));
+            return;
+        }
+        if (n == "ChallengePresentation.RemoveAllPresentationGroups") {
+            host_.clear_presentation();
+            release();
+            return;
         }
         if (n == "AI.UnspawnAI") { spawned_.erase(integer(r, 0)); started_.erase(integer(r, 0)); pinned_.erase(integer(r, 0)); return; }
         if (n == "AI.StartPath") {
@@ -627,7 +645,7 @@ public:
         if (n == "Objectives.PresentationGroup") { // (objective, source, then type, arg1, arg2 per event): what an objective started
             std::vector<missions::PresentationEvent> events;
             for (std::size_t at = 2; at + 2 < r.args.size(); at += 3) events.push_back({static_cast<std::uint32_t>(integer(r, at)), text(r, at + 1), text(r, at + 2)});
-            host_.push_presentation(text(r, 0), text(r, 1), std::move(events));
+            host_.start_presentation(text(r, 0) + " " + text(r, 1), std::move(events));
             return;
         }
         note(n);
@@ -767,19 +785,17 @@ public:
     bool take_nis_kill() { return std::exchange(nis_kill_, false); }
     bool finished(std::string_view what) override {
         if (what == "teleport:0") return !player_moving_;
+        if (what.starts_with("presentation:")) return !host_.presenting(what);
         if (presents_nis) { // a wait ends when no cutscene of it is queued or playing
-            const auto waits = [&](int group) { return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.first == group; }); };
-            if (what == "nis") return !waits(-1);
-            if (what.starts_with("presentation:") && waits(std::atoi(std::string(what.substr(13)).c_str()))) return false;
+            if (what == "nis") return !nis_waiting(-1);
             if (what.starts_with("reel:")) { // a reel whose scenes the game plays (HighlightReel.PlayScene); one without is finished at once
                 const int reel = std::atoi(std::string(what.substr(5)).c_str());
-                if (waits(-(1000 + reel))) return false;
+                if (nis_waiting(-(1000 + reel))) return false;
                 if (reels_played_.contains(reel)) return true;
             }
         }
-        // Nothing the graph waits for is presented by the game yet (cutscenes, presentation groups, highlight reels): each
-        // finishes at once.
-        if ((what == "nis" || what.starts_with("presentation:") || what.starts_with("reel:")) && skipped_.insert(std::string(what.substr(0, what.find(':')))).second)
+        // What the game does not present (cutscenes without it, a reel without scenes) is finished at once.
+        if ((what == "nis" || what.starts_with("reel:")) && skipped_.insert(std::string(what.substr(0, what.find(':')))).second)
             std::cout << "CHALLENGE_HOST not presented, finished at once: " << what.substr(0, what.find(':')) << std::endl;
         return true;
     }
@@ -836,7 +852,11 @@ private:
     int contest_round_{}, contest_run_type_{}, sequence_grinds_{}, sequence_airs_{};
     float last_air_height_{}, last_air_distance_{};
     std::map<std::string, int> sequence_groups_; // lower-case trick group name -> tricks of the running / last sequence
-    std::deque<std::pair<int, std::string>> nis_queue_; // (presentation group id, or -1 for NIS.EnterNISUsingDefinition; scene name)
+    std::deque<std::pair<int, std::string>> nis_queue_; // (who waits, scene name): a presentation event's ticket (1..), -1 NIS.EnterNISUsingDefinition, a reel's -(1000 + id)
+    int nis_ticket_ = 0;
+    Hold hold_;
+    std::vector<std::string> ui_sounds_;
+    GameplayTelemetry::Pad pad_; // as it is now, also while the simulation stands
     std::map<std::string, std::array<float, 6>> nis_overrides_;
     bool nis_playing_ = false, nis_kill_ = false;
     std::string dpo_title_;
@@ -930,7 +950,12 @@ public:
     void rider_landed(int id) { rider_landed_.insert(id); contest_ridden_.insert(id); }
     int camera_skater() const { return camera_skater_; } // the skater the challenge's camera follows (0: the local player)
     struct MissionSpeech { int character{}, id{}, param{}, host{104}; }; // AudioSystem::PlayMissionSpeech requests, in call order (host: the challenge's HostCharacter)
-    std::vector<MissionSpeech> take_speech_requests() { return std::exchange(speech_requests_, {}); }
+    std::vector<MissionSpeech> take_speech_requests() {
+        const auto lines = host_.take_presentation_speech();
+        if (activity_)
+            for (const auto& [who, line] : lines) managers_.speak(*activity_, who, line);
+        return std::exchange(speech_requests_, {});
+    }
 private:
     std::vector<AiTeleport> ai_teleports_;
     std::vector<MissionSpeech> speech_requests_;
@@ -1476,7 +1501,55 @@ private:
         return std::nullopt;
     }
 
+    bool nis_waiting(int who) const {
+        return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.first == who; });
+    }
+    // Whatever the presentation events hold lets go: TU3 aborts each event of a group it removes (82DBA8F8).
+    void release() {
+        if (hold_.pinned) pinned_.erase(0);
+        hold_ = {};
+        if (nis_playing_ && nis_queue_.front().first > 0) nis_kill_ = true; // (it stays in line until the game has stopped it)
+        nis_queue_.erase(std::remove_if(nis_queue_.begin() + (nis_playing_ ? 1 : 0), nis_queue_.end(), [](const auto& entry) { return entry.first > 0; }), nis_queue_.end());
+    }
+    // The presentation events that are not the mission host's: what to wait for, nothing when it is not one of these either.
+    std::optional<PresentationDirector::Wait> present(const missions::PresentationEvent& event) {
+        const PresentationDirector::Wait at_once;
+        const float number = static_cast<float>(std::atof(event.arg1.c_str()));
+        switch (event.type) {
+        case 0: case 1: { // FadeIn, FadeOut
+            const auto effect = event.type == 0 ? challenge::Managers::FadeIn : challenge::Managers::FadeOut;
+            managers_.start_effect(effect, number);
+            return [this, effect](float) { return managers_.effect_over(effect); };
+        }
+        case 5: { // NIS
+            if (event.arg1.empty() || !presents_nis) return at_once;
+            const int ticket = ++nis_ticket_;
+            nis_queue_.emplace_back(ticket, event.arg1);
+            return [this, ticket](float) { return !nis_waiting(ticket); };
+        }
+        case 6: hold_.pinned = pinned_.insert(0).second || hold_.pinned; return at_once; // PinLocalPlayer
+        case 7: unpin_player(); return at_once;                                          // UnpinLocalPlayer
+        case 8: // TeleportLocalPlayer (82D54C90 with half a second): the world in arg2 is always this one
+            if (event.arg1.empty()) return at_once;
+            managers_.teleport(challenge::Request{"AI.RepositionAI", {0.f, event.arg1, 0.f, false, 0.5f, false, false}, {}, activity_}, 0.5f);
+            return [this](float) { return !managers_.transition_running(); };
+        case 11: case 12: marker_set_blocked_ = event.type == 12; return at_once; // Enable / DisableSetSessionMarker
+        case 13: case 14: marker_use_blocked_ = event.type == 14; return at_once; // Enable / DisableUseSessionMarker
+        case 23: centrals_.push_back({event.arg1, 0, 0, false, {}}); return at_once; // ShowCentralMessage
+        case 28: case 29: return at_once; // GrantAchievement, PreloadNIS: nothing to do here
+        case 35: case 36: hold_.fixed_in_air = event.type == 35; return at_once; // Fix / UnfixSkaterInAir
+        case 43: case 44: hold_.evaluate = event.type == 43; return at_once;     // Enable / DisableEvaluationWhilePaused
+        case 45: case 46: hold_.paused = event.type == 45; return at_once;       // Pause / UnpauseSim
+        case 47: case 48: hold_.rate = event.type == 47 ? number : 0.f; return at_once; // Set / RestoreSimRate
+        case 51: hold_.input_mask |= static_cast<std::uint32_t>(std::strtoul(event.arg1.c_str(), nullptr, 10)); return at_once; // EnableInputRestrictions
+        case 52: hold_.input_mask = 0; return at_once;                                                                           // ClearInputRestrictions
+        case 65: ui_sounds_.push_back(event.arg1); return at_once; // SFX
+        default: return std::nullopt;
+        }
+    }
+
     void new_attempt() {
+        release();
         centrals_.clear();
         end_dialog_.reset();
         last_modified_.clear();
@@ -1595,6 +1668,7 @@ private:
     void stop() {
         running_ = false;
         manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
+        release();
         adopted_ = nullptr;
         finished_.reset();
         host_.set_graph_timer(std::nullopt);
@@ -1610,6 +1684,8 @@ private:
     void tick() {
         if (!activity_) return stop();
         if (host_.objective_runtime() != adopted_) adopt();
+        host_.update_presentation(kStep);
+        if (hold_.paused && hold_.evaluate) host_.evaluate_held(pad_);
         // ---- the game's messages ----
         // The player's scoring events (the simulation's messages; fields as the exporters name them). cMsgSequenceComplete's
         // Wipedout and every UsedSessionMarker are booleans (the scripts test them for truth); cMsgAirCompleted's and

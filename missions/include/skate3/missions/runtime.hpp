@@ -322,6 +322,7 @@ public:
     void reset_group(std::size_t group, bool cumulative = true); // cChallengeObjectiveGroup::ResetObjectives 0x82C6F430
     void reset_objective(std::size_t group, std::size_t index, bool cumulative = true, bool status = true); // ResetObjective 0x82C6F4D0
     void set_group_evaluation(std::size_t group, bool on);   // Objectives.SetEvaluationStatus: off = the group sees no event
+    bool group_evaluation(std::size_t group) const;
     double group_points(std::size_t group) const;            // Objectives.GetAccumulatedPoints: the points its objectives counted
     void add_group_points(std::size_t group, double points); // test hook: a banked score
     void set_group_point_requirement(std::size_t group, std::uint32_t points); // Objectives.ChangeObjectivePointsRequirement

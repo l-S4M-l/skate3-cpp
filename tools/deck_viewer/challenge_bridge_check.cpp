@@ -15,23 +15,24 @@
 //        [--volumes]                          list the challenge's trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
 //        [--wipeout FRAME]                    the player bails (one tick)
+//        [--pad FRAME:LT,RT,LX,LY,RX,RY] ...  the triggers and sticks from that frame on
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
 //
-//   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv]
+//   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv] [--part K/N]
 //
 // Every challenge of the retail catalogue, each on a fresh host: sign up, accept, let the graph reach its running state,
 // complete the owned objectives one by one, answer the end dialog with Continue. One row per challenge (--tsv: tab
 // separated: id, family, district, vault, graph, outcome, end state, frames, script errors) and a summary; exit 1 when a
-// challenge with a sign-up does not end Owned / Killed.
+// challenge with a sign-up does not end Owned / Killed. --part K/N: every Nth challenge from the Kth (N runs side by side).
 //
 //   skate3_challenge_bridge_check <game data folder> --scripts [--no-dlc]
 //
 // Every objective, hint, failure and points script of the catalogue on a scripted run that visits the challenge's volumes and has
 // every kind of event in it (a sequence, tricks, a grind, an air, a manual, a bail, markers). Lists what a script could not ask
-// or do; exit 1 when that is not one of the known retail mistakes.
+// or do, and the goals' teleports to a place that is not in the data; exit 1 when there is any (the retail data has some).
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
@@ -71,6 +72,7 @@ int main(int argc, char** argv) try {
     std::multimap<int, std::pair<int, std::string>> rider_moves;
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
+    std::map<int, viewer::host::GameplayTelemetry::Pad> pads;
     std::string expect;
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -87,6 +89,13 @@ int main(int argc, char** argv) try {
         else if (arg == "--wipeout") wipeouts.insert(std::atoi(next().c_str()));
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
+        else if (arg == "--pad") { // FRAME:LT,RT,LX,LY,RX,RY
+            std::istringstream spec(next());
+            int at = 0;
+            spec >> at;
+            auto& pad = pads[at];
+            for (auto* value : {&pad.left_trigger, &pad.right_trigger, &pad.left[0], &pad.left[1], &pad.right[0], &pad.right[1]}) spec.ignore() >> *value;
+        }
         else if (arg == "--expect") expect = next();
         else if (arg == "--force") {
             const auto spec = next();
@@ -132,7 +141,16 @@ int main(int argc, char** argv) try {
         std::size_t scripts = 0;
         auto* const out = std::cout.rdbuf();
         for (const auto& m : catalog.missions) {
-            for (const auto& o : m.objectives) scripts += 1 + o.hints.size() + o.failures.size() + !o.points_valid.empty();
+            for (const auto& o : m.objectives) {
+                scripts += 1 + o.hints.size() + o.failures.size() + !o.points_valid.empty();
+                const auto places = [&](const std::vector<missions::PresentationEvent>& events) {
+                    for (const auto& event : events)
+                        if (event.type == 8 && !event.arg1.empty() && !catalog.place(m, event.arg1)) problems["event: a teleport to a place that is not in the data"].insert(o.name + " -> " + event.arg1);
+                };
+                places(o.activation_events), places(o.completion_events), places(o.failure_events);
+                for (const auto& hint : o.hints) places(hint.events);
+                for (const auto& failure : o.failures) places(failure.events);
+            }
             std::ostringstream log;
             std::cout.rdbuf(log.rdbuf());
             try {
@@ -190,13 +208,22 @@ int main(int argc, char** argv) try {
     }
     if (id == "--all") {
         bool tsv = false;
-        for (int i = 3; i < argc; ++i) tsv = tsv || std::string(argv[i]) == "--tsv";
+        std::size_t part = 1, parts = 1, place = 0;
+        for (int i = 3; i < argc; ++i) {
+            tsv = tsv || std::string(argv[i]) == "--tsv";
+            if (std::string(argv[i]) == "--part" && i + 1 < argc)
+                if (std::istringstream spec(argv[i + 1]); !(spec >> part && spec.ignore() && spec >> parts) || part < 1 || part > parts) {
+                    std::cerr << "--part wants K/N\n";
+                    return 2;
+                }
+        }
         if (frames == 1800) frames = 3600;
         std::map<std::string, std::size_t> outcomes;
         std::set<std::string> lost; // the places a graph named that are not in the data
         std::size_t total = 0, bad = 0;
         auto* const out = std::cout.rdbuf();
         for (const auto& m : catalog.missions) {
+            if (place++ % parts != part - 1) continue;
             std::ostringstream log; // the host / graph chatter of one challenge
             std::cout.rdbuf(log.rdbuf());
             std::string outcome = "no sign-up", state, graph, vault;
@@ -249,12 +276,14 @@ int main(int argc, char** argv) try {
                         } else timed_frames = 0, timed_next = 0;
                         // A contest scores the player's landed sequences: one every 5 s of a round, worth more than any model contestant.
                         if (contest && bridge.running() && bridge.state() == "run_round" && !bridge.pinned(0) && frame % 300 == 0) bridge.test_sequence(60000.f);
-                        // Once the graph evaluates its objectives (no pin on the player), complete the next owned objective every half second.
+                        // Once the graph evaluates its objectives and does not pin the player (a presentation event's pin, e.g. until
+                        // the park editor has been open, is part of an objective), complete the next owned objective every half second.
                         // The owned group first; once it is complete and the challenge keeps running (Own the Spot goes on for Kill It),
                         // the Kill It groups after 10 s.
-                        if (auto* objectives = host.objective_runtime(); objectives && bridge.running() && !bridge.pinned(0) && frame - last_force >= 30 && answer_at < 0)
+                        if (auto* objectives = host.objective_runtime(); objectives && bridge.running() && (!bridge.pinned(0) || bridge.hold().pinned) && frame - last_force >= 30 && answer_at < 0)
                             for (std::size_t group = 0; group < objectives->group_count() && frame - last_force >= 30; ++group) {
                                 if (group > 0 && frame - last_force < 600) break;
+                                if (!objectives->group_evaluation(group)) continue;
                                 for (std::size_t index = 0; index < objectives->group_size(group); ++index)
                                     if (objectives->group_status(group, index) != missions::ObjectiveStatus::complete) {
                                         if (m.family.find("own_the_spot") != std::string::npos && objectives->group_points(0) < 1000000.0) objectives->add_group_points(0, 1000000.0); // a score challenge: a Kill It score first
@@ -296,6 +325,7 @@ int main(int argc, char** argv) try {
                         bridge.advance(1.f / 60.f);
                         if (const auto move = bridge.take_player_move()) at = {move->at[12], move->at[13], move->at[14]};
                         while (bridge.take_central()) {}
+                        bridge.take_speech_requests(); // every line is said at once
                         if (bridge.take_end_dialog()) answer_at = frame + 30;
                         finished = bridge.take_finished();
                         if (!bridge.running() && !finished && frame > 2) break; // no retail graph
@@ -355,6 +385,7 @@ int main(int argc, char** argv) try {
     telemetry.on_ground = true;
     std::optional<int> finished;
     std::size_t dialogs = 0, centrals = 0;
+    bool held = false;
     if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
@@ -366,6 +397,9 @@ int main(int argc, char** argv) try {
     for (int frame = 1; frame <= frames; ++frame) {
         telemetry.tick = static_cast<std::uint64_t>(frame);
         telemetry.wiping_out = wipeouts.contains(frame);
+        telemetry.bail.reset(); // a bail of one tick: it scores, and on the next one it is over
+        if (telemetry.wiping_out || wipeouts.contains(frame - 1)) telemetry.bail.emplace().scoring = telemetry.wiping_out;
+        if (const auto it = pads.find(frame); it != pads.end()) telemetry.pad = it->second;
         if (const auto it = distance_changes.find(frame); it != distance_changes.end()) leader_distance = it->second;
         host.set_leader_telemetry(leader_distance, leader_distance);
         if (arrivals.contains(frame)) host.leader_arrived();
@@ -384,7 +418,7 @@ int main(int argc, char** argv) try {
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << it->second.first << " moved into " << volume->name << std::endl;
             }
         if (quits.contains(frame)) bridge.quit();
-        if (restarts.contains(frame)) bridge.restart();
+        if (restarts.contains(frame)) host.restart(id);
         const auto scored = points.equal_range(frame);
         for (auto it = scored.first; it != scored.second; ++it)
             if (auto* objectives = host.objective_runtime()) {
@@ -427,8 +461,9 @@ int main(int argc, char** argv) try {
         if (const auto it = choices.find(frame); it != choices.end())
             bridge.end_choice(it->second == "retry" ? viewer::host::ChallengeBridge::Choice::retry
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
-        host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
-        bridge.advance(1.f / 60.f);
+        if (!bridge.simulation_paused()) host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
+        bridge.advance(0u, 1.f / 60.f, telemetry.pad);
+        if (held != bridge.simulation_paused()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] the game is " << ((held = !held) ? "paused" : "running again") << '\n';
         if (const auto move = bridge.take_player_move()) {
             at = {move->at[12], move->at[13], move->at[14]};
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] the player goes to " << at[0] << ',' << at[1] << ',' << at[2] << (move->on_board ? " on board" : " off board") << '\n';
@@ -437,6 +472,7 @@ int main(int argc, char** argv) try {
             ++centrals;
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] central message " << central->key << " colour " << central->colour << " audio " << central->audio << (central->modified ? " (modified)" : "") << '\n';
         }
+        for (const auto& line : bridge.take_speech_requests()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] character " << line.character << " says line " << line.id << '\n';
         if (const auto dialog = bridge.take_end_dialog()) {
             ++dialogs;
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] end dialog won=" << dialog->won << " killed=" << dialog->killed << " title=" << dialog->title << " options";

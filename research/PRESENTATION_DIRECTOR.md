@@ -1,0 +1,86 @@
+# The presentation director (TU3 cChallengePresentationDirector)
+
+What a challenge shows and does besides its goals: lines of speech, callouts, waits, cutscenes, teleports back, pins, marker locks, pauses,
+slow motion, input locks. Each is a presentation EVENT {type, arg1, arg2, mask}; events come in GROUPS: the challenge's own (intro,
+outro, restart, contest rounds; the state graph builds and starts them) and those of its goals (activation, completion, failure, hints).
+Everything here is RECOVERED from the TU3 code unless marked; the addresses are the TU3 image's.
+
+## 1. One group at a time
+
+* `StartPresentation` 82DBACA0. ONE group runs (the head, +3180); at most 8 wait (+3188). No head: the group becomes it and runs AT ONCE,
+  in the same call. A head: the group joins the line unless it is the last in line (the head when nobody waits) or the line is full.
+* The step 82DBADE8 runs the head's events in order; the per-frame call 82DBA778 asks the current event whether it is over and goes on.
+  After the last event: status 2, cMsgPresentationEventGroupFinished {ChallengePresentationGroup}, the next group in line starts.
+* The mask (the event's 4th word) is never looked at (director +12 stays 0): the 13 intros with mask 1 run like the others.
+* `ChallengePresentation.RemoveAllPresentationGroups(self)` 82DBABA8 -> 82DBA8F8, also when the activity shuts down (82DBADC8): every event of
+  the group is aborted. That un-pins the player, ends the pause / slow motion / input lock / freeze, stops a cutscene, puts the full
+  scoring HUD back and hides the callout. Marker locks, the minimap, the meters and the fade stay as they are. No message.
+* A restart (82DBB060) undoes what the head group has done so far, backwards, and drops the activity's groups.
+* Port: `PresentationDirector` (viewer/examples/presentation_director.hpp), one for both kinds of groups. The restart's undo is the same
+  clean-up as a removal (INFERRED equal: the graphs' `restarted` state sets the rest itself).
+
+## 2. The events
+
+"At once" = the group goes on in the same step. The type numbers are the enum of init 82F905D0. The handlers' table is at 822FFBE0.
+
+| type | what it does | holds the group |
+|---|---|---|
+| 0 FadeIn, 1 FadeOut | `StartEffect` of the challenge's effects manager over arg1 seconds (empty in all the data: at once) | until the effect is over |
+| 2 Speech | character arg1 says line arg2 | until the line ends (10 s at most) |
+| 3 SpeechNoWait | the same | no |
+| 4 Wait | arg1 seconds, simulation frames | yes |
+| 5 NIS | cutscene arg1 (arg2 "True": without going back to where the player was) | yes |
+| 6 / 7 Pin / UnpinLocalPlayer | the same pin as AI.PinAI(0) | no |
+| 8 TeleportLocalPlayer | place arg1 (world arg2): the teleport manager with 0.5 s (CAREER_STORY.md 49) | until the screen is back |
+| 9 / 10 Show / HideHUD | the whole HUD | no |
+| 11 - 14 | Enable / Disable SetSessionMarker (11 / 12), Enable / Disable UseSessionMarker (13 / 14) | no |
+| 15 / 16 Show / HideMiniMap | the minimap | no |
+| 17 / 18 Enable / DisableHOMEffect | the Hall of Meat look | no |
+| 19 Replay | the last arg1 seconds again, seen by scene arg2; can be skipped | yes |
+| 20 / 21 Show / HideTutorialCalloutHUD | the callout: picture arg1 (a trick or a tutorial key), text arg2 | no |
+| 22 - 25 | (Modified)(Custom)CentralMessage; 23 is the plain one | no |
+| 28 GrantAchievement, 29 PreloadNIS | | no |
+| 31 SetDynamicHullState | hull arg1, state arg2 | until it is there |
+| 32 ClearDMOsWithinVolume | takes the movable objects out of volume arg1 | no |
+| 35 / 36 Fix / UnfixSkaterInAir | section 3 | no |
+| 37 - 42 | trick analyzer on / off, pump meter on / off, manual meter on / off (a "show" turns the other two off) | no |
+| 43 / 44 | goals are judged while the simulation is paused: on / off | no |
+| 45 / 46 Pause / UnpauseSim | | no |
+| 47 / 48 Set / RestoreSimRate | the game at arg1 Hz (30, 45, 60) / as always | no |
+| 49 / 50 | only the small scoring HUD / all of it | no |
+| 51 / 52 Enable / ClearInputRestrictions | arg1 is a bit mask, added to the ones before; 52 clears them | no |
+| 53 - 57, 60, 61, 69 | the object dropper (CAREER_STORY.md 47). 56 "add all" leaves General_Pan and General_Elevate allowed | no |
+| 58 / 59 WorldScriptCommand(AndWait) | | 59 |
+| 62 / 63, 64 | a progression graph, a movie (progression only) | 64 |
+| 65 SFX | `PlayMenuSound(arg1)` | no |
+| 66 / 67 Add / RemoveIcon | a visual indicator: style arg1, name arg2 | no |
+| 68 ShowMapTutorial | (progression only) | yes |
+| 70, 71 | ForceGrindLengthDisplay, ForceBailTimeDisplay: arg1 "True" | no |
+
+Handler bodies: 82577400 - 8257CB00. A speaker is found by GetHashValue32 of his name (upper and lower case differ) in the sorted
+eSk8Characters table, and the entry found is not compared: the misspelt `skatecoach` and `Slappy` name somebody else. Nothing changes by
+that, their lines have ids from 5000 on, which are found by the id alone. `Unknown` is the challenge's `AudioCharacterOverride`.
+
+In the port: `MissionHost::present_event` (speech, waits, callouts, the object dropper, the icons) and `ChallengeBridge::present` (the rest).
+Not presented: 9, 10, 17, 18, 22, 24, 25, 62, 63 (nowhere in the challenges' data), 15 / 16 (there is no minimap).
+
+## 3. What the gameplay side keeps (table 822FF598)
+
+* **Pause** = `PauseMan::Push(5)` / `Pull(5)`. Hall of Meat's Pandora's Bails and Skate School's grab lesson pause at a hint, show what to
+  hold and go on only when the goals' scripts, judged with the LIVE pad while paused (43), start the hint that unpauses.
+* **SimRate** 8256E4F0: posts cMsgSetSimRate {rate, 1 tick} every tick while it is set.
+* **Input restriction** 8256E4C0: mask |= arg (added up until 52). Bits: 0x1 kick turn / hard turn / turn, 0x2 body spin, 0x4 the raw left
+  stick's Y, 0x8 front / back flip, 0x10 dark catch and the air gestures, 0x20 finger flips, 0x40 both pushes together / wipe-out request,
+  0x80 brake, 0x100 slides, 0x200 manual, 0x400 off board, 0x800 push, 0x1000 every gesture but the ollies. Read by
+  `ActionGraphInputListener::Fill` 825999F0 (actor+1908) and 82593640 (bit 2).
+* **FixInAir**: asked for on every tick (actor+1904 |= 0x800000 -> Processed2468 bit 3) until the skater's state is no longer 200 (air): it
+  ends by itself. KnownAir then does not move him along his line and the air's clock stands.
+* A new run of the activity, its end and its reset clear all of it (8256E460).
+
+## 4. Callout pictures (82661238 GetTutorialGesturesButtons)
+
+arg1, in lower case, is a collection key: first in the tricks' class 6918469984A8C596, else in the tutorial class C294E3D46E9A4CAC. Its
+field 03ACC9F200807B87 (TrickButtonInputs) holds up to 4 slots {gesture, button, connector}, ended by one without gesture and button;
+gestures 58 and 59 are none. The movie gets [count, then per slot the gesture's name, the button's name, the connector (1 plus, 2 arrow,
+3 or)]. The screen's state (82667958): `clear` / `tutorial_clear` hide it, `none` / `tutorial_none` are state 11 (the text alone), every
+other name, an empty one too, state 10 (the picture row). (Skate 2 has five more, one per flick lesson.)

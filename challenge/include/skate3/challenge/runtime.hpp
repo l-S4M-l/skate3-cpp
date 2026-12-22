@@ -33,6 +33,8 @@ std::uint64_t fnv1_64(std::string_view text);
 // EventSys::Hash32 / makehash32 0x82B92B98: Bob Jenkins lookup2 with a = b = 0x9E3779B9, c = 0xABCDEF00. A message's id
 // is the hash of its class name ("cMsgStateEnter" -> 0xF0D714B1, "cMsgTimerExpired" -> 0x69572ED6).
 std::uint32_t hash32(std::string_view text);
+// A number of the enum tables the game gives its scripts: enum_number("eSk8Characters", "Reda") = 30.
+std::optional<int> enum_number(std::string_view table, std::string_view name);
 // The id of a handler name as the records spell it ("timerexpired"): the retail names are the class name without "cMsg",
 // lower-cased, so the id cannot be recomputed from them; this table is filled from the loaded graphs (name -> id).
 inline constexpr std::uint32_t kMsgStateEnter = 0xF0D714B1u, kMsgStateExit = 0x67D6355Cu, kMsgRestartChallenge = 0x1CFE4364u,

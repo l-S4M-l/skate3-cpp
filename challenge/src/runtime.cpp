@@ -51,6 +51,12 @@ std::uint64_t fnv1_64(std::string_view text) {
     return h;
 }
 
+std::optional<int> enum_number(std::string_view table, std::string_view name) {
+    for (const auto& row : kEnums)
+        if (table == row.table && name == row.name) return row.number;
+    return std::nullopt;
+}
+
 std::uint32_t hash32(std::string_view text) {
     const auto mix = [](std::uint32_t& a, std::uint32_t& b, std::uint32_t& c) {
         a -= b; a -= c; a ^= c >> 13;

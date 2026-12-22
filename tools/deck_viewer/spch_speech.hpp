@@ -17,8 +17,7 @@
 //    parameter[index] & mask != 0.
 //  * .hdr: +0 u16 bank id (what a phrase names), +3 the number of samples. .sth: 12 bytes per sample: u32 offset of the
 //    sample in the .dat + its 8-byte .snr header. A sample is a chunk stream as nis.big's .sns.
-//  * Codecs: cameraman, announcer and living world are EA-XMA (codec 3: the port decodes it); maincast is EALayer3
-//    (codec 5: not decodable by the port yet, decode() then returns nullopt).
+//  * Codecs: cameraman, announcer and living world are EA-XMA (codec 3), maincast is EALayer3 (codec 5).
 // HOST: the sentence is drawn by weight among those whose masks allow it and the sample at random (TU3 also applies a
 // frequency %, a per-bank repeat queue and per-character tuning: not done).
 
