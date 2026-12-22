@@ -213,7 +213,8 @@ Session Spots, every DLC spot (Maloof Edge ots_mmcn_01_ol ...), S.K.A.T.E. and H
 trick banks 8 frames after its landing even into a nose manual and the turn ends with it; at Maloof Edge the manual keeps
 the combo. Skate 3 Community Edition applies it (missions ChallengeDatabase::manuals_are_connectors, set by its Party Play
 host, online round host and the career's ChallengeBridge at the challenge's start, back to true at its end; ctests
-manuals_rule_*). NOT in skate 3 cpp yet (2026-12-05): here manuals still connect in every challenge.
+manuals_rule_*). In skate 3 cpp too since then (party_play_host.hpp and
+challenge_bridge.hpp `manuals_are_connectors`; the same ctests).
 
 ### HUD clean / sketchy (TricksBackEnd, RECOVERED)
 

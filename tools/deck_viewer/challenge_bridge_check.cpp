@@ -20,16 +20,20 @@
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
 //
-//   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv]
+//   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv] [--only PART]   (ids that hold PART)
 //
 // Every challenge of the retail catalogue, each on a fresh host: sign up, accept, let the graph reach its running state,
-// complete the owned objectives one by one, answer the end dialog with Continue. One row per challenge (--tsv: tab
+// complete the owned objectives one by one, answer the end dialog with Continue. An Own the Spot is skated instead: a line one
+// point short of its target in its volume, then one worth the Kill It target. A Spot Battle or Hall of Meat battle is a Party
+// Play game (the game runs those on party_play_host.hpp, not on this bridge): two auto-players play it. One row per challenge (--tsv: tab
 // separated: id, family, district, vault, graph, outcome, end state, frames, script errors) and a summary; exit 1 when a
-// challenge with a sign-up does not end Owned / Killed.
+// challenge with a sign-up does not end Owned / Killed, or an Own the Spot's goal and target rows are not on screen.
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
+#include "skate3/missions/challenge_data.hpp"
+#include "skate3/missions/challenge_natives.hpp"
 #include <cctype>
 #include <cstdlib>
 #include <exception>
@@ -42,6 +46,51 @@
 #include <string>
 
 using namespace skate3;
+
+namespace {
+struct Battle { std::string outcome = "running", state; int frames = 0; std::size_t errors = 0; };
+// A battle from its first state to CompleteChallenge, as skate3_challenge_lab --party-all plays it. Player 0 lands the best lines.
+Battle play_battle(const missions::ChallengeDatabase& db, const missions::ChallengeDatabase::Challenge& c) {
+    Battle battle;
+    const auto graph = db.graph(c);
+    const auto self = db.data(c);
+    missions::HeadlessPartyGame game(2);
+    game.auto_play = true;
+    game.self = self;
+    missions::ChallengeRuntime runtime(graph, self, c.key);
+    missions::ChallengeContext context;
+    context.game_mode = 2;
+    context.challenge_name = c.name;
+    context.challenge_type = c.type;
+    game.context = &context;
+    missions::register_challenge_natives(runtime, game, context);
+    runtime.start();
+    while (!game.finished() && battle.frames < 72000) {
+        game.frame(runtime, battle.frames++);
+        runtime.tick();
+        for (const auto& line : runtime.take_log())
+            if (line.starts_with("ERROR") || line.starts_with("MISSING")) ++battle.errors;
+        game.take_log();
+    }
+    battle.state = runtime.state();
+    if (game.finished() && !runtime.failed()) battle.outcome = "finished (Party Play)";
+    return battle;
+}
+// The spot is found, and announced, when the player first enters its OTSTriggerBoundary with discovery allowed.
+bool found_by_entering(const missions::Catalog& catalog, const missions::Mission& m) {
+    std::set<std::string, std::less<>> found;
+    viewer::host::MissionHost host(catalog, std::filesystem::path{}, "", m.district, true, false);
+    viewer::host::MissionHost::RetailCareer career;
+    career.available = career.completed = [](std::string_view) { return false; };
+    career.discovery_allowed = [] { return true; };
+    career.discovered = [&](std::string_view id) { return found.contains(id); };
+    career.discover = [&](std::string_view id) { found.emplace(id); };
+    host.set_retail_career(std::move(career));
+    for (const auto& volume : m.volumes)
+        if (m.spot_trigger_volume_id && volume.id == *m.spot_trigger_volume_id) host.step(volume.center, 1);
+    return found.contains(m.id) && host.take_spot_found() && !host.take_spot_found();
+}
+} // namespace
 
 int main(int argc, char** argv) try {
     if (argc < 3) {
@@ -123,12 +172,18 @@ int main(int argc, char** argv) try {
     const auto catalog = challenge::build_retail_catalog(db, catalog_options);
     if (id == "--all") {
         bool tsv = false;
-        for (int i = 3; i < argc; ++i) tsv = tsv || std::string(argv[i]) == "--tsv";
+        std::string only;
+        for (int i = 3; i < argc; ++i) {
+            tsv = tsv || std::string(argv[i]) == "--tsv";
+            if (std::string(argv[i]) == "--only" && i + 1 < argc) only = argv[i + 1];
+        }
         if (frames == 1800) frames = 3600;
         std::map<std::string, std::size_t> outcomes;
         std::size_t total = 0, bad = 0;
         auto* const out = std::cout.rdbuf();
+        const missions::ChallengeDatabase party(data / "big" / "db.big", packs);
         for (const auto& m : catalog.missions) {
+            if (m.id.find(only) == std::string::npos) continue;
             std::ostringstream log; // the host / graph chatter of one challenge
             std::cout.rdbuf(log.rdbuf());
             std::string outcome = "no sign-up", state, graph, vault;
@@ -140,7 +195,16 @@ int main(int argc, char** argv) try {
                 viewer::host::ChallengeBridge bridge(db, catalog, host, false);
                 // The sign-up poster when the host has one for it; else started as the Challenge Map / an end-screen Retry starts it.
                 bool accepted = false, direct = false;
-                try {
+                const auto event = party.challenge(m.id);
+                const bool battle = event && (event->type == 53 || event->type == 33);
+                if (battle) {
+                    const auto played = play_battle(party, *event);
+                    graph = event->graph;
+                    outcome = played.outcome;
+                    state = played.state;
+                    used = played.frames;
+                    errors = played.errors;
+                } else try {
                     host.map_signup(m.id);
                     accepted = host.accept_selected();
                 } catch (const std::exception&) {
@@ -155,7 +219,11 @@ int main(int argc, char** argv) try {
                     int answer_at = -1, last_force = 0, heat_frames = 0;
                     std::vector<missions::Point> race_route;
                     std::size_t race_next = 0, timed_next = 0;
-                    int timed_frames = 0;
+                    int timed_frames = 0, skated = 0;
+                    const missions::Volume* spot = nullptr; // Own the Spot: the volume its objective asks for
+                    if (m.family.find("own_the_spot") != std::string::npos && !m.owned_objectives.empty() && !m.killed_it_groups.empty())
+                        for (const auto& volume : m.volumes)
+                            if (volume.supported && m.objectives[m.owned_objectives.front()].source.find(std::to_string(volume.id)) != std::string::npos) spot = &volume;
                     // Contests play several timed rounds (about 100 s each) with a results dialog between them.
                     const bool contest = m.family.find("street") != std::string::npos || m.family.find("vert") != std::string::npos || m.family.find("demos") != std::string::npos;
                     const int limit = contest || m.family.find("1ups") != std::string::npos ? frames * 12 : frames; // several rounds
@@ -181,10 +249,28 @@ int main(int argc, char** argv) try {
                         } else timed_frames = 0, timed_next = 0;
                         // A contest scores the player's landed sequences: one every 5 s of a round, worth more than any model contestant.
                         if (contest && bridge.running() && bridge.state() == "run_round" && !bridge.pinned(0) && frame % 300 == 0) bridge.test_sequence(60000.f);
+                        telemetry.sequence_completed = false;
+                        telemetry.sequence_points.reset();
+                        if (spot && bridge.running() && !bridge.pinned(0) && answer_at < 0) {
+                            at = spot->center;
+                            if (++skated == 30) { // the goal in the objective box, the target and the personal best in the two DPOs
+                                const auto box = host.objective_hud_model();
+                                const auto dpo = bridge.dpo_model();
+                                if (box.objectives.empty() || box.objectives.front() != "ID_CHALLENGE_OBJECTIVE_BEAT_OWNSPOT" || !dpo || !dpo->two || dpo->title != "ID_COMMON_TARGET" ||
+                                    dpo->second != static_cast<float>(m.owned_point_requirement) || dpo->title2 != "ID_DPO_PERSONALBEST")
+                                    throw std::runtime_error("the spot's goal or target is not on screen");
+                            }
+                            if (skated % 180 == 60) telemetry.in_sequence = true;
+                            if (skated % 180 == 90) {
+                                telemetry.in_sequence = false;
+                                telemetry.sequence_completed = true;
+                                telemetry.sequence_points = static_cast<float>(skated < 180 ? m.owned_point_requirement - 1 : m.killed_it_groups.front().point_requirement);
+                            }
+                        }
                         // Once the graph evaluates its objectives (no pin on the player), complete the next owned objective every half second.
                         // The owned group first; once it is complete and the challenge keeps running (Own the Spot goes on for Kill It),
                         // the Kill It groups after 10 s.
-                        if (auto* objectives = host.objective_runtime(); objectives && bridge.running() && !bridge.pinned(0) && frame - last_force >= 30 && answer_at < 0)
+                        if (auto* objectives = host.objective_runtime(); objectives && !spot && bridge.running() && !bridge.pinned(0) && frame - last_force >= 30 && answer_at < 0)
                             for (std::size_t group = 0; group < objectives->group_count() && frame - last_force >= 30; ++group) {
                                 if (group > 0 && frame - last_force < 600) break;
                                 for (const auto index : objectives->group_objectives(group))
@@ -235,6 +321,7 @@ int main(int argc, char** argv) try {
                     state = bridge.state();
                     if (const auto* activity = bridge.runtime().activity(m.id)) graph = activity->graph.name;
                     if (direct) outcome += " (no sign-up poster)";
+                    if (m.spot_trigger_volume_id && !found_by_entering(catalog, m)) outcome += " (cannot be discovered)";
                 }
             } catch (const std::exception& error) {
                 outcome = std::string("error: ") + error.what();
@@ -244,7 +331,7 @@ int main(int argc, char** argv) try {
             for (std::size_t pos = 0; (pos = text.find("CHALLENGE_LUA", pos)) != std::string::npos; ++pos) ++errors;
             ++total;
             ++outcomes[outcome.starts_with("error") ? "error" : outcome];
-            const bool ok = outcome.starts_with("owned") || outcome.starts_with("killed") || outcome == "no sign-up";
+            const bool ok = outcome.starts_with("owned") || outcome.starts_with("killed") || outcome.starts_with("finished") || outcome == "no sign-up";
             if (!ok) ++bad;
             const char tab = 9;
             if (tsv) std::cout << m.id << tab << m.family << tab << m.district << tab << vault << tab << graph << tab << outcome << tab << state << tab << used << tab << errors << std::endl;
