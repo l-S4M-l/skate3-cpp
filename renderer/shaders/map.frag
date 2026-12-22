@@ -482,7 +482,8 @@ void main() {
         // outputs the opacity as alpha (R); a material whose effect has no `ghost` (alphatestdynamicobject, I: keeps its state-0
         // technique) stays opaque after its own cutoff above; the diagnostic path (no native program) takes the opacity (HOST).
         alpha = dmo_ghost_program ? native_alpha : native_world ? 1.0 : dmo_opacity;
-        if (pc.mode.w == 1u && alpha < 1.0 / 255.0) discard;
+        // HOST: a prop at opacity 0 leaves out pass 0 too, its depth would hide what is drawn later behind it (the map's glass and water)
+        if ((pc.mode.w == 1u || dmo_opacity == 0.0) && alpha < 1.0 / 255.0) discard;
     }
     if (glass) {
         // Partial family 13/16 response from the existing retail reference:

@@ -1715,6 +1715,7 @@ void ParkEditModel::set_fe_mode(int next) { // SetMode 825CC4F8
         break;
     case 3: hint = 0; send(2); if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(2); break;
     case 4: if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(1);
+            if (old == 6) break; // back from the quick menu: the group picked so far stays
             send(15); if (sim->sound) sim->sound(snd(0x946E6B4A)); if (sim->begin_group) sim->begin_group(); group_hold = 1; break;
     case 5: case 6: if (duplicate) { duplicate = false; send(22); } if (sim->set_mode) sim->set_mode(0); break;
     default: if (sim->set_mode) sim->set_mode(0); break;
@@ -2371,13 +2372,13 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
         else if (key == 2 && row_enabled(row_)) {
             switch (row_) {
             case 0: sound(0xEA167A71); if (!(s.holding && s.holding()) && s.snapshot) s.snapshot();
-                    sub_ = 2; colour_saved_ = colour_; tint_saved_ = s.selection_tint ? s.selection_tint() : std::nullopt; queue_state(10); queue_state(23); break;
+                    sub_ = 2; colour_saved_ = colour_; if (s.keep_looks) s.keep_looks(); queue_state(10); queue_state(23); break;
             case 1: if (s.snapshot) s.snapshot(); sub_ = 3; picker_armed_ = false; brand_saved_ = brand_ = s.brand ? s.brand() : 0; queue_state(12); break;
             case 2: // the style menu: Q+136 = the selection's visual type (the catalogue's when opened from it), Q+140 = saved
                     sound(0xEA167A71);
                     if (!(s.holding && s.holding()) && s.snapshot && model_.resume_mode != 2) s.snapshot();
                     style_ = model_.resume_mode == 2 ? model_.style_index : std::max(0, s.selection_style ? s.selection_style() : 0);
-                    style_saved_ = style_; sub_ = 4; picker_armed_ = false; queue_state(11); break;
+                    style_saved_ = style_; if (s.keep_looks) s.keep_looks(); sub_ = 4; picker_armed_ = false; queue_state(11); break;
             case 3: sub_ = 1; queue_state(8); send_option(); break;
             case 4: if (s.copy) s.copy(); return close();
             case 5: if (s.paste && s.paste()) return close();
@@ -2407,11 +2408,15 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
             queue_state(23);
         };
         if (key == 2) { sound(0xEA167A71); preview(false); sub_ = 0; queue_state(9); send_row(); }
-        else if (key == 3) { // back: the colour before
+        else if (key == 3) { // back: the colours before
             sound(0x4CC8B818); colour_ = colour_saved_;
-            if (tint_saved_ && s.apply_tint) s.apply_tint(*tint_saved_, false);
+            if (s.restore_looks) s.restore_looks();
             sub_ = 0; queue_state(9); send_row();
-        } else if (key == 5) { sound(0x55E36C95); preview(true); }
+        } else if (key == 5) {
+            sound(0x55E36C95);
+            if ((s.holding && s.holding()) && !model_.picked_from_park && s.snapshot) s.snapshot(); // HOST: a fresh piece in hand took no Undo step (row 0), the whole park needs one
+            preview(true); confirm_all();
+        }
         else if (n && (key == 12 || key == 13) && n > 8) { colour_ = ((colour_ + (key == 12 ? -8 : 8)) % n + n) % n; sound(key == 12 ? 0xFE21DBE9 : 0x64259AC2); preview(false); }
         else if (n && (key == 14 || key == 15)) { colour_ = ((colour_ + (key == 14 ? -1 : 1)) % n + n) % n; sound(key == 14 ? 0xB4997B49 : 0x1C45EA28); preview(false); }
         return false;
@@ -2426,14 +2431,18 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
     case 4: { // style (825CFEE8's default case, RECOVERED): only B and X are the state's. Every other key goes on to the movie
         // (ReceiveInput returns 0): the list is its menu_picker, which moves the highlight and reports it: a highlighted row
         // previews the style (menu_hilight 825D0288), A on a row applies it and returns to the main menu (menu_select
-        // 825D0120). B restores Q+140; X applies Q+136 to every held / grouped piece.
-        const bool catalogue = model_.resume_mode == 2;
+        // 825D0120). B restores the styles before; X applies Q+136 to every terrain piece of the park, from the catalogue too.
         if (key == 3) {
             sound(0x4CC8B818);
-            if (style_ != style_saved_) apply_style(style_saved_, false);
+            if (model_.resume_mode != 2) { if (s.restore_looks) s.restore_looks(); }
+            else if (style_ != style_saved_) apply_style(style_saved_);
             style_ = style_saved_;
             sub_ = 0; queue_state(9); send_row();
-        } else if (key == 5) { if (!catalogue) { apply_style(style_, true); return true; } }
+        } else if (key == 5) { // (never true from here: the host pops the screen on it without closed(), the "apply to all" softlock)
+            if ((model_.resume_mode == 2 || ((s.holding && s.holding()) && !model_.picked_from_park)) && s.snapshot) s.snapshot(); // HOST: as Colour; from the catalogue the list took none
+            if (s.apply_style) s.apply_style(style_, true);
+            confirm_all();
+        }
         else { picker_armed_ = true; update_input(key_of(in)); }
         return false;
     }
@@ -2442,17 +2451,36 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
 }
 // 825D0B20 (RECOVERED): opened from the catalogue (G+0x17A0) the catalogue's visual type 825CCA18 (-> 825D1480, the previewed
 // item is re-requested), else 825D0A98 on the selection.
-void ObjectQuickMenuScreen::apply_style(int type, bool all) {
+void ObjectQuickMenuScreen::apply_style(int type) {
     if (!model_.sim) return;
     if (model_.resume_mode == 2) { model_.style_index = type; model_.refilter(); model_.refresh_item(); return; }
-    if (model_.sim->apply_style) model_.sim->apply_style(type, all);
+    if (model_.sim->apply_style) model_.sim->apply_style(type, false);
+}
+// X, "apply to all" (825CFEE8): the park shows the choice already and the question comes over the list. Yes keeps it (the main list again), No
+// puts every piece back as the list opened (825CFE88); the choice stays previewed on the selection (HOST: menu_select skips a row that is applied).
+void ObjectQuickMenuScreen::confirm_all() {
+    if (!model_.sim->confirm_all) return;
+    model_.sim->confirm_all(sub_ == 2, [this](bool yes) {
+        if (!is_open() || !model_.sim) return;
+        const auto& s = *model_.sim;
+        if (yes) { // HOST: cancelling a piece held meanwhile no longer brings back the park of its pick-up (that is the Undo step)
+            model_.picked_from_park = false;
+            sub_ = 0; queue_state(9); send_row(); return;
+        }
+        if (s.restore_looks) s.restore_looks();
+        if (sub_ == 4) { if (model_.resume_mode != 2) apply_style(style_); }
+        else if (s.apply_tint && colour_ < static_cast<int>(s.palette.size())) {
+            const auto& c = s.palette[static_cast<std::size_t>(colour_)];
+            s.apply_tint({c[0], c[1], c[2]}, false);
+        }
+    });
 }
 // Game.OnMenuHilight -> state vtable 82301C58 slot 17 = 825D0288 (RECOVERED): Q+112 == 3: Q+148 = row, *(P1+2780) = row,
 // 82515708(); Q+112 == 4: Q+136 = row, 825D0B20(Q). The highlighted brand / style is applied at once.
 void ObjectQuickMenuScreen::menu_hilight(int row) {
     if (!model_.sim || !picker_armed_) return;
     if (sub_ == 3) { brand_ = row; if (model_.sim->set_brand) model_.sim->set_brand(brand_); }
-    else if (sub_ == 4 && row >= 0 && row < static_cast<int>(model_.visual_types.size()) && row != style_) { style_ = row; apply_style(style_, false); }
+    else if (sub_ == 4 && row >= 0 && row < static_cast<int>(model_.visual_types.size()) && row != style_) { style_ = row; apply_style(style_); }
 }
 // Game.OnMenuSelect -> slot 16 = 825D0120 (RECOVERED): Q+112 == 4 and 825D0BA8(): sound EA167A71, Q+136 = row, 825D0B20(Q),
 // Q+112 = 0, SetState(9), 825CE5E0(Q). HOST: a row that is already applied is not applied again.
@@ -2461,7 +2489,7 @@ void ObjectQuickMenuScreen::menu_select(int row) {
     auto& s = *model_.sim;
     if (!(model_.resume_mode == 2 || (s.style_allowed && s.style_allowed()))) return; // 825D0BA8
     if (s.sound) s.sound(std::uint64_t(0xEA167A71) << 32);
-    if (row >= 0 && row < static_cast<int>(model_.visual_types.size()) && row != style_) { style_ = row; apply_style(style_, false); }
+    if (row >= 0 && row < static_cast<int>(model_.visual_types.size()) && row != style_) { style_ = row; apply_style(style_); }
     sub_ = 0; queue_state(9); send_row();
 }
 std::optional<AptValue> ObjectQuickMenuScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {

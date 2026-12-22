@@ -602,7 +602,7 @@ struct ParkEditModel {
         std::function<bool()> feng_shui_warning;           // IsFengShuiShowingWarning: G+0x174C (0x8288F1B8)
         std::function<bool()> style_allowed;               // IsStyleChangeAllowed 0x825D0BA8: a selected piece has a style suffix
         std::function<int()> selection_style;              // 0x82877B30 of the selected piece's style (-1 none)
-        std::function<bool(int type, bool all)> apply_style; // 828772A8: the selection's pieces become their siblings of that type
+        std::function<bool(int type, bool all)> apply_style; // 828772A8: the selection's pieces become their siblings of that type (all: the whole park's)
         std::function<void()> reset_held;                  // manipulate L-stick click: 82888DA8
         std::function<void()> snapshot, restore_snapshot;  // undo history P1+600: 82516F10 / 82517260
         std::function<void()> object_limit_popup;          // 825C8E20 (ID_SKATEPARK_OBJECTLIMIT_WARNING)
@@ -612,7 +612,9 @@ struct ParkEditModel {
         // the quick menu (state 54)
         std::function<void(std::uint8_t options, float cursor_speed)> set_options; // G+6060 / +6064
         std::function<std::optional<std::array<float, 3>>()> selection_tint;      // the selected tintable piece's colour (E+80)
-        std::function<void(std::array<float, 3>, bool all)> apply_tint;           // 825CF1A0 (preview / apply, all = every selected)
+        std::function<void(std::array<float, 3>, bool all)> apply_tint;           // 825CF1A0 (preview / apply, all = every piece of the park)
+        std::function<void()> keep_looks, restore_looks;                          // 825CEFA8 / 825CFE88: every piece's style and colour, and back to it
+        std::function<void(bool colour, std::function<void(bool yes)>)> confirm_all; // WARNING, ID_SKATEPARK_APPLY_ALL_COLOUR / _STYLE, Yes / No
         std::function<bool()> has_selection, copy, paste, has_clipboard;          // 82886168 / 82886238 (clipboard E+400)
         std::function<bool()> undo, redo, can_undo, can_redo;                     // 82517260 / 82517528 (P1+600, 6 snapshots)
         std::function<int()> brand;                                               // P1+2780 (the park's graphic source)
@@ -683,7 +685,6 @@ private:
     int row_ = 0;          // Q+60
     int option_ = 0;       // Q+64
     int colour_ = 0, colour_saved_ = 0; // Q+116 / Q+120
-    std::optional<std::array<float, 3>> tint_saved_;
     int brand_ = 0, brand_saved_ = 0;   // Q+148 / Q+152
     int style_ = 0, style_saved_ = 0;   // Q+136 / Q+140
     bool row_enabled(int) const;        // 825D02C0
@@ -691,7 +692,8 @@ private:
     void send_option();                 // 825CE718
     // The Branding / Style lists are the movie's menu_picker (mbAllowMenuPickerInput): it moves the highlight itself and
     // reports through Game.OnMenuHilight / OnMenuSelect (state vtable 82301C58 slots 17 / 16).
-    void apply_style(int type, bool all); // 825D0B20: the catalogue's type (825CCA18) or the selection's (825D0A98)
+    void apply_style(int type);           // 825D0B20: the catalogue's type (825CCA18) or the selection's (825D0A98)
+    void confirm_all();                   // X in the Colour / Style list
     void menu_hilight(int row);           // 825D0288
     void menu_select(int row);            // 825D0120
     // HOST guard: the picker's reports count once the player has pressed a key in the list. menu_picker.Update() reports its

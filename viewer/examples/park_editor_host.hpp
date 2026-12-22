@@ -289,6 +289,7 @@ inline bool step(std::deque<Snapshot>& from, std::deque<Snapshot>& to) {
     auto s = std::move(from.back());
     from.pop_back();
     apply(std::move(s));
+    if (hand && hand->group_selecting()) hand->begin_group_select(); // a picked group may hold pieces the step took away: it starts empty
     return true;
 }
 inline void restore_snapshot() { if (!undo.empty()) { auto s = std::move(undo.back()); undo.pop_back(); apply(std::move(s)); } }
@@ -629,6 +630,39 @@ inline std::uint64_t recipe_of(sa::GodHandHandle h) {
     if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) return p->id;
     if (const auto* o = park_session::park.object(static_cast<std::uint32_t>(h))) return o->id;
     return 0;
+}
+// What a held / placed item looks like: its recipe and tint (none: not in the park).
+inline std::optional<NewItem> look_of(sa::GodHandHandle h) {
+    if (const auto f = fresh.find(h); f != fresh.end()) return f->second;
+    if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) return NewItem{p->id, p->tint};
+    if (const auto* o = park_session::park.object(static_cast<std::uint32_t>(h))) return NewItem{o->id, {1, 1, 1}, false};
+    return std::nullopt;
+}
+using Looks = std::map<sa::GodHandHandle, NewItem>;
+inline Looks kept_looks; // the whole park's as the quick menu's Colour / Style list opened
+// 82877CC0: only the model id and the tint change, the matrix is kept. TU3 removes the pieces of a new model and re-creates them (an AddPiece per
+// terrain item); the port restyles its records in place and re-commits the placed ones (PROVISIONAL: as if placed again at once).
+inline void set_looks(const Looks& looks) {
+    bool changed = false, restyled = false, view = false;
+    for (const auto& [h, look] : looks) {
+        const auto now = look_of(h);
+        if (!now || (now->recipe == look.recipe && now->tint == look.tint)) continue;
+        changed = true;
+        const bool model = now->recipe != look.recipe;
+        restyled |= model;
+        if (model && now->terrain) park_session::park.take_terrain_key();
+        if (const auto f = fresh.find(h); f != fresh.end()) { f->second.recipe = look.recipe; f->second.tint = look.tint; continue; }
+        park_session::park.dirty = true;
+        if (auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) {
+            p->id = look.recipe; p->tint = look.tint;
+            if (!model || hidden.count(h)) continue;
+            if (!std::exchange(view, true)) park_session::park.rebuild_view(); // the removal (828671C0), then the Adds
+            park_session::park.recommit(p->serial);
+        } else if (auto* o = park_session::park.object(static_cast<std::uint32_t>(h))) o->id = look.recipe;
+    }
+    if (!changed) return;
+    const bool now = restyled && park_session::request_collision();
+    if (rebuild) rebuild(now);
 }
 inline sa::ParkPlacementReason last_refusal = sa::ParkPlacementReason::Ok; // the last refused test (log / diagnostics)
 inline std::vector<sa::GodHandVolume> volumes;                             // the park volumes (GodHand+32 list), empty = everywhere
@@ -1483,12 +1517,15 @@ inline sa::ParkEditModel::Sim make_sim(skate3::viewer::DebugViewer& viewer, std:
         const auto items = hand->held_items();
         return items.empty() ? std::array<float, 3>{} : items.front().bounds_size;
     };
-    // Styles (remaining.md 1.2 / 1.3): the selected records = the held items, else the highlighted one (0x8288D840).
-    const auto selection = [] {
+    // Styles (remaining.md 1.2 / 1.3): the selected records = the held items, the group's while one is being picked, else the highlighted one
+    // (0x8288D840); all ("apply to all"): every other terrain piece of the park too (0x8288D8C8), the start marker not.
+    const auto selection = [](bool all = false) {
         std::vector<sa::GodHandHandle> out;
         if (!hand) return out;
-        for (const auto& i : hand->held_items()) out.push_back(i.handle);
+        for (const auto& i : hand->group_selecting() ? hand->group_selection() : hand->held_items()) out.push_back(i.handle);
         if (out.empty() && hand->hover()) out.push_back(hand->hover()->handle);
+        if (all) for (const auto& p : park_session::park.pieces)
+            if (!is_spawner(p.serial) && std::find(out.begin(), out.end(), p.serial) == out.end()) out.push_back(p.serial);
         return out;
     };
     s.style_allowed = [selection] { // 825D0BA8: a selected record whose model name has a style suffix
@@ -1500,58 +1537,47 @@ inline sa::ParkEditModel::Sim make_sim(skate3::viewer::DebugViewer& viewer, std:
         return -1;
     };
     s.apply_style = [selection](int type, bool all) { // 828772A8 -> 0x82877CC0: only the model id changes (matrix and tint kept)
-        bool changed = false;
-        auto targets = selection();
-        if (!all && targets.size() > 1) targets.resize(1);
+        Looks looks;
+        std::map<std::uint64_t, std::uint64_t> to; // the recipe's sibling of that type (0: none, or it has no styles)
+        const auto targets = selection(all);
         for (const auto h : targets) {
-            const auto* r = park_session::recipe(recipe_of(h));
-            if (!r) continue;
-            const int current = styles.style_of(r->name);
-            if (current == -1 || current == type) { std::cout << "PARK_EDITOR style: " << r->name << " unchanged (style " << current << ")\n"; continue; }
-            const auto* sibling = park_session::style_sibling(styles, *r, type);
-            if (!sibling) { std::cout << "PARK_EDITOR style: " << r->name << " has no sibling of type " << type << '\n'; continue; }
-            // 82877CC0: the selection is removed and re-created held (an AddPiece per terrain item); a placed piece the port restyles in
-            // place is also re-committed (PROVISIONAL: as if placed again at once)
-            if (const auto f = fresh.find(h); f != fresh.end()) { f->second.recipe = sibling->id; if (f->second.terrain) park_session::park.take_terrain_key(); }
-            else if (auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) {
-                p->id = sibling->id;
-                park_session::park.take_terrain_key();
-                if (!hidden.count(h)) { park_session::park.rebuild_view(); park_session::park.recommit(p->serial); } // removal (828671C0), then the Add
+            auto look = look_of(h);
+            if (!look) continue;
+            const auto [at, first] = to.try_emplace(look->recipe, 0);
+            if (const auto* r = first ? park_session::recipe(look->recipe) : nullptr) {
+                const int current = styles.style_of(r->name);
+                const auto* sibling = current == -1 || current == type ? nullptr : park_session::style_sibling(styles, *r, type);
+                if (sibling) at->second = sibling->id;
+                std::cout << "PARK_EDITOR style " << r->name << " (style " << current << ") -> " << (sibling ? sibling->name : "unchanged") << '\n';
             }
-            else if (auto* o = park_session::park.object(static_cast<std::uint32_t>(h))) o->id = sibling->id;
-            else continue;
-            std::cout << "PARK_EDITOR style " << r->name << " -> " << sibling->name << '\n';
-            changed = true;
+            if (at->second) { look->recipe = at->second; looks[h] = *look; }
         }
-        if (changed) { park_session::park.dirty = true; const bool now = park_session::request_collision(); if (rebuild) rebuild(now); }
-        return changed;
+        std::cout << "PARK_EDITOR style " << type << (all ? " for the whole park" : "") << ": " << looks.size() << " of " << targets.size() << " pieces\n";
+        set_looks(looks);
+        return !looks.empty();
     };
     s.snapshot = [] { snapshot(); };
     s.restore_snapshot = [] { restore_snapshot(); };
     s.set_options = [](std::uint8_t options, float speed) { if (hand) hand->set_options(options, speed); };
-    // the selected tintable piece: the held one, else the highlighted one (terrain pieces only; DMOs are not tinted)
-    const auto selected = [] () -> std::optional<sa::GodHandHandle> {
-        if (!hand) return std::nullopt;
-        for (const auto& i : hand->held_items()) if (i.kind == 1) return i.handle;
-        if (hand->hover() && hand->hover()->kind == 1) return hand->hover()->handle;
+    // the selection's colour (terrain pieces only; DMOs are not tinted)
+    s.selection_tint = [selection]() -> std::optional<std::array<float, 3>> {
+        for (const auto h : selection()) if (const auto look = look_of(h); look && look->terrain) return look->tint;
         return std::nullopt;
     };
-    s.selection_tint = [selected]() -> std::optional<std::array<float, 3>> {
-        const auto h = selected();
-        if (!h) return std::nullopt;
-        if (const auto f = fresh.find(*h); f != fresh.end()) return f->second.tint;
-        if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(*h))) return p->tint;
-        return std::nullopt;
+    s.apply_tint = [selection](std::array<float, 3> tint, bool all) { // 825CF1A0 (a group's members too: INFERRED)
+        Looks looks;
+        for (const auto h : selection(all)) if (auto look = look_of(h); look && look->terrain) { look->tint = tint; looks[h] = *look; }
+        set_looks(looks);
     };
-    s.apply_tint = [selected](std::array<float, 3> tint, bool all) { // 825CF1A0: the selection's tint (all = every held / grouped piece)
-        std::vector<sa::GodHandHandle> targets;
-        if (all && hand) for (const auto& i : hand->held_items()) targets.push_back(i.handle);
-        if (const auto h = selected(); h && targets.empty()) targets.push_back(*h);
-        for (const auto h : targets) {
-            if (const auto f = fresh.find(h); f != fresh.end()) f->second.tint = tint;
-            else if (auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) { p->tint = tint; park_session::park.dirty = true; }
-        }
-        if (rebuild) rebuild(false);
+    s.keep_looks = [] { // 825CEFA8
+        kept_looks = fresh;
+        for (const auto& p : park_session::park.pieces) kept_looks[p.serial] = {p.id, p.tint};
+        for (const auto& o : park_session::park.objects) kept_looks[o.serial] = {o.id, {1, 1, 1}, false};
+    };
+    s.restore_looks = [] { set_looks(kept_looks); };
+    s.confirm_all = [popup](bool colour, std::function<void(bool)> chosen) {
+        if (popup) popup(colour ? "ID_SKATEPARK_APPLY_ALL_COLOUR" : "ID_SKATEPARK_APPLY_ALL_STYLE", {"ID_COMMON_YES", "ID_COMMON_NO"}, "ID_COMMON_WARNING",
+                         [chosen = std::move(chosen)](int i) { chosen(i == 0); }, {});
     };
     s.has_selection = [] { return hand && (hand->hover().has_value() || hand->holding()); };
     s.has_clipboard = [] { return !clipboard.empty(); };

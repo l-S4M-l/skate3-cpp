@@ -131,9 +131,24 @@ void manipulate(bool spawner) {
         CHECK(m.fe_mode == 1);
     }
 }
+// The quick menu over group select (SetMode 825CC4F8): back in mode 4 the group picked so far is still there, not begun again.
+void group_through_the_quick_menu() {
+    ParkEditModel m; Fake f; wire(m, f, false);
+    int begun = 0, ended = 0;
+    m.sim->begin_group = [&] { ++begun; };
+    m.sim->end_group = [&] { ++ended; };
+    m.set_fe_mode(4);
+    CHECK(begun == 1);
+    m.set_fe_mode(6);
+    m.set_fe_mode(m.resume_mode);
+    CHECK(m.fe_mode == 4 && begun == 1 && ended == 0);
+    m.set_fe_mode(1);
+    CHECK(ended == 1);
+}
 } // namespace
 
 int main() {
+    group_through_the_quick_menu();
     free_cam(false);
     free_cam(true);
     manipulate(false);

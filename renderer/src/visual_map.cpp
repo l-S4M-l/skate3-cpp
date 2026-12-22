@@ -472,12 +472,17 @@ std::vector<BlendTriangle> build_blend_triangles(const VisualMapData& data) {
             const auto& p = data.vertices[index].position;
             t.centre.x += p[0] / 3.f, t.centre.y += p[1] / 3.f, t.centre.z += p[2] / 3.f;
         }
+        for (const auto index : t.indices) {
+            const auto& p = data.vertices[index].position;
+            t.reach = std::max(t.reach, length(Vec3{p[0] - t.centre.x, p[1] - t.centre.y, p[2] - t.centre.z}));
+        }
         out.push_back(t);
     }
     return out;
 }
 
-std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> triangles, const std::array<float, 16>& vp) {
+std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> triangles, const std::array<float, 16>& vp,
+                                                std::size_t* behind, float skater_w) {
     std::vector<std::size_t> order(triangles.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     // Clip-space w of the centre (column-major view-projection, row 3).
@@ -486,6 +491,8 @@ std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> t
         return vp[3] * p.x + vp[7] * p.y + vp[11] * p.z + vp[15];
     };
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return depth(a) > depth(b); });
+    const auto front = std::stable_partition(order.begin(), order.end(), [&](std::size_t i) { return depth(i) + triangles[i].reach >= skater_w; });
+    if (behind) *behind = 3 * static_cast<std::size_t>(front - order.begin());
     std::vector<std::uint32_t> out;
     out.reserve(triangles.size() * 3);
     for (const auto i : order) out.insert(out.end(), triangles[i].indices.begin(), triangles[i].indices.end());
