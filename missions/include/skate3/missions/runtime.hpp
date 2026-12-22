@@ -72,6 +72,8 @@ struct Mission {
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).
     std::optional<std::array<float,16>> start;
+    std::string signup_district; // where `start` is when that is not the challenge's own world (the Stadium contest: in University), else empty
+    const std::string& start_district() const { return signup_district.empty() ? district : signup_district; }
     std::optional<std::array<float,16>> challenge_start;
     // S3MIS015: second authored mission-start spawn slot (FTL AI leader).
     std::optional<std::array<float,16>> leader_start;
@@ -117,7 +119,7 @@ struct Mission {
     std::vector<ObjectiveGroup> killed_it_groups;
     // v9: a `teleports` challenge (ChallengeType 45) moves the skater to TeleportExitLocation: a world (collection name, e.g.
     // dist_megapark_full, and its WorldStream) and a locator of that world; entered through the TeleporterTrigger volume.
-    struct TeleportExit { std::string world, stream, locator; std::array<float,16> transform{}; std::uint64_t volume{}; };
+    struct TeleportExit { std::string world, stream, locator; std::array<float,16> transform{}; std::uint64_t volume{}; std::string title_id; }; // title_id: the text key its yes/no popup shows
     std::optional<TeleportExit> teleport;
     // S3MIS020: the challenge's world collection (e.g. dist_startpark_progression: the park layout its stream is entered as) and
     // challenges.ObjectiveFlow {type, count} (RECOVERED 82C5FEE0 / 82C6D168: 0 = every objective active at the start,

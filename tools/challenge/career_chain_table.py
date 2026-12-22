@@ -44,6 +44,8 @@ def status_of(outcome, state, errors):
         text = "retail graph runs start to finish (objectives forced)"
     elif base == "running":
         text = "retail graph stops in `%s`: the game does not send what it waits for yet" % state
+    elif base == "finished (Party Play)":
+        text = "retail graph runs start to finish (a Party Play game of two auto-players)"
     elif base == "abandoned":
         text = "retail graph ends Abandoned"
     elif base == "no graph":

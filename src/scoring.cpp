@@ -254,6 +254,7 @@ struct ModuleImpl {
     std::int32_t initial_sequence = 0;                                                    // +0x34
     std::array<std::int8_t, kScorableCount> line_hist{}, seq_hist{};                      // +0x1000, +0x114C
     std::array<std::int8_t, kTrickTypeCount> type_hist{};                                 // +0x1298
+    float grind_hist = 0;                                                                 // +0x12A8: metres ground in this sequence
     bool just_landed = false, sketchy = false, clean = false, wiped_out = false, went_offboard = false, ran_out = false,
          landed_ok = false, reward_pending = false, held = false;                         // +0x1C4C.. +0x1C5D
     int reward_frames = 0;                                                                // +0x1C58
@@ -332,7 +333,7 @@ struct ModuleImpl {
 
     // ================================================================ ScoreHolder
     void holder_reset() { // ScoreHolder::Reset 82DA5C78 (session survives)
-        sequence_reset(); line_hist.fill(0); seq_hist.fill(0); type_hist.fill(0); initial_sequence = 0;
+        sequence_reset(); line_hist.fill(0); seq_hist.fill(0); type_hist.fill(0); grind_hist = 0.f; initial_sequence = 0;
         line = seq = banked = air = pending = trick = 0;
         just_landed = sketchy = clean = wiped_out = went_offboard = ran_out = landed_ok = false;
         reward_frames = 0; reward_pending = false; held = false;
@@ -449,7 +450,9 @@ struct ModuleImpl {
         }
         banked = adjusted; seq = 0.f; air = 0.f; pending = 0.f;
         m.state_.finished_sequence_points = static_cast<std::int32_t>(fctidz_low(adjusted));
-        seq_hist.fill(0); type_hist.fill(0);
+        m.state_.finished.sequence_types = type_hist;
+        m.state_.finished.sequence_grind = grind_hist;
+        seq_hist.fill(0); type_hist.fill(0); grind_hist = 0.f;
     }
 
     // ================================================================ Sequence
@@ -466,6 +469,7 @@ struct ModuleImpl {
     }
     void sequence_end() { // Sequence::End 82DA48B8
         m.state_.finished.sequence_size = seq_count - seq_tapped;
+        m.state_.finished.sequence_total = seq_count;
         sequence_reset();
         seq_completed = true;
     }
@@ -848,6 +852,7 @@ struct ModuleImpl {
     void grind_exit(bool score) { // Exit 82DA9B08
         if (score) {
             m.state_.finished.grind_length = grind_arc.distance;
+            grind_hist = grind_arc.distance + grind_hist; // 82DA9B7C
             if (const auto id = grind_s.valid_id(); id != kInvalidId) {
                 grind_arc.score = fsel(grind_arc.score, grind_arc.score, kZero);
                 arc_update(grind_arc, false, false, 0.f, id);
@@ -1304,7 +1309,7 @@ struct ModuleImpl {
             emit(EventType::sequence_finished, kInvalidId, adjusted, mult, just_entered_wipeout || running_out);
             if (!just_entered_wipeout && !running_out) emit(EventType::metrics_finished, kInvalidId, static_cast<float>(MetricKind::sequence));
             if (multiplier != old_multiplier) emit(EventType::multiplier_changed, kInvalidId, multiplier, old_multiplier);
-        } else if (!seq_in) { seq_hist.fill(0); type_hist.fill(0); }
+        } else if (!seq_in) { seq_hist.fill(0); type_hist.fill(0); grind_hist = 0.f; }
     }
 
     // ================================================================ CheckLine 82DA3B38

@@ -412,10 +412,17 @@ if(TARGET skate3_missions)
   # ==== career story ==== the game side of a challenge without the renderer: the deck viewer's MissionHost + ChallengeBridge
   # (viewer/examples/challenge_bridge.hpp: the retail state graph against the game's own objective runtime) with a scripted player
   add_executable(skate3_challenge_bridge_check challenge_bridge_check.cpp)
-  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
+  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer skate3_retail_tu3 skate3_core skate3_anim_host Xinput9_1_0)
   target_compile_definitions(skate3_challenge_bridge_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(skate3_challenge_bridge_check PRIVATE /bigobj)
+  endif()
+  # The whole career played without the game, saved and loaded on the way, and what every challenge pays (research/CAREER_STORY.md 49)
+  add_executable(skate3_career_walk career_walk.cpp)
+  target_link_libraries(skate3_career_walk PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
+  target_compile_definitions(skate3_career_walk PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  if(MSVC)
+    target_compile_options(skate3_career_walk PRIVATE /bigobj)
   endif()
   if(SKATE3_GAME_DATA_DIR AND EXISTS "${SKATE3_GAME_DATA_DIR}/big/db.big")
     add_test(NAME challenge_db_retail COMMAND skate3_challenge_db_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
@@ -428,10 +435,55 @@ if(TARGET skate3_missions)
     # spot takes nothing.
     add_test(NAME challenge_bridge_domination_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" dom_dwtn_01 --session 2 --skate 400:1000:spot_1_volume_1 --rival 450:1:1:1500 --skate 500:2000:spot_1_volume_1 --skate 600:900:spot_2_volume_1 --wipeout 620 --skate 700:800:spot_6_volume_1 --rival 800:1:2:700 --frames 11600 --expect won WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_domination_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" dom_dwtn_01 --session 2 --skate 400:1000:spot_1_volume_1 --skate 600:900:spot_2_volume_1 --wipeout 620 --rival 700:1:3:300 --rival 800:1:4:300 --frames 11600 --expect lost WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-    if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
-      add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # races, nothing forced (research/RACES.md): first in time, first but late, second, out of time; then a team race that the
+    # player's team wins 8 to 7 with the player second, and loses 6 to 9 with the player third
+    add_test(NAME challenge_bridge_race_killed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --goto 900:racegate_FINISH --choice 1500:continue --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_owned COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --frames 5200 --goto 4400:racegate_FINISH --choice 4900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --rider 900:1:racegate_FINISH --goto 1000:racegate_FINISH --choice 1600:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_timeout COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --frames 12500 --choice 11800:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_team_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_univ_02 --rider 900:3:race_univ_02_racegate_FINISH --goto 1000:race_univ_02_racegate_FINISH --choice 1700:continue --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_team_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_univ_02 --rider 900:3:race_univ_02_racegate_FINISH --rider 950:4:race_univ_02_racegate_FINISH --goto 1000:race_univ_02_racegate_FINISH --choice 1700:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # the travel challenges: a teleporter ridden into, signed up for and confirmed; the same declined; the goto ridden into
+    add_test(NAME challenge_bridge_teleport_yes COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" tele_sksc_01 --trace --frames 300 --goto 10:away --goto 60:tele_sksc_01 --press 120:sign-up --press 180:yes WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_teleport_yes PROPERTIES PASS_REGULAR_EXPRESSION "Teleport.ToWorldFileLocation\\(0.*missing natives=0")
+    add_test(NAME challenge_bridge_teleport_no COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" tele_sksc_01 --trace --frames 300 --goto 10:away --goto 60:tele_sksc_01 --press 120:sign-up --press 180:no WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_teleport_no PROPERTIES PASS_REGULAR_EXPRESSION "wait_for_confirmation -> wait_for_teleport_volume" FAIL_REGULAR_EXPRESSION "ToWorldFileLocation")
+    add_test(NAME challenge_bridge_goto COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" goto_ind_01 --goto 100:away --goto 200:goto --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== own the spot ==== every spot skated through its own objective (one point short, then the Kill It target), its goal and
+    # target on screen; every Spot Battle played to its end by two auto-players
+    add_test(NAME challenge_bridge_own_the_spots COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --all --only ots_ WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== contests ==== whole contests won and lost by what the player lands (no forced objective); the contestants score their own lines
+    foreach(contest street_univ_01 vert_univ_01)
+      add_test(NAME challenge_bridge_${contest}_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ${contest} --contest 60000 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+      add_test(NAME challenge_bridge_${contest}_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ${contest} --contest 100 --frames 80000 --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    endforeach()
+    # (vert_univ_04, a timed run: the points count only when he reaches the end of the path; street_dwtn_01: its volumes are in a misspelt group)
+    add_test(NAME challenge_bridge_vert_univ_04_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" vert_univ_04 --contest 60000 --goto 3000:spotvolume_010 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_street_dwtn_01_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" street_dwtn_01 --contest 60000 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # (vert_mmcp_01: second in a round of three solo runs, first in the jam after it: a tie for the most points is a win)
+    add_test(NAME challenge_bridge_vert_mmcp_01_tie COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" vert_mmcp_01 --contest 1760 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== mission characters ==== Goofy vs Regular: a goofy player's team is the goofy list, the opponents the regular one
+    add_test(NAME challenge_bridge_goofy_vs_regular COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" street_indu_03 --goofy --frames 60
+             --expect-ai "1:busenitz_contests|kalis_contest|koston_contests" --expect-ai "2:busenitz_contests|kalis_contest|koston_contests"
+             --expect-ai 3:cole_contests --expect-ai 4:reynolds_contest --expect-ai 5:lizardking_contests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every character of a challenge or cutscene builds from the game files
+      add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" --build "${CMAKE_SOURCE_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()
+    foreach(_walk "owned" "yes;--yes" "killed_reloaded;--killed;--yes;--reload;1" "random_reloaded;--order;7;--reload;10" "rewards;--rewards")
+      list(POP_FRONT _walk _walk_name)
+      add_test(NAME career_walk_${_walk_name} COMMAND skate3_career_walk "${SKATE3_GAME_DATA_DIR}" ${_walk} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    endforeach()
   endif()
+  add_executable(skate3_race_progress_tests race_progress_tests.cpp) # the race standings (viewer/examples/race_progress.hpp)
+  target_link_libraries(skate3_race_progress_tests PRIVATE skate3_missions)
+  if(MSVC)
+    target_compile_options(skate3_race_progress_tests PRIVATE /W4 /WX /permissive-)
+  endif()
+  add_test(NAME race_progress_tests COMMAND skate3_race_progress_tests)
+# race_routes.hpp on the retail data: every opponent of every race reaches the finish in time
+add_executable(skate3_race_routes_tests race_routes_tests.cpp)
+target_link_libraries(skate3_race_routes_tests PRIVATE skate3_challenge skate3_assets skate3_anim_host skate3_core)
+add_test(NAME race_routes_finish COMMAND skate3_race_routes_tests "${SKATE3_GAME_DATA_DIR}")
   # ==== saves ==== the port's career <-> SKATER.P (viewer/examples/career_save.hpp)
   add_executable(skate3_career_save_tests career_save_tests.cpp)
   target_link_libraries(skate3_career_save_tests PRIVATE skate3_missions skate3_assets)

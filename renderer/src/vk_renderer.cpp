@@ -361,10 +361,18 @@ struct VulkanRenderer::Impl {
         std::int32_t previous = -1;
         std::uint64_t previous_t = 0;
         bool any = false;
+        // in the order they were written (the characters' marks sit around the map's blends), so each span is from the mark before it
+        std::array<std::pair<std::uint64_t, std::uint32_t>, pass_marks> order{};
+        std::size_t marks = 0;
         for (std::uint32_t n = 0; n < pass_marks; ++n) {
             if (!written[n]) continue;
             std::uint64_t t = 0;
             if (vkGetQueryPoolResults(device, passes_pool, frame * pass_marks + n, 1, sizeof t, &t, sizeof t, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) continue;
+            order[marks++] = {t, n};
+        }
+        std::sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(marks));
+        for (std::size_t k = 0; k < marks; ++k) {
+            const auto [t, n] = order[k];
             if (previous >= 0) { passes_ms[n] += static_cast<double>(t - previous_t) * static_cast<double>(limits.timestampPeriod) * 1e-6; passes_from[n] = static_cast<std::uint32_t>(previous); }
             previous = static_cast<std::int32_t>(n);
             previous_t = t;
@@ -581,6 +589,7 @@ struct VulkanRenderer::Impl {
     std::array<VkDrawIndexedIndirectCommand*, frames_in_flight> map_indirect_mapped{};
     std::vector<BlendTriangle> visible_blend_scratch;
     std::uint32_t map_blend_drawn = 0;  // indices in this frame's sorted_blend buffer
+    std::size_t map_blend_behind = 0;   // of those, the ones not in front of the skater (sort_blend_triangles)
     bool multi_draw_indirect = false;   // VkPhysicalDeviceFeatures::multiDrawIndirect enabled
     VkPhysicalDeviceFeatures physical_features{}; // what the device supports (queried at creation)
     bool map_islands = false;           // the clusters are TU3 islands (island sidecar), else HOST blocks
@@ -3392,7 +3401,7 @@ struct VulkanRenderer::Impl {
         map_residency = {}; residency_frame = {}; map_residency_on = false; world_shadow_resident.clear();
         actor_instance_runs.clear(); actor_excluded_scene.clear(); for (auto& t : actor_excluded_tile) t.clear();
         map_opaque_visible = {}; map_blend_visible = {};
-        map_blend_drawn = 0; map_islands = false;
+        map_blend_drawn = 0; map_blend_behind = 0; map_islands = false;
         destroy(map_vertices);
         ++map_geometry_generation; world_shadow_kept.valid = false; // ==== performance ==== the world shadow map's geometry
         destroy(prop_vertices); destroy(prop_indices);
@@ -4056,7 +4065,7 @@ struct VulkanRenderer::Impl {
             map_islands = data.island_clusters != 0;
             map_curtains = data.curtains;
             actor_instance_runs = data.actor_instances;
-            map_blend_drawn = data.map_blend_count;
+            map_blend_behind = map_blend_drawn = data.map_blend_count;
             const VkDeviceSize indirect_size = std::max<std::size_t>(map_opaque_clusters.size(), 1) * sizeof(VkDrawIndexedIndirectCommand);
             for (std::uint32_t f = 0; f < frames_in_flight; ++f) {
                 map_indirect[f] = make_buffer(indirect_size, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
@@ -4784,7 +4793,7 @@ struct VulkanRenderer::Impl {
     void report_checkpoints(const char* where) {
         if (!get_checkpoint_data) return;
         static constexpr const char* names[] = {"frame begin", "shadow cascades", "world shadow", "ribbon pre-mark", "scene begin",
-                                                "map opaque", "props", "map blend", "DMO ghost", "park foreground", "skater", "board",
+                                                "map opaque", "props", "map blend", "DMO ghost", "park foreground", "characters", "characters see-through",
                                                 "collision / debug lines", "ribbons", "gizmo", "labels", "scene end (marks, edge)",
                                                 "bloom / post effects", "UI", "present", "frame end"};
         std::uint32_t count = 0;
@@ -4969,7 +4978,10 @@ struct VulkanRenderer::Impl {
                                                  blend_triangles.begin() + (r.first + r.count) / 3);
                 candidates = visible_blend_scratch;
             }
-            const auto sorted = sort_blend_triangles(candidates, p.view_projection);
+            const auto& vp = p.view_projection;
+            const auto& skater = p.skater_middle; // (known with the dynamic shadows on)
+            const float skater_w = skater[3] > 0.f ? vp[3] * skater[0] + vp[7] * skater[1] + vp[11] * skater[2] + vp[15] : -INFINITY;
+            const auto sorted = sort_blend_triangles(candidates, vp, &map_blend_behind, skater_w);
             map_blend_drawn = static_cast<std::uint32_t>(sorted.size());
             Buffer& b = sorted_blend[frame];
             void* mapped = nullptr;
@@ -5405,6 +5417,7 @@ struct VulkanRenderer::Impl {
                     vkCmdDrawIndexed(cb, run.count, 1, run.first, vertex_offset, 0);
                 }
             };
+            const DynamicPropRanges pr = prop_ranges; // clamped to the uploaded count
             if (p.show_map) {
                 checkpoint(5);
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_opaque_pipeline);
@@ -5426,7 +5439,6 @@ struct VulkanRenderer::Impl {
                         r = end;
                     }
                 }
-                const DynamicPropRanges pr = prop_ranges; // clamped to the uploaded count
                 { // HOST diagnostic (SKATE3_DMO_DRAW_TRACE=1): the props' draw counts whenever they differ from the frame before
                     static const bool trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_DMO_DRAW_TRACE") == 0 && v && *v != '0'; std::free(v); return on; }();
                     static std::array<std::uint32_t, 7> last{~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
@@ -5454,14 +5466,68 @@ struct VulkanRenderer::Impl {
                     vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
                     vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                 }
-                // Camera-dependent stable far-to-near blended triangles (presentation approximation).
-                checkpoint(7);
-                if (map_blend_indices) {
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_blend_pipeline);
-                    vkCmdBindIndexBuffer(cb, sorted_blend[frame].buffer, 0, VK_INDEX_TYPE_UINT32);
-                    if (map_blend_drawn) vkCmdDrawIndexed(cb, map_blend_drawn, 1, 0, 0, 0);
-                    vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+            }
+            // Indices [first, end) of the map's sorted blended triangles (camera-dependent stable far-to-near order, a presentation
+            // approximation), unculled (map.frag drops the culled materials' back faces).
+            const auto map_blend = [&](std::size_t first, std::size_t end) {
+                if (!p.show_map || !map_blend_indices || end <= first) return;
+                vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
+                vkCmdBindIndexBuffer(cb, sorted_blend[frame].buffer, 0, VK_INDEX_TYPE_UINT32);
+                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_blend_pipeline);
+                vkCmdPushConstants(cb, map_layout, stages, 0, sizeof map_push, &map_push);
+                vkCmdDrawIndexed(cb, static_cast<std::uint32_t>(end - first), 1, static_cast<std::uint32_t>(first), 0, 0);
+                vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+            };
+            // The actor / board ranges (the skater model's materials: character programs) use the character variant's pipelines. Two goes:
+            // `solid` what writes depth (the opaque ranges, cac_alpha), then the see-through rest (hair included).
+            const auto characters = [&](bool solid) {
+                PushConstants char_push = map_push;
+                const auto use = [&](VkPipeline pipeline) {
+                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                    vkCmdPushConstants(cb, map_layout, stages, 0, sizeof char_push, &char_push);
+                };
+                const auto actor = [&](const auto& runs, const auto& draw) { // runs: opaque ranges with TU3's cull state; draw: (count, first)
+                    const std::uint32_t depth_n = char_blend_depth_pipeline ? actor_blend_depth_indices : 0u; // cac_alpha first, with depth write
+                    if (solid) {
+                        use(char_opaque_pipeline);
+                        if (actor_opaque_indices) runs(actor_opaque_runs);
+                        if (depth_n) { use(char_blend_depth_pipeline); draw(depth_n, actor_blend_first); }
+                        return;
+                    }
+                    if (actor_blend_indices > depth_n) { use(char_blend_pipeline); draw(actor_blend_indices - depth_n, actor_blend_first + depth_n); }
+                    if (actor_hair_indices)
+                        for (const VkPipeline faces : {hair_back_faces, hair_front_faces}) { use(faces); draw(actor_hair_indices, actor_hair_first); }
+                };
+                if (p.show_skater && !p.board_stream_includes_actor) {
+                    vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
+                    std::memcpy(char_push.view_projection, p.skater_view_projection.data(), sizeof char_push.view_projection);
+                    actor([&](const auto& runs) { draw_opaque(runs, 0); }, [&](std::uint32_t count, std::uint32_t first) { vkCmdDrawIndexed(cb, count, 1, first, 0, 0); });
                 }
+                if (!p.show_board) return;
+                vkCmdBindVertexBuffers(cb, 0, 1, dynamic_board ? &board_vertices[frame].buffer : &map_vertices.buffer, &zero);
+                std::memcpy(char_push.view_projection, p.board_view_projection.data(), sizeof char_push.view_projection);
+                // The stream's ranges without the living-world instances left out this frame (actor_excluded_scene).
+                const auto stream = [&](std::uint32_t count, std::uint32_t first) {
+                    for_each_unexcluded(first, count, actor_excluded_scene, [&](std::uint32_t f, std::uint32_t n) { vkCmdDrawIndexed(cb, n, 1, f, board_base, 0); });
+                };
+                const auto stream_runs = [&](const std::vector<CullRun>& runs) {
+                    for (const CullRun& run : runs) {
+                        vkCmdSetCullMode(cb, run.cull_back ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
+                        stream(run.count, run.first);
+                    }
+                };
+                if (solid && board_opaque_indices) { use(char_opaque_pipeline); stream_runs(board_opaque_runs); }
+                if (!solid && board_blend_indices) { use(char_blend_pipeline); stream(board_blend_indices, board_blend_first); }
+                if (p.board_stream_includes_actor && !p.board_vertices.empty()) actor(stream_runs, stream);
+            };
+            // The map's blended triangles write no depth (a parked car's tyres with their alpha edge, glass, water), so they draw after what
+            // the characters write depth with and cover what is behind them. The characters' see-through parts write none either: they go
+            // between the blends behind the skater (his hair in front of a shop window) and those in front.
+            checkpoint(10);
+            characters(true);
+            checkpoint(7);
+            map_blend(0, map_blend_behind);
+            if (p.show_map) {
                 // ==== DMO ghost ==== open-world DMOs fading with distance (`ghost` 0xEFCD14BE, DynamicPropRanges [ghost_first,
                 // highlight_first); 0x827C1188, research/park_editor/remaining.md 6.2.5): a two-pass technique, so 0x827FAF50 draws it
                 // after every single-pass key (the world): pass 0 depth only, then pass 1 blended with the usual depth test (pc.mode.w = 1:
@@ -5485,10 +5551,16 @@ struct VulkanRenderer::Impl {
                     vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
                     vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                 }
+            }
+            checkpoint(11);
+            characters(false);
+            map_blend(map_blend_behind, map_blend_drawn);
+            if (p.show_map) {
                 // skate.Park `foreground` (item states 3 / 4, techniques 0xDE8E9032 / 0x1202B885; both ranges): pass 0 depth ALWAYS with
                 // depth write (8307DDB0 / 8307DDB8), pass 1 the usual LESSEQUAL test with write (8307DDB4 / 8307DDBC), the effect's
                 // rasterizer (map.frag drops the culled materials' back faces), opaque. INFERRED: the order relative to the world (TU3's
-                // technique keeps the entity's sort layer, 827A5A78; research/park_editor/remaining.md 6.2.2); the port draws it after.
+                // technique keeps the entity's sort layer, 827A5A78; research/park_editor/remaining.md 6.2.2); the port draws it last, over
+                // the glass and the characters too, as its stencil mark covers its whole silhouette.
                 checkpoint(9);
                 if (prop_indices.count && prop_vertices.count && prop_indices.count > pr.foreground_first && park_foreground_pipeline) {
                     const std::uint32_t n = prop_indices.count - pr.foreground_first;
@@ -5503,72 +5575,6 @@ struct VulkanRenderer::Impl {
                     vkCmdDrawIndexed(cb, n, 1, pr.foreground_first, 0, 0);
                     vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
                     vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
-                }
-            }
-            // The actor / board ranges (the skater model's materials: character programs) use the character variant's pipelines.
-            checkpoint(10);
-            if (p.show_skater && !p.board_stream_includes_actor) {
-                std::memcpy(map_push.view_projection, p.skater_view_projection.data(), sizeof map_push.view_projection);
-                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_opaque_pipeline);
-                vkCmdPushConstants(cb, map_layout, stages, 0, sizeof map_push, &map_push);
-                if (actor_opaque_indices) draw_opaque(actor_opaque_runs, 0);
-                if (actor_blend_indices) {
-                    const std::uint32_t depth_n = char_blend_depth_pipeline ? actor_blend_depth_indices : 0u; // cac_alpha first, with depth write
-                    if (depth_n) {
-                        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_blend_depth_pipeline);
-                        vkCmdDrawIndexed(cb, depth_n, 1, actor_blend_first, 0, 0);
-                    }
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_blend_pipeline);
-                    if (actor_blend_indices > depth_n) vkCmdDrawIndexed(cb, actor_blend_indices - depth_n, 1, actor_blend_first + depth_n, 0, 0);
-                }
-                if(actor_hair_indices) {
-                    vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,hair_back_faces);
-                    vkCmdDrawIndexed(cb,actor_hair_indices,1,actor_hair_first,0,0);
-                    vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,hair_front_faces);
-                    vkCmdDrawIndexed(cb,actor_hair_indices,1,actor_hair_first,0,0);
-                }
-            }
-            checkpoint(11);
-            if (p.show_board) {
-                if (dynamic_board) vkCmdBindVertexBuffers(cb, 0, 1, &board_vertices[frame].buffer, &zero);
-                std::memcpy(map_push.view_projection, p.board_view_projection.data(), sizeof map_push.view_projection);
-                vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_opaque_pipeline);
-                vkCmdPushConstants(cb, map_layout, stages, 0, sizeof map_push, &map_push);
-                // The stream's ranges without the living-world instances left out this frame (actor_excluded_scene).
-                const auto stream = [&](std::uint32_t count, std::uint32_t first) {
-                    for_each_unexcluded(first, count, actor_excluded_scene, [&](std::uint32_t f, std::uint32_t n) { vkCmdDrawIndexed(cb, n, 1, f, board_base, 0); });
-                };
-                const auto stream_runs = [&](const std::vector<CullRun>& runs) {
-                    for (const CullRun& run : runs) {
-                        vkCmdSetCullMode(cb, run.cull_back ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
-                        stream(run.count, run.first);
-                    }
-                };
-                if (board_opaque_indices) stream_runs(board_opaque_runs);
-                if (board_blend_indices) {
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_blend_pipeline);
-                    vkCmdPushConstants(cb, map_layout, stages, 0, sizeof map_push, &map_push);
-                    stream(board_blend_indices, board_blend_first);
-                }
-                if (p.board_stream_includes_actor && !p.board_vertices.empty()) {
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_opaque_pipeline);
-                    vkCmdPushConstants(cb, map_layout, stages, 0, sizeof map_push, &map_push);
-                    if (actor_opaque_indices) stream_runs(actor_opaque_runs);
-                    if (actor_blend_indices) {
-                        const std::uint32_t depth_n = char_blend_depth_pipeline ? actor_blend_depth_indices : 0u; // cac_alpha first, with depth write
-                        if (depth_n) {
-                            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_blend_depth_pipeline);
-                            stream(depth_n, actor_blend_first);
-                        }
-                        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, char_blend_pipeline);
-                        if (actor_blend_indices > depth_n) stream(actor_blend_indices - depth_n, actor_blend_first + depth_n);
-                    }
-                    if(actor_hair_indices) {
-                        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,hair_back_faces);
-                        stream(actor_hair_indices, actor_hair_first);
-                        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,hair_front_faces);
-                        stream(actor_hair_indices, actor_hair_first);
-                    }
                 }
             }
         }
