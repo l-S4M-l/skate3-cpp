@@ -20,34 +20,21 @@
 
 namespace skate3::viewer {
 
-// Tricks.DidSpecificTrickGroup membership (challenge_trick_group): a trick collection belongs to a group when it,
-// or one of its scoring_trick ancestors, is a member of that group or of any descendant group. The descendant rule
-// follows the data (e.g. "grinds" has no own members, its child "just_slides" lists the slides); INFERRED.
+// Tricks.DidSpecificTrickGroup membership (challenge_trick_group). RECOVERED 0x82D58320: a trick belongs to a group when that very
+// scoring_trick key is a member of the group or of any descendant group (828DA3E0); the trick's own ancestors do not count.
 class TrickGroups {
 public:
     void build(const assets::ScoringVault& v) {
-        std::map<std::string, std::string> trick_parent;
-        for (const auto& t : v.tricks) trick_parent[t.collection] = t.parent;
-        std::map<std::string, std::set<std::string>> direct; // member collection -> groups listing it (with ancestors)
+        groups_.clear();
         for (const auto& [name, g] : v.trick_groups)
             for (const auto& member : g.members) {
                 std::string group = name;
                 for (int depth = 0; !group.empty() && depth < 32; ++depth) {
-                    direct[member].insert(group);
+                    groups_[member].insert(group);
                     const auto it = v.trick_groups.find(group);
                     group = it == v.trick_groups.end() ? std::string() : it->second.parent;
                 }
             }
-        groups_.clear();
-        for (const auto& t : v.tricks) {
-            auto& out = groups_[t.collection];
-            std::string c = t.collection;
-            for (int depth = 0; !c.empty() && depth < 32; ++depth) {
-                if (const auto it = direct.find(c); it != direct.end()) out.insert(it->second.begin(), it->second.end());
-                const auto p = trick_parent.find(c);
-                c = p == trick_parent.end() ? std::string() : p->second;
-            }
-        }
         group_count_ = v.trick_groups.size();
     }
     const std::set<std::string>& of(const std::string& trick_collection) const {
