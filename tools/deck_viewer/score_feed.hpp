@@ -79,6 +79,13 @@ struct MissionTelemetry {
     bool air_finished = false;                             // air reward banked this tick (mAirFinished)
     float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
     std::optional<float> sequence_points;                  // banked points of a sequence that finished this tick
+    // The sequence that ended this tick as the challenge scripts read it (cMsgSequenceComplete 82DF0F7C, Trick.GetNumTrickType,
+    // Trick.GetCompletedSequenceGrindDistance), also when a bail / runout (`sequence_wiped`) or a teleport (`sequence_marker`)
+    // ended it; `sequence_completed` is only a landed one.
+    bool sequence_ended = false, sequence_wiped = false, sequence_marker = false;
+    int sequence_tricks = 0;
+    std::array<std::int8_t, scoring::kTrickTypeCount> sequence_types{};
+    float sequence_grind = 0;
 };
 
 class ScoreFeed {
@@ -264,7 +271,16 @@ public:
             was_in_air_ = in_air;
         }
         for (const auto& e : module_->events()) {
-            if (e.type == scoring::EventType::sequence_finished && !e.tap && !teleport) { telemetry_.sequence_completed = true; telemetry_.sequence_points = e.value; }
+            if (e.type == scoring::EventType::sequence_finished) {
+                telemetry_.sequence_ended = true;
+                telemetry_.sequence_wiped = e.tap;
+                telemetry_.sequence_marker = teleport;
+                telemetry_.sequence_completed = !e.tap && !teleport;
+                if (telemetry_.sequence_completed) telemetry_.sequence_points = e.value; // (a bail or a teleport ends it with 0)
+                telemetry_.sequence_tricks = s.finished.sequence_total;
+                telemetry_.sequence_types = s.finished.sequence_types;
+                telemetry_.sequence_grind = s.finished.sequence_grind;
+            }
             if (e.type == scoring::EventType::air_rewarded) {
                 telemetry_.air_finished = true;
                 telemetry_.air_spin_degrees = std::fabs(180.f * static_cast<float>(s.finished.air_spin_180));
