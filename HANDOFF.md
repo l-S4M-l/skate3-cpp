@@ -4,7 +4,7 @@ PHYSICS PARITY WITH THE REAL GAME (2026-12-22, from the Community Edition 98b6dd
   ground heading at take-off (the CE's truck-drive-lag branch, which the rest builds on); then the landing velocity, take-off reckoning and
   spin, pump / crouch, manual ground frame, reverts, arm layer hold, run-out clip.
 - Left out: CE-only lines beside them (Realistic Mod gravity, demos, TAS, online, cheats, trick packs and their tests).
-- Checked: ten recorded lines replayed free in hidden runs against TU3: ticks in another state 301 -> 4, every air equal to the CE's. ctest 227 / 227
+- Checked: ten recorded lines replayed free in hidden runs against TU3: ticks in another state 301 -> 4, every air equal to the CE's but one: N1 62 Hz 8 ms, last air lands 429 (CE 428, TU3 431). ctest 227 / 227
   (-E world_query_candidate). `anim_input_rust_parity` compared with the Rust port, which overwrites GestureSpeed: the test now puts TU3's rule
   into the reference, and all 235,836 lines are equal again (the CE has no reference files and skips that test; its copy is not changed).
 - Not checked: feel by hand, the career, the replay editor with recordings from before.
