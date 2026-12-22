@@ -575,14 +575,14 @@ void target_static_skater(DeckLab& lab) {
 // above him at his own X / Z. Measured in X / Z only, that hidden board counted as "beside him": the DMO census (cull radius 100 m in
 // 3-D) and the living world culled every DMO and pedestrian, the DMO census spawned them again by X / Z, and they flashed every 4th
 // tick until he got back on (the user's "DMOs flash", dmo-frame-drops 2026-11-17).
-struct LocalSkater{std::array<float,3> position,velocity;};
+struct LocalSkater{std::array<float,3> position,velocity;bool away=false;}; // away: the skater's own body (not beside the board)
 LocalSkater local_skater(DeckLab& lab){
     const auto& d=lab.body();
     LocalSkater s{{f(d[4]),f(d[5]),f(d[6])},{f(d[8]),f(d[9]),f(d[10])}};
 #if defined(SKATE3_HAS_SKATER_DRIVES)
     if(const auto* sk=lab.skater()){const std::array<float,3> feet{f(sk->com.centre_of_mass[0]),f(sk->com.centre_of_mass[1])-.9f,f(sk->com.centre_of_mass[2])};
         if(std::isfinite(feet[0])&&std::isfinite(feet[1])&&std::isfinite(feet[2])&&std::hypot(feet[0]-s.position[0],feet[1]-s.position[1],feet[2]-s.position[2])>1.5f)
-            s={feet,{f(sk->com.velocity[0]),f(sk->com.velocity[1]),f(sk->com.velocity[2])}};}
+            s={feet,{f(sk->com.velocity[0]),f(sk->com.velocity[1]),f(sk->com.velocity[2])},true};}
 #endif
     return s;
 }
@@ -15375,8 +15375,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto& d=lab.body();mission_host->place_photographer({f(d[4]),f(d[5]),f(d[6])},std::atan2(f(d[24]),f(d[26])));}
 #endif
                     if(place_photographer){}
-                    else if(((lb&&b&&!dropper_b_held)||test_open)&&menu&&menu->park_edit().world_spawner&&menu->park_edit().sim)
-                        world_spawner::request_entry(); // ==== world spawner ==== the phone's edit entry outside a park: flow message 122 (8270A5F0)
+                    else if(((lb&&b&&!dropper_b_held)||test_open)&&menu&&menu->park_edit().world_spawner&&menu->park_edit().sim){
+                        menu->queue_fe_sound(0xF338B735u); // the phone's edit entry (826682B0 mask 64) sounds first (user 2026-12-20: "theres a sound when you open object dropper thats missing")
+                        world_spawner::request_entry();} // ==== world spawner ==== the phone's edit entry outside a park: flow message 122 (8270A5F0)
                     else if(((lb&&b&&!dropper_b_held)||test_open)&&menu&&dropper_blocked)
                         std::cout<<"DROPPER not opened: the challenge disabled it (DisableObjectDropper)"<<'\n'; // ==== career story ==== events 60 / 61
                     else if(((lb&&b&&!dropper_b_held)||test_open)&&menu){
@@ -15384,6 +15385,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // flow 121 -> PushState(53), fe.md 7); the DMO catalogue is the HOST object dropper's, for a park without the editor
                         if(!park_session::live)menu->set_dropper_catalog(dropper_catalog_store);
                         menu->park_edit().world_spawner=!menu_options.crossbar_mode.ends_with("Park"); // open world: the movie's world-spawner mode
+                        menu->queue_fe_sound(0xF338B735u); // (826682B0 mask 64: the edit entry's sound, then flow 121 / 122)
                         std::cout<<(menu->open_object_dropper()?"DROPPER menu opened (LB + B)":"DROPPER menu unavailable")<<'\n';}
                     dropper_b_held=b;
                 }
@@ -16789,7 +16791,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     spawner_pad.bRightTrigger=std::max(spawner_pad.bRightTrigger,menu_test_pad.rt);}
                 world_spawner::trace=!menu_inputs.empty(); // the controls tests' evidence (park_editor::trace_controls)
                 const skate3::viewer::frame_profile::Scope profile_spawner(skate3::viewer::frame_profile::spawner); // HOST diagnostic
-                world_spawner::tick(viewer,*menu,{{f(d[4]),f(d[5]),f(d[6])},{f(d[24]),f(d[25]),f(d[26])},{f(d[8]),f(d[9]),f(d[10])},spawner_pad,
+                // (user 2026-12-20: "if you dont got your board in your hand or on it you cant open object dropper") flow 122's UI input device is
+                // the local Actor (vt+0x10 / +0x14 / +0x18, Actor::GetVelocity 82592940): the skater, not a board left behind. The board's body
+                // kept rolling after a runout (no stop within 4 s) or, 30 m away, was hidden 1000 m up (no start spot): nothing opened.
+                const auto who=local_skater(lab);std::array<float,3> facing{f(d[24]),f(d[25]),f(d[26])};
+                if(who.away){const auto r=mat_of(roots.animation_to_world);const float n=std::sqrt(r[8]*r[8]+r[9]*r[9]+r[10]*r[10]);if(n>1e-6f)facing={r[8]/n,r[9]/n,r[10]/n};} // the skater's own At axis (the matrix carries his size)
+                world_spawner::tick(viewer,*menu,{who.position,facing,who.velocity,spawner_pad,
                                                   options.screenshot?1.0/60.0:frame_seconds,steps/60.0});
             }
             if(menu)menu->replay_trace_=replay_trace; // also the BACK_REPLAY refusals while the editor is closed
