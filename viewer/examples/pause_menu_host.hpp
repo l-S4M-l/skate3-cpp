@@ -946,6 +946,7 @@ public:
         replay_rec_.capture(time,cut,snapshot,joints,camera,hips,actors_from);
         replay_model_.seconds=replay_rec_.seconds();
     }
+    void clear_replay(){replay_rec_.clear();replay_model_.seconds=0.0;}
     bool replay_active()const{return replay_screen_&&replay_screen_->is_open();}
     // ==== career story ==== the recording under a highlight reel's scenes (the game replays the run, main.cpp): its last
     // presentation time, and the presentation at a time (clamped to the recording)
@@ -982,7 +983,7 @@ public:
         if(has_pad)pad={g.wButtons,g.bLeftTrigger,g.bRightTrigger,g.sThumbLX,g.sThumbLY,g.sThumbRX,g.sThumbRY};
         if(!replay_pad_seeded_){replay_screen_->hold_buttons(pad);replay_pad_seeded_=true;} // the button that opened it (Back / A) is still down
         replay_screen_->pad(pad,seconds);
-        if(replay_exit_){replay_exit_=false;replay_rec_.clear();replay_model_.seconds=0.0;if(pause_fe->active())pause_fe->toggle();return;} // Flow 145, ResetSystem
+        if(replay_exit_){replay_exit_=false;clear_replay();if(pause_fe->active())pause_fe->toggle();return;} // Flow 145, ResetSystem
         if(replay_rec_.empty())return;
         const auto& take=replay_screen_->take();
         const auto s=replay_rec_.sample(replay_rec_.first()+take.param*take.length);

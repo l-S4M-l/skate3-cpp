@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <optional>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -186,10 +187,12 @@ std::array<Mat4, 7> board_skin_poses(const assets::SkaterModel::BoardRig&,
     float truck_rest_height, std::array<float, 2> steering,
     float wobble_tilt = 0.f, float wobble_squish = 0.f);
 
-// Map (not actor) blended triangles with their centres, for per-frame sorting.
-struct BlendTriangle { std::array<std::uint32_t, 3> indices; Vec3 centre; };
+// Map (not actor) blended triangles with their centres, for per-frame sorting. `reach`: the farthest corner from the centre.
+struct BlendTriangle { std::array<std::uint32_t, 3> indices; Vec3 centre; float reach = 0.f; };
 std::vector<BlendTriangle> build_blend_triangles(const VisualMapData&);
-// Presentation approximation: stable far-to-near clip-W order, never a native scheduler claim.
-std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle>, const std::array<float, 16>& view_projection);
+// Presentation approximation: stable far-to-near clip-W order, never a native scheduler claim. The triangles wholly nearer than the
+// skater (`skater_w`, his clip W) come last; `behind`: the index count before them.
+std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle>, const std::array<float, 16>& view_projection,
+                                                std::size_t* behind = nullptr, float skater_w = -INFINITY);
 
 } // namespace skate3::render

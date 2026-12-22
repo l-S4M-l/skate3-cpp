@@ -1,6 +1,7 @@
 // HOST input (Windows): the game's pads. See include/skate3/input/pad_manager.hpp.
 #include "skate3/input/pad_manager.hpp"
 #include "skate3/io/long_path.hpp"
+#include "skate3/io/plain_name.hpp"
 
 #include "skate3/input/hid.hpp"
 
@@ -490,7 +491,7 @@ std::string config_signature(const std::filesystem::path& dir) {
         std::error_code e;
         const auto time = skate3::io::last_write_time(it->path(), e).time_since_epoch().count();
         const auto size = skate3::io::file_size(it->path(), e);
-        out += it->path().generic_string() + '|' + std::to_string(time) + '|' + std::to_string(e ? 0 : size) + '\n';
+        out += skate3::io::name_text(it->path()) + '|' + std::to_string(time) + '|' + std::to_string(e ? 0 : size) + '\n';
     }
     return out;
 }
