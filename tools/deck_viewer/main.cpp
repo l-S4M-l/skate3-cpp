@@ -7093,6 +7093,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             case PS::Teleporting: // ==== wipeout ==== Enter 82D431D8 (the lifecycle flags; Exit is the empty leaf)
                 teleport_702.enter();++wipeout_teleports;
                 std::cout<<"WIPEOUT tick "<<lab.ticks()<<": enter Teleporting from "<<rf::state_value(old)<<" (State69 -> Processed2472 bit 18)\n";
+                // ==== plants ==== (user 2026-12-19: "he handplants then goes to his marker then it like spawns him back to the hand plant") a hand
+                // plant launched before the teleport (PhysicsGround's launch, then a bail: the HandPlant state never entered, so its Exit reset never
+                // ran) kept its launch bit and anchor, and the first ground tick after the respawn entered HandPlant toward the old coping. HOST:
+                // the teleport drops it, as leaving HandPlant does (82D62F20) plus the IK and direction hint.
+                if(plants&&(plants->handplant.flags&0x8000'0000u)!=0u){plants->handplant.full_reset();std::cout<<"PLANTS tick "<<lab.ticks()<<": the hand plant launched before the teleport dropped\n";}
                 break;
 #endif
             case PS::SlideGround:if(slide_revert&&out)slide_enter(*out);break;   // ==== slide/revert ==== Enter 82D3A700
