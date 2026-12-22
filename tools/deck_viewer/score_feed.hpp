@@ -80,8 +80,9 @@ struct MissionTelemetry {
     float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
     std::optional<float> sequence_points;                  // banked points of a sequence that finished this tick
     // The sequence that ended this tick as the challenge scripts read it (cMsgSequenceComplete 82DF0F7C, Trick.GetNumTrickType,
-    // Trick.GetCompletedSequenceGrindDistance), also when a bail / runout (`sequence_wiped`) or a teleport (`sequence_marker`)
-    // ended it; `sequence_completed` is only a landed one.
+    // Trick.GetCompletedSequenceGrindDistance), also when a bail / runout ended it (`sequence_wiped`); `sequence_completed` is only a
+    // landed one. shortcut: `sequence_marker` (TU3: collector state 5) stays false while the teleport resets scoring before the
+    // sequence ends (INFERRED, see input()); it needs the setter of TU3's reset bit (input +2788, 0x02000000).
     bool sequence_ended = false, sequence_wiped = false, sequence_marker = false;
     int sequence_tricks = 0;
     std::array<std::int8_t, scoring::kTrickTypeCount> sequence_types{};
@@ -276,7 +277,7 @@ public:
                 telemetry_.sequence_wiped = e.tap;
                 telemetry_.sequence_marker = teleport;
                 telemetry_.sequence_completed = !e.tap && !teleport;
-                if (telemetry_.sequence_completed) telemetry_.sequence_points = e.value; // (a bail or a teleport ends it with 0)
+                if (telemetry_.sequence_completed) telemetry_.sequence_points = e.value; // (a bail ends it with 0)
                 telemetry_.sequence_tricks = s.finished.sequence_total;
                 telemetry_.sequence_types = s.finished.sequence_types;
                 telemetry_.sequence_grind = s.finished.sequence_grind;

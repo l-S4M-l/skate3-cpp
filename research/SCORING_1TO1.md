@@ -213,7 +213,7 @@ Session Spots, every DLC spot (Maloof Edge ots_mmcn_01_ol ...), S.K.A.T.E. and H
 trick banks 8 frames after its landing even into a nose manual and the turn ends with it; at Maloof Edge the manual keeps
 the combo. Skate 3 Community Edition applies it (missions ChallengeDatabase::manuals_are_connectors, set by its Party Play
 host, online round host and the career's ChallengeBridge at the challenge's start, back to true at its end; ctests
-manuals_rule_*). NOT in skate 3 cpp yet (2026-12-05): here manuals still connect in every challenge.
+manuals_rule_*). skate 3 cpp applies it too (challenge_bridge.hpp, checked 2026-12-22).
 
 ### What the challenge scripts read of a sequence (RECOVERED, 2026-12-22)
 
@@ -222,7 +222,10 @@ manuals_rule_*). NOT in skate 3 cpp yet (2026-12-05): here manuals still connect
 | Trick.GetCompletedSequenceScore, `SequenceScore` | 8283DC98 = PhysOut +108: the low word of fctidz(multiplier x scaled points), EndSequence 82DA6538: an INTEGER, the sequence with its multiplier (not the line, not the session); 0 after a bail | a fraction |
 | Trick.GetNumTrickType | 8283C938 = u8 PhysOut[5750 + type]: the ended sequence's tricks by type (82DA65E8) | guessed from group names, any air counted as a flip / grab |
 | Trick.GetCompletedSequenceGrindDistance | 8283D440 = PhysOut +220: the metres of all its grinds (82DA9B7C) | the host's own sum |
-| cMsgSequenceComplete (82DF0F7C) | sent for EVERY ended sequence: `Wipedout` true for a bail / runout (82DA44F8), `UsedSessionMarker` for a teleport; TotalTrickCount = all tricks, StoredTrickCount = the last four | only for a landed one, so a bailed attempt never counted in a spot battle |
+| cMsgSequenceComplete (82DF0F7C) | sent for EVERY ended sequence (+14626): `Wipedout` = byte +14627 is 0, a bail / runout (82DA44F8); `UsedSessionMarker` = collector state 5; TotalTrickCount = all tricks that ended (not the one a bail cuts off), StoredTrickCount = the last four | only for a landed one, so a bailed attempt never counted in a spot battle |
+
+OPEN: `UsedSessionMarker` is never true in the port. Its teleport resets scoring (INFERRED) before the sequence can end, so nothing is
+sent. TU3 resets when bit 0x02000000 of the input word +2788 is set (82DA3418); what sets that bit was not found.
 
 ### HUD clean / sketchy (TricksBackEnd, RECOVERED)
 
