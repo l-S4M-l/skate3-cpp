@@ -617,6 +617,7 @@ void Managers::bind_objectives() {
     // 0x82C61900: the pending unique trick joins the list; returns the list size.
     runtime_.bind("Objectives", "AddLastUniqueTrickToList", [this](Call& call) {
         const auto* g = group(call.pointer(1));
+        if (g && g->runtime) return call.push(static_cast<int>(g->runtime->add_last_unique_trick(g->runtime_group)));
         return call.push(g ? static_cast<int>(g->unique_tricks.size()) : 0);
     });
     // Answered by the game when it can (the objective's failure text, highlight flags, the unique-trick group); else what the
@@ -641,7 +642,12 @@ void Managers::bind_objectives() {
             for (const auto& objective : g->objectives) count += requires_highlight(objective);
         return call.push(count);
     });
-    runtime_.bind("Objectives", "IsTrackedUniqueTrickGroup", ask("Objectives.IsTrackedUniqueTrickGroup", false));
+    // RECOVERED 0x82C60630: the running challenge's local data names a unique trick group (film_univ_01, film_indu_03, film_dwtn_03).
+    runtime_.bind("Objectives", "IsTrackedUniqueTrickGroup", [this](Call& call) {
+        const auto* activity = call.activity();
+        const auto* mission = catalog_ && activity ? catalog_->find(activity->id) : nullptr;
+        return call.push(mission && mission->unique_trick_group != 0);
+    });
     // (group, index) -> the objective's NIS playback definition (a struct pointer NIS.GetPhotoNISCount reads); the game's, else nil.
     // RECOVERED (session notes photo-outro-flow.md): the objective record's HighlightDefinition, its success definition
     // (+16; the failure one, +80, with a third argument). nil when the objective has none.
@@ -687,7 +693,16 @@ void Managers::bind_hud() {
         host().request(make_request("HUD2.DeleteGroup", call));
         return 0;
     });
-    for (const char* name : {"ABDHUDClearList", "ABDHUDRefreshFilmTrickList", "DPOSetIcon", "DPOSetParams", "SetABDGestureVisible", "SetActiveGroup", "SetupDistanceHUDData",
+    // RECOVERED 0x82852730 (name, group): the film trick list is the group's unique tricks (+128), at most 40; the request carries their names.
+    runtime_.bind("HUD2", "ABDHUDRefreshFilmTrickList", [this](Call& call) {
+        auto request = make_request("HUD2.ABDHUDRefreshFilmTrickList", call);
+        request.args.resize(1);
+        if (const auto* g = group(call.pointer(2)); g && g->runtime)
+            for (const auto& trick : g->runtime->unique_tricks(g->runtime_group)) request.args.emplace_back(trick);
+        host().request(request);
+        return 0;
+    });
+    for (const char* name : {"ABDHUDClearList", "DPOSetIcon", "DPOSetParams", "SetABDGestureVisible", "SetActiveGroup", "SetupDistanceHUDData",
                              "SetupObjectiveHUDData", "Show", "ShowCentralMessage", "ShowCustomCentralMessage", "ShowModifiedCentralMessage", "ShowTrickDisplayContext",
                              "StartCountdown", "StartTimer"})
         forward("HUD2", name);

@@ -56,6 +56,15 @@ std::string lower(std::string_view text) {
     for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return out;
 }
+// The game's `points` text field (FEBackEnd 824FEA28 -> 8290E178): the whole number with a separator every three digits (the English
+// one; HOST: retail takes it from the locale).
+void fill_points(std::string& text, std::string number) {
+    constexpr std::string_view field = "{0:points}";
+    const auto at = text.find(field);
+    if (at == std::string::npos || number.empty() || number.find_first_not_of("0123456789") != std::string::npos) return;
+    for (std::size_t digits = number.size(); digits > 3; digits -= 3) number.insert(digits - 3, 1, ',');
+    text.replace(at, field.size(), number);
+}
 std::string hex16(std::uint64_t v, bool upper = true) {
     char buf[20];
     std::snprintf(buf, sizeof buf, upper ? "%016llX" : "%016llx", static_cast<unsigned long long>(v));
@@ -191,6 +200,8 @@ struct Keys {
         hints_first = 0xB053106604767956ull,                             // DoFullCompletionTest 0x82C752A8
         activation_events = 0xE73C9CF0F75A6FCDull,                       // accessor 0x82C5F9E8
         hint_objectives = 0xECAEB8E619A68AF3ull,                         // cChallengeObjective ctor 0x82C726E8
+        failure_records = 0xB69AF085F7A6D275ull,                         // the same constructor: failure objectives by reference
+        unique_trick_group = 0x70DB0D8920D16EFEull,                      // local data, getter 82C5FE60 (challenge_trick_group)
         hint_events = 0xBD96B775B855E129ull, failure_objectives = 0x40D40861DD9A6CC6ull, // Num_FailureObjectives 0x82C5FB90
         signup_extent = 0x8022BA64CB8E431Dull,                           // 82D54110 -> GenerateLocationActivityBBox
         camera_enabled = 0xA972EAEFC6C106B6ull, camera_location = 0xB4F74CB7A94FC13Bull, camera_direction = 0xD94A3802549310F3ull,
@@ -1404,6 +1415,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.reset_ai_lines_on_bail = flag("ResetAILinesOnBail");
     m.reset_ai_lines_on_session_marker = flag("ResetAILinesOnPlayerUseSessionMarker");
     m.reset_objectives_on_session_marker = flag("ResetObjectivesOnPlayerUseSessionMarker");
+    if (const auto unique = local_field(Keys::unique_trick_group); unique && !unique.value->array) m.unique_trick_group = ref_key(*unique.value, unique.value->raw);
     const auto local_text = [&](std::string_view name) { return text_of(local_field(attrib_hash64(name))); };
     m.central_complete = local_text("CentralMessageHALIDChallengeComplete");
     m.central_failed = local_text("CentralMessageHALIDChallengeFailed");
@@ -1713,6 +1725,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
                 // text slot 12, localized (export.py main: the export's strings; a DLC record: its package's first)
                 const std::string slot = heap_string(def.value->heap, be32(def.value->raw, 12));
                 o.label_hint = slot.empty() ? std::string() : language.mission_text(slot, model.package_of(def.owner));
+                // RECOVERED 82C73894: the constructor formats the text with the definition's argument (+16, "500").
+                if (def.value->raw.size() >= 20) fill_points(o.label_hint, heap_string(def.value->heap, be32(def.value->raw, 16)));
             }
         }
         if (def) o.source_record = model.id(def.owner);
@@ -1725,8 +1739,11 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // RECOVERED schema type: eTriggerActivationMode; mode 5 has sequence-begin/complete behaviour
         if (const auto mode = model.field(r, Keys::activation_mode, scope); mode && !mode.value->array && mode.value->raw.size() >= 4)
             o.trigger_activation_mode = be32(mode.value->raw, 0);
-        if (const auto on = model.field(r, Keys::evaluation_triggers, scope); on && !on.value->array && on.value->raw.size() >= 14)
-            for (std::size_t bit = 0; bit < 14; ++bit) o.evaluation_triggers |= on.value->raw[bit] == 1 ? 1u << bit : 0u;
+        if (const auto on = model.field(r, Keys::evaluation_triggers, scope); on && !on.value->array && on.value->raw.size() >= 14) {
+            o.evaluation_triggers = 0u;
+            for (unsigned bit = 0; bit < 14; ++bit)
+                if (on.value->raw[bit]) *o.evaluation_triggers |= 1u << bit;
+        }
         m.objectives.push_back(std::move(o));
     }
     // ---- objective groups (prepare_district.py:356-390)
@@ -1835,6 +1852,15 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             o.hints.push_back(std::move(hint));
         }
         if (unresolved) warn(m.id + ": Hint objective unresolved " + o.name);
+        // The failure objectives given by reference (film_indu_06) run before the inline ones (82C75490), each with its own events.
+        for (const auto key : ref_keys(model.field(r, Keys::failure_records, scope)))
+            if (const auto f = failures.find(key); f != failures.end()) {
+                missions::Objective::Failure failure;
+                failure.name = model.row_name(f->second);
+                failure.source = objective_source(model.field(f->second, Keys::objective_def, scope));
+                failure.events = events(model.field(f->second, Keys::hint_events, scope));
+                o.failures.push_back(std::move(failure));
+            } else warn(m.id + ": Failure objective unresolved " + o.name);
         // FailureObjectives: inline script handlers; slot 12 is the failure text GetObjectiveFailureHALText returns
         if (const auto f = model.field(r, Keys::failure_objectives, scope); f && f.value->array) {
             std::size_t n = 0;

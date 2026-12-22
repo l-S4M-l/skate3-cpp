@@ -12,6 +12,52 @@ Mission synthetic(std::string source){Mission m;m.id="synthetic";m.district="DIS
 Frame known(){Frame f;f.in_sequence=f.sequence_completed=f.went_off_board=f.wiping_out=f.used_session_marker=false;f.trick_groups=f.trick_groups_this_frame=std::set<std::string>{};return f;}
 }
 int main(int argc, char** argv){try{
+    // ==== film and photo ==== TU3's evaluation: an objective runs on the messages of its evaluation triggers, on what it saw itself.
+    const auto play=[](ObjectiveRuntime& r,bool in_sequence,bool landed,std::vector<std::string> tricks={},double score=0,bool bail=false){
+        auto f=known();f.in_sequence=in_sequence;f.sequence_completed=landed;f.wiping_out=bail;
+        auto& e=f.scoring.emplace();for(auto& t:tricks)e.tricks.push_back({t,{"flips"}});
+        if(landed)e.sequence_score=score;
+        return r.update(f);
+    };
+    {
+        Mission m=synthetic("return Tricks.DidSpecificTrick('kickflip') and Tricks.DidSpecificTrickGroup('flips') and ObjectivePoints.GetSequencePoints()>=500");
+        m.objectives[0].trigger_activation_mode=5;m.objectives[0].evaluation_triggers=Objective::on_sequence;m.owned_objectives={0};
+        ObjectiveRuntime r(m);
+        play(r,true,false,{"kickflip"});
+        require(!r.group_complete(),"a landed-sequence objective completed in the air");
+        play(r,false,false,{},0,true);
+        play(r,true,false,{"ollie"});play(r,false,true,{},900);
+        require(!r.group_complete(),"the trick of a bailed sequence counted for the next one");
+        play(r,true,false,{"kickflip"});play(r,false,true,{},400);
+        require(!r.group_complete(),"a sequence under the score completed the objective");
+        play(r,true,false,{"kickflip"});play(r,false,true,{},500);
+        require(r.group_complete(),"a landed kickflip worth 500 did not complete the objective");
+    }
+    {   // "n of N": the count row is evaluated when another objective completes and does not count itself; a trick counts once.
+        Mission m=synthetic("local n=ObjectiveInfo.GetTotalNumCompletedObjectives(false,false) ObjectiveGameInfo.SetFractionValue(n) return n>=2");
+        m.objectives[0].checkbox_row=false;m.objectives[0].evaluation_triggers=Objective::on_completion;
+        const std::string unique="return ObjectiveInfo.NumUniqueTrickDone()>=ObjectiveInfo.GetTotalNumCompletedObjectives(false,false)+1";
+        for(const char* name:{"a","b"}){m.objectives.push_back({name,name,"",unique,"synthetic"});m.objectives.back().evaluation_triggers=Objective::on_sequence;}
+        m.owned_objectives={0,1,2};m.flow_type=1;m.flow_count=2;
+        m.unique_trick_group=0xD849E0590671DABEull; // attrib_hash64("flips")
+        ObjectiveRuntime r(m);
+        const auto land=[&](const char* trick){play(r,true,false,{trick});play(r,false,true);r.add_last_unique_trick(0);};
+        land("kickflip");
+        require(r.status(1)==ObjectiveStatus::complete&&r.fraction_value()==1,"the first unique trick did not count");
+        land("kickflip");
+        require(r.status(2)!=ObjectiveStatus::complete,"the same trick counted twice");
+        land("heelflip");
+        require(r.group_complete()&&r.unique_tricks(0)==std::vector<std::string>{"kickflip","heelflip"},"two unique tricks did not complete the film");
+    }
+    {   // ResetAllObjectives drops every script's vars, the caller's too (film_dwtn_03 clears nothing itself after a bail).
+        Mission m=synthetic("InitVars(vars,'Seen',false) if Wipeout.IsWipingOut() then Reset.ResetAllObjectives() return false end "
+                            "if ObjectiveLocomotion.IsInSequence() then vars.Seen=true end return vars.Seen and ObjectiveSessionMarker.JustUsedSessionMarker()");
+        m.owned_objectives={0};
+        ObjectiveRuntime r(m);
+        play(r,true,false);play(r,false,false,{},0,true);
+        auto f=known();f.used_session_marker=true;r.update(f);
+        require(!r.group_complete(),"a script kept its vars through ResetAllObjectives");
+    }
     {
         // Alternative groups may share the same objective record while requiring different scores.
         Mission m=synthetic("return true");

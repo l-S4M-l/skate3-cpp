@@ -45,18 +45,18 @@ struct PresentationEvent { std::uint32_t type{}; std::string arg1, arg2; };
 // starts its presentation events (callout / speech). RECOVERED: a hint never fails the objective.
 struct HintObjective { std::string name, source; std::vector<PresentationEvent> events; };
 struct Objective { std::string id, name, label_hint, source, source_record; bool checkbox_row{true}; std::optional<std::uint32_t> trigger_activation_mode;
-    // Which messages evaluate the objective (field D4965ED3BD43EC44, 14 bools; matcher 0x82C6FBB8, RECOVERED): bit 0 wipeout over,
-    // 1 sequence complete, 2 trigger volume entered, 3 challenge complete, 4 another objective completed, 5 session marker set / used,
-    // 6 pushed, 7 off board / on board / object grabbed, 8 manual pump, 9 air completed, 10 grind completed, 12 every update,
-    // 13 every update of a wipeout. 0: the record has none (the packed bundles; TU3's default), polled every tick (HOST).
-    std::uint32_t evaluation_triggers{};
+    // RECOVERED: which messages evaluate the objective (field D4965ED3BD43EC44, bit n = its byte n, matched in TU3 0x82C6FBB8). 11 is not
+    // read, 3 is ChallengeCompleteForObjectives. nullopt or 0 (the packed bundles; TU3's default): evaluated every tick (HOST).
+    static constexpr std::uint32_t on_wipeout_over=1u<<0,on_sequence=1u<<1,on_volume=1u<<2,on_completion=1u<<4,on_marker=1u<<5,on_board_change=1u<<7,
+        on_air=1u<<9,on_grind=1u<<10,every_tick=1u<<12,in_wipeout=1u<<13;
+    std::optional<std::uint32_t> evaluation_triggers;
     std::optional<bool> display_in_hud;             // S3MIS020: challenge_objective DisplayInHUD when authored
     bool hints_first{};                               // S3MIS020: attrib B053106604767956 (DoFullCompletionTest 0x82C752A8 order)
     std::vector<PresentationEvent> activation_events; // S3MIS020: ActivationEvents (E73C9CF0F75A6FCD), started when the objective activates
     std::vector<HintObjective> hints;                // S3MIS020: hint callbacks (ECAEB8E619A68AF3)
     // S3MIS020: FailureObjectives (40D40861DD9A6CC6): inline handlers; `text` = the failure HAL id (slot 12), often empty.
-    struct Failure { std::string name, source, text; };
-    std::vector<Failure> failures; };
+    struct Failure { std::string name, source, text; std::vector<PresentationEvent> events; };
+    std::vector<Failure> failures; }; // the records of B69AF085F7A6D275 first (`events` theirs), then the inline FailureObjectives, as 0x82C75490 runs them
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
@@ -116,6 +116,9 @@ struct Mission {
         std::uint32_t point_requirement{};
     };
     std::uint32_t owned_point_requirement{};
+    // ==== film and photo ==== the unique trick group (local field 70DB0D8920D16EFE, a challenge_trick_group key; 0: none). TU3 lists the
+    // tricks of it the group's landed sequences brought, each once (0x82C6DBEC). Run-time catalogue only.
+    std::uint64_t unique_trick_group{};
     std::vector<ObjectiveGroup> killed_it_groups;
     // v9: a `teleports` challenge (ChallengeType 45) moves the skater to TeleportExitLocation: a world (collection name, e.g.
     // dist_megapark_full, and its WorldStream) and a locator of that world; entered through the TeleporterTrigger volume.
@@ -206,8 +209,20 @@ private:
 // semantic gameplay events, not infer scores/trick groups from controller buttons.
 // A native's value; the map is a Lua table of numbers (Terrain.GetTintColour {r,g,b,a}, WorldScripting.GetSharedVars).
 using NativeValue = std::variant<std::monostate, bool, double, std::string, std::map<std::string, double>>;
+// ==== film and photo ==== what the player's scoring finished this tick. A TU3 objective keeps its own history of it while it is Active
+// (cChallengeObjective: tricks +3104 by 0x82C74A20, air +1128..+1140 by 0x82C74738, grinds +1148..+1160 by 0x82C74528, sequence +696 by
+// 0x82C6DB50), so the runtime does when the host gives these; else the frame-wide sets and `values` answer.
+struct ScoringEvents {
+    struct Trick { std::string name; std::set<std::string> groups; };
+    struct Air { double height{}, spin_degrees{}, body_flips{}; };
+    std::vector<Trick> tricks;
+    std::optional<Air> air;
+    std::optional<double> grind_length, sequence_score; // a grind that ended; a landed sequence's points
+    bool board_change{};                                // stepped off or on the board
+};
 struct Frame {
     Point position{};
+    std::optional<ScoringEvents> scoring;
     std::optional<bool> in_sequence, sequence_completed, went_off_board, wiping_out, used_session_marker;
     std::optional<std::set<std::string>> trick_groups, trick_groups_this_frame;
     // Sequence-activated objectives have a fresh trick history when their sequence begins.
@@ -290,6 +305,10 @@ public:
     void add_group_points(std::size_t group, double points); // test hook: a banked score
     void set_group_point_requirement(std::size_t group, std::uint32_t points); // Objectives.ChangeObjectivePointsRequirement
     std::vector<RuntimeEvent> take_group_events(std::size_t group);
+    // ==== film and photo ==== Objectives.AddLastUniqueTrickToList 0x82C61900: the trick the last landed sequence brought joins the
+    // group's list of unique tricks; returns the list's size.
+    std::size_t add_last_unique_trick(std::size_t group);
+    std::vector<std::string> unique_tricks(std::size_t group) const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

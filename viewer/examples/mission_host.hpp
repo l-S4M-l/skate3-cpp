@@ -71,7 +71,7 @@ class MissionHost {
     WORD previous_buttons_{};
     std::string requested_id_;
     bool wiping_=false;float out_of_range_seconds_=0.f;
-    bool sequence_active_=false;
+    bool sequence_active_=false,was_off_board_=false;
     bool feed_in_air_=false;std::optional<missions::Point> feed_air_start_;
     std::set<std::string> sequence_trick_groups_, sequence_tricks_;
     bool kill_it_replay_{};
@@ -463,7 +463,7 @@ public:
         // ==== Anywhere photos ==== (TU3 AnywherePhotoManager natives; HOST answers: the placed photographer and the pad)
         if(api=="AnywherePhoto.HasUserPlacedPhotographer")return V{photographer_.has_value()};
         if(api=="AnywherePhoto.GetDistanceToPhotographer"){
-            if(!photographer_)return V{1000.0};
+            if(!photographer_)return V{-1.0}; // RECOVERED 0x82C61CC0: none placed = -1
             const auto& m=*photographer_;const double dx=last_point_[0]-m[12],dy=last_point_[1]-m[13],dz=last_point_[2]-m[14];
             return V{std::sqrt(dx*dx+dy*dy+dz*dz)};}
         if(api=="Input.IsLeftBumperHeld")return V{left_bumper_};
@@ -915,6 +915,14 @@ public:
                     frame.sequence_tricks=sequence_tricks_;
                 }
                 frame.trick_groups=std::move(current);frame.trick_groups_this_frame=std::move(this_frame);
+                // ==== film and photo ==== the tick's scoring events: the runtime keeps each objective's own history of them, as TU3 does
+                auto& events=frame.scoring.emplace();
+                for(std::size_t i=0;i<telemetry->completed_tricks.size();++i)
+                    events.tricks.push_back({telemetry->completed_tricks[i],i<telemetry->completed_trick_groups.size()?telemetry->completed_trick_groups[i]:std::set<std::string>{}});
+                if(telemetry->air_finished)events.air=missions::ScoringEvents::Air{telemetry->air_height,telemetry->air_spin_degrees,static_cast<double>(telemetry->air_body_flips)};
+                if(telemetry->grind_finished_length)events.grind_length=*telemetry->grind_finished_length;
+                if(telemetry->sequence_completed&&!telemetry->wiping_out)events.sequence_score=telemetry->sequence_points.value_or(0.f);
+                events.board_change=telemetry->off_board!=was_off_board_;was_off_board_=telemetry->off_board;
                 fill_natives(*telemetry,frame);
             }
             if(evaluation_)try{results_=runtime_->update(frame);error_.clear();}catch(const std::exception& e){error_=e.what();}
@@ -971,7 +979,6 @@ public:
         // INFERRED: the retail ObjectivePoints.IsSequenceNewlyCompletePoints predicate is true on
         // the one scoring-feed tick that carries a newly finished (non-tap) sequence's points.
         flag("ObjectivePoints.IsSequenceNewlyCompletePoints",t.sequence_points.has_value());
-        value("ObjectiveInfo.NumUniqueTrickDone",static_cast<double>(std::set<std::string>(completed_names_.begin(),completed_names_.end()).size()));
         flag("ObjectiveGameInfo.IsOnlineGame",false);value("ObjectiveGameInfo.GetNumSkaters",1.0);
         flag("Manual.IsManualing",t.manualing);flag("Manual.IsNoseManualing",t.manualing&&t.nose_manual);flag("Manual.IsTailManualing",t.manualing&&!t.nose_manual);
         value("Manual.ManualDistance",t.manual_length);value("Manual.ManualTime",t.manual_time);
@@ -1069,6 +1076,7 @@ public:
     void set_graph_rows(std::vector<std::string> rows){graph_rows_=std::move(rows);}
     bool retail_graph()const{return retail_graph_;}
     missions::ObjectiveRuntime* objective_runtime(){return runtime_.get();}
+    const std::vector<missions::PredicateResult>& predicate_results()const{return results_;} // the last evaluated tick (checks)
     // An activation event or hint the objective runtime started, handed back by the graph's managers.
     void push_presentation(const std::string& objective,const std::string& source,missions::PresentationEvent event){
         if(presentations_.empty()||presentations_.back().objective!=objective||presentations_.back().source!=source||presentations_.back().next!=0||presentations_.back().wait>0.f)
