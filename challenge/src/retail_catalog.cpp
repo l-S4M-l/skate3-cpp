@@ -1736,6 +1736,9 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // RECOVERED schema type: eTriggerActivationMode; mode 5 has sequence-begin/complete behaviour
         if (const auto mode = model.field(r, Keys::activation_mode, scope); mode && !mode.value->array && mode.value->raw.size() >= 4)
             o.trigger_activation_mode = be32(mode.value->raw, 0);
+        // RECOVERED tObjectiveTriggers: 14 flag bytes, one per evaluation trigger (0x82C6FBB8); byte 1 = the sequence completed
+        if (const auto on = model.field(r, 0xD4965ED3BD43EC44ull, scope); on && !on.value->array && on.value->raw.size() >= 14)
+            o.on_sequence_complete = on.value->raw[1] == 1 && std::count(on.value->raw.begin(), on.value->raw.begin() + 14, std::uint8_t{0}) == 13;
         m.objectives.push_back(std::move(o));
     }
     // ---- objective groups (prepare_district.py:356-390)

@@ -55,7 +55,10 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::vector<HintObjective> hints;                // S3MIS020: hint callbacks (ECAEB8E619A68AF3)
     // S3MIS020: FailureObjectives (40D40861DD9A6CC6): inline handlers; `text` = the failure HAL id (slot 12), often empty.
     struct Failure { std::string name, source, text; };
-    std::vector<Failure> failures; };
+    std::vector<Failure> failures;
+    // RECOVERED: its evaluation triggers (tObjectiveTriggers D4965ED3BD43EC44, matched byte by byte in TU3 0x82C6FBB8) are the
+    // completed sequence alone (byte 1). Run-time catalogue only, not serialized.
+    bool on_sequence_complete{}; };
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;

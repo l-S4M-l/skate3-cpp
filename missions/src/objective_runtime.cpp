@@ -502,6 +502,10 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         if(!is_live(i))continue;
         const auto& objective=im.definition.objectives[i];auto& script=*im.scripts[i];
         const auto& entered_list=im.entered_since[i];
+        // RECOVERED TU3: such an objective is evaluated by OnSequenceComplete 0x82C6DB50 only (never after a bail, message +40), so
+        // "entered the volume" means a landed sequence that went through it. Here for the lists the graph groups itself.
+        if(im.definition.graph_group&&objective.on_sequence_complete&&!(frame.sequence_completed.value_or(false)&&!frame.wiping_out.value_or(false))){
+            PredicateResult waiting;waiting.objective=objective.name;results.push_back(std::move(waiting));continue;}
         // ExecuteHintObjectives 0x82C755B8: in order, the first hint returning true starts its presentation group, the rest wait.
         const auto hints=[&]{
             bool any=false;
