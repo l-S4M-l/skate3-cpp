@@ -1157,8 +1157,8 @@ The picker movie shows the hints "LS Rotate camera" and "RS Zoom camera". Until 
 
 - TU3 (session notes `photo-picker-rest-report.md`): the photo camera has the messages `cMsgNISPhotoAvatarMove {MoveX,
   MoveY}` and `cMsgNISPhotoAdjustLens {FOVDelta}`. The picker's own input handler (`sub_82617458`) has no stick case, so
-  the sticks are read somewhere else; who reads them, the rates and the limits are NOT RECOVERED.
-- HOST (all values are the port's own): the left stick turns the held photo's camera about the skater, 60 degrees per
+  the sticks are read somewhere else (RECOVERED 2026-12-22 with the rates and limits: section 49).
+- UNTIL 2026-12-22 the values were the port's own: the left stick turns the held photo's camera about the skater, 60 degrees per
   second within +-60 degrees sideways and 30 degrees per second within +-30 degrees up / down, keeping its distance; the
   right stick narrows or widens the lens between 0.4 and 1.5 of the shot's field of view. Y (reset) and stepping to
   another shot put both back. The magazine page keeps what was set (the photo behind and on the page is the same view).
@@ -1655,8 +1655,8 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
     FE_SOUND_PHOTO_FLYTHROUGH + the `snapshot` flash (focus rectangle, corner brackets, focus circle; ~0.31 s).
   * The round dark lens edge is TU3's NIS final pass (PostFX 4414 fisheye + vignette, as Party Play's intro): on for the photo scene
     and the held frame under the picker; off for the magazine page's capture frame (HOST).
-* Open: retail's two short colour wide shots between the B&W shots and the picker (not resolved in the trace); the picker's
-  darkened left / right thirds; other story cutscenes do not take the NIS fisheye pass yet.
+* Open: retail's two short colour wide shots between the B&W shots and the picker (not resolved in the trace; section 49:
+  they are not in the photo takes); other story cutscenes do not take the NIS fisheye pass yet.
 
 ## 47. The user's list of 2026-11-25 (session notes: marker-on-spawn-report.md, menu-tutorial-tsm-report.md, diy-park-report.md)
 
@@ -1693,3 +1693,60 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   centre is inside or it overlaps the volume (Volume::overlaps_box, 15-axis SAT). ObjectDropper.Is*SimilarToSelectedItem: dot > 0.999
   on rows 0 / 1, |dy| < 0.15, distance under arg 3 (default 0.1). With these the DIY ramp (lowered with Elevate onto the outlined pad)
   passes hint 5 and places.
+
+## 49. Film and photo missions: every objective script against TU3 (2026-12-22)
+
+Tool: `skate3_film_photo_check <game data> <default.xex> <TU3 update>` (no window; it writes nothing). Default = every
+objective script of every film / photo mission (families films, anywhere_films, photos, anywhere_photos, base and DLC):
+each native call it makes is run alone on the frame the game fills, each trick name, trick group, volume and label is looked
+up; exit 1 on anything not supplied. `--scripts [id]` prints the scripts, `--play <id> STEP...` plays one from fed tricks,
+`--play-all` lets a player who tries everything play all of them.
+
+**When an objective is looked at (RECOVERED).** Record field D4965ED3BD43EC44 = 14 flags (matcher 0x82C6FBB8): 0 wipeout over
+(0x82C6D890), 1 sequence complete (0x82C6DB50), 2 volume entered (0x82C6E8C0), 3 challenge complete (0x82C6EDB0), 4 another
+objective completed, 5 session marker set / used (0x82C6EE98 / 0x82C6EFF8), 6 pushed (0x82C6DE18), 7 off / on board or an
+object grabbed (0x82C6DF80, E0D8, E228), 8 manual pumped (0x82C6F158), 9 air completed (0x82C6EC38), 10 grind completed
+(0x82C6EAF8), 12 / 13 every update (0x82C6F998). DATA: the "in one line" objectives (mode 5) carry flag 1 only, so a trick
+counts when it is LANDED; a bail (message +40 / +41) gives no credit and empties the sequence's trick list. The port looked
+at every objective every tick: a line objective completed in mid-air, before its landing and before its score was known.
+
+**What an objective remembers (RECOVERED).** Completed tricks +3104 (0x82C74A20, only while Active, 32 entries), volumes entered in the
+sequence +2264, air / grind sums +1120..+1160 (0x82C74738, 0x82C74528), last landed score +696. ResetObjective 0x82C73EB8
+clears them; the group's reset 0x82C6F430 also drops each script's `vars` (0x82C75C48; film_dwtn_03 needs it). Failure objectives
+come by reference first (B69AF085F7A6D275: film_indu_06), then inline ones (40D40861DD9A6CC6). A failure only posts
+`objectivefailed`; the graph decides.
+
+**Trick groups (RECOVERED).** 0x82D58320: the asked group and its descendants, member = the exact trick key (no walk over the trick's
+own parents).
+
+**Unique tricks (RECOVERED).** `ObjectiveInfo.NumUniqueTrickDone` 0x82C69DE8 = the group's list + one waiting. Waiting = the first
+trick of the landed sequence that is in the mission's group (local data 70DB0D8920D16EFE: grinds for film_univ_01 and
+film_indu_03, fliptricks for film_dwtn_03) and not listed yet (0x82C6DBEC); `Objectives.AddLastUniqueTrickToList` 0x82C61900 lists it.
+The film trick column: `HUD2.ABDHUDRefreshFilmTrickList` 0x82852730 writes the names (HAL trick string, spin 0) to HUD
+element 14, `ABDHUDClearList` 0x82852948, `SetABDGestureVisible` 0x828525D8 (movie states 100 / 101, 0x826675E0),
+`ShowTrickDisplayContext` 0x82852A20 (the Big Trick call-out is off while the column shows, 0x82773418 +140).
+
+**Points and grade.** No career film or photo has a score to reach as its grade: the group field PointRequirement is 0 / absent in all of them (only the
+test missions film_ind_01 = 1000 and photo_ind_01 = 300 set it). Owned or Killed It = WHICH objective group was
+completed (global_data BE84E2494E2FC3AA / 3677267F3AECF0C8). A score is asked inside four single scripts, always of one finished
+line: film_dwtn_02_4 >= 500, film_dwtn_07_7 >= 800, film_dwtn_08_4 >= 800, photo_dwmc_02_1 >= 5000. A photo has no rating of its own.
+NOT ported: the general points script of an objective (41CBF3F0889DE6B3, 0x82C6F2B8), used here only by the two test missions.
+
+**Labels (RECOVERED).** tObjectiveDefinition +16 = the label's number as text; `{0:points}` = 0x824FEA28, thousands separated
+(0x82C73894). 13 rows showed the raw `{0:points}`.
+
+**The photo picker (RECOVERED).** `Mission.GetChallengePhotoLayout` 0x825C0338 -> 0x826186D8: a cover (record below `magazine`,
+0x8264EB48) of page class 0..2 (0x8264ECE8) -> 1, 3 / 4 -> 2, +3 on 4:3, else 0; the movie's frames wide / wide_singlepage /
+wide_twopage darken what falls outside the page. FrontEndState_PhotoSelect 0x82617230 reads the sticks: beyond 0.2 the
+left one turns the camera 0.4 degrees per tick both ways (cMsgNISPhotoAvatarMove), the right one changes the field of view 0.2 degrees per tick
+(cMsgNISPhotoAdjustLens); the photo camera (vtable 0x823128F0) holds them to +-30 (0x8282A250) and +-10 degrees (0x828378B8) and
+applies them at 0x826738FC and 0x82676E48.
+
+**Characters.** Every career and DLC photo mission authors its photographer (OnStart 2: he waits at the sign-up and stands at
+the shooting spot during the mission); photo_univ_08 / 09 name no locator. Seven films author their skaters. No film or photo
+record asks for a teammate or a visible filmer.
+
+**Open.** (1) The two colour wide shots: the takes of data/scene/ice_000.bin that hold PhotoShot commands (13 of them) have only
+those commands and no other camera, so the shots come from somewhere else, not found. (2) Depth of field (X): the
+port's renderer has no such pass. (3) The Challenge Map's own teammate chooser (FE state 22); the poster's works, its opening
+condition is INFERRED. (4) The Anywhere photographer's own entity and place (PROVISIONAL).
