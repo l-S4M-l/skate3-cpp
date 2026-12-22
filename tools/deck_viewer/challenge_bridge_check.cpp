@@ -190,7 +190,7 @@ int main(int argc, char** argv) try {
     const auto catalog = challenge::build_retail_catalog(db, catalog_options);
     // The scorer's data (db.big + the user's TU3 image, next to the data folder): the AI contestants' tricks are scored with it.
     viewer::RetailScoring scoring;
-    if (const auto xex = data.parent_path() / "default.xex", update = data.parent_path().parent_path() / "tu3" / "default.xexp"; std::filesystem::exists(xex) && std::filesystem::exists(update))
+    if (const auto xex = data.parent_path() / "default.xex", update = data.parent_path().parent_path() / "tu3" / "default.xexp"; skate3::io::exists(xex) && skate3::io::exists(update))
         viewer::load_retail_scoring(data / "big" / "db.big", {}, scoring, viewer::load_tu3_image(xex, update));
     else std::cout << "CHALLENGE_BRIDGE no default.xex + tu3/default.xexp beside the data folder: contestants are scored by the model" << std::endl;
     const auto score_contests = [&](viewer::host::ChallengeBridge& bridge) {
