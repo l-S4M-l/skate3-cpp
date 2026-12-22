@@ -302,7 +302,7 @@ public:
                             std::optional<assets::EndChallengeTeams> teams=std::nullopt){
         auto* screen=won?end_challenge_.get():end_failed_.get();
         if(teams&&end_teams_){screen=end_teams_.get();end_teams_->set_team_results(std::move(*teams));}
-        else if(photos>=0&&end_photo_){screen=end_photo_.get();end_photo_->set_photo_selection(photos,photos>=2,0);
+        else if(photos>=0&&end_photo_){screen=end_photo_.get();end_photo_->set_photo_selection(photos,photos>=2,photo_layout_);
             photo_slots_=slots;photo_won_=won;magazine_wait_=false;magazine_capture_=false;}
         else if(throwdown&&end_throwdown_&&!tables.empty()){screen=end_throwdown_.get();end_throwdown_->set_tables(std::move(tables));end_throwdown_->set_throwdown(throwdown);}
         else if(won&&end_table_&&!tables.empty()&&tables.front().rows.size()>=2){screen=end_table_.get();end_table_->set_tables(std::move(tables));}
@@ -370,7 +370,7 @@ public:
     // is no cover: the picker's A is the choice at once. With a page: A in the picker holds the choice, the host takes the
     // photo (take_magazine_capture -> a frame without UI -> the "photo:career" image), then show_magazine() swaps the
     // picker for the page; the page's A / B are the picker's option slots 0 / 1.
-    void set_magazine_page(int state){magazine_state_=state;}
+    void set_magazine_page(int state,int picker_layout){magazine_state_=state;photo_layout_=picker_layout;}
     bool magazine_open()const{return end_magazine_&&end_magazine_->is_open();}
     bool magazine_waiting()const{return magazine_wait_;}
     bool take_magazine_capture(){return std::exchange(magazine_capture_,false);}
@@ -2950,7 +2950,7 @@ private:
     std::unique_ptr<assets::EndChallengeScreen> end_photo_;                  // ==== career story ==== the photo picker (screen 89)
     std::unique_ptr<assets::EndChallengeScreen> end_magazine_;               // ==== career story ==== the magazine page (screen 115)
     std::vector<assets::EndMissionOption> photo_slots_;bool photo_won_=true; // the picker's options, for the page after it
-    int magazine_state_=-1;bool magazine_wait_=false,magazine_capture_=false;
+    int magazine_state_=-1,photo_layout_=0;bool magazine_wait_=false,magazine_capture_=false;
     std::optional<std::uint32_t> career_photo_slot_;
     std::unique_ptr<assets::EndChallengeScreen> end_teams_;                  // ==== career story ==== the team result (screen 35)
     std::unique_ptr<assets::RewardSummaryScreen> reward_summary_; // ==== career chain ==== unlockoverlay

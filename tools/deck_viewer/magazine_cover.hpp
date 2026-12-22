@@ -53,6 +53,22 @@ inline constexpr std::uint64_t kLayersField = 0x0D381BFD790DB130ull; // photo_ef
 
 // The cover of a challenge, or nothing when the challenge has no photo_effects collection below `magazine` or
 // `billboard` (then the picker's confirm is the plain continue, sub_826181C8).
+// The picker's camera under the sticks. RECOVERED: FrontEndState_PhotoSelect's update 0x82617230 posts cMsgNISPhotoAvatarMove with both
+// left stick axes x -0.4 when one is past 0.2, and cMsgNISPhotoAdjustLens with the right stick x -0.2; the photo camera (vtable
+// 0x823128F0) adds them up in degrees, the turn held to +-30 (0x8282A250) and the lens to +-10 (0x828378B8). 0x826738FC turns the eye
+// about the look-at point (positive: anticlockwise seen from above / downwards), 0x82676E48 adds the lens to the field of view.
+struct PickerCamera {
+    float turn = 0.f, drop = 0.f, lens = 0.f; // degrees
+    void sticks(float left_x, float left_y, float right_y, float ticks) { // axes -1..1, `ticks` = 60 Hz game ticks passed
+        const auto past = [](float v) { return v > .2f || v < -.2f; };
+        if (past(left_x) || past(left_y)) { turn = std::clamp(turn - .4f * left_x * ticks, -30.f, 30.f); drop = std::clamp(drop - .4f * left_y * ticks, -30.f, 30.f); }
+        if (past(right_y)) lens = std::clamp(lens - .2f * right_y * ticks, -10.f, 10.f);
+    }
+};
+// Mission.GetChallengePhotoLayout: which part of the shot the page keeps, so the picker darkens the rest (the movie's wide_singlepage
+// frame: the left and right thirds). RECOVERED (0x825C0338 -> 0x826186D8): the challenge's record below `magazine` (0x8264EB48) and its
+// page class; +3 on a 4:3 screen (HOST: the port is widescreen). A billboard and a photo without a page keep the whole shot.
+inline int picker_layout(int page) { return page < 0 || page > 4 ? 0 : page <= 2 ? 1 : 2; }
 inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::string_view challenge, bool widescreen) {
     const auto* collection = db.find_collection("photo_effects", challenge);
     if (!collection) return std::nullopt;

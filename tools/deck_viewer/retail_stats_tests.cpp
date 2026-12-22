@@ -2,6 +2,7 @@
 #include "skate3/assets/apt.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/crossbar_menu.hpp"
+#include "skate3/assets/end_challenge.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/game_data.hpp"
 #include "skate3/assets/loading_screen.hpp"
@@ -12,6 +13,8 @@
 #include "skate3/assets/stats_backend.hpp"
 #include "stats_feed.hpp"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -237,6 +240,26 @@ void test_frontend(const RetailFrontendFiles& frontend, const std::filesystem::p
     check(loading_rows.object && loading_rows.object->items.size() == 5, "loading callback did not honor its requested count");
     check(loading_rows.object->items[0].object->items[1].to_string() == reloaded.statistics().format(false, 7, 1),
           "loading movie received a different distance from the profile");
+
+    // The photo picker darkens the parts of the shot the page cuts off: black translucent area by Mission.GetChallengePhotoLayout.
+    std::array<double, 3> dark{};
+    for (int layout = 0; layout < 3; ++layout) {
+        EndChallengeScreen picker(load_movie(load_movie, "source/screens/challenge/photoselect"), "PhotoSelect");
+        picker.setup({EndMissionOption::ContinueRetry, EndMissionOption::RetryQuit}, true, false);
+        picker.set_photo_selection(8, true, layout);
+        picker.open();
+        for (int frame = 0; frame < 60; ++frame) picker.update(1.0 / 60.0);
+        std::vector<skate3::render::UiVertex> vertices;
+        std::vector<skate3::render::UiBatch> batches;
+        picker.render(vertices, batches);
+        for (std::size_t i = 0; i + 2 < vertices.size(); i += 3) {
+            const auto &a = vertices[i], &b = vertices[i + 1], &c = vertices[i + 2];
+            if (a.colour[0] + a.colour[1] + a.colour[2] > 0.01f || a.colour[3] < 0.25f || a.colour[3] > 0.6f) continue;
+            dark[layout] += std::abs((b.position[0] - a.position[0]) * (c.position[1] - a.position[1]) - (c.position[0] - a.position[0]) * (b.position[1] - a.position[1])) / 2;
+        }
+    }
+    std::cout << "photo picker dark area by layout: " << dark[0] << ' ' << dark[1] << ' ' << dark[2] << '\n';
+    check(dark[1] > dark[0] && dark[1] > dark[2], "the photo picker's single page layout does not darken the sides");
 }
 }
 

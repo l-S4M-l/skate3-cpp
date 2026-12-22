@@ -33,6 +33,15 @@ mag::Layer layer(int type, float x, float y, float w, float h, std::array<float,
 } // namespace
 
 int main(int argc, char** argv) {
+    {
+        mag::PickerCamera camera;
+        camera.sticks(.19f, -.19f, .19f, 60.f);
+        check(camera.turn == 0.f && camera.drop == 0.f && camera.lens == 0.f, "a stick inside the dead zone moves the picker's camera");
+        camera.sticks(1.f, 0.f, 1.f, 30.f);
+        check(std::abs(camera.turn + 12.f) < 1e-3f && std::abs(camera.lens + 6.f) < 1e-3f, "half a second of full stick: 12 degrees round, 6 degrees narrower");
+        camera.sticks(-1.f, 1.f, -1.f, 600.f);
+        check(camera.turn == 30.f && camera.drop == -30.f && camera.lens == 10.f, "the picker's camera stops at 30 / 30 / 10 degrees");
+    }
     // 1. crop, colour rectangle, picture layer, in the 1280 x 720 frame
     {
         mag::Cover cover;
@@ -113,6 +122,9 @@ int main(int argc, char** argv) {
                 check(thrasher && thrasher->layers.size() >= 2 && thrasher->layers[0].type == 1 && thrasher->layers[1].type == 2 &&
                       thrasher->layers[1].text == "magazine_photo_univ_04", "photo_univ_04: crop, then its page picture");
                 const auto full = mag::read_cover(*vault, "photo_univ_05", true);
+                check(full && mag::picker_layout(full->page) == 1 && mag::picker_layout(mag::read_cover(*vault, "photo_dwtn_01", true)->page) == 2 &&
+                          mag::picker_layout(mag::read_cover(*vault, "photo_anyw_01", true)->page) == 0 && mag::picker_layout(-1) == 0,
+                      "the picker's layout: a single page darkens the thirds, a spread and a billboard do not");
                 check(full && full->page == 0, "photo_univ_05 is a full page (0)");
                 const auto sbm = mag::read_cover(*vault, "photo_indu_06", true);
                 check(sbm && sbm->page == 2, "photo_indu_06 is the SBM single page (2)");

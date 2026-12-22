@@ -3806,9 +3806,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<viewer::magazine::Cover> magazine_cover;
         const auto magazine_shot=std::make_shared<std::optional<render::Capture>>();
         float photo_brightness=0.f,photo_saturation=0.f;bool photo_look_set=false; // ==== career story ==== the photo picker's picture effects (0 = as shot)
-        // ==== career story ==== the picker's camera: rotate about the skater (radians) and the lens (log of the field-of-view
-        // factor), for the shot they were made on
-        float photo_orbit_yaw=0.f,photo_orbit_pitch=0.f,photo_zoom=0.f;int photo_camera_shot=-1;
+        // ==== career story ==== the picker's camera (sticks), for the shot it was turned on
+        viewer::magazine::PickerCamera photo_camera;int photo_camera_shot=-1;
         // ==== cutscenes ==== the speech of the scene being played (nis_speech.hpp: the take's channel 32 / 33 events -> nis.big
         // streams). User play 2026-11-15: "no voicelines in cutscenes".
         std::shared_ptr<viewer::nis_speech::Bank> nis_speech_bank;bool nis_speech_tried=false;
@@ -13323,18 +13322,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(edge(XINPUT_GAMEPAD_LEFT_SHOULDER))photo_saturation=photo_step(1,-1);
                         if(edge(XINPUT_GAMEPAD_DPAD_RIGHT))photo_contrast=photo_step(2,1);
                         if(edge(XINPUT_GAMEPAD_DPAD_LEFT))photo_contrast=photo_step(2,-1);
-                        if(edge(XINPUT_GAMEPAD_Y)){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_orbit_yaw=photo_orbit_pitch=photo_zoom=0.f;}
-                        { // The movie's hints "LS Rotate camera" / "RS Zoom camera". TU3: the photo camera takes cMsgNISPhotoAvatarMove
-                          // {MoveX, MoveY} and cMsgNISPhotoAdjustLens {FOVDelta} (names recovered; who reads the sticks, the rates and the
-                          // limits are NOT). HOST: the left stick turns the camera about the skater (60 deg/s, within +-60 deg, and
-                          // 30 deg/s within +-30 deg up / down), the right stick narrows or widens the lens (0.4 .. 1.5 of the shot's
-                          // field of view); Y and another shot reset both. Scripted: photo_rotate, photo_zoom (one step each).
-                            const auto axis=[](SHORT raw){const float f=static_cast<float>(raw)/32767.f;return std::fabs(f)<0.24f?0.f:(f-(f>0.f?0.24f:-0.24f))/0.76f;};
-                            const float stick_dt=static_cast<float>(frame_seconds);
-                            photo_orbit_yaw=std::clamp(photo_orbit_yaw+axis(pad_state.Gamepad.sThumbLX)*stick_dt*1.05f+(action=="photo_rotate"?0.5f:0.f),-1.05f,1.05f);
-                            photo_orbit_pitch=std::clamp(photo_orbit_pitch+axis(pad_state.Gamepad.sThumbLY)*stick_dt*0.52f,-0.52f,0.52f);
-                            photo_zoom=std::clamp(photo_zoom-axis(pad_state.Gamepad.sThumbRY)*stick_dt*0.8f-(action=="photo_zoom"?0.45f:0.f),-0.9f,0.4f);
-                            if(photo_camera_shot!=*menu->photo_index()){photo_camera_shot=*menu->photo_index();photo_orbit_yaw=photo_orbit_pitch=photo_zoom=0.f;}}}
+                        if(edge(XINPUT_GAMEPAD_Y)){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_camera={};}
+                        { // The movie's hints "LS Rotate camera" / "RS Zoom camera" (PickerCamera: TU3's rates and limits); Y and another
+                          // shot (INFERRED) reset both. Scripted: photo_rotate, photo_zoom (one second of full stick each).
+                            const auto axis=[](SHORT raw){return static_cast<float>(raw)/32767.f;};
+                            photo_camera.sticks(axis(pad_state.Gamepad.sThumbLX),axis(pad_state.Gamepad.sThumbLY),axis(pad_state.Gamepad.sThumbRY),static_cast<float>(frame_seconds)*60.f);
+                            if(action=="photo_rotate")photo_camera.sticks(1.f,0.f,0.f,60.f);
+                            if(action=="photo_zoom")photo_camera.sticks(0.f,0.f,1.f,60.f);
+                            if(photo_camera_shot!=*menu->photo_index()){photo_camera_shot=*menu->photo_index();photo_camera={};}}}
                     end_screen_buttons=end_pad;
                     if(in){end_screen_input_consumed=true;if(const auto choice=menu->end_challenge_input(*in)){
                         std::cout<<"MISSION_END_SCREEN choice "<<assets::end_mission_option_text(*choice)<<'\n';
@@ -13579,7 +13574,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(story_nis->photo_grade&&!menu->photo_index()){look.saturate=-1.f;look.contrast_near=look.contrast_far=2.f;look.midpoint_near=look.midpoint_far=0.4f;}
                         viewer.set_replay_look(look);photo_look_set=true;}
                     else if(photo_look_set){viewer.set_replay_look(std::nullopt);photo_look_set=false;}
-                    if(!menu->photo_index()){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_orbit_yaw=photo_orbit_pitch=photo_zoom=0.f;photo_camera_shot=-1;}
+                    if(!menu->photo_index()){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_camera={};photo_camera_shot=-1;}
                     // ==== career story ==== the magazine page: the picker's confirm asks for the photo. One frame is drawn without
                     // UI (with the picker's look), then the challenge's photo effect layers are laid over it and the crop becomes the
                     // "photo:career" image the page movie loads (TU3 827E1F58 on the render thread; here on the CPU: HOST).
@@ -13720,7 +13715,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     if(magazine_cover)std::cout<<"MAGAZINE "<<shot_of->id<<": a cover, page "<<magazine_cover->page<<" ("<<magazine_cover->family<<"), "<<magazine_cover->layers.size()<<" layer(s)"<<std::endl;
                                     else std::cout<<"MAGAZINE "<<shot_of->id<<": not a cover"<<std::endl;}
                                 catch(const std::exception& e){std::cout<<"MAGAZINE cover data not read: "<<e.what()<<std::endl;}
-                        if(menu)menu->set_magazine_page(magazine_cover?magazine_cover->page:-1);
+                        if(menu)menu->set_magazine_page(magazine_cover?magazine_cover->page:-1,viewer::magazine::picker_layout(magazine_cover?magazine_cover->page:-1));
                         if(menu&&menu->open_end_challenge({slots[0],slots[1],slots[2]},dialog->won,dialog->killed,challenge_bridge->results_tables(),challenge_bridge->throwdown()?1:0,dialog->photos,challenge_bridge->team_results()))
                             std::cout<<"MISSION_END_SCREEN opened by the retail state graph ("<<(dialog->won?dialog->killed?"Killed It":"Owned It":"lost")<<")"<<std::endl;
                         else std::cout<<"MISSION_END_SCREEN could not open (retail state graph dialog)"<<std::endl;}
@@ -13817,6 +13812,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(challenge_bridge){challenge_bridge->dpo_movie=true;if(challenge_bridge->running())model=challenge_bridge->dpo_model();}
                     if(model&&!model->title.empty()&&!model->title.starts_with('#'))if(const auto text=menu->localize(model->title)){
                         std::string utf8="#";for(const char16_t c:*text){
+                            if(c<0x80)utf8.push_back(static_cast<char>(c));
+                            else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
+                            else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}
+                        model->title=std::move(utf8);}
+                    dpo->set(std::move(model));}
                 // ==== film and photo ==== ... and a film of unique tricks' list of the tricks done (HUD2 component 14, hud2/hudabd)
                 score_feed.big_tricks_shown=!challenge_bridge||challenge_bridge->big_tricks_shown();
                 if(menu)if(auto* column=menu->hud_abd_screen()){
@@ -13828,11 +13828,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         column->set_gestures_visible(challenge_bridge->film_gestures());
                         if(!film_column){film_column=true;column->show(true);}
                     }else if(film_column){film_column=false;film_rows.clear();column->show(false);column->set_gestures_visible(true);}}
-                            if(c<0x80)utf8.push_back(static_cast<char>(c));
-                            else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
-                            else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}
-                        model->title=std::move(utf8);}
-                    dpo->set(std::move(model));}
 #endif
                 if(const auto left=mission_host->follow_remaining();left&&!timer_logged){timer_logged=true;std::cout<<"MISSION_TIMER countdown started at presented frame "<<viewer.presented_frames()<<" (hud2/hudtimer "<<(menu&&menu->hud_timer_screen()?menu->hud_timer_screen()->describe():std::string("not loaded"))<<")"<<'\n';}
                 if(const auto left5=mission_host->follow_remaining();left5&&*left5<5.f&&mission_complete_shot&&!timer_shot){timer_shot=true; // --mission-complete-shot also captures the follow countdown
@@ -15732,16 +15727,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto carry=[&](std::array<float,3>& p){p={m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]};};
                         carry(shot.eye);if(!story_nis->look_at_player)carry(shot.look);}
                     if(story_nis->look_at_player)shot.look=nis_avatars.player; // a photo scene looks at the skater (take LOOK space 0; INFERRED)
-                    float picker_lens=1.f;
-                    if(menu&&menu->photo_index()){ // ==== career story ==== the picker's camera rotate / zoom (HOST, see the picker's input)
-                        picker_lens=std::exp(photo_zoom);
+                    float picker_lens=0.f;
+                    if(menu&&menu->photo_index()){ // ==== career story ==== the picker's camera rotate / zoom (PickerCamera)
+                        constexpr float degree=3.14159265f/180.f;picker_lens=photo_camera.lens*degree;
                         const float dx=shot.eye[0]-shot.look[0],dy=shot.eye[1]-shot.look[1],dz=shot.eye[2]-shot.look[2];
                         const float radius=std::sqrt(dx*dx+dy*dy+dz*dz);
-                        if(radius>1e-3f&&(photo_orbit_yaw!=0.f||photo_orbit_pitch!=0.f)){
-                            const float yaw=std::atan2(dx,dz)+photo_orbit_yaw;
-                            const float pitch=std::clamp(std::asin(std::clamp(dy/radius,-1.f,1.f))+photo_orbit_pitch,-1.3f,1.3f);
+                        if(radius>1e-3f&&(photo_camera.turn!=0.f||photo_camera.drop!=0.f)){
+                            const float yaw=std::atan2(dx,dz)+photo_camera.turn*degree;
+                            const float pitch=std::clamp(std::asin(std::clamp(dy/radius,-1.f,1.f))-photo_camera.drop*degree,-1.3f,1.3f);
                             shot.eye={shot.look[0]+radius*std::cos(pitch)*std::sin(yaw),shot.look[1]+radius*std::sin(pitch),shot.look[2]+radius*std::cos(pitch)*std::cos(yaw)};}}
-                    FreeFlyCamera nc=cam;nc.position={shot.eye[0],shot.eye[1],shot.eye[2]};nc.look_at({shot.look[0],shot.look[1],shot.look[2]});nc.roll=0.f;nc.fov_y=std::clamp(shot.fov_y_radians()*picker_lens,0.05f,2.2f);
+                    FreeFlyCamera nc=cam;nc.position={shot.eye[0],shot.eye[1],shot.eye[2]};nc.look_at({shot.look[0],shot.look[1],shot.look[2]});nc.roll=0.f;nc.fov_y=std::clamp(shot.fov_y_radians()+picker_lens,0.05f,2.2f);
                     viewer.set_gameplay_camera(nc);viewer.set_gameplay_camera_previous(nc);frame_camera=nc;nis_focus=shot.eye;
                     for(const auto& actor:story_nis->actors){ // the cast at the scene's clock (the clip holds its last frame)
                         const float at=std::clamp(static_cast<float>(story_nis->time)+actor.start,0.f,lw::ClipBank::duration(*actor.clip));
