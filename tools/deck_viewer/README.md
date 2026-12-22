@@ -2765,6 +2765,11 @@ presets On Screen Help. Menu data comes from `python tools/menus/export_menu_dat
   (`ground_riding.hpp` steer, REF). Checked: a held left stick turns the board counterclockwise after an
   ollie (+26 deg) and after a pop shuvit with the board flipped (+31 deg).
   `--host-steering` restores the old raw-stick steering.
+  The lab's engine step drives the trucks with the PREVIOUS tick's targets, as TU3 does (MEASURED 2026-12-19 in the real
+  game's blocks: SkateboardBody+7680/+7684 are written in Update3, the truck drive frames +1EB0.. only after the engine step,
+  and the truck bodies start turning one tick after the first target). Before, the same tick's targets were used and the
+  board answered the left stick one tick early (every turn onset / release ~1.2 deg ahead of TU3). `--host-truck-same-tick`
+  = the old hand-off. The leader / NPC skaters (physical_leader.hpp) do the same.
 - `--host-air-owner` (diagnostic): the old HOST air/ground owner instead of
   the game's state selection (published 100 / 200, ballistic time-to-land;
   see State selection and KnownAir).

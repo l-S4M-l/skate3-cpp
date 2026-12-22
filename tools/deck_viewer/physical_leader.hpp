@@ -720,7 +720,9 @@ private:
             return;
         }
         // Ground: the graph's own truck targets (the ported steering) and its push (82D948B8 speed change, HOST velocity).
-        if (!air_) lab_.set_truck_targets({std::bit_cast<std::uint32_t>(out.truck_targets[0]), std::bit_cast<std::uint32_t>(out.truck_targets[1])});
+        // The engine step drives the trucks with the previous tick's targets (TU3, as the player: main.cpp truck_targets_applied).
+        if (!air_) lab_.set_truck_targets({std::bit_cast<std::uint32_t>(truck_applied_[0]), std::bit_cast<std::uint32_t>(truck_applied_[1])});
+        truck_applied_ = out.truck_targets;
         if (wiping_) { wiping_tick(out); return; }
         if (wipeout_) {
             effective_192_ = roots_.animation_to_world; // Processed192: the previous root, X/Z negated under 2476 bit 2 (main.cpp 6770)
@@ -2125,6 +2127,7 @@ private:
     std::size_t link_ = 0;
     float t_ = 0.f, predicted_ = 0.f, accumulator_ = 0.f, manual_ = 0.f, off_ = 0.f, narrowest_ = 0.5f;
     bool started_ = false, joined_ = false, done_ = false, air_ = false, takeoff_ = false;
+    std::array<float, 2> truck_applied_{}; // the graph's truck targets of the previous tick
     int settle_ = 0, since_air_ = 100;
     std::uint8_t current_class_ = 0;
     std::vector<std::pair<std::string, float>> held_, pulses_;
