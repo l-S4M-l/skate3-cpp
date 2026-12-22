@@ -10,6 +10,7 @@
 #include "skate3/io/long_path.hpp"
 #include "audio_capture.hpp"
 #include "audio_device.hpp"
+#include "eaac_decode.hpp"
 
 #include <Windows.h>
 #include <mmsystem.h>
@@ -17,13 +18,17 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <iostream>
+#include <span>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -79,16 +84,123 @@ class MusicSegmentLibrary {
     mutable std::map<std::string, std::shared_ptr<const MusicPcm>> cache_;
     mutable std::deque<std::string> order_;
     static constexpr std::size_t kCached = 24;
+    // ==== retail direct ==== (research/AUDIO_CORE_PORT.md "Retail files only") a set read from the player's own <Set>_Stream.mus
+    // instead of the converted NNNNN.wav: RECOVERED layout (2026-11-28, checked against the converted manifest's IPOD segments'
+    // frame counts): the .mus starts with 28-byte index entries at 0x28 (u32 hash, u32 index << 16, u32 header slot, u32 sns
+    // offset / 128, u32 header size 8, u32 ?, u32 0), one per MPF sample in order; the sample's 8-byte EA SNR header is at slot x 16
+    // (version 0, EA-XMA, stereo, 44.1 kHz) and its SNS chunks at sns offset x 128. Subsong k (1-based, the MPF node's index) is
+    // sample k - 1. Decoded with the audio engine's own codec (eaac_decode.hpp); the next subsong is decoded ahead on a worker (a
+    // song is a run of consecutive segments), so the game thread rarely waits for one.
+    struct RetailSegment { std::array<std::uint8_t, 8> header{}; std::uint64_t offset{}, length{}; };
+    struct RetailSet { std::filesystem::path mus; std::vector<RetailSegment> segments; };
+    std::map<std::string, RetailSet> retail_;
+    mutable std::map<std::string, std::shared_future<std::shared_ptr<const MusicPcm>>> ahead_;
+    static std::shared_ptr<const MusicPcm> decode_retail(const RetailSet& set, std::uint32_t subsong) {
+        if (subsong == 0 || subsong > set.segments.size()) return nullptr;
+        const auto began = std::chrono::steady_clock::now();
+        struct Timing { // one line per decode (a segment is ~9.5 s of music): how long it took, for the hitch checks
+            std::chrono::steady_clock::time_point began; std::uint32_t subsong; const std::filesystem::path& mus;
+            ~Timing() { std::cout << "MUSIC segment " << subsong << " of " << mus.filename().string() << " decoded in "
+                                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms\n"; }
+        } timing{began, subsong, set.mus};
+        const auto& s = set.segments[subsong - 1];
+        auto body = std::make_shared<std::vector<std::uint8_t>>(static_cast<std::size_t>(s.length));
+        skate3::io::ifstream f(set.mus, std::ios::binary);
+        if (!f) return nullptr;
+        f.seekg(static_cast<std::streamoff>(s.offset));
+        f.read(reinterpret_cast<char*>(body->data()), static_cast<std::streamsize>(body->size()));
+        body->resize(static_cast<std::size_t>(std::max<std::streamsize>(0, f.gcount())));
+        std::string why;
+        auto eaac = decode_eaac(s.header, std::move(body), &why);
+        if (!eaac || eaac->channels == 0 || eaac->channels > 2) {
+            std::cout << "MUSIC segment " << subsong << " of " << set.mus.filename().string() << " not decoded: " << (eaac ? std::string("not mono / stereo") : why) << '\n';
+            return nullptr;
+        }
+        auto pcm = std::make_shared<MusicPcm>();
+        pcm->rate = eaac->rate;
+        pcm->lr.resize(static_cast<std::size_t>(eaac->frames) * 2);
+        for (std::size_t i = 0; i < eaac->frames; ++i) {
+            const auto l = eaac->interleaved[i * eaac->channels];
+            pcm->lr[i * 2] = l;
+            pcm->lr[i * 2 + 1] = eaac->channels == 2 ? eaac->interleaved[i * 2 + 1] : l;
+        }
+        return pcm;
+    }
+    void remember(const std::string& key, std::shared_ptr<const MusicPcm> pcm) const { // caller holds mutex_
+        if (cache_.contains(key)) return;
+        cache_[key] = std::move(pcm); order_.push_back(key);
+        while (order_.size() > kCached) { cache_.erase(order_.front()); order_.pop_front(); }
+    }
 public:
     explicit MusicSegmentLibrary(std::filesystem::path root) : root_(std::move(root)) {}
     const std::filesystem::path& root() const { return root_; }
-    bool has_set(const std::string& set) const { return skate3::io::is_directory(root_ / set); }
+    bool has_set(const std::string& set) const { return retail_.contains(set) || skate3::io::is_directory(root_ / set); }
+    bool retail(const std::string& set) const { return retail_.contains(set); }
+    // ==== retail direct ==== `set` from `mus`, given its MPF's sample offsets (MpfSample::sns_offset, x 128) in order. False (the set
+    // not added) when the file's index does not name those samples.
+    bool add_retail_set(const std::string& set, const std::filesystem::path& mus, std::span<const std::uint32_t> sns_offsets) {
+        skate3::io::ifstream f(mus, std::ios::binary);
+        if (!f || sns_offsets.empty()) return false;
+        std::error_code ec;
+        const auto size = skate3::io::file_size(mus, ec);
+        if (ec) return false;
+        const std::size_t count = sns_offsets.size();
+        std::vector<std::uint8_t> index(0x28 + 28 * count);
+        f.read(reinterpret_cast<char*>(index.data()), static_cast<std::streamsize>(index.size()));
+        if (static_cast<std::size_t>(f.gcount()) != index.size()) return false;
+        const auto be = [&](std::size_t at) { return std::uint32_t(index[at]) << 24 | std::uint32_t(index[at + 1]) << 16 | std::uint32_t(index[at + 2]) << 8 | index[at + 3]; };
+        RetailSet r;
+        r.mus = mus;
+        std::vector<std::uint64_t> starts;
+        for (const auto o : sns_offsets) starts.push_back(std::uint64_t(o) * 128);
+        std::vector<std::uint64_t> sorted = starts;
+        std::sort(sorted.begin(), sorted.end());
+        for (std::size_t k = 0; k < count; ++k) {
+            const std::size_t at = 0x28 + 28 * k;
+            const auto slot = be(at + 8), sns = be(at + 12), header_size = be(at + 16);
+            if (sns != sns_offsets[k] || header_size != 8) {
+                std::cout << "MUSIC " << mus.filename().string() << ": index entry " << k << " does not match the MPF (sns " << sns << " vs " << sns_offsets[k] << ")\n";
+                return false;
+            }
+            RetailSegment s;
+            f.clear();
+            f.seekg(static_cast<std::streamoff>(std::uint64_t(slot) * 16));
+            f.read(reinterpret_cast<char*>(s.header.data()), 8);
+            if (f.gcount() != 8 || (s.header[0] >> 4) > 1) return false;
+            s.offset = starts[k];
+            const auto next = std::upper_bound(sorted.begin(), sorted.end(), s.offset);
+            s.length = (next == sorted.end() ? size : *next) - s.offset;
+            r.segments.push_back(s);
+        }
+        retail_[set] = std::move(r);
+        return true;
+    }
     std::filesystem::path segment_path(const std::string& set, std::uint32_t subsong) const {
         char name[16]; std::snprintf(name, sizeof name, "%05u.wav", subsong);
         return root_ / set / name;
     }
     std::shared_ptr<const MusicPcm> segment(const std::string& set, std::uint32_t subsong) const {
-        return file(segment_path(set, subsong));
+        const auto retail = retail_.find(set);
+        if (retail == retail_.end()) return file(segment_path(set, subsong));
+        const auto key = set + '#' + std::to_string(subsong);
+        std::shared_ptr<const MusicPcm> pcm;
+        std::shared_future<std::shared_ptr<const MusicPcm>> pending;
+        {
+            std::lock_guard lock(mutex_);
+            if (const auto it = cache_.find(key); it != cache_.end()) pcm = it->second;
+            else if (const auto a = ahead_.find(key); a != ahead_.end()) { pending = a->second; ahead_.erase(a); }
+        }
+        if (!pcm) pcm = pending.valid() ? pending.get() : decode_retail(retail->second, subsong);
+        const auto next_key = set + '#' + std::to_string(subsong + 1); // the next segment, ahead
+        {
+            std::lock_guard lock(mutex_);
+            if (pcm) remember(key, pcm);
+            for (auto it = ahead_.begin(); it != ahead_.end();) // finished prefetches no one asked for: dropped
+                if (it->first != next_key && it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready) it = ahead_.erase(it); else ++it;
+            if (subsong + 1 <= retail->second.segments.size() && !cache_.contains(next_key) && !ahead_.contains(next_key))
+                ahead_.emplace(next_key, std::async(std::launch::async, decode_retail, std::cref(retail->second), subsong + 1).share());
+        }
+        return pcm;
     }
     std::shared_ptr<const MusicPcm> file(const std::filesystem::path& path) const {
         const auto key = path.string();

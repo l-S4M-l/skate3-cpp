@@ -240,6 +240,37 @@ samples were pre-decoded to WAV by vgmstream (against "never convert game files"
   old-renderer only. Still decoded / converted (silent in a playtest): world ambience (beds + region pack), music, the
   emitters' sounds, the reverb region layer (reverb01 everywhere without it), the sense-of-speed rocket grains, the startup
   bed. Verified from a playtest-shaped copy outside the dev tree (HANDOFF.md "SOUND FROM THE RETAIL FILES ALONE").
+- Ambience, music, emitters and the region layers from the retail files (2026-11-28, Community Edition; ported 2026-12-22; the user: "game
+  audio is like too quiet like i can hear there loud stuff like landing but its like its too quiet"; their playtest log said
+  `WORLD_AMBIENCE unavailable`, `MUSIC unavailable`, emitters without samples, so only one-shots played). On the engine, with no
+  converted folders:
+  - Region layers: `tools/deck_viewer/audio_region_data.hpp` builds `local/cache/audio-regions/{ambience,emitters,reverb}/<World>.s3argn`
+    from `content/worldDIST_<World>.big`'s Sim stream (tWorldPainterLayerData 0x00EB000F with the layer names `audio_ambience`,
+    `audio_emitters`, `audio_reverb`; the census layers' QuadTree / KeyTable format), once per world and archive (0.14 s for
+    University). CHECKED: the same 151 / 122 / 135 tiles as the converted University packs; the order is the stream's, the
+    converted packs had extract_regions.py's archive-listing order, which changes only points exactly on a 128 m tile edge
+    (69 / 8 / 1 of the packs' own grid test points, which sit on edges by design).
+  - Beds: `viewer/src/eaac_decode.hpp` decodes a whole EAAC sample with the engine's own codec (the NIS speech feed);
+    `WorldAmbienceEngine` reads `<stem>.snr` from ambienceresident.big and `<stem>.sns` from ambience.big and decodes the
+    zone's bed on a worker when it starts (09_univ_campus: 4.93 M frames, 5 ch, looped, 0.73-0.81 s), silent until done; the
+    last two beds stay decoded.
+  - Music: `MusicSegmentLibrary::add_retail_set` reads `<Set>_Stream.mus` directly. RECOVERED layout: 28-byte index entries at
+    0x28, one per MPF sample in order (hash, index << 16, header slot, sns offset / 128, header size 8, ?, 0); the 8-byte SNR
+    header at slot x 16 (EA-XMA, stereo, 44.1 kHz), the SNS chunks at offset x 128; subsong k = MPF sample k - 1. CHECKED: the
+    first IPOD segments' headers give the converted manifest's frame counts (419151, 419152, 419151). Each segment is decoded
+    when asked for and the next one ahead on a worker; `MUSIC segment N of <mus> decoded in X ms` logs each.
+  - Emitters: `WorldEmitters` now posts its c_emitter / c_emitter_utility patches on the engine (`AemsFlipPatch::use_engine`,
+    the emitter's own bank from audiofiles.big): one Sk8_Emitters_Project interface, the object starts the class's module in
+    every loaded bank and the patch word picks the sound.
+  Hidden run at University, `--audio-out wav:` (beds + music, standing still): before, digital silence between one-shots;
+  after, ~-40 dBFS with the bed alone and ~-25 dBFS with the bed and the IPOD song. Still not ported: the sense-of-speed
+  rocket grains, the startup bed, the overlays (stingers).
+  CHECKED from a playtest-shaped copy outside the dev tree (`make_test_folder.py --no-game-files`, playtest exe build 157580,
+  `gamedata\iso.txt` -> the Skate 3 ISO read in place, TU3; hidden, `--audio-out wav:`): `AUDIO_REGIONS University built
+  from worldDIST_University.big ... (0.13 s)`, `WORLD_AMBIENCE ready ... from the retail ambience.big`, `WORLD_EMITTERS ready
+  ... (on the audio engine from audiofiles.big)`, `MUSIC ipod from the retail Ipod_Stream.mus (1380 segments ...)`, bed
+  09_univ_campus decoded in 0.71 s, segments ~13 ms; the WAV sits at -22 to -27 dBFS all through play (silence only before
+  the scene and after shutdown).
 - Falling wind (2026-11-14, user: "when im skating i can hear what seems to be the falling noise even tho im not
   falling"). SFXCTL_PlayerPhysics has two speeds (UpdateParams 824B0DA8 @824B0F2C / F34 copies them from the player record):
   mPlayerSpeed +0xD0 = SkaterData +0x68 = PhysOut_SkateboardMotion +0xA4 = |deck velocity minus its ground-normal part|

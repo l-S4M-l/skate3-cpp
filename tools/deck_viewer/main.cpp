@@ -26,6 +26,7 @@
 #include "skate3/assets/cas_set.hpp"
 #include "skate3/assets/ropa.hpp" // ==== cloth / hair ==== the ROPA sidecars of the built skaters
 #include "../../viewer/src/character_scene_lighting.hpp"
+#include "audio_region_data.hpp" // ==== retail direct ==== the district's audio region packs from its world stream
 #include "graph_skater.hpp"
 #include "trick_feed.hpp"
 #include "score_feed.hpp"
@@ -4575,12 +4576,27 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // input (SKATE3_OLD_AUDIO=1) and are not required, so a playtest that ships only the retail files gets every class.
             const bool audio_engine=viewer::audio::rwac::AudioEngine::enabled();
             const auto audiofiles=options.game_big_dir->parent_path()/"audio/audiofiles.big";
+            // ==== retail direct ==== the district's audio region packs (ambience zones, emitter regions, reverb presets) built by the game
+            // from its world stream into local/cache/audio-regions (audio_region_data.hpp) when the converted packs are not there: once
+            // per world and archive. Engine only, as everything else read from the retail files alone.
+            const auto audio_map_stem=options.map.stem().string();
+            const auto audio_regions_built=[&]{
+                static std::map<std::string,viewer::audio_region_data::Files> built;
+                if(!audio_engine)return viewer::audio_region_data::Files{};
+                auto it=built.find(audio_map_stem);
+                if(it==built.end())it=built.emplace(audio_map_stem,viewer::audio_region_data::ensure(options.game_big_dir->parent_path(),audio_map_stem,"local/cache/audio-regions",std::cout)).first;
+                return it->second;}();
+            const auto audio_region_dir=[&](const char* converted,std::filesystem::path viewer::audio_region_data::Files::*built){ // the converted packs first
+                const auto dir=viewer::host::resolve_demo_asset(converted);
+                if(skate3::io::is_regular_file(dir/(audio_map_stem+".s3argn")))return dir;
+                const auto& from_retail=audio_regions_built.*built;
+                return !from_retail.empty()&&skate3::io::is_regular_file(from_retail/(audio_map_stem+".s3argn"))?from_retail:dir;};
             const auto decoded=viewer::host::resolve_demo_asset("private/game-audio/grains");
             if(skate3::io::is_regular_file(db_path)){ // before the voices: they attach their Send A to the current bus
                 try{
                     env_bus=std::make_shared<viewer::audio::SharedEnvBus>(db_path);
                     viewer::audio::SharedEnvBus::make_current(env_bus);
-                    const auto pack=viewer::host::resolve_demo_asset("private/game-audio/regions-reverb")/(options.map.stem().string()+".s3argn");
+                    const auto pack=audio_region_dir("private/game-audio/regions-reverb",&viewer::audio_region_data::Files::reverb)/(options.map.stem().string()+".s3argn");
                     if(skate3::io::is_regular_file(pack))reverb_regions=viewer::audio::AudioRegions::load(pack);
                     else std::cout<<"ENV_BUS: no audio_reverb region pack for "<<options.map.stem().string()<<" (reverb01 everywhere)\n";
                 }catch(const std::exception& e){std::cerr<<"ENV_BUS unavailable: "<<e.what()<<'\n';env_bus.reset();}
@@ -4754,22 +4770,27 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }catch(const std::exception& e){std::cerr<<"AEMS_BOARD_SLIDE unavailable: "<<e.what()<<'\n';}
             }else std::cout<<"AEMS_BOARD_SLIDE unavailable: needs decoded private/game-audio/board-scrapes (tools/prepare_player_trick_audio.py board_scrapes.abk)\n";
             const auto ambience_decoded=viewer::host::resolve_demo_asset("private/game-audio/ambience");
-            const auto ambience_regions=viewer::host::resolve_demo_asset("private/game-audio/regions");
-            if(skate3::io::is_regular_file(mixmap_path)&&skate3::io::is_directory(ambience_decoded)&&
+            const auto ambience_regions=audio_region_dir("private/game-audio/regions",&viewer::audio_region_data::Files::ambience);
+            // ==== retail direct ==== without the converted beds: data/audio's ambienceresident.big / ambience.big, decoded as each zone's
+            // bed starts (world_ambience_engine.hpp)
+            const auto ambience_audio_dir=options.game_big_dir->parent_path()/"audio";
+            const bool ambience_retail=audio_engine&&!skate3::io::is_directory(ambience_decoded)&&skate3::io::is_regular_file(ambience_audio_dir/"ambienceresident.big")
+                                       &&skate3::io::is_regular_file(ambience_audio_dir/"ambience.big");
+            if(skate3::io::is_regular_file(mixmap_path)&&(skate3::io::is_directory(ambience_decoded)||ambience_retail)&&
                skate3::io::is_regular_file(ambience_regions/(options.map.stem().string()+".s3argn"))){
                 try{
                     ambience_audio=loading_work([&]{return std::make_unique<viewer::audio::WorldAmbienceAudio>(
-                        db_path,mixmap_path,ambience_regions,ambience_decoded,menu_options.audio_volume);});
-                    std::cout<<"WORLD_AMBIENCE ready: native 5-channel beds, retail zones and MixMap controls\n";
+                        db_path,mixmap_path,ambience_regions,ambience_decoded,menu_options.audio_volume,ambience_retail?ambience_audio_dir:std::filesystem::path{});});
+                    std::cout<<"WORLD_AMBIENCE ready: native 5-channel beds"<<(ambience_retail?" from the retail ambience.big":"")<<", retail zones and MixMap controls\n";
                 }catch(const std::exception& e){std::cerr<<"WORLD_AMBIENCE unavailable: "<<e.what()<<'\n';}
-            }else std::cout<<"WORLD_AMBIENCE unavailable: needs prepared beds, region pack and MixMap\n";
+            }else std::cout<<"WORLD_AMBIENCE unavailable: needs ambience.big / ambienceresident.big, a region pack for this map and MixMap\n";
             if(const auto emitters_decoded=viewer::host::resolve_demo_asset("private/game-audio/emitters");
                skate3::io::is_regular_file(audiofiles)&&(audio_engine||skate3::io::is_directory(emitters_decoded))){
                 try{
                     world_emitters=loading_work([&]{return std::make_unique<viewer::audio::WorldEmitters>(audiofiles,emitters_decoded,db_path,
-                        viewer::host::resolve_demo_asset("private/game-audio/regions-emitters"),menu_options.audio_volume);});
+                        audio_region_dir("private/game-audio/regions-emitters",&viewer::audio_region_data::Files::emitters),menu_options.audio_volume);});
                     std::cout<<"WORLD_EMITTERS ready: retail .ems sound emitters, c_emitter banks and c_emitter_utility"
-                             <<(skate3::io::is_directory(emitters_decoded)?"":" (no decoded emitter samples: reverb volumes and music zones only)")<<'\n';
+                             <<(audio_engine?" (on the audio engine from audiofiles.big)":skate3::io::is_directory(emitters_decoded)?"":" (no decoded emitter samples: reverb volumes and music zones only)")<<'\n';
                 }catch(const std::exception& e){std::cerr<<"WORLD_EMITTERS unavailable: "<<e.what()<<'\n';}
             }else std::cout<<"WORLD_EMITTERS unavailable: needs decoded private/game-audio/emitters (tools/prepare_audio.py --only emitters)\n";
             // ==== music ==== Sk8::Audio::MusicSystem (viewer/src/music_system.hpp): one per process, so the song carries across
@@ -4785,12 +4806,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(!music_system){
                 const auto music_decoded=viewer::host::resolve_demo_asset("private/game-audio/music");
                 const auto music_dir=options.game_big_dir->parent_path()/"audio/music";
-                if(skate3::io::is_directory(music_decoded/"ipod")&&skate3::io::is_regular_file(music_dir/"ipod.mpf")&&session.retail_executable){
+                // ==== retail direct ==== without the converted WAVs the songs play from data/audio/music's Ipod_Stream.mus (music_system.hpp)
+                if((skate3::io::is_directory(music_decoded/"ipod")||skate3::io::is_regular_file(music_dir/"Ipod_Stream.mus"))&&skate3::io::is_regular_file(music_dir/"ipod.mpf")&&session.retail_executable){
                     try{
                         music_system=loading_work([&]{return std::make_unique<viewer::audio::MusicSystem>(music_decoded,music_dir,db_path,*session.retail_executable,
                             [](std::string_view key){return music_menu?music_menu->localize(key):std::optional<std::u16string>{};});});
                     }catch(const std::exception& e){std::cerr<<"MUSIC unavailable: "<<e.what()<<'\n';}
-                }else std::cout<<"MUSIC unavailable: needs "<<music_decoded.string()<<" (tools/prepare_audio.py --only music), audio/music/ipod.mpf and the TU3 image (your default.xex + TU3)\n";
+                }else std::cout<<"MUSIC unavailable: needs audio/music/Ipod_Stream.mus and ipod.mpf and the TU3 image (your default.xex + TU3)\n";
             }
         }
         if(options.loading_tick)options.loading_tick();
