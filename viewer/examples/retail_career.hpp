@@ -13,6 +13,7 @@
 #include "skate3/assets/challenge_db.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/progression.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <initializer_list>
 #include <iostream>
@@ -59,6 +60,8 @@ public:
     // pack's own starting action), the actions are evaluated, and the challenges the packs' unlock files name become active.
     // `flags`: the story's own flags of the save (story_flags). A save of a port build that did not keep them yet gets the ones a
     // script reads (tut_sksc_basic: where "Yes" leaves Skate School to) from what is completed (HOST).
+    // The board sales (Progression::rewards) and the Killed It tiers of the save are there already. Older port builds did not pay
+    // DLC challenges and finished lots into the save: what is completed has been paid at least (HOST).
     void begin(const std::optional<Snapshot>& saved, std::map<std::string, bool> flags = {}) {
         if (begun_) return;
         begun_ = true;
@@ -70,7 +73,17 @@ public:
                 flags["CompletedBasicSchool"] = saved->fired.contains("skateschool_complete_basic");
             }
             for (const auto& [name, value] : flags) progression_.runtime().set_global_flag(name, value);
-            for (const auto& name : saved->completed) progression_.challenge_status[progression_.key_of(name)] = 0; // the tier is the save's own (record_offline_result)
+            std::uint64_t owned = 0, killed = 0;
+            for (const auto& name : saved->completed) {
+                const auto pays = progression_.reward_preview(name);
+                owned += pays.owned;
+                if (progression_.challenge_status.emplace(progression_.key_of(name), 0).first->second == 1) killed += pays.killed;
+            }
+            auto& paid = progression_.rewards;
+            if (paid[0] < owned || paid[1] < killed)
+                std::cout << "CAREER the save's board sales " << paid[0] << " + " << paid[1] << " are less than its completions pay: " << owned << " + " << killed << std::endl;
+            paid[0] = std::max(paid[0], owned);
+            paid[1] = std::max(paid[1], killed);
             for (const auto& name : saved->available)
                 if (!saved->completed.contains(name)) progression_.active_challenges.insert(progression_.key_of(name));
             for (const auto& name : saved->actions) progression_.active_actions.push_back(progression_.key_of(name));
@@ -116,14 +129,6 @@ public:
         settle(); // the completion's graphs
         rewards_due_ = true;
         return before == challenge::Progression::kNotCompleted || (killed && before == 0);
-    }
-    // RewardData totals of the save (board sales, cash balance, lifetime cash) into the board-sales / cash triggers.
-    bool rewards(std::uint64_t board_sales, std::uint64_t cash, std::uint64_t lifetime_cash) {
-        progression_.rewards = {board_sales, 0, 0, 0, cash, lifetime_cash};
-        const auto before = progression_.fired_log.size();
-        progression_.evaluate_actions();
-        settle();
-        return progression_.fired_log.size() != before;
     }
     std::optional<std::string> pending_auto_signup() const { return auto_signup_; }
     void consume_auto_signup() { auto_signup_.reset(); }
@@ -266,7 +271,6 @@ public:
         h.pending_auto_signup = [this] { return pending_auto_signup(); };
         h.consume_auto_signup = [this] { consume_auto_signup(); };
         h.snapshot = [this] { return snapshot(); };
-        h.rewards = [this](std::uint64_t sales, std::uint64_t cash, std::uint64_t lifetime) { return rewards(sales, cash, lifetime); };
         h.discovery_allowed = [this] { return discovery_allowed(); };
         h.discovered = [this](std::string_view id) { return discovered(id); };
         h.discover = [this](std::string_view id) { discover(id); };

@@ -70,7 +70,6 @@ int main(int argc, char** argv) try {
     };
     for (const char* id : {"ftl_univ_03", "film_univ_09", "film_skpk_univ_01", "photo_univ_05", "photo_univ_02"}) {
         story->complete(id, false);
-        if (std::string_view(id) == "photo_univ_02") story->rewards(15000, 0, 0); // the first milestone
         answer(*story, false);
         skip_scenes();
     }
@@ -78,6 +77,15 @@ int main(int argc, char** argv) try {
     story->complete("photo_anyw_11", false);
     answer(*story, false);
     check(story->rewards_due() && story->take_event_teleport().has_value() && story->take_event_movie() == "nis:billboard_1", "the billboard comes before the reward screens");
+
+    // ---- a finished Own the Lot is paid with its last activity
+    const auto before_lot = story->progression().rewards[0];
+    for (const auto& [key, id] : story->names().challenge)
+        if (id.starts_with("otl_dwtn_01_")) story->complete(id, false);
+    check(story->completed("otl_dwtn_01") && story->progression().rewards[0] == before_lot + 20000, "a finished lot pays its board sales");
+    auto poor = career_of(); // a save of a port build that did not write such payments
+    poor->begin(story->snapshot());
+    check(poor->progression().rewards[0] == before_lot + 20000, "a save that lost payments gets them back");
 
     // ---- "Yes" to leaving Skate School goes to the first opening challenge that is not done, "No" stays
     const auto school = [&](RetailCareer& career, bool yes) {

@@ -252,8 +252,8 @@ public:
         std::cout<<"MISSION_ENTRY district="<<active_district_<<" initial="<<initial_->id<<"; original signup HUD/poster; native progression admission and mission completion pending\n";
     }
     // ==== career story ==== the session's retail career (viewer/examples/retail_career.hpp: challenge::Progression, the game's own
-    // progression graphs) in place of the packed CareerProgression: what is available / completed, completions, the auto sign-up,
-    // the save snapshot and the reward totals all go to it.
+    // progression graphs) in place of the packed CareerProgression: what is available / completed, completions, the auto sign-up
+    // and the save snapshot all go to it (and it keeps the reward totals itself).
     struct RetailCareer {
         std::function<bool(std::string_view)> available, completed;
         std::function<bool(std::string_view)> killed; // completed as Killed It (the stored tier)
@@ -262,7 +262,6 @@ public:
         std::function<std::optional<std::string>()> pending_auto_signup;
         std::function<void()> consume_auto_signup;
         std::function<missions::CareerProgression::Snapshot()> snapshot;
-        std::function<bool(std::uint64_t,std::uint64_t,std::uint64_t)> rewards;
         // Own the Spot discovery (retail_career.hpp): allowed by the story, and per spot once the player has been in it
         std::function<bool()> discovery_allowed;
         std::function<bool(std::string_view)> discovered;
@@ -312,7 +311,6 @@ public:
     // ==== career chain ==== SKATER.P RewardData totals (board sales / cash) into the career's kind 0 / 4 / 5 triggers (the board-sales
     // milestones: milestone_01_complete at 15000 opens photo_anyw_11). Fires what now holds; true when the career changed.
     bool career_rewards(std::uint64_t board_sales,std::uint64_t cash,std::uint64_t lifetime_cash){
-        if(retail_career_)return retail_career_->rewards(board_sales,cash,lifetime_cash);
         career_.set_reward_totals(board_sales,cash,lifetime_cash);
         const auto before=career_.snapshot().fired;
         if(!career_.evaluate())return false;

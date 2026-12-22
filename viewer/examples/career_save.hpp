@@ -15,6 +15,7 @@
 #include "skate3/assets/save_components.hpp"
 #include "skate3/missions/runtime.hpp"
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -103,6 +104,30 @@ inline bool career_to_save(const skate3::missions::CareerProgression::Snapshot& 
     encode_save_observatory_actions(actions, leaf);
     if (leaf.tuples != old_tuples) { save.mark_dirty(); changed = true; }
     return changed;
+}
+
+// Progression::RewardData in the order of challenge::Progression::rewards: the board sales of first completions, of Killed It
+// upgrades, of bonuses, of the online profile, then the cash balance and all cash ever paid.
+inline std::optional<std::array<std::uint64_t, 6>> rewards_from_save(const skate3::assets::ProfileSave& save) {
+    using namespace skate3::assets;
+    const auto* leaf = save.leaf(save_tag::career_group, kSaveRewardDataTag);
+    if (!leaf || leaf->version != 1) return std::nullopt;
+    const auto r = decode_save_reward_data(*leaf);
+    return std::array<std::uint64_t, 6>{r.board_sales_first_completion, r.board_sales_tier1_upgrade, r.board_sales_bonus_and_royalty, r.board_sales_online_profile, r.cash, r.lifetime_cash};
+}
+// ... and back, with the balance published to the statistics as AwardCash 827CED48 does. A component of another version stays as it is.
+inline void rewards_to_save(const std::array<std::uint64_t, 6>& paid, skate3::assets::ProfileSave& save) {
+    using namespace skate3::assets;
+    auto& leaf = save.ensure_component(save_tag::career_group, kSaveRewardDataTag, 1);
+    if (leaf.version != 1) return;
+    auto r = leaf.tuples.empty() ? SaveRewardData{} : decode_save_reward_data(leaf);
+    if (r.cash != paid[4]) save.statistics().set(Statistic::money_earned, static_cast<float>(paid[4]));
+    r.board_sales_first_completion = static_cast<std::uint32_t>(paid[0]);
+    r.board_sales_tier1_upgrade = static_cast<std::uint32_t>(paid[1]);
+    r.cash = static_cast<std::uint32_t>(paid[4]);
+    r.lifetime_cash = static_cast<std::uint32_t>(paid[5]);
+    encode_save_reward_data(r, leaf);
+    save.mark_dirty();
 }
 
 } // namespace skate3::viewer::host
