@@ -25,6 +25,7 @@ public:
         std::function<int(const std::string& model, const std::string& place)> spawn;
         std::function<void(int handle)> unspawn;
         std::function<std::string()> available_model; // Pedestrian.GetAvailableModel 828A9CF8: one of the loaded models
+        std::function<void(int handle, const std::string& shape, float height)> show_arrow; // Pedestrian.ShowVI 828A97A8 (its colour: blue or default, both the blue)
     };
     explicit WorldScript(std::size_t splines); // how many splines self.Model.Spline holds
     ~WorldScript();

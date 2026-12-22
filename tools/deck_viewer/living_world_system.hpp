@@ -1480,6 +1480,10 @@ public:
         if (p.scripted) { p.active = p.scripted = false; p.gone = "world script"; }
         for (auto& q : peds_) if (!q.active) q.scripted = false; // a promised model that was never spawned
     }
+    std::optional<Mat4> scripted_transform(int handle) const {
+        if (handle < 1 || static_cast<std::size_t>(handle) > peds_.size() || !peds_[static_cast<std::size_t>(handle) - 1].active) return std::nullopt;
+        return peds_[static_cast<std::size_t>(handle) - 1].actor.world;
+    }
     // Pedestrian.GetState KnockDown (828A9B18: two flags of its controller); INFERRED: from the knock until it starts to get up.
     bool knocked_down(int handle) const {
         if (handle < 1 || static_cast<std::size_t>(handle) > peds_.size()) return false;

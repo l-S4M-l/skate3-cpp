@@ -13938,7 +13938,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         static std::map<std::uint64_t,std::optional<std::vector<viewer::IndicatorCubic>>> spline_cache;
                         const auto& md=mission_host->definition();
                         {static std::string logged;if(logged!=md.id){logged=md.id;std::cout<<"MISSION_INDICATOR "<<md.id<<" has "<<md.spline_indicators.size()<<" spline indicators:";for(const auto& v:md.spline_indicators)std::cout<<" [obj "<<v.objective<<" src "<<v.source<<" latched "<<mission_host->objective_latched(v.objective)<<"]";std::cout<<std::endl;}}
-                        for(const auto& vi:md.spline_indicators){
+                        // ==== Hall of Meat ==== and the arrows a world script puts over its people (Pedestrian.ShowVI)
+                        std::vector<missions::Mission::SplineIndicator> over_people;
+                        if(lw_system)for(const auto& a:mission_host->person_arrows())if(const auto at=lw_system->scripted_transform(a.handle)){
+                            auto& v=over_people.emplace_back();v.spline_guid=a.spline;for(std::size_t i=0;i<16;++i)v.transform[i]=(*at)[i];v.transform[13]+=a.height;}
+                        std::vector<const missions::Mission::SplineIndicator*> shown_indicators;
+                        for(const auto* list:{&md.spline_indicators,&std::as_const(over_people)})for(const auto& v:*list)shown_indicators.push_back(&v);
+                        for(std::size_t shown=0;shown<shown_indicators.size();++shown){const auto& vi=*shown_indicators[shown];
+                            if(shown>=md.spline_indicators.size()){}else // over a person: as long as he is there
                             if(vi.objective==missions::Mission::kChallengeIndicator){ // ==== career story ==== the challenge's own: while its graph has them up
 #if defined(SKATE3_HAS_CHALLENGE)
                                 if(vi.source==0&&vi.ribbon_indicator)continue; // (a location ribbon: drawn with the race gates below, as TU3's location ribbons)

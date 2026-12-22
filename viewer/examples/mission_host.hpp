@@ -472,7 +472,8 @@ public:
         if(const auto* m=active_mission())for(const auto& w:m->world_scripts)if(w.guid==guid)return &w;
         return nullptr;}
     // A WorldScriptCommand presentation event reached it: run the command's handler (the bridge reads the chunk from db.big).
-    void run_world_script(std::uint64_t guid,const std::string& command,std::span<const std::uint8_t> chunk){
+    // `spline_of`: the ribbon_spline of a name (0: none).
+    void run_world_script(std::uint64_t guid,const std::string& command,std::span<const std::uint8_t> chunk,const std::function<std::uint64_t(const std::string&)>& spline_of={}){
         const auto* placed=world_script_placement(guid);const auto* m=active_mission();if(!placed)return;
         auto& script=world_scripts_[guid];if(!script)script=std::make_unique<missions::WorldScript>(placed->spline_starts.size());
         missions::WorldScript::Host host;
@@ -486,12 +487,18 @@ public:
             if(handle>0)spawned_people_.push_back(handle);
             std::cout<<"WORLD_SCRIPT spawn "<<model<<" at "<<place<<(at?"":" (no such place)")<<": handle "<<handle<<'\n';
             return handle;};
-        host.unspawn=[&](int handle){if(std::erase(spawned_people_,handle)&&people_.unspawn)people_.unspawn(handle);};
+        host.unspawn=[&](int handle){std::erase_if(person_arrows_,[&](const auto& a){return a.handle==handle;});if(std::erase(spawned_people_,handle)&&people_.unspawn)people_.unspawn(handle);};
+        host.show_arrow=[&](int handle,const std::string& shape,float height){if(const auto spline=spline_of?spline_of(shape):0)person_arrows_.push_back({handle,spline,height});};
         const auto error=script->run(chunk,host);
         std::cout<<"WORLD_SCRIPT "<<placed->graph<<' '<<command<<(error.empty()?"":": "+error)<<std::endl;
     }
     // The challenge is over: its arena goes, with its scripts and their people (INFERRED: an abandoned challenge plays no outro "stop").
-    void clear_world_scripts(){for(const int handle:std::exchange(spawned_people_,{}))if(people_.unspawn)people_.unspawn(handle);world_scripts_.clear();}
+    struct PersonArrow{int handle{};std::uint64_t spline{};float height{};}; // 828A5A90: the shape at the person's transform, Y + height
+private:
+    std::vector<PersonArrow> person_arrows_;
+public:
+    const std::vector<PersonArrow>& person_arrows()const{return person_arrows_;}
+    void clear_world_scripts(){person_arrows_.clear();for(const int handle:std::exchange(spawned_people_,{}))if(people_.unspawn)people_.unspawn(handle);world_scripts_.clear();}
     void set_native_host(std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> host){native_host_=std::move(host);}
     void set_world_view(MissionWorldView v){view_=std::move(v);}
     const MissionWorldView& world_view()const{return view_;}

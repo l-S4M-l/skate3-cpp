@@ -74,8 +74,12 @@ int WorldScript::call(lua_State* l, WorldScript& self, const char* name) try {
         if (host.unspawn && lua_isnumber(l, 1)) host.unspawn(static_cast<int>(lua_tointeger(l, 1)));
         return 0;
     }
+    if (api == "Pedestrian.ShowVI") {
+        if (host.show_arrow && lua_isnumber(l, 1)) host.show_arrow(static_cast<int>(lua_tointeger(l, 1)), text(2), static_cast<float>(lua_tonumber(l, 4)));
+        return 0;
+    }
     if (api == "Vehicle.Spawn") { lua_pushnil(l); return 1; } // hom_dwtn_09 asks for "suv01"; livingworld.big only has suv_01 / suv_02
-    return 0; // ChangeState (the handler is run directly), ShowVI, Vehicle.Unspawn
+    return 0; // ChangeState (the handler is run directly), Vehicle.Unspawn
 } catch (...) {
     return 0;
 }

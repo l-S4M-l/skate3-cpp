@@ -1586,7 +1586,14 @@ private:
     void world_script(std::uint64_t guid, const std::string& command) {
         const auto* placed = host_.world_script_placement(guid);
         if (!placed) return note("WorldScriptCommand");
-        if (const auto chunk = world_script_chunk(db_, placed->graph, command); !chunk.empty()) host_.run_world_script(guid, command, chunk);
+        if (const auto chunk = world_script_chunk(db_, placed->graph, command); !chunk.empty())
+            host_.run_world_script(guid, command, chunk, [&](const std::string& shape) -> std::uint64_t {
+                const auto spline = db_.find("data/db/skatercollections", "ribbon_spline", shape);
+                const auto* id = spline ? db_.field(spline, 0x1AFE1B981FB92727ull) : nullptr;
+                std::uint64_t value = 0;
+                if (id && id->raw.size() >= 8) for (std::size_t i = 0; i < 8; ++i) value = value << 8 | id->raw[i];
+                return value;
+            });
     }
 
     void stop() {
