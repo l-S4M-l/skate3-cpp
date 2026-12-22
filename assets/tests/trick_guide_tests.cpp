@@ -64,6 +64,23 @@ int main(int argc, char** argv) {
             if (!tracks[i].cubic) fail("track " + std::to_string(i) + ": not all cubic / tangent 1");
     }
 
+    // a replay's take (SPACE 3 the scene's frame, SPACE 2 around the skater): photo_anywhere_located stands 1 m over its place, whatever
+    // way that is turned, and looks at the hips; Replay_Generic_Med looks at a point over the skater's feet, not over his hips
+    {
+        const trick_guide::Avatars around{{1.f, 2.f, 3.f}, std::array<float, 16>{0.f, 0.f, -1.f, 0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 10.f, 20.f, 30.f, 1.f}};
+        const auto located = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("photo_anywhere_located"));
+        const auto generic = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("Replay_Generic_Med_Med"));
+        if (located.empty() || generic.empty()) fail("no replay takes");
+        else {
+            const auto photo = trick_guide::evaluate(located[0], 0.5, around);
+            if (!near(photo.eye[0], 10., 1e-3) || !near(photo.eye[1], 21., 0.01) || !near(photo.eye[2], 30., 1e-3)) fail("located photo: eye " + std::to_string(photo.eye[1]));
+            if (!near(photo.look[0], 1., 1e-3) || !near(photo.look[1], 2., 1e-3) || !near(photo.look[2], 3., 1e-3)) fail("located photo: look");
+            const auto replay = trick_guide::evaluate(generic[0], 0.5, around);
+            if (!near(replay.eye[0], 10., 0.01) || !near(replay.eye[1], 21.47, 0.01) || !near(replay.eye[2], 30., 0.01)) fail("generic replay: eye " + std::to_string(replay.eye[1]));
+            if (!near(replay.look[0], 1., 0.01) || !near(replay.look[1], 2. - 0.921 + 0.777, 0.01) || !near(replay.look[2], 3., 0.01)) fail("generic replay: look " + std::to_string(replay.look[1]));
+        }
+    }
+
     // the clips' entries
     if (trick_guide::anim_entry("trickguide_kickflip_01") != "data/scene/trickguide/trickguide_kickflip_011.abin") fail("anim entry name");
     try {

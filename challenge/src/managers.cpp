@@ -445,6 +445,37 @@ void Managers::sync() {
     for (const auto& group : groups_) sync_group(*group);
 }
 
+// cHighlightGroup::PlayHighlightGroup 0x82BCDDE8 (in a given order: 0x82BCE3C8): one highlight after the other, each the replay of its frames
+// by a scene of the game (HighlightReel.PlayScene: reel id, scene, located, position, direction, first and last frame). The reel is over
+// when the game has played them (finished("reel:<id>")); one without a highlight completes at once (the message is sent, not queued).
+int Managers::play_reel(Handle* reel, const std::vector<Pin>& pins) {
+    if (!reel || pins.empty()) {
+        runtime_.send(Message{hash32("cMsgHighlightReelComplete"), {}});
+        return 0;
+    }
+    for (const auto& pin : pins) {
+        if (pin.scene.scene.empty()) continue;
+        Request play;
+        play.name = "HighlightReel.PlayScene";
+        play.activity = runtime_.current();
+        play.args = {static_cast<float>(reel->id), pin.scene.scene, pin.scene.located};
+        for (const float v : pin.scene.where) play.args.emplace_back(v);
+        for (const int frame : {pin.start, pin.end}) play.args.emplace_back(static_cast<float>(frame));
+        host().request(play);
+        reel_scene_held_ = true;
+    }
+    reel->started = true;
+    running_reels_.push_back(reel);
+    return 0;
+}
+
+std::vector<std::array<int, 2>> Managers::pinned_frames() const {
+    std::vector<std::array<int, 2>> out;
+    for (const auto& h : handles_)
+        for (const auto& pin : h->pins) out.push_back({pin.start, pin.end});
+    return out;
+}
+
 void Managers::shutdown(Activity& activity) {
     std::erase_if(groups_, [&](const auto& g) { return g->activity == &activity; });
     std::erase_if(running_presentations_, [&](const Handle* h) { return h->activity == &activity; });
@@ -854,73 +885,53 @@ void Managers::bind_presentation() {
         std::erase_if(handles_, [&](const auto& h) { return h.get() == pointer && h->kind == kReel; });
         return 0;
     });
-    runtime_.bind("HighlightReel", "AddHighlightUsingDefinition", [this](Call& call) { // -> pin id, or -1 when the pin request fails
+    // AddHighlightUsingDefinition(group, tHighlightDefinition, failure, last frame, base frame = last, release the oldest when too long,
+    // skater, seconds before, seconds after) 0x82BCCEB0 -> the pin's id, or -1 when the recording can not pin it. The recorded frames
+    // [base - before, last + after] (cHighlightGroup::AddHighlight 0x82BCDAA8); the definition has the seconds (+0, +4) and the scene for a
+    // success (+16) and a failure (+80). There are four pins at most (RequestPin 0x82DBF900), over at most 0.6 of the recording's 5400
+    // frames (PinFrames 0x82DBE360, DataSysMan 0x82726170: 0.6 of its memory; INFERRED: every frame takes as much). Not ported: the
+    // release (no script asks for it) and the other skaters' recordings (the scripts pin the local one's).
+    runtime_.bind("HighlightReel", "AddHighlightUsingDefinition", [this](Call& call) {
         auto* h = handle(call.pointer(1), kReel);
-        if (!h) return call.push(-1);
-        const int pin = ++next_pin_;
-        h->pins.push_back(pin);
-        // (group, HighlightDefinition, failure, ...): the scene the highlight plays, kept for PlayHighlightReel
-        if (const auto element = runtime_.element(call.pointer(2)); element.bytes.size() >= 144)
-            if (auto scene = playback_scene(element.bytes, element.heap, call.boolean(3, false) ? 80 : 16); !scene.scene.empty()) h->scenes.push_back({pin, std::move(scene)});
-        auto request = make_request("HighlightReel.AddHighlightUsingDefinition", call);
-        request.args.emplace_back(static_cast<float>(pin));
-        host().request(request);
-        return call.push(pin);
+        const auto definition = runtime_.element(call.pointer(2));
+        const auto pinned = pinned_frames();
+        if (!h || definition.bytes.size() < 144 || pinned.size() >= 4) return call.push(-1);
+        const auto frames = [&](int argument, std::size_t field) {
+            const float given = call.number(argument);
+            return static_cast<int>((given > 0.f ? given : std::bit_cast<float>(be32(definition.bytes, field))) * 60.f);
+        };
+        const int last = call.integer(4), start = (std::max)(0, call.integer(5, last) - frames(8, 0)), end = last + frames(9, 4);
+        int total = end - start;
+        for (const auto& [from, to] : pinned) total += to - from;
+        if (start >= last || total >= 3240) return call.push(-1);
+        h->pins.push_back({++next_pin_, start, end, playback_scene(definition.bytes, definition.heap, call.boolean(3) ? 80 : 16)});
+        return call.push(next_pin_);
     });
     runtime_.bind("HighlightReel", "GetNumberOfHighlights", [this](Call& call) {
         const auto* h = handle(call.pointer(1), kReel);
         return call.push(h ? static_cast<int>(h->pins.size()) : 0);
     });
     runtime_.bind("HighlightReel", "RemoveHighlight", [this](Call& call) {
-        if (auto* h = handle(call.pointer(1), kReel)) {
-            std::erase(h->pins, call.integer(2));
-            std::erase_if(h->scenes, [&](const auto& entry) { return entry.first == call.integer(2); });
-        }
+        if (auto* h = handle(call.pointer(1), kReel)) std::erase_if(h->pins, [&](const Pin& pin) { return pin.id == call.integer(2); });
         return 0;
     });
     runtime_.bind("HighlightReel", "RemoveAllHighlights", [this](Call& call) {
-        if (auto* h = handle(call.pointer(1), kReel)) { h->pins.clear(); h->scenes.clear(); }
+        if (auto* h = handle(call.pointer(1), kReel)) h->pins.clear();
         return 0;
     });
-    // PlayHighlightGroup: an empty reel completes at once (cMsgHighlightReelComplete is sent, not queued).
     runtime_.bind("HighlightReel", "PlayHighlightReel", [this](Call& call) {
         auto* h = handle(call.pointer(1), kReel);
-        if (!h || h->pins.empty()) {
-            runtime_.send(Message{hash32("cMsgHighlightReelComplete"), {}});
-            return 0;
-        }
-        // ==== career story ==== the reel's highlights as scenes for the game, in order (HighlightReel.PlayScene: reel id,
-        // scene, located, position, direction); the reel is finished when the game has played them (finished("reel:<id>")).
-        for (const auto& [pin, scene] : h->scenes) {
-            Request play;
-            play.name = "HighlightReel.PlayScene";
-            play.activity = runtime_.current();
-            play.args = {static_cast<float>(h->id), scene.scene, scene.located};
-            for (const float v : scene.where) play.args.emplace_back(v);
-            host().request(play);
-            reel_scene_held_ = true;
-        }
-        auto request = make_request("HighlightReel.PlayHighlightReel", call);
-        request.args.emplace_back(static_cast<float>(h->id));
-        host().request(request);
-        h->started = true;
-        running_reels_.push_back(h);
-        return 0;
+        return play_reel(h, h ? h->pins : std::vector<Pin>{});
     });
-    // PlayHighlightReelWithSpecifiedOrder(group, count, order) 0x82BCD2C0: the same reel with the highlights in the given
-    // order; an empty list completes at once.
+    // (group, count, pin ids) 0x82BCD2C0: only these highlights, in this order; an id that is not in the group is left out.
     runtime_.bind("HighlightReel", "PlayHighlightReelWithSpecifiedOrder", [this](Call& call) {
         auto* h = handle(call.pointer(1), kReel);
-        if (!h || h->pins.empty() || call.integer(2, 0) <= 0) {
-            runtime_.send(Message{hash32("cMsgHighlightReelComplete"), {}});
-            return 0;
-        }
-        auto request = make_request("HighlightReel.PlayHighlightReelWithSpecifiedOrder", call);
-        request.args.emplace_back(static_cast<float>(h->id));
-        host().request(request);
-        h->started = true;
-        running_reels_.push_back(h);
-        return 0;
+        std::vector<Pin> pins;
+        const auto order = make_request("", call).list;
+        for (std::size_t k = 0; h && k < order.size() && static_cast<int>(k) < call.integer(2); ++k)
+            for (const auto& pin : h->pins)
+                if (pin.id == static_cast<int>(order[k])) pins.push_back(pin);
+        return play_reel(h, pins);
     });
     // VisualIndicators: the group is a handle; what is drawn is the host's.
     runtime_.bind("VisualIndicators", "CreateGroup", [this](Call& call) { return call.push(LightPointer{make_handle(kIndicators, call.activity())}); });

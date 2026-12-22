@@ -831,10 +831,8 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   `--no-frustum-cull` and `--no-anti-frustums`). Seen: Burnette and Atiba in `--play-movie nis:04_Meet_Photographers`.
 * **"ending playback ... shows the current game".** A highlight reel's scenes (HIGHLIGHT type 4, PHOTO type 6) now show
   the recorded run: the skater's joints and the board come from the Replay Editor's recording (`ReplayRecorder`, 5400
-  frames), the camera's player avatar is the recorded hips, and nothing is recorded while a reel scene plays. INFERRED
-  alignment: the scene's last instant is the recording's last frame when the reel began (TU3 plays the pinned highlight
-  frames `HighlightStart .. ChallengeReplay.GetLastFrameNumberWritten`; the pins are not carried to the host). Checked
-  only for not breaking the photo ending (a hidden run's player never moves, so the picture is the same).
+  frames), the camera's player avatar is the recorded hips, and nothing is recorded while a reel scene plays. Which frames:
+  section 52 (2026-12-22; before, always the last seconds of the recording).
 * **"Reda is sliding while off his board" (Shingo's Turn).** RECOVERED from the route: `ftl_univ_03`'s only off-board
   nodes are the last 1.9 s (path serial 11, nodes 25 to 40), starting 0.35 s after a landing. The graph was still in
   `BLEND_LAND / Straight`, which has no off-board exit, so he held the landing frame while the root went on, then stood
@@ -1021,8 +1019,7 @@ the npc are doing is just really ass".
 * The interactive teammate chooser (poster state 30, map state 22): the natives' shapes are known (section 33), but
   which host event opens it and when the pick is final are not in the movies, and the natives' bodies are not
   decompiled. Today the first teammates of the roster come along.
-* Photo picker: depth of field (the port has no depth-of-field pass), the camera sticks (the input code is not
-  recovered), the magazine page (`screens/mags_promo/mags_promo`, shown only for cover challenges: the class test and
+* Photo picker: depth of field (the port has no depth-of-field pass), the magazine page (`screens/mags_promo/mags_promo`, shown only for cover challenges: the class test and
   the page's data are not recovered).
 * Folding in the party-play branch: the user's decision (that branch waits for his own test).
 * Everything here is checked in hidden scripted runs, telemetry and headless tools only; the user has not played it.
@@ -1154,16 +1151,14 @@ Checked:
 
 The picker movie shows the hints "LS Rotate camera" and "RS Zoom camera". Until now the sticks did nothing.
 
-- TU3 (session notes `photo-picker-rest-report.md`): the photo camera has the messages `cMsgNISPhotoAvatarMove {MoveX,
-  MoveY}` and `cMsgNISPhotoAdjustLens {FOVDelta}`. The picker's own input handler (`sub_82617458`) has no stick case, so
-  the sticks are read somewhere else; who reads them, the rates and the limits are NOT RECOVERED.
-- HOST (all values are the port's own): the left stick turns the held photo's camera about the skater, 60 degrees per
-  second within +-60 degrees sideways and 30 degrees per second within +-30 degrees up / down, keeping its distance; the
-  right stick narrows or widens the lens between 0.4 and 1.5 of the shot's field of view. Y (reset) and stepping to
-  another shot put both back. The magazine page keeps what was set (the photo behind and on the page is the same view).
-- Test hook: `--mission-entry-input F:photo_rotate` and `F:photo_zoom` (one step each). Run `sticks1`
-  (scratchpad `run_sticks.ps1`, photo_univ_05): the view turns after photo_rotate, closes in after each photo_zoom,
-  and is the plain shot again on the next photo.
+- RECOVERED (2026-12-22): the screen's update 82617100, 60 times a second. A left stick past 0.2 (either axis) sends
+  `cMsgNISPhotoAvatarMove {LX x -0.4, LY x -0.4}` degrees, a right stick past 0.2 `cMsgNISPhotoAdjustLens {RY x -0.2}` degrees.
+  `ScenePhotoCustomizer` adds them up, each angle within +-30 (8282A250), the lens within +-10 (828378B8). The camera stays where the
+  photographer stands and TURNS: from there to the hips, first down by the second angle, then about world up by the first (avatar 6,
+  GetAvatarPosition 82673560); the lens angle is added to the field of view (82676D48). `cMsgNISPhotoReset` (82617BD8: the picker opens,
+  Y) puts both back; stepping to another shot does not. (Until then the port circled the skater, with rates of its own.)
+- The magazine page keeps what was set (the photo behind and on the page is the same view).
+- Test hook: `--mission-entry-input F:photo_rotate` (12 degrees to the right) and `F:photo_zoom` (5 degrees closer).
 
 Still not done in the picker: depth of field (X). TU3 cycles 0, 0.05, 0.1, 0.15, 0.2 and posts
 `cMsgNISPhotoAdjustDOFIntensity`; the port's renderer has no depth-of-field pass.
@@ -1646,7 +1641,7 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   0.5 s at the game's real rate). HUD display timers now run on seconds (hud_clock), also the central messages and Party Play's.
 * The photo scene (photo-viewfinder-report.md; all RECOVERED unless marked):
   * RunReplayNIS 0x8285EC08 BeginTransition(6) -> presentation 0x82795428 BLOOM_TO_WHITE: 1 s up over the game, 1 s down while the
-    scene plays. Port: a white quad (HOST for the bloom ramp) on every replay scene (types 4 / 6 with a recording).
+    scene plays. Port: a white quad (HOST for the bloom ramp) on every replay scene.
   * Each PhotoShot key of the scene's FREEZE channel (the track's photo_marks; photo_generic_mid: 8 at 1.338 .. 3.675 s) runs
     ICEUserChannelFreeze::FireEvent 0x8267F168: the scene stands FREEZE_TIME 10 frames (INFERRED 1/3 s), sub_8267F778 installs the
     photo grade (saturate -1, contrast 2.0, midpoint 0.4; the brightness block 1.0 / 0.2 read as neutral, INFERRED: +0.2 burnt the
@@ -1771,4 +1766,67 @@ RECOVERED (82C0FDD0 FixupActiveComponents, 82C0F870 HUDManager2::Update, 828501E
 * `HUD2.ShowGroup(name, on)` sets every component of the group. Only `contest_shared/end_round` uses it: the HUD leaves for the results of
   a round, `setup_round` and `run_round` show it again.
 * Every graph makes ONE group, so the port keeps one table of components (`ChallengeBridge::components_`).
-* A bail's score (`hud2/homscoring`) is no group's: PARTY_PLAY.md section 22.
+* A bail's score (`hud2/homscoring`, component 13) belongs to the group the graph names with `SetHOMHudGroup` (8284FD30; `hom_challenge`
+  names its own at `hudloaded` and takes the name back in `cleanup_challenge_specific`): a bail shows it there and hides that group's
+  minimap. When it shows: PARTY_PLAY.md section 22.
+
+## 52. Replays: the highlight at a challenge's end, the photos, the `Replay` event (2026-12-22, story audit)
+
+RECOVERED unless marked. A replay is a SCENE (a camera take, `RunReplayNIS` 8285EC08) over RECORDED frames, while the game stands.
+
+**Which frames.** The recorder writes one frame per 60 Hz tick (DataSysMan 82726170: 5400 frames in 11,534,336 bytes);
+`ChallengeReplay.GetLastFrameNumberWritten` is the newest. A graph remembers one at `sequencebegin` or at its start, and PINS the run when
+a goal is done: `HighlightReel.AddHighlightUsingDefinition(group, definition, failure, last, base = last, releaseOldIfTooLong, skater,
+before, after)` 82BCCEB0 keeps the frames [base - before x 60, last + after x 60]. The definition (144 bytes) has the seconds (+0 before, +4
+after; the arguments win when they are above 0) and the scene for a success (+16) and a failure (+80). It returns -1 and pins nothing when
+the start is not before `last` (82BCDAA8), with four pins already there (RequestPin 82DBF900), or when all pins together would take 0.6 of
+the recorder's memory (PinFrames 82DBE360; the port counts frames, 3240 of 5400: INFERRED equal).
+
+| graph | pinned | seconds before / after |
+|---|---|---|
+| objectives_shared, a goal with RequiresHighlight and AllowAutoHighlightTiming | from the sequence's start; Killed It keeps its own | 0.5 / 0.5, killed 2.5 / 0.5; photos 0.25 / 0.25, killed 2 / 0.25 |
+| the same without auto timing | around the goal | the definition's |
+| ownthespot | from the sequence's start | 2 / 0.25 |
+| hom_challenge, dominations | from the bail's start to its end (or 3 s before it) | the definition's |
+| contest_shared, 1-Ups | the player's best run of the round (the older pin goes) | the definition's |
+| skate | around the letter | the definition's |
+
+`PlayHighlightReel` 82BCDDE8 plays the pins in the order they were added, `PlayHighlightReelWithSpecifiedOrder` 82BCE3C8 (contests, S.K.A.T.E.,
+turn-based games) the given ones in the given order. An empty reel is over at once. A skipped highlight ends the whole reel (82BCDFC0).
+The event `Replay` (19) of a lesson's hint shows the last arg1 seconds by the scene arg2 (8257ACA0).
+
+**How long.** A replay scene is as long as its frames, 1.5 s at least (Scene::Init 8282A8F8), and the camera take is stretched to that
+(ConnectScene 826726A8, ICEManager::Update 828F4D10), so are a photo's flashes, which are parts of the take. The run is shown at its own
+speed; behind the last frame it stands (SceneReplayTimeController 8282A318). Take 0 is played: no highlight has the random flag (+5).
+
+**Where the camera stands.** `ICECameraMover::TransformToWorld` 828F36B0 takes the eye and the look EACH by its own SPACE: 1 the world, 2 an
+avatar's position plus the offset, 3 the scene's frame (the definition's LocationOverride; without a direction it looks along +z), 0 the
+avatar's frame. AVATAR 0 (the camera anchor 82674CE0) and 1 are the root of the skater's presentation, at his feet; 4 his hips; 6 the hips
+turned by the photo picker. `Replay_Generic_*` and `Replay_Film_Generic_*`: the eye over the authored place, the look 0.9 m over his feet;
+`highlight_generic_*`, `film_generic`: both around the hips; `photo_*`: from the photographer's place at the hips.
+
+**Fades** (StopNIS 82820978). A replay comes in through white, 1 s up over the game and 1 s down while it plays; the next highlight starts
+under the white the last one left; it goes out through white too, except a photo, which has no fade. Every other scene: black.
+Replays can be skipped from the first frame, except photos (IsNISSkippable 82820068: only story, spot and pro intros ask for 2 s).
+
+**The game stands** under every cutscene (`PauseMan` 826DB498 pushed by RunBasicNIS 8285E968 and RunReplayNIS). The port holds it under a
+replay; under the other scenes it only pins the player and lets the rest run (visible as moving cars).
+
+**Photos** (scene type 6). FREEZE_CMD 4 (PhotoShot): the scene stands 10 frames, the black-and-white grade, the flash. The picker then steps
+through those eight. FREEZE_CMD 5 (PhotoShot_FixedFrame; `photo_generic_seq_*`: photo_dwtn_02, photo_dwtn_04, photo_artg_01): the same, with the
+flash's second sound, only with the skater in the picture, and **a copy of him stays standing where he was** (UpdateFrameEnd 8267EDF8,
+SceneCharacterManager::InstanceFrozenSkater 8282CEE8; 32 at most). `NIS.GetPhotoNISCount` counts only the 4s, so the picker of a sequence has
+nothing to step through: Continue on the last picture with all eight. The picker's sticks: section 38.
+
+**Billboard and ad photos** (`photo_anyw_*`). B in the quick menu puts a CAMERA down where the player stands (AnywherePhotoManager: position
++48 and forward +32 of his transform); the location indicator `anywhere_photo` marks it, nobody appears. `PlayHighlight` 82BCE0D8 then plays
+`photo_anywhere_located` from there, whatever the definition says. `GetDistanceToPhotographer` 82568300 is -1 without a camera.
+
+**Port.** `Managers` keeps the pins (`play_reel`, `pinned_frames`), `ChallengeBridge` lines the scenes up with their frames (`Nis`), `ReplayRecorder::keep`
+holds pinned samples back when the recording goes on past them, main.cpp plays the scene over them: skater, board, people and cars. Before
+this the picture was the last seconds before the reel whatever was pinned, reels in a given order were over at once, the reel after a
+Retry was stopped at its first frame (the graph's KillNIS for the end screen stayed pending), and the camera of the film, lot and Hall of
+Meat replays looked past the skater (eye and look were both carried by the eye's space).
+NOT ported: the thirty `FREEZE_CMD` marks of other scenes (a win celebration jumps back near its end and so plays on until it is skipped;
+`dom_intro` stands for a second), the random take of the 112 definitions with the flag at +5, the take's speed flag (+4, photo_indu_06),
+depth of field. HOST: the copies of a sequence wear what the skater wore when the district was loaded.

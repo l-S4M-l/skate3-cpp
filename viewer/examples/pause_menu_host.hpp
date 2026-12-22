@@ -955,11 +955,11 @@ public:
     }
     bool replay_active()const{return replay_screen_&&replay_screen_->is_open();}
     // ==== career story ==== the recording under a highlight reel's scenes (the game replays the run, main.cpp): its last
-    // presentation time, and the presentation at a time (clamped to the recording)
+    // presentation time, the presentation at a time (clamped to the recording), and the spans the reels still need
     bool replay_recorded()const{return !replay_rec_.empty();}
-    double replay_first_time()const{return replay_rec_.first();}
     double replay_last_time()const{return replay_rec_.first()+replay_rec_.seconds();}
     ReplaySample replay_sample_at(double time)const{return replay_rec_.sample(time);}
+    void replay_keep(std::vector<std::array<double,2>> spans){replay_rec_.keep(std::move(spans));}
     // Back (AptSelect, FE keycode 1 = Back.pressed; PS Select through the controller layer) opens the editor from play. TU3: not an FE
     // state's input but the FE state manager's global pre-handler 0x825EB998 (called by StateManagerFrontEnd::ReceiveInput 0x825EC0E8
     // before the active state), which sends the Start hub row's Flow message 144. Its refusals, in the port's terms; nullptr = open.

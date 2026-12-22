@@ -209,7 +209,16 @@ public:
             cut = true;
         }
         samples_.push_back({time, cut, snapshot, joints, camera, hips, actors()});
-        while (samples_.size() > kFrames) samples_.pop_front();
+        while (samples_.size() > kFrames) {
+            if (wanted(samples_.front())) kept_.push_back(std::move(samples_.front()));
+            samples_.pop_front();
+        }
+    }
+    // The spans (first and last second) sample() can show although the recording has gone on past them: the frames a challenge's
+    // highlights have pinned (PinnedFrameManager::RequestPin 0x82DBF900). The editor does not see what is only kept.
+    void keep(std::vector<std::array<double, 2>> spans) {
+        spans_ = std::move(spans);
+        std::erase_if(kept_, [&](const ReplaySample& s) { return !wanted(s); });
     }
     // ==== living world in replays ==== the extra actors as the viewer draws them this frame (call after every system has posed
     // them): the shown ones (non-empty poses) packed, and the look slots.
@@ -244,7 +253,7 @@ public:
             for (const auto& a : s.actors.shown) b += a.joints.size() * sizeof(ReplayActorPose::Joint) + a.raw.size() * sizeof(render::Mat4);
         return b;
     }
-    void clear() { samples_.clear(); offset_ = 0.0; } // DataSysMan::ResetSystem 0x82726B68 (StateReplay leave 0x8271BE40)
+    void clear() { samples_.clear(); kept_.clear(); offset_ = 0.0; } // DataSysMan::ResetSystem 0x82726B68 (StateReplay leave 0x8271BE40)
     bool ordered() const { // every frame later than the one before (sample()'s binary search needs it)
         for (std::size_t i = 1; i < samples_.size(); ++i) if (!(samples_[i].time > samples_[i - 1].time)) return false;
         return true;
@@ -254,15 +263,20 @@ public:
     double seconds() const { return samples_.size() < 2 ? 0.0 : samples_.back().time - samples_.front().time; }
     std::size_t size() const { return samples_.size(); }
 
-    // The presentation at time t (first() .. first() + seconds()), blended between the two recorded samples around it.
+    // The presentation at time t (first() .. first() + seconds(), or in a kept span), blended between the two recorded samples around it.
     ReplaySample sample(double t) const {
         using namespace replay_math;
         if (samples_.empty()) return {};
-        if (t <= samples_.front().time) return samples_.front();
+        const auto at = [&](std::size_t i) -> const ReplaySample& { return i < kept_.size() ? kept_[i] : samples_[i - kept_.size()]; };
+        if (t <= at(0).time) return at(0);
         if (t >= samples_.back().time) return samples_.back();
-        const auto it = std::upper_bound(samples_.begin(), samples_.end(), t, [](double v, const ReplaySample& s) { return v < s.time; });
-        const ReplaySample& b = *it;
-        const ReplaySample& a = *(it - 1);
+        std::size_t low = 0, high = kept_.size() + samples_.size() - 1; // the sample before (or at) t, one after it
+        while (high - low > 1) {
+            const auto middle = (low + high) / 2;
+            (at(middle).time > t ? high : low) = middle;
+        }
+        const ReplaySample& b = at(high);
+        const ReplaySample& a = at(low);
         if (b.cut) return b; // hard cut: the newer frame unblended (CameraPresentation::DoSimRestore 0x827A0080, t = 1)
         const float f = static_cast<float>((t - a.time) / std::max(1e-9, b.time - a.time));
         ReplaySample out;
@@ -319,7 +333,11 @@ public:
     }
 
 private:
-    std::deque<ReplaySample> samples_;
+    bool wanted(const ReplaySample& s) const { // (a frame more on each side, to blend with)
+        return std::any_of(spans_.begin(), spans_.end(), [&](const auto& span) { return s.time > span[0] - 2 * kStep && s.time < span[1] + 2 * kStep; });
+    }
+    std::deque<ReplaySample> samples_, kept_; // (kept_ comes before samples_ in time)
+    std::vector<std::array<double, 2>> spans_;
     double offset_ = 0.0; // recording clock - game presentation time (grows at each reset, see capture)
 };
 

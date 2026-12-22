@@ -81,10 +81,11 @@ struct CameraTrack {
 std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_big, std::uint32_t scene = kViewScene,
                                             std::vector<std::string>* notes = nullptr);
 
-// The scene avatars the tracks use (User_ICESceneManager::GetAvatarPosition 0x82673560), skate world space: `player` is scene
-// entity 0's position (the skater: INFERRED the clip's trajectory root). Avatar 4 TrickbookPlayerAtZeroY = player with y = 0.
+// What the takes are keyed around, skate world space. `player`: the skater's hips; for the trick guide scene entity 0's position (INFERRED
+// the clip's trajectory root). `scene`: the scene's frame (X, Y, Z axes and position); without it the scene sits at the world's origin.
 struct Avatars {
     std::array<float, 3> player{};
+    std::optional<std::array<float, 16>> scene{};
 };
 struct CameraPose {
     std::array<float, 3> eye{}, look{}; // skate world space

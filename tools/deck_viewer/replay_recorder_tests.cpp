@@ -63,6 +63,25 @@ int main() {
     check(ring.size() == ReplayRecorder::kFrames && ring.ordered(), "the ring stays in order when it wraps after a reset");
     check(std::fabs(ring.seconds() - (ReplayRecorder::kFrames - 1) * step) < 1e-6, "the ring spans 5400 frames");
 
+    // A kept span (a challenge's highlight) can still be shown once the ring has moved past it, until it is let go; the editor's
+    // recording is the ring's.
+    {
+        ReplayRecorder pinned;
+        const auto run = [&](int from, int to) {
+            for (int t = from; t < to; ++t) pinned.capture(t * step, t == 0, snapshot, joints, camera, {static_cast<float>(t), 0.f, 0.f});
+        };
+        run(0, 1000);
+        pinned.keep({{{600 * step, 660 * step}}});
+        run(1000, 8000);
+        check(pinned.size() == ReplayRecorder::kFrames && std::fabs(pinned.first() - 2600 * step) < 1e-6, "the ring moved on");
+        check(std::fabs(pinned.sample(600 * step).hips.x - 600.f) < 1e-3f, "the first pinned frame");
+        check(std::fabs(pinned.sample(630.5 * step).hips.x - 630.5f) < 1e-3f, "between two pinned frames");
+        check(std::fabs(pinned.sample(660 * step).hips.x - 660.f) < 1e-3f, "the last pinned frame");
+        check(std::fabs(pinned.sample(3000 * step).hips.x - 3000.f) < 1e-3f, "a frame of the ring");
+        pinned.keep({});
+        check(std::fabs(pinned.sample(630 * step).hips.x - 2600.f) < 1e-3f, "let go: the ring's first frame");
+    }
+
     // The editor's 100-marker limit (0x82613500) counts TU3's keys: a deleted clip's keys go with it (ICELITETake::Delete
     // 0x82C89528), so 60 hard cuts placed and deleted again leave the channel's two keys, not 122.
     {

@@ -130,6 +130,7 @@ public:
         std::vector<int> end_options; // by slot; FrontEnd.eSk8BEEndMissionOptions
     };
     const Results& results() const { return results_; }
+    std::vector<std::array<int, 2>> pinned_frames() const; // the recorded frames the highlights still need, first and last of each
     bool pinned(int player) const { return player >= 0 && player < 7 && pinned_[player]; }
     // cChallengeRaceManager's per-racer record (tPlayerRaceInfo), as the Race natives write it.
     struct Racer {
@@ -167,8 +168,10 @@ private:
     struct PlaybackScene { std::string scene; bool located{}; std::array<float, 6> where{}; };
     static PlaybackScene playback_scene(std::span<const std::uint8_t> raw, std::span<const std::uint8_t> heap, std::size_t at);
     std::deque<PlaybackScene> photo_defs_; // the definitions handed to the graph (Objectives.GetObjectiveNISPlaybackDefinition)
-    struct Handle { int kind{}; int id{}; Activity* activity{}; std::vector<const void*> events; std::vector<int> pins; bool started{};
-                    std::vector<std::pair<int, PlaybackScene>> scenes; }; // (a reel: pin -> its highlight's scene)
+    // A highlight of a reel (cHighlightGroup): the recorded frames it shows, first to last, and the scene that shows them.
+    struct Pin { int id{}, start{}, end{}; PlaybackScene scene; };
+    struct Handle { int kind{}; int id{}; Activity* activity{}; std::vector<const void*> events; std::vector<Pin> pins; bool started{}; };
+    int play_reel(Handle* reel, const std::vector<Pin>& pins);
     std::deque<std::unique_ptr<Handle>> handles_; // highlight groups, presentation groups, indicator groups
     std::vector<Handle*> running_presentations_, running_reels_;
     int next_id_{}, next_pin_{};

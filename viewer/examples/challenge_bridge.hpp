@@ -280,13 +280,12 @@ public:
         }
         if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); place_ai(r, integer(r, 0)); return; } // (his id is the slot)
         if (n == "NIS.EnterNISUsingDefinition" && presents_nis) {
-            nis_queue_.push_back({-1, text(r, 0)});
-            nis_kill_ = false;
-            if (r.args.size() >= 11) nis_overrides_[text(r, 0)] = {real(r, 5), real(r, 6), real(r, 7), real(r, 8), real(r, 9), real(r, 10)};
-            else nis_overrides_.erase(text(r, 0));
+            Nis nis{-1, text(r, 0)};
+            if (r.args.size() >= 11) nis.place = {real(r, 5), real(r, 6), real(r, 7), real(r, 8), real(r, 9), real(r, 10)};
+            nis_queue_.push_back(std::move(nis));
             return;
         }
-        if (n == "NIS.KillNIS" && presents_nis) { nis_kill_ = true; return; }
+        if (n == "NIS.KillNIS" && presents_nis) return stop_scenes();
         // ==== career story ==== a challenge voice line (Managers: every ChallengeSpeech native ends here): character, id, param
         // ==== career story ==== Trigger.ResetTriggerVolumeState(volume): the volume forgets who is inside, so a skater who
         // already stands in it enters it again on the next test (contest_shared run_round calls it for every spot volume: a
@@ -319,20 +318,18 @@ public:
             speech_requests_.push_back({integer(r, 0), integer(r, 1), integer(r, 2), r.args.size() > 3 ? integer(r, 3) : 104});
             return;
         }
-        // ==== career story ==== a highlight reel's scene (Managers: HighlightReel.PlayScene before PlayHighlightReel): the photo
-        // challenges' photo scene at the objective's LocationOverride. It joins the cutscene queue under the reel's group; the
-        // reel's wait ("reel:<id>") lasts until it has played.
-        if (n == "HighlightReel.PlayScene" && presents_nis) {
-            const int reel = integer(r, 0);
-            const std::string scene = text(r, 1);
-            if (!scene.empty()) {
-                if (r.args.size() >= 9 && boolean(r, 2)) nis_overrides_[scene] = {real(r, 3), real(r, 4), real(r, 5), real(r, 6), real(r, 7), real(r, 8)};
-                nis_queue_.emplace_back(-(1000 + reel), scene);
-                if (trace_) std::cout << "CHALLENGE_BRIDGE reel " << reel << " scene " << scene << std::endl;
-            }
+        // ==== career story ==== a highlight of a reel (Managers::play_reel): the replay of its recorded frames by its scene, at the
+        // definition's LocationOverride (82BCE0D8; without a direction it looks along z). It joins the cutscene queue under the reel's
+        // group; the reel's wait ("reel:<id>") lasts until it has played.
+        if (n == "HighlightReel.PlayScene") {
+            Nis nis{-(1000 + integer(r, 0)), text(r, 1)};
+            if (boolean(r, 2)) nis.place = {real(r, 3), real(r, 4), real(r, 5), real(r, 6), real(r, 7), real(r, 8)};
+            if (auto& at = nis.place; at && (*at)[3] == 0.f && (*at)[4] == 0.f && (*at)[5] == 0.f) (*at)[5] = 1.f;
+            nis.frames = {integer(r, 9), integer(r, 10)};
+            if (trace_) std::cout << "CHALLENGE_BRIDGE reel " << integer(r, 0) << " scene " << nis.scene << " frames " << integer(r, 9) << " to " << integer(r, 10) << std::endl;
+            if (presents_nis) nis_queue_.push_back(std::move(nis));
             return;
         }
-        if (n == "HighlightReel.PlayScene") return;
         // ==== career story ==== a contest round's props hull (contest_shared setup_round / cleanup_round): the argument points at
         // a tRequiredChallengeHull element, a heap string = the missions.big group. The game switches it on / off
         // (take_hull_requests); the completion message is posted by Managers at the call.
@@ -695,6 +692,7 @@ public:
             const auto at = host_.last_point();
             return challenge::Value{std::hypot(place->matrix[12] - at[0], place->matrix[13] - at[1], place->matrix[14] - at[2])};
         }
+        if (r.name == "ChallengeReplay.GetLastFrameNumberWritten") return challenge::Value{static_cast<float>(last_frame())};
         if (r.name == "NIS.Skipped") return challenge::Value{false};
         if (r.name == "NIS.GetPhotoNISCount") return challenge::Value{static_cast<float>(photo_shots ? photo_shots(text(r, 0)) : 0)};
         // ==== career story ==== team challenges: the save's team name; a skater's team (1 | 2); a string id's text as the
@@ -775,10 +773,16 @@ public:
     // The running contest round's Contest.eRunType (3 TimedRunSingle / 4 TimedRunMulti: the run must reach its end volume).
     int contest_run_type() const { return contest_run_type_; }
     bool presents_nis = false;
-    // The definition's LocationOverride of a requested cutscene (position x y z, direction x y z), when it has one.
-    std::optional<std::array<float, 6>> nis_override(const std::string& scene) const {
-        const auto it = nis_overrides_.find(scene);
-        return it == nis_overrides_.end() ? std::nullopt : std::optional<std::array<float, 6>>(it->second);
+    // Who waits for it (a presentation event's ticket 1.., -1 the graph, a reel's -(1000 + id)), the scene, its LocationOverride (position
+    // x y z, direction x y z) when it has one, and the recorded frames, first and last, when it is a replay.
+    struct Nis { int who{}; std::string scene; std::optional<std::array<float, 6>> place{}; std::optional<std::array<int, 2>> frames{}; };
+    // The game's recording: the number of its last frame (60 a second). Without it (the headless tools) the challenge's own frame.
+    std::function<int()> last_recorded_frame;
+    // The recorded frames a replay of the challenge still shows: every highlight's and those of the scenes in line.
+    std::vector<std::array<int, 2>> pinned_frames() const {
+        auto out = managers_.pinned_frames();
+        for (const auto& nis : nis_queue_) if (nis.frames) out.push_back(*nis.frames);
+        return out;
     }
     // ==== career story ==== which entry of the challenge's Competitors list AI skater `id` is: id - 1, except in a team
     // challenge, where the list is the opposing team in id order and the player's teammates are not in it (nullopt).
@@ -800,17 +804,20 @@ public:
     // ==== career story ==== the challenge's prop operations are due again: the graph's DMO.RunDMOOperations, a restart that redoes them.
     bool take_prop_operations() { return std::exchange(prop_operations_, false); }
     std::function<void(std::uint64_t volume)> clear_props; // the event ClearDMOsWithinVolume (8255F3A0): the props in that trigger volume go
-    std::optional<std::string> take_nis_request() { // the next queued cutscene, once the one before it is done
+    std::optional<Nis> take_nis_request() { // the next queued cutscene, once the one before it is done
         if (nis_playing_ || nis_queue_.empty()) return std::nullopt;
         nis_playing_ = true;
-        return nis_queue_.front().second;
+        nis_kill_ = false; // (a KillNIS from before this scene is not meant for it)
+        return nis_queue_.front();
     }
-    void nis_finished() {
+    void nis_finished(bool skipped = false) {
         nis_playing_ = false;
-        if (!nis_queue_.empty()) {
-            if (nis_queue_.front().first <= -1000) reels_played_.insert(-nis_queue_.front().first - 1000);
-            nis_queue_.pop_front();
-        }
+        if (nis_queue_.empty()) return;
+        const int who = nis_queue_.front().who;
+        nis_queue_.pop_front();
+        if (who > -1000) return;
+        reels_played_.insert(-who - 1000);
+        if (skipped) std::erase_if(nis_queue_, [&](const Nis& nis) { return nis.who == who; }); // a skipped highlight ends its reel (82BCDFC0)
     }
     // The number of PhotoShot marks of a scene's take (NIS.GetPhotoNISCount); set by the game (it reads scene.big).
     std::function<int(const std::string& scene)> photo_shots;
@@ -887,13 +894,12 @@ private:
     int contest_round_{}, contest_run_type_{}, sequence_grinds_{}, sequence_airs_{};
     float last_air_height_{}, last_air_distance_{};
     std::map<std::string, int> sequence_groups_; // lower-case trick group name -> tricks of the running / last sequence
-    std::deque<std::pair<int, std::string>> nis_queue_; // (who waits, scene name): a presentation event's ticket (1..), -1 NIS.EnterNISUsingDefinition, a reel's -(1000 + id)
+    std::deque<Nis> nis_queue_; // the first one is on show while `nis_playing_`
     int nis_ticket_ = 0;
     Hold hold_;
     std::vector<std::string> ui_sounds_;
     std::vector<std::uint32_t> meters_;
     GameplayTelemetry::Pad pad_; // as it is now, also while the simulation stands
-    std::map<std::string, std::array<float, 6>> nis_overrides_;
     bool nis_playing_ = false, nis_kill_ = false;
     std::string dpo_title_;
     std::optional<float> dpo_a_, dpo_b_;
@@ -1539,14 +1545,20 @@ private:
     }
 
     bool nis_waiting(int who) const {
-        return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.first == who; });
+        return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const Nis& nis) { return nis.who == who; });
     }
+    // The scenes in line go; the one on show stays in line until the game has stopped it.
+    void stop_scenes() {
+        nis_kill_ = true;
+        nis_queue_.erase(nis_queue_.begin() + (nis_playing_ ? 1 : 0), nis_queue_.end());
+    }
+    int last_frame() const { return last_recorded_frame ? last_recorded_frame() : static_cast<int>(runtime_.frame()); }
     // Whatever the presentation events hold lets go: TU3 aborts each event of a group it removes (82DBA8F8).
     void release() {
         if (hold_.pinned) pinned_.erase(0);
         hold_ = {};
-        if (nis_playing_ && nis_queue_.front().first > 0) nis_kill_ = true; // (it stays in line until the game has stopped it)
-        nis_queue_.erase(std::remove_if(nis_queue_.begin() + (nis_playing_ ? 1 : 0), nis_queue_.end(), [](const auto& entry) { return entry.first > 0; }), nis_queue_.end());
+        if (nis_playing_ && nis_queue_.front().who > 0) nis_kill_ = true; // (it stays in line until the game has stopped it)
+        nis_queue_.erase(std::remove_if(nis_queue_.begin() + (nis_playing_ ? 1 : 0), nis_queue_.end(), [](const Nis& nis) { return nis.who > 0; }), nis_queue_.end());
     }
     // The presentation events that are not the mission host's: what to wait for, nothing when it is not one of these either.
     std::optional<PresentationDirector::Wait> present(const missions::PresentationEvent& event) {
@@ -1559,11 +1571,12 @@ private:
             managers_.start_effect(effect, number);
             return [this, effect](float) { return managers_.effect_over(effect); };
         }
-        case 5: { // NIS
-            if (event.arg1.empty() || !presents_nis) return at_once;
-            const int ticket = ++nis_ticket_;
-            nis_queue_.emplace_back(ticket, event.arg1);
-            return [this, ticket](float) { return !nis_waiting(ticket); };
+        case 5: case 19: { // NIS; Replay (8257ACA0): the last arg1 seconds of the recording, by a scene
+            Nis nis{++nis_ticket_, event.type == 5 ? event.arg1 : event.arg2};
+            if (nis.scene.empty() || !presents_nis) return at_once;
+            if (event.type == 19) nis.frames = {(std::max)(0, last_frame() - 60 * static_cast<int>(number)), last_frame()};
+            nis_queue_.push_back(std::move(nis));
+            return [this, ticket = nis_ticket_](float) { return !nis_waiting(ticket); };
         }
         case 6: hold_.pinned = pinned_.insert(0).second || hold_.pinned; return at_once; // PinLocalPlayer
         case 7: unpin_player(); return at_once;                                          // UnpinLocalPlayer
@@ -1613,8 +1626,7 @@ private:
         camera_skater_ = 0;
         reset_volumes_.clear();
         last_points_.clear();
-        nis_queue_.clear();
-        nis_playing_ = nis_kill_ = false;
+        stop_scenes();
         pro_run_.reset();
         contest_ai_.clear();
         contest_round_ = 0;
@@ -1728,6 +1740,7 @@ private:
         running_ = false;
         manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
         release();
+        stop_scenes();
         world_scripts_.end();
         adopted_ = nullptr;
         finished_.reset();

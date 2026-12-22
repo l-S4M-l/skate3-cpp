@@ -377,17 +377,27 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
 float CameraPose::fov_y_radians() const { return 2.f * std::atan(15.960001f / std::clamp(lens, 10.f, 500.f)); }
 
 namespace {
-// User_ICESceneManager::GetAvatarPosition 0x82673560 for AVATAR value v (ICE axes): v - 1 = 4 TrickbookPlayerAtZeroY (entity 0, skate
-// y := 0), >= 6 Entity(v - 7) (the skater is the scene's only entity); the gameplay avatars (0 CenterOfBoard, 1 ReplayCamera, 2
-// ReplayLookat, 3 PlayerHips, 5 PhotoChallengeOffset) and the camera anchor (v = 0) are not in the ViewScene's tracks (HOST: the player).
+// AVATAR value v (ICE axes): 0 the camera anchor (User_ICECameraAnchor::GetPosition 0x82674CE0), else User_ICESceneManager::GetAvatarPosition
+// 0x82673560 of v - 1. The anchor and 1 CenterOfBoard are the root of the skater's presentation, at his feet (HOST: the hips less the bind
+// pose's hip height); 4 PlayerHips; 5 TrickbookPlayerAtZeroY (entity 0, skate y := 0); 6 PhotoChallengeOffset (the hips, turned about the
+// camera by the photo picker: the caller's); from 7 Entity(v - 7) (the skater is the scene's only one). 2 ReplayCamera and 3 ReplayLookat
+// are in no take the port plays.
 replay::V3 avatar(int v, const Avatars& a) {
     auto p = a.player;
+    if (v < 2) p[1] -= 0.921f;
     if (v == 5) p[1] = 0.f;
     return ice_of(p);
 }
-// ICECameraMover::TransformToWorld 0x828F36B0: space 1 world, 2 the avatar's position plus the offset, 3 the scene frame (the scene sits
-// at the origin: INFERRED identity), 0 the avatar's frame (I: its orientation is not used by any ViewScene track; HOST position only).
+// ICECameraMover::TransformToWorld 0x828F36B0, the eye and the look each by their own SPACE: 1 world, 2 the avatar's position plus the
+// offset, 3 the scene's frame, 0 the avatar's frame (HOST: without its turn, which only highlight_generic's second and third take need).
 replay::V3 to_world(int space, int av, replay::V3 v, const Avatars& a) {
+    if (space == 3 && a.scene) {
+        const auto& m = *a.scene;
+        const auto p = skate_of(v);
+        std::array<float, 3> out{};
+        for (std::size_t k = 0; k < 3; ++k) out[k] = m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k];
+        return ice_of(out);
+    }
     if (space == 1 || space == 3) return v;
     return avatar(av, a) + v;
 }
