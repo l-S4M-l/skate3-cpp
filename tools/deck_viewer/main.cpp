@@ -14918,9 +14918,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }else if(mission_host&&!menu->mission_map_model().teleport_request.empty()){
                     const auto request=std::exchange(menu->mission_map_model().teleport_request,{});
                     const auto district=mission_host->destination_district(request);
-                    if(district!=mission_host->active_district()){
+                    if(!viewer::host::MissionHost::iequals(district,mission_host->active_district())){
                         const auto map=mission_host->district_map(district);
-                        if(!viewer::map_available(map,options.game_big_dir))throw std::runtime_error("District map or world stream unavailable: "+district);
+                        if(!viewer::map_available(map,options.game_big_dir)){std::cout<<"MISSION_MAP no world data for "<<district<<" ("<<request<<"): staying here"<<std::endl;menu->mission_map_model().signup_request=false;continue;}
                         carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                         next_map=MapTravelRequest{request,district,map,std::exchange(menu->mission_map_model().signup_request,false)};
                         carried_loader=std::move(menu); // keeps the loading screen alive for the next district's load
