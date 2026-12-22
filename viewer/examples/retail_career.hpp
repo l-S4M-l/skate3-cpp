@@ -243,10 +243,7 @@ public:
         Snapshot out;
         for (const auto key : progression_.active_challenges) out.available.insert(name(names_.challenge, key));
         for (const auto& [key, level] : progression_.challenge_status)
-            if (level != challenge::Progression::kNotCompleted) {
-                out.completed.insert(name(names_.challenge, key));
-                out.available.insert(name(names_.challenge, key));
-            }
+            if (level != challenge::Progression::kNotCompleted) out.completed.insert(name(names_.challenge, key)); // (off the active list: 82C1D878)
         for (const auto key : progression_.active_actions) out.actions.insert(name(names_.action, key));
         for (const auto key : progression_.flagged_actions) out.fired.insert(name(names_.action, key));
         out.available.erase("");

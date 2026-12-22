@@ -62,6 +62,7 @@ int main(int argc, char** argv) try {
 
     const auto saved = story->snapshot();
     const auto flags = story->story_flags();
+    check(saved.completed.contains("film_univ_05") && !saved.available.contains("film_univ_05") && saved.available.contains("ftl_univ_03"), "a completed challenge leaves the save's active list");
 
     // ---- executed scenes come before them: a billboard is unveiled when its photo is done
     const auto skip_scenes = [&] {
