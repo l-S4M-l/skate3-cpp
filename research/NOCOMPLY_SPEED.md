@@ -58,6 +58,15 @@ takeoff, slide or revert tick the snapshot is restored, so 601 / 602 hold TU3's 
 keeps the old behaviour (A/B). WipeoutGround 300 also holds frames and has the same one-update offset; not changed
 here (no wipeout report; follow-up).
 
+The same offset at ground / slide / revert -> GroundAnimation 103 (2026-12-19, branch `truck-drive-lag`): the viewer's last
+ground update sets the heading to the deck it has just stepped, but in TU3 that update belongs to the first 103 tick, which keeps
+the heading. Measured on Driifty's revert into a dark catch (Skate School, online speed): the animated board's local frame
+(Skeleton +0x3170 vs drive frame 0) and the heading alignment were identical, but the world hook target (Processed +0x20) was
+5.66 deg off on every 103 tick: TU3's frozen root is the deck heading a tick older. `GraphSkater::undo_takeoff_heading_step`
+puts the heading back (frames re-derived) at the selection of 103 (main.cpp's take-off root redo) and again, idempotently, on the
+graph's first take-off tick (NPC leaders), before the snapshot a following 601 / 602 restores. After it the targets agree within
+0.33 deg. `--host-reckoning-order` keeps the old step too.
+
 ## Verification (hidden, University, Easy, `--advance-ticks 60`, scratch profile; before = `--host-reckoning-order`)
 
 Push tap + ollie flick with TU3's timing (`research/nocomply/pnc_*21.txt`, `nc_fast.txt` = LT + A; the HOST `boost`
