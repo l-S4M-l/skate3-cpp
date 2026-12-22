@@ -1787,9 +1787,10 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;
     }
-    if (owned_refs.empty() && info.template_name.find("1ups") != std::string::npos) {
+    if (owned_refs.empty() && (info.template_name.find("1ups") != std::string::npos || info.template_name.find("dominations") != std::string::npos)) {
         // ==== career story ==== the 1-Up graph makes one group per skater with Objectives.MakeObjectives(id) over the shared
-        // Objectives list (1up_sequence_anywhere: a landed sequence); the player's group runs these predicates.
+        // Objectives list (1up_sequence_anywhere: a landed sequence); the player's group runs these predicates. RECOVERED: the
+        // domination graph does the same (setup_code_specific), one objective per spot.
         for (const auto key : ref_keys(model.field(g, k.objectives, scope)))
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;
