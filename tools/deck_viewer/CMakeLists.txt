@@ -424,6 +424,14 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== tutorials ==== nothing forced: a follow won by riding into the end volume and lost by falling 100 m behind, 2 Wheeling It from
+    # its pushes, both manuals (the first one bailed) and a manual into a flip, and a tutorial stub that only Quit ends (as in retail)
+    add_test(NAME challenge_ftl_univ_02_followed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --goto 500:ftl_univ_02_spotvolume_01 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_ftl_univ_02_left_behind COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-distance-at 300:99 --leader-distance-at 400:100 --choice 900:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_tut_sksc_08_skated COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" tut_sksc_08 --frames 6000
+      --set 600:push --set 1500:manual=tail --set 1560:manual=off --set 1800:manual=tail --set 1920:manual=off --set 2600:manual=nose --set 2720:manual=off
+      --set 3400:sequence=on --set 3400:group=manual_group --set 3430:group=fliptricks --set 3500:sequence=off --set 3500:landed --choice 5000:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_tutorial_stub_quit COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" tut_skpk_dwtn_01 --quit 1200 --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()

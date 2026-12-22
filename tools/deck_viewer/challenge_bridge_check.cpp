@@ -12,12 +12,15 @@
 //        [--points FRAME:POINTS] ...          a banked score for the owned group (score challenges: Own the Spot)
 //        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume whose name contains NAME
 //        [--rider FRAME:ID:NAME] ...          challenge AI skater ID moves into that volume (race opponents)
-//        [--volumes]                          list the challenge's trigger volumes
+//        [--volumes]                          list the challenge's start slots and trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
-//        [--wipeout FRAME]                    the player bails (one tick)
+//        [--wipeout FRAME]                    the player bails (one tick; over the next)
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
+//        [--set FRAME:FIELD=VALUE] ...        what the player does from that frame on: manual=tail|nose|off, air=, grind=, offboard=, sequence=,
+//                                             speed= , pump= (acceleration, by the player), adjust=1..4, grindtime=, lt= rt= rx= ry= (pad, -1..1);
+//                                             for one tick: push, trick=NAME, group=TRICK_GROUP, begin=TRICK_GROUP, landed (a sequence)
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
 //
 //   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv]
@@ -30,6 +33,7 @@
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <exception>
@@ -65,6 +69,7 @@ int main(int argc, char** argv) try {
     std::multimap<int, std::pair<int, std::string>> rider_moves;
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
+    std::multimap<int, std::pair<std::string, std::string>> sets;
     std::string expect;
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -82,6 +87,12 @@ int main(int argc, char** argv) try {
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
         else if (arg == "--expect") expect = next();
+        else if (arg == "--set") {
+            const auto spec = next();
+            const auto colon = spec.find(':'), equals = spec.find('=');
+            if (colon != std::string::npos)
+                sets.emplace(std::atoi(spec.c_str()), std::make_pair(spec.substr(colon + 1, equals == std::string::npos ? equals : equals - colon - 1), equals == std::string::npos ? "1" : spec.substr(equals + 1)));
+        }
         else if (arg == "--force") {
             const auto spec = next();
             const auto colon = spec.find(':');
@@ -151,6 +162,7 @@ int main(int argc, char** argv) try {
                     if (m.start) at = {(*m.start)[12], (*m.start)[13], (*m.start)[14]};
                     viewer::host::GameplayTelemetry telemetry;
                     telemetry.on_ground = true;
+                    telemetry.wipeout_over = false;
                     std::optional<int> finished;
                     int answer_at = -1, last_force = 0, heat_frames = 0;
                     std::vector<missions::Point> race_route;
@@ -181,6 +193,8 @@ int main(int argc, char** argv) try {
                         } else timed_frames = 0, timed_next = 0;
                         // A contest scores the player's landed sequences: one every 5 s of a round, worth more than any model contestant.
                         if (contest && bridge.running() && bridge.state() == "run_round" && !bridge.pinned(0) && frame % 300 == 0) bridge.test_sequence(60000.f);
+                        // A tutorial pins the player (event 6) until he sets a session marker or leaves the object dropper: he just did.
+                        if (m.family == "tutorial" && bridge.state() == "challenge_running") bridge.unpin_player();
                         // Once the graph evaluates its objectives (no pin on the player), complete the next owned objective every half second.
                         // The owned group first; once it is complete and the challenge keeps running (Own the Spot goes on for Kill It),
                         // the Kill It groups after 10 s.
@@ -283,6 +297,9 @@ int main(int argc, char** argv) try {
     std::optional<int> finished;
     std::size_t dialogs = 0, centrals = 0;
     if (list_volumes)
+        for (std::size_t i = 0; i < mission->start_slots.size(); ++i)
+            std::cout << "CHALLENGE_BRIDGE start slot " << i << " at " << mission->start_slots[i][12] << ',' << mission->start_slots[i][13] << ',' << mission->start_slots[i][14] << std::endl;
+    if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
     const auto volume_named = [&](const std::string& part) -> const missions::Volume* {
@@ -290,9 +307,37 @@ int main(int argc, char** argv) try {
             if (volume.supported && volume.name.find(part) != std::string::npos) return &volume;
         return nullptr;
     };
+    std::array<float, 4> pad{};
+    const auto set = [&](const std::string& field, const std::string& value) {
+        const float number = static_cast<float>(std::atof(value.c_str()));
+        if (field == "manual") telemetry.manualing = value != "off", telemetry.nose_manual = value == "nose", telemetry.manual_time = 0.f;
+        else if (field == "air") telemetry.in_air = number != 0.f, telemetry.on_ground = !telemetry.in_air;
+        else if (field == "grind") telemetry.grinding = number != 0.f;
+        else if (field == "offboard") telemetry.went_off_board = telemetry.off_board = number != 0.f;
+        else if (field == "sequence") telemetry.in_sequence = number != 0.f;
+        else if (field == "speed") telemetry.speed = number;
+        else if (field == "pump") telemetry.pump_acceleration = number, telemetry.player_pump = number > 0.f;
+        else if (field == "adjust") telemetry.board_adjust = static_cast<int>(number);
+        else if (field == "grindtime") telemetry.time_to_grind = number;
+        else if (field == "lt" || field == "rt") pad[field == "rt"] = number;
+        else if (field == "rx" || field == "ry") pad[field == "ry" ? 3 : 2] = number;
+        else if (field == "push") telemetry.pushing = true;
+        else if (field == "trick") telemetry.completed_tricks.push_back(value);
+        else if (field == "group") telemetry.completed_trick_groups.push_back({value});
+        else if (field == "begin") telemetry.begun_trick_groups.insert(value);
+        else if (field == "landed") telemetry.sequence_completed = true, telemetry.in_sequence = false;
+        else throw std::runtime_error("--set: unknown field " + field);
+    };
     for (int frame = 1; frame <= frames; ++frame) {
+        telemetry.sequence_completed = telemetry.pushing = telemetry.went_off_board = false;
+        telemetry.completed_tricks.clear(), telemetry.completed_trick_groups.clear(), telemetry.begun_trick_groups.clear();
+        const auto now = sets.equal_range(frame);
+        for (auto it = now.first; it != now.second; ++it) set(it->second.first, it->second.second);
+        if (telemetry.manualing) telemetry.manual_time += 1.f / 60.f;
+        host.set_pad(pad[0], pad[1], pad[2], pad[3]);
         telemetry.tick = static_cast<std::uint64_t>(frame);
         telemetry.wiping_out = wipeouts.contains(frame);
+        telemetry.wipeout_over = wipeouts.contains(frame - 1);
         if (const auto it = distance_changes.find(frame); it != distance_changes.end()) leader_distance = it->second;
         host.set_leader_telemetry(leader_distance, leader_distance);
         if (arrivals.contains(frame)) host.leader_arrived();
