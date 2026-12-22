@@ -6056,6 +6056,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const Vec3 at{(*saved)[3][0],(*saved)[3][1],(*saved)[3][2]};
                     const auto hit=viewer.collision().debug_raycast({at.x,at.y+0.75f,at.z},{0.f,-1.f,0.f},500.f);
                     deck[3]={at.x,hit?at.y+0.75f-hit->distance+0.15f:at.y,at.z,0.f};
+                    if(!hit)std::cout<<"FREEPLAY_RESTORE no ground under the spot yet: its saved height kept (grounded when it was saved)\n";
                 }
                 drop_at(deck);
                 spawn={deck[3][0],deck[3][1],deck[3][2]};
@@ -14671,6 +14672,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // "closing edit skater doesnt take me back to where i was in the map"). Not from inside the set (the body there is the set's).
                         if(!scene_picker){
                             session.picker_transform=obo::board_pose::body_matrix(lab.body());
+                            // ==== Edit Skater return ==== (user 2026-12-09: "another bug that can still happen is spawning in the sky after
+                            // exiting edit skater") the spot is put on the ground HERE, by the same ray as the way back (0.75 m up, 500 m
+                            // down, + 0.15 m), where the world's collision around the player is surely in: the way back's ray runs on the
+                            // arrival, before the district has streamed its collision back in, and on a miss kept the deck's height, the
+                            // air the menu was opened in (an ollie, a bail, the board flung).
+                            {auto& t=*session.picker_transform;
+                                if(const auto hit=viewer.collision().debug_raycast({t[3][0],t[3][1]+0.75f,t[3][2]},{0.f,-1.f,0.f},500.f)){
+                                    const float grounded_y=t[3][1]+0.75f-hit->distance+0.15f;
+                                    if(std::abs(grounded_y-t[3][1])>0.05f)std::cout<<"CAS return spot grounded: "<<t[3][1]<<" -> "<<grounded_y<<"\n";
+                                    t[3][1]=grounded_y;}}
                             if(!session.active){session.career_map=options.map;session.career_character=character_model;session.career_transform=session.picker_transform;}
                             const auto& t=*session.picker_transform;std::cout<<"CAS return spot "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<'\n';
                         }
