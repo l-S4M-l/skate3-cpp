@@ -572,7 +572,7 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         (frame.sequence_completed.value_or(false)&&!wiping?Objective::on_sequence:0u);
     if(im.hall_of_meat&&frame.sequence_completed.value_or(false)&&!wiping&&finished_score!=frame.values.end()) // OnSequenceComplete 82C6DB50
         im.add_score(finished_score->second,frame,inside,results);
-    const auto evaluate=[&]{for(auto i:live){
+    const auto evaluate_live=[&]{for(auto i:live){
         if(!is_live(i))continue;
         if(im.hall_of_meat&&im.definition.objectives[i].evaluation_triggers&&!(*im.definition.objectives[i].evaluation_triggers&triggers)){
             if(triggers!=Objective::on_wipeout_over){PredicateResult waiting;waiting.objective=im.definition.objectives[i].name;results.push_back(std::move(waiting));}
@@ -642,11 +642,11 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
             if(im.apply_flow_changes())break;
         }
     }};
-    evaluate();
+    evaluate_live();
     if(bail_over){ // 82C6D890: the bail's score, then the objectives that wait for a finished bail
         std::optional<NativeValue> score;if(frame.host)score=frame.host("ObjectiveHOM.GetScore",{});
         if(const auto* n=score?std::get_if<double>(&*score):nullptr)im.add_score(*n,frame,inside,results);
-        triggers=Objective::on_wipeout_over;evaluate();
+        triggers=Objective::on_wipeout_over;evaluate_live();
         im.bail_end();
     }
     if(frame.sequence_completed.value_or(false)) // OnSequenceComplete resets the mode-5 objectives
