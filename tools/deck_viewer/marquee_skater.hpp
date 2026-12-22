@@ -198,7 +198,7 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
         if (!m.lod0_arena) continue;
         const std::string folder = root + "model/" + std::string(recipe) + "/" + m.slot + "/";
         assets::CasPartGeometry g;
-        try { g = assets::read_cas_part_geometry(read(marquee_id_path(folder, m.lod0_arena)), m.slot, false); }
+        try { g = assets::read_cas_part_geometry(read(marquee_id_path(folder, m.lod0_arena)), m.slot, false, true); }
         catch (const std::exception& e) { out.notes.push_back(m.slot + ": " + e.what()); continue; }
         g.morphs.clear();
         const assets::CasDbMaterial* material = nullptr;

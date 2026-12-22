@@ -358,9 +358,9 @@ int main(int argc, char** argv) {
                 const auto& [category, recipe] = key;
                 std::string roles;
                 for (const auto& [role, who] : n.users) roles += (roles.empty() ? "" : ", ") + role + " " + std::to_string(who.size());
-                const auto fail = [&](const std::string& why) {
-                    n.required ? ++unbuildable : ++never_shipped;
-                    std::cout << "RETAIL_NPCS " << (n.required ? "FAIL " : "not in the game: ") << category << ' ' << recipe << " (" << roles << ", first "
+                const auto fail = [&](const std::string& why, bool absent = false) { // absent: a scene's name without a recipe anywhere
+                    absent && !n.required ? ++never_shipped : ++unbuildable;
+                    std::cout << "RETAIL_NPCS " << (absent && !n.required ? "not in the game: " : "FAIL ") << category << ' ' << recipe << " (" << roles << ", first "
                               << *n.users.begin()->second.begin() << "): " << why << '\n';
                 };
                 const assets::BigArchive* archive = category == "marquee" ? &marquee : &street;
@@ -370,7 +370,7 @@ int main(int argc, char** argv) {
                 }
                 const auto* entry = archive->find("data/content/recipe/" + category + "/" + recipe + ".xml");
                 if (!entry) {
-                    fail("no archive has data/content/recipe/" + category + "/" + recipe + ".xml");
+                    fail("no archive has data/content/recipe/" + category + "/" + recipe + ".xml", true);
                     continue;
                 }
                 try {
@@ -387,7 +387,7 @@ int main(int argc, char** argv) {
                             const auto path = viewer::host::marquee_id_path(root + "model/" + recipe + "/" + m.slot + "/", lod.arena);
                             const auto* model = archive->find(path);
                             if (!model) lost += " model " + m.slot + " LOD " + std::to_string(lod.index);
-                            else if (banks) (void)assets::read_cas_part_geometry(archive->read(*model), m.slot, false, lod.index != 0); // (a LOD 2 without a normal map has no tangents)
+                            else if (banks) (void)assets::read_cas_part_geometry(archive->read(*model), m.slot, false, true);
                             ++models;
                             lod2 += lod.index == 2 ? 1 : 0;
                         }

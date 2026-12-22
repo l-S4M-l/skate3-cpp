@@ -428,8 +428,8 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_goofy_vs_regular COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" street_indu_03 --goofy --frames 60
              --expect-ai "1:busenitz_contests|kalis_contest|koston_contests" --expect-ai "2:busenitz_contests|kalis_contest|koston_contests"
              --expect-ai 3:cole_contests --expect-ai 4:reynolds_contest --expect-ai 5:lizardking_contests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-    if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
-      add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every character of a challenge or cutscene builds from the game files
+      add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" --build "${CMAKE_SOURCE_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()
   endif()
   # ==== saves ==== the port's career <-> SKATER.P (viewer/examples/career_save.hpp)
