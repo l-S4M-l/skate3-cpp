@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#pragma warning(disable:4996) // TEMPORARY
+#include <cstdlib>
 #include "skate3/challenge/managers.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "lua_values.hpp"
@@ -545,7 +547,7 @@ void Managers::bind_objectives() {
                 // other modes stay Active here: the port has no trigger that would activate them.
                 if (objective.state == ObjectiveState::complete) {
                     const auto* mission = catalog_ && g->activity ? catalog_->find(g->activity->id) : nullptr;
-                    const bool waits = mission && objective.mission_index >= 0 && mission->objectives[static_cast<std::size_t>(objective.mission_index)].trigger_activation_mode == 5u;
+                    const bool waits = !std::getenv("TMP_NO_RESET") && mission && objective.mission_index >= 0 && mission->objectives[static_cast<std::size_t>(objective.mission_index)].trigger_activation_mode == 5u;
                     objective.state = waits ? ObjectiveState::enabled : ObjectiveState::active;
                     if (g->runtime && objective.mission_index >= 0)
                         g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), waits ? missions::ObjectiveStatus::enabled : missions::ObjectiveStatus::active);

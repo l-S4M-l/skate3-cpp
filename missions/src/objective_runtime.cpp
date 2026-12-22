@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#pragma warning(disable:4996) // TEMPORARY
+#include <cstdlib>
 #include "skate3/missions/runtime.hpp"
 extern "C" {
 #include "lua.h"
@@ -504,7 +506,7 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         const auto& entered_list=im.entered_since[i];
         // RECOVERED TU3: such an objective is evaluated by OnSequenceComplete 0x82C6DB50 only (never after a bail, message +40), so
         // "entered the volume" means a landed sequence that went through it. Here for the lists the graph groups itself.
-        if(im.definition.graph_group&&objective.on_sequence_complete&&!(frame.sequence_completed.value_or(false)&&!frame.wiping_out.value_or(false))){
+        if(!std::getenv("TMP_NO_GATE")&&im.definition.graph_group&&objective.on_sequence_complete&&!(frame.sequence_completed.value_or(false)&&!frame.wiping_out.value_or(false))){
             PredicateResult waiting;waiting.objective=objective.name;results.push_back(std::move(waiting));continue;}
         // ExecuteHintObjectives 0x82C755B8: in order, the first hint returning true starts its presentation group, the rest wait.
         const auto hints=[&]{

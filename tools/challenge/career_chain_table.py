@@ -69,7 +69,7 @@ def scope_of(ident, family, story):
     if base in ("own_the_spots_battles", "hall_of_meats_battles", "s_k_a_t_e"):
         return "Party Play / online event"
     if base == "dominations":
-        return "Party Play / online event (one is offered in the career; no single-player result)"
+        return "online event (never offered by the career; alone it ends without a result: CAREER_STORY.md 15b)"
     if base == "freeskate_locations":
         return "free-skate location (walk-in, has no result)"
     if base in ("teleports", "gotos"):

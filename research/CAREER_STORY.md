@@ -344,10 +344,10 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   `graphs\1up-contract.md`. The graph makes one objective group per skater (`Objectives.MakeObjectives(id)`) over the shared
   list `1up_sequence_anywhere`, whose predicate is `return true`: TU3 evaluates it in the SequenceComplete pass
   (OnSequenceComplete 0x82C6DB50), so it means "a landed sequence". The port polls predicates every tick, so in the
-  challenges whose graph groups the list itself (`Mission::graph_group`: 1-Ups, Own the Lot activities) an always-true
-  predicate counts only on the tick a sequence is landed without a wipeout (INFERRED).
-* `Objectives.ResetObjective` on a completed objective makes it live again (INFERRED from the 1-Up and Domination graphs,
-  which reset the objective after every `objectivecomplete` and add several sequences up).
+  challenges whose graph groups the list itself (`Mission::graph_group`: 1-Ups, Own the Lot activities, Dominations) an
+  objective counts only on the tick a sequence is landed without a wipeout when the record says so (section 15b; before
+  2026-12-22 guessed from an always-true predicate).
+* `Objectives.ResetObjective` on a completed objective makes it live again (RECOVERED, section 15b).
 * The pro's run is a SCORE MODEL, a stand-in (INFERRED; TU3 plays a recorded pro path whose tricks score through the trick
   system, times `AI.SetScoreBiasMultiplier`): three landed sequences across the run whose total is
   base(level) x bias x (0.92 .. 1.08), base from the challenge's own `AIPathScoreThresholdMedium / Hard / VeryHard / Extreme`
@@ -406,11 +406,81 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   which clears the saved list (0x826504E0 / 0x827CD150). `--test-milestone <reward>` shows one (test hook). The teammate
   screen (state 66) is not ported.
 
+## 15b. Domination (2026-12-22)
+
+18 records: 14 `dominations` and one each in `dlc_mmcn` / `dlc_play` / `dlc_player1` / `dlc_dwgh`, all ChallengeType 51 on the
+graph `domination` (db.big `data/db/challenge_stategraph/domination`, common states in `objectives_multiplayer`). Everything here
+is RECOVERED from that graph's 36 Lua chunks, the records and TU3, unless marked.
+
+### The rules
+
+* One spot per entry of the global data's `Objectives` (9; `domination_test_01` 10, `dom_dark_01` 11). Every skater gets their own
+  group over that same list (`Objectives.MakeObjectives(id)`); TU3 evaluates a group with its own skater's sequences only
+  (0x82C6DB50 compares the message's player with the group's, +64).
+* Taking a spot (run_challenge/objectivecomplete): score = `Trick.GetCompletedSequenceScore(id)`. Strictly more than the spot's
+  score (0 at the start) makes the skater its owner and that score the one to beat; equal or less changes nothing. The owner
+  can raise their own spot. Then the objective is reset, so it can be done again.
+* What counts on a spot is the objective's own script: "the sequence went through the volume" (most), or "ground, or manualled,
+  inside it" (Downtown, dom_univ_04). A bailed sequence never counts.
+* Points = spots owned. Score = the sum of the best scores on those spots. Standings: points, then score. Teams: the same sums
+  per team; both equal = both teams Rank 2.
+* Clock: `TimeLimit` 180 s from the family record (120 s in `domination_test_01`), after a 1.5 s delay and a 3 s countdown. It is
+  the ONLY end: no score or number of spots ends it early. Manuals do not connect tricks while it runs.
+* Messages: OWNEDSPOT (green), LOSTSPOT (red, the new owner's name), SCOREINCREASED (green), DOMINATING (one owner holds every
+  spot), NEWLEAD / NEWLEADYOU. Inside a spot's `ScoringBoundary` the DPO box shows its owner and the score to beat.
+
+### The result, and why the career cannot win one
+
+* `results` fills the standings and calls `Online.OnlineChallengeComplete(FinalResults)`; TU3's 0x82846878 returns at once
+  outside a network game. There is no Continue / Retry dialog. The winner is place 1 of FinalResults.
+* `complete`: online `Online.LeaveGame()`; single player `Challenge.CompleteChallenge(self, vars.ChallengeCompleteResult)`, and no
+  chunk of the graph ever sets that variable: nil = 0 = Abandoned (0x8283FD00 posts a completion for types 1 and 2 only). The
+  records have no ObjectivesOwned / ObjectivesKilledIt either. So a Domination is never Owned or Killed, in retail too.
+* TU3 does let a player start one alone from the map: the options of a map entry (0x825EE890 count, 0x825EEA68 names, table
+  0x83026748) are START_CHALLENGE offline, plus PICK_TEAMMATES / SIGNUP_COOP with a session. Alone it is a 3-minute score run.
+* No career step offers one. `dom_univ_03` is activated only by `public_starting_stategraph`, the start of the public demo
+  (it sets CompletedDemoSchool ...); a new career (`skate3_progression_run --start`) never activates it. It is not a Party Play
+  event either (research/PARTY_PLAY.md).
+
+### Opponents
+
+* Only human skaters. The graph adds AI skaters when it is a team game AND the record's `AIAutoBalanceTeams` is set; it is
+  false in every record, and no record has `Teams`. Single player: `NumHumanSkaters` = 1, `NumCompetitors` = 1.
+* The `Competitors` list (chris_haslam, alex_chalmers, john_cardiel, dennis_busenitz, appleyard_general) is written once in the
+  family record of the base game and of each pack; no challenge has its own. `AI.SelectCharacters(self)` reads it at load, and
+  `AI.SpawnAIAtLocation` is only reached for skaters after the humans, so none of the five is ever placed.
+* alex_chalmers has no `ai_characters` record: TU3's set-up (0x82566740, name compare in 0x82566DF0) leaves key 0 and the loader
+  0x82567B28 skips such a slot. No stand-in character is shown.
+
+### What the port did wrong, and does now
+
+* The catalogue gave these missions no owned objectives (only `1ups` records took the shared `Objectives` list), so the player's
+  group had no predicates and no spot could ever be taken: "objectives 0/0".
+* `tObjectiveTriggers` (challenge_objective D4965ED3BD43EC44, 14 flag bytes) says WHEN TU3 evaluates an objective: 0x82C6FBB8
+  matches it with the trigger of the pass; byte 1 is the completed sequence (0x82C6DB50). About 420 objectives of the base game
+  have only that byte (Dominations, films, photos, Own the Spot, the 1-Up). The port polls, so "entered the volume" was true
+  before the landing, with the previous sequence's score. The catalogue now reads it (`Objective::on_sequence_complete`) and the
+  lists the graph groups itself obey it. NOT applied to films, photos and Own the Spot: same data, own track.
+* ResetObjective (0x82C613A8 -> 0x82C6F4D0 -> 0x82C73EB8 -> 0x82C75740): Complete becomes Active with ActivationMode 0, else
+  Enabled. The port always set Active, so in mode 5 the next sequence did not note the volume the skater already stood in, and a
+  second run on the same spot did not count.
+
+### Headless
+
+RESULTS_PLACEHOLDER
+
+### Left
+
+* The game has no online session, so nobody can win or lose one there; the tool's `--session` stands in for it.
+* The spots' ribbons do not change colour with their owner: `VisualIndicators.ChangeIndicatorColour` / `ChangeRibbonIndicator`
+  (`RibbonColourNeutral`, `RibbonColoursPlayers`, `RibbonColoursTeams`) and `Map.ChangeMapIconPlayerColour` reach the bridge and are
+  only logged. Team games are not exercised.
+
 ## 16. The whole career in the game; what the story reaches (2026-11-14 night)
 
 * Test hook `--career-complete all` (or a comma list): at start-up, pass after pass, every challenge the retail career has
   made available is completed (Killed It) through `Progression::complete_challenge`, as if played: a lot through its listed
-  activities, an Own the Spot once discovery is allowed, never a Domination (it cannot be won). When nothing new opens the
+  activities, an Own the Spot once discovery is allowed, never a Domination (it has no single-player result, section 15b). When nothing new opens the
   hook prints what it never reached, and from presented frame 200 the game presents what the completions queued. On a new
   profile (hidden run `ending2`): 304 challenges in 8 passes, all 17 lots paid, the five movies in story order
   (`skate_park_flyby`, `create_industrial_intro`, `create_plaza_intro`, `filmer_end_outro` = the ending,

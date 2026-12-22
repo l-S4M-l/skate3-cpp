@@ -316,6 +316,8 @@ int main(int argc, char** argv) try {
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
     const auto volume_named = [&](const std::string& part) -> const missions::Volume* {
+        for (const auto& volume : mission->volumes) // the full name first: spot_vol_01 is also a part of spot_vol_010
+            if (volume.supported && volume.name == part) return &volume;
         for (const auto& volume : mission->volumes)
             if (volume.supported && volume.name.find(part) != std::string::npos) return &volume;
         return nullptr;
