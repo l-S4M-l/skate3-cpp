@@ -7,7 +7,7 @@
 //   ... --scripts [challenge id]            print the scripts (the user's own retail text)
 //   ... --play <challenge id> STEP...       play the challenge from scripted tricks on its retail state graph, nothing forced
 //        [--expect owned|killed]            steps: wait:TICKS marker in:VOLUME out begin trick:NAME grind:NAME manual:NAME air:DEGREES
-//                                           land:POINTS bail camera bumpers (VOLUME: a part of its name; NAME: a scoring_trick collection)
+//                                           land:POINTS bail edge:GUID camera bumpers (VOLUME: a part of its name; NAME: a scoring_trick collection)
 //   ... --play-all [challenge id]           a tireless player tries every film and photo; prints how each ended and the steps used
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "retail_tu3.hpp"
@@ -210,8 +210,20 @@ public:
             const missions::Volume* volume = nullptr;
             for (const auto& v : mission_.volumes) if (!volume && v.supported && (v.name.find(argument) != std::string::npos || std::to_string(v.id) == argument)) volume = &v;
             if (!volume) throw std::runtime_error("no volume named " + argument);
-            at_ = volume->center;
+            // the point of the volume that lies in the fewest others (film_indu_04 forbids one that overlaps the ones it wants)
+            std::ptrdiff_t fewest = -1;
+            for (const float a : {0.f, .9f, -.9f}) for (const float b : {0.f, .9f, -.9f}) for (const float c : {0.f, .9f, -.9f}) {
+                missions::Point p = volume->center;
+                for (std::size_t i = 0; i < 3; ++i) p[i] += volume->axes[0][i] * volume->half[0] * a + volume->axes[1][i] * volume->half[1] * b + volume->axes[2][i] * volume->half[2] * c;
+                const auto in = std::count_if(mission_.volumes.begin(), mission_.volumes.end(), [&](const auto& v) { return v.supported && v.overlaps(p, p, .3f, .5f, 1.5f); });
+                if (fewest < 0 || in < fewest) { fewest = in; at_ = p; }
+            }
             tick(2);
+        } else if (verb == "edge") { // the object the next grinds are on
+            viewer::host::MissionWorldView view;
+            const auto id = std::strtoull(argument.c_str(), nullptr, 10);
+            if (id) view.grind_guids = {id, id};
+            host_.set_world_view(view);
         } else if (verb == "begin") { t_.in_sequence = true; tick(2); }
         else if (verb == "trick" || verb == "grind" || verb == "manual") {
             const std::set<std::string>& groups = game_.scoring.trick_groups.of(argument);
@@ -316,16 +328,19 @@ int play(const Game& game, const std::string& id, const std::vector<std::string>
     return expect.empty() || expect == outcome(player) ? 0 : 1;
 }
 
-// One attempt at an objective: marker, a sequence through its volumes in some order with the tricks it names, landed.
+// One attempt at an objective: a sequence through its volumes in some order with the tricks it names, landed. No session marker in
+// between: a marker starts a whole film over (ResetObjectivesOnPlayerUseSessionMarker is set in every career film and photo).
 std::vector<std::string> attempt(const Game& game, const missions::Objective& o, int number) {
-    std::vector<std::string> volumes, tricks;
+    std::vector<std::string> volumes, tricks, edges;
     std::string all;
     for (const auto* source : sources(o)) all += *source + "\n";
     std::set<std::string> groups;
     for (const auto& c : calls(all)) {
         if (c.native == "ObjectiveTrigger.IsInVolume" || c.native == "ObjectiveTrigger.EnteredVolume") {
-            if (!c.strings.empty() && std::find(volumes.begin(), volumes.end(), c.strings[0]) == volumes.end()) volumes.push_back(c.strings[0]);
-        } else if (c.native.starts_with("Tricks.") && c.native.find("Group") == std::string::npos) { for (const auto& s : c.strings) tricks.push_back(s); }
+            const bool id = !c.strings.empty() && c.strings[0].find_first_not_of("0123456789") == std::string::npos; // (an id without quotes is no volume)
+            if (id && std::find(volumes.begin(), volumes.end(), c.strings[0]) == volumes.end()) volumes.push_back(c.strings[0]);
+        } else if (c.native == "Grind.IsGrindingGUID") edges = c.strings;
+        else if (c.native.starts_with("Tricks.") && c.native.find("Group") == std::string::npos) { for (const auto& s : c.strings) tricks.push_back(s); }
         else if (c.native.starts_with("Tricks.")) groups.insert(c.strings.begin(), c.strings.end());
     }
     if (all.find("AnywherePhoto.") != std::string::npos) return {"camera", "bumpers"};
@@ -335,23 +350,33 @@ std::vector<std::string> attempt(const Game& game, const missions::Objective& o,
         return members.empty() ? std::string() : members[static_cast<std::size_t>(number) % members.size()];
     };
     for (const auto& g : groups) if (const auto t = pick(g); !t.empty()) tricks.push_back(t);
-    if (tricks.empty()) tricks = {"kickflip"};
-    // which volumes, and in which order: all as written, reversed, then each alone, then pairs
-    std::vector<std::string> route = volumes;
-    const int n = static_cast<int>(volumes.size());
-    if (number % 2 == 1) std::reverse(route.begin(), route.end());
-    if (n > 1 && number >= 2 && number < 2 + n) route = {volumes[number - 2]};
-    else if (n > 1 && number >= 2 + n && number < 2 + n + n * n) route = {volumes[(number - 2 - n) / n], volumes[(number - 2 - n) % n]};
-    std::vector<std::string> steps{"out", "marker", "begin"};
+    // which volumes, and in which order: up to three in every order; more as written, reversed, each alone, and in pairs
+    std::vector<std::vector<std::string>> routes;
+    if (volumes.size() <= 3) {
+        auto order = volumes;
+        std::sort(order.begin(), order.end());
+        do routes.push_back(order); while (std::next_permutation(order.begin(), order.end()));
+    } else {
+        routes = {volumes, {volumes.rbegin(), volumes.rend()}};
+        for (const auto& v : volumes) routes.push_back({v});
+        for (const auto& v : volumes) for (const auto& w : volumes) routes.push_back({v, w});
+    }
+    auto route = routes[static_cast<std::size_t>(number / 2) % routes.size()];
+    // every second time only a flip: some scripts forbid the grind or the manual they name
+    const bool plain = number % 2 == 1 || tricks.empty();
+    if (plain) tricks = {number % 4 == 1 ? "kickflip" : pick("multi_trick")};
+    std::vector<std::string> steps{"out", "begin"};
     if (route.empty()) route = {""};
-    const bool grind = all.find("Grind.") != std::string::npos, manual = all.find("Manual.") != std::string::npos, air = all.find("ObjectiveAir.") != std::string::npos;
+    const auto asks = [&](const char* module) { return number % 2 == 0 && all.find(module) != std::string::npos; };
+    for (const auto& e : edges) steps.push_back("edge:" + e);
     for (const auto& v : route) {
         if (!v.empty()) steps.push_back("in:" + v);
+        if (asks("ObjectiveAir.")) { steps.push_back("air:360"); steps.push_back("air:720"); }
         for (const auto& t : tricks) steps.push_back((game.scoring.trick_groups.of(t).contains("grinds") ? "grind:" : game.scoring.trick_groups.of(t).contains("manual_group") ? "manual:" : "trick:") + t);
-        if (grind) steps.push_back("grind:" + pick("grinds"));
-        if (manual) { steps.push_back("manual:" + pick("manual_group")); steps.push_back("manual:nosemanual"); }
-        if (air) { steps.push_back("air:360"); steps.push_back("air:720"); }
+        if (asks("Grind.")) steps.push_back("grind:" + pick("grinds"));
+        if (asks("Manual.")) { steps.push_back("manual:nosemanual"); steps.push_back("manual:tailmanual"); }
     }
+    if (!edges.empty()) steps.push_back("edge:0");
     steps.push_back("land:20000");
     return steps;
 }
@@ -367,7 +392,7 @@ int play_all(const Game& game, const std::string& only) {
         int attempts = 0;
         try {
             Player player(game, m);
-            for (int number = 0; number < 60 && player.playing(); ++number)
+            for (int number = 0; number < 200 && player.playing(); ++number)
                 for (const auto index : m.owned_objectives) {
                     if (!player.playing() || player.objectives()->status(index) == missions::ObjectiveStatus::complete) continue;
                     ++attempts;
