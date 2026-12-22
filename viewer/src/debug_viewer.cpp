@@ -38,6 +38,7 @@
 #include <psapi.h>
 #include <share.h>
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <condition_variable>
 #include <mutex>
@@ -656,7 +657,9 @@ struct DebugViewer::Impl {
                 bool r = false;
                 std::exception_ptr e;
                 try { r = j(); } catch (...) { e = std::current_exception(); }
-                { const std::lock_guard lock(m); result = r; error = e; busy = false; }
+                // (a job submitted while this one ran keeps the worker busy: wait() must not return while it draws. It was set
+                // false here, so after one draw launched without a join the host's joins stopped waiting: 2026-12-07)
+                { const std::lock_guard lock(m); result = r; error = e; busy = static_cast<bool>(job); }
                 finished.notify_all();
             }
         }
@@ -690,7 +693,18 @@ struct DebugViewer::Impl {
     // One draw in flight at a time, process-wide (viewers can share a renderer: the loading screen's, then the game's): joining
     // waits for it whichever viewer launched it. Only the host thread launches and joins.
     static Impl*& in_flight() { static Impl* owner = nullptr; return owner; }
+    // The thread that launches the draws (the host's). A join from any other thread is ignored: it took the draw in flight from
+    // the host, whose next frame then went on (posed vertices, the draw's inputs, the next draw queued) while the render thread
+    // still drew, and every later join stopped waiting: the Swap Skater hover's device lost (2026-12-07, user: "hovering over a
+    // saved skater in swap skater after saving another crashes the game"; the picker's read called load_character_swap, which
+    // joined, on its worker since 2026-11-19).
+    static std::atomic<std::thread::id>& host_thread() { static std::atomic<std::thread::id> id{}; return id; }
     static void join_render() {
+        if (const auto host = host_thread().load(); host != std::thread::id{} && host != std::this_thread::get_id()) {
+            static std::atomic<int> told{0};
+            if (told++ < 3) std::cout << "RENDER_THREAD a join from another thread is ignored (only the host thread joins its draws)\n";
+            return;
+        }
         Impl* owner = std::exchange(in_flight(), nullptr);
         if (!owner) return;
         owner->draw_in_flight = false;
@@ -720,7 +734,14 @@ struct DebugViewer::Impl {
         draw_params.board_vertex_changes = draw_board_changes;
         draw_in_flight = true;
         in_flight() = this;
-        render_worker->submit([this] { return renderer->draw_frame(draw_params, nullptr); });
+        host_thread() = std::this_thread::get_id();
+        // HOST diagnostic SKATE3_RENDER_THREAD_DELAY_MS=N: each draw waits N ms first (a slow GPU frame: widens any host / render
+        // thread overlap, the check of the Swap Skater device lost)
+        static const int delay_ms = [] { char* v = nullptr; std::size_t n = 0; int ms = 0; if (_dupenv_s(&v, &n, "SKATE3_RENDER_THREAD_DELAY_MS") == 0 && v) ms = std::atoi(v); std::free(v); return std::clamp(ms, 0, 200); }();
+        render_worker->submit([this] {
+            if (delay_ms) std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+            return renderer->draw_frame(draw_params, nullptr);
+        });
     }
     void wait_collision_readers() { if (collision_readers.empty()) return; for (auto& w : collision_readers) w(); collision_readers.clear(); }
     // posed_board ranges [first, count) written since the renderer last took them (FrameParams::board_vertex_changes); all of it
@@ -3339,7 +3360,9 @@ bool DebugViewer::replace_character(assets::SkaterModel character, std::vector<a
 }
 DebugViewer::CharacterSwap DebugViewer::load_character_swap(const std::filesystem::path& character, const std::optional<std::filesystem::path>& board,
                                                             const std::optional<std::filesystem::path>& material_maps,
-                                                            const std::optional<std::filesystem::path>& native_maps) const { impl_->join_render();
+                                                            const std::optional<std::filesystem::path>& native_maps) const {
+    // ==== render thread ==== no join: this runs on the pickers' worker threads (Free Play / Swap Skater / Call Skater, Party Play)
+    // and reads files alone (load_bundles: any thread); joining from there broke the host's draw order (join_render)
     const auto& o = impl_->options;
     auto b = load_bundles(board, character, material_maps, native_maps, o.world_textures && !model_textures_rgba(), o.game_big_dir);
     if (!b.character) throw std::runtime_error("no character read from " + character.string());
