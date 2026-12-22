@@ -9,6 +9,9 @@
 //        [--choice FRAME:continue|retry|quit] ...  answer the end dialog
 //        [--sequence FRAME:SCORE] ...         the player lands a sequence worth SCORE (1-Up, Own the Lot accumulation)
 //        [--sequence-every N:SCORE]           such a sequence every N frames while the player is free to skate
+//        [--contest SCORE]                    plays a contest: the player stands in a spot of the round and lands a sequence worth SCORE
+//                                             every 6 s (0: he bails each one), as the game's scoring feed reports it; dialogs: Continue;
+//                                             the first --goto takes him out of the spot for good
 //        [--points FRAME:POINTS] ...          a banked score for the owned group (score challenges: Own the Spot)
 //        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume named NAME, else the first whose name contains it;
 //                                             NAME `away`: 200 m above where he is
@@ -36,6 +39,7 @@
 #include "skate3/challenge/retail_catalog.hpp"
 #include "skate3/missions/challenge_data.hpp"
 #include "skate3/missions/challenge_natives.hpp"
+#include "retail_tu3.hpp"
 #include <cctype>
 #include <cstdlib>
 #include <exception>
@@ -116,6 +120,7 @@ int main(int argc, char** argv) try {
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
     std::string expect;
+    std::optional<float> contest_score;
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -132,6 +137,7 @@ int main(int argc, char** argv) try {
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
         else if (arg == "--expect") expect = next();
+        else if (arg == "--contest") contest_score = static_cast<float>(std::atof(next().c_str()));
         else if (arg == "--force") {
             const auto spec = next();
             const auto colon = spec.find(':');
@@ -174,6 +180,14 @@ int main(int argc, char** argv) try {
     catalog_options.game_data = data;
     catalog_options.dlc_bigs = packs;
     const auto catalog = challenge::build_retail_catalog(db, catalog_options);
+    // The scorer's data (db.big + the user's TU3 image, next to the data folder): the AI contestants' tricks are scored with it.
+    viewer::RetailScoring scoring;
+    if (const auto xex = data.parent_path() / "default.xex", update = data.parent_path().parent_path() / "tu3" / "default.xexp"; std::filesystem::exists(xex) && std::filesystem::exists(update))
+        viewer::load_retail_scoring(data / "big" / "db.big", {}, scoring, viewer::load_tu3_image(xex, update));
+    else std::cout << "CHALLENGE_BRIDGE no default.xex + tu3/default.xexp beside the data folder: contestants are scored by the model" << std::endl;
+    const auto score_contests = [&](viewer::host::ChallengeBridge& bridge) {
+        if (scoring.ready()) { bridge.contest_scoring = &scoring; bridge.contest_big_dir = data / "big"; }
+    };
     if (id == "--all") {
         bool tsv = false;
         std::string only;
@@ -197,6 +211,7 @@ int main(int argc, char** argv) try {
                 if (const auto records = challenge::find_challenge(db, m.id)) vault = records->definition.vault;
                 viewer::host::MissionHost host(catalog, std::filesystem::path{}, m.id, m.district, true, false);
                 viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+                score_contests(bridge);
                 // The sign-up poster when the host has one for it; else started as the Challenge Map / an end-screen Retry starts it.
                 bool accepted = false, direct = false;
                 const auto event = party.challenge(m.id);
@@ -339,6 +354,7 @@ int main(int argc, char** argv) try {
     // Content-browser admission: any challenge can be signed up for, whatever the career has unlocked.
     viewer::host::MissionHost host(catalog, std::filesystem::path{}, id, mission->district, true, false);
     viewer::host::ChallengeBridge bridge(db, catalog, host, trace);
+    score_contests(bridge);
     // The sign-up poster when the host has one for it; else started as the Challenge Map / a Retry starts it.
     bool accepted = false;
     try {
@@ -358,6 +374,7 @@ int main(int argc, char** argv) try {
     telemetry.on_ground = true;
     std::optional<int> finished;
     std::size_t dialogs = 0, centrals = 0;
+    int contest_frames = 0, contest_answer = -1;
     if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
@@ -368,7 +385,7 @@ int main(int argc, char** argv) try {
             if (volume.supported && volume.name.find(part) != std::string::npos) return &volume;
         return nullptr;
     };
-    for (int frame = 1; frame <= frames; ++frame) {
+    for (int frame = 1; frame <= frames && !(contest_score && finished); ++frame) {
         telemetry.tick = static_cast<std::uint64_t>(frame);
         telemetry.wiping_out = wipeouts.contains(frame);
         if (const auto it = distance_changes.find(frame); it != distance_changes.end()) leader_distance = it->second;
@@ -418,6 +435,29 @@ int main(int argc, char** argv) try {
                 }
             }
         }
+        if (contest_score) { // no forced objective, no faked message: what score_feed.hpp reports of a sequence, through MissionHost::step
+            const bool riding = bridge.running() && bridge.state() == "run_round" && !bridge.pinned(0);
+            contest_frames = riding ? contest_frames + 1 : 0;
+            if (!gotos.empty() && frame >= gotos.begin()->first) {} // --goto took him elsewhere (a timed run's end)
+            else if (const auto* spot = riding ? bridge.contest_spot() : nullptr) at = spot->center;
+            else if (mission->start) at = {(*mission->start)[12], (*mission->start)[13], (*mission->start)[14]};
+            const int beat = contest_frames % 360;
+            telemetry.in_sequence = beat > 120 && beat < 240;
+            telemetry.in_air = beat > 120 && beat < 180;
+            telemetry.air_finished = beat == 180;
+            telemetry.air_height = telemetry.air_distance = telemetry.air_finished ? *contest_score / 1000.f : 0.f;
+            telemetry.air_wiped = *contest_score <= 0.f;
+            telemetry.grind_finished_length = beat == 230 && *contest_score > 0.f ? std::optional<float>(*contest_score / 1000.f) : std::nullopt;
+            telemetry.completed_tricks.clear();
+            telemetry.completed_trick_groups.clear();
+            if (beat == 230 && *contest_score > 0.f) { // a grab and a grind: enough for every round's trick rule
+                telemetry.completed_tricks = {"grab", "grind"};
+                telemetry.completed_trick_groups = {{"grab"}, {"grind"}};
+            }
+            telemetry.sequence_completed = beat == 240 && *contest_score > 0.f; // (a bailed sequence is not reported)
+            telemetry.sequence_points = telemetry.sequence_completed ? contest_score : std::nullopt;
+            if (frame == contest_answer) bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
+        }
         const auto range = forces.equal_range(frame);
         for (auto it = range.first; it != range.second; ++it) {
             auto* objectives = host.objective_runtime();
@@ -447,6 +487,7 @@ int main(int argc, char** argv) try {
         }
         if (const auto dialog = bridge.take_end_dialog()) {
             ++dialogs;
+            contest_answer = frame + 30;
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] end dialog won=" << dialog->won << " killed=" << dialog->killed << " title=" << dialog->title << " options";
             for (const auto option : dialog->options) std::cout << ' ' << option;
             std::cout << '\n';

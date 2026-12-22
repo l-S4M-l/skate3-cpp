@@ -3802,6 +3802,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<StoryNis> story_nis;
         std::optional<double> reel_end;int reel_idle_frames=0; // the recording time the running reel ends at (kept across its scenes)
         std::vector<std::string> round_hulls; // ==== career story ==== the contest round's props hulls the graph has loaded
+        std::map<int,std::shared_ptr<const viewer::contest_ai::Ride>> rider_rides; // ==== contests ==== what each contestant rides (his route points into it)
         std::map<int,viewer::host::ChallengeBridge::AiTeleport> rider_places; // ==== career story ==== AI.RepositionAI of the riders, until applied
         float photo_contrast=0.f;
         // The picker's effects are STEPS of float tables (TU3 input handler sub_82617458: an index per effect into the Attrib
@@ -5170,6 +5171,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"SCORING TU3 ScoreModule port: tuning and tricks from "<<(*options.game_big_dir/"db.big").string()<<", scorable table from the TU3 image\n";}
                 else std::cout<<"SCORING unavailable: "<<score_feed.why()<<"\n";}
             catch(const std::exception& e){std::cout<<"SCORING unavailable: "<<e.what()<<"\n";}
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(challenge_bridge)challenge_bridge->seed(std::random_device{}()); // ==== contests ==== solo rounds: other AI scores every session
+            if(challenge_bridge&&score_feed.loaded()){challenge_bridge->contest_scoring=&score_feed.retail();challenge_bridge->contest_big_dir=*options.game_big_dir;} // ==== contests ==== the AI contestants' tricks
+#endif
         }
         std::shared_ptr<skate3::viewer::physical_leader::Leader> physical_leader; // ==== career story ==== (attach_grinds below)
         if(graph_enabled){
@@ -9103,6 +9108,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
 #if defined(SKATE3_HAS_CHALLENGE)
                         manuals=manuals&&(!challenge_bridge||challenge_bridge->manuals_connect()); // a career challenge's rule (Own the Spot: off)
+                        if(challenge_bridge)score_feed.trick_types=challenge_bridge->trick_types(); // ==== contests ==== an air-only round
 #endif
                         score_feed.manuals_are_connectors=manuals;
                     }
@@ -9714,7 +9720,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     telemetry.off_board=t.off_board;telemetry.on_ground=t.on_ground;telemetry.grinding=t.grinding;telemetry.manualing=t.manualing;telemetry.nose_manual=t.nose_manual;
                     telemetry.manual_length=t.manual_length;telemetry.manual_time=t.manual_time;telemetry.grind_length=t.grind_length;telemetry.current_spin_degrees=t.current_spin_degrees;
                     telemetry.grind_finished_length=t.grind_finished_length;telemetry.sequence_points=t.sequence_points;
-                    telemetry.air_finished=t.air_finished;telemetry.air_spin_degrees=t.air_spin_degrees;telemetry.air_height=t.air_height;telemetry.air_body_flips=t.air_body_flips;
+                    telemetry.air_finished=t.air_finished;telemetry.air_spin_degrees=t.air_spin_degrees;telemetry.air_height=t.air_height;telemetry.air_body_flips=t.air_body_flips;telemetry.air_distance=t.air_distance;telemetry.air_wiped=t.air_wiped;
                 }
                 { // ==== mission DMOs ==== the active challenge's placed retail props (tDMOData of its missions.big group; private/missions/mission-dmos.tsv
                   // from tools/mission_data/export_mission_dmos.py; research/MISSION_DMOS.md). PROVISIONAL scope: present while the challenge is active.
@@ -9818,6 +9824,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             challenge_speech->update(challenge_speech_clock,menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
                             if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
                     }
+                    // ==== contests ==== the challenge's DMO operations on the open world's own props, before its own props come (world_dmos.hpp)
+                    // shortcut: props the player dropped himself stay (TU3 hides those too); park them when the drop list can hold hidden ones
+                    if(challenge_bridge)for(const auto& request:challenge_bridge->take_dmo_requests()){
+                        const auto stem=options.map.stem().string();if(world_dmos::stem!=stem)continue;
+                        auto& live=dropper_live::drops[stem];std::set<std::uint64_t> gone;
+                        if(request.undo)world_dmos::undo_operations(world_dmos::locators);
+                        for(const auto& [type,volume]:request.operations)
+                            for(const auto id:world_dmos::run_operation(world_dmos::locators,type,[&v=*volume](const std::array<float,3>& p){return v.overlaps(p,p,.1f,0.f,0.f);},[&](const world_dmos::Locator& l){
+                                for(const auto& p:live)if(p.locator==l.id)return world_spawner::rows_of({p.name,p.at,p.yaw,p.rot,p.body,p.locator});
+                                return l.rows;}))gone.insert(id);
+                        std::erase_if(live,[&](const dropper_live::Drop& d){return d.locator&&gone.contains(d.locator);});
+                        if(!gone.empty())dropper_live::rebuild(viewer,stem,nullptr,true);
+                        std::cout<<"WORLD_DMOS challenge operations "<<(request.undo?"undone":std::to_string(request.operations.size())+" run")<<": "<<gone.size()<<" live prop(s) removed, "
+                                 <<std::count_if(world_dmos::locators.begin(),world_dmos::locators.end(),[](const auto& l){return l.disabled;})<<" locator(s) cleared away"<<std::endl;}
                     { // ==== career story ==== the challenge's hulls: its own groups from the accept to its end (TU3 loads them in
                       // wait_for_assetload), a contest round's props between the graph's Load / UnloadAdditionalChallengeHull
                         if(challenge_bridge)for(auto& [group,load]:challenge_bridge->take_hull_requests()){
@@ -10006,6 +10026,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                                 if(gap<nearest){nearest=gap;next=&p;}}
                                             if(!next)break;
                                             route.push_back(next);route_seconds+=next->seconds();}}
+                                    // ==== contests ==== the ride the bridge scores him by (contest_ai.hpp), when the round has recorded lines
+                                    const auto ride=challenge_bridge->contest_ride(id),last_ride=std::exchange(rider_rides[id],ride);
+                                    if(ride){route.clear();for(const auto& piece:ride->route)route.push_back(&piece);}
                                     std::filesystem::path own_model;
                                     if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
                                        models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];

@@ -39,6 +39,7 @@ struct GameplayTelemetry {
     float manual_length = 0, manual_time = 0, grind_length = 0, current_spin_degrees = 0;
     std::optional<float> grind_finished_length, sequence_points;
     bool air_finished = false; float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0;
+    float air_distance = 0; bool air_wiped = false; // ==== contests ==== the finished air: metres across (Scoring2 +9804), its reward lost to a bail
 };
 // ==== career chain ==== what the park / DMO natives read, refreshed by the viewer every tick (HOST adapters over the port's own
 // park editor, live props and grind owner; the native calls themselves are the retail scripts').
@@ -899,6 +900,7 @@ public:
                 if(telemetry->grind_finished_length){graph_feed_.grind_completed=true;graph_feed_.grind_length=*telemetry->grind_finished_length;}
                 if(telemetry->wipeout_over.value_or(false)&&!wipeout_over_seen_)graph_feed_.wipeout_over=true;
                 wipeout_over_seen_=telemetry->wipeout_over.value_or(false);
+                if(telemetry->air_finished){graph_feed_.air_distance=telemetry->air_distance;graph_feed_.air_wiped=telemetry->air_wiped;} // ==== contests ==== the scorer's own, not the HOST measure above
                 sequence_active_=telemetry->in_sequence;
                 frame.in_sequence=telemetry->in_sequence;frame.sequence_completed=telemetry->sequence_completed;
                 frame.wiping_out=telemetry->wiping_out;frame.went_off_board=telemetry->went_off_board;
@@ -1085,6 +1087,7 @@ public:
     // The player's scoring events since the last call (see step()).
     struct GraphFeed{bool sequence_begin{},sequence_complete{},sequence_wiped{},air_completed{},grind_completed{},wipeout_over{},use_marker{},set_marker{};
         float sequence_score{},grind_length{},air_height{},air_distance{};int sequence_tricks{};
+        bool air_wiped{}; // ==== contests ==== cMsgAirCompleted.Wipedout
         std::vector<std::string> trick_groups;}; // the trick groups of the tricks completed since the last take (grab, flip, grind ...)
     GraphFeed take_graph_feed(){return std::exchange(graph_feed_,{});}
     void set_graph_distance_meter(bool visible){graph_distance_meter_=visible;} // HUD2.Show(group, DistanceMeter, on) of the retail graph

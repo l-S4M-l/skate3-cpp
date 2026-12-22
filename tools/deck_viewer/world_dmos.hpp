@@ -50,6 +50,8 @@ struct Locator {
     bool live = false;               // its object is spawned (attached; out of the passive tree)
     bool record = false;             // a persistence record of this id gave the transform
     bool deleted = false;            // flag 4 (the object dropper deleted its object)
+    bool disabled = false;           // flag 0x80 clear: a challenge cleared it away (run_operation)
+    std::optional<sa::ParkRows> saved; // where it was when the challenge began (operation Save)
 };
 struct Circle { float inner = 0.f, outer = 0.f, cull = 0.f, shift = 0.f, speed = 0.f; };
 struct Ranges { Circle low, high; bool ready = false; };
@@ -122,7 +124,7 @@ Evaluation evaluate(std::span<const Locator> locators, const std::array<float, 3
     std::vector<std::pair<float, std::size_t>> found; // FindNear 82C57AF8: the passive tree's entries within the radius, nearest first
     for (std::size_t k = 0; k < locators.size(); ++k) {
         const auto& l = locators[k];
-        if (l.live || l.name.empty()) continue;
+        if (l.live || l.name.empty() || l.disabled) continue;
         const float d = distance_xz(l.rows[3], centre);
         if (d <= c.outer) found.push_back({d, k});
     }
@@ -139,6 +141,35 @@ Evaluation evaluate(std::span<const Locator> locators, const std::array<float, 3
         --budget;
     }
     return e;
+}
+
+// ==== contests ==== One authored DMO operation of a challenge (cChallengeDMOManager::RunDMOOperations 8255EBE0, RECOVERED:
+// 0 Reset, 1 Clear, 2 Save) over the locators in its trigger volume (`inside`: a 0.1 m sphere at the locator, where it is or where the
+// stream put it: 82C51540). Every operation removes the live objects in the volume (LWDynamicObjectMan slot 13, 82C58FA8). Reset puts
+// the locators back where the stream had them (82C511E0), so the next census spawns them there; Clear and Save disable them, so the
+// ground is empty for the challenge (Save remembers where they were, 8255F040; the first Save of a challenge counts, 8255F2F0).
+// Returns the locators whose objects go. The challenge's own props are not among these: they are added after the operations.
+template <class Inside, class ObjectAt>
+std::vector<std::uint64_t> run_operation(std::vector<Locator>& all, int type, Inside&& inside, ObjectAt&& object_rows) {
+    std::vector<std::uint64_t> gone;
+    if (type < 0 || type > 2) return gone; // 3 DisableAll: skipped by the native, not in the data
+    for (auto& l : all) {
+        const auto now = l.live ? object_rows(l) : l.rows;
+        if (!inside(now[3]) && !inside(l.initial[3])) continue;
+        if (type == 2 && !l.saved && !l.disabled) l.saved = now;
+        if (type == 0) l.rows = l.initial;
+        else { l.rows = now; l.disabled = true; }
+        if (std::exchange(l.live, false)) gone.push_back(l.id);
+    }
+    return gone;
+}
+// UnwindDMOOperations 8255EEB8, the challenge is over: what it cleared is back, a saved locator where it was.
+inline void undo_operations(std::vector<Locator>& all) {
+    for (auto& l : all) {
+        if (l.saved) l.rows = *l.saved;
+        l.saved.reset();
+        l.disabled = false;
+    }
 }
 
 // The streamed locators of a world (AddLocatorsForStreamedLocatorChunk per entry, in stream order; a repeated id keeps the
