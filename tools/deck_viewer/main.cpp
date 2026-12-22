@@ -11054,6 +11054,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         PushLive push_live;std::uint64_t pushing_entries=0,pushing_ticks=0;
         std::array<std::uint32_t,2> pushing_qualified_desc{}; // the qualified descriptor (Ground 152 / 156) of the last BipedGround tick
         std::optional<std::size_t> dmo_hud_prop; // ==== object dropper ==== the object HUD's prop (an index into this map's live props), set each tick
+        std::optional<std::array<bool,5>> dmo_hud_view; // ==== object dropper ==== the object HUD's DMO_GetParams while it is up (kept through the entry fill)
         // ==== object dropper ==== the session marker's objects (dmo_marker.hpp: SessionMarker's mDynamicObjectLocatorInfoMap) and the
         // live props as its rules see them: each prop's world locator (0 = TU3's null asset id), where it is, its locator's initial stream
         // transform (world_dmos::Locator::initial) and its model box (the dropper object's render bounds, PROVISIONAL for the hi-LOD volume).
@@ -13460,6 +13461,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // every completion (they were built once at startup, so finished challenges never moved to Completed).
                 {static std::uint64_t map_completions=~0ull;if(menu&&mission_host->completions()!=map_completions){map_completions=mission_host->completions();mission_host->populate_map(menu->mission_map_model());map_teams(menu->mission_map_model());}}
                 if(menu)mission_host->fill(menu->mission_entry_model());
+                // ==== object dropper ==== (user 2026-12-20: "adding props to your session marker doesnt work at all, even the ui doesnt popup")
+                // the fill clears the model every frame before the menu draws, and the object HUD sets its view after the draw: the overlay
+                // never drew state 4. Its view stays through the fill while it is up (a sign-up's own view wins).
+                if(menu&&dmo_hud_view&&menu->mission_entry_model().view==assets::MissionEntryModel::View::hidden){
+                    menu->mission_entry_model().view=assets::MissionEntryModel::View::dmo;menu->mission_entry_model().dmo_params=*dmo_hud_view;}
 #if defined(SKATE3_HAS_CHALLENGE)
                 // ==== career story ==== the poster of a team challenge: its teammates, from the challenge's own records (`Teams`,
                 // the opposing `Competitors`) and the profile's roster (mission_entry.hpp)
@@ -15419,7 +15425,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             std::cout<<"DMO_HUD "<<(dmo_hud_logged?"rows":"up")<<" tick "<<lab.ticks()<<": "<<d.name<<(d.locator?"":" (an Object Dropper spawn: null asset id)")
                                      <<" [cannot upright "<<params[0]<<", cannot reset "<<params[1]<<", marker "<<params[2]<<", on the marker "<<params[3]<<"]\n";
                             dmo_hud_logged=true;logged_params=params;}
-                        entry.view=EntryView::dmo;entry.dmo_params=params;
+                        entry.view=EntryView::dmo;entry.dmo_params=params;dmo_hud_view=params;
                         const bool lb_up=(marker_buttons&XINPUT_GAMEPAD_LEFT_SHOULDER)==0;
                         if(lb_up&&(dmo_pressed&XINPUT_GAMEPAD_DPAD_UP)){ // Upright
                             menu->queue_fe_sound(0x2BDE9C0Au);
@@ -15441,7 +15447,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             menu->queue_fe_sound(0xF7C02DF1u);
                             const bool removed=marker_valid&&d.locator&&marker_props.remove(d.locator);
                             std::cout<<"DMO_HUD tick "<<lab.ticks()<<": remove "<<d.name<<": "<<(removed?"removed (8289BFD8)":"not on the marker")<<'\n';}
-                    }else{if(entry.view==EntryView::dmo)entry.view=EntryView::hidden;if(std::exchange(dmo_hud_logged,false))std::cout<<"DMO_HUD down tick "<<lab.ticks()<<'\n';}
+                    }else{dmo_hud_view.reset();if(entry.view==EntryView::dmo)entry.view=EntryView::hidden;if(std::exchange(dmo_hud_logged,false))std::cout<<"DMO_HUD down tick "<<lab.ticks()<<'\n';}
                 }
                 if(menu){
                     auto& model=menu->phone_list_model();
