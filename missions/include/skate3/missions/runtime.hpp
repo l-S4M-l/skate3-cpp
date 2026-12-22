@@ -22,6 +22,10 @@ struct Volume {
     bool supported{};
     Point center{}, half{};
     std::array<Point,3> axes{};
+    // ==== own the lot ==== the authored world bounds (min, max) of a volume whose box is not what they enclose. RECOVERED: the trigger
+    // manager files a volume under these bounds (AddVolume 82DD7668: item +64 / +80 into the tree 82AD6830), and only a tester that
+    // meets them is tested against the box (82DD8360 -> 82DD8498): a trigger needs both. Terrain.IsInVolume asks the box alone.
+    std::optional<std::array<Point,2>> bounds;
     bool contains(Point point) const; // HOST point-in-authored-box, not native skater overlap.
     // HOST stand-in for the native skater/trigger overlap (TriggerEnterMsg 0x82C74290 comes from the physics trigger, not a point):
     // a vertical capsule of `radius` from `below` under to `above` over the tracked point, swept from `from` to `to`. PROVISIONAL

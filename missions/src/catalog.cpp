@@ -36,6 +36,7 @@ double dot(const Point& a,const std::array<double,3>& b){return a[0]*b[0]+a[1]*b
 }
 bool Volume::contains(Point point)const{
     if(!supported)throw std::runtime_error("Unsupported mission volume: "+name+": "+unsupported_reason);
+    if(bounds)for(unsigned i=0;i<3;++i)if(point[i]<(*bounds)[0][i]||point[i]>(*bounds)[1][i])return false;
     Point delta{};for(unsigned i=0;i<3;++i)delta[i]=point[i]-center[i];
     const auto yz=cross(axes[1],axes[2]),zx=cross(axes[2],axes[0]),xy=cross(axes[0],axes[1]);
     const double determinant=dot(axes[0],yz);
@@ -79,6 +80,7 @@ bool Volume::overlaps(Point from,Point to,float radius,float below,float above)c
         Point lo{float(from[0]+dx*t),float(from[1]+dy*t-below),float(from[2]+dz*t)},hi=lo;hi[1]=float(lo[1]+below+above);
         std::array<double,3> a{},b{};local(lo,a);local(hi,b);
         double t0=0,t1=1;bool hit=true;
+        if(bounds)for(unsigned k=0;k<3;++k){const float r=k==1?0.f:radius;if(hi[k]+r<(*bounds)[0][k]||lo[k]-r>(*bounds)[1][k])hit=false;}
         for(unsigned k=0;k<3&&hit;++k){
             const double d=b[k]-a[k];
             if(std::abs(d)<1e-12){if(std::abs(a[k])>grow[k])hit=false;continue;}

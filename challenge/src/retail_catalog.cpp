@@ -549,7 +549,8 @@ struct Trigger {
     std::array<double, 3> center{}, half{};
     std::array<std::array<double, 3>, 3> axes{};
     double fatness = 0.0;
-    bool supported() const { return shape && matches_aabb && fatness == 0.0; } // prepare_district.py:307
+    std::array<double, 3> lo{}, hi{}; // the authored bounds
+    bool supported() const { return shape && fatness == 0.0; }
 };
 struct MissionLocator {
     std::string group, name; // group lower case
@@ -609,6 +610,8 @@ void arena_triggers(Bytes a, const std::vector<ArenaDictEntry>& dict, std::strin
                 hi[i] = bef(a, at + 80 + 4 * i);
             }
             Trigger t;
+            t.lo = lo;
+            t.hi = hi;
             t.id = be64(a, at + 184);
             const std::uint32_t link = be32(a, at + 220), name_offset = be32(a, at + 224);
             {
@@ -664,7 +667,7 @@ void arena_triggers(Bytes a, const std::vector<ArenaDictEntry>& dict, std::strin
                 t.half = half;
                 t.fatness = fatness;
                 t.shape = true;
-                // _matches_aabb (tolerance 0.25 m): the authored bounds only prove the link names the right box
+                // _matches_aabb (tolerance 0.25 m): whether the authored bounds are the box's own
                 t.matches_aabb = true;
                 for (std::size_t c = 0; c < 3; ++c) {
                     double extent = 0.0;
@@ -1691,8 +1694,17 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
                 v.half[i] = static_cast<float>(t->half[i]);
                 for (std::size_t j = 0; j < 3; ++j) v.axes[i][j] = static_cast<float>(t->axes[i][j]);
             }
+            // ==== own the lot ==== 15 retail volumes carry bounds that are not their box's (ots_univ_01_spotvolume_01, 0.3 m;
+            // ots_indu_02_challengeboundary_01, 21 m). TU3 never compares the two: a trigger needs both (missions::Volume::bounds).
+            if (!t->matches_aabb) {
+                auto& bounds = v.bounds.emplace();
+                for (std::size_t i = 0; i < 3; ++i) {
+                    bounds[0][i] = static_cast<float>(t->lo[i]);
+                    bounds[1][i] = static_cast<float>(t->hi[i]);
+                }
+            }
         } else {
-            v.unsupported_reason = "Shape missing, rounded/unsupported, or authored-AABB consistency warning; query disabled.";
+            v.unsupported_reason = "Shape missing or rounded/unsupported; query disabled.";
             warn(m.id + ": volume " + hex16(t->id, false) + " " + t->name + ": " + v.unsupported_reason);
         }
         m.volumes.push_back(std::move(v));
