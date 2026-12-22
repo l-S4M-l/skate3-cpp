@@ -92,6 +92,16 @@ void ChallengeMapScreen::initialize_listing(){
 
 void ChallengeMapScreen::close() {
     if (!screen_ || closing_) return;
+    // HOST: the model back on its top list at the row it was on (user 2026-12-16: "the challenge map doesnt reset its selection"). The
+    // career map's model is not filled again on the next open, so one closed inside a list (Start, a teleport) or filtered came back
+    // there with no list above it: B could not reach the districts again. (The list on screen is not refreshed: the outro is unchanged.)
+    const std::size_t tab = static_cast<std::size_t>(model_.super_category);
+    if (!search_.empty()) { // as set_search("") puts it back
+        search_.clear();
+        if (tab < model_.listings.size()) show_listing(model_.listings[tab]);
+        else if (unsearched_) show_listing(*unsearched_);
+    } else if (!parent_listings_.empty()) { model_.items = std::move(parent_listings_.front().items); model_.selected = parent_listings_.front().selected; }
+    parent_listings_.clear(); unsearched_.reset(); model_.sub_listing = false; model_.stuff_title.clear();
     set_screen_state(leave_map);
     closing_ = true;
     events_.push_back("ScreenManager.CloseScreen");
