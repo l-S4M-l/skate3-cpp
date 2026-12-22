@@ -39,19 +39,33 @@ struct Volume {
 // 3 SpeechNoWait (speaker, line), 4 Wait, 20 ShowTutorialCalloutHUD (arg2 = HAL text id), 21 HideTutorialCalloutHUD; types
 // above Count (38) carry no recovered name (audit 2026-11-08).
 struct PresentationEvent { std::uint32_t type{}; std::string arg1, arg2; };
+// cChallengeObjective's ObjectiveTriggers (attrib D4965ED3BD43EC44, 14 bools: bit n is the n-th). An Active objective's scripts run
+// only when one of its own events happens (EvaluateCompletionObjetive 0x82C6E4B0; research/OBJECTIVE_ENGINE.md). Not listed: those
+// no story objective asks for (ChallengeComplete, BrakedOrPushed, SkaterStateChange, ManualPumped, GrindComplete).
+namespace objective_trigger {
+inline constexpr std::uint32_t wiped_out=1u<<0,sequence_complete=1u<<1,trigger_enter=1u<<2,group_objective_complete=1u<<4,session_marker_set=1u<<5,
+    air_complete=1u<<9,continuous_standard=1u<<12,continuous_wipeout=1u<<13;
+}
 // A hint callback (class challenge_failure_objective, listed by the objective's attrib ECAEB8E619A68AF3, which the
 // cChallengeObjective ctor 0x82C726E8 puts in its hint list): cChallengeObjective::ExecuteHintObjectives 0x82C755B8 runs them in
 // order with the objective's own `vars` (PersistentDataSerializer::PushVars by objective key) and the first that returns true
 // starts its presentation events (callout / speech). RECOVERED: a hint never fails the objective.
 struct HintObjective { std::string name, source; std::vector<PresentationEvent> events; };
 struct Objective { std::string id, name, label_hint, source, source_record; bool checkbox_row{true}; std::optional<std::uint32_t> trigger_activation_mode;
+    int fraction_total{};                             // the authored Int16: the N of an "n/N" row
     std::optional<bool> display_in_hud;             // S3MIS020: challenge_objective DisplayInHUD when authored
     bool hints_first{};                               // S3MIS020: attrib B053106604767956 (DoFullCompletionTest 0x82C752A8 order)
     std::vector<PresentationEvent> activation_events; // S3MIS020: ActivationEvents (E73C9CF0F75A6FCD), started when the objective activates
     std::vector<HintObjective> hints;                // S3MIS020: hint callbacks (ECAEB8E619A68AF3)
     // S3MIS020: FailureObjectives (40D40861DD9A6CC6): inline handlers; `text` = the failure HAL id (slot 12), often empty.
-    struct Failure { std::string name, source, text; };
-    std::vector<Failure> failures; };
+    // ==== career story ==== `own_events`: a challenge_failure_objective record (B69AF085F7A6D275) with presentation events of its own.
+    struct Failure { std::string name, source, text; bool own_events{}; std::vector<PresentationEvent> events; };
+    std::vector<Failure> failures;
+    // ==== career story ==== run-time catalogue only, not serialized
+    std::optional<std::uint32_t> triggers;                          // objective_trigger bits; absent (a probe, an old bundle): see ObjectiveRuntime
+    std::string points_valid;                                       // the PointsValid script (41CBF3F0889DE6B3): do these points count for the group
+    bool master{};                                                  // completing it completes the whole group
+    std::vector<PresentationEvent> completion_events,failure_events; };
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
@@ -60,7 +74,8 @@ struct Mission {
     std::optional<float> countdown_delay_seconds, team_introduction_delay_seconds;
     std::optional<float> out_of_bounds_seconds, replay_wait_seconds;
     bool spawn_offboard{}, reset_ai_lines_on_bail{}, reset_ai_lines_on_session_marker{};
-    bool reset_objectives_on_session_marker{};
+    bool reset_objectives_on_session_marker{},reset_objectives_on_wipeout{}; // A2A0A85FD02759BF, 59F6A63F5900A8C9: the running objectives forget their data
+    std::string unique_trick_group; // ==== career story ==== 70DB0D8920D16EFE: the trick group whose different tricks a film counts
     std::string central_complete, central_failed, central_return_to_area, central_team_indication;
     std::string audio_player_restart, audio_player_failed, audio_player_quit, audio_player_succeed, audio_player_won;
     std::uint32_t challenge_type=0xffffffffu;
@@ -204,14 +219,24 @@ using NativeValue = std::variant<std::monostate, bool, double, std::string, std:
 struct Frame {
     Point position{};
     std::optional<bool> in_sequence, sequence_completed, went_off_board, wiping_out, used_session_marker;
-    std::optional<std::set<std::string>> trick_groups, trick_groups_this_frame;
-    // Sequence-activated objectives have a fresh trick history when their sequence begins.
-    std::optional<std::set<std::string>> sequence_trick_groups, sequence_tricks;
+    // ==== career story ==== this tick's events (the simulation's messages, 82DF18B0); what an objective remembers of them is its own.
+    struct Trick { std::string name; std::set<std::string> groups; };
+    std::vector<Trick> tricks;       // finished tricks, no taps (cMsgTrickComplete)
+    float sequence_score{};          // the landed sequence's score, on the tick it completed
+    float points_awarded{};          // how much the score grew this tick (cMsgPointsAwarded)
+    bool bailing{};                  // the bail is being scored: until its respawn is asked for or counts down (0x82DAE4F0)
+    float bail_score{};              // the bail's score, while it runs and on the tick it is over
+    struct Air { float height{},spin_degrees{}; int body_flips{}; std::set<std::pair<int,int>> achievements; }; // {entity type, eContextualAchievementType}
+    std::optional<Air> air;          // a landed air (cMsgAirCompleted)
+    struct Grind { float length{}; std::vector<std::uint64_t> splines; };
+    std::optional<Grind> grind;      // a finished grind (cMsgGrindCompleted)
+    int pushes{};
+    std::optional<float> pump;       // a pump's acceleration, 0 when it ends (cMsgManualPumped / cMsgManualPumpEnded)
     // Leader.GetDistanceToSkater / GetDistanceToNearestAISkater (follow-the-leader): need a leader AI skater.
     std::optional<float> distance_to_leader, distance_to_nearest_ai_skater;
     // Further natives by "Module.Function" (S2 objective_natives.rs names): a present entry is the native's
     // value; an absent one stays missing telemetry. `values` answer no-argument natives (booleans as 0/1, listed
-    // in `booleans`); `memberships` answer one-string-argument natives such as Tricks.DidSpecificTrick(name).
+    // in `booleans`); `memberships` answer one-string-argument natives such as Tricks.BeganTrick(name).
     std::map<std::string, double> values;
     std::set<std::string> booleans;
     std::map<std::string, std::set<std::string>> memberships;
@@ -223,20 +248,24 @@ struct Frame {
 };
 struct PredicateResult {
     std::string objective;
-    std::optional<bool> value;
-    std::string error;
+    std::optional<bool> value; // absent: not evaluated this tick, or (with `error`) the port lacks something the script asked for
+    std::string error;         // with a value: the script itself failed and its ValueOnError counts (ExecuteScript 0x82C75EC8)
     bool hint{}; // a hint callback's result (`objective` is the hint's name)
 };
 // cChallengeObjective status (eObjectiveStatus, RECOVERED values; HUD mapping in MISSION_SYSTEM_AUDIT 2026-11-10).
 enum class ObjectiveStatus : std::uint32_t { disabled = 1, enabled = 2, active = 4, complete = 8, failed = 16 };
-// A presentation event a running objective started: its activation events, or a hint whose callback returned true.
-struct RuntimeEvent { std::string objective, source; PresentationEvent event; };
-// RuntimeEvent::event.type of an objective failure (HOST marker, outside the presentation enum): arg2 = the failure HAL text.
-inline constexpr std::uint32_t kObjectiveFailedEvent = 0xFFFFFFFFu;
-// ==== career story ==== a finished sequence was banked but the group's point requirement is not met (TU3
-// EvaluateCompletionObjetive posts cMsgDidNotGetEnoughPoints: the points objective is the only one left incomplete).
-inline constexpr std::uint32_t kNotEnoughPointsEvent = 0xFFFFFFFEu;
+// What a group reports: the messages it posts and the presentations its objectives start, in order.
+struct RuntimeEvent {
+    enum class Kind { presentation, complete, all_complete, failed, not_enough_points } kind{};
+    int index{-1};                        // the objective's place in its group (the points objective is the last)
+    std::string objective, source;        // presentation: whose events ("activate", "complete", "failed", or the hint's / failure's name)
+    std::vector<PresentationEvent> events; // presentation: one whole presentation group
+    int failed_index{};                   // failed: which failure of the objective (its place in its own list)
+};
 PredicateResult evaluate_map_filter(const Mission&,const MapFilter&);
+// The challenge's objective groups on the game's events, as TU3 runs them (research/OBJECTIVE_ENGINE.md): the Owned group and the Kill It
+// groups. An objective without trigger data (a probe, an old bundle) runs every tick and on a landed sequence, one that lives for
+// a sequence (mode 5) on the landed sequence only.
 class ObjectiveRuntime {
 public:
     explicit ObjectiveRuntime(const Mission&);
@@ -245,45 +274,49 @@ public:
     ObjectiveRuntime& operator=(ObjectiveRuntime&&) noexcept;
     ObjectiveRuntime(const ObjectiveRuntime&)=delete;
     ObjectiveRuntime& operator=(const ObjectiveRuntime&)=delete;
+    // One tick. A frame without in_sequence has no telemetry: nothing is evaluated.
     std::vector<PredicateResult> update(const Frame&);
     void reset();
     const Mission& mission() const;
     // Leader.AddFollowIndicator(n) / RemoveFollowIndicator(n) requests made by the objective scripts (host side
     // effect: the follow trail toward the leader). Empty when no indicator is requested.
     std::optional<int> follow_indicator() const;
-    // ObjectiveGameInfo.SetFractionValue(n): the HUD fraction numerator the scripts publish (host side effect).
-    std::optional<int> fraction_value() const;
-    // The objective group (ObjectivesOwned, or a tutorial's Objectives list) with each objective's status, driven by the
-    // challenge's ObjectiveFlow exactly as cChallengeObjectiveGroup::ActivateObjectives 0x82C6D168 (run at the start and after
-    // every completion, OnObjectiveCompleted 0x82C6F7D8).
+    // The Owned group's (or the first Kill It group's) objective by its index in Mission::objectives.
     ObjectiveStatus status(std::size_t objective, bool killed_it = false) const;
     bool group_complete() const;
     bool killed_it_complete() const;
-    // Presentation events started since the last call (activation events, hint callbacks that returned true).
+    // The Owned group's events since the last call (the host's own flow; a Kill It group's failure does not fail the challenge).
     std::vector<RuntimeEvent> take_events();
     // Side-effect requests the scripts made to the host (ObjectDropper.SetCatalogFilter, Terrain.Lock ...), by "Module.Function"
     // with their arguments, drained by the host.
     std::vector<std::pair<std::string, std::vector<NativeValue>>> take_requests();
     // HOST test hook (TU3's debug Lua binding Objectives.ForceObjectiveComplete 0x82C61838 / cChallengeObjectiveGroup::ForceComplete
-    // 0x82C6F8C0): completes the first evaluable objective of the group, then re-runs the flow. False when none is left.
+    // 0x82C6F8C0): completes the first live objective of the group, then re-runs the flow. False when none is left.
     bool force_next(bool killed_it = false);
-    // tutorials challenge_running/objectivefailed (e4473d6f): Objectives.ResetObjective(group, index, true, false) - the failed objective
-    // is made live again (its vars are kept: INFERRED meaning of the flags).
-    void reset_objective(std::size_t objective);
     // ==== career story ==== group-level access for the retail challenge state graphs (challenge::Managers): group 0 is the
-    // Owned group, 1.. are the Kill It groups in the mission's order (a group without objectives is skipped). `objective`
-    // indexes Mission::objectives.
+    // Owned group, 1.. are the Kill It groups in the mission's order (a group without objectives is skipped). `index` is the
+    // objective's place in the group, as the graphs count it; the points objective of a group with a point requirement is the last.
     std::size_t group_count() const;
-    const std::vector<std::uint32_t>& group_objectives(std::size_t group) const; // the group's objectives, authored order
-    ObjectiveStatus group_status(std::size_t group, std::size_t objective) const;
-    // cChallengeObjective::SetObjectiveStatus as the natives use it (ForceComplete, FailAllObjectiveStatus,
-    // ActivateChallengeStartObjectives): the status is set; a completion runs the group's flow again.
-    void set_group_status(std::size_t group, std::size_t objective, ObjectiveStatus status);
-    void reset_group(std::size_t group);                     // cChallengeObjectiveGroup::ResetObjectives 0x82C6F430
-    void set_group_evaluation(std::size_t group, bool on);   // Objectives.SetEvaluationStatus: off = the group's scripts do not run
-    double group_points(std::size_t group) const;            // the points the group accumulated since its last reset (Objectives.GetAccumulatedPoints)
+    const std::vector<std::uint32_t>& group_objectives(std::size_t group) const; // the group's Mission::objectives, authored order
+    std::size_t group_size(std::size_t group) const;                             // with the points objective
+    ObjectiveStatus group_status(std::size_t group, std::size_t index) const;
+    int group_completed(std::size_t group, bool with_points, bool with_fractions) const; // GetNumCompletedObjectives 0x82C6F5A8
+    int group_fraction(std::size_t group, std::size_t index) const;                      // the n of an "n/N" row (SetFractionValue)
+    // cChallengeObjective::SetObjectiveStatus as the natives use it (ForceComplete, FailAllObjectiveStatus): the status is set; a
+    // completion is reported and runs the group's flow again.
+    void set_group_status(std::size_t group, std::size_t index, ObjectiveStatus status);
+    // The graph makes its groups itself: none is evaluated until it does.
+    void close_groups();
+    void make_group(std::size_t group, bool hints);          // Objectives.MakeObjectives / MakeObjectivesFromGroup: a fresh group
+    void start_group(std::size_t group);                     // Objectives.ActivateChallengeStartObjectives 0x82C61158
+    void reset_group(std::size_t group, bool cumulative = true); // cChallengeObjectiveGroup::ResetObjectives 0x82C6F430
+    void reset_objective(std::size_t group, std::size_t index, bool cumulative = true, bool status = true); // ResetObjective 0x82C6F4D0
+    void set_group_evaluation(std::size_t group, bool on);   // Objectives.SetEvaluationStatus: off = the group sees no event
+    double group_points(std::size_t group) const;            // Objectives.GetAccumulatedPoints: the points its objectives counted
     void add_group_points(std::size_t group, double points); // test hook: a banked score
     void set_group_point_requirement(std::size_t group, std::uint32_t points); // Objectives.ChangeObjectivePointsRequirement
+    std::string failure_text(std::size_t group, std::size_t index, std::size_t failed_index) const; // Objectives.GetObjectiveFailureHALText
+    std::size_t add_unique_trick(std::size_t group);         // Objectives.AddLastUniqueTrickToList 0x82C61900: the tricks counted so far
     std::vector<RuntimeEvent> take_group_events(std::size_t group);
 private:
     struct Impl;

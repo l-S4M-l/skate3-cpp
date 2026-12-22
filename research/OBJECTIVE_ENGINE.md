@@ -1,0 +1,126 @@
+# TU3's challenge objective engine
+
+How the goals of a challenge are evaluated, read from TU3 (`cChallengeObjectivesManager`, `cChallengeObjectiveGroup`,
+`cChallengeObjective`, 0x82C6A9E0-0x82C76D58) on 2026-12-22. The port's copy is `missions/src/objective_runtime.cpp`
+(`ObjectiveRuntime`); `viewer/examples/mission_host.hpp` fills its `Frame` from the game's telemetry and
+`challenge/src/managers.cpp` gives the state graphs their `Objectives.*` natives.
+
+Everything is RECOVERED unless marked INFERRED (read from the data or the use, not from the code), PROVISIONAL or HOST.
+
+## Objects
+
+* A challenge's graph makes one group per list with `Objectives.MakeObjectivesFromGroup(player, index, attribute, type, _, hints)`
+  (`ObjectivesOwned`, `ObjectivesKilledIt`) or `Objectives.MakeObjectives(player, attribute)` (`Objectives`; tutorials, Own the Lot
+  activities, 1-Up). Group constructor 0x82C6CD28: evaluation on (+68), the hint flag at +537, +536 set when the challenge's
+  `ChallengeType` is 31 (the story's Hall of Meat).
+* Objective status: Disabled 1, Enabled 2, Active 4, Complete 8, Failed 16.
+* A group with a `PointRequirement` above 0 gets one more objective at the end, the record `global_points_objective` (0x82C6D4D8):
+  complete when the group's accumulated points reach the requirement.
+* `ObjectiveFlow` (`challenge_global_data`, `{type, count}`, default `{0, 1}`): 0 every objective is live, 2 the first `count`
+  non-points objectives that are not complete, 1 the first `count` that activate and the rest go back to Disabled. The points
+  objective is activated last in every flow (0x82C6D168). Only team films and Skate School lessons author it.
+
+## What an objective record holds (`challenge_objective`)
+
+| field | meaning |
+|---|---|
+| `E13D9C326E4D98D5` | the script (`return true` = complete) and its text id (slot 12) |
+| `D4965ED3BD43EC44` | ObjectiveTriggers: 14 bools, see below |
+| `D7332063BE5CC0EB` | ActivationMode: 0 Global (Active at once), 1 ChallengeStart (Enabled until `Objectives.ActivateChallengeStartObjectives`), 2 / 3 ScoringBoundary (no record uses them), 4 Wipeout, 5 SequenceBegin |
+| `41CBF3F0889DE6B3` | PointsValid: does a landed (or running) score count for the group |
+| `40D40861DD9A6CC6` | failures: inline scripts |
+| `B69AF085F7A6D275` | failures that are records of class `challenge_failure_objective` with presentation events of their own |
+| `ECAEB8E619A68AF3` | hints: records of the same class |
+| `E73C9CF0F75A6FCD`, `D404BA3319E2C389`, `607EC72F932997C1` | presentation events of the activation, the completion, the failure |
+| `BC7D59ECBB20868D` | master: completing it completes the whole group |
+| `E0B77CDE569C8C0B` | RequiresHighlight |
+| `B053106604767956` | hints and failures run before the completion script |
+| `2B245EC6D20A64AA` | Int16 above 1: the row shows "n/N" instead of a checkbox |
+| `014F34B886D669A4` | DisplayInHUD |
+
+Trigger bits: 0 WipedOut, 1 SequenceComplete, 2 TriggerEnter, 3 ChallengeComplete, 4 GroupObjectiveComplete, 5 SessionMarkerSet,
+6 BrakedOrPushed, 7 SkaterStateChange, 8 ManualPumped, 9 AirComplete, 10 GrindComplete, 11 FailObjectiveOnBoundaryExit,
+12 ContinuousStandard, 13 ContinuousWipeout.
+
+**An Active objective's scripts run only when an event matches one of its own triggers.** 311 story goals have SequenceComplete
+only (with mode 5): they are looked at once, when the line lands. Polling them every tick completes some too early and never
+completes the ones that look at the landed line.
+
+## One pass (`EvaluateCompletionObjetive` 0x82C6E4B0)
+
+1. The list of newly completed objectives is emptied. Every objective in authored order that is Active *at that moment* and matches the
+   trigger runs `DoFullCompletionTest` 0x82C752A8: completion, then hints, then failures; with `hints_first` hints and
+   failures come first and a failure stops the completion.
+2. Complete: a master completes every other objective first (without messages). Then `cMsgObjectiveComplete`.
+   Failure: only `cMsgObjectiveFailed` {objective, failure index}; **the status stays Active**, the graph decides.
+3. Something completed: all complete -> `cMsgAllObjectiveComplete`; then the flow activates the next ones.
+4. Points objective present but not complete, every other complete, in the GroupObjectiveComplete pass, nothing new:
+   `cMsgDidNotGetEnoughPoints`.
+
+Hints (0x82C755B8) run only for the local player and only when the group was made with the hint flag (the graphs make it on for the
+first try and off on a replay). The first hint that returns true starts its presentation. Failures with events run before plain
+ones (0x82C75490); the failure index counts within the kind that fired.
+
+`ExecuteScript` 0x82C75EC8: a script that does not compile, that fails, or that returns something else than a boolean counts as its
+handler's ValueOnError: **true for the completion script**, false for PointsValid, hints and failures. Retail depends on it:
+`otl_univ_03_trick_02_5` ("Grind the Outside Moon") tests a variable nothing ever sets, returns nil and completes that way;
+`otl_indu_03_list_02_6` the same; `otl_dwmc_01_trick_01_6` completes at its first look.
+In the port a script that asks for something the port cannot answer gives *no* value: the goal stays open and the gap is logged.
+
+The Lua state has the standard base, table, string and math libraries. `vars` is one table per objective and lives in the
+registry; a reset throws it away, also when the running script itself asks for the reset (`otl_dwtn_03_tag_03_0` relies on it).
+
+## The events of a tick
+
+Order in which the skater's messages are sent (0x82DF0878): pushes, auto pump, grind completed, air completed, manual / powerslide
+completed, trick begun, trick complete, sequence begin, sequence complete, points awarded, bones broken, wipeout tweak,
+**wipeout over**, line timer, **wipeout**, on / off board, manual pump, teleport complete.
+
+* **Sequence begin** 0x82C6DA68: mode-5 objectives go Enabled -> Active, their volume list starts with the volumes the skater is in; every
+  objective's in-sequence grind values start over.
+* **Sequence complete** 0x82C6DB50, only when landed and no session marker was used: the in-sequence grind total and the score are kept; the
+  SequenceComplete pass; PointsValid with the line's score; the GroupObjectiveComplete pass if something completed. Always (a bail
+  too): mode-5 objectives forget their tricks and go back to Enabled.
+* **Points awarded** 0x82C71ED8, every tick in which the line's score grew: PointsValid with the growth (so a `return true` objective
+  counts points as they grow and once more at the landing; retail does that).
+* **Tricks** 0x82C74A20, **air** 0x82C74738, **grinds** 0x82C74528, **volumes** 0x82C74290: recorded on Active objectives only (32 tricks, 32 volumes,
+  6 grind splines), then their own pass. Air data: height, spin (half turns x 180), body flips.
+* **Wipeout** 0x82C71BD8: mode-4 objectives go Active. **While the bail is scored** ContinuousWipeout passes run, for ChallengeType 31 only.
+* **Wipeout over** 0x82C71D20: PointsValid with the bail's score, the WipedOut pass, then mode-4 objectives back to Enabled. In the four
+  challenges with field `59F6A63F5900A8C9` the running objectives then forget everything they saw.
+* A scored bail (0x82DAE4F0) is physical state 4 without a teleport request or a respawn countdown; the end of that for any
+  reason is "wipeout over". It does not depend on the skeleton's own "over" flag (`Wipeout.IsWipeoutOver`), and bone damage counts on
+  every one of those ticks.
+* **Session marker used / set** 0x82C722A0 / 0x82C6EE98: flags for one tick and a SessionMarkerSet pass; with field `A2A0A85FD02759BF` using
+  it makes the running objectives forget what they saw.
+* **Every tick** 0x82C6F998: the ContinuousStandard pass.
+
+A group whose evaluation is off (`Objectives.SetEvaluationStatus(group, false)`) sees none of this. The graphs switch it off until the
+countdown ends and while the skater is put back.
+
+## Unique tricks (team films)
+
+`challenge_local_data` field `70DB0D8920D16EFE` names a trick group (`film_dwtn_03` fliptricks, `film_indu_03` and `film_univ_01` grinds). At
+each landing the first trick of the line in that group that the film has not counted yet becomes pending;
+`Objectives.AddLastUniqueTrickToList` adds it (32 at most).
+
+## The objective card (HUD filler 0x82664CC8, `HudObjectiveScreen`)
+
+At most 4 rows (`GetDisplayedObjectives` 0x82C6D5E8: authored order, `DisplayInHUD`, not the points objective). Per row: `#n/N` for a fraction row
+(`ObjectiveGameInfo.SetFractionValue` over the authored Int16; a step of exactly one plays the menu sound 0x1B560B43), the
+state (Disabled 4, Enabled 2, Active 3, Complete 1, Failed 0). A row whose state changed gets movie state `4 + row` (animation and
+sound), then the movie gets 3 (every row's text), or 100 (everything from the start) after a reset.
+
+## Volumes
+
+`ObjectiveTrigger.IsInVolume(id, label)` looks at the id alone. An id without a trigger record is a volume nobody is ever in
+(`ftl_indu_02`, `tut_sksc_02` name some). The authored bounds of a trigger are the original axis-aligned shape's; 16 records store a box that was
+fitted to it, turned a little and larger, with the same centre. INFERRED: the stored box is what the physics tests.
+The skater's own trigger body in the port is PROVISIONAL (a swept 0.3 m capsule).
+
+## Not produced by the port
+
+`ObjectiveHOM.GetNumDMOsHit` / `GetNumVehiclesHit` / `GetNumPedestriansHit` (how many different ones the bail hit, 8 at most: 0x82DAFBC0 and its
+neighbours), `Pedestrian.GetState`, `Gesture.IsGesturing`, `ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics
+teleports. `skate3_challenge_bridge_check <data> --scripts` runs every script of the catalogue against scripted telemetry and lists
+what is still unanswered.

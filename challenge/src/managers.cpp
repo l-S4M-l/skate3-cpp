@@ -203,6 +203,7 @@ void Managers::attach(ObjectiveGroup& group) {
         if (!owned) {
             try {
                 owned = std::make_unique<missions::ObjectiveRuntime>(*mission);
+                owned->close_groups();
             } catch (const std::exception& error) {
                 if (runtime_.log) runtime_.log(std::string("CHALLENGE_OBJECTIVES ") + group.activity->id + ": the predicates do not load (" + error.what() + "); objectives only complete when forced");
                 runtimes_.erase(group.activity);
@@ -224,7 +225,6 @@ void Managers::attach(ObjectiveGroup& group) {
         if (!same) continue;
         group.runtime = runtime;
         group.runtime_group = candidate;
-        for (std::size_t k = 0; k < members.size(); ++k) group.objectives[k].mission_index = static_cast<int>(members[k]);
         return;
     }
     if (runtime_.log) runtime_.log("CHALLENGE_OBJECTIVES " + group.activity->id + ": no catalogue group matches this objective group; its objectives only complete when forced");
@@ -254,27 +254,36 @@ bool Managers::requires_highlight(const ObjectiveItem& objective) const {
     return false;
 }
 
-void Managers::mirror(ObjectiveGroup& group) {
+// What the group's predicates did since the last call: their messages (queued) and presentations, then the statuses.
+void Managers::sync_group(ObjectiveGroup& group) {
     if (!group.runtime) return;
-    bool completed = false;
-    for (std::size_t i = 0; i < group.objectives.size(); ++i) {
-        auto& objective = group.objectives[i];
-        if (objective.mission_index < 0) continue;
-        const auto now = static_cast<ObjectiveState>(static_cast<int>(group.runtime->group_status(group.runtime_group, static_cast<std::size_t>(objective.mission_index))));
-        const auto before = objective.state;
-        if (now == before) continue;
-        objective.state = now;
-        if (now == ObjectiveState::complete) {
-            completed = true;
+    using Kind = missions::RuntimeEvent::Kind;
+    for (const auto& event : group.runtime->take_group_events(group.runtime_group)) {
+        if (event.kind == Kind::presentation) { // a presentation group an objective started: the host's
+            Request request;
+            request.name = "Objectives.PresentationGroup"; // {objective, source, then type, arg1, arg2 per event}
+            request.activity = group.activity;
+            request.args = {event.objective, event.source};
+            for (const auto& one : event.events) {
+                request.args.emplace_back(static_cast<float>(one.type));
+                request.args.emplace_back(one.arg1);
+                request.args.emplace_back(one.arg2);
+            }
+            host().request(request);
+        } else if (event.kind == Kind::complete) {
+            const auto& objective = group.objectives.at(static_cast<std::size_t>(event.index));
             runtime_.post(Message{hash32("cMsgObjectiveComplete"),
-                                  {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(i)}, {"RequiresHighlight", requires_highlight(objective)}, {"IsPointObjective", false}}});
-        } else if (before == ObjectiveState::disabled && (now == ObjectiveState::active || now == ObjectiveState::enabled)) {
-            runtime_.post(Message{hash32("cMsgObjectiveActivate"),
-                                  {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(i)}, {"IsPointObjective", false}}});
+                                  {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(event.index)}, {"RequiresHighlight", requires_highlight(objective)},
+                                   {"IsPointObjective", objective.points}}});
+        } else if (event.kind == Kind::all_complete) {
+            runtime_.post(Message{hash32("cMsgAllObjectiveComplete"), {{"ObjectiveGroup", LightPointer{&group}}}});
+        } else if (event.kind == Kind::failed) {
+            fail(group, event.index, event.failed_index);
+        } else { // only the points objective is left and the banked score is too low (0xE3DF06AE)
+            runtime_.post(Message{hash32("cMsgDidNotGetEnoughPoints"), {{"ObjectiveGroup", LightPointer{&group}}, {"PlayerID", static_cast<float>(group.player < 0 ? 0 : group.player)}}});
         }
     }
-    if (completed && std::all_of(group.objectives.begin(), group.objectives.end(), [](const ObjectiveItem& o) { return o.state == ObjectiveState::complete; }))
-        runtime_.post(Message{hash32("cMsgAllObjectiveComplete"), {{"ObjectiveGroup", LightPointer{&group}}}});
+    for (std::size_t i = 0; i < group.objectives.size(); ++i) group.objectives[i].state = static_cast<ObjectiveState>(static_cast<int>(group.runtime->group_status(group.runtime_group, i)));
 }
 
 void Managers::evaluate(const missions::Frame& frame) {
@@ -299,54 +308,26 @@ void Managers::evaluate(const missions::Frame& frame) {
             host().request(request);
         }
     }
-    sync_groups();
+    sync();
 }
 
 void Managers::adopt(Activity& activity, missions::ObjectiveRuntime* external) {
     for (const auto& group : groups_)
-        if (group->activity == &activity && group->runtime) { // the old runtime is going away
-            group->runtime = nullptr;
-            for (auto& objective : group->objectives) objective.mission_index = -1;
-        }
+        if (group->activity == &activity) group->runtime = nullptr; // the old runtime is going away
     runtimes_.erase(&activity);
     if (external) adopted_[&activity] = external;
     else adopted_.erase(&activity);
-    if (external)
-        for (const auto& group : groups_)
-            if (group->activity == &activity) attach(*group);
+    if (!external) return;
+    external->close_groups();
+    for (const auto& group : groups_) // a restarted challenge's: the graph resets them (tutorials) or makes new ones
+        if (group->activity == &activity) {
+            attach(*group);
+            if (group->runtime) group->runtime->set_group_evaluation(group->runtime_group, group->evaluate);
+        }
 }
 
-void Managers::sync() { sync_groups(); }
-
-void Managers::sync_groups() {
-    for (const auto& group : groups_) {
-        if (!group->runtime) continue;
-        for (const auto& event : group->runtime->take_group_events(group->runtime_group)) {
-            int index = -1;
-            if (const auto* mission = catalog_ ? catalog_->find(group->activity->id) : nullptr)
-                for (std::size_t i = 0; i < group->objectives.size(); ++i)
-                    if (group->objectives[i].mission_index >= 0 && mission->objectives[static_cast<std::size_t>(group->objectives[i].mission_index)].name == event.objective) index = static_cast<int>(i);
-            if (event.event.type == missions::kObjectiveFailedEvent) {
-                // EvaluateCompletionObjetive's failure path. FailedIndex (which failure objective fired) is not reported by the
-                // objective runtime yet: 0.
-                group->failure_text = event.event.arg2; // the failure objective's HAL text (what GetObjectiveFailureHALText returns)
-                fail(*group, index, 0);
-                continue;
-            }
-            if (event.event.type == missions::kNotEnoughPointsEvent) {
-                // EvaluateCompletionObjetive: only the points objective is left and the banked score is too low (0xE3DF06AE).
-                runtime_.post(Message{hash32("cMsgDidNotGetEnoughPoints"), {{"ObjectiveGroup", LightPointer{group.get()}}, {"PlayerID", static_cast<float>(group->player < 0 ? 0 : group->player)}}});
-                continue;
-            }
-            // An activation event or a hint the objective started (tChallengePresentationEvent {type, arg1, arg2}): the host's.
-            Request request;
-            request.name = "Objectives.PresentationEvent";
-            request.activity = group->activity;
-            request.args = {event.objective, event.source, static_cast<float>(event.event.type), event.event.arg1, event.event.arg2};
-            host().request(request);
-        }
-        mirror(*group);
-    }
+void Managers::sync() {
+    for (const auto& group : groups_) sync_group(*group);
 }
 
 void Managers::shutdown(Activity& activity) {
@@ -360,10 +341,7 @@ void Managers::shutdown(Activity& activity) {
 }
 
 void Managers::activate(ObjectiveGroup& group) {
-    if (group.runtime) { // the predicates' runtime runs the flow itself (the same ActivateObjectives rule)
-        mirror(group);
-        return;
-    }
+    if (group.runtime) return sync_group(group); // the predicates' runtime runs the flow itself (the same ActivateObjectives rule)
     const auto activate_one = [&](std::size_t index) {
         auto& objective = group.objectives[index];
         if (objective.state != ObjectiveState::disabled) return;
@@ -371,8 +349,6 @@ void Managers::activate(ObjectiveGroup& group) {
         int mode = 0;
         if (const auto* value = field_of_type(runtime_, objective.record, "Sk8::Challenge::eTriggerActivationMode"); value && !value->array) mode = value->as_int32();
         objective.state = mode == 0 ? ObjectiveState::active : ObjectiveState::enabled;
-        runtime_.post(Message{hash32("cMsgObjectiveActivate"),
-                              {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(index)}, {"IsPointObjective", objective.points}}});
     };
     int live = 0;
     for (std::size_t i = 0; i < group.objectives.size(); ++i) {
@@ -400,10 +376,9 @@ void Managers::complete(ObjectiveGroup& group, int index, bool requires_highligh
     if (index < 0 || index >= static_cast<int>(group.objectives.size())) return;
     auto& objective = group.objectives[static_cast<std::size_t>(index)];
     if (objective.state == ObjectiveState::complete) return;
-    if (group.runtime && objective.mission_index >= 0) { // the runtime completes it, runs the flow, and the mirror posts
-        group.runtime->set_group_status(group.runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::complete);
-        mirror(group);
-        return;
+    if (group.runtime) { // the runtime completes it and runs the flow
+        group.runtime->set_group_status(group.runtime_group, static_cast<std::size_t>(index), missions::ObjectiveStatus::complete);
+        return sync_group(group);
     }
     objective.state = ObjectiveState::complete;
     runtime_.post(Message{hash32("cMsgObjectiveComplete"),
@@ -460,10 +435,11 @@ void Managers::bind_objectives() {
         Ref owner;
         if (const auto* list = attribute(runtime_, *activity, call.string(2, "Objectives"), &owner)) add_objectives(*group, owner, *list);
         attach(*group);
+        if (group->runtime) group->runtime->make_group(group->runtime_group, true);
         activate(*group);
         return call.push(LightPointer{group});
     });
-    // Objectives.MakeObjectivesFromGroup(player = -1, index (1-based), attribName, displayMask = 0, flag5 = true, flag6)
+    // Objectives.MakeObjectivesFromGroup(player = -1, index (1-based), attribName, displayMask = 0, flag5 = true, hints = true)
     // 0x82C60CC0: element `index` of the array `attribName` (ObjectivesOwned / ObjectivesKilledIt) references a
     // challenge_objectives_group whose Objectives are added; always a new group.
     runtime_.bind("Objectives", "MakeObjectivesFromGroup", [this, new_group, add_objectives, add_points](Call& call) {
@@ -477,11 +453,11 @@ void Managers::bind_objectives() {
             const auto record = runtime_.db().follow(owner, list->array->items[static_cast<std::size_t>(element)], list->heap);
             Ref objectives_owner;
             if (const auto* objectives = runtime_.db().field(record, assets::attrib_hash64("Objectives"), &objectives_owner)) add_objectives(*group, objectives_owner, *objectives);
-            // The group's PointRequirement (the Owned / Kill It score target): INFERRED field name (research/CAREER_CHAIN.md 11).
             attach(*group);
-            // With the predicates attached, the points gate is the objective runtime's (its group point requirement).
-            if (const auto* points = runtime_.db().field(record, assets::attrib_hash64("PointRequirement")); points && !points->array && !group->runtime) add_points(*group, points->as_int32());
+            // The group's PointRequirement (the Owned / Kill It score target): INFERRED field name (research/CAREER_CHAIN.md 11).
+            if (const auto* points = runtime_.db().field(record, assets::attrib_hash64("PointRequirement")); points && !points->array) add_points(*group, points->as_int32());
         }
+        if (group->runtime) group->runtime->make_group(group->runtime_group, call.boolean(6, true));
         activate(*group);
         return call.push(LightPointer{group});
     });
@@ -505,51 +481,49 @@ void Managers::bind_objectives() {
         return 0;
     });
     runtime_.bind("Objectives", "DeleteObjectiveGroup", [this](Call& call) { // 0x82C61B78: unknown pointers are ignored
-        const auto* pointer = call.pointer(1);
-        std::erase_if(groups_, [&](const auto& g) { return g.get() == pointer; });
+        const auto* g = group(call.pointer(1));
+        if (g && g->runtime) g->runtime->set_group_evaluation(g->runtime_group, false);
+        std::erase_if(groups_, [&](const auto& other) { return other.get() == g; });
         return 0;
     });
     // 0x82C61158: every objective whose activation mode is 1 becomes Active.
     runtime_.bind("Objectives", "ActivateChallengeStartObjectives", [this](Call& call) {
-        if (auto* g = group(call.pointer(1)))
-            for (auto& objective : g->objectives)
-                if (const auto* value = field_of_type(runtime_, objective.record, "Sk8::Challenge::eTriggerActivationMode"); value && !value->array && value->as_int32() == 1) {
-                    objective.state = ObjectiveState::active;
-                    if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::active);
-                }
+        auto* g = group(call.pointer(1));
+        if (!g) return 0;
+        if (g->runtime) {
+            g->runtime->start_group(g->runtime_group);
+            sync_group(*g);
+            return 0;
+        }
+        for (auto& objective : g->objectives)
+            if (const auto* value = field_of_type(runtime_, objective.record, "Sk8::Challenge::eTriggerActivationMode"); value && !value->array && value->as_int32() == 1) objective.state = ObjectiveState::active;
         return 0;
     });
-    // 0x82C6F430: every objective Disabled, accumulated data cleared, then the flow again.
+    // (group, cumulative = true) 0x82C6F430: every objective Disabled, its data cleared (cumulative: its points too), then the flow again.
     runtime_.bind("Objectives", "ResetObjectives", [this](Call& call) {
         if (auto* g = group(call.pointer(1))) {
+            const bool cumulative = call.boolean(2, true);
+            if (g->runtime) g->runtime->reset_group(g->runtime_group, cumulative);
             for (auto& objective : g->objectives) {
                 objective.state = ObjectiveState::disabled;
-                objective.accumulated = 0.f;
+                if (cumulative) objective.accumulated = 0.f;
             }
-            g->unique_tricks.clear();
-            if (g->runtime) g->runtime->reset_group(g->runtime_group);
             activate(*g);
         }
         return 0;
     });
-    // sub_82C6F4D0: the objective's data only (its status is NOT set to Disabled), then the flow again.
+    // (group, index = 0, cumulative = true, status = true) 0x82C6F4D0: the objective's data; with `status` a completed or failed one is
+    // live again (0x82C75740); then the flow.
     runtime_.bind("Objectives", "ResetObjective", [this](Call& call) {
-        if (auto* g = group(call.pointer(1))) {
-            const int index = call.integer(2, 0);
-            if (index >= 0 && index < static_cast<int>(g->objectives.size())) {
-                auto& objective = g->objectives[static_cast<std::size_t>(index)];
-                objective.accumulated = 0.f;
-                // INFERRED from the 1-Up graph (it resets the objective after every objectivecomplete and adds up several
-                // sequences per run): a completed objective is live again.
-                if (objective.state == ObjectiveState::complete) {
-                    objective.state = ObjectiveState::active;
-                    if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::active);
-                }
-                activate(*g);
-            }
-        }
+        auto* g = group(call.pointer(1));
+        const int index = call.integer(2, 0);
+        if (!g || index < 0 || index >= static_cast<int>(g->objectives.size())) return 0;
+        const bool cumulative = call.boolean(3, true), status = call.boolean(4, true);
+        if (g->runtime) g->runtime->reset_objective(g->runtime_group, static_cast<std::size_t>(index), cumulative, status);
+        auto& objective = g->objectives[static_cast<std::size_t>(index)];
+        if (cumulative) objective.accumulated = 0.f;
+        if (status && (objective.state == ObjectiveState::complete || objective.state == ObjectiveState::failed)) objective.state = ObjectiveState::active;
+        activate(*g);
         return 0;
     });
     runtime_.bind("Objectives", "SetEvaluationStatus", [this](Call& call) {
@@ -561,11 +535,10 @@ void Managers::bind_objectives() {
     });
     runtime_.bind("Objectives", "FailAllObjectiveStatus", [this](Call& call) { // 0x82C6F540: status only, no message
         if (auto* g = group(call.pointer(1)))
-            for (auto& objective : g->objectives)
-                if (objective.state != ObjectiveState::disabled) {
-                    objective.state = ObjectiveState::failed;
-                    if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::failed);
+            for (std::size_t i = 0; i < g->objectives.size(); ++i)
+                if (g->objectives[i].state != ObjectiveState::disabled) {
+                    g->objectives[i].state = ObjectiveState::failed;
+                    if (g->runtime) g->runtime->set_group_status(g->runtime_group, i, missions::ObjectiveStatus::failed);
                 }
         return 0;
     });
@@ -590,11 +563,12 @@ void Managers::bind_objectives() {
         const auto* g = group(call.pointer(1));
         return call.push(g ? static_cast<int>(g->objectives.size()) : 0);
     });
-    // GetNumCompletedObjectives 0x82C6F5A8: Complete objectives; the points objective only with includeOPO (default true).
-    // (Fraction objectives, whose row counts only with includeFractional, are counted like the others: not ported.)
+    // GetNumCompletedObjectives(group, includePoints = true, includeFractional = true) 0x82C6F5A8
     runtime_.bind("Objectives", "GetCurrentNumCompletedObjectives", [this](Call& call) {
         int count = 0;
-        if (const auto* g = group(call.pointer(1)))
+        const auto* g = group(call.pointer(1));
+        if (g && g->runtime) return call.push(g->runtime->group_completed(g->runtime_group, call.boolean(2, true), call.boolean(3, true)));
+        if (g)
             for (const auto& objective : g->objectives)
                 if (objective.state == ObjectiveState::complete && (!objective.points || call.boolean(2, true))) ++count;
         return call.push(count);
@@ -617,22 +591,13 @@ void Managers::bind_objectives() {
     // 0x82C61900: the pending unique trick joins the list; returns the list size.
     runtime_.bind("Objectives", "AddLastUniqueTrickToList", [this](Call& call) {
         const auto* g = group(call.pointer(1));
-        return call.push(g ? static_cast<int>(g->unique_tricks.size()) : 0);
+        return call.push(g && g->runtime ? static_cast<int>(g->runtime->add_unique_trick(g->runtime_group)) : 0);
     });
-    // Answered by the game when it can (the objective's failure text, highlight flags, the unique-trick group); else what the
-    // native returns with nothing there.
-    const auto ask = [this](std::string name, Value fallback) {
-        return [this, name = std::move(name), fallback = std::move(fallback)](Call& call) {
-            const auto answer = host().query(make_request(name, call));
-            return call.push(answer ? *answer : fallback);
-        };
-    };
-    // (group, ObjectiveIndex, FailedIndex) -> the failure objective's HAL text: the text of the failure the predicates
-    // reported last for this group, else the game's answer, else nil.
+    // (group, ObjectiveIndex, FailedIndex) 0x82C61668 -> the failure objective's HAL text; nil when it has none
     runtime_.bind("Objectives", "GetObjectiveFailureHALText", [this](Call& call) {
-        if (const auto* g = group(call.pointer(1)); g && !g->failure_text.empty()) return call.push(g->failure_text);
-        const auto answer = host().query(make_request("Objectives.GetObjectiveFailureHALText", call));
-        return call.push(answer ? *answer : Value{std::monostate{}});
+        const auto* g = group(call.pointer(1));
+        const auto text = g && g->runtime ? g->runtime->failure_text(g->runtime_group, static_cast<std::size_t>(call.integer(2, 0)), static_cast<std::size_t>(call.integer(3, 0))) : std::string{};
+        return text.empty() ? call.push(std::monostate{}) : call.push(text);
     });
     // 0x82C60540: the objectives whose challenge_objective attr 0x569C8C0B (RequiresHighlight) byte is 1.
     runtime_.bind("Objectives", "GetNumObjectivesRequiresHighlight", [this](Call& call) {
@@ -641,7 +606,13 @@ void Managers::bind_objectives() {
             for (const auto& objective : g->objectives) count += requires_highlight(objective);
         return call.push(count);
     });
-    runtime_.bind("Objectives", "IsTrackedUniqueTrickGroup", ask("Objectives.IsTrackedUniqueTrickGroup", false));
+    // the challenge counts the different tricks of a group (local data: a challenge_trick_group reference)
+    runtime_.bind("Objectives", "IsTrackedUniqueTrickGroup", [this](Call& call) {
+        auto* activity = call.activity();
+        Ref owner;
+        const auto* tricks = activity ? attribute(runtime_, *activity, std::uint64_t{0x70DB0D8920D16EFEull}, &owner) : nullptr;
+        return call.push(tricks && !tricks->array && runtime_.db().follow(owner, tricks->raw, tricks->heap));
+    });
     // (group, index) -> the objective's NIS playback definition (a struct pointer NIS.GetPhotoNISCount reads); the game's, else nil.
     // RECOVERED (session notes photo-outro-flow.md): the objective record's HighlightDefinition, its success definition
     // (+16; the failure one, +80, with a third argument). nil when the objective has none.

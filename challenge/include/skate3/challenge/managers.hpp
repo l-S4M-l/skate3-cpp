@@ -48,8 +48,7 @@ enum class ObjectiveState : int { disabled = 1, enabled = 2, active = 4, complet
 struct ObjectiveItem {
     assets::ChallengeDb::Ref record; // challenge_objective (empty for the points objective)
     ObjectiveState state{ObjectiveState::disabled};
-    bool points{};                   // the group's points objective
-    int mission_index{-1};           // its index in the catalogue Mission::objectives when the group is evaluated
+    bool points{};                   // the group's points objective (the last item)
     float accumulated{};             // objective +0x2BC: points of the last sequence
 };
 
@@ -62,12 +61,10 @@ struct ObjectiveGroup {
     int flow_type{0}, flow_count{1}; // challenges.ObjectiveFlow: 0 = all, 2 = the first `count`, else sequential until `count` succeeded
     int points_requirement{};
     bool evaluate{true};             // Objectives.SetEvaluationStatus
-    std::vector<std::uint64_t> unique_tricks;
     // The challenge's own objective predicates (missions::ObjectiveRuntime over the catalogue Mission) when the group is
-    // evaluated: then the runtime owns the statuses and this group mirrors them.
+    // evaluated: then the runtime owns the statuses, item for item, and this group mirrors them.
     missions::ObjectiveRuntime* runtime{};
     std::size_t runtime_group{};
-    std::string failure_text;        // the HAL text of the last failure objective that fired
 };
 
 class Managers {
@@ -84,13 +81,13 @@ public:
     // hints, failure objectives, sequence gating); without it objectives only complete when forced.
     void set_catalog(const missions::Catalog* catalog) { catalog_ = catalog; }
     // Once per sim frame, before update(): runs the predicates of every evaluated group on this frame's gameplay telemetry
-    // and posts what changed (objectiveactivate / objectivecomplete / allobjectivecomplete / objectivefailed, all queued).
+    // and posts their messages (objectivecomplete / allobjectivecomplete / objectivefailed / didnotgetenoughpoints, all queued).
     void evaluate(const missions::Frame& frame);
     // The game already runs the challenge's predicates itself (the deck viewer's MissionHost steps a
     // missions::ObjectiveRuntime with the real telemetry): objective groups of `activity` are backed by THAT runtime
     // (not owned here, not stepped by evaluate) and `sync()` is called after the game stepped it.
     void adopt(Activity& activity, missions::ObjectiveRuntime* external);
-    // After the game stepped its adopted runtimes: their events and status changes are posted, as evaluate() does.
+    // After the game stepped its adopted runtimes: their messages are posted, as evaluate() does.
     void sync();
     // ShutdownActivity (the pending reset of a completed / terminated activity): its groups, handles and predicates go.
     void shutdown(Activity& activity);
@@ -98,7 +95,7 @@ public:
     // ---- objectives (cChallengeObjectiveGroup) -----------------------------------------------------------------
     const std::vector<std::unique_ptr<ObjectiveGroup>>& groups() const { return groups_; }
     ObjectiveGroup* group(const void* handle) const;        // nullptr for a stale handle (TU3: a dangling pointer)
-    // ActivateObjectives 0x82C6D168: Disabled -> Active per the flow; posts objectiveactivate for each.
+    // ActivateObjectives 0x82C6D168: Disabled -> Active per the flow. (TU3 also posts cMsgObjectiveActivate; no graph handles it.)
     void activate(ObjectiveGroup& group);
     // ForceComplete 0x82C6F8C0 / an objective that completed by evaluation: Complete, objectivecomplete (queued), then
     // OnObjectiveCompleted 0x82C6F7D8: allobjectivecomplete when every objective is Complete, and the flow runs again.
@@ -167,9 +164,8 @@ private:
     const missions::Catalog* catalog_{};
     std::map<Activity*, std::unique_ptr<missions::ObjectiveRuntime>> runtimes_;
     std::map<Activity*, missions::ObjectiveRuntime*> adopted_;
-    void sync_groups();
+    void sync_group(ObjectiveGroup& group);
     void attach(ObjectiveGroup& group);
-    void mirror(ObjectiveGroup& group);
     bool requires_highlight(const ObjectiveItem& objective) const;
     Host& host() { return host_ ? *host_ : fallback_; }
     Handle* make_handle(int kind, Activity* activity);

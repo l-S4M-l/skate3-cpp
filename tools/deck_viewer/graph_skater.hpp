@@ -442,6 +442,7 @@ struct TickOutput {
         float board_at_y_delta_2768{};  // skeleton_motion.rs publish_adjusted_board (animation board part Z.y delta)
         float heading_adjust_2740{};    // CalculateHeadingAdjustFactor 82DB5E10
         float pumping_absorption_56{}, pump_acceleration{}; // Pumping +56 / +48 of this tick
+        bool intentional_pumping{};     // the last ground update's pump was the player's (Ground +324)
         // 2468: push_contact 27/26/25/24, brake_contact 28/30/23, ManualBrake 29, Carving 31;
         // 2472: NoInput 23, InCoffin 0, EnteringCoffin 1; 2476: PlayerControlledPump 1, GrabWorld 22,
         // PlayingLanding 28, coffin 30/31.

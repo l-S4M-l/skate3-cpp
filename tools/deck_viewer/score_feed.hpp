@@ -71,14 +71,18 @@ struct AnimOutScoring {
 // semantics, INFERRED for Skate 3). Produced from the scoring module, never from controller input.
 struct MissionTelemetry {
     bool in_sequence = false, sequence_completed = false, wiping_out = false, went_off_board = false;
+    bool sequence_lost = false;                            // a sequence ended in a bail (cMsgSequenceComplete's Wipedout)
+    int sequence_tricks = 0, points_awarded = 0;           // the ended sequence's tricks without taps; how much the score grew this tick
     std::vector<std::string> tricks_begun;
     std::vector<std::string> tricks_completed; // scoring_trick collections of this tick's valid, non-tap ended tricks
     bool off_board = false, on_ground = false, in_air = false, grinding = false, manualing = false, nose_manual = false;
-    float manual_length = 0, manual_time = 0, grind_length = 0, current_spin_degrees = 0;
+    bool riding_fakie = false, riding_switch = false, regular_stance = false, last_pump_by_player = false;
+    std::optional<float> pump;                             // a pump by the player began (its acceleration) or ended (0) this tick
+    float manual_length = 0, manual_time = 0, current_spin_degrees = 0;
     std::optional<float> grind_finished_length;           // a grind ended this tick (PhysOut mFinishedGrindLength)
-    bool air_finished = false;                             // air reward banked this tick (mAirFinished)
+    bool air_finished = false, air_landed = false;         // air reward banked this tick (mAirFinished); not taken by a bail
     float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
-    std::optional<float> sequence_points;                  // banked points of a sequence that finished this tick
+    std::optional<float> sequence_points;                  // banked points of a sequence landed this tick
 };
 
 class ScoreFeed {
@@ -243,8 +247,14 @@ public:
         telemetry_.on_ground = s.collector == scoring::CollectorState::ground;
         telemetry_.in_air = s.collector == scoring::CollectorState::air;
         telemetry_.grinding = s.grinding; telemetry_.manualing = s.manualing; telemetry_.nose_manual = s.nose_manual;
-        telemetry_.manual_length = s.manual_length; telemetry_.manual_time = s.manual_time; telemetry_.grind_length = s.grind_length;
+        telemetry_.manual_length = s.manual_length; telemetry_.manual_time = s.manual_time;
         telemetry_.current_spin_degrees = s.air_spin_degrees;
+        telemetry_.points_awarded = s.points_awarded;
+        telemetry_.riding_fakie = anim_out_.riding_fakie; telemetry_.riding_switch = anim_out_.riding_switch; telemetry_.regular_stance = anim_out_.regular_stance;
+        telemetry_.last_pump_by_player = out.ground.intentional_pumping;
+        // cMsgSkaterManualPumped / cMsgSkaterManualPumpEnded (82DF18B0): the edges of a pump over 0.05 the player makes
+        if (const bool pumping = out.ground.pump_acceleration > 0.05f && (out.ground.flags_2476 & 2u); pumping != std::exchange(was_pumping_, pumping))
+            telemetry_.pump = pumping ? out.ground.pump_acceleration : 0.f;
         was_off_board_ = off_board;
         { // ==== stationary take-off ==== each take-off's speed across the up vector (AirCollector::Enter: below 4 m/s the air scores x0.2),
           // damped (what scoring reads) and raw (what it read before 2026-12-10)
@@ -264,9 +274,14 @@ public:
             was_in_air_ = in_air;
         }
         for (const auto& e : module_->events()) {
-            if (e.type == scoring::EventType::sequence_finished && !e.tap && !teleport) { telemetry_.sequence_completed = true; telemetry_.sequence_points = e.value; }
+            if (e.type == scoring::EventType::sequence_finished && !teleport) {
+                (e.tap ? telemetry_.sequence_lost : telemetry_.sequence_completed) = true;
+                if (!e.tap) telemetry_.sequence_points = e.value;
+                telemetry_.sequence_tricks = s.finished.sequence_size;
+            }
             if (e.type == scoring::EventType::air_rewarded) {
                 telemetry_.air_finished = true;
+                telemetry_.air_landed = e.landed_ok && !teleport;
                 telemetry_.air_spin_degrees = std::fabs(180.f * static_cast<float>(s.finished.air_spin_180));
                 telemetry_.air_height = s.finished.air_height; telemetry_.air_body_flips = s.finished.air_body_flips;
             }
@@ -567,7 +582,7 @@ private:
     std::unique_ptr<scoring::ScoreModule> module_;
     std::unique_ptr<TrickNameDisplay> display_;
     MissionTelemetry telemetry_;
-    bool was_off_board_ = false;
+    bool was_off_board_ = false, was_pumping_ = false;
     bool was_in_air_ = false; // ==== stationary take-off ==== (the take-off log)
     std::string name_, current_identifier_, log_, why_;
     std::array<DisplayItem, 7> list_{};

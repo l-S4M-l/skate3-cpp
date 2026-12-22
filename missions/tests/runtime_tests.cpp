@@ -9,31 +9,123 @@ using namespace skate3::missions;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 Mission synthetic(std::string source){Mission m;m.id="synthetic";m.district="DIST_Test";m.objectives.push_back({"objective","objective","",std::move(source),"synthetic"});return m;}
-Frame known(){Frame f;f.in_sequence=f.sequence_completed=f.went_off_board=f.wiping_out=f.used_session_marker=false;f.trick_groups=f.trick_groups_this_frame=std::set<std::string>{};return f;}
+Frame known(){Frame f;f.in_sequence=f.sequence_completed=f.went_off_board=f.wiping_out=f.used_session_marker=false;return f;}
+using Kind=RuntimeEvent::Kind;
+std::vector<RuntimeEvent> only(std::vector<RuntimeEvent> events,Kind kind){std::erase_if(events,[&](const RuntimeEvent& e){return e.kind!=kind;});return events;}
 }
 int main(int argc, char** argv){try{
     {
-        // Alternative groups may share the same objective record while requiring different scores.
+        // Own the Spot's shape: Owned and Kill It list the same objective with different scores. A landed sequence's score counts for the
+        // objective it completes; a group that lacks only the score says so, and its graph starts it again.
         Mission m=synthetic("return true");
-        m.objectives.push_back({"alternate","alternate","","return false","synthetic"});
+        m.objectives[0].triggers=objective_trigger::sequence_complete;
+        m.objectives[0].points_valid="return ObjectivePoints.IsSequenceNewlyCompletePoints()";
         m.owned_objectives={0};
         m.owned_point_requirement=1000;
-        m.killed_it_groups={{{1},0},{{0},1500}};
+        m.killed_it_groups={{{0},1500}};
         ObjectiveRuntime r(m);
-        auto f=known();
-        f.values["ObjectivePoints.GetFinishedSequenceScore"]=1000;
-        r.update(f);
-        require(!r.group_complete()&&!r.killed_it_complete(),"unbanked score completed a group");
-        f.sequence_completed=true;
-        r.update(f);
-        require(r.group_complete()&&!r.killed_it_complete(),"Owned It threshold crossed into Kill It");
-        f.values["ObjectivePoints.GetFinishedSequenceScore"]=500;
-        r.update(f);
-        require(r.killed_it_complete(),"a complete alternative Kill It group was ignored");
-        r.reset();
-        require(!r.group_complete()&&!r.killed_it_complete(),"restart kept the old group result");
-        r.update(f);
-        require(!r.group_complete()&&!r.killed_it_complete(),"restart kept the old group score");
+        const auto land=[&](float score){auto f=known();f.in_sequence=true;r.update(f);f.in_sequence=false;f.sequence_completed=true;f.sequence_score=score;r.update(f);};
+        require(r.group_size(0)==2&&r.group_objectives(0).size()==1,"a score requirement is an objective of its own, the last");
+        land(900);
+        require(r.status(0)==ObjectiveStatus::complete&&!r.group_complete()&&r.group_points(0)==900,"900 points completed an Owned group of 1000");
+        require(only(r.take_group_events(0),Kind::not_enough_points).size()==1,"nothing said that the score is not enough");
+        r.reset_group(0);r.reset_group(1);r.take_group_events(1);
+        land(1200);
+        require(r.group_complete()&&!r.killed_it_complete(),"1200 points did not complete Owned alone");
+        require(only(r.take_group_events(0),Kind::all_complete).size()==1&&only(r.take_group_events(1),Kind::not_enough_points).size()==1,"the groups' messages are wrong");
+        r.reset_group(1);
+        require(r.group_points(1)==0,"the reset kept the score");
+        land(1500);
+        require(r.killed_it_complete(),"1500 points did not Kill It");
+    }
+    { // the engine's triggers: an objective's scripts run on its own events only, whatever happens in between
+        auto m=synthetic("InitVars(vars,'runs',0); vars.runs=vars.runs+1; return vars.runs==2 and ObjectiveAir.GetAirHeight()>1");
+        m.objectives[0].triggers=objective_trigger::air_complete;
+        m.owned_objectives={0};
+        ObjectiveRuntime r(m);auto f=known();
+        for(int i=0;i<5;++i)require(!r.update(f)[0].value,"the script ran without its event");
+        f.air=Frame::Air{0.5f,0,0,{}};r.update(f);
+        require(r.status(0)==ObjectiveStatus::active,"a low first air completed it");
+        f.air->height=2;r.update(f);
+        require(r.group_complete(),"the second air did not complete it");
+    }
+    { // ActivationMode 5 (most of the story's goals): live from a sequence's first tick to its last, with the volumes the skater is in
+      // then; it is judged on the landing and forgets a lost sequence.
+        auto m=synthetic("return Tricks.DidSpecificTrickGroup('grinds') and ObjectiveTrigger.EnteredVolume('17','x')");
+        m.objectives[0].trigger_activation_mode=5;
+        m.objectives[0].triggers=objective_trigger::sequence_complete;
+        m.owned_objectives={0};
+        Volume v;v.id=17;v.supported=true;v.half={1,1,1};v.axes={Point{1,0,0},Point{0,1,0},Point{0,0,1}};m.volumes.push_back(v);
+        const std::vector<Frame::Trick> grind{{"fifty_fifty",{"grinds"}}};
+        ObjectiveRuntime r(m);auto f=known();
+        const auto sequence=[&](bool grinds,bool lands){
+            f=known();f.in_sequence=true;r.update(f);
+            require(r.status(0)==ObjectiveStatus::active,"the sequence did not start the objective");
+            if(grinds)f.tricks=grind;
+            r.update(f);f=known();f.sequence_completed=lands;r.update(f);};
+        f.tricks=grind;r.update(f);
+        require(r.status(0)==ObjectiveStatus::enabled,"the objective is live without a sequence");
+        sequence(false,true);
+        require(!r.group_complete()&&r.status(0)==ObjectiveStatus::enabled,"a trick from before the sequence counted");
+        sequence(true,false);
+        require(r.status(0)==ObjectiveStatus::enabled,"a lost sequence counted");
+        sequence(false,true);
+        require(!r.group_complete(),"a lost sequence's trick counted for the next");
+        sequence(true,true);
+        require(r.group_complete(),"the grind did not count");
+    }
+    { // a master objective completes the whole group, itself last
+        auto m=synthetic("return ObjectiveLocomotion.SequenceCompleted()");
+        m.objectives[0].master=true;
+        m.objectives.push_back({"other","other","","return false","synthetic"});
+        m.objectives[1].completion_events={{20,"","ID_DONE"}};
+        m.owned_objectives={0,1};
+        ObjectiveRuntime r(m);auto f=known();r.update(f);
+        require(!r.group_complete(),"the master completed at once");
+        f.sequence_completed=true;r.update(f);
+        const auto events=r.take_events();
+        require(r.group_complete()&&events.size()==3&&events[0].kind==Kind::presentation&&events[0].source=="complete"&&events[1].kind==Kind::complete&&events[1].index==0&&
+                events[2].kind==Kind::all_complete,"the master objective did not complete its group");
+    }
+    { // a film that counts different tricks of a group (film_dwtn_03, film_indu_03): the graph adds each to the list as a goal completes
+        Mission m;m.id="film";m.district="DIST_Test";m.unique_trick_group="grinds";m.flow_type=1;
+        for(const char* name:{"a","b"}){
+            m.objectives.push_back({name,name,"","return ObjectiveInfo.NumUniqueTrickDone()>=ObjectiveInfo.GetTotalNumCompletedObjectives(false)+1","film"});
+            m.objectives.back().triggers=objective_trigger::sequence_complete;}
+        m.owned_objectives={0,1};
+        ObjectiveRuntime r(m);
+        const auto land=[&](const char* trick,const char* group){auto f=known();f.in_sequence=true;f.tricks={{trick,{group}}};r.update(f);f=known();f.sequence_completed=true;r.update(f);};
+        land("kickflip","fliptricks");
+        require(r.status(0)==ObjectiveStatus::active,"a trick of another group counted");
+        land("fifty_fifty","grinds");
+        require(r.status(0)==ObjectiveStatus::complete&&r.add_unique_trick(0)==1,"the first grind did not count");
+        land("fifty_fifty","grinds");
+        require(!r.group_complete(),"the same grind counted twice");
+        land("boardslide","grinds");
+        require(r.group_complete()&&r.add_unique_trick(0)==2,"the second grind did not count");
+    }
+    { // the story's Hall of Meat (ChallengeType 31): mode 4 lives for a bail, ContinuousWipeout runs while it is scored, and its score
+      // counts when it is over: at the respawn, not when the skater is up again
+        auto m=synthetic("InitVars(vars,'ticks',0); vars.ticks=vars.ticks+1; return vars.ticks>=3");
+        m.challenge_type=31;
+        m.objectives[0].trigger_activation_mode=4;
+        m.objectives[0].triggers=objective_trigger::continuous_wipeout;
+        m.objectives.push_back({"score","score","","return ObjectivePoints.GetAccumulatedPoints()>=500","synthetic"});
+        m.objectives[1].triggers=objective_trigger::wiped_out;
+        m.objectives[1].points_valid="return true";
+        m.owned_objectives={0,1};
+        ObjectiveRuntime r(m);auto f=known();r.update(f);
+        const auto bail=[&](int ticks,float score){
+            f.wiping_out=f.bailing=true;for(int i=0;i<ticks;++i)r.update(f);
+            f.bailing=false;f.bail_score=score;r.update(f); // the respawn counts down; the skater still lies there
+            f=known();r.update(f);};
+        require(r.status(0)==ObjectiveStatus::enabled,"a bail objective is live without a bail");
+        bail(1,300); // (its second run is the tick the bail is over)
+        require(r.status(0)==ObjectiveStatus::enabled&&r.group_points(0)==300&&r.status(1)==ObjectiveStatus::active,"the first bail is wrong");
+        bail(1,300);
+        require(r.status(0)==ObjectiveStatus::enabled&&r.status(1)==ObjectiveStatus::complete,"a bail did not start afresh, or its score was lost");
+        bail(3,0);
+        require(r.group_complete(),"the long bail did not complete it");
     }
     {
         Mission m=synthetic("return true");
@@ -71,8 +163,8 @@ int main(int argc, char** argv){try{
         require(r.status(1)==ObjectiveStatus::disabled,"master objective did not deactivate its dependent");
         f.used_session_marker=true;
         r.update(f);
-        require(r.status(1)==ObjectiveStatus::active,"master objective did not activate its dependent");
-        r.update(f);r.update(f);
+        require(r.status(1)==ObjectiveStatus::complete,"an objective activated in the pass did not run in it");
+        r.update(f);
         require(r.group_complete(),"activated dependent did not finish its group");
     }
     {
@@ -80,7 +172,7 @@ int main(int argc, char** argv){try{
         require(r.update(f)[0].value==false,"unexpected initial completion");f.in_sequence=true;require(r.update(f)[0].value==false,"sequence start completed");f.in_sequence=false;f.sequence_completed=true;require(r.update(f)[0].value==true,"persistent vars lost");r.reset();require(r.update(f)[0].value==false,"reset retained vars");
     }
     {
-        auto m=synthetic("InitVars(vars,'seen',false); if ObjectiveLocomotion.IsInSequence() then vars.seen=true end; local done=ObjectiveLocomotion.SequenceCompleted(); return vars.seen and done");ObjectiveRuntime r(m);auto f=known();f.in_sequence=true;f.sequence_completed.reset();auto result=r.update(f)[0];require(!result.value&&!result.error.empty(),"missing telemetry guessed");f.in_sequence=false;f.sequence_completed=true;require(r.update(f)[0].value==false,"failed frame committed partial vars");
+        auto m=synthetic("InitVars(vars,'seen',false); if ObjectiveLocomotion.IsInSequence() then vars.seen=true end; local done=ObjectiveLocomotion.SequenceCompleted(); return vars.seen and done");ObjectiveRuntime r(m);auto f=known();f.in_sequence=true;f.sequence_completed.reset();auto result=r.update(f)[0];require(!result.value&&!result.error.empty(),"missing telemetry guessed");
     }
     {
         auto m=synthetic("return UnknownNativeAPI.Check()");ObjectiveRuntime r(m);require(!r.update(known())[0].error.empty(),"unknown native API guessed");
@@ -94,10 +186,18 @@ int main(int argc, char** argv){try{
         require(!v.contains({4,4,1}),"oriented box outside accepted");
     }
     {
-        auto m=synthetic("return ObjectiveTrigger.IsInVolume('17','DIST_Test|missing')");ObjectiveRuntime r(m);require(!r.update(known())[0].error.empty(),"missing trigger guessed outside");
+        auto m=synthetic("return ObjectiveTrigger.IsInVolume('17','DIST_Test|missing')");ObjectiveRuntime r(m);const auto result=r.update(known())[0];
+        require(result.value==false&&result.error.empty(),"an id without a trigger record is a volume nobody is in");
     }
     {
-        auto m=synthetic("return 1");ObjectiveRuntime r(m);require(!r.update(known())[0].error.empty(),"nonboolean predicate accepted");
+        // ObjectiveGameInfo.SetFractionValue: the n of the card's "n/N"
+        auto m=synthetic("ObjectiveGameInfo.SetFractionValue(2); return false");m.owned_objectives={0};ObjectiveRuntime r(m);r.update(known());
+        require(r.group_fraction(0,0)==2&&r.group_fraction(0,1)==0,"the fraction of a goal");
+    }
+    {
+        // ValueOnError (ExecuteScript 0x82C75EC8): a completion script that fails by itself counts as true, a hint or a points script as false
+        for(const char* source:{"return 1","return nil+1","return )"}){auto m=synthetic(source);ObjectiveRuntime r(m);const auto result=r.update(known())[0];require(result.value==true&&!result.error.empty(),"a failed script is not its ValueOnError");}
+        auto m=synthetic("return false");m.objectives[0].hints.push_back({"h","return 1",{{20,"","ID"}}});m.owned_objectives={0};ObjectiveRuntime r(m);r.update(known());require(r.take_events().empty(),"a failed hint counted");
     }
     {
         auto m=synthetic("return false");ObjectiveRuntime r(m);auto f=known();f.position[0]=std::numeric_limits<float>::quiet_NaN();bool rejected=false;try{r.update(f);}catch(const std::invalid_argument&){rejected=true;}require(rejected,"invalid position guessed outside");
@@ -117,21 +217,24 @@ int main(int argc, char** argv){try{
         f.host=[&](std::string_view api,const std::vector<NativeValue>&)->std::optional<NativeValue>{
             if(api=="ObjectDropper.IsInDropper")return NativeValue{dropper};if(api=="DMOs.IsGrabbingDMO")return NativeValue{grab};return std::nullopt;};
         r.update(f);auto ev=r.take_events();
-        require(ev.size()==1&&ev[0].source=="h2"&&ev[0].event.type==21,"hint order / first-true rule broken");
+        require(ev.size()==1&&ev[0].source=="h2"&&ev[0].events[0].type==21,"hint order / first-true rule broken");
         dropper=true;r.update(f); // h1 fires (sets vars.hint) before the completion predicate (hints_first): a completes this tick
         require(r.status(0)==ObjectiveStatus::complete&&r.status(1)==ObjectiveStatus::active,"hint vars not shared or flow not advanced");
-        ev=r.take_events();require(ev.size()==2&&ev[0].event.arg2=="ID_HINT_ONE"&&ev[1].event.arg2=="ID_ACTIVATE_B","presentation events lost");
+        ev=only(r.take_events(),Kind::presentation);require(ev.size()==2&&ev[0].events[0].arg2=="ID_HINT_ONE"&&ev[1].events[0].arg2=="ID_ACTIVATE_B","presentation events lost");
         require(!r.group_complete(),"group complete early");grab=true;r.update(f);require(r.group_complete(),"table vars / host native failed");
         f.host=nullptr;ObjectiveRuntime missing(m);missing.update(f);require(missing.status(0)==ObjectiveStatus::active,"missing host native guessed");
         ObjectiveRuntime forced(m);require(forced.force_next()&&forced.status(1)==ObjectiveStatus::active&&forced.force_next()&&forced.group_complete()&&!forced.force_next(),"force_next broken");
     }
-    { // FailureObjectives (EvaluateFailureObjectives 0x82C75490): the first true handler fails the objective; reset_objective revives it
+    { // FailureObjectives (EvaluateFailureObjectives 0x82C75490): the first true handler is reported, the ones with events of their own
+      // first; the objective stays live, its graph decides
         Mission m;m.id="fail";m.district="DIST_Test";m.objectives.push_back({"a","a","","return false","fail"});
         m.objectives.back().failures.push_back({"a_failure_0","return Leader.GetDistanceToNearestAISkater() >= 50","ID_FAIL"});m.owned_objectives={0};
+        m.objectives.back().failures.push_back({"a_callout","return Wipeout.IsWipingOut()","",true,{{21,"",""}}});
         ObjectiveRuntime r(m);auto f=known();f.distance_to_nearest_ai_skater=10.f;r.update(f);require(r.status(0)==ObjectiveStatus::active,"failure fired early");
         f.distance_to_nearest_ai_skater=60.f;r.update(f);auto ev=r.take_events();
-        require(r.status(0)==ObjectiveStatus::failed&&ev.size()==1&&ev[0].event.type==kObjectiveFailedEvent&&ev[0].event.arg2=="ID_FAIL","failure objective not run");
-        r.reset_objective(0);require(r.status(0)==ObjectiveStatus::active,"reset_objective did not revive");
+        require(r.status(0)==ObjectiveStatus::active&&ev.size()==1&&ev[0].kind==Kind::failed&&r.failure_text(0,ev[0].index,ev[0].failed_index)=="ID_FAIL","failure objective not run");
+        f.wiping_out=true;r.update(f);ev=r.take_events();
+        require(ev.size()==2&&ev[0].kind==Kind::presentation&&ev[0].source=="a_callout"&&ev[1].kind==Kind::failed,"a failure's own events did not go first");
         Mission t;t.id="tester";t.district="DIST_Test";t.objectives.push_back({"t","t","","return DMOs.InvalidTesterID()==-1","t"});t.owned_objectives={0};
         ObjectiveRuntime tr(t);tr.update(known());require(tr.group_complete(),"DMOs.InvalidTesterID() not callable");
     }
@@ -167,13 +270,17 @@ int main(int argc, char** argv){try{
                 const auto centre=[&](const Mission& m,std::string_view name){for(const auto& v:m.volumes)if(v.name==name&&v.supported)return v.center;throw std::runtime_error("volume missing");};
                 ObjectiveRuntime r(*ph);auto f=known();f.position={0,-500,0};f.in_sequence=false;r.update(f);
                 f.in_sequence=true;f.position=centre(*ph,"photo_univ_05_volume_1");r.update(f);
-                f.position=centre(*ph,"photo_univ_05_volume_2");f.trick_groups=std::set<std::string>{"multi_trick"};r.update(f);
+                const auto trick=[](std::set<std::string> groups){return std::vector<Frame::Trick>{{"trick",std::move(groups)}};};
+                const auto land=[](ObjectiveRuntime& at,Frame x){x.tricks.clear();x.in_sequence=false;x.sequence_completed=true;at.update(x);};
+                f.position=centre(*ph,"photo_univ_05_volume_2");f.tricks=trick({"multi_trick"});r.update(f);
+                require(!r.group_complete(),"photo_univ_05 completed before the landing");
+                land(r,f);
                 require(r.status(ph->owned_objectives[0])==ObjectiveStatus::complete,"photo_univ_05 'Trick Into the Bank' did not complete");
                 { // volume_1 is a 0.4 m slab: a tick that steps across it without a sample inside still enters it (swept trigger body)
                     ObjectiveRuntime s(*ph);auto x=known();auto c=centre(*ph,"photo_univ_05_volume_1");
                     x.position={c[0]-0.7f,c[1],c[2]};s.update(x);x.in_sequence=true;s.update(x);
                     x.position={c[0]+0.7f,c[1],c[2]};s.update(x);
-                    x.position=centre(*ph,"photo_univ_05_volume_2");x.trick_groups=std::set<std::string>{"multi_trick"};s.update(x);
+                    x.position=centre(*ph,"photo_univ_05_volume_2");x.tricks=trick({"multi_trick"});s.update(x);land(s,x);
                     require(s.group_complete(),"stepping across the thin bank trigger in one tick was not an enter");
                     // A body point just under the slab's floor (the deck on the ground under the 67.92 m trigger floor) overlaps it.
                     const auto& v=*std::find_if(ph->volumes.begin(),ph->volumes.end(),[](const Volume& w){return w.name=="photo_univ_05_volume_1";});
@@ -187,8 +294,7 @@ int main(int argc, char** argv){try{
                 f.in_sequence=true;r.update(f);
                 require(!r.group_complete(),"photo finished before the second trigger and trick");
                 f.position=centre(*ph,"photo_univ_05_volume_2");r.update(f);
-                require(!r.group_complete(),"photo finished without a qualifying trick");
-                f.trick_groups=std::set<std::string>{"nollies","ground_tricks","multi_trick"};r.update(f);
+                f.tricks=trick({"nollies","ground_tricks","multi_trick"});r.update(f);land(r,f);
                 require(r.group_complete(),"photo dropped the first trigger when a nollie began inside it");
                 require(!r.killed_it_complete(),"a plain nollie earned Kill It");
                 if(catalog.format_version>=21){
@@ -197,14 +303,14 @@ int main(int argc, char** argv){try{
                     f=known();f.position=centre(*ph,"photo_univ_05_volume_1");r.update(f);
                     f.in_sequence=true;r.update(f);
                     f.position=centre(*ph,"photo_univ_05_volume_2");
-                    f.trick_groups=std::set<std::string>{"nollie_flips","multi_trick"};r.update(f);
+                    f.tricks=trick({"nollie_flips","multi_trick"});r.update(f);land(r,f);
                     require(r.killed_it_complete(),"Thrasher bank nollie flip did not earn Kill It");
                     r.reset();
+                    f=known();f.in_sequence=true;r.update(f);f.tricks=trick({"nollie_flips","multi_trick"});r.update(f);land(r,f); // elsewhere
                     f=known();f.position=centre(*ph,"photo_univ_05_volume_1");r.update(f);
                     f.in_sequence=true;r.update(f);
                     f.position=centre(*ph,"photo_univ_05_volume_2");
-                    f.trick_groups=std::set<std::string>{"nollie_flips","multi_trick"};
-                    f.sequence_trick_groups=std::set<std::string>{"nollies","multi_trick"};r.update(f);
+                    f.tricks=trick({"nollies","multi_trick"});r.update(f);land(r,f);
                     require(r.group_complete()&&!r.killed_it_complete(),"an earlier nollie flip leaked into a plain nollie sequence");
                 }
                 const auto* pcu=catalog.find("photo_univ_02");require(pcu&&!pcu->owned_objectives.empty(),"photo_univ_02 missing");
@@ -225,10 +331,10 @@ int main(int argc, char** argv){try{
                             spot->killed_it_groups.front().point_requirement==1500,"retail Planter Madness score targets are wrong");
                     ObjectiveRuntime s(*spot);
                     auto combo=known();combo.in_sequence=true;combo.position=centre(*spot,"ots_dwtn_01_spotvolume_01");s.update(combo);
-                    combo.in_sequence=false;combo.sequence_completed=true;combo.values["ObjectivePoints.GetFinishedSequenceScore"]=1499;
+                    combo.in_sequence=false;combo.sequence_completed=true;combo.sequence_score=1499;
                     s.update(combo);
                     require(s.group_complete()&&!s.killed_it_complete(),"Planter Madness awarded the wrong result below 1500");
-                    s.reset();combo.values["ObjectivePoints.GetFinishedSequenceScore"]=1500;
+                    s.reset();combo.sequence_score=1500;
                     combo.in_sequence=true;combo.sequence_completed=false;s.update(combo);
                     combo.in_sequence=false;combo.sequence_completed=true;s.update(combo);
                     require(s.killed_it_complete(),"Planter Madness did not Kill It at 1500");
@@ -249,5 +355,5 @@ int main(int argc, char** argv){try{
                 require(volume,"teleport entry volume unsupported");}
         }
     }
-    std::cout<<"PASS: persistent/reset vars; missing telemetry rollback; unknown APIs; instruction bound; rotated volumes; exact64-bit GUIDs; entry edges; missing volumes; boolean contract.\n";return 0;
+    std::cout<<"PASS: persistent/reset vars; the objectives' own events, scores, masters, bails and unique tricks; unknown APIs; instruction bound; rotated volumes; exact64-bit GUIDs; entry edges; missing volumes; ValueOnError.\n";return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

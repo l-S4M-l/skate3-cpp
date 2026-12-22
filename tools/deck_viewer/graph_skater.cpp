@@ -2246,6 +2246,7 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
         g.heading_adjust_2740 = I.heading_adjust_factor;
         g.pumping_absorption_56 = I.pumping.absorption;
         g.pump_acceleration = I.pumping.pump_acceleration;
+        g.intentional_pumping = I.pumping.intentional_pumping != 0;
         g.flags_2468 = I.processed.flags_2468;
         g.flags_2472 = I.processed.flags_2472;
         g.flags_2476 = I.processed.flags_2476;

@@ -26,6 +26,12 @@
 // complete the owned objectives one by one, answer the end dialog with Continue. One row per challenge (--tsv: tab
 // separated: id, family, district, vault, graph, outcome, end state, frames, script errors) and a summary; exit 1 when a
 // challenge with a sign-up does not end Owned / Killed.
+//
+//   skate3_challenge_bridge_check <game data folder> --scripts [--no-dlc]
+//
+// Every objective, hint, failure and points script of the catalogue on a scripted run that visits the challenge's volumes and has
+// every kind of event in it (a sequence, tricks, a grind, an air, a manual, a bail, markers). Lists what a script could not ask
+// or do; exit 1 when that is not one of the known retail mistakes.
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
@@ -121,6 +127,67 @@ int main(int argc, char** argv) try {
     catalog_options.game_data = data;
     catalog_options.dlc_bigs = packs;
     const auto catalog = challenge::build_retail_catalog(db, catalog_options);
+    if (id == "--scripts") {
+        std::map<std::string, std::set<std::string>> problems; // error -> the scripts
+        std::size_t scripts = 0;
+        auto* const out = std::cout.rdbuf();
+        for (const auto& m : catalog.missions) {
+            for (const auto& o : m.objectives) scripts += 1 + o.hints.size() + o.failures.size() + !o.points_valid.empty();
+            std::ostringstream log;
+            std::cout.rdbuf(log.rdbuf());
+            try {
+                viewer::host::MissionHost host(catalog, std::filesystem::path{}, m.id, m.district, true, false);
+                if (host.restart(m.id)) {
+                    host.set_retail_graph(true); // nothing ends the challenge
+                    host.set_leader_telemetry(5.f, 5.f);
+                    host.set_native_host([](std::string_view api, const auto&) -> std::optional<missions::NativeValue> { // the live park's (main.cpp)
+                        if (api.starts_with("Terrain.") || api.starts_with("ObjectDropper.")) return missions::NativeValue{1.0};
+                        return std::nullopt;
+                    });
+                    std::vector<missions::Point> places(1, m.start ? missions::Point{(*m.start)[12], (*m.start)[13], (*m.start)[14]} : missions::Point{});
+                    for (const auto& volume : m.volumes) places.push_back(volume.center);
+                    const missions::Frame::Trick trick{"fs_kickflip", {"fliptricks", "grinds", "fsgrabs", "multi_trick", "ground_tricks", "manuals"}};
+                    constexpr int phases = 14;
+                    for (int tick = 1; tick <= phases * static_cast<int>(places.size() + 2); ++tick) {
+                        const int phase = tick % phases;
+                        viewer::host::GameplayTelemetry t;
+                        t.tick = static_cast<std::uint64_t>(tick);
+                        t.in_sequence = phase >= 1 && phase <= 7;
+                        t.on_ground = phase < 4 || phase > 5;
+                        t.in_air = !t.on_ground;
+                        t.grinding = phase == 2;
+                        t.manualing = phase == 6;
+                        t.manual_time = t.manual_length = 5;
+                        t.speed = 5;
+                        if (phase == 2) t.events.begun_tricks = {trick.name}, t.events.begun_trick_groups = trick.groups;
+                        if (phase == 3) t.events.tricks = {trick}, t.events.grind_length = 20.f, t.events.pushes = 1, t.events.pump = 1.f;
+                        if (phase == 6) t.events.air_finished = t.events.air_landed = true, t.events.air_height = 5, t.events.air_spin_degrees = 360, t.events.air_body_flips = 1;
+                        if (phase == 8) t.events.sequence_completed = true, t.events.sequence_points = 50000;
+                        t.wiping_out = phase >= 9 && phase <= 11;
+                        if (t.wiping_out) t.bail.emplace().scoring = phase < 11, t.bail->score = 500000, t.bail->seconds = 9, t.bail->tweak = 0, t.bail->bones.fill(4), t.events.push_off = 1.f;
+                        if (phase == 12) host.note_session_marker_set();
+                        if (phase == 13) host.note_session_marker_used();
+                        auto* objectives = host.objective_runtime();
+                        for (std::size_t group = 0; group < objectives->group_count(); ++group)
+                            for (std::size_t place = 0; place < objectives->group_size(group); ++place) objectives->set_group_status(group, place, missions::ObjectiveStatus::active);
+                        host.step(places[static_cast<std::size_t>(tick / phases) % places.size()], static_cast<std::uint64_t>(tick), &t);
+                        for (const auto& result : host.objective_results())
+                            if (!result.error.empty()) problems[(result.value ? "script: " : "PORT: ") + result.error].insert(result.objective.starts_with(m.id) ? result.objective : m.id + " " + result.objective);
+                    }
+                }
+            } catch (const std::exception& error) {
+                problems[std::string("exception: ") + error.what()].insert(m.id);
+            }
+            std::cout.rdbuf(out);
+        }
+        for (const auto& [error, who] : problems) {
+            std::cout << error << "  [" << who.size() << "]";
+            for (const auto& name : who) std::cout << ' ' << name;
+            std::cout << std::endl;
+        }
+        std::cout << "OBJECTIVE_SCRIPTS " << catalog.missions.size() << " challenges, " << scripts << " scripts, " << problems.size() << " different problems" << std::endl;
+        return problems.empty() ? 0 : 1;
+    }
     if (id == "--all") {
         bool tsv = false;
         for (int i = 3; i < argc; ++i) tsv = tsv || std::string(argv[i]) == "--tsv";
@@ -187,7 +254,7 @@ int main(int argc, char** argv) try {
                         if (auto* objectives = host.objective_runtime(); objectives && bridge.running() && !bridge.pinned(0) && frame - last_force >= 30 && answer_at < 0)
                             for (std::size_t group = 0; group < objectives->group_count() && frame - last_force >= 30; ++group) {
                                 if (group > 0 && frame - last_force < 600) break;
-                                for (const auto index : objectives->group_objectives(group))
+                                for (std::size_t index = 0; index < objectives->group_size(group); ++index)
                                     if (objectives->group_status(group, index) != missions::ObjectiveStatus::complete) {
                                         if (m.family.find("own_the_spot") != std::string::npos && objectives->group_points(0) < 1000000.0) objectives->add_group_points(0, 1000000.0); // a score challenge: a Kill It score first
                                         objectives->set_group_status(group, index, missions::ObjectiveStatus::complete);
@@ -325,7 +392,7 @@ int main(int argc, char** argv) try {
             // Only while the player skates (a pinned player is waiting for a turn or a countdown).
             if (auto* objectives = host.objective_runtime(); landed && objectives && bridge.running() && !bridge.pinned(0)) {
                 bridge.test_sequence(*landed);
-                for (const auto index : objectives->group_objectives(0)) {
+                for (std::size_t index = 0; index < objectives->group_size(0); ++index) {
                     if (objectives->group_status(0, index) == missions::ObjectiveStatus::complete) continue;
                     objectives->set_group_status(0, index, missions::ObjectiveStatus::complete);
                     std::cout << "CHALLENGE_BRIDGE [" << frame << "] the player lands a sequence: " << *landed << std::endl;
@@ -342,7 +409,7 @@ int main(int argc, char** argv) try {
                 continue;
             }
             bool done = false;
-            for (const auto index : objectives->group_objectives(group)) {
+            for (std::size_t index = 0; index < objectives->group_size(group); ++index) {
                 if (objectives->group_status(group, index) == missions::ObjectiveStatus::complete) continue;
                 objectives->set_group_status(group, index, missions::ObjectiveStatus::complete);
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] force objective " << index << " of group " << group << '\n';

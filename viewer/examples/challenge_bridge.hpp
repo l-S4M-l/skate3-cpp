@@ -623,8 +623,10 @@ public:
         if (n == "Pause.UnpauseSimulation") { sim_paused_ = false; return; }
         if (n == "Pause.DisablePauseMenuAndBackpack") { pause_menu_ = false; return; }
         if (n == "Pause.EnablePauseMenuAndBackpack") { pause_menu_ = true; return; }
-        if (n == "Objectives.PresentationEvent") { // (objective, source, type, arg1, arg2): an activation event or a hint
-            host_.push_presentation(text(r, 0), text(r, 1), missions::PresentationEvent{static_cast<std::uint32_t>(integer(r, 2)), text(r, 3), text(r, 4)});
+        if (n == "Objectives.PresentationGroup") { // (objective, source, then type, arg1, arg2 per event): what an objective started
+            std::vector<missions::PresentationEvent> events;
+            for (std::size_t at = 2; at + 2 < r.args.size(); at += 3) events.push_back({static_cast<std::uint32_t>(integer(r, at)), text(r, at + 1), text(r, at + 2)});
+            host_.push_presentation(text(r, 0), text(r, 1), std::move(events));
             return;
         }
         note(n);
@@ -706,8 +708,8 @@ public:
             const int type = completion_type ? completion_type(text(r, 0)) : 0;
             return challenge::Value{static_cast<float>(type == 1 ? 0 : type == 2 ? 1 : 2)};
         }
-        if (r.name == "Challenge.IsReplayingChallenge" || r.name == "Objectives.IsTrackedUniqueTrickGroup" || r.name == "ChallengeAsset.IsChallengeAssetLoadComplete")
-            return std::nullopt; // the natives' own answers with nothing there (false / false / true)
+        if (r.name == "Challenge.IsReplayingChallenge" || r.name == "ChallengeAsset.IsChallengeAssetLoadComplete")
+            return std::nullopt; // the natives' own answers with nothing there (false / true)
         if (unanswered_.insert(r.name).second) std::cout << "CHALLENGE_HOST not answered: " << r.name << std::endl;
         return std::nullopt;
     }
@@ -1574,11 +1576,6 @@ private:
         if (!activity_) return stop();
         if (host_.objective_runtime() != adopted_) adopt();
         // ---- the game's messages ----
-        // cMsgWipeout {PlayerID, IsAPhysicsTeleport} (7BC66040): the local player bailed.
-        const bool wiping = host_.wiping();
-        if (wiping && !was_wiping_)
-            runtime_.post(challenge::Message{challenge::hash32("cMsgWipeout"), {{"PlayerID", 0.f}, {"IsAPhysicsTeleport", false}}});
-        was_wiping_ = wiping;
         // The player's scoring events (the simulation's messages; fields as the exporters name them). cMsgSequenceComplete's
         // Wipedout and every UsedSessionMarker are booleans (the scripts test them for truth); cMsgAirCompleted's and
         // cMsgGrindCompleted's Wipedout is a NUMBER (contest_shared tests `== 0`, skate `== 1`).
@@ -1586,7 +1583,7 @@ private:
         const float sim_frame = static_cast<float>(runtime_.frame());
         if (feed.sequence_begin) runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", 0.f}}});
         if (feed.air_completed)
-            runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
+            runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", 0.f}, {"Wipedout", feed.air_wiped ? 1.f : 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
         if (feed.grind_completed)
             runtime_.post(challenge::Message{challenge::hash32("cMsgGrindCompleted"),
                                              {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", feed.grind_length}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
@@ -1594,7 +1591,7 @@ private:
         // accumulation and simultaneous-trick graphs read them while handling the objective message of the same tick).
         if (feed.sequence_begin) { sequence_grind_ = 0.f; sequence_grinds_ = sequence_airs_ = 0; sequence_groups_.clear(); }
         if (feed.grind_completed) ++sequence_grinds_;
-        if (feed.air_completed) { ++sequence_airs_; last_air_height_ = feed.air_height; last_air_distance_ = feed.air_distance; }
+        if (feed.air_completed && !feed.air_wiped) { ++sequence_airs_; last_air_height_ = feed.air_height; last_air_distance_ = feed.air_distance; }
         for (auto group : feed.trick_groups) {
             for (auto& c : group) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             ++sequence_groups_[group];
@@ -1607,6 +1604,11 @@ private:
                                               {"TotalTrickCount", static_cast<float>(feed.sequence_tricks)}, {"StoredTrickCount", static_cast<float>(feed.sequence_tricks)},
                                               {"Wipedout", feed.sequence_wiped}, {"UsedSessionMarker", false}, {"StartSimGameTick", sim_frame}}});
         if (feed.wipeout_over) runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", 0.f}}});
+        // cMsgWipeout {PlayerID, IsAPhysicsTeleport} (7BC66040): the local player bailed; after the sequence it lost (sender 82DF0878).
+        const bool wiping = host_.wiping();
+        if (wiping && !was_wiping_)
+            runtime_.post(challenge::Message{challenge::hash32("cMsgWipeout"), {{"PlayerID", 0.f}, {"IsAPhysicsTeleport", false}}});
+        was_wiping_ = wiping;
         if (feed.set_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgSetMarker"), {{"PlayerID", 0.f}}});
         if (feed.use_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgUseMarker"), {{"PlayerID", 0.f}}});
         // cMsgTriggerEnterCollision / cMsgTriggerExitCollision {VolumeID, PlayerID}: the leader (AI 1) reaching FTLEndVolume, the

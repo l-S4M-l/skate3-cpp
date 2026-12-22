@@ -259,6 +259,7 @@ struct ScoreState {
     float hud_sequence_score = 0;         // (int)sequence + (int)trick, as TU3's integer HUD sum
     float pre_multiplied_hud_score = 0;
     int session_points = 0, line_points_int = 0, sequence_points = 0, trick_points = 0, hud_points = 0, finished_sequence_points = 0;
+    int points_awarded = 0; // +136 (82DA6630): how much the sequence, or its bank, is above the tick's start (cMsgPointsAwarded)
     // ==== clean bonus HUD (port only, research/SCORE_PARITY_CLIPS.md Round 8) ==== the trick HUD's active number and line
     // score for this tick. Normally pre_multiplied_hud_score (TU3's Scoring2 +0x24: the combo times the multiplier in play,
     // what the HUD shows; Round 10) / line_points_int. On a tick where the landed air's reward (clean x1.1,

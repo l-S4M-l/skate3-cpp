@@ -5070,7 +5070,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             try { hom_bonus = viewer::hom::BailBonus::load(*options.game_big_dir / "db.big"); }
             catch (const std::exception& error) { std::cerr << "HoM bail bonus unavailable: " << error.what() << '\n'; }
         }
-        struct HomWipe { std::uint64_t tick = ~0ull; bool over = false, countdown = false, teleport = false; float response = 0.f; std::optional<bool> airborne; } hom_wipe;
+        struct HomWipe { std::uint64_t tick = ~0ull; bool over = false, countdown = false, teleport = false; float response = 0.f; std::optional<bool> airborne; std::optional<float> push_off; } hom_wipe;
+        bool mission_bail_scoring=false; // ==== career story ==== the bail was scored on the last tick (the objectives see it once more when it is over)
         std::array<float,2> hom_gesture{}; // PhysOut Trick wipeout gesture X / Y of the latest tick (Processed2916 / 2920), the body tweaks' input
         bool hom_camera_slowmo=false; // the camera subject's IsBrokenBoneSlowMo (Skate 2 port publication.rs: output +200 > 0 and bit 4)
         gs::ScoreFeed score_feed; // TU3 ScoreModule port (research/SCORING_1TO1.md); replaces trick_feed's provisional scoring
@@ -9487,22 +9488,34 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     player_at={f(hips[12]),f(hips[13])-0.921f,f(hips[14])};}
                 viewer::host::GameplayTelemetry telemetry; // ==== scoring ==== objective inputs from the Score2 module
                 if(score_feed.loaded()){
-                    const auto& t=score_feed.telemetry();
+                    const auto& t=score_feed.telemetry();auto& e=telemetry.events;
                     telemetry.tick=static_cast<std::uint64_t>(score_feed.module().tick());
-                    telemetry.in_sequence=t.in_sequence;telemetry.sequence_completed=t.sequence_completed;telemetry.wiping_out=t.wiping_out;telemetry.went_off_board=t.went_off_board;
-                    for(const auto& trick:t.tricks_completed)telemetry.completed_trick_groups.push_back(score_feed.trick_groups().of(trick));
-                    telemetry.completed_tricks=t.tricks_completed;
-                    telemetry.begun_tricks.insert(t.tricks_begun.begin(),t.tricks_begun.end());
-                    for(const auto& trick:t.tricks_begun){
-                        const auto groups=score_feed.trick_groups().of(trick);
-                        telemetry.begun_trick_groups.insert(groups.begin(),groups.end());
+                    telemetry.in_sequence=t.in_sequence;telemetry.wiping_out=t.wiping_out;telemetry.off_board=t.off_board;telemetry.on_ground=t.on_ground;telemetry.in_air=t.in_air;
+                    telemetry.grinding=t.grinding;telemetry.manualing=t.manualing;telemetry.nose_manual=t.nose_manual;
+                    telemetry.manual_length=t.manual_length;telemetry.manual_time=t.manual_time;telemetry.current_spin_degrees=t.current_spin_degrees;
+                    telemetry.riding_fakie=t.riding_fakie;telemetry.riding_switch=t.riding_switch;telemetry.regular_stance=t.regular_stance;telemetry.last_pump_by_player=t.last_pump_by_player;
+                    telemetry.speed=std::hypot(f(b[8]),f(b[9]),f(b[10]));
+                    if(publication.air_443)telemetry.time_to_grind=publication.air_184;
+                    if(const auto& pad=tick_pads[tick_device<tick_pads.size()?tick_device:0]){
+                        const auto stick=[](std::int16_t v){return (std::max)(-1.f,static_cast<float>(v)/32767.f);};
+                        telemetry.pad={static_cast<float>(pad->left_trigger)/255.f,static_cast<float>(pad->right_trigger)/255.f,{stick(pad->left_x),stick(pad->left_y)},{stick(pad->right_x),stick(pad->right_y)}};}
+                    const bool wipe_known=hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.ticks(); // the wipeout fill runs later in the tick: the latest one
+                    telemetry.wipeout_over=t.wiping_out&&wipeout&&(wipeout->state.over||(wipe_known&&(hom_wipe.countdown||hom_wipe.teleport)));
+                    if(hom_bonus){ // the Hall of Meat scorer's bail
+                        const bool scoring=hom_bonus->wiping(),was_scoring=std::exchange(mission_bail_scoring,scoring);
+                        if(scoring||was_scoring){
+                            auto& bail=telemetry.bail.emplace();bail.scoring=scoring;bail.tweak=hom_bonus->current_tweak();bail.seconds=hom_bonus->metrics().values[3];
+                            bail.score=static_cast<float>(hom_bonus->bonus());if(wipe_known)e.push_off=hom_wipe.push_off;
+                            if(const auto damage=stats_feed.bail_result()){bail.score+=static_cast<float>(damage->score);
+                                for(std::size_t i=0;i<bail.bones.size();++i)bail.bones[i]=static_cast<int>(damage->levels[i]);}
+                        }
                     }
-                    telemetry.in_air=t.in_air;telemetry.riding_fakie=camera_fakie;
-                    if(wipeout)telemetry.wipeout_over=telemetry.wiping_out&&wipeout->state.over; // PhysOut WipeoutOver (Skeleton+599)
-                    telemetry.off_board=t.off_board;telemetry.on_ground=t.on_ground;telemetry.grinding=t.grinding;telemetry.manualing=t.manualing;telemetry.nose_manual=t.nose_manual;
-                    telemetry.manual_length=t.manual_length;telemetry.manual_time=t.manual_time;telemetry.grind_length=t.grind_length;telemetry.current_spin_degrees=t.current_spin_degrees;
-                    telemetry.grind_finished_length=t.grind_finished_length;telemetry.sequence_points=t.sequence_points;
-                    telemetry.air_finished=t.air_finished;telemetry.air_spin_degrees=t.air_spin_degrees;telemetry.air_height=t.air_height;telemetry.air_body_flips=t.air_body_flips;
+                    e.sequence_completed=t.sequence_completed;e.sequence_lost=t.sequence_lost;e.sequence_points=t.sequence_points.value_or(0.f);e.sequence_tricks=t.sequence_tricks;
+                    e.points_awarded=static_cast<float>(t.points_awarded);e.went_off_board=t.went_off_board;e.pushes=audio_push_contact?1:0;e.pump=t.pump;
+                    for(const auto& trick:t.tricks_completed)e.tricks.push_back({trick,score_feed.trick_groups().of(trick)});
+                    for(const auto& trick:t.tricks_begun){e.begun_tricks.insert(trick);const auto groups=score_feed.trick_groups().of(trick);e.begun_trick_groups.insert(groups.begin(),groups.end());}
+                    e.grind_length=t.grind_finished_length;
+                    e.air_finished=t.air_finished;e.air_landed=t.air_landed;e.air_spin_degrees=t.air_spin_degrees;e.air_height=t.air_height;e.air_body_flips=t.air_body_flips;
                 }
                 { // ==== mission DMOs ==== the active challenge's placed retail props (tDMOData of its missions.big group; private/missions/mission-dmos.tsv
                   // from tools/mission_data/export_mission_dmos.py; research/MISSION_DMOS.md). PROVISIONAL scope: present while the challenge is active.
@@ -10161,7 +10174,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                       // the world with normal.y > 0.33 (S2 bone order: bones 0..22 = parts 1..23, 23 = part 1's and 24 = part 23's specific
                       // contact; INFERRED: a contact this tick = a force above 0)
                         hom_wipe.tick=lab.ticks();hom_wipe.over=w.over_599;hom_wipe.response=w.response_strength_580;
-                        hom_wipe.countdown=w.teleport_countdown_68;hom_wipe.teleport=w.request_teleport_69;
+                        hom_wipe.countdown=w.teleport_countdown_68;hom_wipe.teleport=w.request_teleport_69;hom_wipe.push_off=w.response_change_588;
                         bool airborne=true;
                         for(std::size_t i=0;i<25;++i){const std::size_t part=i==23?1u:i==24?23u:i+1u;const auto& c=o.feedback.bones[part];const bool sub=i>=23;
                             if((sub?c.specific_force:c.force)>0.f&&(sub?c.specific_normal:c.normal)[1]>std::bit_cast<float>(0x3EA8F5C3u))airborne=false;}

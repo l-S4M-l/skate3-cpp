@@ -191,6 +191,11 @@ struct Keys {
         activation_events = 0xE73C9CF0F75A6FCDull,                       // accessor 0x82C5F9E8
         hint_objectives = 0xECAEB8E619A68AF3ull,                         // cChallengeObjective ctor 0x82C726E8
         hint_events = 0xBD96B775B855E129ull, failure_objectives = 0x40D40861DD9A6CC6ull, // Num_FailureObjectives 0x82C5FB90
+        event_failures = 0xB69AF085F7A6D275ull,                          // failures with events of their own (challenge_failure_objective records)
+        objective_triggers = 0xD4965ED3BD43EC44ull,                      // 14 bools: missions::objective_trigger
+        points_valid = 0x41CBF3F0889DE6B3ull, master_objective = 0xBC7D59ECBB20868Dull,
+        completion_events = 0xD404BA3319E2C389ull, failure_events = 0x607EC72F932997C1ull,
+        reset_on_wipeout = 0x59F6A63F5900A8C9ull, unique_trick_group = 0x70DB0D8920D16EFEull, // local data
         signup_extent = 0x8022BA64CB8E431Dull,                           // 82D54110 -> GenerateLocationActivityBBox
         camera_enabled = 0xA972EAEFC6C106B6ull, camera_location = 0xB4F74CB7A94FC13Bull, camera_direction = 0xD94A3802549310F3ull,
         camera_fov = 0x9BAF23F097645AB2ull, objective_flow = 0xCE53161A0E754F51ull, // tObjectiveFlow {type, count}, getter 82C5FEE0
@@ -1403,6 +1408,10 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.reset_ai_lines_on_bail = flag("ResetAILinesOnBail");
     m.reset_ai_lines_on_session_marker = flag("ResetAILinesOnPlayerUseSessionMarker");
     m.reset_objectives_on_session_marker = flag("ResetObjectivesOnPlayerUseSessionMarker");
+    m.reset_objectives_on_wipeout = number_of(local_field(Keys::reset_on_wipeout)).is_true();
+    if (const auto f = local_field(Keys::unique_trick_group); f && !f.value->array)
+        if (const auto ref = typed_ref(*f.value, f.value->raw); ref && ref->key)
+            if (const int r = model.target(ref->cls, ref->key, f.owner, ref->vault, scope); r >= 0) m.unique_trick_group = model.row_name(r);
     const auto local_text = [&](std::string_view name) { return text_of(local_field(attrib_hash64(name))); };
     m.central_complete = local_text("CentralMessageHALIDChallengeComplete");
     m.central_failed = local_text("CentralMessageHALIDChallengeFailed");
@@ -1622,7 +1631,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     {
         std::set<std::uint64_t> script_ids;
         for (const int r : records) {
-            const std::string source = objective_source(model.field(r, Keys::objective_def, scope));
+            const std::string source = objective_source(model.field(r, Keys::objective_def, scope)) + objective_source(model.field(r, Keys::points_valid, scope));
             for (std::size_t at = 0; at < source.size(); ++at) {
                 if (source[at] != '"' && source[at] != '\'') continue;
                 std::size_t end = at + 1;
@@ -1720,6 +1729,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             const auto n = number_of(row_type);
             if (!n.is_int() || n.value < 0 || n.value > 32767) warn(m.id + "/" + o.name + ": Invalid objective HUD row Int16");
             o.checkbox_row = !n.is_int() || n.value <= 1;
+            if (!o.checkbox_row) o.fraction_total = static_cast<int>(n.value);
         }
         // RECOVERED schema type: eTriggerActivationMode; mode 5 has sequence-begin/complete behaviour
         if (const auto mode = model.field(r, Keys::activation_mode, scope); mode && !mode.value->array && mode.value->raw.size() >= 4)
@@ -1817,7 +1827,14 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // DisplayInHUD. The Python bundle never has it when the export names the field (see retail_catalog.hpp).
         if (const auto shown = number_of(model.field(r, Keys::display_in_hud, scope)); shown.kind == Number::boolean) o.display_in_hud = shown.is_true();
         o.hints_first = number_of(model.field(r, Keys::hints_first, scope)).is_true();
+        o.master = number_of(model.field(r, Keys::master_objective, scope)).is_true();
+        o.points_valid = objective_source(model.field(r, Keys::points_valid, scope));
+        o.triggers = 0;
+        if (const auto f = model.field(r, Keys::objective_triggers, scope); f && !f.value->array)
+            for (std::size_t bit = 0; bit < 14 && bit < f.value->raw.size(); ++bit) *o.triggers |= std::uint32_t(f.value->raw[bit] != 0) << bit;
         o.activation_events = events(model.field(r, Keys::activation_events, scope));
+        o.completion_events = events(model.field(r, Keys::completion_events, scope));
+        o.failure_events = events(model.field(r, Keys::failure_events, scope));
         std::size_t unresolved = 0;
         for (const auto key : ref_keys(model.field(r, Keys::hint_objectives, scope))) {
             const auto f = failures.find(key);
@@ -1832,6 +1849,17 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             o.hints.push_back(std::move(hint));
         }
         if (unresolved) warn(m.id + ": Hint objective unresolved " + o.name);
+        for (const auto key : ref_keys(model.field(r, Keys::event_failures, scope))) {
+            const auto f = failures.find(key);
+            if (f == failures.end()) {
+                warn(m.id + ": Failure objective unresolved " + o.name);
+                continue;
+            }
+            const auto definition = model.field(f->second, Keys::objective_def, scope);
+            missions::Objective::Failure failure{model.row_name(f->second), objective_source(definition), {}, true, events(model.field(f->second, Keys::hint_events, scope))};
+            if (definition && definition.value->type == k.t_objective_def && definition.value->raw.size() >= 20) failure.text = heap_string(definition.value->heap, be32(definition.value->raw, 12));
+            o.failures.push_back(std::move(failure));
+        }
         // FailureObjectives: inline script handlers; slot 12 is the failure text GetObjectiveFailureHALText returns
         if (const auto f = model.field(r, Keys::failure_objectives, scope); f && f.value->array) {
             std::size_t n = 0;
