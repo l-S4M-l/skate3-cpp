@@ -1,3 +1,31 @@
+BUG FIXES FROM THE COMMUNITY EDITION'S REVIEW (2026-12-22, branch `ce-review-fixes` from dc0d46d6, merged into cpp main,
+  not pushed, in no playtest or release; user: "merge it, then push the relavant
+  ones to skate cpp"). CE side: `self-review-dec22` 79b512c6.
+- Draw order: a parked car's tyre (a blended map surface) let a board or skater behind it show through. Now map opaque -> props -> the
+  characters' opaque parts -> the map blends behind the skater's middle -> his blended parts (hair, decals) -> the map blends wholly nearer
+  than him (sort_blend_triangles, BlendTriangle::reach, FrameParams::skater_middle, map.frag drops alpha-0 pixels). No hair core as in the
+  CE: TU3's second hair pass writes depth only. GPU_PASSES sorts its marks by time. Limit: one split for all, by the player.
+- skate.Park: "apply to all" keeps its popup, Yes / No / Undo and the picked group; it has its Undo step with a fresh piece in hand too.
+- Names in another alphabet (io/plain_name.hpp): such a pad profile or map is left out of its list, an ISO / title update / DLC is named in
+  the messages, and a GAME FOLDER with such a name stops the start with "move the game to another folder" (prepare()).
+- Return spots (skater_spot() in main.cpp): Edit Skater, Call Skater, the trick guide, Play Mode, leaving Party Play and the park editor take
+  the skater's own spot; the board is hidden 1000 m up once he is 30 m from it. Go To Marker after the park editor uses the new marker.
+  A reload in place no longer carries the last trip's --mission-inspect (it put him back at the trip's destination).
+- Last position: kept in a district reached by a trip too (FreePlaySession::test_placement: only a run STARTED with --mission-inspect is a test).
+- Replay recorder: a reset under a menu stopped the recording until the game's clock passed the old one; time under the object dropper is a cut;
+  a reused menu starts a new recording.
+- Typing: a controller profile on the PC keyboard holds nothing while a name / code is typed, nor until its keys are let go (pad_typing).
+- Checked: ctest 227 / 227 (-E world_query_candidate); graphics validation 0 messages at University, a parked car in DownTown and StartPark's
+  dropper; University and DownTown starts pixel-equal to dc0d46d6. In the game, old exe next to new: DownTown's
+  parked car hides the leg and the board behind its tyre; the skater on glass is pixel-equal; "apply to all" on a style: main closes the menu
+  with no popup and stays in mode 6, the branch shows the popup, Yes goes back to Properties, No keeps the list and a second try works; Edit
+  Skater after a bail returns to him (main: to the board, 1.6 m off) and after a walk to the ground (main: 0.7 m above it).
+- Not checked: by hand; a board left more than 30 m behind (the spot no longer depends on the board); Undo after a colour "apply to all";
+  a real PC whose code page lacks the letters; the keyboard profile's Enter in the game (read only).
+- Not brought over from the CE (older fixes cpp still lacks, the user's call): the object dropper with the board not in hand and its opening
+  sound (fcc07fd8), the object HUD while grabbing a prop (0118fe87), Go To Marker after a hand plant (a4879572), slow-walk mount in fakie
+  (d1dba833), Party Play Hawaii Five-Up's black screen (21a65b3e), the marker lost after Edit Skater (b85a7fdb), replay sound (62053f05).
+
 PHYSICS PARITY WITH THE REAL GAME (2026-12-22, from the Community Edition 98b6dd1e, 0b367a57, d168d94f, 56d66c0d; branch `physics-parity`,
   branch and worktree deleted after the merge; user: "Yes, cpp too"). Merged into cpp main, not pushed, in no playtest or release.
 - What and the numbers: research/PHYSICS_PARITY.md. Trucks driven by last tick's targets, the first of two flicks' GestureSpeed kept, the last
