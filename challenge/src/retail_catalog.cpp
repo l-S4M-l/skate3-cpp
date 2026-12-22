@@ -1846,6 +1846,10 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             }
         }
     }
+    if (info.template_name.find("s_k_a_t_e") != std::string::npos || info.template_name.find("1ups") != std::string::npos) {
+        const auto competitors = model.field(g, attrib_hash64("Competitors"), scope);
+        m.party_event = !competitors || !competitors.value->array || !competitors.value->array->count;
+    }
     m.lot_activity_keys = ref_keys(model.field(g, attrib_hash64("OnlineFreeSkateActivities"), scope));
     if (const auto parent = model.field(g, std::uint64_t{0x9233A3E52805D3FCull}, scope); parent && !parent.value->array)
         m.lot_parent_key = ref_key(*parent.value, parent.value->raw);

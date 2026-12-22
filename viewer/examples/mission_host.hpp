@@ -271,12 +271,13 @@ public:
     }
     bool retail_career()const{return retail_career_.has_value();}
     static bool graph_startable(const missions::Mission& m){
+        if(m.party_event)return false; // S.K.A.T.E. and the 1-Ups without an opponent: Party Play / online only
         // (no rule on the `_ol` names: race_dwtn_03_ol is a member of the career's `race` group, the last race needs it; the
         // other online variants are never made available by the career)
         std::string family=m.family;
         if(family.starts_with("dlc_"))if(const auto pack=family.find('_',4);pack!=std::string::npos)family=family.substr(pack+1); // dlc_<pack>_<family>
         for(const char* name:{"films","photos","anywhere_photos","anywhere_films","follow_the_leaders","tutorial","hall_of_meats","own_the_spots","races","street","vert","demos",
-                              "1ups","dominations","own_the_lots"})if(family==name)return true; // S.K.A.T.E. records are Party Play events: no career graph ever activates one
+                              "1ups","dominations","own_the_lots"})if(family==name)return true;
         return false;
     }
     bool career_available(std::string_view id)const{

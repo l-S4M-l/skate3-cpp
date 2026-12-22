@@ -20,13 +20,15 @@
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
 //
-//   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv]
+//   skate3_challenge_bridge_check <game data folder> --all [--family TEXT] [--frames N] [--no-dlc] [--tsv]
 //
-// Every challenge of the retail catalogue, each on a fresh host: sign up, accept, let the graph reach its running state,
-// complete the owned objectives one by one, answer the end dialog with Continue. One row per challenge (--tsv: tab
+// Every challenge of the retail catalogue (--family: only the families whose name contains TEXT), each on a fresh host: sign up, accept, let the graph reach its running state,
+// complete the owned objectives one by one, answer the end dialog with Continue. A S.K.A.T.E. or 1-Up without an opponent is a
+// Party Play event: it is played by three auto-players in the party runtime. One row per challenge (--tsv: tab
 // separated: id, family, district, vault, graph, outcome, end state, frames, script errors) and a summary; exit 1 when a
 // challenge with a sign-up does not end Owned / Killed.
 #include "../../viewer/examples/challenge_bridge.hpp"
+#include "skate3/missions/challenge_natives.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
@@ -123,12 +125,18 @@ int main(int argc, char** argv) try {
     const auto catalog = challenge::build_retail_catalog(db, catalog_options);
     if (id == "--all") {
         bool tsv = false;
-        for (int i = 3; i < argc; ++i) tsv = tsv || std::string(argv[i]) == "--tsv";
+        std::string family;
+        for (int i = 3; i < argc; ++i) {
+            tsv = tsv || std::string(argv[i]) == "--tsv";
+            if (std::string(argv[i]) == "--family" && i + 1 < argc) family = argv[i + 1];
+        }
         if (frames == 1800) frames = 3600;
         std::map<std::string, std::size_t> outcomes;
         std::size_t total = 0, bad = 0;
         auto* const out = std::cout.rdbuf();
+        const missions::ChallengeDatabase party(data / "big" / "db.big", packs);
         for (const auto& m : catalog.missions) {
+            if (m.family.find(family) == std::string::npos) continue;
             std::ostringstream log; // the host / graph chatter of one challenge
             std::cout.rdbuf(log.rdbuf());
             std::string outcome = "no sign-up", state, graph, vault;
@@ -136,11 +144,22 @@ int main(int argc, char** argv) try {
             std::size_t errors = 0;
             try {
                 if (const auto records = challenge::find_challenge(db, m.id)) vault = records->definition.vault;
+                const auto event = m.party_event ? party.challenge(m.id) : std::nullopt;
+                if (event) {
+                    const auto played = missions::play_headless(party, *event, 3, 0, 120000);
+                    graph = event->graph;
+                    state = played.state;
+                    used = played.end;
+                    errors = static_cast<std::size_t>(played.errors);
+                    outcome = played.end < 0 ? "running" : !played.places.empty() && played.places.front() == 1 ? "owned" : "abandoned";
+                    outcome += " (Party Play)";
+                    log << played.first_error;
+                }
                 viewer::host::MissionHost host(catalog, std::filesystem::path{}, m.id, m.district, true, false);
                 viewer::host::ChallengeBridge bridge(db, catalog, host, false);
                 // The sign-up poster when the host has one for it; else started as the Challenge Map / an end-screen Retry starts it.
                 bool accepted = false, direct = false;
-                try {
+                if (!event) try {
                     host.map_signup(m.id);
                     accepted = host.accept_selected();
                 } catch (const std::exception&) {

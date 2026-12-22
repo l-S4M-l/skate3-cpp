@@ -134,6 +134,9 @@ struct Mission {
     // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups),
     // not an ObjectivesOwned group: only the retail graph can run such a challenge.
     bool graph_group{};
+    // ==== missions ==== a S.K.A.T.E. or 1-Up whose record names no Competitors: its retail graph needs a second player, so only
+    // Party Play and online run it (no career graph activates one). Run-time catalogue only, not serialized.
+    bool party_event{};
     // ==== career story ==== an Own the Spot's OTSTriggerBoundary (C2A054ABF59E414C): the trigger volume whose first visit
     // discovers the spot (TU3 cChallengeOtsDiscoveryManager 0x8255BD38). Run-time catalogue only, not serialized.
     std::optional<std::uint64_t> spot_trigger_volume_id;
