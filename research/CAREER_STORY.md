@@ -1693,3 +1693,65 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   centre is inside or it overlaps the volume (Volume::overlaps_box, 15-axis SAT). ObjectDropper.Is*SimilarToSelectedItem: dot > 0.999
   on rows 0 / 1, |dy| < 0.15, distance under arg 3 (default 0.1). With these the DIY ramp (lowered with Elevate onto the outlined pad)
   passes hint 5 and places.
+
+## 49. Own the Lot: the rules of each activity (2026-12-22, track own-the-lot)
+
+Which records are played:
+* RECOVERED `freeskate_locations` and the lots (`own_the_lots`) use the graph `freeskate`: one state `initial`, an empty stateenter.
+  `initial` is where they rest in retail; nothing to end.
+* RECOVERED `otl_ind_01_*` is unused retail content: `challenge_global_data/otl_ind_01` and `challenge_local_data/otl_ind_01` exist, a
+  `challenges` record `otl_ind_01` does not (the class a challenge starts from), its activities have no parent field
+  9233A3E52805D3FC and no progression_group / progression_action names it. The script error is the retail script's own
+  `vars.ParentOTLChallenge.OnlineFreeSkateActivities` on nil. `otl_ind_01_simul_01` also has an empty ObjectivesSolo.
+  Of its six activities only `otl_ind_01_accu_01` has a group in missions.big (395 groups): the others have no volumes to play in.
+* INFERRED unused: `otl_dwgh_01` and its five activities (one `*_dwgh_01` record of each mission type in dlc_dwgh). They name the world
+  `dist_dannywaydlc`, no start locator; the pack's playable lots (otl_dwmc_01 / 02) name `dlc_dw_megacompound`. Not in the catalogue.
+* RECOVERED the other 11 survival records name their lot as parent, but no lot's OnlineFreeSkateActivities (ABE749C80E8ADBCE) lists one and
+  no progression record names them: retail never offers them. Their graph is whole, so the port runs it.
+
+Survival (RECOVERED, graph `freeskate_ol_survival`): surviving = moving, on the board and inside one of the SpotVolumes. Every completed
+sequence adds its score; total >= RequiredPoints -> Owned after 2 s. The total goes back to 0 on a wipeout, off the board, more than
+FreeskateTolerance (2 s) outside every spot volume, more than 2 s not moving, or a sequence that completes while
+not moving. Standing still is excused only inside a sequence that is not a manual: `skatermoving` starts the 2 s when
+`IsInManual or not IsInSequence` (its lines 59..68). The challenge clock (TimeLimit) running out ends it as failed. There is no Killed target.
+RequiredPoints / TimeLimit: indu_01/02/03 5000/180, mmcp_01 10000/180, univ_02 3000/240, univ_03 6000/180, univ_04 8000/180, bbx_01 8000/240,
+dwtn_01 3000/300, dwtn_02 6000/240, dwtn_03 8000/180, ind_01 1000/180.
+The port never sent what the graph waits for: cMsgSkaterOnboard / cMsgSkaterOffboard (edges, 82DF1630..16A8), cMsgSkaterMoving {IsMoving}
+(deck speed across 1.2 m/s, 82DF1B88..1C94, constant 821659F4), and did not answer Trick.IsInSequence (8283CAC0) / Trick.IsInManual (8283CBB8).
+
+Points of the others (RECOVERED, graphs `freeskate_ol_*`; none has a Killed target, only Owned / Abandoned):
+* accumulation: the objective is `EnteredVolume(volume)`; a landed sequence that went through the volume adds
+  Trick.GetCompletedSequenceScore; total >= RequiredPoints in TimeLimit -> Owned after 2 s. `otl_indu_03_tag_01` is the one record with
+  FreeskateAccumulationType 2 (Grind_Distance): it adds the sequence's grind metres to 70 in 180 s.
+* gap tag, trick list: each objective ticks once; `allobjectivecomplete` (every one Complete, 82C6F7D8) -> Owned.
+* MasterObjective (BC7D59ECBB20868D, objective +260, loaded 82C73908, its only reader 82C6E5A8): when a master completes, 82C6E5B4..82C6E624
+  sets every other objective of the group to Complete, without an objectivecomplete message for them. So "5 of the 10 gaps" (the `_0`
+  objective of otl_univ_02_tag_01 counts GetTotalNumCompletedObjectives >= 5) wins with five; the port, which never read the field, wanted
+  all ten. 16 records: otl_univ_01/02_tag_01_0, otl_indu_02_tag_01/02/03_0, otl_mmcn_01_tag_01_0, hom_dwtn_05_sp_0, hom_dwtn_07_sp_01/03,
+  hom_univ_08_sp_00/00_b, tut_sksc_01_33, 02_13, 03_10, 04_0, 07_0. ForceObjectiveComplete (82C6F8C0) does not do it.
+* simultaneous trick: a lone skater plays ObjectivesSolo; its score is that sequence's. FreeskateTolerance (2 s) only matters with more.
+* the lot: the shared cleanup counts the siblings not yet completed; the last one gives the lot as Owned.
+  Measured with skate3_progression_run on every lot: all activities but one pay the lot nothing, the last one pays it (5,000 to 30,000
+  board sales by record; the activities themselves pay 0).
+
+When TU3 evaluates an objective (RECOVERED): D4965ED3BD43EC44 is 14 event bytes (matched in 82C6FBB8); byte 1 = a sequence completed, sent by
+82C6DB50 and never after a bail. About 273 lot objectives have only that byte. The port tested them every tick, so an accumulation objective
+completed inside the running sequence and added the score of the one before. The gate and the ResetObjective rule (82C73EB8) are the
+`domination` track's code, taken unchanged. OnSequenceBegin 82C6DA68 also clears the sequence's points and grind lengths.
+
+Natives the lot objectives call that nothing answered, so these activities (and their lots) could not be completed by play:
+Reset.FailAllObjectives 82C64030 -> 82C6F540 (otl_dwtn_03_tag_03), Grind.DidSpecificGrind 82C65A68 (otl_indu_02_tag_01),
+Tricks.GetNumTricksDoneInTrickGroup 82C669F0 (otl_indu_02_list_01), ObjectiveContextual.DidAchievement 82C6C780 (otl_indu_02_gap_04).
+DidAchievement: 82C74738 makes AirOnto = landed on less taken off from, AirOff the reverse, AirOver = passed over less both (enum 82C6A828).
+PROVISIONAL: the port knows only the challenge's own placed props (by catalogue name and footprint), not the entity types of map objects.
+
+Trigger volumes (RECOVERED): AddVolume 82DD7668 files a volume under its authored bounds, the narrow test 82DD8360 -> 82DD8498 uses the oriented
+box; a volume needs both and a difference between them is never rejected. The catalogue dropped a box more than 0.25 m off its bounds, a
+rule of the port. 15 volumes came back: ots_univ_01_spotvolume_01, otl_univ_04_gap_03_gap_1_volume_2, otl_univ_04_trick_01_mega_volume_2 (the
+three of MISSION_SYSTEM_AUDIT.md, whose blockers are closed by this), ots_indu_02_challengeboundary_01, vert_ind_01_round01/02_challengeboundary_01,
+dom_dwtn_03_spot_01/02/03_volume_1, photo_indu_02_spotvolume_01, photo_indu_06_spotvolume_01/02, film_indu_02_spotvolume_13,
+hom_univ_06_drop_volume_1, hom_univ_09_rock_3_volume_1, 1up_univ_04_round_1_volume_3.
+
+How often an objective is polled (RECOVERED, 60 Hz as in the port): Simulation::SimUpdate2 8285A3C0 with update-mask bit 0 (the sim tick,
+8285A3EC) -> 8285A4F0 -> 825523E0 -> cChallengeManager update 82BD0E98 -> each child manager's slot +80 (82BD0EFC), for the objectives
+82C714A8 -> 82C6F998. otl_univ_04_trick_01_5 waits for `DarkCount >= 90` and its comment says 3 seconds: in retail it is 1.5 s.

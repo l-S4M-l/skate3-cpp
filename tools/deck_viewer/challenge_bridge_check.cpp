@@ -11,6 +11,11 @@
 //        [--sequence-every N:SCORE]           such a sequence every N frames while the player is free to skate
 //        [--points FRAME:POINTS] ...          a banked score for the owned group (score challenges: Own the Spot)
 //        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume whose name contains NAME
+//        [--do FRAME:WORD=VALUE,..] ...       the player's own gameplay from that frame on (no objective is forced): speed=M/S,
+//                                             seq / air / grind / manual / bail / offboard = 0|1; and for that tick only:
+//                                             land=POINTS (the sequence ends landed), trick=NAME/GROUP/GROUP.., spin=DEGREES
+//                                             and flips=N (an air ends), grindlen=METRES (a grind ends). guid=N: the ground
+//                                             rail's id; prop=NAME: a placed prop of that name 1 m under the player
 //        [--rider FRAME:ID:NAME] ...          challenge AI skater ID moves into that volume (race opponents)
 //        [--volumes]                          list the challenge's trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
@@ -61,6 +66,7 @@ int main(int argc, char** argv) try {
     int sequence_every = 0;
     float sequence_every_score = 0.f;
     std::map<int, std::string> gotos;
+    std::multimap<int, std::string> plays;
     std::map<int, float> distance_changes;
     std::multimap<int, std::pair<int, std::string>> rider_moves;
     bool list_volumes = false;
@@ -91,6 +97,9 @@ int main(int argc, char** argv) try {
         } else if (arg == "--goto") {
             const auto spec = next();
             if (const auto colon = spec.find(':'); colon != std::string::npos) gotos[std::atoi(spec.c_str())] = spec.substr(colon + 1);
+        } else if (arg == "--do") {
+            const auto spec = next();
+            if (const auto colon = spec.find(':'); colon != std::string::npos) plays.emplace(std::atoi(spec.c_str()), spec.substr(colon + 1));
         } else if (arg == "--rider") {
             const auto spec = next();
             const auto first = spec.find(':');
@@ -282,26 +291,73 @@ int main(int argc, char** argv) try {
     telemetry.on_ground = true;
     std::optional<int> finished;
     std::size_t dialogs = 0, centrals = 0;
+    bool bailed = false;
+    std::optional<viewer::host::MissionWorldView> view; // only when a --do word needs one
     if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
     const auto volume_named = [&](const std::string& part) -> const missions::Volume* {
+        for (const auto& volume : mission->volumes)
+            if (volume.supported && volume.name.ends_with(part)) return &volume; // volume_1 is not volume_11
         for (const auto& volume : mission->volumes)
             if (volume.supported && volume.name.find(part) != std::string::npos) return &volume;
         return nullptr;
     };
     for (int frame = 1; frame <= frames; ++frame) {
         telemetry.tick = static_cast<std::uint64_t>(frame);
-        telemetry.wiping_out = wipeouts.contains(frame);
+        telemetry.wiping_out = bailed || wipeouts.contains(frame);
+        telemetry.sequence_completed = telemetry.air_finished = telemetry.went_off_board = false;
+        telemetry.sequence_points.reset();
+        telemetry.grind_finished_length.reset();
+        telemetry.completed_tricks.clear();
+        telemetry.completed_trick_groups.clear();
+        for (auto [play, last] = plays.equal_range(frame); play != last; ++play) {
+            std::istringstream words(play->second);
+            for (std::string word; std::getline(words, word, ',');) {
+                const auto equals = word.find('=');
+                const std::string key = word.substr(0, equals), text = equals == std::string::npos ? "1" : word.substr(equals + 1);
+                const float value = static_cast<float>(std::atof(text.c_str()));
+                const bool on = value != 0.f;
+                if (key == "speed") telemetry.board_speed = value;
+                else if (key == "seq") telemetry.in_sequence = on;
+                else if (key == "air") telemetry.in_air = on, telemetry.on_ground = !on;
+                else if (key == "grind") telemetry.grinding = on;
+                else if (key == "manual") telemetry.manualing = on;
+                else if (key == "bail") telemetry.wiping_out = bailed = on;
+                else if (key == "offboard") telemetry.went_off_board = on && !telemetry.off_board, telemetry.off_board = on;
+                else if (key == "land") telemetry.sequence_completed = true, telemetry.in_sequence = false, telemetry.sequence_points = value;
+                else if (key == "spin") telemetry.air_finished = true, telemetry.air_spin_degrees = value;
+                else if (key == "flips") telemetry.air_finished = true, telemetry.air_body_flips = static_cast<int>(value);
+                else if (key == "grindlen") telemetry.grind_finished_length = value;
+                else if (key == "guid" || key == "prop") {
+                    if (!view) view.emplace();
+                    if (const auto n = std::strtoull(text.c_str(), nullptr, 10); key == "guid") view->grind_guids = std::array<std::uint64_t, 2>{n, n};
+                    else view->props.push_back({text, at, {at[0] - 1.f, at[1] - 2.f, at[2] - 1.f}, {at[0] + 1.f, at[1] - 1.f, at[2] + 1.f}});
+                }
+                else if (key == "trick") {
+                    std::istringstream names(text);
+                    std::string name;
+                    std::getline(names, name, '/');
+                    telemetry.completed_tricks.push_back(name);
+                    auto& groups = telemetry.completed_trick_groups.emplace_back();
+                    while (std::getline(names, name, '/')) groups.insert(name);
+                } else {
+                    std::cerr << "CHALLENGE_BRIDGE --do: unknown word " << key << std::endl;
+                    return 2;
+                }
+            }
+        }
         if (const auto it = distance_changes.find(frame); it != distance_changes.end()) leader_distance = it->second;
         host.set_leader_telemetry(leader_distance, leader_distance);
         if (arrivals.contains(frame)) host.leader_arrived();
         if (const auto it = gotos.find(frame); it != gotos.end()) {
-            if (const auto* volume = volume_named(it->second)) {
+            if (it->second == "away") { // out of every volume
+                at[1] += 500.f;
+            } else if (const auto* volume = volume_named(it->second)) {
                 at = volume->center;
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] player moved into " << volume->name << std::endl;
             } else {
-                std::cout << "CHALLENGE_BRIDGE [" << frame << "] no box volume named *" << it->second << "*" << std::endl;
+                throw std::runtime_error("no box volume named *" + it->second + "*");
             }
         }
         const auto moves = rider_moves.equal_range(frame);
@@ -354,6 +410,7 @@ int main(int argc, char** argv) try {
         if (const auto it = choices.find(frame); it != choices.end())
             bridge.end_choice(it->second == "retry" ? viewer::host::ChallengeBridge::Choice::retry
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
+        if (view) view->player = at, host.set_world_view(*view);
         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(1.f / 60.f);
         while (const auto central = bridge.take_central()) {
