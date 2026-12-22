@@ -3792,6 +3792,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<StoryNis> story_nis;
         std::optional<double> reel_end;int reel_idle_frames=0; // the recording time the running reel ends at (kept across its scenes)
         std::vector<std::string> round_hulls; // ==== career story ==== the contest round's props hulls the graph has loaded
+        std::map<int,std::shared_ptr<const viewer::contest_ai::Ride>> rider_rides; // ==== contests ==== what each contestant rides (his route points into it)
         std::map<int,viewer::host::ChallengeBridge::AiTeleport> rider_places; // ==== career story ==== AI.RepositionAI of the riders, until applied
         float photo_contrast=0.f;
         // The picker's effects are STEPS of float tables (TU3 input handler sub_82617458: an index per effect into the Attrib
@@ -5159,6 +5160,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"SCORING TU3 ScoreModule port: tuning and tricks from "<<(*options.game_big_dir/"db.big").string()<<", scorable table from the TU3 image\n";}
                 else std::cout<<"SCORING unavailable: "<<score_feed.why()<<"\n";}
             catch(const std::exception& e){std::cout<<"SCORING unavailable: "<<e.what()<<"\n";}
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(challenge_bridge)challenge_bridge->seed(std::random_device{}()); // ==== contests ==== solo rounds: other AI scores every session
+            if(challenge_bridge&&score_feed.loaded()){challenge_bridge->contest_scoring=&score_feed.retail();challenge_bridge->contest_big_dir=*options.game_big_dir;} // ==== contests ==== the AI contestants' tricks
+#endif
         }
         std::shared_ptr<skate3::viewer::physical_leader::Leader> physical_leader; // ==== career story ==== (attach_grinds below)
         if(graph_enabled){
@@ -9057,6 +9062,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
 #if defined(SKATE3_HAS_CHALLENGE)
                         manuals=manuals&&(!challenge_bridge||challenge_bridge->manuals_connect()); // a career challenge's rule (Own the Spot: off)
+                        if(challenge_bridge)score_feed.trick_types=challenge_bridge->trick_types(); // ==== contests ==== an air-only round
 #endif
                         score_feed.manuals_are_connectors=manuals;
                     }
@@ -9950,6 +9956,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                                 if(gap<nearest){nearest=gap;next=&p;}}
                                             if(!next)break;
                                             route.push_back(next);route_seconds+=next->seconds();}}
+                                    // ==== contests ==== the ride the bridge scores him by (contest_ai.hpp), when the round has recorded lines
+                                    const auto ride=challenge_bridge->contest_ride(id),last_ride=std::exchange(rider_rides[id],ride);
+                                    if(ride){route.clear();for(const auto& piece:ride->route)route.push_back(&piece);}
                                     std::filesystem::path own_model;
                                     if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
                                        models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];

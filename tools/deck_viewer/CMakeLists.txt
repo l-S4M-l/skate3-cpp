@@ -412,7 +412,7 @@ if(TARGET skate3_missions)
   # ==== career story ==== the game side of a challenge without the renderer: the deck viewer's MissionHost + ChallengeBridge
   # (viewer/examples/challenge_bridge.hpp: the retail state graph against the game's own objective runtime) with a scripted player
   add_executable(skate3_challenge_bridge_check challenge_bridge_check.cpp)
-  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
+  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer skate3_retail_tu3 skate3_core skate3_anim_host Xinput9_1_0)
   target_compile_definitions(skate3_challenge_bridge_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(skate3_challenge_bridge_check PRIVATE /bigobj)
@@ -424,6 +424,11 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== contests ==== whole contests won and lost by what the player lands (no forced objective); the contestants score their own lines
+    foreach(contest street_univ_01 vert_univ_01)
+      add_test(NAME challenge_bridge_${contest}_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ${contest} --contest 60000 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+      add_test(NAME challenge_bridge_${contest}_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ${contest} --contest 100 --frames 80000 --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    endforeach()
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()

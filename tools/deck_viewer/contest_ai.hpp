@@ -1,5 +1,5 @@
 #pragma once
-// ==== contests ==== what the AI contestants of a contest round ride, land and score (research/CAREER_STORY.md section 38).
+// ==== contests ==== what the AI contestants of a contest round ride, land and score (research/CONTESTS.md).
 //
 // RECOVERED (TU3): an AI skater scores like the player. 82DF18B0 walks every actor and GenerateScoringMessages 82DF0878 posts his
 // cMsgSequenceBegin / SequenceComplete / AirCompleted / GrindCompleted from his OWN Score2 output; there is no AI branch. So this
@@ -127,6 +127,8 @@ struct Round {
     float seconds = 90.f;
     bool respawn_at_start = false;  // AI.SetAIRespawnBehaviour(true, StartLocation)
     std::uint32_t seed = 1;
+    std::array<bool, scoring::kTrickTypeCount> trick_types = scoring::FrameInput{}.trick_type_enabled; // the types that score
+    std::function<bool(const std::array<float, 3>&)> manuals_connect; // is he where ChallengeManager.SetManualsAreConnectors is on (none: nowhere)
 };
 
 // The rides of everybody in a round where all skate at once, stepped together at 60 Hz (they keep off each other's lines).
@@ -225,7 +227,8 @@ inline std::map<int, Ride> plan_round(const lw::ChallengeLines& lines, const Rou
     for (int tick = 0; tick < ticks; ++tick)
         for (auto& r : riders) {
             scoring::FrameInput in;
-            in.manuals_are_connectors = false; // ChallengeManager.SetManualsAreConnectors(false) for every competitor (setup_round)
+            in.trick_type_enabled = round.trick_types;
+            in.manuals_are_connectors = round.manuals_connect && round.manuals_connect(r.at); // setup_round turns it off, a spot volume on
             if (r.down > 0) {
                 in.filtered = scoring::FilteredState::wipeout;
                 in.wheels_in_contact = 0;
@@ -312,16 +315,16 @@ inline std::map<int, Ride> plan_round(const lw::ChallengeLines& lines, const Rou
                 Event out;
                 out.tick = tick;
                 switch (e.type) {
-                case scoring::EventType::sequence_began: r.types = {}; out.kind = Event::Kind::sequence_begin; r.ride.events.push_back(out); break;
-                case scoring::EventType::trick_begun:
-                    if (const auto type = static_cast<std::size_t>(type_of(e.id)); r.types[type] < 255) ++r.types[type];
+                case scoring::EventType::sequence_began: out.kind = Event::Kind::sequence_begin; r.ride.events.push_back(out); break;
+                case scoring::EventType::trick_ended: // EndTrickGeneric 82DA6198; EndSequence 82DA65E8 hands the counts to Scoring2 +5750
+                    if (const auto type = static_cast<std::size_t>(type_of(e.id)); r.types[type] < 127) ++r.types[type];
                     break;
                 case scoring::EventType::sequence_finished:
                     out.kind = Event::Kind::sequence_end;
                     out.score = std::floor(e.value);
                     out.wiped = e.tap;
                     out.tricks = state.finished.sequence_size;
-                    out.types = r.types;
+                    out.types = std::exchange(r.types, {});
                     r.ride.events.push_back(out);
                     break;
                 case scoring::EventType::air_rewarded:

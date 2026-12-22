@@ -1016,6 +1016,8 @@ the npc are doing is just really ass".
   scoring vault has `BaseScore` by `ScorableID`, and the path nodes carry scorable ids; a sum of base scores would
   leave out the modifiers and under-score the pros, so it was not used). Seen: the team contest's round still lands
   nine model sequences. A solo-run round (`street_univ_01` round 1) has no model: the script draws the AI scores.
+  **Superseded 2026-12-22**: the contestants now score the tricks of their own lines with the scorer (`research/CONTESTS.md`); the
+  model stays only for the rounds without a usable line.
 
 ### Left open on this branch, and why
 

@@ -126,7 +126,9 @@ public:
     // ==== manuals connect ==== ChallengeManager.SetManualsAreConnectors / the running challenge's rule (TU3 8256C840): whether a
     // manual links two tricks into one line. True outside a challenge.
     bool manuals_are_connectors = true;
+    std::array<bool, scoring::kTrickTypeCount> trick_types = scoring::FrameInput{}.trick_type_enabled; // ==== contests ==== the types that score (all outside a challenge)
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
+    const viewer::RetailScoring& retail() const { return *retail_; } // (loaded() only)
     // ==== Party Play ==== a scorable's scoring_trick HAL name (TrickName_HAL, ABDHUDData's trick name: the movie localizes it), else
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
     std::string trick_hal(int scorable) const {
@@ -145,6 +147,7 @@ public:
     // The scoring module input of one tick (public for tests and the replay tools).
     scoring::FrameInput input(const TickOutput& out, const ScoreFrame& f) {
         scoring::FrameInput in;
+        in.trick_type_enabled = trick_types;
         in.manuals_are_connectors = manuals_are_connectors; // ==== manuals connect ==== the running challenge's rule
         in.reward_delay_extra = reward_delay_extra; // ==== score parity ==== the viewer's later landing grade
         in.multiplier_active = multiplier_active;   // ==== score parity ==== score_multiplier = off
@@ -270,10 +273,10 @@ public:
                 telemetry_.air_finished = true;
                 telemetry_.air_spin_degrees = std::fabs(180.f * static_cast<float>(s.finished.air_spin_180));
                 telemetry_.air_height = s.finished.air_height; telemetry_.air_body_flips = s.finished.air_body_flips;
+                telemetry_.air_distance = s.finished.air_horizontal; telemetry_.air_wiped = !e.landed_ok;
             }
             if (e.type == scoring::EventType::metrics_finished && static_cast<scoring::MetricKind>(static_cast<int>(e.value)) == scoring::MetricKind::grind)
                 telemetry_.grind_finished_length = s.finished.grind_length;
-                telemetry_.air_distance = s.finished.air_horizontal; telemetry_.air_wiped = !e.landed_ok;
             if (e.type == scoring::EventType::trick_begun && !e.name.empty()) telemetry_.tricks_begun.push_back(e.name);
             if (e.type == scoring::EventType::trick_ended && !e.tap && !e.name.empty()) telemetry_.tricks_completed.push_back(e.name);
         }
