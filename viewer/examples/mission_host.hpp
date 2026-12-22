@@ -1,6 +1,7 @@
 #pragma once
 #include "skate3/missions/entry.hpp"
 #include "skate3/missions/bail_output.hpp"
+#include "skate3/missions/world_script.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/challenge_map.hpp"
@@ -107,6 +108,8 @@ public:
 private:
     std::vector<std::pair<std::string,std::vector<missions::NativeValue>>> requests_;
     std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> native_host_;
+    std::map<std::uint64_t,std::unique_ptr<missions::WorldScript>> world_scripts_;
+    std::vector<int> spawned_people_;
     bool marker_set_{};
     bool objectives_view_{};
     bool evaluation_=true;
@@ -453,6 +456,42 @@ public:
     bool is_anywhere(std::string_view id)const{const auto* m=catalog_.find(id);return m&&anywhere(*m);}
     void note_session_marker_set(){marker_set_=true;} // ==== career chain ==== ObjectiveSessionMarker.JustSetSessionMarker (cMsgSetMarker)
     // ==== career chain ==== the host's answers to the park / DMO natives (DMOs.*, ObjectDropper.*, Terrain.*, Grind.IsGrindingGUID).
+    // ==== Hall of Meat ==== the people a world script spawns (the game: the living world's pedestrians). `at` is the place's transform.
+    struct PeopleHost {
+        std::function<int(const std::string& model,const std::array<float,16>& at)> spawn; // a handle > 0, 0 without the model
+        std::function<void(int)> unspawn;
+        std::function<bool(int)> knocked_down; // Pedestrian.GetState 828A9B18: KnockDown (else Idle)
+        std::function<std::string()> available_model;
+    };
+private:
+    PeopleHost people_;
+public:
+    void set_people(PeopleHost people){people_=std::move(people);}
+    // The world script placed at `guid` in the running challenge (nullptr: none).
+    const missions::Mission::WorldScriptPlacement* world_script_placement(std::uint64_t guid)const{
+        if(const auto* m=active_mission())for(const auto& w:m->world_scripts)if(w.guid==guid)return &w;
+        return nullptr;}
+    // A WorldScriptCommand presentation event reached it: run the command's handler (the bridge reads the chunk from db.big).
+    void run_world_script(std::uint64_t guid,const std::string& command,std::span<const std::uint8_t> chunk){
+        const auto* placed=world_script_placement(guid);const auto* m=active_mission();if(!placed)return;
+        auto& script=world_scripts_[guid];if(!script)script=std::make_unique<missions::WorldScript>(placed->spline_starts.size());
+        missions::WorldScript::Host host;
+        host.available_model=people_.available_model;
+        host.spawn=[&](const std::string& model,const std::string& place)->int{
+            std::string name=place;for(char& c:name)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const std::array<float,16>* at=nullptr;
+            if(name.starts_with("spline:")){const auto n=static_cast<std::size_t>(std::atoi(name.c_str()+7));if(n>=1&&n<=placed->spline_starts.size()&&placed->spline_starts[n-1][15]!=0.f)at=&placed->spline_starts[n-1];}
+            else if(const auto it=m->locator_slots.find(name);it!=m->locator_slots.end()&&!it->second.empty())at=&it->second.front();
+            const int handle=at&&people_.spawn?people_.spawn(model,*at):0;
+            if(handle>0)spawned_people_.push_back(handle);
+            std::cout<<"WORLD_SCRIPT spawn "<<model<<" at "<<place<<(at?"":" (no such place)")<<": handle "<<handle<<'\n';
+            return handle;};
+        host.unspawn=[&](int handle){if(std::erase(spawned_people_,handle)&&people_.unspawn)people_.unspawn(handle);};
+        const auto error=script->run(chunk,host);
+        std::cout<<"WORLD_SCRIPT "<<placed->graph<<' '<<command<<(error.empty()?"":": "+error)<<std::endl;
+    }
+    // The challenge is over: its arena goes, with its scripts and their people (INFERRED: an abandoned challenge plays no outro "stop").
+    void clear_world_scripts(){for(const int handle:std::exchange(spawned_people_,{}))if(people_.unspawn)people_.unspawn(handle);world_scripts_.clear();}
     void set_native_host(std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> host){native_host_=std::move(host);}
     void set_world_view(MissionWorldView v){view_=std::move(v);}
     const MissionWorldView& world_view()const{return view_;}
@@ -569,6 +608,9 @@ public:
                 for(const auto& h:view_.held)std::cout<<' '<<h.handle;std::cout<<")\n";}}
             return V{false};}
         if(api=="Grind.IsGrindingGUID"){const auto g=u64(0);return V{view_.grind_guids&&((*view_.grind_guids)[0]==g||(*view_.grind_guids)[1]==g)};}
+        if(api=="WorldScripting.GetSharedVars"&&world_script_placement(u64(0))){ // ==== Hall of Meat ==== (the park's own go to the native host)
+            const auto it=world_scripts_.find(u64(0));return V{it==world_scripts_.end()?std::map<std::string,double>{}:it->second->shared()};}
+        if(api=="Pedestrian.GetState"&&people_.knocked_down)return V{people_.knocked_down(static_cast<int>(number(0)))?1.0:0.0};
         if(native_host_)return native_host_(api,args);
         return std::nullopt;
     }

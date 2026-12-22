@@ -89,6 +89,10 @@ struct Mission {
     // locator without slots: itself). AI.RepositionAI(id, location, position) places an AI skater at slot `position` (the
     // contests' round start / wait locators, the races' start grid). Run-time catalogue only.
     std::map<std::string,std::vector<std::array<float,16>>> locator_slots;
+    // ==== Hall of Meat ==== the world scripts placed in the challenge's arena (RECOVERED: records 0x00EB0029: GUID +0xA8, the
+    // graph of its commands, its Model.Spline list). Run-time catalogue only.
+    struct WorldScriptPlacement { std::uint64_t guid{}; std::string graph; std::vector<std::array<float,16>> spline_starts; };
+    std::vector<WorldScriptPlacement> world_scripts;
     struct EndpointIndicator {
         std::uint64_t spline_guid;
         std::array<float,16> transform;

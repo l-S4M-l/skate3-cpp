@@ -342,7 +342,8 @@ public:
            const std::vector<std::filesystem::path>& ai_skaters, const std::filesystem::path& board,
            const std::vector<std::filesystem::path>& called = {}, const std::filesystem::path& leader = {},
            const std::function<std::filesystem::path(const std::filesystem::path&)>& board_for = {},
-           const std::vector<std::filesystem::path>& other_leaders = {}) // ==== career story ==== the district's other follow leaders (select_leader)
+           const std::vector<std::filesystem::path>& other_leaders = {}, // ==== career story ==== the district's other follow leaders (select_leader)
+           const std::vector<std::string>& scripted = {}) // ==== Hall of Meat ==== the recipes this district's world scripts spawn by name, one slot each
         : policy_(policy), census_(census), roads_(roads) {
         // `board`: the stock board; `board_for`: a skater's own (a character built from marquee.big carries its recipe's board).
         const auto own_board = [&](const std::filesystem::path& model) {
@@ -360,6 +361,12 @@ public:
                     if (const auto lod2 = model.parent_path() / (recipe + ".lod2.s3skater"); skate3::io::exists(lod2)) peds_.back().lod2_model = lod2;
                 }
             }
+            for (const auto& recipe : scripted)
+                if (const auto model = model_for ? model_for(recipe, false) : std::filesystem::path{}; !model.empty() && skate3::io::exists(model)) {
+                    peds_.push_back({recipe, model});
+                    peds_.back().look.model = census_->look(recipe);
+                    peds_.back().script_only = true;
+                }
             if (roads_)
                 for (const auto& recipe : census_->recipes(true)) {
                     if (cars_.size() >= policy.vehicle_cap) break;
@@ -929,7 +936,7 @@ public:
         // One entity type per frame in rotation over four (pedestrians, vehicles, two not ported), 2 tries, 1 spawn.
         const auto turn = frame_++ % 4;
         // 826BA990..9B0: the census cull removes an entity when its 3D distance^2 - cull^2 >= 0.
-        for (auto& p : peds_) if (p.active && (distance3_squared(p.actor.world, centre_) >= ped_cull * ped_cull || ped_scale == 0.f)) { p.active = false; p.gone = "census cull"; }
+        for (auto& p : peds_) if (p.active && !p.scripted && (distance3_squared(p.actor.world, centre_) >= ped_cull * ped_cull || ped_scale == 0.f)) { p.active = false; p.gone = "census cull"; }
         for (auto& c : cars_) if (c.active && !c.parked && (distance3_squared(c.vehicle.world, vehicle_centre_) >= policy_.vehicle_cull * policy_.vehicle_cull || car_scale == 0.f)) { c.active = false; c.gone = "census cull"; }
         if (turn == 0) for (int t = 0; t < 2; ++t) if (try_pedestrian(policy_.ped_spawn_min, ped_max, ped_scale, ground)) break;
         if (diag_.zombie_trace_every > 0 && frame_ % static_cast<unsigned>(diag_.zombie_trace_every) == 0) zombie_trace(skater);
@@ -1437,6 +1444,48 @@ public:
     std::size_t nav_paths() const { return nav_paths_; }
     std::size_t nav_failures() const { return nav_failures_; }
     std::size_t active_pedestrians() const { return count_active(peds_); }
+    // ==== Hall of Meat ==== a world script's people. Pedestrian.GetAvailableModel (828A60E0: one of the models loaded now): HOST: every
+    // recipe has one slot, so the draw promises a free slot's recipe, else the one of the pedestrian farthest from the skater.
+    std::string available_pedestrian() {
+        std::vector<PedSlot*> free;
+        PedSlot* farthest = nullptr;
+        for (auto& p : peds_) {
+            if (p.scripted || p.script_only) continue;
+            if (!p.active) free.push_back(&p);
+            else if (!farthest || distance3_squared(p.actor.world, skater_) > distance3_squared(farthest->actor.world, skater_)) farthest = &p;
+        }
+        if (!free.empty()) farthest = free[std::uniform_int_distribution<std::size_t>(0, free.size() - 1)(rng_)];
+        if (!farthest) return {};
+        farthest->active = false;
+        farthest->scripted = true;
+        return farthest->recipe;
+    }
+    // Pedestrian.Spawn (828A57B8): the model standing at the place (its position is the pedestrian's own +5856). A handle > 0, or 0.
+    int spawn_scripted(const std::string& recipe, const Mat4& world) {
+        for (std::size_t k = 0; k < peds_.size(); ++k) {
+            auto& p = peds_[k];
+            if (p.active || p.recipe != recipe || !(p.script_only || p.scripted) || !ped_bank_) continue;
+            p.actor.world = yaw_matrix(std::atan2(world[8], world[10]), world[12], world[13], world[14]);
+            spawn_reset(p, false);
+            p.pause = 1e9f; // stands there; INFERRED from the spawn's flags +3280 |= 6 and the reporter's place
+            dress(p.look, true);
+            p.active = p.scripted = true;
+            return static_cast<int>(k) + 1;
+        }
+        return 0;
+    }
+    void unspawn_scripted(int handle) {
+        if (handle < 1 || static_cast<std::size_t>(handle) > peds_.size()) return;
+        auto& p = peds_[static_cast<std::size_t>(handle) - 1];
+        if (p.scripted) { p.active = p.scripted = false; p.gone = "world script"; }
+        for (auto& q : peds_) if (!q.active) q.scripted = false; // a promised model that was never spawned
+    }
+    // Pedestrian.GetState KnockDown (828A9B18: two flags of its controller); INFERRED: from the knock until it starts to get up.
+    bool knocked_down(int handle) const {
+        if (handle < 1 || static_cast<std::size_t>(handle) > peds_.size()) return false;
+        const auto& p = peds_[static_cast<std::size_t>(handle) - 1];
+        return p.active && (p.mode == Mode::fall || p.mode == Mode::down);
+    }
     bool zombie_mode() const { return zombie_; } // ==== cheat codes ==== IsZombieMode as this system runs it (the cheat, or diagnostics zombie=1)
     // ==== cheat codes ==== the takedown's two ends on the skater. set_skater_down: Actor::IsWipedOut (the chase graph's ChaseeIsWipedOut:
     // no attempt on, and no chase of, a skater who is down). take_takedown: a takedown succeeded since the last call: the unit vector
@@ -1567,6 +1616,8 @@ private:
         bool resume = false;        // standing to give way: walk on along the same path afterwards
         float give_way_cooldown = 0.f;
         bool active = false;
+        bool script_only = false;    // ==== Hall of Meat ==== a world script's own slot: the census never spawns it
+        bool scripted = false;       // spawned (or promised, see available_pedestrian) by a world script: kept until its Unspawn
         Mode mode = Mode::walk;
         float timer = 0.f;
         std::string fall;            // knockdown direction clip part: F, B, L1
@@ -1905,7 +1956,7 @@ private:
                                  : ground(px, on->position[1] + policy_.ground_ray_up, pz, policy_.ground_ray_up + policy_.ground_ray_down).value_or(on->position[1]);
         }
         auto* slot = pick(*key, peds_);
-        if (!slot) return false;
+        if (!slot || slot->script_only || slot->scripted) return false;
         slot->actor.world = yaw_matrix(uniform(0.f, 6.2831853f), px, *y, pz);
         spawn_reset(*slot, true);
         dress(slot->look, true);

@@ -42,6 +42,14 @@
 
 namespace skate3::viewer::host {
 
+// ==== Hall of Meat ==== the retail handler a world script's command runs (missions/world_script.hpp); empty without one.
+inline std::span<const std::uint8_t> world_script_chunk(const assets::ChallengeDb& db, const std::string& graph, const std::string& command) {
+    const auto handler = db.find("data/db/skatercollections", 0x9BBB506A777245F5ull,
+                                 assets::attrib_hash64("worldscripting_stategraph/" + graph + "/oncommand_" + command + "/execute/stateenter"));
+    const auto* chunk = handler ? db.field(handler, 0xC3CD4B4183274819ull) : nullptr;
+    return chunk ? assets::ChallengeDb::blob(*chunk) : std::span<const std::uint8_t>{};
+}
+
 class ChallengeBridge final : public challenge::Host {
 public:
     // HUD2.Show*CentralMessage: the HAL key, HUD2.eMessageColour (White 0, Red 1, Green 2), HUD2.eMessageAudioHook (Default 0,
@@ -317,6 +325,21 @@ public:
                 }
             return;
         }
+        // ==== Hall of Meat ==== events 58 WorldScriptCommand and 59 WorldScriptCommandAndWait (guid, command): "start" / "stop" of a script
+        // placed in the challenge (RECOVERED: challenge_local_data intro / restart / outro events of hom_dwtn_05, hom_dwtn_09, hom_indu_02).
+        if (n == "ChallengePresentation.StartPresentation")
+            for (std::size_t i = 1; i < r.args.size(); ++i)
+                if (const auto* pointer = std::get_if<challenge::LightPointer>(&r.args[i])) {
+                    const auto element = runtime_.element(pointer->pointer);
+                    if (element.bytes.size() < 12 || element.bytes[0] || element.bytes[1] || element.bytes[2] || (element.bytes[3] != 58 && element.bytes[3] != 59)) continue;
+                    const auto heap_text = [&](std::size_t word) {
+                        const auto at = std::size_t(element.bytes[word]) << 24 | std::size_t(element.bytes[word + 1]) << 16 | std::size_t(element.bytes[word + 2]) << 8 | element.bytes[word + 3];
+                        if (!at || at >= element.heap.size()) return std::string();
+                        const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
+                        return std::string(begin, std::find(begin, reinterpret_cast<const char*>(element.heap.data()) + element.heap.size(), '\0'));
+                    };
+                    world_script(std::strtoull(heap_text(4).c_str(), nullptr, 10), heap_text(8));
+                }
         // the group's wait ("presentation:<id>") lasts until its cutscenes are done. The other events are not presented here.
         if (n == "ChallengePresentation.StartPresentation" && presents_nis) {
             const int group = integer(r, 0);
@@ -1560,8 +1583,15 @@ private:
         stop();
     }
 
+    void world_script(std::uint64_t guid, const std::string& command) {
+        const auto* placed = host_.world_script_placement(guid);
+        if (!placed) return note("WorldScriptCommand");
+        if (const auto chunk = world_script_chunk(db_, placed->graph, command); !chunk.empty()) host_.run_world_script(guid, command, chunk);
+    }
+
     void stop() {
         running_ = false;
+        host_.clear_world_scripts();
         manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
         adopted_ = nullptr;
         finished_.reset();

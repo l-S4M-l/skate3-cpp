@@ -712,6 +712,43 @@ template <class Emit> void arena_locations(Bytes a, const std::vector<ArenaDictE
     }
 }
 // export.py spline_records (line 550): 0x00EB0021 records, cubic segments (a, b, c, d) in world space.
+// ==== Hall of Meat ==== the world scripts of a group (0x00EB0029, big endian; RECOVERED from the retail records): GUID +0xA8; counts of
+// attribute lists +0x10, commands +0x18; pointers to the lists +0x28 {name, items, count, 0}, their items {GUID, -, name} and the commands' state graphs
+// +0x30 {1, size, graph, 0}, a graph's name offset at +16 ("hom_dwtn_09/oncommand_start").
+// Its splines are the group's tSplineData (0x00EB0004: count in the low half of word 0, 32-byte entries at +8 {GUID .. +20 first segment}, a
+// segment a cubic a t^3 + b t^2 + c t + d of four vectors).
+struct ArenaWorldScript { std::string group; std::uint64_t guid{}; std::string graph; std::vector<std::optional<std::array<float, 16>>> splines; };
+void arena_world_scripts(Bytes a, const std::vector<ArenaDictEntry>& dict, std::string_view group, std::vector<ArenaWorldScript>& out) {
+    for (const auto& t : dict) {
+        if (t.type != 0x00EB0029u) continue;
+        const auto r = a.subspan(t.ptr, (std::min)(std::size_t{t.size}, a.size() - (std::min)(a.size(), std::size_t{t.ptr})));
+        ArenaWorldScript w;
+        w.group = std::string(group);
+        w.guid = be64(r, 0xA8);
+        if (be32(r, 0x18)) {
+            const std::size_t graph = be32(r, be32(r, 0x30) + 8);
+            for (std::size_t at = graph + be32(r, graph + 16); at < r.size() && r[at] && r[at] != '/'; ++at) w.graph += static_cast<char>(r[at]);
+        }
+        const auto first_segment = [&](std::uint64_t guid) -> std::optional<std::array<float, 16>> {
+            for (const auto& s : dict) {
+                if (s.type != 0x00EB0004u) continue;
+                for (std::uint32_t i = 0, n = be32(a, s.ptr) & 0xFFFFu; i < n; ++i) {
+                    const std::size_t entry = s.ptr + be32(a, s.ptr + 8) + std::size_t{i} * 32;
+                    if (be64(a, entry) != guid) continue;
+                    std::array<float, 16> segment{};
+                    for (std::size_t k = 0; k < 16; ++k) segment[k] = bef(a, s.ptr + be32(a, entry + 20) + 4 * k);
+                    return segment;
+                }
+            }
+            return std::nullopt;
+        };
+        if (be32(r, 0x10)) { // the first list: Model.Spline
+            const std::size_t list = be32(r, 0x28);
+            for (std::uint32_t i = 0; i < (std::min)(be32(r, list + 8), 64u); ++i) w.splines.push_back(first_segment(be64(r, be32(r, list + 4) + std::size_t{i} * 16)));
+        }
+        out.push_back(std::move(w));
+    }
+}
 void arena_splines(Bytes a, const std::vector<ArenaDictEntry>& dict, std::string_view group, std::vector<MissionSpline>& out) {
     for (const auto& t : dict) {
         if (t.type != kSplineTable) continue;
@@ -737,6 +774,7 @@ struct ArchiveScan {
     std::vector<Trigger> triggers;
     std::vector<MissionLocator> locators;
     std::vector<MissionSpline> splines;
+    std::vector<ArenaWorldScript> world_scripts;
     std::vector<std::string> warnings;
 };
 // Every Sim arena of every stream directory of one archive (arenas.big_arenas: the directories sorted by path, each
@@ -798,6 +836,7 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
                         }
                         try {
                             arena_splines(data, dict, group, result.splines);
+                            arena_world_scripts(data, dict, group, result.world_scripts);
                         } catch (const std::exception& error) {
                             result.warnings.push_back(archive_name + ":" + *job.dir + " splines: " + error.what());
                         }
@@ -815,6 +854,7 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
         std::move(job.result.triggers.begin(), job.result.triggers.end(), std::back_inserter(out.triggers));
         std::move(job.result.locators.begin(), job.result.locators.end(), std::back_inserter(out.locators));
         std::move(job.result.splines.begin(), job.result.splines.end(), std::back_inserter(out.splines));
+        std::move(job.result.world_scripts.begin(), job.result.world_scripts.end(), std::back_inserter(out.world_scripts));
         std::move(job.result.warnings.begin(), job.result.warnings.end(), std::back_inserter(out.warnings));
     }
     return out;
@@ -888,6 +928,7 @@ struct Spatial {
     std::vector<std::unordered_map<std::string, std::vector<const Trigger*>>> group_triggers_package;
     std::vector<MissionLocator> mission_locators;
     std::vector<MissionSpline> mission_splines;
+    std::vector<ArenaWorldScript> world_scripts;
     std::unordered_map<std::string, std::vector<const MissionLocator*>> mission_locators_by_group;
     std::map<std::pair<std::string, std::uint64_t>, const MissionSpline*> mission_splines_by_key;
     std::vector<Locator> base_locators;                      // content/global_locators/**/*.rx2
@@ -930,6 +971,7 @@ void load_spatial(Model& model, const RetailCatalogOptions& options, unsigned wo
         s.base_triggers = std::move(scan.triggers);
         s.mission_locators = std::move(scan.locators);
         s.mission_splines = std::move(scan.splines);
+        s.world_scripts = std::move(scan.world_scripts);
     } catch (const std::exception& error) {
         warnings.push_back(std::string("missions.big: ") + error.what());
     }
@@ -1384,6 +1426,21 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             if (const auto twin = groups.find(id.substr(0, id.size() - 3)); twin != groups.end()) volumes = twin->second;
     }
     const std::vector<const Trigger*> own_volumes = volumes;
+    for (const auto& w : spatial.world_scripts) { // ==== Hall of Meat ==== the people an objective asks for (hom_dwtn_09, hom_indu_02)
+        if (w.graph.empty() || (w.group != own_group && w.group != asset_group)) continue;
+        missions::Mission::WorldScriptPlacement placed{w.guid, w.graph, {}};
+        for (const auto& s : w.splines) {
+            std::array<float, 16> start{}; // all zero: not found, nothing is placed there
+            if (s) {
+                start = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (*s)[12], (*s)[13], (*s)[14], 1};
+                if (const float n = std::hypot((*s)[8], (*s)[10]); n > 0.f) { // INFERRED: facing along the spline
+                    start[8] = (*s)[8] / n; start[10] = (*s)[10] / n; start[0] = start[10]; start[2] = -start[8];
+                }
+            }
+            placed.spline_starts.push_back(start);
+        }
+        m.world_scripts.push_back(std::move(placed));
+    }
 
     // ---- FTL and timing fields of the local data (prepare_district.py:125-142)
     double follow_distance = -1.0;

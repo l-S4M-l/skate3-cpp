@@ -167,6 +167,21 @@ static const RetailChallengeData* retail_challenge_data(const std::optional<std:
     return data.get();
 }
 #endif
+// ==== Hall of Meat ==== the pedestrians the world scripts of a district's challenges spawn by name, one entry per spawn (HOST: a model
+// cannot be added after the scene is made): the retail "start" handler run against a host that only takes the names down.
+static std::vector<std::string> district_scripted_people(const std::optional<std::filesystem::path>& game_big_dir,const std::string& district){
+    std::vector<std::string> out;
+#if defined(SKATE3_HAS_CHALLENGE)
+    const auto* data=retail_challenge_data(game_big_dir);if(!data)return out;
+    std::set<std::uint64_t> seen;
+    for(const auto& m:data->catalog.missions)if(skate3::viewer::host::MissionHost::iequals(m.district,district))for(const auto& w:m.world_scripts){
+        if(!seen.insert(w.guid).second)continue;
+        const auto chunk=skate3::viewer::host::world_script_chunk(*data->db,w.graph,"start");if(chunk.empty())continue;
+        skate3::missions::WorldScript script(w.spline_starts.size());
+        script.run(chunk,{[&](const std::string& model,const std::string&){out.push_back(model);return 1;},{},{}});}
+#endif
+    return out;
+}
 // ==== career story ==== the mission NPC tables in use: the retail archives' (built at run time, above) by default; the converted
 // sidecars under private/missions only with the converted bundle (--mission-bundle, or no retail data / no challenge library).
 static const skate3::viewer::host::MissionNpcTables& mission_npc_tables(const std::optional<std::filesystem::path>& game_big_dir,bool legacy_bundle){
@@ -3055,7 +3070,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }catch(const std::exception& error){std::cout<<"MISSION_TEAMMATE models not built: "<<error.what()<<"\n";}
         }
 #else
-        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;
+        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::string npc_district;
 #endif
         // ==== Call Skater ==== the character-creator set is a loose world over the paused game (StateCAC 82706138: PauseMan::Push,
         // the DIST_CreateSakter assets): no living world there; the scene keeps --lw-skate-with only to mark the called rows.
@@ -3198,7 +3213,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             lw_system.emplace(policy,lw_census?&*lw_census:nullptr,lw_roads?&*lw_roads:nullptr,
                 [big=options.game_big_dir](const std::string& recipe,bool vehicle){return living_world_model(recipe,vehicle,big);},ais,ride_board,called,lw_leader_model,
                 [ride_board](const std::filesystem::path& model){return character_board(model,ride_board);}, // a built skater's own board
-                lw_other_leaders); // ==== career story ==== the district's other follow leaders
+                lw_other_leaders, // ==== career story ==== the district's other follow leaders
+                district_scripted_people(options.game_big_dir,npc_district)); // ==== Hall of Meat ==== (hom_dwtn_09's reporter and cameramen)
             { // ==== AI skaters ==== what every AI skater's stock-graph pose needs (npc_graph_skater.hpp; the leader re-reads its own at the
               // challenge start): the graph assets, each roster character's natural stance, the scorable names of the lines' trick ids
               // (TU3 image) and ai_skater / default (db.big).
@@ -10048,6 +10064,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // (content/global_locators/**/<stream>/*.rx2, 0x00EB0009 records). INFERRED semantics; the similarity tolerances are PROVISIONAL.
                     static const void* park_natives_for=nullptr;
                     if(park_natives_for!=mission_host.get()){park_natives_for=mission_host.get();
+                        if(lw_system)mission_host->set_people({ // ==== Hall of Meat ==== a world script's people are living-world pedestrians
+                            [&](const std::string& model,const std::array<float,16>& at){Mat4 world{};for(std::size_t i=0;i<16;++i)world[i]=at[i];return lw_system->spawn_scripted(model,world);},
+                            [&](int handle){lw_system->unspawn_scripted(handle);},[&](int handle){return lw_system->knocked_down(handle);},[&]{return lw_system->available_pedestrian();}});
                         mission_host->set_native_host([&,host=mission_host.get()](std::string_view api,const std::vector<missions::NativeValue>& args)->std::optional<missions::NativeValue>{
                             using V=missions::NativeValue;
                             const auto text=[&](std::size_t i)->std::string{if(i>=args.size())return {};if(const auto* t=std::get_if<std::string>(&args[i]))return *t;

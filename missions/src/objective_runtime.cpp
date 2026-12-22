@@ -79,7 +79,11 @@ struct Script {
         if(std::holds_alternative<bool>(v))lua_pushboolean(l,std::get<bool>(v));
         else if(std::holds_alternative<double>(v))lua_pushnumber(l,static_cast<lua_Number>(std::get<double>(v)));
         else if(std::holds_alternative<std::string>(v)){const auto& s=std::get<std::string>(v);lua_pushlstring(l,s.data(),s.size());}
-        else if(const auto* t=std::get_if<std::map<std::string,double>>(&v)){lua_newtable(l);for(const auto& [k,n]:*t){lua_pushlstring(l,k.data(),k.size());lua_pushnumber(l,static_cast<lua_Number>(n));lua_rawset(l,-3);}}
+        else if(const auto* t=std::get_if<std::map<std::string,double>>(&v)){lua_newtable(l);for(const auto& [k,n]:*t){
+            if(const auto dot=k.find('.');dot!=std::string::npos){ // "pedHandles.3": item 3 of the table pedHandles (a world script's shared list)
+                const auto name=k.substr(0,dot);lua_getfield(l,-1,name.c_str());if(!lua_istable(l,-1)){lua_pop(l,1);lua_newtable(l);lua_pushvalue(l,-1);lua_setfield(l,-3,name.c_str());}
+                lua_pushnumber(l,static_cast<lua_Number>(n));lua_rawseti(l,-2,std::atoi(k.c_str()+dot+1));lua_pop(l,1);continue;}
+            lua_pushlstring(l,k.data(),k.size());lua_pushnumber(l,static_cast<lua_Number>(n));lua_rawset(l,-3);}}
         else lua_pushnil(l);
     }
     // -1 missing telemetry, -2 host exception, else the number of values pushed.

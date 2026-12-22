@@ -48,7 +48,7 @@ if(MSVC)
   target_compile_options(skate3_lua51 PRIVATE /wd4244 /wd4305)
 endif()
 add_library(skate3_missions STATIC src/catalog.cpp src/objective_runtime.cpp src/entry.cpp src/map_filter.cpp src/progression.cpp src/career_progress_save.cpp
-  src/challenge_runtime.cpp src/challenge_data.cpp src/challenge_natives.cpp src/lua_chunk.cpp src/state_graph.cpp)
+  src/challenge_runtime.cpp src/challenge_data.cpp src/challenge_natives.cpp src/lua_chunk.cpp src/world_script.cpp src/state_graph.cpp)
 target_include_directories(skate3_missions PUBLIC include)
 target_link_libraries(skate3_missions PRIVATE skate3_lua51 skate3_assets)
 target_compile_features(skate3_missions PUBLIC cxx_std_20)
