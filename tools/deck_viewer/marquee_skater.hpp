@@ -17,6 +17,7 @@
 #include "skate3/assets/ropa.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/cas_parts.hpp"
+#include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/skater_model.hpp"
 #include <algorithm>
 #include <array>
@@ -27,6 +28,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -166,13 +168,20 @@ inline std::string marquee_id_path(std::string_view folder, std::uint64_t id) {
 // The recipe built in memory. Throws when the recipe is missing or no part can be read. `category`: the recipe folder and content
 // root, "marquee" (marquee.big) or "livingworld" (livingworld.big: pedestrians and the cutscene props, zprop_*; TU3
 // Character::GetRecipeFileName 82C21F40 builds data/content/recipe/<category>/<name>, the same composite-asset layout).
+// `shared`: a second archive for what the first does not hold (a DLC character's pack leaves the common textures in marquee.big).
 inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std::string_view recipe, const assets::CasBankContext& banks,
-                                          std::string_view category = "marquee") {
+                                          std::string_view category = "marquee", const assets::BigArchive* shared = nullptr) {
     const std::string root = "data/content/" + std::string(category) + "/";
+    const auto find = [&](const std::string& path) -> std::optional<std::vector<std::uint8_t>> {
+        for (const auto* archive : {&marquee, shared})
+            if (archive)
+                if (const auto* entry = archive->find(path)) return archive->read(*entry);
+        return std::nullopt;
+    };
     const auto read = [&](const std::string& path) {
-        const auto* entry = marquee.find(path);
-        if (!entry) throw std::runtime_error(std::string(category) + ".big has no " + path);
-        return marquee.read(*entry);
+        auto bytes = find(path);
+        if (!bytes) throw std::runtime_error(std::string(category) + ".big has no " + path);
+        return std::move(*bytes);
     };
     const auto xml = read("data/content/recipe/" + std::string(category) + "/" + std::string(recipe) + ".xml");
     const auto db = assets::parse_cas_db(std::string_view(reinterpret_cast<const char*>(xml.data()), xml.size()));
@@ -203,9 +212,9 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
             const assets::SkateTexture* diffuse = nullptr;
             for (const auto& [channel, id] : material->textures) {
                 if (channel != "diffuse" && channel != "normal" && channel != "specular" && channel != "alpha" && channel != "decal" && channel != "decal2") continue;
-                const auto* entry = marquee.find(marquee_id_path(root + "texture/", id));
-                if (!entry) { out.notes.push_back(m.slot + " " + channel + ": texture not in " + std::string(category) + ".big"); continue; }
-                in.textures.emplace_back(channel, assets::decode_cas_texture(marquee.read(*entry), "Retail_" + m.slot + "_" + channel));
+                const auto bytes = find(marquee_id_path(root + "texture/", id));
+                if (!bytes) { out.notes.push_back(m.slot + " " + channel + ": texture not in " + std::string(category) + ".big"); continue; }
+                in.textures.emplace_back(channel, assets::decode_cas_texture(*bytes, "Retail_" + m.slot + "_" + channel));
                 if (channel == "alpha") masked.push_back("Retail_" + m.slot);
             }
             for (const auto& [channel, texture] : in.textures) if (channel == "diffuse") diffuse = &texture;
@@ -251,6 +260,24 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
     return out;
 }
 
+// ==== DLC characters ==== the archive that holds a character recipe: the DLC pack that ships it (danny_way_vert: the Danny Way
+// Hawaiian Dream park, slappy and z_kook_1: the creator pack; TU3 mounts each pack's .big beside the base archives, 825810B0
+// EnumerateContent -> AddArchiveFromFile), else `marquee_big`. The packs are listed once.
+inline std::filesystem::path character_archive(const std::string& recipe, const std::filesystem::path& marquee_big) {
+    static const auto packed = [] {
+        std::map<std::string, std::filesystem::path> out;
+        constexpr std::string_view folder = "data/content/recipe/marquee/";
+        for (const auto& pack : assets::find_dlc_bigs()) try {
+            for (const auto& entry : assets::BigArchive(pack).entries())
+                if (entry.path.starts_with(folder) && entry.path.ends_with(".xml"))
+                    out.emplace(entry.path.substr(folder.size(), entry.path.size() - folder.size() - 4), pack);
+        } catch (const std::exception& e) { std::cout << "MARQUEE_SKATER pack " << pack.string() << " not read: " << e.what() << '\n'; }
+        return out;
+    }();
+    const auto it = packed.find(recipe);
+    return it == packed.end() ? marquee_big : it->second;
+}
+
 // The cached skater for `recipe`: <dir>/<recipe>.s3skater (+ .native.s3matx, an empty .materials.s3matx so the shared default-part
 // maps never land on it, .board.s3skater = his own board when the recipe has one and `board_settings` is given, and .key = what it
 // was built from). Built when missing or when marquee.big changed. nullopt (logged) when the build fails. `banks` is only called
@@ -258,7 +285,7 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
 template <class Banks>
 std::optional<std::filesystem::path> marquee_skater_cached(const std::string& recipe, const std::filesystem::path& marquee_big, Banks&& banks,
                                                            const std::filesystem::path& dir, const std::optional<std::array<float, 4>>& board_settings,
-                                                           std::string_view category = "marquee") {
+                                                           std::string_view category = "marquee", const std::filesystem::path& shared_big = {}) {
     std::error_code ec;
     const auto model = dir / (recipe + ".s3skater");
     const auto base = (dir / recipe).string();
@@ -279,7 +306,9 @@ std::optional<std::filesystem::path> marquee_skater_cached(const std::string& re
         const assets::CasBankContext* context = banks();
         if (!context) throw std::runtime_error("no native bank inputs (db.big + shaders_final.big)");
         const assets::BigArchive big(marquee_big);
-        const auto built = build_marquee_skater(big, recipe, *context, category);
+        std::optional<assets::BigArchive> shared;
+        if (!shared_big.empty() && shared_big != marquee_big) shared.emplace(shared_big);
+        const auto built = build_marquee_skater(big, recipe, *context, category, shared ? &*shared : nullptr);
         skate3::io::create_directories(dir, ec);
         assets::save_skater_model(built.model, model);
         assets::ropa::save_cloth_sidecar(built.model, model); // ==== cloth / hair ==== its ROPA parts (ropa.hpp)

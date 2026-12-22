@@ -1620,10 +1620,11 @@ static std::optional<std::filesystem::path> marquee_recipe_model(const std::stri
     // his own board (S3SKTR09) takes the stock board's four physics settings (global physics_skeleton values, not per character)
     const auto board_settings=stock_board_settings(game_big_dir);
     if(!board_settings)std::cout<<"MARQUEE_SKATER no stock board settings: the pros hold the stock board\n";
-    const auto built=viewer::host::marquee_skater_cached(recipe,marquee,
+    const auto archive=viewer::host::character_archive(recipe,marquee); // ==== DLC characters ==== (danny_way_vert ...: his pack's own .big)
+    const auto built=viewer::host::marquee_skater_cached(recipe,archive,
         [&]()->const assets::CasBankContext*{if(banks)return banks();return open_cas_live(game_big_dir)?cas_live_skater().banks():nullptr;},
-        std::filesystem::path("private/cas/marquee"),board_settings);
-    if(built)std::cout<<"MARQUEE_SKATER "<<recipe<<" from marquee.big ("<<built->string()<<")\n";
+        std::filesystem::path("private/cas/marquee"),board_settings,"marquee",marquee);
+    if(built)std::cout<<"MARQUEE_SKATER "<<recipe<<" from "<<archive.filename().string()<<" ("<<built->string()<<")\n";
     return built;
 }
 // ==== cutscenes ==== a living-world recipe of content/livingworld.big (a cutscene's `livingworld` prop, zprop_rail ...: one Accessory
