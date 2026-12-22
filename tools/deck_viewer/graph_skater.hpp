@@ -378,8 +378,8 @@ struct TickOutput {
     std::array<float, 4> wheel_normal{0.f, 1.f, 0.f, 0.f};
     std::array<std::array<float, 4>, 4> reckoning_ground{};
     // What the selected state's Update reads of the Reckoning (752 frame, 1216 normal, 1152 up: manual, heading, drag, pump, and
-    // Processed416 / 2656). Ground and Slide run their reckoning after those, so on such a tick these are the previous
-    // tick's; Revert runs it first and reads reckoning_ground (research/PHYSICS_PARITY.md).
+    // Processed416 / 2656). Ground runs its reckoning after those, so on such a tick these are the previous tick's.
+    // GroundAnimation, Slide and Revert run it first and read reckoning_ground (research/PHYSICS_PARITY.md).
     std::array<std::array<float, 4>, 4> update_ground{};
     std::array<float, 4> update_ground_normal{0.f, 1.f, 0.f, 0.f}, update_up{0.f, 1.f, 0.f, 0.f};
     bool body_flipping{}; // Air 441 (air reckoning flip_active)

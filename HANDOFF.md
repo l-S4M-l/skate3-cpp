@@ -1,3 +1,11 @@
+SLIDES AND POP SET-UPS READ THIS TICK'S GROUND AGAIN (2026-12-22, from the Community Edition 9c9720a9; branch `slide-ground-frame` from
+  9acdb021, merged into cpp main, not pushed, in no playtest or release; user: "and yes put in cpp")
+- `physics-parity` (762067f4) gave Slide and GroundAnimation the previous tick's ground, as for normal riding. TU3's Slide 82D3A890 and
+  GroundAnimation 82D33DB8 run their reckoning before the board, so both read this tick's: the slide's manual frame and collision normal, the
+  pop set-up's drag and collision normal. research/PHYSICS_PARITY.md row 9 has the CE's numbers against TU3.
+- Checked: build, ctest 227 / 227 (-E world_query_candidate). NOT checked: the TU3 lines were not run again in cpp (the same three edits as the CE's,
+  measured there); by hand; old demos.
+
 BUG FIXES FROM THE COMMUNITY EDITION'S REVIEW (2026-12-22, branch `ce-review-fixes` from dc0d46d6, merged into cpp main,
   not pushed, in no playtest or release; user: "merge it, then push the relavant
   ones to skate cpp"). CE side: `self-review-dec22` 79b512c6.
