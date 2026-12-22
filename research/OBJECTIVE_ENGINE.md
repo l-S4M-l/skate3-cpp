@@ -120,7 +120,7 @@ The skater's own trigger body in the port is PROVISIONAL (a swept 0.3 m capsule)
 
 ## Not produced by the port
 
-`ObjectiveHOM.GetNumDMOsHit` / `GetNumVehiclesHit` / `GetNumPedestriansHit` (how many different ones the bail hit, 8 at most: 0x82DAFBC0 and its
-neighbours), `Pedestrian.GetState`, `Gesture.IsGesturing`, `ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics
-teleports. `skate3_challenge_bridge_check <data> --scripts` runs every script of the catalogue against scripted telemetry and lists
+`Pedestrian.GetState`, `Gesture.IsGesturing`, `ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics
+teleports. (`ObjectiveHOM.GetNumDMOsHit` / `GetNumVehiclesHit` / `GetNumPedestriansHit`, how many different ones the bail hit, 8 at most:
+since 2026-12-22 from `hom::BailBonus::hits`, `research/PARTY_PLAY.md` section 21.) `skate3_challenge_bridge_check <data> --scripts` runs every script of the catalogue against scripted telemetry and lists
 what is still unanswered.

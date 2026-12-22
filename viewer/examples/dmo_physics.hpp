@@ -181,6 +181,7 @@ struct Shape {
     rs::ContactMaterialWords material{};
     std::uint32_t group = 12; // collision group (14 below 5.5 kg)
     std::string characteristics;
+    int bail_points = -1, bail_type = 0; // hit in a bail (82DAFE38): its own points, or -1 and its EEntityDMOCategory
     std::size_t mesh_bounds = 0;
 };
 inline V3 mul(const M3& m, const V3& v) { return {m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]}; }
@@ -250,6 +251,12 @@ inline std::optional<Shape> make_shape(const sa::DropperObject& o, const sa::Att
             mus = characteristic(*db, *c, 0x6E0BB4F5881A4841ull, mus);
             mud = characteristic(*db, *c, 0x086956BCA2187458ull, mud);
             res = characteristic(*db, *c, 0x5CCD5998E03C299Bull, res);
+            const auto number = [&](std::uint64_t field, int fallback) { // characteristics +0x100 / +0x104 (I: the class's one Int32 and one EEntityDMOCategory)
+                const auto v = db->resolve_field(*c, field);
+                return v && v->value && v->value->raw.size() >= 4 ? v->value->as_int32() : fallback;
+            };
+            s.bail_points = number(0x86C688789D40C9D5ull, s.bail_points);
+            s.bail_type = number(0x02208F7DBD745DE4ull, s.bail_type);
             const auto n = db->name(c->key);
             s.characteristics = n.empty() ? "?" : n;
         }

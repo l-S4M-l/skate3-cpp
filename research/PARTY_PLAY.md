@@ -189,7 +189,7 @@ Earlier runs (development):
   DPO bar and Hall of Meat's bail score.
 - The LeaderboardHUD component's own update (which SetState it sends when) was not found; the host's order is INFERRED from the
   movie script (section 6).
-- Hall of Meat bonus points (82DADA30): ported in section 17, without the body tweaks, entity hits and heavy landing (PROVISIONAL 0). The `scoring_wipeouts` bonus
+- Hall of Meat bonus points (82DADA30): ported in section 17, the body tweaks and the heavy landing in section 19, the things hit in section 21. The `scoring_wipeouts` bonus
   graphs are in research/SCORING_RETAIL_DATA_S3.md 2.3 but their layout offsets (749 / 757 / 549 / 557) are not mapped to
   field hashes.
 - Party Play needs the "play" DLC pack (the screens); the 1-Up end after `Online.LeaveGame` offers the party options (INFERRED).
@@ -774,7 +774,7 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   slot's time and rotation (the combined rotation since +2100), and reaching its hold frames adds its points once. The run-up
   82DAD528 = curve(+2340, tweak-2 entity hits) + curve(+2100, tweak 1's time) + curve(+2740 / +2660, whole spins of tweaks 3 / 0)
   + the points. Ported from the Skate 2 port's wipeout_skate3.rs into hom_bail.hpp; test `hom_bail_bonus` holds tweak 0 for its 15
-  frames (500). PROVISIONAL 0: the entity hits (no wipeout entity scorers in the port).
+  frames (500). The things hit: section 21.
 - **Heavy landing (R).** Wipeout request 6 (the bad landing, its value the speed into the ground; the Fill's special wipeout info:
   kind 1 / 2 when the left / right foot was planting, else 0 both feet) -> 82DAEDC8 keeps the feet's speeds 3 ticks -> 82DADB48 on
   entering the wipeout: bone 15 (left foot) curve(+2420, speed) x the damage scale (+3068), bone 14 (left toe) that x the toe scale
@@ -798,3 +798,18 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   top edge falls 19 px over 400 px in retail (325 -> 344 at x 200..600 of the 800-wide panel); the port's was flat (346 -> 347) and
   now falls 19 px (338 -> 357). Hidden run dutch1: 0 validation messages.
 - Still not done: the take's audio (99_9133_ots_carve).
+
+## 21. Hall of Meat: the people, vehicles and props a bail hits (2026-12-22)
+
+- **What counts (R).** Pedestrian 82E38FB8, Vehicle 82C3C150 and DynamicObject 82C54618 ::OnEntityCollision set the skater's bit in the
+  thing's collision flags for every solved contact with his body or his board (cleared each frame, 826BE4F0).
+  CollectNearbyEntitiesForScoring 82761460 hands the scorer those within 3 m (people) or 8 m (vehicles, props), 8 of a kind at most.
+- **The scorers (R).** Only in the wipeout (82DAF1D8, after the end of an air part and before the drop): a colliding thing the tracker does
+  not hold yet is added (EntityTracker::Add 82DAF820, 8 at most) with its points, and counts for tweak 2 (+2168) while that body tweak is
+  the current or the previous one. Reset with the rest at the bail's start (82DAD0A8).
+- **Points (R, scoring_wipeouts/default).** People 1000, type 11 (security guard) 500: 9E620977A93D37BA, default 96276C7210F1FDD2. Vehicles
+  1500, types 19 (suv) and 20 (truck) 2000: FF1CED9B60B28CDA, FC8A190E55A10559. Props 0 / 500 / 1000 / 1500 for categories 0 to 3, default
+  1000: D0E1C97AF413A1D3, F54CF3579C22165B; a prop's own points (livingworld_dynamicobject_characteristics 86C688789D40C9D5) go first when
+  they are not -1. A person's or vehicle's type: livingworld_entities -> ScoringEntityType (E356ED00ABF1D7F0) -> EntityType.
+- **Port.** `hom::BailBonus::hits` / `points` (hom_bail.hpp); main.cpp reads the solve's rows right after the tick (`hom_touching`). A row with an
+  impulse stands for the contact spy; the distance limits have no use there (a touching thing is nearer than that). Test `hom_bail_bonus`.

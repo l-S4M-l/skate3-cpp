@@ -41,6 +41,7 @@ struct GameplayTelemetry {
     struct Bail {
         bool scoring = false; float score = 0, seconds = 0; int tweak = -1; // the body tweak held, -1 none
         std::array<int,25> bones; // assets::BailDamageLevel per bone, -1 unhurt
+        int people = 0, vehicles = 0, props = 0; // different ones hit so far
         Bail(){bones.fill(-1);}
     };
     std::optional<Bail> bail;
@@ -514,6 +515,9 @@ public:
             const auto bones=[&](auto&& test){return V{static_cast<double>(std::count_if(bail.bones.begin(),bail.bones.end(),test))};};
             if(what=="GetScore")return V{double{bail.score}};
             if(what=="GetWipeoutDuration")return V{double{bail.seconds}};
+            if(what=="GetNumPedestriansHit")return V{static_cast<double>(bail.people)};
+            if(what=="GetNumVehiclesHit")return V{static_cast<double>(bail.vehicles)};
+            if(what=="GetNumDMOsHit")return V{static_cast<double>(bail.props)};
             if(what=="GetBoneState"){const auto bone=static_cast<std::size_t>(number(0));return V{bone<bail.bones.size()?static_cast<double>(bail.bones[bone]):-1.0};}
             if(what=="GetNumBonesAtDamageLevel")return bones([&](int level){return level==number(0);});
             if(what=="GetNumBonesGTOEDamageLevel")return bones([&](int level){return level>=number(0);});

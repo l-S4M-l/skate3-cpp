@@ -77,6 +77,38 @@ int main(int argc, char** argv) {
         check(tweaks.current_tweak() >= 0, "the held tweak is current");
         check(tweaks.bonus() >= tweaks.tweak_points(0), "the bonus holds the tweak's points");
     }
+    { // the entity scorers (82DAF948 / 82DAFBC0 / 82DAFE38): each thing once, 8 of a kind, its points by the retail lists, none before the bail
+        using viewer::hom::Kind;
+        auto hit = viewer::hom::BailBonus::load(argv[1]);
+        check(hit.points(Kind::person, "male_adult_2") == 1000u && hit.points(Kind::person, "male_securityguard_1") == 500u, "a person's points");
+        check(hit.points(Kind::vehicle, "taxi_sedan_01") == 1500u && hit.points(Kind::vehicle, "suv_01") == 2000u, "a vehicle's points");
+        check(hit.points(Kind::prop, 0) == 0u && hit.points(Kind::prop, 3) == 1500u && hit.points(Kind::prop, 9) == 1000u, "a prop's points");
+        viewer::hom::Frame h;
+        h.hips = f.hips;
+        h.filtered = scoring::FilteredState::ground;
+        h.touching = {{Kind::person, 1, 1000}};
+        hit.update(h);
+        check(hit.hits(Kind::person) == 0, "a touch outside a bail is no hit");
+        h.filtered = scoring::FilteredState::wipeout;
+        h.bones_airborne = false;
+        h.touching.clear();
+        hit.update(h);
+        const auto before = hit.bonus();
+        h.touching = {{Kind::person, 1, 1000}, {Kind::person, 1, 1000}, {Kind::vehicle, 1, 1500}};
+        for (int i = 0; i < 3; ++i) hit.update(h);
+        check(hit.hits(Kind::person) == 1 && hit.hits(Kind::vehicle) == 1 && hit.hits(Kind::prop) == 0, "each thing counts once");
+        check(hit.bonus() >= before + 2500u && hit.bonus() < before + 2600u, "the bonus holds the hits' points");
+        h.touching.clear();
+        for (std::uint64_t id = 0; id < 12; ++id) h.touching.push_back({Kind::prop, id, 0});
+        hit.update(h);
+        check(hit.hits(Kind::prop) == 8, "8 of a kind at most");
+        h.touching.clear();
+        h.filtered = scoring::FilteredState::ground;
+        for (int i = 0; i < 20; ++i) hit.update(h);
+        h.filtered = scoring::FilteredState::wipeout;
+        hit.update(h);
+        check(hit.hits(Kind::person) + hit.hits(Kind::vehicle) + hit.hits(Kind::prop) == 0, "the next bail starts at none");
+    }
     check(bonus.heavy_landing_damage(0.f) >= 0.f && bonus.toe_scale() > 0.f, "heavy landing curve and toe scale");
     if (failures == 0) std::puts("hom bail: all passed");
     return failures == 0 ? 0 : 1;

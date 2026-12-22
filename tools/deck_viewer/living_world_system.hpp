@@ -1474,6 +1474,7 @@ public:
     std::size_t lod2_drawn() const { std::size_t n = 0; for (const auto& p : peds_) n += p.drawn_lod == 2; return n; }
     std::size_t lod_switches() const { return lod_switches_; }
     std::size_t vehicle_slots() const { return cars_.size(); }
+    const std::string& recipe(std::size_t slot, bool vehicle) const { return vehicle ? cars_.at(slot).recipe : peds_.at(slot).recipe; }
     std::size_t ai_skater_slots() const { return ais_.size(); }
 
 private:

@@ -9,11 +9,12 @@
 //  - the pre-wipeout window (airborne, or within 0.1 s of it, 82DAEDC8) scores the run-up: the bail speed (the largest |COM velocity|
 //    while airborne), the drops and the rotation (on curve +2260; in the wipeout +2900);
 //  - in the wipeout (82DAF1D8) the skater is airborne while no bone touches the world with normal.y > 0.33; the moving duration counts
-//    until the skeleton's wipeout is over; the response strength (Skeleton+580) adds up.
+//    until the skeleton's wipeout is over; the response strength (Skeleton+580) adds up;
+//  - the entity scorers (pedestrians 82DAF948, vehicles 82DAFBC0, props with the points of 82DAFE38) run in the wipeout only: each
+//    thing the body or the board touches counts once, 8 of a kind at most (EntityTracker::Add 82DAF820), and adds its points.
 // Curves: scoring_wipeouts/default PointNegGraphData8 at layout +2100 .. +2980, 80 bytes apart (the field hashes below).
 // Body tweaks (UpdateBodyTweaks 82DAD728 in 82DAECB8, the run-up 82DAD528) and the heavy landing curve (82DADB48: the feet's damage, which
-// main.cpp gives assets::BailDamage) since 2026-11-17 (research/PARTY_PLAY.md section 19). PROVISIONAL 0: the car / pedestrian / DMO
-// scorers (the port has no wipeout entity contacts), and with them the entity hits in tweak 2 (+2168).
+// main.cpp gives assets::BailDamage) since 2026-11-17 (research/PARTY_PLAY.md section 19).
 // INFERRED: the hips frame's columns (pose part 23's x / y / z axes) stand for TU3's Skeleton +96 / +48 / +80 (the summed rotation
 // measures each axis once either way); the COM velocity is the score input's damped one.
 
@@ -30,13 +31,19 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace skate3::viewer::hom {
 
 using V3 = std::array<float, 3>;
 
+enum class Kind : std::uint8_t { person, vehicle, prop };
+struct Hit { Kind kind{}; std::uint64_t id = 0; std::uint32_t points = 0; };
+
 struct Frame {
+    std::vector<Hit> touching;          // what the body or the board touches this tick (CollectNearbyEntitiesForScoring 82761460)
     scoring::FilteredState filtered = scoring::FilteredState::other;
     bool air_locked = false;            // PhysOut_Air +452 (use air reckoning)
     bool countdown = false;             // PhysOut_State +68 (the respawn countdown)
@@ -81,6 +88,31 @@ public:
             }
         if (const auto t = db.resolve_field(*row, 0x9C494E9614FA5ED6ull); t && t->value && t->value->raw.size() >= 4) b.tweak_threshold_ = t->value->as_float();
         if (const auto t = db.resolve_field(*row, 0x72A3CCC3C75697CDull); t && t->value && t->value->raw.size() >= 4) b.toe_scale_ = t->value->as_float();
+        // the points of a thing hit, by its type: {s32 type, u32 points} records and the default of the types without one
+        const auto points_of = [&](std::uint64_t list, std::uint64_t fallback) {
+            Points p;
+            if (const auto t = db.resolve_field(*row, list); t && t->value && t->value->array)
+                for (const auto item : t->value->array->items) if (item.size() >= 8) p.by_type[std::bit_cast<std::int32_t>(u32(item, 0))] = u32(item, 4);
+            if (const auto t = db.resolve_field(*row, fallback); t && t->value && t->value->raw.size() >= 4) p.fallback = t->value->as_u32();
+            return p;
+        };
+        b.points_ = {points_of(0x9E620977A93D37BAull, 0x96276C7210F1FDD2ull), points_of(0xFF1CED9B60B28CDAull, 0xFC8A190E55A10559ull),
+                     points_of(0xD0E1C97AF413A1D3ull, 0xF54CF3579C22165Bull)};
+        // a person's or vehicle's type: the livingworld_entities record of its model (recipe) -> ScoringEntityType -> EntityType
+        if (const auto* any = db.find_collection("livingworld_entities", "default"))
+            for (const auto& c : db.collections()) {
+                if (c.class_key != any->class_key) continue;
+                const auto at = [&](auto field) -> const assets::AttribCollection* {
+                    const auto t = db.resolve_field(c, field);
+                    if (!t || !t->value || t->value->raw.size() < 16) return nullptr;
+                    const auto ref = t->value->refspec();
+                    return db.find_collection(ref.class_key, ref.key);
+                };
+                const auto *model = at("Model"), *scoring = at(0xE356ED00ABF1D7F0ull);
+                if (!model || !scoring) continue;
+                const auto recipe = db.resolve_field(*model, 0x62F7C585686F3371ull), type = db.resolve_field(*scoring, 0x8B670C504A363A7Cull);
+                if (recipe && recipe->value && type && type->value && type->value->raw.size() >= 4) b.types_[recipe->value->text()] = type->value->as_int32();
+            }
         for (std::size_t i = 0; i < fields.size(); ++i) {
             const auto f = db.resolve_field(*row, fields[i]);
             if (!f || !f->value || f->value->raw.size() < 80) throw std::runtime_error("Missing a Hall of Meat curve");
@@ -133,11 +165,23 @@ public:
     std::uint32_t body_tweak_score() const { return body_tweak_score_; }
     int current_tweak() const { return tweak_valid_ ? current_tweak_ : -1; } // OutputBailData's current body tweak
 
-    // the bonus sum 82DADA30 (no entity scorers: PROVISIONAL 0)
+    // How many people, vehicles or props this bail hit (ObjectiveHOM.GetNumPedestriansHit / GetNumVehiclesHit / GetNumDMOsHit).
+    std::size_t hits(Kind kind) const { return hit_[static_cast<std::size_t>(kind)].size(); }
+    std::uint32_t points(Kind kind, int type) const {
+        const auto& p = points_[static_cast<std::size_t>(kind)];
+        const auto it = p.by_type.find(type);
+        return it == p.by_type.end() ? p.fallback : it->second;
+    }
+    std::uint32_t points(Kind kind, const std::string& recipe) const {
+        const auto it = types_.find(recipe);
+        return points(kind, it == types_.end() ? -1 : it->second);
+    }
+
+    // the bonus sum 82DADA30
     std::uint32_t bonus() const {
         const std::uint32_t duration = score(curve(2980, static_cast<float>(moving_frames_) * kDt));
         return run_up_score() + max_rotation_score_ + bail_speed_score_ + current_.height_score + current_.time_score + total_.height_score +
-               total_.time_score + score(curve(2180, response_sum_)) + duration;
+               total_.time_score + score(curve(2180, response_sum_)) + duration + hit_score_;
     }
     Metrics metrics() const {
         Metrics m;
@@ -151,6 +195,7 @@ private:
     static constexpr float kDt = std::bit_cast<float>(0x3C888889u);     // 1/60
     static constexpr float kDegrees = std::bit_cast<float>(0x42652EE1u); // 57.29578
     static constexpr float kPi = std::bit_cast<float>(0x40490FDBu), kTwoPi = std::bit_cast<float>(0x40C90FDBu);
+    struct Points { std::unordered_map<int, std::uint32_t> by_type; std::uint32_t fallback = 0; };
     struct Drop { std::uint32_t frames = 0, time_score = 0, height_score = 0; float height = 0.f; };
     struct Tweak { std::int32_t id = -1; std::array<float, 2> direction{}; std::uint32_t frames = 0, points = 0; };
     // RotationTracker 82DEB830 / CalculateRotation (types: 0 yaw, 1 roll, 2 pitch)
@@ -200,6 +245,8 @@ private:
         banked_ = current_rotation_ = max_rotation_ = 0.f;
         bail_speed_score_ = rotation_score_ = max_rotation_score_ = 0;
         current_ = max_ = total_ = Drop{};
+        for (auto& h : hit_) h.clear();
+        hit_score_ = 0;
         airborne_ = false; speed_scored_ = false;
         response_sum_ = 0.f;
         apex_ = start_ = {};
@@ -286,7 +333,7 @@ private:
         current_ = Drop{};
         tweak_valid_ = just_tweaked_ = false; tweak_frames_ = 0; previous_tweak_ = current_tweak_; current_tweak_ = -1; last_rotation_ = banked_;
     }
-    // 82DAD528: the entity hits in tweak 2 (+2340; PROVISIONAL 0 without entity scorers), tweak 1's hold time (+2100), tweaks 3 and 0
+    // 82DAD528: the things hit in tweak 2 (+2340), tweak 1's hold time (+2100), tweaks 3 and 0
     // in whole spins (+2740 / +2660) and the body tweak points
     std::uint32_t run_up_score() const {
         const auto spins = [](float a) { return std::floor((a + 90.f) * std::bit_cast<float>(0x3B360B61u)); };
@@ -299,6 +346,12 @@ private:
         airborne_ = f.bones_airborne.value_or(false);
         if (!was_airborne && airborne_) start_drop(f);
         else if (was_airborne && !airborne_) { air_drop(f); end_air(); }
+        for (const auto& h : f.touching) {
+            auto& known = hit_[static_cast<std::size_t>(h.kind)];
+            if (known.size() >= 8 || std::find(known.begin(), known.end(), h.id) != known.end()) continue;
+            known.push_back(h.id); hit_score_ += h.points;
+            if (current_tweak_ == 2 || previous_tweak_ == 2) ++tweak_entity_score_;
+        }
         if (airborne_) air_drop(f);
         bank_rotation(f, f.air_locked || f.skeleton_over);
         rotation_scores();
@@ -334,6 +387,10 @@ private:
     Tracker pitch_{2}, yaw_{0}, roll_{1};
     std::uint32_t broken_hold_ = 0;
     std::array<assets::BailDamageLevel, 25> previous_levels_ = [] { std::array<assets::BailDamageLevel, 25> a; a.fill(assets::BailDamageLevel::none); return a; }();
+    std::array<Points, 3> points_;                          // by Kind
+    std::unordered_map<std::string, int> types_;            // EEntityType by recipe
+    std::array<std::vector<std::uint64_t>, 3> hit_;         // the things this bail hit, by Kind
+    std::uint32_t hit_score_ = 0;
     std::vector<Tweak> tweaks_;
     float tweak_threshold_ = 0.f, toe_scale_ = 0.f;
     // +2100 last rotation, +2120 / +2136 / +2152 per tweak longest hold / total hold / rotation, +2168 tweak-2 entity hits, +2176 previous

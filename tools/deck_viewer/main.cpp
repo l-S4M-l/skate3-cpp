@@ -5116,6 +5116,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         }
         struct HomWipe { std::uint64_t tick = ~0ull; bool over = false, countdown = false, teleport = false; float response = 0.f; std::optional<bool> airborne; std::optional<float> push_off; } hom_wipe;
         bool mission_bail_scoring=false; // ==== career story ==== the bail was scored on the last tick (the objectives see it once more when it is over)
+        std::vector<viewer::hom::Hit> hom_touching; // the people, vehicles and props the skater or the board touched in the latest solve
         std::array<float,2> hom_gesture{}; // PhysOut Trick wipeout gesture X / Y of the latest tick (Processed2916 / 2920), the body tweaks' input
         bool hom_camera_slowmo=false; // the camera subject's IsBrokenBoneSlowMo (Skate 2 port publication.rs: output +200 > 0 and bit 4)
         gs::ScoreFeed score_feed; // TU3 ScoreModule port (research/SCORING_1TO1.md); replaces trick_feed's provisional scoring
@@ -9000,6 +9001,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.ticks()){ // the wipeout fill runs later in the tick: the latest one
                             hf.skeleton_over=hom_wipe.over;hf.response_strength=hom_wipe.response;hf.countdown=hom_wipe.countdown;hf.teleport_requested=hom_wipe.teleport;
                             hf.bones_airborne=hom_wipe.airborne;}
+                        hf.touching=hom_touching;
                         hom_bonus->update(hf);
                         if(hom_bonus->wiping())if(const auto bail=stats_feed.bail_result())hom_bonus->bones(bail->levels);
                         // the external-input word's bit 4 (8275F430): 0 in the front end; 0xFFFFFFF7 with a main challenge whose
@@ -9504,6 +9506,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
              if(simulated)party_set_shapes();}
 #endif
             {const skate3::viewer::frame_profile::Scope tick_scope(skate3::viewer::frame_profile::lab_tick);lab.tick(world);}
+            if(hom_bonus){ // what the skater or the board touched: the bail's hits (Pedestrian / Vehicle / DynamicObject::OnEntityCollision, from the contact spies)
+                using viewer::hom::Kind;hom_touching.clear();const auto& solved=lab.solved_contacts();
+                const auto own=[&](std::size_t id){return id<7||(id>=solved.actor_base&&id<solved.actor_base+26);};
+                for(const auto& row:solved.rows){if(!(f(row[20])>0.f))continue;
+                    const std::size_t other=own(row[31])?row[43]:own(row[43])?row[31]:solved.world_id;
+                    if(other>=solved.external_base&&other-solved.external_base<std::min(solved.external_bodies.size(),lw_shape_owners.size())){
+                        if(const auto& o=lw_shape_owners[other-solved.external_base];o.kind==0||o.kind==2){const auto kind=o.kind==0?Kind::person:Kind::vehicle;
+                            hom_touching.push_back({kind,o.index,hom_bonus->points(kind,lw_system->recipe(o.index,o.kind==2))});}}
+                    else if(other>=solved.pool_base&&other-solved.pool_base<std::min(solved.pool_bodies.size(),dmo_physics::bodies.size())){
+                        const auto& prop=dmo_physics::bodies[other-solved.pool_base];
+                        hom_touching.push_back({Kind::prop,prop.key,prop.shape.bail_points>=0?static_cast<std::uint32_t>(prop.shape.bail_points):hom_bonus->points(Kind::prop,prop.shape.bail_type)});}}}
 #if defined(SKATE3_HAS_MISSIONS)&&defined(SKATE3_HAS_SKATER_DRIVES)
             if(!party_ghosts.empty()&&wipeout&&lab.skater()){ // ==== Party Play ==== a hit knocks a waiting player over; the knocked ones fall (party_ghost_body.hpp)
                 const auto& ws=wipeout->s;const auto& solved=lab.solved_contacts();
@@ -9646,6 +9659,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool scoring=hom_bonus->wiping(),was_scoring=std::exchange(mission_bail_scoring,scoring);
                         if(scoring||was_scoring){
                             auto& bail=telemetry.bail.emplace();bail.scoring=scoring;bail.tweak=hom_bonus->current_tweak();bail.seconds=hom_bonus->metrics().values[3];
+                            bail.people=static_cast<int>(hom_bonus->hits(viewer::hom::Kind::person));bail.vehicles=static_cast<int>(hom_bonus->hits(viewer::hom::Kind::vehicle));
+                            bail.props=static_cast<int>(hom_bonus->hits(viewer::hom::Kind::prop));
                             bail.score=static_cast<float>(hom_bonus->bonus());if(wipe_known)e.push_off=hom_wipe.push_off;
                             if(const auto damage=stats_feed.bail_result()){bail.score+=static_cast<float>(damage->score);
                                 for(std::size_t i=0;i<bail.bones.size();++i)bail.bones[i]=static_cast<int>(damage->levels[i]);}
