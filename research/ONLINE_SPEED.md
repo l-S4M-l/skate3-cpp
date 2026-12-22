@@ -81,3 +81,13 @@ Only a very laggy peer, or one far ahead of the others, drops below 62 Hz (tempo
 - The "online no desync" EBOOT differs from the others in two places only. It restores 0x00D52B38 (`stw r9,0x2C(r31)`, the air-timer write
   that the "No Air Timer" EBOOT NOPs) and changes 0x004ADF88 `cmpw cr7,r9,r0` to `cmpw cr7,r9,r9`. That function is next to the PS3
   online code. Neither change affects the timer (R).
+
+## No backlog after slow frames (2026-12-12, Community Edition; ported 2026-12-22)
+
+A tester's clip (8-20 fps, then 165 fps): "the game sped up as his fps went up". The main loop runs at most 8 ticks a frame and a
+frame counts at most 0.25 s, but it kept the time past those 8 ticks in its accumulator: a run of slow frames built a backlog that
+the ticks paid back 8 a frame once the frame rate rose, so the game ran several times too fast until it was paid. main.cpp now
+drops that time after the tick loops (live and real-time script), keeping at most one tick: under ~7.5 fps the game still runs
+slower than real time, it never runs faster. A rate-limited log line `GAME_CLOCK behind real time: N s dropped` (at most every
+10 s) shows it in last_run.log. Checked there: about 5 fps drops ~3.3 s every 10 s, which before stayed owed (13 s after 40 s, all
+fast-forwarded on recovery).

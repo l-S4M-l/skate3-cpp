@@ -15129,6 +15129,19 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     accumulator -= step; ++steps;
                 }
             }
+            // ==== game clock ==== (user 2026-12-12, a tester's clip at 8-20 fps: "the game sped up as his fps went up") a frame runs at most
+            // 8 ticks (above); the time a slow frame leaves past them is dropped here, not owed. Before, a weak PC's run of slow frames built
+            // a backlog of seconds that the ticks paid back 8 a frame once the frame rate rose: the game (and his skater, as the other
+            // players saw it) ran several times too fast until it was paid. Under ~7.5 fps the game still runs slower than real time, as
+            // before; it never runs faster. A line in the log says how much was dropped (at most every 10 s).
+            if(accumulator>step){
+                static double clock_dropped=0.;static std::chrono::steady_clock::time_point clock_said{};
+                clock_dropped+=accumulator-step;accumulator=step;
+                if(now-clock_said>=std::chrono::seconds(10)){
+                    std::cout<<"GAME_CLOCK behind real time: "<<clock_dropped<<" s dropped since the last note ("<<steps<<" ticks this frame of "<<raw_frame_seconds*1000.
+                             <<" ms; a frame runs at most 8)\n";
+                    clock_dropped=0.;clock_said=now;}
+            }
             if(replay_test_quit)break; // ==== replay editor ==== menu-input `quit`
 
             // ==== session marker ==== LB + D-pad down places, LB + D-pad up held returns (input.cfg SessionMarkerSet /
