@@ -419,7 +419,7 @@ if(TARGET skate3_missions)
   endif()
   # Film and photo challenges: every native, trick name and trick group their objective scripts ask for against what the game supplies
   add_executable(skate3_film_photo_check film_photo_check.cpp)
-  target_link_libraries(skate3_film_photo_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_core skate3_debug_viewer Xinput9_1_0)
+  target_link_libraries(skate3_film_photo_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_core skate3_retail_tu3 skate3_debug_viewer Xinput9_1_0)
   target_compile_definitions(skate3_film_photo_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(skate3_film_photo_check PRIVATE /bigobj)
