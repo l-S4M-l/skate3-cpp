@@ -24,7 +24,7 @@ struct Rider {
     ScoreFrame frame{};
     assets::TrickDisplayInput hud{};
     std::vector<scoring::ScoreEvent> log;
-    float z = 0.f, yaw_degrees = 0.f;
+    float z = 0.f, yaw_degrees = 0.f, challenge_score = 0.f;
     explicit Rider(ScoreFeed& f) : feed(f) {
         out.com_velocity = {0.f, 0.f, 6.f};   // rolling at 6 m/s (not a stationary takeoff)
         out.damped_com_velocity = out.com_velocity; // (scoring reads the damped one)
@@ -40,6 +40,7 @@ struct Rider {
         assets::TrickDisplayEvents events{};
         feed.tick(out, frame, hud, events);
         log.insert(log.end(), feed.module().events().begin(), feed.module().events().end());
+        if (feed.telemetry().sequence_points) challenge_score = *feed.telemetry().sequence_points;
         out.landing_analyzed = false;
     }
     void trick(const char* name) {
@@ -106,6 +107,11 @@ int main(int argc, char** argv) {
         CHECK(flip == c.flip_points);               // the flip scores although its dark catch starts on the first air tick
         CHECK(catch_points == 206.25f);             // 150 x 1.375
         CHECK(std::abs(static_cast<float>(added) - c.air) <= 1.f); // HUD ints: (int)(air + seq + pending) + (int)trick
+        r.ground(90);
+        float banked = 0.f;
+        for (const auto& e : r.log) if (e.type == scoring::EventType::sequence_finished) banked = e.value;
+        std::printf("banked %.3f, the challenges get %.3f\n", banked, r.challenge_score);
+        CHECK(banked > 0.f && r.challenge_score == std::floor(banked)); // cMsgSequenceComplete's score is a whole number (82DA6538)
     }
     { // The stance the scorer reads is the previous animation tick's too: a takeoff on the tick the animation turns fakie
       // (the packet's fakie byte set only from the first air tick) is not a fakie air (82DA8078 reads +0x9B at Enter).

@@ -264,7 +264,8 @@ public:
             was_in_air_ = in_air;
         }
         for (const auto& e : module_->events()) {
-            if (e.type == scoring::EventType::sequence_finished && !e.tap && !teleport) { telemetry_.sequence_completed = true; telemetry_.sequence_points = e.value; }
+            // cMsgSequenceComplete carries the whole number EndSequence stored (82DA6538: fctidz, ScoringOut +108), not the float.
+            if (e.type == scoring::EventType::sequence_finished && !e.tap && !teleport) { telemetry_.sequence_completed = true; telemetry_.sequence_points = static_cast<float>(s.finished_sequence_points); }
             if (e.type == scoring::EventType::air_rewarded) {
                 telemetry_.air_finished = true;
                 telemetry_.air_spin_degrees = std::fabs(180.f * static_cast<float>(s.finished.air_spin_180));
