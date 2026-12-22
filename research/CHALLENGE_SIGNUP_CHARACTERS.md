@@ -56,9 +56,9 @@ and TU3 image; no retail bytes committed. No game run for the audit.
 * Held camera DONE 2026-11-20: a `_prop` recipe's Accessory is skinned to the skater rig's root joints Left_Prop / Right_Prop; the sign-up
   binding maps them to LEFTHANDPROP / RIGHTHANDPROP (INFERRED pairing) and poses them by the bone's LOCAL transform as a model-space
   placement (PHOT_STAND_IDLE RIGHTHANDPROP local t (-0.04, 1.06, 0.24) = in the hands; through the bank's hand parent it sat 1 m out).
-* Photographer shooting / reviewing; held props (board for marquee_board, horn: hand-prop bones `LEFTHANDPROP` / `RIGHTHANDPROP`,
+* Photographer shooting DONE 2026-12-22 (section 9; reviewing is never reached in TU3); held props (board for marquee_board, horn: hand-prop bones `LEFTHANDPROP` / `RIGHTHANDPROP`,
   `ip_with_skateboard` post-adjust).
-* Collision reactions and speech; the +10 m box for model category 1 (the category lookup through the model's inherited fields is not
+* Collision reactions DONE 2026-12-22 (section 9); speech; the +10 m box for model category 1 (the category lookup through the model's inherited fields is not
   resolved: every row exports 0).
 * OnStart 2 characters simply leave while their challenge runs (the alternate locator is empty); OnStart 1 keep standing.
 * The 14 records without a unique locator.
@@ -165,3 +165,25 @@ Data
 * Judges and cameramen have no character record of their own. Contest crowds are sound (`aud_crowds`) and LargeCrowdData.
 * Win celebrations (`Sk3_Win_*`, `Online_*`) cast 3 or 4 `dynamic` skaters (the standings) and 19 or 20 `livingworld` people. The
   port plays the player's part only: NOT DONE.
+
+## 9. How they move (2026-12-22; signup_motion.hpp, checked headless by skate3_living_world_actors_check)
+
+RECOVERED. A sign-up character is an ordinary living-world pedestrian whose entity names one of four animation sets (`marquee`,
+`marquee_board`, `marquee_horn`, `marquee_photographer`: db.big `livingworld_entity_animation`) and one of two motion graphs (`marquee.xml`,
+`Photographer.xml`). The clip names now come from the set's own collection; the list that was written out in the code is gone.
+
+* Idle: a random variant of the set's IdleBasicCyc, blend 0.1 s, locked to the locator.
+* Ridden into: from the front CollisionBackStanding, the back CollisionFwdStanding, the left CollisionRightStanding, the right
+  CollisionLeftStanding; blend 0.3 s; then the idle. The capsules are the entity's `livingworld_models` record (fields
+  B470A93464F84774 main, E8DEC58645CB5EAF arm), the ones a pedestrian has, so the skater no longer rides through them.
+* Photographer. `IsPhotographerTakingPictures` (registered 82F76F78, evaluated 8269EDA8) is bit 0x40 of byte +3276 of the
+  pedestrian's data at +5896. Set at the start of a challenge for its own OnStart 1 (Keep) characters (82556B38) and when he spawns
+  while his challenge runs (82555724); cleared at its end (82556848). `IsPhotographerReviewingPictures` (82F76FB8, 8269EDF8) is bit
+  0x20: every store to +3276 in the image was read and all of them clear it, so PHOT_SHOOT_REVIEW is never reached in TU3 and is not
+  ported.
+  States: PHOT_SHOOT_FROMSTAND_N_0_INTO (blend 1.0, only from the idle), PHOTO_SHOOT_BLEND (0.1; the 3 x 3 PHOT_SHOOT_IDLE_{L,N,R}_{0,HIGH,LOW}
+  grid), PHOT_SHOOT_FROMSTAND_N_0_OUT (1.0). The blend's inputs are PhotographSkater's (8269E878): BearingToTarget 82E17220 (degrees,
+  right positive) and PitchToTarget 8269EA60 (degrees, from 0.9 m above his feet).
+
+NOT DONE: the speech events 7 and 29 of these graphs; the photographer of the Anywhere photo challenges (its manager is not traced: he
+stands); ProTrackSkater's GreetChannel (its channel has no clip in the pedestrian bank, section 7).

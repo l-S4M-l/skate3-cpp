@@ -85,6 +85,7 @@ public:
     const std::vector<std::string>& bone_names() const { return frames_->bone_names; }
     const std::vector<std::int32_t>& parents() const { return frames_->parents; }
     bool has_trajectory() const { return frames_->has_trajectory; }
+    const anim::abin::Bank& bank() const { return *banks_->banks.front(); }
     std::vector<std::string_view> clip_names() const { return frames_->clip_names(); }
     bool has_clip(std::string_view name) const {
         const auto names = frames_->clip_names();

@@ -15,6 +15,7 @@
 #include "skate3/anim/input/intent_map.hpp"
 #include "skate3/anim/hand_animation.hpp"
 #include "skate3/anim/skater_animation.hpp"
+#include "ai_trick_intents.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -53,6 +54,9 @@ struct Signals {
     std::string grind;           // active grind's scorable name upper-cased ("BS_50_50"): physical state grind (category 3, 400), IsGrinding grindName
     bool air = false;            // airborne: physics state 200, no wheel contact
     float time_to_land = 0.f;    // seconds to the landing node while airborne (PhysOutAir +184)
+    ai_tricks::Plant plant;      // ==== missions ==== a hand or foot plant, from the recorded line
+    float on_board_in = -1.f;    // off the board: seconds until the recording is on it again (below 0: unknown), for a hippy jump
+    bool falling = false;        // ... and whether it is past its top
 };
 
 
@@ -98,12 +102,17 @@ struct GraphAssets {
     std::shared_ptr<const anim::StockAnimation> source;
     std::filesystem::path asset_root;
     float push_slope_limit = 0.f;
+    std::array<float, 3> handplant_thresholds{}; // anim_handplant / default: out, into, antic (as graph_skater.cpp)
+    ai_tricks::Table tricks; // ==== missions ==== db.big scoring_trick: the intents the AI holds through each recorded trick
     bool hand_banks = false;
     // asset_root: the folder holding private/stock/data/{anim,state}; game_data: the folder holding big/db.big. nullptr + why on failure.
     static std::shared_ptr<const GraphAssets> load(const std::filesystem::path& asset_root, const std::filesystem::path& game_data, std::string& why) {
         try {
             auto a = std::make_shared<GraphAssets>();
             a->collections.emplace(anim::StockCollections::load(game_data / "big" / "db.big"));
+            a->tricks = ai_tricks::Table::load(a->collections->database());
+            a->handplant_thresholds = {a->collections->real("anim_handplant", "default", "Hash_B9012B86EB5258FE"), a->collections->real("anim_handplant", "default", "Hash_512342FB1D4A7D57"),
+                                       a->collections->real("anim_handplant", "default", "Hash_673F3B1BD056C39E")};
             a->graphs.emplace(anim::StockGraphs::load(asset_root));
             // ==== performance ==== the player's banks when loaded (one set per process), every clip prepared on a worker
             a->source = anim::StockAnimation::shared(asset_root);
@@ -158,6 +167,15 @@ public:
         intents_.clear();
         const bool grinding = !s.grind.empty();
         const bool off = s.offboard && !grinding && !s.air;
+        // The stock graphs bail a rider whose air grab is still out when he is down (T_FSBSGrab.xml: WipeOut on "not in the air" with
+        // HasTweak >= 0.4, and always out of the no-hands grabs), and a physical AI skater then falls. A recorded line rides on. HOST: for
+        // the graphs he is down once the grab is let go (the recordings end 34 grabs within 2 frames of the landing).
+        air_hold_ = s.air || off || grinding || s.plant.state ? 0.f : air_hold_ + dt;
+        const auto axis = [&](const char* name) { return m.animation.filtered_intent(name).value_or(0.f); };
+        const auto plays = [&](const char* tree) { return tree_name().find(tree) != std::string::npos; };
+        const bool air = s.air || (was_air_ && !off && !grinding && !s.plant.state && air_hold_ < 0.5f
+                                   && (plays("GR_DSMNT") || (std::hypot(axis("TweakX"), axis("TweakY")) >= 0.4f && (plays("TWEAK") || plays("GR_GRAB") || plays("GR_MUTEGRAB") || plays("GR_STALEGRAB")))));
+        was_air_ = air;
         if (s.brake > 0.f) intents_.insert("Brake", s.brake);
         if (s.crouch) intents_.insert("Crouch", 1.f);
         if (s.new_push) intents_.insert("NewPush", 1.f);
@@ -212,16 +230,27 @@ public:
         m.prelanding_physical.emplace();
         m.air_leg_physical.emplace();
         skater.action.physical_conditions.emplace();
-        const std::uint32_t phys_state = off ? 501u : grinding ? 400u : s.air ? 200u : 100u; // PhysicsGrind / PhysicsAir / PhysicsGround
+        const std::uint32_t phys_state = off ? 501u : s.plant.state ? s.plant.state : grinding ? 400u : air ? 200u : 100u; // PhysicsGrind / PhysicsAir / PhysicsGround
         skater.action.physical_conditions->state = phys_state;
         m.gameplay_conditions.emplace();
         m.gameplay_conditions->state = phys_state;
-        m.gameplay_conditions->wheel_contact = !s.air && !grinding;
+        m.gameplay_conditions->wheel_contact = !air && !grinding && !s.plant.state;
+        if (s.plant.state == 600) {
+            m.gameplay_conditions->handplant_flags = 0x80000000u | (s.plant.frontside ? 0x20000000u : 0u);
+            m.gameplay_conditions->handplant_time = s.plant.phase;
+        }
+        m.gameplay_conditions->handplant_thresholds = assets_->handplant_thresholds;
+        m.gameplay_conditions->footplant_active = s.plant.state == 601;
+        m.gameplay_conditions->footplant_duration = s.plant.duration;
+        m.gameplay_conditions->footplant_contact_time = s.plant.contact;
         m.gameplay_conditions->grind_contact = grinding;
         m.gameplay_conditions->offboard_committed_to_motion = off && s.speed > 0.3f;
-        m.gameplay_conditions->can_land_on_board = false;
+        const bool hop = off && s.on_board_in >= 0.f && plays("HIPPYJUMP"); // T_HippyJump.xml LandingOnBoard
+        m.gameplay_conditions->can_land_on_board = hop;
+        m.gameplay_conditions->reached_apex = hop && s.falling;
+        m.gameplay_conditions->offboard_time_to_land = hop ? s.on_board_in : 0.f;
         m.gameplay_conditions->time_to_land = s.time_to_land;
-        m.gameplay_conditions->time_to_land_valid = s.air;
+        m.gameplay_conditions->time_to_land_valid = air;
         m.gameplay_conditions->time_to_skitch = 1000.f; // no car nearby
         skater.action.gameplay_conditions = m.gameplay_conditions;
         m.native_physical.emplace();
@@ -258,7 +287,7 @@ public:
         physical.conditions.speeds->forward_speed = travel;
         physical.conditions.speeds->speed_and_slope = s.speed;
         physical.conditions.physical_state.emplace();
-        const std::uint32_t category = off ? 6u : grinding ? 3u : s.air ? 2u : 1u; // filtered category: Ground 1 / Air 2 / Grind 3
+        const std::uint32_t category = off ? 6u : grinding ? 3u : air || s.plant.state ? 2u : 1u; // filtered category: Ground 1 / Air 2 / Grind 3
         physical.conditions.physical_state->category = category;
         physical.conditions.physical_state->grinding = grinding;
         physical.conditions.physical_state->grind_name = s.grind;
@@ -311,8 +340,10 @@ public:
         const auto& frame = skater_->motion_controller.frame;
         return frame.current ? assets_->graphs->motion.binding.states[*frame.current].name : "(none)";
     }
+    bool fell() const { return tree_name().find("WIPEOUT") != std::string::npos; }
     std::string tree_name() const { return skater_->motion.animation.current_name().value_or("(none)"); }
     std::uint64_t ticks() const { return ticks_; }
+    const ai_tricks::Table& tricks() const { return assets_->tricks; }
 
 private:
     GraphDriver() = default;
@@ -321,6 +352,8 @@ private:
     std::unique_ptr<anim::SkaterAnimation> skater_;
     anim::input::IntentMap intents_;
     bool initial_mirrored_ = false;
+    bool was_air_ = false;
+    float air_hold_ = 0.f; // seconds the recording has been down
     std::uint64_t ticks_ = 0;
     float cadence_phase_ = 0.f;
 };

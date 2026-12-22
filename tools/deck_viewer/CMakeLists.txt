@@ -341,8 +341,15 @@ add_test(NAME living_world_navmesh COMMAND skate3_living_world_tests)
 add_executable(skate3_living_world_data_check living_world_data_check.cpp living_world_data.cpp)
 target_link_libraries(skate3_living_world_data_check PRIVATE skate3_debug_viewer skate3_core skate3_anim_host skate3_assets)
 target_compile_definitions(skate3_living_world_data_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+# ==== missions ==== every character the living world draws (challenge riders, ambient skaters, sign-up characters), headless: nobody in
+# the bind pose, the sign-up characters react; and every recorded trick of every challenge AI line through the stock graphs.
+add_executable(skate3_living_world_actors_check living_world_actors_check.cpp)
+target_link_libraries(skate3_living_world_actors_check PRIVATE skate3_debug_viewer skate3_core skate3_anim_host skate3_assets)
+target_compile_definitions(skate3_living_world_actors_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 if(SKATE3_HAS_STOCK AND EXISTS "${_air_reckoning_db}")
   add_test(NAME living_world_locomotion_stock COMMAND skate3_living_world_tests --stock "${SKATE3_STOCK_ASSET_ROOT}" "${_air_reckoning_db}")
+  add_test(NAME living_world_actors COMMAND skate3_living_world_actors_check "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}" "${_grind_tu3_image}")
+  add_test(NAME npc_line_tricks COMMAND skate3_npc_line_replay "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}" "${_grind_tu3_image}" regular --all)
 endif()
 # Board physics-to-animation blend port (board_animation.hpp: capture 82C04368,
 # blend 82C041C0, target velocity 82C04270) against the Rust reference trace in

@@ -194,7 +194,7 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
 // The TU3 scorable table (332 x 24 bytes at 0x820862A8: u32 id, +12 category, +16 class, +20 name pointer), RECOVERED
 // (tools/livingworld/aipath_data.py load_scorables), read from the user's TU3 image (the game maps default.xex + TU3 at
 // run time, retail_tu3.cpp). Empty when the image does not hold the table.
-struct Scorable { std::uint32_t category = 0, cls = 0; std::string name; };
+struct Scorable { std::uint32_t category = 0, cls = 0; std::string name; int swap = -1; }; // swap: the scorable SetTrickIntent 82469448 writes instead (+8)
 inline std::unordered_map<int, Scorable> load_scorables(std::span<const std::uint8_t> d) {
     std::unordered_map<int, Scorable> out;
     constexpr std::uint32_t base = 0x82000000u, table = 0x820862A8u;
@@ -205,10 +205,11 @@ inline std::unordered_map<int, Scorable> load_scorables(std::span<const std::uin
     };
     for (std::uint32_t k = 0; k < 332; ++k) {
         const std::uint32_t e = table + 24 * k;
-        const auto id = u32(e), category = u32(e + 12), cls = u32(e + 16), name = u32(e + 20);
+        const auto id = u32(e), swap = u32(e + 8), category = u32(e + 12), cls = u32(e + 16), name = u32(e + 20);
         if (!id || *id != k || !category || !cls || !name) return {}; // not this image's layout
         Scorable s{*category, *cls, {}};
         for (std::uint32_t a = *name; a >= base && a - base < d.size() && d[a - base]; ++a) s.name.push_back(static_cast<char>(d[a - base]));
+        s.swap = static_cast<int>(*swap);
         out[static_cast<int>(k)] = std::move(s);
     }
     return out;
