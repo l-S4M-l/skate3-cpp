@@ -669,14 +669,11 @@ void arena_triggers(Bytes a, const std::vector<ArenaDictEntry>& dict, std::strin
                 t.half = half;
                 t.fatness = fatness;
                 t.shape = true;
-                // _matches_aabb (tolerance 0.25 m): the authored bounds only prove the link names the right box
+                // The authored bounds only prove that the link names the right box: the same centre (0.25 m). They are the original
+                // shape's; the stored box was fitted to it, turned a little, and can reach past them (photo_indu_06_spotvolume_02: 2.2 m).
                 t.matches_aabb = true;
-                for (std::size_t c = 0; c < 3; ++c) {
-                    double extent = 0.0;
-                    for (std::size_t ax = 0; ax < 3; ++ax) extent += std::abs(t.axes[ax][c]) * half[ax];
-                    extent += fatness;
-                    if (!(std::abs(t.center[c] - extent - lo[c]) <= 0.25 && std::abs(t.center[c] + extent - hi[c]) <= 0.25)) t.matches_aabb = false;
-                }
+                for (std::size_t c = 0; c < 3; ++c)
+                    if (!(std::abs(t.center[c] - (lo[c] + hi[c]) / 2) <= 0.25)) t.matches_aabb = false;
             }();
             out.push_back(std::move(t));
         }
@@ -1637,7 +1634,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
                 std::size_t end = at + 1;
                 while (end < source.size() && source[end] >= '0' && source[end] <= '9') ++end;
                 const std::size_t digits = end - at - 1;
-                if (digits < 17 || digits > 20 || end >= source.size() || (source[end] != '"' && source[end] != '\'')) continue;
+                if (digits < 16 || digits > 20 || end >= source.size() || (source[end] != '"' && source[end] != '\'')) continue;
                 std::uint64_t value = 0;
                 const auto parsed = std::from_chars(source.data() + at + 1, source.data() + end, value);
                 if (parsed.ec == std::errc{} && parsed.ptr == source.data() + end) script_ids.insert(value);
