@@ -122,6 +122,10 @@ class CollisionAudioOutput {
     // IsDark (Processed2484 0x00200000) this frame and the Contacts +484 latch
     // (CheckForFootScrapes 824B9948): set while dark, cleared with one scrape.
     bool dark_{}, dark_latch_{};
+    // RECOVERED (the audio PlayerPhysics fill sub_824B0DA8: +0x301 dark, +0x304 a count, +0x308 "dark or just was"): a
+    // darkcatch is kept for five updates after it ends. LandGround 824BAC14..2C plays the darkcatch landing on either.
+    bool dark_recent_{};
+    std::int32_t dark_frames_{};
     float rail_land_buffer_{};
     std::uint64_t rail_land_posts_{};
     std::uint64_t dark_land_posts_{}, dark_scrape_posts_{};
@@ -1203,6 +1207,14 @@ public:
     void set_dark(bool dark) {
         if (dark != dark_) std::cout << "CONTACTS_DARK " << (dark ? "on" : "off") << " latch=" << dark_latch_ << '\n';
         dark_ = dark;
+        if (dark) {
+            dark_recent_ = true;
+            dark_frames_ = 0;
+        } else if (dark_frames_ >= 5) {
+            dark_recent_ = false;
+        } else {
+            ++dark_frames_;
+        }
     }
     std::uint64_t dark_land_posts() const { return dark_land_posts_; }
     std::uint64_t rail_land_posts() const { return rail_land_posts_; }
@@ -1610,7 +1622,7 @@ public:
             // sound (held at +0x1F0, Contacts level 3 / pitch 1, eEQ field
             // 8B0E030799CBDD00 = bus 1). Wheel occlusion (sub_82494D78) is not
             // modelled: PROVISIONAL unoccluded ids.
-            if (dark_ && engine_) {
+            if ((dark_ || dark_recent_) && engine_) {
                 // LandGround 824BAC14..824BAEE8: the darkcatch landing replaces the last: by the deck's surface
                 // (sub_82494D78: SurfaceMapping word 2 of the deck's material while it touches, else material 0) and
                 // whether the air time is under 224B06562D9D5E0E, splice bank 0, in a splice voice into effect
@@ -1627,7 +1639,7 @@ public:
                 ++dark_land_posts_;
                 ++voices_started_;
                 std::cout << "CONTACTS_ENGINE dark_land cue=" << cue << " surface=" << surface << " short=" << short_air << '\n';
-            } else if (dark_ && banks_[0]) {
+            } else if ((dark_ || dark_recent_) && banks_[0]) {
                 const auto id = landing_air_seconds < tuning_.dark_land_air ? tuning_.dark_land_id : tuning_.dark_land_long_id;
                 if (id >= 0) {
                     const auto output = mixmap.contacts_current_mix_output(3);
