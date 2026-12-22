@@ -2190,6 +2190,7 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
         std::snprintf(text, sizeof text, "%s stick%u strength %.2f", g.name.c_str(), g.stick, g.strength);
         out.gestures.emplace_back(text);
     }
+    out.hand_gesture = m.gesture_publication.has_value();
     if (const auto& gi = I.listener.gestures()) { // ==== trick analyzer ====
         out.right_stick_sample = gi->samples()[1];
         for (const auto& g : intents.gestures) if (g.stick == 1) out.right_stick_matches.push_back(g.name);

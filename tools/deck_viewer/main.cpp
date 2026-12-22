@@ -5211,6 +5211,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool mission_bail_scoring=false; // ==== career story ==== the bail was scored on the last tick (the objectives see it once more when it is over)
         std::vector<viewer::hom::Hit> hom_touching; // the people, vehicles and props the skater or the board touched in the latest solve
         std::array<float,2> hom_gesture{}; // PhysOut Trick wipeout gesture X / Y of the latest tick (Processed2916 / 2920), the body tweaks' input
+        bool hand_gesture=false; // ==== career story ==== a D-pad gesture plays (Gesture.IsGesturing 82C69260)
         bool hom_camera_slowmo=false; // the camera subject's IsBrokenBoneSlowMo (Skate 2 port publication.rs: output +200 > 0 and bit 4)
         gs::ScoreFeed score_feed; // TU3 ScoreModule port (research/SCORING_1TO1.md); replaces trick_feed's provisional scoring
         if(options.game_big_dir&&skate3::io::exists(*options.game_big_dir/"db.big")){
@@ -9016,6 +9017,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if (!out.score_trick_name.empty()) audio_scorable_name=out.score_trick_name;
                 if (!audio_trick_active) audio_scorable_name.clear();
                 known_air_call_pending=false;biped_call.reset();
+                hand_gesture=out.hand_gesture;
                 drive_part_0=out.parts[0]; // ProcessData's mapping into Skeleton12624 (the board offset follows at ProcessData)
                 hippy_trace_parts=out.parts; // ==== hippy ====
                 // ==== trick analyzer ==== GameInputManager::Update 82696030 for the UI player (before this tick's scoring):
@@ -9742,6 +9744,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     telemetry.grinding=t.grinding;telemetry.manualing=t.manualing;telemetry.nose_manual=t.nose_manual;
                     telemetry.manual_length=t.manual_length;telemetry.manual_time=t.manual_time;telemetry.current_spin_degrees=t.current_spin_degrees;
                     telemetry.riding_fakie=t.riding_fakie;telemetry.riding_switch=t.riding_switch;telemetry.regular_stance=t.regular_stance;telemetry.last_pump_by_player=t.last_pump_by_player;
+                    telemetry.gesturing=hand_gesture;
                     telemetry.speed=std::hypot(f(b[8]),f(b[9]),f(b[10]));
                     if(publication.air_443)telemetry.time_to_grind=publication.air_184;
                     if(const auto& pad=tick_pads[tick_device<tick_pads.size()?tick_device:0]){

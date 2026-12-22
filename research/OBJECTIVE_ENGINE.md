@@ -131,7 +131,9 @@ VendingMachine, Staircase, Shopping 40; static objects from 41.
 
 ## Not produced by the port
 
-`Gesture.IsGesturing`, `ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics
-teleports. (`ObjectiveHOM.GetNumDMOsHit` / `GetNumVehiclesHit` / `GetNumPedestriansHit`, how many different ones the bail hit, 8 at most:
+`ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics teleports.
+(`Gesture.IsGesturing` 82C69260, "Thorax Crunch": a D-pad hand gesture plays, also in a bail. The score module, 82DA33E0, keeps the gesture the
+animation's CharacterGesture behaviour publishes, 37 = none; the port hands on the motion graph's own publication since 2026-12-22.)
+(`ObjectiveHOM.GetNumDMOsHit` / `GetNumVehiclesHit` / `GetNumPedestriansHit`, how many different ones the bail hit, 8 at most:
 since 2026-12-22 from `hom::BailBonus::hits`, `research/PARTY_PLAY.md` section 21.) `skate3_challenge_bridge_check <data> --scripts` runs every script of the catalogue against scripted telemetry and lists
 what is still unanswered.

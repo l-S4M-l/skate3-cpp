@@ -293,6 +293,7 @@ struct TickOutput {
     research::JumpAttributes jump;               // ProcessAnimAttributes jump subset of this tick
     std::vector<std::string> attribute_names;    // ordered AnimOutPhysIn attribute list (MG then tree)
     std::vector<std::string> gestures;           // flick recognitions this tick ("name stick strength")
+    bool hand_gesture = false;                   // a D-pad gesture plays (PhysOut Trick mCurrentGestureAnimData.mGesture is not 37)
     // ==== trick analyzer ==== GameInputManager 82696030 / UpdateInput 826962D8 for the On Screen Help analyzer: the right stick
     // as the recognisers saw it this tick (Y negated, dead zone) and the right-stick patterns they matched (FindMatch).
     std::array<float, 2> right_stick_sample{};
