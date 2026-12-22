@@ -951,7 +951,11 @@ public:
         const int ticks = std::max(1, static_cast<int>(std::lround(dt * 60.f)));
         const float tick = dt / static_cast<float>(ticks);
         for (int t = 0; t < ticks; ++t) {
-            for (auto& p : peds_) if (p.active) update_pedestrian(p, tick, ground, skater, skater_velocity);
+            for (auto& p : peds_) {
+                if (!p.active) continue;
+                if (p.scripted && p.pause <= 0.f) p.pause = 1e9f; // ==== Hall of Meat ==== up again: stands on, does not wander off (INFERRED, as spawn_scripted)
+                update_pedestrian(p, tick, ground, skater, skater_velocity);
+            }
             // Zombie mode: Island::Step 82763EE0 / Sync 82764480 skip the PedestrianCollisionPipeline (island +0x55C0, the
             // pedestrian-against-pedestrian assembly pairs; named by Island::InitWorld 82764FE8) and OnEntityCollision 82E38FB8 gives
             // a pedestrian-pedestrian contact no reaction: zombies pass through each other (lw2-zombie-behaviour.md 1.4).
