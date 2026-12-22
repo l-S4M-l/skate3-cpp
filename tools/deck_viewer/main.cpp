@@ -12509,6 +12509,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // (list 4, set 5, copy 6, list visibility 7 / 8) as the ABD component's Update sends them; HUD2.Show(group, ABDHUD (14))
                     // shows / hides it; HUD2.Show('main', TrickDisplayHUD, false) takes the trick display (text, score, multiplier) away
                     menu->set_trick_display_hidden(!ctx.hud.trick_display);
+                    // the gesture glyphs face the player's own stance (HUDComponents.PlayerStance_IsRegular: TU3 reads the controller
+                    // profile's stance; here the skater's natural stance, goofy too. User: "it always shows the icon as im in reg")
+                    if(graph)if(auto* abd=menu->hud_abd_screen())abd->regular_stance=graph->natural_checkpoint_stance()==1;
                     if(auto* abd=menu->hud_abd_screen()){
                         const auto& a=ctx.hud.abd;
                         const auto conv=[](const skate3::missions::ChallengeHud::Abd::Trick& t){return assets::HudAbdScreen::Trick{t.hal,t.gesture,t.spin};};
