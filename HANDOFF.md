@@ -1,3 +1,24 @@
+MISSION SYSTEMS, THEIR POINTS, PROS / NPCS AND ANIMATIONS (2026-12-22, IN PROGRESS, local branches; user: "SWARM WITH AS MANY AGENTS AS
+  NESSESARY TO FULLY BUILD EACH IN GAME MISSION SYSTEM AND THERE RESPECTIVE POINTS SYSTEM PROS NPC CHARICTER MODELS AND ANIMATIONS").
+  NOT merged into main, NOT pushed: ask the user first. Nothing of it has been run in the game yet.
+- Starting point: every challenge played headless (`skate3_challenge_bridge_check <data> --all --tsv`, 797da8ec): 555 challenges, 382 end,
+  173 never do. The sweep forces objectives, so "ends" says nothing about the points. 82 of the 173 rest by design (free-skate
+  locations, teleporters, the goto's wait).
+- Twelve tracks, one branch `mission/<track>` each, worktrees in the session's scratch folder (`git worktree list`). `integration-e` =
+  retail-fixes-s3ce + GitHub main 9acdb021 + the finished tracks; its merge commits say how overlaps were settled.
+- FINISHED, reviewed, merged into integration-e: races (research/RACES.md: TU3's race manager, opponents' paths to the finish, teleporters
+  ask first, the goto); spot-battle (CAREER_STORY.md 49: which line counts, target + personal best, Spot Found, battles in the sweep);
+  contests (CONTESTS.md: opponents score their recorded lines, trick types per round, props cleared and put back, street_dwtn_01's
+  misspelt group); npc-models (CHALLENGE_SIGNUP_CHARACTERS.md 8: all 122 shipped characters build, DLC packs, retail's order, teams and
+  names); career-points (CAREER_STORY.md 50, SAVE_CAREER.md: the story stopped for good after Yes at "leave Skate School?"; 199 challenges
+  now play to its end, save + load after each loses nothing, board sales as retail pays them).
+- STILL WORKING (their branches hold WIP commits): domination, skate-1up, hall-of-meat, own-the-lot, film-photo, follow-tutorial, npc-anim.
+- KNOWN GAPS so far: race_dwtn_03_ol has no AI path file; contests without a usable recorded line keep the score model (street_dwtn_04,
+  street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); win celebrations show only the player; pros always draw their finest
+  model; Challenge Map row order (0x82647B80); the brand-tier billboards. Opponents' difficulty was never compared with the real game.
+- TRAP: a worktree below %LOCALAPPDATA% / %TEMP% builds stale code. MSBuild's file tracker ignores files there, so a header edit rebuilds
+  nothing and the build still says exit 0. This checkout is fine. Build outside AppData, or delete the objects older than their headers.
+
 RETAIL FIXES FROM THE COMMUNITY EDITION (2026-12-22, local branch `retail-fixes-s3ce` from main 44416c8; user: "start a new core chat for
   the skate cpp wich is the retail game with no mods and also port anything into that wich is a fix for retail game things", "i mean
   including physics"). NOT merged into main, NOT pushed: ask the user first.
@@ -30,7 +51,13 @@ RETAIL FIXES FROM THE COMMUNITY EDITION (2026-12-22, local branch `retail-fixes-
   Play rounds; 2087d671 / a72e2125 University sign letters (the real game's are black, S3CE's white); 9580bbeb Party Play without the
   multiplier; Black Box 1-Up in Party Play (TU3 lists it once unlocked, this port never); 62ac480c the board kept on a gender switch.
 - BUILD / TESTS: 4821714e, Release, all targets, `build/game` (preset game, SKATE3_DEPS_DIR = the S3CE checkout's .deps): exit 0.
-  `ctest --preset game -E world_query_candidate -j 14`: 199 / 199 (44416c8 had 198 / 198; new: replay_sound_tests).
+  `ctest --preset game -E world_query_candidate -j 14`: 199 / 199, BUT 23 of those passes only printed a skip line (their recordings are
+  not on this PC) and 16 skipped a part. Run again on 797da8ec with every test input this PC has (a copy of the old private/, work/retail-ui
+  and research/private): 230 tests, 224 pass (18 of them only skips), 6 fail, none traced to this branch: camera_rig_vs_rust,
+  cas_material_tests, mission_map_catalog, freeskate_options_authored_ui and marquee_skater_tests read October's converted files, which
+  are out of date or incomplete; anim_input_rust_parity needs GitHub main's f10a1022 (the first-GestureSpeed rule).
+- CANNOT RUN here: the `*_vs_rust` physics traces (research/private/<name>-ref-stage), speed-wobble/tu3-wobble-stretches.txt and
+  private/cas/test-reference are on no connected drive (the old `M:` drive held them), and no program that made them is in the repo.
 - HIDDEN RUNS (University, scratch profile, exe and working folder outside the repo; all SHUTDOWN clean; 0 messages in the
   runs with --validation: Hall of Meat, map switch, the last two; the physics runs on 8f5ca0d9, the Hall of Meat / replay / map runs on 80dd533c, the last two on 4821714e): offboard_step_mount regular and
   goofy ride away, `--host-mount-reckoning` (the old order) bails at tick 350 for regular; wipeout_bad_landing 200 -> 300 -> 702 -> 500;
