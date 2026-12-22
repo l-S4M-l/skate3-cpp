@@ -147,7 +147,10 @@ Data
   marquee.big as well, so both archives are searched.
 * The pros' `.recipe` files end after their part lists: no colour rows, so white modulate colours are right.
 * No height or scale record was found for a character: height and build are in his own meshes (1.74 to 1.82 m with hair or hat), on one
-  common skeleton: the body bones agree within 1 mm; face bones differ by up to 5 cm, and RightUpLegHlp for brezinski and cardiel.
+  common skeleton. Bind positions over 1376 parts: most body bones agree within 1 mm; some parts of ray_barbee (left forearm 1.6 cm),
+  andrew_reynolds (head 2.2 cm, right forearm 1.1 cm), deerman_of_darkwoods (left leg 1.1 cm) and mike_carroll (left arm 6 mm) do not,
+  and RightUpLegHlp / LeftUpLegHlp are 5 cm off for brezinski and cardiel. Face bones are each character's own (up to 4 cm). The skin
+  is bound with each character's own matrices.
 * The mesh of a `pedestrian_low` part has no normals (`ai_skater_06` InnerTorso, LOD 2 of `skate_ambassador`'s coat): the port makes
   them from the triangles. INFERRED: TU3's own shading of that material was not traced.
 * Different opponents one district's challenges name: University 19, Industrial 19, Downtown 18, Danny Way park 11, Maloof 10, the

@@ -415,8 +415,8 @@ int main(int argc, char** argv) {
                             ++boards;
                         }
                         const double took = now_ms() - began;
-                        // his height and build are his own meshes'; the bones are compared with the first character's (one skeleton:
-                        // the clips' own bone lengths fit everybody)
+                        // his height and build are his own meshes'; the bones are compared with the first character's (printed only:
+                        // a face or a few centimetres of a limb are his own)
                         float low = 1e9f, high = -1e9f, bones_off = 0.f;
                         for (const auto& v : skater.model.vertices) low = std::min(low, v.position[1]), high = std::max(high, v.position[1]);
                         std::string bone;
