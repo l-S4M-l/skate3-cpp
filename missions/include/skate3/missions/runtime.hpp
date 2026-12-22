@@ -50,6 +50,9 @@ struct PresentationEvent { std::uint32_t type{}; std::string arg1, arg2; };
 struct HintObjective { std::string name, source; std::vector<PresentationEvent> events; };
 struct Objective { std::string id, name, label_hint, source, source_record; bool checkbox_row{true}; std::optional<std::uint32_t> trigger_activation_mode;
     std::optional<bool> display_in_hud;             // S3MIS020: challenge_objective DisplayInHUD when authored
+    // ==== own the lot ==== MasterObjective BC7D59ECBB20868D (objective +260): when it completes, every other objective of its group is
+    // set to Complete too (RECOVERED 82C6E5A8..82C6E624): "tag 5 of the 10 gaps". Run-time catalogue only, not serialized.
+    bool master{};
     bool hints_first{};                               // S3MIS020: attrib B053106604767956 (DoFullCompletionTest 0x82C752A8 order)
     std::vector<PresentationEvent> activation_events; // S3MIS020: ActivationEvents (E73C9CF0F75A6FCD), started when the objective activates
     std::vector<HintObjective> hints;                // S3MIS020: hint callbacks (ECAEB8E619A68AF3)

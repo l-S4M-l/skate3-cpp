@@ -505,6 +505,8 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
     };
     std::vector<std::size_t> live;
     for(auto i:im.group)if(is_live(i))live.push_back(i);
+    // ==== own the lot ==== a master counts what this tick completed: TU3 evaluates it in the pass after the others' (trigger byte 4)
+    std::stable_partition(live.begin(),live.end(),[&](std::size_t i){return !im.definition.objectives[i].master;});
     std::vector<PredicateResult> results;
     for(auto i:im.group)if(std::find(live.begin(),live.end(),i)==live.end()){PredicateResult r;r.objective=im.definition.objectives[i].name;results.push_back(std::move(r));}
     for(auto i:live)im.entered_since[i].insert(entered.begin(),entered.end());
@@ -574,6 +576,8 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
             if(!last||im.points>=im.shared.point_requirement){
                 im.status[i]=ObjectiveStatus::complete;
                 ++im.shared.completed_objectives;
+                if(objective.master)for(auto k:im.group)if(im.status[k]!=ObjectiveStatus::complete){ // ==== own the lot ==== 82C6E5B4..82C6E624
+                    im.status[k]=ObjectiveStatus::complete;++im.shared.completed_objectives;}
                 im.activate_group(); // OnObjectiveCompleted 0x82C6F7D8 -> ActivateObjectives
             }
         }else if(!done&&!objective.hints_first){

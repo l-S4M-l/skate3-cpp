@@ -1832,6 +1832,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // DisplayInHUD. The Python bundle never has it when the export names the field (see retail_catalog.hpp).
         if (const auto shown = number_of(model.field(r, Keys::display_in_hud, scope)); shown.kind == Number::boolean) o.display_in_hud = shown.is_true();
         o.hints_first = number_of(model.field(r, Keys::hints_first, scope)).is_true();
+        o.master = number_of(model.field(r, 0xBC7D59ECBB20868Dull, scope)).is_true(); // ==== own the lot ==== MasterObjective
         o.activation_events = events(model.field(r, Keys::activation_events, scope));
         std::size_t unresolved = 0;
         for (const auto key : ref_keys(model.field(r, Keys::hint_objectives, scope))) {

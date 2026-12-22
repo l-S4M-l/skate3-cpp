@@ -13,6 +13,51 @@ Frame known(){Frame f;f.in_sequence=f.sequence_completed=f.went_off_board=f.wipi
 }
 int main(int argc, char** argv){try{
     {
+        // ==== own the lot ==== Reset.FailAllObjectives (82C6F540) then ResetAllObjectives, as otl_dwtn_03_tag_03 calls them on a bail
+        Mission m=synthetic("return true");
+        m.objectives.push_back({"master","master","",R"(
+            if Wipeout.IsWipingOut() then Reset.FailAllObjectives(); Reset.ResetAllObjectives(); return false end
+            return Flow.GetObjectiveStatus(0)==Flow.eObjectiveStatus.Complete and Manual.IsManualing()
+        )","synthetic"});
+        m.owned_objectives={0,1};
+        m.flow_type=0;
+        ObjectiveRuntime r(m);
+        auto f=known();
+        f.values["Manual.IsManualing"]=0;f.booleans.insert("Manual.IsManualing");
+        r.update(f);
+        require(r.status(0)==ObjectiveStatus::complete,"the first objective did not complete");
+        f.wiping_out=true;
+        const auto bail=r.update(f);
+        for(const auto& row:bail)require(row.error.empty(),"FailAllObjectives is not bound");
+        require(r.status(0)==ObjectiveStatus::active,"a bail kept the completed objective");
+    }
+    {
+        // ==== own the lot ==== MasterObjective (82C6E5A8): "2 of the 3" completes the group with the third one never done
+        Mission m=synthetic("return Flow.GetObjectiveStatus(1)==Flow.eObjectiveStatus.Complete and Flow.GetObjectiveStatus(2)==Flow.eObjectiveStatus.Complete");
+        m.objectives.push_back({"a","a","","return true","synthetic"});
+        m.objectives.push_back({"b","b","","return Wipeout.IsWipingOut()","synthetic"});
+        m.objectives.push_back({"c","c","","return false","synthetic"});
+        m.owned_objectives={0,1,2,3};
+        for(const bool master:{false,true}){
+            m.objectives[0].master=master;
+            ObjectiveRuntime r(m);auto f=known();
+            r.update(f);r.update(f);
+            require(!r.group_complete(),"the master completed before its count");
+            f.wiping_out=true;
+            r.update(f);if(!master)r.update(f);
+            require(r.status(0)==ObjectiveStatus::complete,"the master did not see the others in the same tick");
+            require(r.group_complete()==master,"a completed master did not complete its group");
+        }
+    }
+    {
+        // ==== own the lot ==== a volume whose authored bounds are not its box's (ots_univ_01_spotvolume_01): a trigger needs both
+        Volume v;v.supported=true;v.center={0,0,0};v.half={2,2,2};v.axes={Point{1,0,0},Point{0,1,0},Point{0,0,1}};
+        require(v.contains({1.5f,0,0})&&v.overlaps({1.5f,0,0},{1.5f,0,0},.1f,0,0),"box test failed");
+        v.bounds=std::array<Point,2>{Point{-1,-2,-2},Point{1,2,2}};
+        require(!v.contains({1.5f,0,0})&&!v.overlaps({1.5f,0,0},{1.5f,0,0},.1f,0,0),"a point outside the authored bounds entered the volume");
+        require(v.contains({.5f,0,0})&&v.overlaps({1.05f,0,0},{1.05f,0,0},.1f,0,0),"the bounds shut out the volume itself");
+    }
+    {
         // Alternative groups may share the same objective record while requiring different scores.
         Mission m=synthetic("return true");
         m.objectives.push_back({"alternate","alternate","","return false","synthetic"});

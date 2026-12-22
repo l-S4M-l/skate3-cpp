@@ -257,6 +257,14 @@ bool Managers::requires_highlight(const ObjectiveItem& objective) const {
 void Managers::mirror(ObjectiveGroup& group) {
     if (!group.runtime) return;
     bool completed = false;
+    // ==== own the lot ==== the objectives a MasterObjective completes with it get no cMsgObjectiveComplete of their own (82C6E5B4..82C6E624).
+    // shortcut: nor does one that completed in the very same tick; the graphs' handler only recounts, tell them apart if one ever needs it
+    const auto* mission = catalog_ && group.activity ? catalog_->find(group.activity->id) : nullptr;
+    const auto is_master = [&](const ObjectiveItem& o) { return mission && o.mission_index >= 0 && mission->objectives[static_cast<std::size_t>(o.mission_index)].master; };
+    const bool swept = std::any_of(group.objectives.begin(), group.objectives.end(), [&](const ObjectiveItem& o) {
+        return is_master(o) && o.state != ObjectiveState::complete &&
+               group.runtime->group_status(group.runtime_group, static_cast<std::size_t>(o.mission_index)) == missions::ObjectiveStatus::complete;
+    });
     for (std::size_t i = 0; i < group.objectives.size(); ++i) {
         auto& objective = group.objectives[i];
         if (objective.mission_index < 0) continue;
@@ -266,6 +274,7 @@ void Managers::mirror(ObjectiveGroup& group) {
         objective.state = now;
         if (now == ObjectiveState::complete) {
             completed = true;
+            if (swept && !is_master(objective)) continue;
             runtime_.post(Message{hash32("cMsgObjectiveComplete"),
                                   {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(i)}, {"RequiresHighlight", requires_highlight(objective)}, {"IsPointObjective", false}}});
         } else if (before == ObjectiveState::disabled && (now == ObjectiveState::active || now == ObjectiveState::enabled)) {
