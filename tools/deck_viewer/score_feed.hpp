@@ -78,6 +78,7 @@ struct MissionTelemetry {
     std::optional<float> grind_finished_length;           // a grind ended this tick (PhysOut mFinishedGrindLength)
     bool air_finished = false;                             // air reward banked this tick (mAirFinished)
     float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
+    float air_distance = 0; bool air_wiped = false;        // ==== contests ==== the same air: horizontal metres (+9804), cMsgAirCompleted.Wipedout (+9862 == 0)
     std::optional<float> sequence_points;                  // banked points of a sequence that finished this tick
 };
 
@@ -272,6 +273,7 @@ public:
             }
             if (e.type == scoring::EventType::metrics_finished && static_cast<scoring::MetricKind>(static_cast<int>(e.value)) == scoring::MetricKind::grind)
                 telemetry_.grind_finished_length = s.finished.grind_length;
+                telemetry_.air_distance = s.finished.air_horizontal; telemetry_.air_wiped = !e.landed_ok;
             if (e.type == scoring::EventType::trick_begun && !e.name.empty()) telemetry_.tricks_begun.push_back(e.name);
             if (e.type == scoring::EventType::trick_ended && !e.tap && !e.name.empty()) telemetry_.tricks_completed.push_back(e.name);
         }

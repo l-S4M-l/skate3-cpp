@@ -1586,8 +1586,8 @@ private:
         const auto feed = host_.take_graph_feed();
         const float sim_frame = static_cast<float>(runtime_.frame());
         if (feed.sequence_begin) runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", 0.f}}});
-        if (feed.air_completed)
-            runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
+        if (feed.air_completed) // Wipedout (82DF0878: +9862 == 0): he bailed before the air was rewarded; a contest's air rounds do not count it
+            runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", 0.f}, {"Wipedout", feed.air_wiped ? 1.f : 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
         if (feed.grind_completed)
             runtime_.post(challenge::Message{challenge::hash32("cMsgGrindCompleted"),
                                              {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", feed.grind_length}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
