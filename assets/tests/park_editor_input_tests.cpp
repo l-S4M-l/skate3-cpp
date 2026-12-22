@@ -20,7 +20,7 @@ int g_failures = 0;
     } while (0)
 
 // TU3 key codes (FeInput): A 2 / 46 released, B 3, X 5, LB 9 / 53 released, LT 10 / 54 released.
-constexpr int kA = 2, kAUp = 46, kLB = 9, kLBUp = 53, kLT = 10, kLTUp = 54;
+constexpr int kA = 2, kX = 5, kAUp = 46, kLB = 9, kLBUp = 53, kLT = 10, kLTUp = 54;
 
 struct Fake {
     bool hover = true, holding = false, place_ok = true;
@@ -131,6 +131,25 @@ void manipulate(bool spawner) {
         CHECK(m.fe_mode == 1);
     }
 }
+
+void group_select() { // 53 only
+    ParkEditModel m; Fake f; wire(m, f, false);
+    int begun = 0, ended = 0;
+    m.sim->begin_group = [&] { ++begun; };
+    m.sim->end_group = [&] { ++ended; };
+    m.set_fe_mode(4);
+    CHECK(begun == 1);
+    m.set_fe_mode(6); // the quick menu, and back: the same group (825CC4F8)
+    m.set_fe_mode(m.resume_mode);
+    CHECK(m.fe_mode == 4);
+    CHECK(begun == 1);
+    CHECK(ended == 0);
+    m.lb_held = true; // LB + X: copies of the group become the held object
+    key(m, f, kX);
+    CHECK(f.clones == 1);
+    CHECK(m.fe_mode == 3);
+    CHECK(ended == 1);
+}
 } // namespace
 
 int main() {
@@ -138,6 +157,7 @@ int main() {
     free_cam(true);
     manipulate(false);
     manipulate(true);
+    group_select();
     if (g_failures) { std::printf("%d failure(s)\n", g_failures); return 1; }
     std::printf("park_editor_input_tests: all passed\n");
     return 0;

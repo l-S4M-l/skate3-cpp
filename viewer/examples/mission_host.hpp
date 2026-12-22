@@ -61,20 +61,44 @@ struct GameplayTelemetry {
 // ==== career chain ==== what the park / DMO natives read, refreshed by the viewer every tick (HOST adapters over the port's own
 // park editor, live props and grind owner; the native calls themselves are the retail scripts').
 struct MissionWorldView {
-    struct Prop { std::string name; std::array<float,3> at{}, lo{}, hi{}; std::uint64_t guid{}; }; // the challenge's placed props (world AABB; guid: the script's name for it)
+    // A terrain piece or a prop, placed, held or highlighted: its axes (rows 0..2, scaled as placed) and its model's local bounds;
+    // `bounded` false: only `at` is known.
     struct Piece { std::uint32_t handle{}; std::uint64_t recipe{}; std::array<float,3> at{};
-        // ==== career story ==== the piece's axes (rows 0..2, scaled as placed) and its model's local bounds (Terrain.IsInVolume
-        // tests that box, isinvolume-report.md); `bounded` false: only `at` is known
-        std::array<std::array<float,3>,3> axes{{{1.f,0.f,0.f},{0.f,1.f,0.f},{0.f,0.f,1.f}}}; std::array<float,3> lo{}, hi{}; bool bounded=false; };
-    std::vector<Prop> props;
-    std::vector<Prop> park_objects;                   // the park's DMOs (park_session::park.objects), in list order
+        std::array<std::array<float,3>,3> axes{{{1.f,0.f,0.f},{0.f,1.f,0.f},{0.f,0.f,1.f}}}; std::array<float,3> lo{}, hi{}; bool bounded=false;
+        bool terrain=true;                            // false: a prop (DMO)
+        int type=-1;                                  // a prop's EEntityType (dmo_physics Shape::entity_type), -1 none
+        bool under_player=false;                      // a prop the skater grinds, stands on or flies over (above_prop)
+        std::uint64_t guid{}; };                      // a prop's name in the scripts (one of the challenge's own: its placement's id)
+    std::vector<Piece> props;                         // the challenge's own props
+    std::vector<Piece> park_objects;                  // the park's DMOs (park_session::park.objects), in list order
     int quick_menu_sub{-1};                           // the editor's quick menu submenu while open (0 main, 2 colour, 3 branding, 4 style)
     bool grabbing{};                                  // off-board grab / push of a prop (PhysState_OffBoard_Pushing 502)
     std::array<float,3> player{};
     std::optional<std::array<std::uint64_t,2>> grind_guids; // the grind's spline GUIDs while grinding (GrindOutputFields +224 / +232)
     bool in_dropper{}; int fe_mode{};                 // object dropper open; its FE mode (1 free cam, 2 catalog, 3 manipulate, 4 group select)
-    std::vector<Piece> held, highlighted, pieces;     // held / highlighted items and the park's placed pieces
+    std::vector<Piece> held, highlighted, pieces;     // held / highlighted items (a group: all its members) and the park's placed pieces
 };
+// ==== career story ==== IsActorAboveDMO 82DA6DB8 (RECOVERED): the line from a point of the skater to 10 m below it crosses the prop's
+// local box, and the ground found under that point is higher than where the line leaves the box: the prop, not the floor beneath it.
+inline bool above_prop(const MissionWorldView::Piece& p,const std::array<float,3>& from,const std::array<float,3>& ground){
+    if(!p.bounded)return false;
+    float in=0.f,out=1.f;
+    for(std::size_t i=0;i<3;++i){const auto& a=p.axes[i];const float scale=a[0]*a[0]+a[1]*a[1]+a[2]*a[2];if(scale<=0.f)return false;
+        const float at=((from[0]-p.at[0])*a[0]+(from[1]-p.at[1])*a[1]+(from[2]-p.at[2])*a[2])/scale,step=-10.f*a[1]/scale;
+        if(std::fabs(step)<1e-6f){if(at<p.lo[i]||at>p.hi[i])return false;continue;}
+        const float t0=(p.lo[i]-at)/step,t1=(p.hi[i]-at)/step;
+        in=(std::max)(in,(std::min)(t0,t1));out=(std::min)(out,(std::max)(t0,t1));if(in>out)return false;}
+    return ground[1]-(from[1]-10.f*out)>.001f;}
+// A placed thing in a trigger volume (terrain: adapters 0x8255D768 / 0x8255D060, RECOVERED, isinvolume-report.md): its local box, placed
+// by its matrix, is in when its centre is inside (82DD87A8) or the box overlaps the volume (82DD8498). HOST: a prop's model box stands
+// in for its collision volume (8255F5C0).
+inline bool piece_in_volume(const missions::Volume& v,const MissionWorldView::Piece& p){
+    if(!p.bounded)return v.contains(p.at);
+    missions::Point c{p.at},half{};std::array<missions::Point,3> unit{};
+    for(std::size_t i=0;i<3;++i){const auto& a=p.axes[i];const float mid=(p.lo[i]+p.hi[i])*.5f,len=std::sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);
+        for(std::size_t k=0;k<3;++k){c[k]+=mid*a[k];unit[i][k]=len>0.f?a[k]/len:(i==k?1.f:0.f);}
+        half[i]=(p.hi[i]-p.lo[i])*.5f*len;}
+    return v.contains(c)||v.overlaps_box(c,unit,half);}
 class MissionHost {
     missions::Catalog catalog_;
     missions::CareerProgression career_;
@@ -119,8 +143,7 @@ private:
     bool objectives_view_{};
     bool evaluation_=true;
     MissionWorldView view_;
-    std::vector<std::size_t> testers_; std::vector<std::string> tester_guids_; // DMOs.AddDMOVolumeTester handles -> prop index
-    static constexpr std::size_t park_tester_base=1u<<20;                          // tester targets at and above: the park's DMOs
+    std::vector<std::uint64_t> testers_;                                       // DMOs.AddDMOVolumeTester handles -> the prop's GUID
     std::string completed_central_message_, completed_audio_hook_;
     std::string failed_audio_hook_;
     bool freeplay_{};
@@ -460,21 +483,21 @@ public:
     void set_native_host(std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> host){native_host_=std::move(host);}
     void set_world_view(MissionWorldView v){view_=std::move(v);}
     const MissionWorldView& world_view()const{return view_;}
-    // The park / DMO natives answered from the world view (Frame::host when the viewer sets no other host). HOST adapters; the
-    // GUID -> prop join, the entity typing of props and the dropper mode reads are PROVISIONAL (research/CAREER_CHAIN.md).
-    // A packed trigger volume of the running challenge (script volumes included) containing `at`; nullopt when unknown / unsupported.
-    std::optional<bool> volume_contains(std::uint64_t id,const std::array<float,3>& at)const{
+    // The park / DMO natives answered from the world view (Frame::host when the viewer sets no other host): research/CAREER_CHAIN.md 6.
+    // A placed thing in a trigger volume of the running challenge (script volumes included); nullopt when unknown / unsupported.
+    std::optional<bool> in_volume(std::uint64_t id,const MissionWorldView::Piece& p)const{
         const auto* mission=active_mission();if(!mission)return std::nullopt;
-        for(const auto& v:mission->volumes)if(v.id==id){if(!v.supported)return std::nullopt;try{return v.contains({at[0],at[1],at[2]});}catch(const std::exception&){return std::nullopt;}}
+        for(const auto& v:mission->volumes)if(v.id==id){if(!v.supported)return std::nullopt;
+            static std::set<std::uint64_t> told;if(told.insert(id).second)std::cout<<"MISSION_VOLUME "<<v.name<<" ("<<id<<") centre "<<v.center[0]<<','<<v.center[1]<<','<<v.center[2]<<" half "<<v.half[0]<<','<<v.half[1]<<','<<v.half[2]<<'\n';
+            try{return piece_in_volume(v,p);}catch(const std::exception&){return std::nullopt;}}
+        {static std::set<std::uint64_t> missing;if(missing.insert(id).second){std::cout<<"MISSION_VOLUME "<<id<<" is not among the challenge's "<<mission->volumes.size()<<" volumes:";
+            for(const auto& v:mission->volumes)std::cout<<' '<<v.name<<'='<<v.id<<(v.supported?"":"(unsupported)")<<'@'<<v.center[0]<<','<<v.center[1]<<','<<v.center[2];std::cout<<'\n';}}
         return std::nullopt;}
-    // The player over / on a placed prop of a kind: Sk8::Score::EEntityType by the prop's catalogue name (PROVISIONAL).
+    // DMOs.IsOnDMO 82C64DD8 / IsOverDMO 82C64EB8 (RECOVERED): a prop of that EEntityType under the skater, who is in the air (over) or not (on).
     bool at_prop(int type,bool over)const{
-        const auto& q=view_.player;
-        return std::any_of(view_.props.begin(),view_.props.end(),[&](const MissionWorldView::Prop& p){
-            std::string n;for(char c:p.name)n+=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            const auto has=[&](const char* word){return n.find(word)!=std::string::npos;};
-            const bool kind=type==15?has("bench"):type==18?has("dumpster"):type==28?has("rail"):type==29?has("ramp")||has("kicker"):type==30&&has("table");
-            return kind&&q[0]>=p.lo[0]&&q[0]<=p.hi[0]&&q[2]>=p.lo[2]&&q[2]<=p.hi[2]&&(over?q[1]>=p.hi[1]-.1f:std::fabs(q[1]-p.hi[1])<.6f);});}
+        if(!telemetry_||telemetry_->in_air!=over)return false;
+        const auto here=[&](const MissionWorldView::Piece& p){return p.under_player&&p.type==type;};
+        return std::any_of(view_.props.begin(),view_.props.end(),here)||std::any_of(view_.park_objects.begin(),view_.park_objects.end(),here);}
     std::optional<missions::NativeValue> native(std::string_view api,const std::vector<missions::NativeValue>& args){
         using V=missions::NativeValue;
         // ==== Anywhere photos ==== (TU3 AnywherePhotoManager natives; HOST answers: the placed photographer and the pad)
@@ -487,15 +510,6 @@ public:
             if(const auto* d=std::get_if<double>(&args[i])){std::ostringstream o;o<<std::setprecision(17)<<*d;return o.str();}return {};};
         const auto number=[&](std::size_t i)->double{if(i>=args.size())return 0.;if(const auto* d=std::get_if<double>(&args[i]))return *d;if(const auto* s=std::get_if<std::string>(&args[i]))try{return std::stod(*s);}catch(...){}return 0.;};
         const auto u64=[&](std::size_t i)->std::uint64_t{const auto t=text(i);try{return std::stoull(t);}catch(...){return 0;}};
-        const auto* mission=active_mission();
-        const auto volume_has=[&](std::uint64_t id,const std::array<float,3>& at)->std::optional<bool>{
-            if(!mission)return std::nullopt;
-            for(const auto& v:mission->volumes)if(v.id==id){if(!v.supported)return std::nullopt;
-                static std::set<std::uint64_t> told;if(told.insert(id).second)std::cout<<"MISSION_VOLUME "<<v.name<<" ("<<id<<") centre "<<v.center[0]<<','<<v.center[1]<<','<<v.center[2]<<" half "<<v.half[0]<<','<<v.half[1]<<','<<v.half[2]<<'\n';
-                return v.contains({at[0],at[1],at[2]});}
-            {static std::set<std::uint64_t> missing;if(missing.insert(id).second){std::cout<<"MISSION_VOLUME "<<id<<" is not among the challenge's "<<mission->volumes.size()<<" volumes:";
-                for(const auto& v:mission->volumes)std::cout<<' '<<v.name<<'='<<v.id<<(v.supported?"":"(unsupported)")<<'@'<<v.center[0]<<','<<v.center[1]<<','<<v.center[2];std::cout<<'\n';}}
-            return std::nullopt;};
         if(api.starts_with("Input.")){ // held at least as far as the first argument asks (82C63310, 82C63430, 82C639E0)
             const auto what=api.substr(6);const auto pad=telemetry_?telemetry_->pad:GameplayTelemetry::Pad{};
             const auto held=[&](float at){return V{at>=number(0)};};
@@ -526,33 +540,22 @@ public:
             if(what=="DidPushOffThisFrame")return V{push_off.has_value()};
             if(what=="GetPushOffScore")return V{double{push_off.value_or(0.f)}};
         }
-        if(api=="Dmo.GetGuid")return V{"parkobj:"+text(0)}; // a world-scripting DMO handle (WorldScripting.GetSharedVars dmoHandleN) -> its token
-        if(api=="DMOs.AddDMOVolumeTester"&&text(0).starts_with("parkobj:")){ // the park's n-th DMO (handle n, 1-based; PROVISIONAL)
-            std::size_t n=0;try{n=std::stoul(text(0).substr(8));}catch(...){}
-            if(!n)return V{-1.0};testers_.push_back(park_tester_base+n-1);return V{static_cast<double>(testers_.size()-1)};}
-        if(api=="DMOs.AddDMOVolumeTester"){
-            // ==== career story ==== the prop the script names: its GUID is the placement's id (+0x60 of the group's DMO table,
-            // RECOVERED for tut_univ_01: the scripts' 17841700978629720032 / 11185762359900079819 are the two dumpsters' ids).
-            // Before, the k-th distinct GUID took the k-th placed prop, which swapped the two dumpsters of Movin' On Up.
-            if(const auto wanted=u64(0))for(std::size_t k=0;k<view_.props.size();++k)if(view_.props[k].guid==wanted){
-                testers_.push_back(k);return V{static_cast<double>(testers_.size()-1)};}
-            // else the k-th distinct GUID -> the challenge's k-th placed prop (PROVISIONAL join; see the doc)
-            const auto guid=text(0);auto it=std::find(tester_guids_.begin(),tester_guids_.end(),guid);
-            const auto prop=static_cast<std::size_t>(it==tester_guids_.end()?tester_guids_.size():it-tester_guids_.begin());
-            if(it==tester_guids_.end())tester_guids_.push_back(guid);
-            testers_.push_back(prop);return V{static_cast<double>(testers_.size()-1)};}
-        const auto tester_prop=[&]()->const MissionWorldView::Prop*{const auto id=number(0);if(id<0||id>=static_cast<double>(testers_.size()))return nullptr;
-            const auto k=testers_[static_cast<std::size_t>(id)];
-            if(k>=park_tester_base){const auto j=k-park_tester_base;return j<view_.park_objects.size()?&view_.park_objects[j]:nullptr;}
-            return k<view_.props.size()?&view_.props[k]:nullptr;};
-        if(api=="DMOs.IsDMOTesterReady")return V{tester_prop()!=nullptr};
-        if(api=="DMOs.IsDMOInVolume"){const auto* p=tester_prop();if(!p)return V{false};if(const auto in=volume_has(u64(1),p->at))return V{*in};return std::nullopt;}
+        // ---- props. HOST: a park prop's handle and GUID in the scripts are its serial.
+        const auto prop_of=[&](std::uint64_t guid)->const MissionWorldView::Piece*{
+            for(const auto* list:{&view_.props,&view_.park_objects})for(const auto& p:*list)if(guid&&p.guid==guid)return &p;
+            return nullptr;};
+        if(api=="Dmo.GetGuid")return V{text(0)};
+        if(api=="DMOs.AddDMOVolumeTester"){if(!prop_of(u64(0)))return V{-1.}; // 8255F458: nothing has that GUID
+            testers_.push_back(u64(0));return V{static_cast<double>(testers_.size()-1)};}
+        const auto tester_prop=[&]{const auto id=number(0);return id>=0&&id<static_cast<double>(testers_.size())?prop_of(testers_[static_cast<std::size_t>(id)]):nullptr;};
+        const auto answer=[](std::optional<bool> in){return in?std::optional<V>{*in}:std::nullopt;};
+        const auto handle=[&]{const auto id=number(0);return id>0?static_cast<std::uint32_t>(id):0u;}; // (the ids are -1 for "none")
+        if(api=="DMOs.IsDMOTesterReady")return V{true}; // the tester adapter's slot 28 (822FF890) answers true for every tester, also one whose prop is gone
+        if(api=="DMOs.IsDMOInVolume"){const auto* p=tester_prop();return p?answer(in_volume(u64(1),*p)):V{false};}
         if(api=="DMOs.ReleaseDMOVolumeTester")return V{true};
         if(api=="DMOs.IsGrabbingDMO")return V{view_.grabbing};
         if(api=="DMOs.IsTemporaryDMOInVolume"){ // a held (temporary) or placed DMO by its dropper handle
-            const auto handle=static_cast<std::uint32_t>(number(0));
-            for(const auto& p:view_.held)if(handle&&p.handle==handle){if(const auto in=volume_contains(u64(1),p.at))return V{*in};return std::nullopt;}
-            for(const auto& p:view_.park_objects)if(handle&&p.name=="#"+std::to_string(handle)){if(const auto in=volume_contains(u64(1),p.at))return V{*in};return std::nullopt;}
+            for(const auto* list:{&view_.held,&view_.park_objects})for(const auto& p:*list)if(p.handle==handle()&&p.handle)return answer(in_volume(u64(1),p));
             return V{false};}
         if(api=="DMOs.IsOverDMO"||api=="DMOs.IsOnDMO")return V{at_prop(static_cast<int>(number(0)),api=="DMOs.IsOverDMO")};
         if(api=="ObjectDropper.IsInDropper")return V{view_.in_dropper};
@@ -561,31 +564,25 @@ public:
         if(api=="ObjectDropper.IsInManipulateMode")return V{view_.in_dropper&&view_.fe_mode==3};
         if(api=="ObjectDropper.IsInGroupSelectMode")return V{view_.in_dropper&&view_.fe_mode==4};
         if(api=="ObjectDropper.IsInQuickMenu")return V{view_.in_dropper&&view_.quick_menu_sub>=0};
-        // The quick menu's colour / branding / style submenus (Q+112 = 2..4; INFERRED from the tutorials' "test for in colour menu").
-        if(api=="ObjectDropper.IsInVisualCustomization")return V{view_.in_dropper&&view_.quick_menu_sub>=2&&view_.quick_menu_sub<=4};
+        if(api=="ObjectDropper.IsInVisualCustomization")return V{view_.in_dropper&&view_.quick_menu_sub==2}; // 825CCC58: the colour submenu alone
         const auto has_model=[&](const std::vector<MissionWorldView::Piece>& list){const auto m=u64(0);return std::any_of(list.begin(),list.end(),[&](const auto& p){return p.recipe==m;});};
         if(api=="ObjectDropper.IsHoldingItemOfModelID")return V{has_model(view_.held)};
         if(api=="ObjectDropper.IsHighlightingItemOfModelID")return V{has_model(view_.highlighted)};
         if(api=="ObjectDropper.GetNumberOfItemsSelected")return V{static_cast<double>(view_.held.size())};
         if(api=="ObjectDropper.GetNumberOfItemsHighlighted")return V{static_cast<double>(view_.highlighted.size())};
-        if(api=="ObjectDropper.GetSelectedItemTerrainID"||api=="ObjectDropper.GetSelectedItemObjectID")return V{view_.held.empty()?0.:static_cast<double>(view_.held.front().handle)};
-        if(api=="ObjectDropper.GetHighlightedItemTerrainID")return V{view_.highlighted.empty()?0.:static_cast<double>(view_.highlighted.front().handle)};
+        const auto item_id=[&](const std::vector<MissionWorldView::Piece>& list,bool terrain){ // the n-th item's id (from 0); -1: none there, or of the other kind
+            const auto n=number(0);const auto* p=n>=0&&n<static_cast<double>(list.size())?&list[static_cast<std::size_t>(n)]:nullptr;
+            return V{p&&p->terrain==terrain?static_cast<double>(p->handle):-1.};};
+        if(api=="ObjectDropper.GetSelectedItemTerrainID")return item_id(view_.held,true);           // 825CD678
+        if(api=="ObjectDropper.GetSelectedItemObjectID")return item_id(view_.held,false);           // 825CD738
+        if(api=="ObjectDropper.GetHighlightedItemTerrainID")return item_id(view_.highlighted,true); // 825CD7F8
         if(api=="Terrain.IsInVolume"){
-            const auto handle=static_cast<std::uint32_t>(number(0));const auto volume=u64(1);
-            for(const auto* list:{&view_.held,&view_.pieces})for(const auto& p:*list)if(handle&&p.handle==handle){
-                // ==== career story ==== TU3 (adapter 0x8255D768, RECOVERED): the piece's local AABB as an oriented box by the piece
-                // matrix: in when its world centre is inside (82DD87A8) or the box overlaps the volume (82DD8498). The port used the
-                // piece origin alone: DIY Skate Park's 0.47 m target sits at the ramp's base, 0.67 m under the origin (never in).
-                if(p.bounded&&mission)for(const auto& v:mission->volumes)if(v.id==volume&&v.supported){
-                    std::array<float,3> c{p.at};std::array<std::array<float,3>,3> unit{};std::array<float,3> half{};
-                    for(int i=0;i<3;++i){const float mid=(p.lo[i]+p.hi[i])*0.5f;for(int k=0;k<3;++k)c[k]+=mid*p.axes[i][k];
-                        const float len=std::sqrt(p.axes[i][0]*p.axes[i][0]+p.axes[i][1]*p.axes[i][1]+p.axes[i][2]*p.axes[i][2]);
-                        for(int k=0;k<3;++k)unit[i][k]=len>0.f?p.axes[i][k]/len:(i==k?1.f:0.f);half[i]=(p.hi[i]-p.lo[i])*0.5f*len;}
-                    const bool in_now=v.contains({c[0],c[1],c[2]})||v.overlaps_box({c[0],c[1],c[2]},{missions::Point{unit[0][0],unit[0][1],unit[0][2]},missions::Point{unit[1][0],unit[1][1],unit[1][2]},missions::Point{unit[2][0],unit[2][1],unit[2][2]}},{half[0],half[1],half[2]});
-                    {static std::optional<bool> last;if(last!=in_now){last=in_now;std::cout<<"MISSION_VOLUME piece "<<handle<<" box centre "<<c[0]<<','<<c[1]<<','<<c[2]<<" half "<<half[0]<<','<<half[1]<<','<<half[2]<<(in_now?" in ":" not in ")<<v.name<<'\n';}}
-                    return V{v.contains({c[0],c[1],c[2]})||v.overlaps_box({c[0],c[1],c[2]},{missions::Point{unit[0][0],unit[0][1],unit[0][2]},missions::Point{unit[1][0],unit[1][1],unit[1][2]},missions::Point{unit[2][0],unit[2][1],unit[2][2]}},{half[0],half[1],half[2]})};}
-                if(const auto in=volume_has(volume,p.at))return V{*in};return std::nullopt;}
-            {static std::uint32_t told=~0u;if(told!=handle){told=handle;std::cout<<"MISSION_VOLUME Terrain.IsInVolume: no piece "<<handle<<" held or placed ("<<view_.held.size()<<" held";
+            const auto id=handle();const auto volume=u64(1);
+            for(const auto* list:{&view_.held,&view_.pieces})for(const auto& p:*list)if(id&&p.handle==id){const auto in=in_volume(volume,p);
+                if(in){static std::map<std::uint64_t,bool> last;auto& was=last.try_emplace(volume,!*in).first->second;
+                    if(was!=*in){was=*in;std::cout<<"MISSION_VOLUME piece "<<id<<(*in?" in ":" not in ")<<volume<<'\n';}}
+                return answer(in);}
+            {static std::uint32_t told=~0u;if(told!=id){told=id;std::cout<<"MISSION_VOLUME Terrain.IsInVolume: no piece "<<id<<" held or placed ("<<view_.held.size()<<" held";
                 for(const auto& h:view_.held)std::cout<<' '<<h.handle;std::cout<<")\n";}}
             return V{false};}
         if(api=="Grind.IsGrindingGUID"){const auto g=u64(0);return V{view_.grind_guids&&((*view_.grind_guids)[0]==g||(*view_.grind_guids)[1]==g)};}
@@ -599,7 +596,9 @@ public:
     static int editor_action_bit(std::string_view a){
         static constexpr std::string_view names[]{"General_Back","General_QuickMenu","General_Delete","General_NewObject","Manipulate_Place","Manipulate_Rotate",
             "Manipulate_LockAxesLR","Manipulate_LockAxesUD","Manipulate_Reset","Manipulate_PlaceAndClone","Catalog_Browse","Catalog_Select","FreeCam_PickUp",
-            "FreeCam_GroupSelect","FreeCam_Clone","GroupSelect_Confirm","GroupSelect_Add","GroupSelect_Remove","GroupSelect_Clone","General_Pan","General_Elevate"};
+            "FreeCam_GroupSelect","FreeCam_Clone","GroupSelect_Confirm","GroupSelect_Add","GroupSelect_Remove","GroupSelect_Clone","General_Pan","General_Elevate",
+            "QuickMenu_Color","QuickMenu_Options","QuickMenu_Copy","QuickMenu_Paste","QuickMenu_Undo","QuickMenu_Redo","QuickMenu_Back","QuickMenu_Style",
+            "QuickMenu_Branding","ColorMenu_Select","ColorMenu_Apply","ColorMenu_Back","ColorMenu_ApplyAll","General_AdvancedModifier"};
         for(int i=0;i<static_cast<int>(std::size(names));++i)if(names[i]==a)return i;
         return -1;}
     // ==== career story ==== the running challenge's control of the object dropper (see present_event)
@@ -793,7 +792,7 @@ public:
         last_tick_=(std::numeric_limits<std::uint64_t>::max)();
         if(runtime_&&retail_graph_)return;
         if(runtime_)runtime_->reset();
-        new_attempt();requests_.clear();testers_.clear();tester_guids_.clear();
+        new_attempt();requests_.clear();testers_.clear();
     }
     bool input(WORD buttons,bool key_accept,bool key_decline,bool paused,std::string_view scripted={},bool suppress_actions=false){
         if(freeplay_)return false;
@@ -966,7 +965,7 @@ public:
         frame.points_awarded=e.points_awarded;frame.tricks=e.tricks;
         frame.wiping_out=t.wiping_out;frame.bailing=t.bail&&t.bail->scoring;frame.bail_score=t.bail?t.bail->score:0.f;
         frame.went_off_board=e.went_off_board;frame.pushes=e.pushes;frame.pump=e.pump;
-        if(t.in_air)for(int type=14;type<=30;++type)if(at_prop(type,true))flown_over_.insert({type,2}); // EEntityType, AirOver
+        if(t.in_air)for(const auto* list:{&view_.props,&view_.park_objects})for(const auto& p:*list)if(p.under_player&&p.type>=0)flown_over_.insert({p.type,2}); // AirOver
         if(e.air_landed)frame.air=missions::Frame::Air{e.air_height,e.air_spin_degrees,e.air_body_flips,flown_over_};
         if(view_.grind_guids)grind_splines_.assign(view_.grind_guids->begin(),view_.grind_guids->end());
         if(e.grind_length)frame.grind=missions::Frame::Grind{*e.grind_length,grind_splines_};
@@ -1004,7 +1003,7 @@ public:
     // The run of a challenge starts: its goals from the beginning, on the Kill It card when it is a replay.
     void start_run(const missions::Mission& m){
         restarted_=retail_graph_&&runtime_&&runtime_->mission().id==m.id;
-        new_attempt();requests_.clear();testers_.clear();tester_guids_.clear();
+        new_attempt();requests_.clear();testers_.clear();
         if(!restarted_)runtime_=std::make_unique<missions::ObjectiveRuntime>(m); // (a restart: the graph resets its goals)
         kill_it_replay_=career_completed(m.id)&&!m.killed_it_groups.empty();
         ++accepts_;completed_title_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();

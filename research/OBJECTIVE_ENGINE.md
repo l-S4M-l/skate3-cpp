@@ -118,6 +118,17 @@ sound), then the movie gets 3 (every row's text), or 100 (everything from the st
 fitted to it, turned a little and larger, with the same centre. INFERRED: the stored box is what the physics tests.
 The skater's own trigger body in the port is PROVISIONAL (a swept 0.3 m capsule).
 
+## Props under the skater
+
+`DMOs.IsOnDMO(type)` / `IsOverDMO(type)` (82C64DD8 / 82C64EB8, `MissionHost::at_prop`): a prop with that `EEntityType` in the scoring context's list, while the
+skater is not in the air / is in the air. The list (CollectNearbyEntitiesForScoring 82761460, AddDMOContextData 82DA6F58) holds the prop being
+ground and every prop under the skater: the line from the hips (with a hit below them, neither on the ground nor grinding) or else from the
+deck, 10 m down, crosses the prop's local box, and the ground found under that point is more than 1 mm above where the line leaves the box
+(82DA6DB8, `above_prop`). A prop's type: `livingworld_dynamicobject_characteristics` -> its `scoring_entities` record -> `EEntityType`
+(field 8B670C504A363A7C). The numbers (TU3's table, also what the records hold): people 0-15, vehicles 16-20, props Barrier 21, Bench, Box, Chair,
+Dumpster 25, GarbageBin, Keg 27, Mailbox, ManniePad, NewspaperBox, OilDrum 31, Planter, Pylon 33, QuarterPipe, Rail 35, Ramp, Table 37,
+VendingMachine, Staircase, Shopping 40; static objects from 41.
+
 ## Not produced by the port
 
 `Pedestrian.GetState`, `Gesture.IsGesturing`, `ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics

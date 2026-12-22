@@ -1724,6 +1724,7 @@ void ParkEditModel::set_fe_mode(int next) { // SetMode 825CC4F8
         break;
     case 3: hint = 0; send(2); if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(2); break;
     case 4: if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(1);
+            if (old == 6) break; // back from the quick menu: the group stays as it was
             send(15); if (sim->sound) sim->sound(snd(0x946E6B4A)); if (sim->begin_group) sim->begin_group(); group_hold = 1; break;
     case 5: case 6: if (duplicate) { duplicate = false; send(22); } if (sim->set_mode) sim->set_mode(0); break;
     default: if (sim->set_mode) sim->set_mode(0); break;
@@ -2330,8 +2331,9 @@ AptValue ObjectQuickMenuScreen::global(std::string_view name) {
         for (std::size_t i = 0; i < kModes.size(); ++i) if (name.substr(prefix.size()) == kModes[i]) return AptValue::of(static_cast<int>(i));
     return RetailScreen::global(name);
 }
-bool ObjectQuickMenuScreen::row_enabled(int i) const { // 825D02C0 (the editor's filter mask E+540 is clear in a park)
-    if (!model_.sim) return false;
+bool ObjectQuickMenuScreen::row_enabled(int i) const { // 825D02C0
+    static constexpr std::array<int, 8> kFilter{21, 29, 28, 22, 23, 24, 25, 26}; // the challenge's input filter (E+536): QuickMenu_Color, _Branding, _Style, _Options, ...
+    if (!model_.sim || (i >= 0 && i < 8 && model_.filtered(kFilter[static_cast<std::size_t>(i)]))) return false;
     const auto& s = *model_.sim;
     const auto call = [](const std::function<bool()>& f) { return f && f(); };
     switch (i) {
@@ -2376,7 +2378,7 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
             const int step = key == 12 ? -1 : 1;
             for (int tries = 0; tries < 8; ++tries) { row_ = ((row_ + step) % 8 + 8) % 8; if (row_enabled(row_)) break; }
             sound(key == 12 ? 0xFE21DBE9 : 0x64259AC2); send_row();
-        } else if (key == 3) { sound(0x4CC8B818); return close(); }
+        } else if (key == 3 && !model_.filtered(27)) { sound(0x4CC8B818); return close(); }
         else if (key == 2 && row_enabled(row_)) {
             switch (row_) {
             case 0: sound(0xEA167A71); if (!(s.holding && s.holding()) && s.snapshot) s.snapshot();
@@ -2415,6 +2417,7 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
             if (n && s.apply_tint) { const auto& c = s.palette[static_cast<std::size_t>(colour_)]; s.apply_tint({c[0], c[1], c[2]}, all); }
             queue_state(23);
         };
+        if (model_.filtered(key == 2 ? 31 : key == 3 ? 32 : key == 5 ? 33 : 30)) return false; // ColorMenu_Apply, _Back, _ApplyAll, _Select
         if (key == 2) { sound(0xEA167A71); preview(false); sub_ = 0; queue_state(9); send_row(); }
         else if (key == 3) { // back: the colour before
             sound(0x4CC8B818); colour_ = colour_saved_;
@@ -2514,10 +2517,11 @@ std::optional<AptValue> ObjectQuickMenuScreen::native(std::string_view object, s
     if (method == "GetCurrentVisualTypeIndex") return AptValue::of(style_);                                // Q+136
     if (method == "GetVisualTypeName")                                                                     // 825B5DD8 / 0x82877998
         return AptValue::of(i < static_cast<int>(model_.visual_types.size()) ? model_.visual_types[static_cast<std::size_t>(i)].label : std::string("ID_STRING_MISSING"));
-    if (method == "IsColorChangeApplyAllowed") return AptValue::of(row_enabled(0));
-    if (method == "IsColorChangeApplyAllAllowed" || method == "IsColorChangeBackAllowed" || method == "IsPropertiesMenuAcceptButtonAllowed" ||
-        method == "IsPropertiesMenuBackButtonAllowed")
-        return AptValue::of(true);
+    if (method == "IsColorChangeApplyAllowed") return AptValue::of(model_.sim->selection_tint && model_.sim->selection_tint().has_value()); // 825D0D18
+    if (method == "IsColorChangeApplyAllAllowed") return AptValue::of(!model_.filtered(33)); // 825B65E8, 825B6638, 825B66B0, 825B66F8
+    if (method == "IsColorChangeBackAllowed") return AptValue::of(!model_.filtered(32));
+    if (method == "IsPropertiesMenuAcceptButtonAllowed") return AptValue::of(!model_.filtered(21));
+    if (method == "IsPropertiesMenuBackButtonAllowed") return AptValue::of(!model_.filtered(27));
     if (method == "IsStyleChangeAllowed") return AptValue::of(model_.resume_mode == 2 || (model_.sim->style_allowed && model_.sim->style_allowed())); // 825D0BA8
     return std::nullopt;
 }

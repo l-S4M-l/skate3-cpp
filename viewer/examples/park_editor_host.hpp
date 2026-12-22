@@ -28,14 +28,15 @@ inline std::set<sa::GodHandHandle> hidden;
 // ==== career chain ==== the skate.Park tutorial scripts' editor controls (ObjectDropper / Terrain Lua natives, research/CAREER_CHAIN.md):
 // Terrain.Lock / LockTerrainPiecesInVolume pieces cannot be picked up or deleted; ObjectDropper.SetCatalogFilter limits the catalogue
 // to the listed models; ObjectDropper.SetCachedOrientation turns new catalogue items to a locator's axes. INFERRED semantics (the
-// TU3 manager behind the bindings at 0x823237E0.. has no recovered symbols); cleared when a challenge ends.
+// TU3 manager behind the bindings at 0x823237E0.. has no recovered symbols); cleared when a challenge ends. A locked piece (piece+232
+// bit 4) is not there for the editor's ray (8287C260, RECOVERED), so it is never highlighted, and one behind it can be.
 inline std::set<sa::GodHandHandle> locked;
 inline std::optional<std::set<std::uint64_t>> catalog_filter;
 inline bool catalog_filter_dirty = false; // ==== career story ==== the host rebuilds the open catalogue (SetCatalogFilter acts live)
 inline std::optional<std::array<std::array<float, 3>, 3>> cached_orientation;                    // pieces / objects held in the editor (drawn as the held copy instead)
 struct NewItem { std::uint64_t recipe = 0; std::array<float, 3> tint{1, 1, 1}; bool terrain = true; };
 inline std::map<sa::GodHandHandle, NewItem> fresh;           // held items that are not in the park yet (catalogue / clones)
-inline sa::GodHandHandle next_fresh = 0x40000000u;
+inline sa::GodHandHandle next_fresh = 0x800000u; // above every serial, below 2^24: the goal scripts hold an item's id in a float
 // Manipulate A with LT (825CA178, RECOVERED): the clone list C = 825C9780(.., 1, 1) = 8288D840 -> provider vt+76 over the HELD item
 // (nothing is hovered while holding) = copies of the held records, collected before 8288D280 places them; then 8288D1F0(G, C, 1)
 // holds the copies at the same matrices. The port keeps what the last place committed and copies it (same result).
@@ -45,7 +46,7 @@ inline std::vector<Committed> last_committed;
 // so the teleporter slots (block E) come back with the pieces and objects.
 struct Snapshot { std::vector<sa::ParkPiece> pieces; std::vector<sa::ParkObject> objects; std::vector<std::uint8_t> teleporters; };
 inline std::deque<Snapshot> undo, redo;                     // P1+600 history: 82516F10 push (6 deep), 82517260 back, 82517528 forward
-inline std::vector<std::pair<std::uint64_t, std::pair<sa::ParkRows, std::array<float, 3>>>> clipboard; // E+400 (copy / paste)
+inline std::vector<Committed> clipboard;                     // E+400 (copy / paste)
 inline std::vector<std::array<float, 4>> palette;            // skatepark_presentation tint, attribute 0x40A28477 (64 colours)
 inline std::map<std::uint64_t, std::array<float, 6>> model_bounds; // arena -> local AABB of the palette model
 inline std::function<void(bool collision)> rebuild;          // the host's dynamic geometry / collision upload (dropper_live::rebuild)
@@ -623,12 +624,24 @@ inline void show_locked_popup(int id, const PopupHook& popup, bool spawner, sa::
     }, sa::PopupWait{});
 }
 
-// The recipe of a held / placed item (0 when unknown).
-inline std::uint64_t recipe_of(sa::GodHandHandle h) {
-    if (const auto f = fresh.find(h); f != fresh.end()) return f->second.recipe;
-    if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) return p->id;
-    if (const auto* o = park_session::park.object(static_cast<std::uint32_t>(h))) return o->id;
-    return 0;
+// What a held / placed item is (recipe 0 when unknown).
+inline NewItem describe(sa::GodHandHandle h) {
+    if (const auto f = fresh.find(h); f != fresh.end()) return f->second;
+    if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) return {p->id, p->tint, true};
+    if (const auto* o = park_session::park.object(static_cast<std::uint32_t>(h))) return {o->id, {1, 1, 1}, false};
+    return {};
+}
+inline std::uint64_t recipe_of(sa::GodHandHandle h) { return describe(h).recipe; }
+// The item list of 8288D840 (RECOVERED): what is highlighted (in group select every member of the group), else what is held.
+inline std::vector<sa::GodHandItem> highlighted_items() {
+    if (!hand) return {};
+    if (hand->group_selecting()) return hand->group_selection();
+    if (const auto& h = hand->hover()) return {*h};
+    return {};
+}
+inline std::vector<sa::GodHandItem> selected_items() {
+    auto items = highlighted_items();
+    return items.empty() && hand ? hand->held_items() : items;
 }
 inline sa::ParkPlacementReason last_refusal = sa::ParkPlacementReason::Ok; // the last refused test (log / diagnostics)
 inline std::vector<sa::GodHandVolume> volumes;                             // the park volumes (GodHand+32 list), empty = everywhere
@@ -1066,7 +1079,7 @@ inline void ensure(skate3::viewer::DebugViewer& viewer, const std::optional<std:
     world.pick = [&viewer](int kind, const sa::GodHandVec3& o, const sa::GodHandVec3& d, float length, float radius) -> std::optional<sa::GodHandPick> {
         std::optional<sa::GodHandPick> best;
         const auto test = [&](sa::GodHandHandle h, std::uint64_t recipe, const sa::ParkRows& rows) {
-            if (hidden.count(h)) return;
+            if (hidden.count(h) || (kind == 1 && locked.count(h))) return;
             const auto* local = park_session::local_collision(park_session::arena_of(recipe));
             if (!local) return;
             const float rel[3]{o[0] - rows[3][0], o[1] - rows[3][1], o[2] - rows[3][2]};
@@ -1151,10 +1164,7 @@ inline void ensure(skate3::viewer::DebugViewer& viewer, const std::optional<std:
     world.commit = [](std::span<const sa::GodHandItem> held) { // provider vt+52 (terrain 0x8287BE50 / DMO 0x82882918)
         last_committed.clear();
         for (const auto& i : held) {
-            Committed c{{}, i.kind, i.rows};
-            if (const auto f = fresh.find(i.handle); f != fresh.end()) c.item = f->second;
-            else if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(i.handle))) c.item = {p->id, p->tint, true};
-            else if (const auto* o = park_session::park.object(static_cast<std::uint32_t>(i.handle))) c.item = {o->id, {1, 1, 1}, false};
+            const Committed c{describe(i.handle), i.kind, i.rows};
             if (c.item.recipe && !is_spawner(i.handle)) last_committed.push_back(c);
         }
         for (const auto& i : held) {
@@ -1374,11 +1384,11 @@ inline sa::ParkEditModel::Sim make_sim(skate3::viewer::DebugViewer& viewer, std:
     s.set_preview = [](bool on) { if (hand) hand->set_preview(on); };                                                     // 8288DB00
     s.holding = [] { return hand && hand->holding(); };
     s.has_hover = [] { return hand && hand->hover().has_value(); };
-    s.pick_up = [] { if (hand && hand->hover() && locked.count(hand->hover()->handle)) return false; return hand && hand->pick_up_hover(); };
+    s.pick_up = [] { return hand && hand->pick_up_hover(); };
     s.place = [] { return hand && hand->place(); };
     s.cancel = [] { if (hand) hand->cancel(); };
     s.delete_held = [] { return hand && hand->delete_held(); };
-    s.delete_hover = [] { if (hand && hand->hover() && locked.count(hand->hover()->handle)) return false; return hand && hand->delete_hover(); };
+    s.delete_hover = [] { return hand && hand->delete_hover(); };
     // The catalogue preview (825D15C8 -> 0x82888FE8): the item is created as a held "fresh" item at the cursor (provider vt+24 with
     // the catalogue tint: the palette default, 0x828662B8) and shown in the preview pose; A keeps it (the FE's cat+16).
     s.preview = [&viewer](const std::string& asset, bool unlocked) {
@@ -1429,33 +1439,30 @@ inline sa::ParkEditModel::Sim make_sim(skate3::viewer::DebugViewer& viewer, std:
     };
     s.unlock_state = [](const std::string& tag) { return unlock_state(tag); };
     s.locked_popup = [popup, model](int id) { show_locked_popup(id, popup, false, model); };
-    s.clone_hover = [&viewer] { // LB + A: a copy of what is highlighted becomes the held object
-        if (hand && !hand->hover() && !hand->holding() && !last_committed.empty()) { // manipulate LB + A after the place: the placed records' copies
-            std::vector<sa::GodHandItem> items;
-            for (const auto& c : last_committed) {
-                const auto h = next_fresh++;
-                fresh[h] = c.item;
-                items.push_back(item_of(viewer, h, c.kind, c.item.recipe, c.rows));
-            }
-            if (!within_budget(items) || !hand->hold_new(items, true)) { for (const auto& i : items) fresh.erase(i.handle); return false; }
-            for (const auto& i : items) if (fresh[i.handle].terrain) park_session::park.take_terrain_key(); // a terrain copy: an AddPiece (INFERRED 0x8287D030)
-            std::cout << "PARK_EDITOR place and clone: " << items.size() << " copies of the placed item(s) held\n";
-            return true;
+    const auto hold_copies = [&viewer](const std::vector<Committed>& sources) { // copies of these records become the held object, within the budget
+        std::vector<sa::GodHandItem> items;
+        for (const auto& c : sources) {
+            const auto h = next_fresh++;
+            fresh[h] = c.item;
+            items.push_back(item_of(viewer, h, c.kind, c.item.recipe, c.rows));
         }
-        if (!hand || !hand->hover() || is_spawner(hand->hover()->handle)) return false; // FEstate+728: no duplicate of the start marker
-        const auto& hv = *hand->hover();
-        std::uint64_t recipe = 0; std::array<float, 3> tint{1, 1, 1}; bool terrain = hv.kind == 1;
-        if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(hv.handle))) { recipe = p->id; tint = p->tint; }
-        else if (const auto* o = park_session::park.object(static_cast<std::uint32_t>(hv.handle))) recipe = o->id;
-        if (!recipe) return false;
-        const auto h = next_fresh++;
-        fresh[h] = {recipe, tint, terrain};
-        const auto item = item_of(viewer, h, hv.kind, recipe, hv.rows);
-        if (!within_budget(std::span(&item, 1))) { fresh.erase(h); return false; }
-        const bool held = hand->hold_new(std::span(&item, 1), true);
-        if (held && terrain) park_session::park.take_terrain_key(); // 0x8287D030 clone: an AddPiece of the copy
-        if (held) std::cout << "PARK_EDITOR cloned the highlighted item (recipe 0x" << std::hex << recipe << std::dec << ")\n";
-        return held;
+        if (!within_budget(items) || !hand->hold_new(items, true)) { for (const auto& i : items) fresh.erase(i.handle); return false; }
+        for (const auto& i : items) if (fresh[i.handle].terrain) park_session::park.take_terrain_key(); // a terrain copy: an AddPiece (0x8287D030)
+        return true;
+    };
+    s.clone_hover = [hold_copies] { // LB + A / X: copies of the highlighted items; after a place (manipulate LB + A) of the placed records
+        if (!hand || hand->holding()) return false;
+        std::vector<Committed> sources;
+        for (const auto& i : highlighted_items()) {
+            if (is_spawner(i.handle)) return false; // FEstate+728: no duplicate of the start marker
+            if (const auto item = describe(i.handle); item.recipe) sources.push_back({item, i.kind, i.rows});
+        }
+        const bool placed = sources.empty() && !hand->group_selecting();
+        if (placed) sources = last_committed;
+        if (sources.empty() || !hold_copies(sources)) return false;
+        if (!placed) hand->auto_zoom(); // 8288D488
+        std::cout << "PARK_EDITOR " << (placed ? "place and clone: " : "cloned: ") << sources.size() << (placed ? " copies of the placed item(s) held\n" : " highlighted item(s)\n");
+        return true;
     };
     s.begin_group = [] { if (hand) hand->begin_group_select(); };
     s.end_group = [] { if (hand) hand->end_group_select(); };
@@ -1473,9 +1480,8 @@ inline sa::ParkEditModel::Sim make_sim(skate3::viewer::DebugViewer& viewer, std:
         return hand->hold_new(items, true);
     };
     s.spawner_selected = [] { // 0x8288DCC8: a held or highlighted record is the start marker
-        if (!hand) return false;
-        for (const auto& i : hand->held_items()) if (is_spawner(i.handle)) return true;
-        return hand->hover() && is_spawner(hand->hover()->handle);
+        for (const auto& i : selected_items()) if (is_spawner(i.handle)) return true;
+        return false;
     };
     s.cursor_visible = [] { return hand && hand->cursor_visible(); };
     s.held_size = []() -> std::array<float, 3> { // the held item's local full size (item vt+20); a group: its first member's (PROVISIONAL)
@@ -1483,27 +1489,20 @@ inline sa::ParkEditModel::Sim make_sim(skate3::viewer::DebugViewer& viewer, std:
         const auto items = hand->held_items();
         return items.empty() ? std::array<float, 3>{} : items.front().bounds_size;
     };
-    // Styles (remaining.md 1.2 / 1.3): the selected records = the held items, else the highlighted one (0x8288D840).
-    const auto selection = [] {
-        std::vector<sa::GodHandHandle> out;
-        if (!hand) return out;
-        for (const auto& i : hand->held_items()) out.push_back(i.handle);
-        if (out.empty() && hand->hover()) out.push_back(hand->hover()->handle);
-        return out;
-    };
-    s.style_allowed = [selection] { // 825D0BA8: a selected record whose model name has a style suffix
-        for (const auto h : selection()) if (const auto* r = park_session::recipe(recipe_of(h)); r && styles.style_of(r->name) != -1) return true;
+    // Styles, colours and copies act on every selected record (8288D840 list; styles: remaining.md 1.2 / 1.3). TU3's "apply to all" (X)
+    // means the whole park after a yes / no question; the port's X does what A does (not ported).
+    s.style_allowed = [] { // 825D0BA8: a selected record whose model name has a style suffix
+        for (const auto& i : selected_items()) if (const auto* r = park_session::recipe(recipe_of(i.handle)); r && styles.style_of(r->name) != -1) return true;
         return false;
     };
-    s.selection_style = [selection] { // 0x82877B30 of the selected record's style
-        for (const auto h : selection()) if (const auto* r = park_session::recipe(recipe_of(h))) if (const int t = styles.style_of(r->name); t != -1) return t;
+    s.selection_style = [] { // 0x82877B30 of the selected record's style
+        for (const auto& i : selected_items()) if (const auto* r = park_session::recipe(recipe_of(i.handle))) if (const int t = styles.style_of(r->name); t != -1) return t;
         return -1;
     };
-    s.apply_style = [selection](int type, bool all) { // 828772A8 -> 0x82877CC0: only the model id changes (matrix and tint kept)
+    s.apply_style = [](int type, bool) { // 828772A8 -> 0x82877CC0: only the model id changes (matrix and tint kept)
         bool changed = false;
-        auto targets = selection();
-        if (!all && targets.size() > 1) targets.resize(1);
-        for (const auto h : targets) {
+        for (const auto& i : selected_items()) {
+            const auto h = i.handle;
             const auto* r = park_session::recipe(recipe_of(h));
             if (!r) continue;
             const int current = styles.style_of(r->name);
@@ -1529,54 +1528,29 @@ inline sa::ParkEditModel::Sim make_sim(skate3::viewer::DebugViewer& viewer, std:
     s.snapshot = [] { snapshot(); };
     s.restore_snapshot = [] { restore_snapshot(); };
     s.set_options = [](std::uint8_t options, float speed) { if (hand) hand->set_options(options, speed); };
-    // the selected tintable piece: the held one, else the highlighted one (terrain pieces only; DMOs are not tinted)
-    const auto selected = [] () -> std::optional<sa::GodHandHandle> {
-        if (!hand) return std::nullopt;
-        for (const auto& i : hand->held_items()) if (i.kind == 1) return i.handle;
-        if (hand->hover() && hand->hover()->kind == 1) return hand->hover()->handle;
+    s.selection_tint = []() -> std::optional<std::array<float, 3>> { // the first selected terrain piece's (DMOs are not tinted)
+        for (const auto& i : selected_items()) if (i.kind == 1) return describe(i.handle).tint;
         return std::nullopt;
     };
-    s.selection_tint = [selected]() -> std::optional<std::array<float, 3>> {
-        const auto h = selected();
-        if (!h) return std::nullopt;
-        if (const auto f = fresh.find(*h); f != fresh.end()) return f->second.tint;
-        if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(*h))) return p->tint;
-        return std::nullopt;
-    };
-    s.apply_tint = [selected](std::array<float, 3> tint, bool all) { // 825CF1A0: the selection's tint (all = every held / grouped piece)
-        std::vector<sa::GodHandHandle> targets;
-        if (all && hand) for (const auto& i : hand->held_items()) targets.push_back(i.handle);
-        if (const auto h = selected(); h && targets.empty()) targets.push_back(*h);
-        for (const auto h : targets) {
-            if (const auto f = fresh.find(h); f != fresh.end()) f->second.tint = tint;
-            else if (auto* p = park_session::park.piece(static_cast<std::uint32_t>(h))) { p->tint = tint; park_session::park.dirty = true; }
+    s.apply_tint = [](std::array<float, 3> tint, bool) { // 825CF1A0 -> item vt+100
+        for (const auto& i : selected_items()) {
+            if (const auto f = fresh.find(i.handle); f != fresh.end()) f->second.tint = tint;
+            else if (auto* p = park_session::park.piece(static_cast<std::uint32_t>(i.handle))) { p->tint = tint; park_session::park.dirty = true; }
         }
         if (rebuild) rebuild(false);
     };
-    s.has_selection = [] { return hand && (hand->hover().has_value() || hand->holding()); };
+    s.has_selection = [] { return !selected_items().empty(); };
     s.has_clipboard = [] { return !clipboard.empty(); };
-    s.copy = [] { // 82886168: the highlighted item into the clipboard (its recipe, transform and tint)
+    s.copy = [] { // 82886168: the highlighted items into the clipboard (recipe, transform and tint)
         clipboard.clear();
-        if (!hand || !hand->hover()) return false;
-        const auto& hv = *hand->hover();
-        if (const auto* p = park_session::park.piece(static_cast<std::uint32_t>(hv.handle))) clipboard.push_back({p->id, {p->rows, p->tint}});
-        else if (const auto* o = park_session::park.object(static_cast<std::uint32_t>(hv.handle))) clipboard.push_back({o->id, {o->rows, {1, 1, 1}}});
+        for (const auto& i : highlighted_items()) if (const auto item = describe(i.handle); item.recipe) clipboard.push_back({item, i.kind, i.rows});
         return !clipboard.empty();
     };
-    s.paste = [&viewer] { // 82886238: the clipboard becomes the held object at the cursor
+    s.paste = [hold_copies] { // 82886238: the clipboard becomes the held object, its first item at the cursor
         if (!hand || clipboard.empty()) return false;
-        std::vector<sa::GodHandItem> items;
-        for (const auto& [recipe, frame] : clipboard) {
-            const auto* r = park_session::recipe(recipe);
-            const auto h = next_fresh++;
-            fresh[h] = {recipe, frame.second, !r || r->terrain};
-            auto rows = frame.first;
-            rows[3] = hand->cursor_position();
-            items.push_back(item_of(viewer, h, (!r || r->terrain) ? 1 : 0, recipe, rows));
-        }
-        if (!within_budget(items) || !hand->hold_new(items, true)) { for (const auto& i : items) fresh.erase(i.handle); return false; }
-        for (const auto& i : items) if (fresh[i.handle].terrain) park_session::park.take_terrain_key(); // each held terrain copy: an AddPiece (ghost)
-        return true;
+        auto copies = clipboard;
+        for (auto& c : copies) for (std::size_t k = 0; k < 3; ++k) c.rows[3][k] += hand->cursor_position()[k] - clipboard.front().rows[3][k];
+        return hold_copies(copies);
     };
     s.can_undo = [] { return !undo.empty(); };
     s.can_redo = [] { return !redo.empty(); };

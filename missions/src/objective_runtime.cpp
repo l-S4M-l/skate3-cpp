@@ -808,9 +808,9 @@ Script::Script(Group& g, std::size_t i, const Objective& objective) : group(g), 
     bind("ObjectiveAir", "IsDoingSpecificBoardAdjust", host_call, true);
     for (const char* name : {"AnywherePhoto", "DMOs", "Dmo", "Input", "ObjectDropper", "ObjectiveHOM", "Pedestrian", "Terrain", "WorldScripting"}) host_module(name);
     enumeration("Flow", "eObjectiveStatus", {{"Disabled", 1}, {"Enabled", 2}, {"Active", 4}, {"Complete", 8}, {"Failed", 16}});
-    // RECOVERED key enums (research/TU3_LUA_ENUMS.tsv). EEntityType is INFERRED to be the type DMOs.IsOverDMO / IsOnDMO take.
-    enumeration("ObjectiveContextual", "EEntityType", {{"Barrier", 14}, {"Bench", 15}, {"Box", 16}, {"Chair", 17}, {"Dumpster", 18}, {"GarbageBin", 19}, {"Keg", 20}, {"Mailbox", 21}, {"ManniePad", 22},
-                                                       {"NewspaperBox", 23}, {"OilDrum", 24}, {"Planter", 25}, {"Pylon", 26}, {"QuarterPipe", 27}, {"Rail", 28}, {"Ramp", 29}, {"Table", 30}});
+    // RECOVERED key enums (research/TU3_LUA_ENUMS.tsv). EEntityType: the props' part, the numbers db.big's scoring_entities records hold.
+    enumeration("ObjectiveContextual", "EEntityType", {{"Barrier", 21}, {"Bench", 22}, {"Box", 23}, {"Chair", 24}, {"Dumpster", 25}, {"GarbageBin", 26}, {"Keg", 27}, {"Mailbox", 28}, {"ManniePad", 29},
+                                                       {"NewspaperBox", 30}, {"OilDrum", 31}, {"Planter", 32}, {"Pylon", 33}, {"QuarterPipe", 34}, {"Rail", 35}, {"Ramp", 36}, {"Table", 37}});
     enumeration("ObjectiveContextual", "eContextualAchievementType", {{"AirOnto", 0}, {"AirOff", 1}, {"AirOver", 2}, {"Grind", 3}});
     enumeration("ObjectiveHOM", "EBoneIndex", {{"NECK1", 0}, {"NECK", 1}, {"LEFTHAND", 2}, {"LEFTFOREARM", 3}, {"LEFTARM", 4}, {"LEFTSHOULDER", 5}, {"RIGHTHAND", 6}, {"RIGHTFOREARM", 7}, {"RIGHTARM", 8},
                                                {"RIGHTSHOULDER", 9}, {"SPINE3", 10}, {"SPINE2", 11}, {"SPINE1", 12}, {"SPINE", 13}, {"LEFTTOEBASE", 14}, {"LEFTFOOT", 15}, {"LEFTLEG", 16}, {"LEFTUPLEG", 17},

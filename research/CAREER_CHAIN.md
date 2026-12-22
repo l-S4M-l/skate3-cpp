@@ -74,25 +74,21 @@ are logged as not run (2026-12-22: most run now, PRESENTATION_DIRECTOR.md; 56 / 
 ## 6. Park / DMO natives (PROVISIONAL HOST adapters)
 
 Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
-* `DMOs.AddDMOVolumeTester / IsDMOTesterReady / IsDMOInVolume / ReleaseDMOVolumeTester`: the k-th distinct GUID maps to the challenge's
-  k-th placed prop. The scripts' GUIDs (e.g. `F79A7482BBF6B7E0`, `9B3BCF9A03C786CB` for Movin' On Up) sit next to the two
-  `DMO_UN_DumpsterClosed` names in the compressed `missions.big tut_univ_01/cSim_Global.xsf` record, a field the mission-DMO export
-  does not decode; the script tests both dumpsters the same way, so the order does not matter there.
-* `DMOs.IsGrabbingDMO` = the off-board grab/push of a live prop; `IsOverDMO / IsOnDMO(type)`: Sk8::Score::EEntityType values
-  (RECOVERED enum: Dumpster 18, Rail 28 ...), prop typing by catalogue name (PROVISIONAL).
+* `DMOs.AddDMOVolumeTester / IsDMOTesterReady / IsDMOInVolume / ReleaseDMOVolumeTester` (RECOVERED 2026-12-22, 8255F458 / 8255F5C0): a tester
+  is a GUID; the prop is looked up by it at every question (a challenge's prop by the id its placement record holds, a park prop by its serial). A GUID
+  without a prop gives `InvalidTesterID` (-1). In a volume = the prop's box touches it.
+* `DMOs.IsGrabbingDMO` = the off-board grab/push of a live prop; `IsOnDMO / IsOverDMO(type)`: OBJECTIVE_ENGINE.md, "Props under the skater".
 * `ObjectDropper.IsInDropper / IsIn{FreeCam,Catalog,Manipulate,GroupSelect,QuickMenu}Mode` from the editor FE mode (E+68),
   `IsHoldingItemOfModelID / IsHighlightingItemOfModelID / GetNumberOfItems* / Get*ItemTerrainID`: held / hovered GodHand items, model
   id = recipe `<mod id>` (`523590938363651` = `0x0001DC3403E38703`).
 * `Terrain.IsInVolume(piece, volume)`, `Grind.IsGrindingGUID(id)`: the grind's rail-header spline GUIDs (`GrindOutputFields`
-  +224/+232); the DIY rail id `0x2C70170700030023` is the static rail model (INFERRED to equal its rail header GUID).
+  +224/+232). The ids the goals ask for are the second spline id in the pieces' rail files (read 2026-12-22): DIY rail `0x2C70170700030023`,
+  lesson 1's rail `0x2C7017070003000B`.
 * Mission props come from the challenge's `missions.big` group: S3MIS020 `asset_group`, INFERRED from the Location locator
   (`tut_univ_01_challengelocator_01` -> `tut_univ_01`).
 * Script-referenced trigger volumes missing from the record (they live in the world stream) are joined from `triggers.json` by GUID
   (187 across the bundle).
-* Not answered (missing telemetry; the scripts that need them do not advance): `Terrain.Spawn / Lock / LockTerrainPiecesInVolume /
-  CullTerrainPiecesInVolume / GetTintColour`, `ObjectDropper.IsLocatorHeightSimilarToSelectedItem / IsOrientationSimilarToSelectedItem /
-  IsInVisualCustomization`, `DMOs.IsTemporaryDMOInVolume`, `Dmo.GetGuid`, `WorldScripting.GetSharedVars`. Side-effect requests
-  (`SetCatalogFilter`, `SetCachedOrientation`, `Terrain.Lock` ...) are logged (`MISSION_REQUEST`), not applied.
+* The rest of the park natives: section 10, and section 10.4 for what TU3's code says about them.
 
 ## 7. Travel and pause menu
 
@@ -186,6 +182,22 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
 * The park editor unspawns the skater (no physics tick): the running challenge's objectives now step every editor frame with a dropper view, so ObjectDropper.* objectives complete inside the editor (verified: DIY Skate Park 'Open the Park Editor').
 * challenges.World: a challenge whose world has another .park than the loaded one reloads as that world and is accepted on arrival (the park tutorials; both Start Park walk-in teleports exit into dist_startpark_progression, RECOVERED key 70366B8AEE681F34). Verified: Connect the Pipes from the progression park.
 * Chain sign-up / start locators and the four Start Park teleports (exit world, locator, entry volume) are asserted in skate3_mission_tests.
+
+### 10.4 The park natives after TU3's code (2026-12-22)
+
+RECOVERED from 825CC700-825CE000 (ObjectDropper), 8255CC00-8255E4D8 (Terrain) and 8288D840 (the editor's item lists). The five lessons could not
+be finished before: lesson 1's rail stayed locked, lesson 4 never counted a group, lesson 5 never saw its rail, and a piece out of the
+catalogue could be lost (first point; also in DIY Skate Park, which is in the main story).
+
+* **A script's numbers are floats** (Lua built with a float `lua_Number`), exact up to 16,777,216. Ids of new items (a catalogue preview, a clone, a
+  paste) start at 0x800000; before, 0x40000001 and up all read as 0x40000000, so only the first preview of a session could be found again.
+* `Terrain.CullTerrainPiecesInVolume` / `LockTerrainPiecesInVolume` (8255D060) take a piece when the centre of its box is in the volume or the box touches
+  it; `IsInVolume` the same. `LockTerrainPiecesInVolume(volume, false)` unlocks. `Terrain.Spawn` answers -1 when it could not.
+* `GetSelectedItemTerrainID / GetSelectedItemObjectID / GetHighlightedItemTerrainID(n)`: the n-th item (0 first), -1 for none or one of the other
+  kind. The highlighted ones are the group's members while a group is being selected, else the item under the cursor.
+* `IsInVisualCustomization` is the quick menu's colour page only. `DMOs.IsTemporaryDMOInVolume` tests the held prop's box.
+* A locked piece (flag 4) is not under the cursor at all: the terrain pick 8287C260 passes through it.
+* The challenge's input filter reaches the quick menu and its colour page too, and the hold of A that starts a group (park_editor/fe.md 4.3).
 
 ### 10.3 Trick Into the Bank when the nollie starts inside the trigger
 

@@ -2311,6 +2311,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::filesystem::path retail_xex, retail_update;
         bool menu_enabled=true,open_menu=false,open_freeskate_options=false,scene_picker=false;int scene_row=1;bool cas_scene=false,cas_resume=false,trick_guide_scene=false,call_skater_scene=false;viewer::host::PauseMenuOptions menu_options;std::string open_menu_screen,menu_inputs,party_play_arg;bool replay_trace=false;XINPUT_GAMEPAD replay_test_pad{};int replay_test_frames=0;
         std::array<std::array<float,2>,2> menu_test_sticks{}; // --menu-input lstick= / rstick= (the park editor's cursor and camera)
+        std::optional<std::array<float,3>> menu_test_goto;     // --menu-input goto= (the place the park editor's cursor is steered to)
         // --menu-input "F:pad=lt+a/N": buttons / triggers held for N frames (default 1), OR-ed into the pad the FE (menu_buttons +
         // pad_triggers: TU3's key codes, presses and releases) and the GodHand (park_editor::read_input: D-pad elevate / zoom, LT the
         // advanced modifier) read; names a b x y lb rb lt rt up down left right back start lclick rclick, "pad=none" releases
@@ -3924,6 +3925,19 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(const auto* vm=park_session::validity_model(park_session::arena_of(recipe));vm&&vm->bounds_max[0]>=vm->bounds_min[0]){
                 for(int k=0;k<3;++k){p.lo[k]=vm->bounds_min[k];p.hi[k]=vm->bounds_max[k];}p.bounded=true;}
             return p;};
+        // the park's part of that view: the object dropper's mode and items, the placed pieces and props
+        const auto view_park=[&](viewer::host::MissionWorldView& view){
+            view.held.clear();view.highlighted.clear();view.pieces.clear();view.park_objects.clear();
+            view.in_dropper=menu&&menu->object_dropper_open()&&park_editor::hand&&park_editor::hand->active();
+            if(view.in_dropper){view.fe_mode=menu->park_edit().fe_mode;
+                const auto item=[&](const assets::GodHandItem& i){auto p=bounded_piece(static_cast<std::uint32_t>(i.handle),park_editor::recipe_of(i.handle),i.rows);p.terrain=i.kind==1;return p;};
+                for(const auto& i:park_editor::hand->held_items())view.held.push_back(item(i));
+                for(const auto& i:park_editor::highlighted_items())view.highlighted.push_back(item(i));}
+            for(const auto& pc:park_session::park.pieces)view.pieces.push_back(bounded_piece(pc.serial,pc.id,pc.rows));
+            for(const auto& ob:park_session::park.objects)if(ob.enabled){auto p=bounded_piece(ob.serial,ob.id,ob.rows);p.terrain=false;p.guid=ob.serial;
+                if(const auto* r=park_session::recipe(ob.id))if(const auto* s=dropper_live::shape(r->name))p.type=s->entity_type;
+                view.park_objects.push_back(p);}
+            view.quick_menu_sub=menu?menu->park_quick_menu_sub():-1;};
 #endif
         // ==== startup sequence ==== stage 0 ESRB, 1 the EA / Black Box movie, 2 Press Start, 3 its outro (the game held until it ends)
         struct BootSequence{int stage=10;double ms=0,ready_ms=0;WORD buttons=0;bool entered=false,ready=false,outro=false;int row=0;double idle_ms=0; // stage 10: the language select first
@@ -9915,26 +9929,24 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                   // placed props, the grab, the grind's spline GUIDs and the object dropper's mode / held / highlighted items / pieces.
                     viewer::host::MissionWorldView view;view.player={player_at[0],player_at[1],player_at[2]};
                     const auto stem=options.map.stem().string();
+                    if(grind&&air==Air::grind)view.grind_guids=grind->output().spline_guids_224_232;
+                    // The scoring context's prop list (82761460 -> AddDMOContextData 82DA6F58, RECOVERED): the skater grinds the prop (one of its
+                    // rails has the grind's ids) or is above it, seen from the hips in the air, else from the deck.
+                    const auto under=[&](const auto& p,const std::vector<assets::SkateRail>* rails){
+                        if(view.grind_guids&&rails)for(const auto& r:*rails)if(r.native.size()>=16&&std::memcmp(r.native.data(),view.grind_guids->data(),16)==0)return true;
+                        using FS=scoring::FilteredState;const auto& in=score_feed.last_input();const bool ground=in.filtered==FS::ground||in.filtered==FS::grind;
+                        const auto above=[&](const scoring::GroundProbe& g){return g.valid&&viewer::host::above_prop(p,{g.start.x,g.start.y,g.start.z},{g.hit.x,g.hit.y,g.hit.z});};
+                        return (!ground&&above(in.below_hips))||((ground||in.filtered==FS::air)&&above(in.below_deck));};
                     if(const auto it=dropper_live::drops.find(stem);it!=dropper_live::drops.end())for(const auto& d:it->second)if(!d.mission.empty()){
-                        viewer::host::MissionWorldView::Prop p;p.name=d.name;p.at=d.at;p.guid=d.script_guid;
-                        if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end()){ // the footprint box, turned by the prop's yaw
-                            const auto& ob=*o->second;const float c=std::cos(d.yaw),sn=std::sin(d.yaw);
-                            const float hx=.5f*(ob.bounds_max[0]-ob.bounds_min[0]),hz=.5f*(ob.bounds_max[2]-ob.bounds_min[2]);
-                            const float ex=std::fabs(c*hx)+std::fabs(sn*hz),ez=std::fabs(sn*hx)+std::fabs(c*hz);
-                            p.lo={d.at[0]-ex,d.at[1]+ob.bounds_min[1],d.at[2]-ez};p.hi={d.at[0]+ex,d.at[1]+ob.bounds_max[1],d.at[2]+ez};
-                        }else{p.lo=p.hi=d.at;}
-                        view.props.push_back(std::move(p));}
+                        viewer::host::MissionWorldView::Piece p;p.at=d.at;
+                        if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end()){const auto& ob=*o->second;
+                            p=bounded_piece(0,0,dropper_live::placed_rows(d.rows(),dropper_live::origin_for(ob,d)));p.lo=ob.bounds_min;p.hi=ob.bounds_max;p.bounded=true;
+                            if(const auto* s=dropper_live::shape(d.name))p.type=s->entity_type;
+                            p.under_player=under(p,&ob.rails);}
+                        p.terrain=false;p.guid=d.script_guid;view.props.push_back(p);}
                     view.grabbing=dropper_live::dragging.has_value();
-                    if(grind&&air==Air::grind){const auto& g=grind->output().spline_guids_224_232;view.grind_guids=g;}
-                    if(menu&&menu->object_dropper_open()&&park_editor::hand&&park_editor::hand->active()){
-                        view.in_dropper=true;view.fe_mode=menu->park_edit().fe_mode;
-                        for(const auto& h:park_editor::hand->held_items())view.held.push_back(bounded_piece(static_cast<std::uint32_t>(h.handle),park_editor::recipe_of(h.handle),h.rows));
-                        if(const auto& hv=park_editor::hand->hover()){const auto& r=hv->rows;view.highlighted.push_back({static_cast<std::uint32_t>(hv->handle),park_editor::recipe_of(hv->handle),{r[3][0],r[3][1],r[3][2]}});}
-                    }
-                    for(const auto& pc:park_session::park.pieces)view.pieces.push_back(bounded_piece(pc.serial,pc.id,pc.rows));
-                    for(const auto& ob:park_session::park.objects)if(ob.enabled){viewer::host::MissionWorldView::Prop p;p.name="#"+std::to_string(ob.serial);
-                        p.at={ob.rows[3][0],ob.rows[3][1],ob.rows[3][2]};p.lo={p.at[0]-1.f,p.at[1],p.at[2]-1.f};p.hi={p.at[0]+1.f,p.at[1]+1.f,p.at[2]+1.f};view.park_objects.push_back(std::move(p));}
-                    if(menu)view.quick_menu_sub=menu->park_quick_menu_sub();
+                    view_park(view);
+                    for(auto& p:view.park_objects){const auto* m=viewer.park_model(park_session::arena_of(p.recipe));p.under_player=under(p,m?&m->rails:nullptr);}
                     mission_host->set_world_view(std::move(view));
                     // ==== career chain ==== the Terrain / locator natives of the skate.Park tutorials (research/CAREER_CHAIN.md 6): they change the
                     // live park (park_session::park + park_editor::rebuild) and read the district's locators straight from the game data
@@ -9966,17 +9978,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 std::string n=name;for(auto& c:n)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                                 if(const auto it=locators.find(n);it!=locators.end())return it->second;return std::nullopt;};
                             const auto pieces_in=[&](std::uint64_t volume){std::vector<std::uint32_t> out;
-                                for(const auto& pc:park_session::park.pieces){const std::array<float,3> at{pc.rows[3][0],pc.rows[3][1],pc.rows[3][2]};if(host->volume_contains(volume,at).value_or(false))out.push_back(pc.serial);}return out;};
+                                for(const auto& pc:park_session::park.pieces)if(host->in_volume(volume,bounded_piece(pc.serial,pc.id,pc.rows)).value_or(false))out.push_back(pc.serial);return out;};
                             const auto rebuild=[&]{park_session::park.dirty=true;if(park_editor::rebuild)park_editor::rebuild(true);};
                             if(api=="Terrain.Spawn"){ // the model at the locator's transform, committed into the live park (AddPiece 0x828662B8)
-                                const auto rows=locator(text(1));if(!rows){std::cout<<"MISSION_TERRAIN spawn: locator "<<text(1)<<" not in the district"<<'\n';return std::nullopt;}
+                                const auto rows=locator(text(1));if(!rows){std::cout<<"MISSION_TERRAIN spawn: locator "<<text(1)<<" not in the district"<<'\n';return V{-1.};}
                                 const auto model=u64(0);const assets::DropperCatalogItem* r=nullptr;for(const auto& c:park_session::recipes)if(c.id==model){r=&c;break;}
-                                if(!r){std::cout<<"MISSION_TERRAIN spawn: model "<<model<<" not in the recipes"<<'\n';return std::nullopt;}
+                                if(!r){std::cout<<"MISSION_TERRAIN spawn: model "<<model<<" not in the recipes"<<'\n';return V{-1.};}
                                 const auto serial=park_session::park.add_piece(r->id,*rows,park_editor::default_tint(r->id));rebuild();
                                 std::cout<<"MISSION_TERRAIN spawn "<<r->name<<" at "<<text(1)<<" -> piece "<<serial<<'\n';return V{static_cast<double>(serial)};}
                             if(api=="Terrain.Lock"||api=="Terrain.Unlock"){const auto h=static_cast<std::uint32_t>(num(0));if(api=="Terrain.Lock")park_editor::locked.insert(h);else park_editor::locked.erase(h);return V{true};}
-                            if(api=="Terrain.LockTerrainPiecesInVolume"){const auto in=pieces_in(u64(0));park_editor::locked.insert(in.begin(),in.end());std::cout<<"MISSION_TERRAIN locked "<<in.size()<<" pieces"<<'\n';return V{true};}
-                            if(api=="Terrain.UnlockTerrain"){if(args.empty()||text(0).empty())park_editor::locked.clear();else for(const auto h:pieces_in(u64(0)))park_editor::locked.erase(h);return V{true};}
+                            if(api=="Terrain.LockTerrainPiecesInVolume"){ // 8255CF78 (volume, lock = true): `false` unlocks them
+                                const auto in=pieces_in(u64(0));const bool lock=args.size()<2||!std::holds_alternative<bool>(args[1])||std::get<bool>(args[1]);
+                                for(const auto h:in)if(lock)park_editor::locked.insert(h);else park_editor::locked.erase(h);
+                                std::cout<<"MISSION_TERRAIN "<<(lock?"locked ":"unlocked ")<<in.size()<<" pieces"<<'\n';return V{true};}
+                            if(api=="Terrain.UnlockTerrain"){park_editor::locked.clear();return V{true};}
                             if(api=="Terrain.CullTerrainPiecesInVolume"){const auto in=pieces_in(u64(0));for(const auto h:in)park_session::park.remove(h);if(!in.empty())rebuild();
                                 std::cout<<"MISSION_TERRAIN culled "<<in.size()<<" pieces"<<'\n';return V{true};}
                             if(api=="Terrain.GetTintColour"){const auto h=static_cast<std::uint32_t>(num(0));
@@ -10010,8 +10025,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(api=="ObjectDropper.IsOrientationSimilarToSelectedItem")return V{orient};
                                 if(api=="ObjectDropper.IsLocatorHeightSimilarToSelectedItem")return V{height};
                                 return V{orient&&close};}
-                            if(api=="WorldScripting.GetSharedVars"){ // the park's world-scripted DMOs (Connect the Pipes): handles 1.. of its DMO list (PROVISIONAL)
-                                std::map<std::string,double> vars;std::size_t n=0;for(const auto& ob:park_session::park.objects)if(ob.enabled){++n;vars["dmoHandle"+std::to_string(n)]=static_cast<double>(n);}
+                            if(api=="WorldScripting.GetSharedVars"){ // the park's world-scripted DMOs (Connect the Pipes): its props in list order (PROVISIONAL)
+                                std::map<std::string,double> vars;for(const auto& ob:park_session::park.objects)if(ob.enabled)vars["dmoHandle"+std::to_string(vars.size()+1)]=ob.serial;
                                 if(vars.empty())return std::nullopt;return V{vars};}
                             return std::nullopt;});
                     }
@@ -14101,6 +14116,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             auto& stick=action[0]=='l'?menu_test_sticks[0]:menu_test_sticks[1];
                             sscanf_s(action.c_str()+7,"%f/%f",&stick[0],&stick[1]);
                         }
+                        else if(action.starts_with("goto=")){ // the park editor's cursor, steered there with the left stick and the D-pad ("goto=x/y/z")
+                            std::array<float,3> to{};
+                            if(sscanf_s(action.c_str()+5,"%f/%f/%f",&to[0],&to[1],&to[2])==3)menu_test_goto=to;
+                        }
                         else if(action.starts_with("pad=")){ // the editors' held buttons / triggers (FE key codes + the GodHand's held actions)
                             static const std::map<std::string,WORD,std::less<>> bits{{"a",XINPUT_GAMEPAD_A},{"b",XINPUT_GAMEPAD_B},{"x",XINPUT_GAMEPAD_X},{"y",XINPUT_GAMEPAD_Y},
                                 {"lb",XINPUT_GAMEPAD_LEFT_SHOULDER},{"rb",XINPUT_GAMEPAD_RIGHT_SHOULDER},{"up",XINPUT_GAMEPAD_DPAD_UP},{"down",XINPUT_GAMEPAD_DPAD_DOWN},
@@ -16394,6 +16413,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(menu_test_sticks[1][0]!=0.f)editor_pad.sThumbRX=static_cast<SHORT>(menu_test_sticks[1][0]*32767.f);
                     if(menu_test_pad.frames>0){editor_pad.wButtons|=menu_test_pad.buttons;editor_pad.bLeftTrigger=std::max(editor_pad.bLeftTrigger,menu_test_pad.lt);
                         editor_pad.bRightTrigger=std::max(editor_pad.bRightTrigger,menu_test_pad.rt);}
+                    if(menu_test_goto&&pe.fe_mode!=2){ // --menu-input goto=
+                        const auto& at=park_editor::hand->cursor_position();const auto& ahead=park_editor::hand->camera().flat_forward;
+                        const float dx=(*menu_test_goto)[0]-at[0],dy=(*menu_test_goto)[1]-at[1],dz=(*menu_test_goto)[2]-at[2];
+                        const auto goto_stick=[](float d){return std::fabs(d)<.02f?SHORT{}:static_cast<SHORT>(std::copysign(std::clamp(std::fabs(d)*.5f,.3f,1.f),d)*32767.f);};
+                        editor_pad.sThumbLX=goto_stick(dz*ahead[0]-dx*ahead[2]);editor_pad.sThumbLY=goto_stick(dx*ahead[0]+dz*ahead[2]);
+                        if(std::fabs(dy)>.05f)editor_pad.wButtons|=dy>0.f?XINPUT_GAMEPAD_DPAD_UP:XINPUT_GAMEPAD_DPAD_DOWN;
+                        else if(!editor_pad.sThumbLX&&!editor_pad.sThumbLY){menu_test_goto.reset();
+                            std::cout<<"MENU_INPUT "<<viewer.presented_frames()<<" the cursor is at "<<at[0]<<'/'<<at[1]<<'/'<<at[2]<<'\n';}
+                    }
                     auto input=park_editor::read_input(editor_pad,dt);
                     if(pe.fe_mode==2)input={}; // the catalogue: the sticks browse its lists
                     // a popup (or the quick menu) is over the editor: the pad is the popup's. TU3's popups stop the GodHand first
@@ -16445,14 +16473,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // tutorials' dropper objectives need it.
                     if(mission_host&&mission_host->active_mission()){
                         auto view=mission_host->world_view();
-                        view.in_dropper=park_editor::hand->active();view.fe_mode=pe.fe_mode;view.held.clear();view.highlighted.clear();view.pieces.clear();view.park_objects.clear();
-                        view.grabbing=false;view.grind_guids.reset();
-                        for(const auto& h:park_editor::hand->held_items())view.held.push_back(bounded_piece(static_cast<std::uint32_t>(h.handle),park_editor::recipe_of(h.handle),h.rows));
-                        if(const auto& hv=park_editor::hand->hover()){const auto& r=hv->rows;view.highlighted.push_back({static_cast<std::uint32_t>(hv->handle),park_editor::recipe_of(hv->handle),{r[3][0],r[3][1],r[3][2]}});}
-                        for(const auto& pc:park_session::park.pieces)view.pieces.push_back(bounded_piece(pc.serial,pc.id,pc.rows));
-                        for(const auto& ob:park_session::park.objects)if(ob.enabled){viewer::host::MissionWorldView::Prop pr;pr.name="#"+std::to_string(ob.serial);
-                            pr.at={ob.rows[3][0],ob.rows[3][1],ob.rows[3][2]};pr.lo={pr.at[0]-1.f,pr.at[1],pr.at[2]-1.f};pr.hi={pr.at[0]+1.f,pr.at[1]+1.f,pr.at[2]+1.f};view.park_objects.push_back(std::move(pr));}
-                        view.quick_menu_sub=menu->park_quick_menu_sub();
+                        view_park(view);view.grabbing=false;view.grind_guids.reset();
                         const auto at=view.player;mission_host->set_world_view(std::move(view));
                         static std::uint64_t editor_objective_tick=1ull<<60; // a tick key of its own (MissionHost::step runs once per key)
                         for(int k=0;k<editor_ticks;++k)mission_host->step({at[0],at[1],at[2]},++editor_objective_tick,nullptr); // per 60 Hz tick
@@ -16466,7 +16487,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         std::cout<<"PARK_EDITOR preview pose: angle "<<park_editor::hand->preview_angle()<<", x axis "<<f[0][0]<<','<<f[0][1]<<','<<f[0][2]
                                  <<", at "<<f[3][0]<<','<<f[3][1]<<','<<f[3][2]<<" ("<<std::sqrt(dx*dx+dy*dy+dz*dz)<<" m from the eye), state "<<park_editor::hand->held_state()<<'\n';}
                     // OnUpdate 825C84A8: A held 200 ms in free cam -> group select; Y held repeats the delete (60 ticks, halving); group A / Y
-                    if(pe.fe_mode==1&&pe.a_armed){pe.a_held_ms+=static_cast<float>(dt*1000.0);if(pe.a_held_ms>200.f){pe.a_armed=false;pe.a_held_ms=0.f;pe.set_fe_mode(4);}}
+                    if(pe.fe_mode==1&&pe.a_armed&&!pe.filtered(13)){pe.a_held_ms+=static_cast<float>(dt*1000.0);if(pe.a_held_ms>200.f){pe.a_armed=false;pe.a_held_ms=0.f;pe.set_fe_mode(4);}}
                     for(int k=0;k<editor_ticks&&pe.fe_mode==1&&pe.y_deleting&&park_editor::hand->hover();++k){ // E+692 counts 60 Hz ticks
                         if(++pe.y_ticks>=pe.y_repeat_ticks){pe.y_ticks=0;pe.y_repeat_ticks=std::max(1,pe.y_repeat_ticks/2);
                             if(park_editor::hand->delete_hover()){pe.dirty=true;if(pe.send_state)pe.send_state(19);}}
