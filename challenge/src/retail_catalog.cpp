@@ -557,11 +557,11 @@ struct Trigger {
     std::uint64_t id{};
     std::string name;  // short name: the authored name up to "_0x<hex>"
     std::string group; // the stream's directory name, lower case
-    bool shape = false, matches_aabb = false;
+    bool shape = false, same_place = false;
     std::array<double, 3> center{}, half{};
     std::array<std::array<double, 3>, 3> axes{};
     double fatness = 0.0;
-    bool supported() const { return shape && matches_aabb && fatness == 0.0; } // prepare_district.py:307
+    bool supported() const { return shape && same_place && fatness == 0.0; }
 };
 struct MissionLocator {
     std::string group, name; // group lower case
@@ -602,7 +602,7 @@ std::string short_volume_name(std::string_view name) {
         if (at + 3 < name.size() && std::isxdigit(static_cast<unsigned char>(name[at + 3]))) return std::string(name.substr(0, at));
     return std::string(name);
 }
-// export.py mission_volumes (line 383) over map_volumes._box / _matches_aabb.
+// export.py mission_volumes (line 383) over map_volumes._box.
 void arena_triggers(Bytes a, const std::vector<ArenaDictEntry>& dict, std::string_view group, std::vector<Trigger>& out) {
     for (const auto& set : dict) {
         if (set.type != kVolumeSet) continue;
@@ -676,14 +676,12 @@ void arena_triggers(Bytes a, const std::vector<ArenaDictEntry>& dict, std::strin
                 t.half = half;
                 t.fatness = fatness;
                 t.shape = true;
-                // _matches_aabb (tolerance 0.25 m): the authored bounds only prove the link names the right box
-                t.matches_aabb = true;
-                for (std::size_t c = 0; c < 3; ++c) {
-                    double extent = 0.0;
-                    for (std::size_t ax = 0; ax < 3; ++ax) extent += std::abs(t.axes[ax][c]) * half[ax];
-                    extent += fatness;
-                    if (!(std::abs(t.center[c] - extent - lo[c]) <= 0.25 && std::abs(t.center[c] + extent - hi[c]) <= 0.25)) t.matches_aabb = false;
-                }
+                // The authored bounds only prove that the link names the right box: by its centre. In 16 of the 2,549 retail volumes the
+                // box is larger than they are about the same centre (photo_indu_02, photo_indu_06, film_indu_02, dom_dwtn_03 ...); the box
+                // is what the physics tests (INFERRED: the bounds do not cut it).
+                t.same_place = true;
+                for (std::size_t c = 0; c < 3; ++c)
+                    if (!(std::abs(t.center[c] - (lo[c] + hi[c]) * 0.5) <= 0.25)) t.same_place = false;
             }();
             out.push_back(std::move(t));
         }
@@ -1705,7 +1703,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
                 for (std::size_t j = 0; j < 3; ++j) v.axes[i][j] = static_cast<float>(t->axes[i][j]);
             }
         } else {
-            v.unsupported_reason = "Shape missing, rounded/unsupported, or authored-AABB consistency warning; query disabled.";
+            v.unsupported_reason = "Shape missing, rounded/unsupported, or away from its authored bounds; query disabled.";
             warn(m.id + ": volume " + hex16(t->id, false) + " " + t->name + ": " + v.unsupported_reason);
         }
         m.volumes.push_back(std::move(v));

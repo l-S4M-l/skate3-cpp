@@ -220,6 +220,9 @@ struct Script {
             if(result.ec!=std::errc{}||result.ptr!=s+length)return luaL_error(l,"invalid decimal trigger GUID");
         }else if(lua_type(l,1)==LUA_TNUMBER){
             const double n=lua_tonumber(l,1);
+            // RECOVERED: TU3 reads the id from the number's text ("%.14g" 0x82918D80, then its leading digits 0x82AE8F78), so a volume id
+            // written without quotes is "2.4422e+15" -> 2, no volume: photo_univ_01's fail volume and photo_dwtn_02's hint never answer yes.
+            if(n>=1e14){lua_pushboolean(l,false);return 1;}
             if(!std::isfinite(n)||n<0||n>9007199254740991.0||std::floor(n)!=n)return luaL_error(l,"trigger GUID requires an exact decimal string");
             id=static_cast<std::uint64_t>(n);
         }else return luaL_error(l,"trigger GUID must be string or exact number");

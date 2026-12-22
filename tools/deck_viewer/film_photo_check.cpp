@@ -7,7 +7,7 @@
 //   ... --scripts [challenge id]            print the scripts (the user's own retail text)
 //   ... --play <challenge id> STEP...       play the challenge from scripted tricks on its retail state graph, nothing forced
 //        [--expect owned|killed]            steps: wait:TICKS marker in:VOLUME out begin trick:NAME grind:NAME manual:NAME air:DEGREES
-//                                           land:POINTS bail (VOLUME: a part of its name; NAME: a scoring_trick collection)
+//                                           land:POINTS bail camera bumpers (VOLUME: a part of its name; NAME: a scoring_trick collection)
 //   ... --play-all [challenge id]           a tireless player tries every film and photo; prints how each ended and the steps used
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "retail_tu3.hpp"
@@ -44,9 +44,13 @@ std::vector<std::uint32_t> used_objectives(const missions::Mission& m) {
     for (const auto& g : m.killed_it_groups) all.insert(g.objectives.begin(), g.objectives.end());
     return {all.begin(), all.end()};
 }
-std::string without_comments(const std::string& source) {
-    static const std::regex comment(R"(--[^\n]*)");
-    return std::regex_replace(source, comment, "");
+std::string without_comments(std::string source) {
+    for (std::size_t at; (at = source.find("--")) != std::string::npos;) {
+        const bool block = source.compare(at, 4, "--[[") == 0;
+        const auto end = source.find(block ? "]]" : "\n", at);
+        source.erase(at, end == std::string::npos ? end : end - at + (block ? 2 : 0));
+    }
+    return source;
 }
 // "Module.Function(arguments)" as written, with what is not a literal (vars.X, a local) replaced by 0.
 struct Call { std::string native, text; std::vector<std::string> strings; };
@@ -72,12 +76,14 @@ struct Game {
     const assets::ChallengeDb& db;
     const missions::Catalog& catalog;
     const viewer::RetailScoring& scoring;
+    const assets::ScoringVault& vault;
     std::vector<std::string> tricks; // the names the scorer can report (gScorableInfo entries with a scoring_trick record)
 };
 
 // ---------------------------------------------------------------- the coverage check
 int coverage(const Game& game, bool list) {
-    std::map<std::string, std::set<std::string>> gaps; // what -> challenges
+    std::map<std::string, std::set<std::string>> gaps;  // what -> challenges
+    std::map<std::string, std::set<std::string>> notes; // asked for, but not in the retail data either: TU3 answers false too
     std::map<std::string, std::size_t> natives;
     std::set<std::string> names, groups;
     std::size_t challenges = 0, objectives = 0, scripts = 0;
@@ -98,7 +104,8 @@ int coverage(const Game& game, bool list) {
                     for (const auto& name : c.strings) {
                         if (c.native.find("Group") != std::string::npos) {
                             groups.insert(name);
-                            if (std::none_of(game.tricks.begin(), game.tricks.end(), [&](const auto& t) { return game.scoring.trick_groups.of(t).contains(name); }))
+                            if (!game.vault.trick_groups.contains(name)) notes["no such trick group in the retail data: " + name].insert(m.id);
+                            else if (std::none_of(game.tricks.begin(), game.tricks.end(), [&](const auto& t) { return game.scoring.trick_groups.of(t).contains(name); }))
                                 gaps["trick group no trick of the game belongs to: " + name].insert(m.id);
                         } else {
                             names.insert(name);
@@ -135,8 +142,11 @@ int coverage(const Game& game, bool list) {
             t.wipeout_over = false;
             host.step(m.start ? missions::Point{(*m.start)[12], (*m.start)[13], (*m.start)[14]} : missions::Point{}, 1, &t);
             if (host.predicate_results().size() != asked.size()) gaps["the challenge's scripts were not evaluated"].insert(m.id);
-            for (const auto& r : host.predicate_results())
-                if (!r.error.empty()) gaps[r.objective + ": " + r.error].insert(m.id);
+            for (const auto& r : host.predicate_results()) {
+                if (r.error.empty()) continue;
+                // photo_ind_01, a test challenge, has no volumes in the retail archives
+                (m.volumes.empty() && r.objective.starts_with("ObjectiveTrigger.") ? notes : gaps)[r.objective + ": " + r.error].insert(m.id);
+            }
         } catch (const std::exception& e) {
             gaps[std::string("error: ") + e.what()].insert(m.id);
         }
@@ -151,11 +161,12 @@ int coverage(const Game& game, bool list) {
             std::cout << '\n';
         }
     }
-    for (const auto& [what, where] : gaps) {
-        std::cout << "FILM_PHOTO GAP " << what << " (";
-        for (const auto& id : where) std::cout << (id == *where.begin() ? "" : " ") << id;
-        std::cout << ")\n";
-    }
+    for (const auto* found : {&notes, &gaps})
+        for (const auto& [what, where] : *found) {
+            std::cout << "FILM_PHOTO " << (found == &gaps ? "GAP " : "note ") << what << " (";
+            for (const auto& id : where) std::cout << (id == *where.begin() ? "" : " ") << id;
+            std::cout << ")\n";
+        }
     std::cout << "FILM_PHOTO coverage: challenges=" << challenges << " objectives=" << objectives << " scripts=" << scripts << " natives=" << natives.size() << " trick names=" << names.size()
               << " trick groups=" << groups.size() << " gaps=" << gaps.size() << std::endl;
     return gaps.empty() && challenges ? 0 : 1;
@@ -186,7 +197,14 @@ public:
         const auto colon = text.find(':');
         const auto verb = text.substr(0, colon), argument = colon == std::string::npos ? std::string() : text.substr(colon + 1);
         if (verb == "wait") tick(std::atoi(argument.c_str()));
-        else if (verb == "marker") { host_.note_session_marker_used(); tick(2); }
+        else if (verb == "marker") { host_.note_session_marker_used(); tick(70); } // the graph resets the objectives a second later
+        else if (verb == "camera") { host_.place_photographer(at_, 0.f); tick(2); } // Anywhere photos: placed, then taken from 3 m
+        else if (verb == "bumpers") {
+            at_[0] += 3.f;
+            host_.set_bumpers(true, true);
+            tick(2);
+            host_.set_bumpers(false, false);
+        }
         else if (verb == "out") { at_ = {start_[0], start_[1] - 500.f, start_[2]}; tick(2); }
         else if (verb == "in") {
             const missions::Volume* volume = nullptr;
@@ -248,7 +266,7 @@ public:
             t_.wiping_out = true;
             tick(30);
             t_.wiping_out = false;
-            tick();
+            tick(100); // the graph resets the objectives 1.5 s after a bail
         } else throw std::runtime_error("unknown step: " + text);
     }
     // The challenge's own end: the result screens and the end dialog, answered with Continue.
@@ -310,6 +328,7 @@ std::vector<std::string> attempt(const Game& game, const missions::Objective& o,
         } else if (c.native.starts_with("Tricks.") && c.native.find("Group") == std::string::npos) { for (const auto& s : c.strings) tricks.push_back(s); }
         else if (c.native.starts_with("Tricks.")) groups.insert(c.strings.begin(), c.strings.end());
     }
+    if (all.find("AnywherePhoto.") != std::string::npos) return {"camera", "bumpers"};
     const auto pick = [&](const std::string& group) {
         std::vector<std::string> members;
         for (const auto& t : game.tricks) if (game.scoring.trick_groups.of(t).contains(group)) members.push_back(t);
@@ -424,7 +443,8 @@ int main(int argc, char** argv) try {
     viewer::RetailScoring scoring;
     viewer::load_retail_scoring(data / "big" / "db.big", {}, scoring, viewer::load_tu3_image(argv[2], argv[3]));
     if (!scoring.ready()) throw std::runtime_error("the retail scoring data is incomplete");
-    Game game{db, catalog, scoring, {}};
+    const auto vault = assets::load_scoring_vault(data / "big" / "db.big");
+    Game game{db, catalog, scoring, vault, {}};
     for (int trick = 0; trick < scoring.catalog.count(); ++trick)
         if (const auto* info = scoring.catalog.info(trick); info && scoring.tricks.find(info->name)) game.tricks.push_back(info->name);
     if (mode == "--play") return play(game, id, steps, expect);

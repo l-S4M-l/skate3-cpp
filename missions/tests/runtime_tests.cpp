@@ -49,6 +49,11 @@ int main(int argc, char** argv){try{
         land("heelflip");
         require(r.group_complete()&&r.unique_tricks(0)==std::vector<std::string>{"kickflip","heelflip"},"two unique tricks did not complete the film");
     }
+    {   // A volume id without quotes is no volume in TU3 (its text is "2.4422e+15"): false, and the rest of the script runs.
+        Mission m=synthetic("return not ObjectiveTrigger.IsInVolume(2422159756723974,'DIST_Test|unquoted')");m.owned_objectives={0};
+        ObjectiveRuntime r(m);r.update(known());
+        require(r.group_complete(),"an unquoted volume id stopped the script");
+    }
     {   // ResetAllObjectives drops every script's vars, the caller's too (film_dwtn_03 clears nothing itself after a bail).
         Mission m=synthetic("InitVars(vars,'Seen',false) if Wipeout.IsWipingOut() then Reset.ResetAllObjectives() return false end "
                             "if ObjectiveLocomotion.IsInSequence() then vars.Seen=true end return vars.Seen and ObjectiveSessionMarker.JustUsedSessionMarker()");
