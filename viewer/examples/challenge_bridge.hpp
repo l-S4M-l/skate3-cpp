@@ -176,6 +176,8 @@ public:
         bool paused{}, evaluate{}, fixed_in_air{}, pinned{}; // (`evaluate`: the goals are judged while the simulation is paused)
         float rate{};                                        // the game's speed in Hz, 0: as always
         std::uint32_t input_mask{};                          // what of the pad does not reach the skater
+        bool minimal_score{};                                // the trick display without its score and multiplier
+        bool grind_length{}, bail_time{};                    // a grind's length, a bail's time are shown however short
     };
     const Hold& hold() const { return hold_; }
     // One tick of FixSkaterInAir (8256E4F0): whether the skater is held where he is. It ends by itself once he is not in the air.
@@ -183,6 +185,7 @@ public:
     // cMsgPinPlayer 0: by the graph, by an event, and from the object dropper when he leaves it (entry_exit.md 3.6).
     void unpin_player() { hold_.pinned = false; pinned_.erase(0); }
     std::vector<std::string> take_ui_sounds() { return std::exchange(ui_sounds_, {}); } // the events' SFX, by name
+    std::vector<std::uint32_t> take_meters() { return std::exchange(meters_, {}); } // the events 37 / 38 (trick analyzer), 41 / 42 (manual meter): on / off
     bool pause_menu_enabled() const { return !running_ || pause_menu_; }         // Pause.Enable / DisablePauseMenuAndBackpack
     // ==== career story ==== SessionMarker.Disable / EnableSetSessionMarker and Disable / EnableUseSessionMarker (0x82D4E4E0 / 488,
     // 0x82D4E590 / 538, RECOVERED: the challenge teleport manager's per-activity overrides: while one is on the player can not set /
@@ -418,6 +421,8 @@ public:
             return;
         }
         if (n == "HOM.EnableHOMVisuals") { hom_visuals_ = boolean(r, 0); return; }
+        if (n == "HUD2.SetTrickAnalyzerEnabled") { meters_.push_back(boolean(r, 0) ? 37u : 38u); return; } // a tutorial's end puts both away
+        if (n == "HUD2.SetManualMeterEnabled") { meters_.push_back(boolean(r, 0) ? 41u : 42u); return; }
         if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); board_.clear(); return; }
         // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
         // the objective box shows (graph_rows).
@@ -886,6 +891,7 @@ private:
     int nis_ticket_ = 0;
     Hold hold_;
     std::vector<std::string> ui_sounds_;
+    std::vector<std::uint32_t> meters_;
     GameplayTelemetry::Pad pad_; // as it is now, also while the simulation stands
     std::map<std::string, std::array<float, 6>> nis_overrides_;
     bool nis_playing_ = false, nis_kill_ = false;
@@ -1546,6 +1552,7 @@ private:
     std::optional<PresentationDirector::Wait> present(const missions::PresentationEvent& event) {
         const PresentationDirector::Wait at_once;
         const float number = static_cast<float>(std::atof(event.arg1.c_str()));
+        const bool yes = MissionHost::iequals(event.arg1, "true");
         switch (event.type) {
         case 0: case 1: { // FadeIn, FadeOut
             const auto effect = event.type == 0 ? challenge::Managers::FadeIn : challenge::Managers::FadeOut;
@@ -1572,9 +1579,11 @@ private:
             if (clear_props) clear_props(std::strtoull(event.arg1.c_str(), nullptr, 10));
             return at_once;
         case 35: case 36: hold_.fixed_in_air = event.type == 35; return at_once; // Fix / UnfixSkaterInAir
+        case 37: case 38: case 41: case 42: meters_.push_back(event.type); return at_once; // Show / Hide TrickAnalyzer, ManualMeter
         case 43: case 44: hold_.evaluate = event.type == 43; return at_once;     // Enable / DisableEvaluationWhilePaused
         case 45: case 46: hold_.paused = event.type == 45; return at_once;       // Pause / UnpauseSim
         case 47: case 48: hold_.rate = event.type == 47 ? number : 0.f; return at_once; // Set / RestoreSimRate
+        case 49: case 50: hold_.minimal_score = event.type == 49; return at_once; // Activate / DeactivateMinimalScoringHUD
         case 51: hold_.input_mask |= static_cast<std::uint32_t>(std::strtoul(event.arg1.c_str(), nullptr, 10)); return at_once; // EnableInputRestrictions
         case 52: hold_.input_mask = 0; return at_once;                                                                           // ClearInputRestrictions
         case 58: case 59: { // WorldScriptCommand, WorldScriptCommandAndWait (828A9E98)
@@ -1584,6 +1593,8 @@ private:
             return [this, script](float) { return !world_scripts_.running(script); };
         }
         case 65: ui_sounds_.push_back(event.arg1); return at_once; // SFX
+        case 70: hold_.grind_length = yes; return at_once;         // ForceGrindLengthDisplay
+        case 71: hold_.bail_time = yes; return at_once;            // ForceBailTimeDisplay
         default: return std::nullopt;
         }
     }

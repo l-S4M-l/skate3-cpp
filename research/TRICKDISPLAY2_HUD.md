@@ -74,7 +74,8 @@ Note the root starts hidden (`_visible=false`, and root timeline stops via frame
 | other | ignored |
 
 Skate 2's rewrite enum (7 TrickScoring, 10 Multiplier, 11 LineDisplay, 18 Show, 19 Hide) matches exactly; S3 adds 1, 8, 9, 20, 21, 24, 25.
-Who sends 20/21/24/25 and when (minimal scoring HUD? `ActivateMinimalScoringHUD` strings exist) is UNKNOWN (host side).
+20 / 21 / 24 / 25: the lessons' presentation events 49 and 50 (82578A80 sets the display's flags +141 multiplier, +143 score; the HUD's update
+82666BC0 sends the states): PRESENTATION_DIRECTOR.md.
 
 ## 3. Methods
 

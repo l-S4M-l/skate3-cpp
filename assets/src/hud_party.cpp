@@ -163,10 +163,10 @@ std::optional<AptValue> HudHomScoringScreen::native(std::string_view object, std
         for (const int v : data_.bonus_scores) out.push_back(AptValue::of(v));
         return array(std::move(out));
     }
-    if (method == "HOM_GetBonusData") {                                // 0x82660028: 5 floats, then 5 booleans (d+60.., never written)
+    if (method == "HOM_GetBonusData") {                                // 0x82660028: 5 floats, then 5 booleans (d+60..: whether the row shows anyway)
         std::vector<AptValue> out;
         for (const double v : data_.bonus_data) out.push_back(AptValue::of(v));
-        for (int i = 0; i < 5; ++i) out.push_back(AptValue::of(false));
+        for (int i = 0; i < 5; ++i) out.push_back(AptValue::of(i == 3 && data_.bail_time));
         return array(std::move(out));
     }
     if (method == "HOM_GetBonusCollisionData") {                       // 0x82660130: [cars d+68, DMOs d+76, d+84, pedestrians d+72, d+80 (always 0)]

@@ -15,6 +15,8 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 * `ChallengePresentation.RemoveAllPresentationGroups(self)` 82DBABA8 -> 82DBA8F8, also when the activity shuts down (82DBADC8): every event of
   the group is aborted. That un-pins the player, ends the pause / slow motion / input lock / freeze, stops a cutscene, puts the full
   scoring HUD back and hides the callout. Marker locks, the minimap, the meters and the fade stay as they are. No message.
+  For 70 and 71 the undoing of a "False" sets the flag again, so the forced display may stay on behind such a challenge (order INFERRED).
+  Not copied: the port lets go of both.
 * A restart (82DBB060) undoes what the head group has done so far, backwards, and drops the activity's groups.
 * Port: `PresentationDirector` (viewer/examples/presentation_director.hpp), one for both kinds of groups. The restart's undo is the same
   clean-up as a removal (INFERRED equal: the graphs' `restarted` state sets the rest itself).
@@ -43,11 +45,11 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 | 31 SetDynamicHullState | hull arg1, state arg2 | until it is there |
 | 32 ClearDMOsWithinVolume | takes the movable objects out of volume arg1 until the challenge ends (MISSION_DMOS.md 9) | no |
 | 35 / 36 Fix / UnfixSkaterInAir | section 3 | no |
-| 37 - 42 | trick analyzer on / off, pump meter on / off, manual meter on / off (a "show" turns the other two off) | no |
+| 37 - 42 | trick analyzer on / off, pump meter on / off, manual meter on / off (a "show" turns the other two off). They write the player's own On Screen Help setting, and nothing puts it back | no |
 | 43 / 44 | goals are judged while the simulation is paused: on / off | no |
 | 45 / 46 Pause / UnpauseSim | | no |
 | 47 / 48 Set / RestoreSimRate | the game at arg1 Hz (30, 45, 60) / as always | no |
-| 49 / 50 | only the small scoring HUD / all of it | no |
+| 49 / 50 | the trick display without the multiplier and the score / with them (states 20 and 24 / 21 and 25) | no |
 | 51 / 52 Enable / ClearInputRestrictions | arg1 is a bit mask, added to the ones before; 52 clears them | no |
 | 53 - 57, 60, 61, 69 | the object dropper (CAREER_STORY.md 47). 56 "add all" leaves General_Pan and General_Elevate allowed | no |
 | 58 / 59 WorldScriptCommand(AndWait) | tells world script arg1 the word arg2 (section 5) | 59 |
@@ -55,14 +57,19 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 | 65 SFX | `PlayMenuSound(arg1)` | no |
 | 66 / 67 Add / RemoveIcon | a visual indicator: style arg1, name arg2 | no |
 | 68 ShowMapTutorial | (progression only) | yes |
-| 70, 71 | ForceGrindLengthDisplay, ForceBailTimeDisplay: arg1 "True" | no |
+| 70, 71 | ForceGrindLengthDisplay (a big trick entry with the grind's length runs along while he grinds), ForceBailTimeDisplay (the bail score's time row shows below its threshold too): arg1 "True" | no |
 
 Handler bodies: 82577400 - 8257CB00. A speaker is found by GetHashValue32 of his name (upper and lower case differ) in the sorted
 eSk8Characters table, and the entry found is not compared: the misspelt `skatecoach` and `Slappy` name somebody else. Nothing changes by
 that, their lines have ids from 5000 on, which are found by the id alone. `Unknown` is the challenge's `AudioCharacterOverride`.
 
 In the port: `MissionHost::present_event` (speech, waits, callouts, the object dropper, the icons) and `ChallengeBridge::present` (the rest).
-Not presented: 9, 10, 17, 18, 22, 24, 25, 62, 63 (nowhere in the challenges' data), 15 / 16 (there is no minimap).
+Not presented: 9, 10, 17, 18, 22, 24, 25, 39, 40, 62, 63 (nowhere in the challenges' data), 15 / 16 (there is no minimap), 31 (one test
+challenge), 66 / 67 (the map's icons).
+
+The lessons' displays (82579FD0, 82578A80, 82500EB0): `HUD2.SetTrickAnalyzerEnabled` / `SetManualMeterEnabled` (828532C0 / 82853328) write one byte
+of the same setting, and the `tutorials` graph calls both with `false` in its last state: every Skate School and park lesson leaves the
+player's On Screen Help off, in the original as here. 49 is in the intro of ten Skate School lessons, 50 at a goal's end.
 
 ## 3. What the gameplay side keeps (table 822FF598)
 

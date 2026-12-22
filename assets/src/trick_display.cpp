@@ -5,6 +5,7 @@
 #include "skate3/assets/apt_script.hpp"
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 namespace skate3::assets {
 namespace {
 std::string number(int value){
@@ -41,6 +42,11 @@ void TrickDisplayScreen::publish(TrickDisplayInput next,TrickDisplayEvents event
 std::string TrickDisplayScreen::localize(std::string_view key)const{
     if(movie_&&movie_->localization)if(auto s=movie_->localization->find(key)){std::string out;for(char16_t c:*s)out.push_back(c<128?static_cast<char>(c):'?');return out;}
     return std::string(key);
+}
+void TrickDisplayScreen::set_minimal(bool on){
+    if(std::exchange(minimal_,on)==on)return;
+    for(const int state:{on?20:21,on?24:25}){const AptValue args[]={AptValue::of(state)};player_->call_method(screen_,"SetState",args);}
+    player_->flush_actions();
 }
 void TrickDisplayScreen::update(double seconds){
     const auto step=std::max(1u,player_->milliseconds_per_frame())/1000.;clock_+=std::max(0.,seconds);

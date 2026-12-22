@@ -1085,6 +1085,13 @@ public:
     }
     void set_trick_analyzer_trace(bool on){trace_analyzer_=on;}
     const assets::GameSettings& game_settings()const{return settings_;}
+    // ==== career story ==== a lesson's events 37 / 38 and 41 / 42 (82579FD0) write the player's own On Screen Help, as the pause menu does: the
+    // trick analyzer / the manual meter on, in place of the other, or off.
+    void show_meter(std::uint32_t event){
+        if(event==37u||event==38u){settings_.trick_analyzer=event==37u;if(event==37u)settings_.manual_meter=false;}
+        else{settings_.manual_meter=event==41u;if(event==41u)settings_.trick_analyzer=false;}
+        std::cout<<"ON_SCREEN_HELP trick_analyzer="<<settings_.trick_analyzer<<" manual_meter="<<settings_.manual_meter<<" (the challenge)\n";
+    }
     void report_submenus()const{
         auto report=[](const assets::RetailScreen& s){std::cout<<"SUBMENU "<<s.name()<<" missing native calls:";for(const auto& m:s.missing())std::cout<<' '<<m;std::cout<<'\n';
             for(const auto& e:s.events)std::cout<<"SUBMENU "<<s.name()<<" event "<<e<<'\n';

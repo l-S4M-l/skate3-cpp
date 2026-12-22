@@ -62,6 +62,7 @@ public:
         int score = 0;                          // d+12: BailScoringOutData word 299 (HOM_GetScore)
         std::vector<int> bonus_scores = std::vector<int>(5, 0);      // HOM_GetBonusScores [d+28, d+32, d+36, d+40, d+24]
         std::vector<double> bonus_data = std::vector<double>(5, 0.); // HOM_GetBonusData floats [d+44, d+48, d+52, d+56, d+20]
+        bool bail_time = false;                                      // d+63: the bail's time shows however short (ForceBailTimeDisplay)
         bool operator==(const Data&) const = default;
     };
     // What the bail brought since the last update: the movie adds it to its own bonus rows, so each hit is handed over once.

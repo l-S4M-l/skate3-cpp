@@ -9086,6 +9086,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         manuals=manuals&&(!challenge_bridge||challenge_bridge->manuals_connect()); // a career challenge's rule (Own the Spot: off)
 #endif
                         score_feed.manuals_are_connectors=manuals;
+#if defined(SKATE3_HAS_CHALLENGE)
+                        score_feed.show_grind_length=challenge_bridge&&challenge_bridge->hold().grind_length;
+#endif
                     }
                     score_feed.reward_delay_extra=0;score_feed.multiplier_active=score_multiplier; // ==== score parity ==== config.ini score_multiplier
                     if(score_feed.tick(out,frame,hud_input,events))menu->trick_display_screen()->publish(hud_input,events);
@@ -12399,6 +12402,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(hom->showing()){hom->units=menu->game_settings().units;assets::HudHomScoringScreen::Data d;d.score=party_bail_score;
                     // HOM_GetBonusScores / HOM_GetBonusData: speed, drop, air time, bail duration, rotation (hom_bail.hpp Metrics)
                     for(std::size_t i=0;i<5;++i){d.bonus_scores[i]=party_hom_metrics.scores[i];d.bonus_data[i]=party_hom_metrics.values[i];}
+#if defined(SKATE3_HAS_CHALLENGE)
+                    d.bail_time=challenge_bridge&&challenge_bridge->hold().bail_time;
+#endif
                     assets::HudHomScoringScreen::News news;
                     if(hom_bonus){using Kind=viewer::hom::Kind;auto fresh=hom_bonus->take_news();const auto of=[&](Kind kind){return std::move(fresh.hits[static_cast<std::size_t>(kind)]);};
                         news={of(Kind::vehicle),of(Kind::prop),of(Kind::person),fresh.tweak};
@@ -12408,6 +12414,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }
 #if defined(SKATE3_HAS_CHALLENGE)
             if(menu&&party_play_arg.empty())menu->set_trick_display_hidden(challenge_bridge&&challenge_bridge->trick_display_hidden());
+            if(menu)if(auto* tricks=menu->trick_display_screen())tricks->set_minimal(challenge_bridge&&challenge_bridge->hold().minimal_score);
 #endif
             if(menu&&!party_play_arg.empty()){ // ==== Party Play ==== (party_play_host.hpp)
                 if(!party&&viewer.presented_frames()>=30&&options.game_big_dir&&(!party_prepared.valid()||party_prepared.wait_for(std::chrono::seconds(0))==std::future_status::ready)){ // the scene has settled (the arrival's own teleport is done) and its data is read
@@ -13663,6 +13670,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f,
                         found_slot>=0&&frame_pads[static_cast<std::size_t>(found_slot)]?pad_telemetry(*frame_pads[static_cast<std::size_t>(found_slot)]):viewer::host::GameplayTelemetry::Pad{});
                     if(menu)for(const auto& sound:challenge_bridge->take_ui_sounds())menu->queue_fe_sound(static_cast<std::uint32_t>(assets::attrib_hash64(sound)>>32)); // 8257C490 -> PlayMenuSound
+                    if(menu)for(const auto meter:challenge_bridge->take_meters())menu->show_meter(meter);
                     if(const auto move=challenge_bridge->take_player_move()){ // AI.RepositionAI of the player
                         place_player(move->at,move->on_board);
                         std::cout<<"CHALLENGE_HOST the player goes to "<<move->at[12]<<','<<move->at[13]<<','<<move->at[14]<<(move->on_board?" (on board)":" (off board)")<<" at tick "<<lab.ticks()<<std::endl;

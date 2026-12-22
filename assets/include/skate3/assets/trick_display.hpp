@@ -23,6 +23,7 @@ public:
     explicit TrickDisplayScreen(std::shared_ptr<const AptMovieContext>);
     ~TrickDisplayScreen() override;
     void publish(TrickDisplayInput,TrickDisplayEvents={});
+    void set_minimal(bool); // the trick's name without the score and the multiplier (82666BC0: states 20 / 24, 21 / 25)
     void update(double seconds);
     void render(std::vector<render::UiVertex>&,std::vector<render::UiBatch>&)const;
     AptPlayer* player()const{return player_.get();}
@@ -37,6 +38,7 @@ private:
     AptValue screen_;
     TrickDisplayInput input_;
     double clock_{};
+    bool minimal_{};
     std::set<std::string> missing_;
 };
 }

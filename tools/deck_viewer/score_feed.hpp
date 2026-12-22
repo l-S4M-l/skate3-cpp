@@ -129,6 +129,7 @@ public:
     // ==== manuals connect ==== ChallengeManager.SetManualsAreConnectors / the running challenge's rule (TU3 8256C840): whether a
     // manual links two tricks into one line. True outside a challenge.
     bool manuals_are_connectors = true;
+    bool show_grind_length = false; // a challenge's ForceGrindLengthDisplay (TricksBackEnd +541)
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
     // ==== Party Play ==== a scorable's scoring_trick HAL name (TrickName_HAL, ABDHUDData's trick name: the movie localizes it), else
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
@@ -351,6 +352,10 @@ public:
             if (names_ && !display_->current_trick().empty())
                 if (const auto* r = names_->find(anim::encode_name(display_->current_trick()))) current_identifier_ = r->identifier;
             append_log(std::string("SCORE trick name ") + (named.new_trick ? "new" : "renamed") + " \"" + name_ + "\"");
+        }
+        if (show_grind_length) { // (82500EB0) the grind under way shows its length, however short, and nothing of it stays
+            if (s.grinding) add_big_trick(1, 0, s.grind_length);
+            else for (auto& d : list_) if (d.full && d.type == 0 && d.index == 1) { d.full = false; dirty_ = true; --num_big_; }
         }
         // TricksBackEnd update sub_82500EB0 (vtable +0x14), from FrontEndManager::Update(0x682) once per game tick: 16 ms.
         if (back_end_update(16)) {
