@@ -432,6 +432,8 @@ if(TARGET skate3_missions)
       add_test(NAME challenge_path_${path} COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --all --no-dlc --path ${path}
                --only ftl_univ_02,photo_univ_08,film_univ_05,tut_sksc_02,hom_univ_03_sp,ots_univ_01,otl_univ_01,photo_anyw_11,street_univ_01,race_univ_01,1up_sksc_01 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endforeach()
+    # ... Commuter Calamity with one of its world script's ten people knocked down: Owned (two of them would be Killed It)
+    add_test(NAME challenge_bridge_hom_indu_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_02 --knock 520:1 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # ... and a challenge's world script: what it spawns, and what it leaves for the goals
     add_test(NAME challenge_world_scripts COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --props --no-dlc WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe

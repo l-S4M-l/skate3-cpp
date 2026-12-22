@@ -2976,6 +2976,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::map<std::string,std::pair<std::filesystem::path,std::optional<bool>>> mission_leader_models; // lower-case follow challenge id -> its leader's model, stance
         std::vector<std::filesystem::path> lw_other_leaders;
         const std::string npc_district="DIST_"+options.map.stem().string();
+        // the people a world script of one of this district's challenges puts somewhere (Commuter Calamity's bus queue): where. HOST: they are
+        // loaded with the district as long as the career has the challenge open (all of them on the process's first scene, as below).
+        std::vector<std::array<float,16>> lw_script_people;
+#if defined(SKATE3_HAS_CHALLENGE)
+        if(npc_tables.retail&&!scene_picker)if(const auto* data=retail_challenge_data(options.game_big_dir))for(const auto& m:data->catalog.missions)
+            if(!m.world_scripts.empty()&&viewer::host::MissionHost::iequals(m.district,npc_district)&&(!retail_career||retail_career->available(m.id)))
+                if(auto people=challenge::WorldScripts::people(*data->db,data->catalog,m);people.size()>lw_script_people.size())lw_script_people=std::move(people);
+#endif
         bool lw_signups_here=false; // this district has sign-up characters to stand (the living world then runs for them alone)
         if(npc_tables.retail){
             if(mission_leader_model!=std::filesystem::path("private/npcs/leaders/giovanni_reda.s3skater")){ // --mission-leader-model
@@ -3067,12 +3075,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }catch(const std::exception& error){std::cout<<"MISSION_TEAMMATE models not built: "<<error.what()<<"\n";}
         }
 #else
-        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;
+        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::vector<std::array<float,16>> lw_script_people;
 #endif
         // ==== Call Skater ==== the character-creator set is a loose world over the paused game (StateCAC 82706138: PauseMan::Push,
         // the DIST_CreateSakter assets): no living world there; the scene keeps --lw-skate-with only to mark the called rows.
         if(scene_picker)lw_enabled=false;
-        const bool lw_called_only=!scene_picker&&!lw_enabled&&(!lw_skate_with.empty()||!lw_leader_model.empty()||lw_signups_here); // ==== Call Skater ==== only the called pros (and a mission leader / ==== career story ==== the district's sign-up characters), no population
+        const bool lw_called_only=!scene_picker&&!lw_enabled&&(!lw_skate_with.empty()||!lw_leader_model.empty()||lw_signups_here||!lw_script_people.empty()); // ==== Call Skater ==== only the called pros (and a mission leader / ==== career story ==== the district's sign-up characters and world scripts' people), no population
         if(lw_called_only)lw_enabled=true;
         std::optional<lw::ClipBank> lw_peds;
         if(lw_enabled){
@@ -3284,6 +3292,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!model.empty()){Mat4 m{};m[0]=m[5]=m[10]=m[15]=1.f;m[13]=-10000.f;lw_system->add_signup_character("anywhere:photographer","attiba_jefferson","marquee_photographer",1,model,m,0,true);}
                 }
                 if(added||missing){std::cout<<"SIGNUP_CHARACTERS "<<district<<" ("<<npc_tables.source<<"): "<<added<<" placed";if(missing){std::cout<<", "<<missing<<(npc_tables.retail?" whose recipe did not build from marquee.big:":" without a converted model:");for(const auto& a:absent)std::cout<<' '<<a;}std::cout<<'\n';}
+            }
+            if(lw_census&&!lw_script_people.empty()){ // ==== career story ==== the world scripts' people: the kinds who live at that place
+                const auto* key=lw_census->at(false,lw_script_people.front()[12],lw_script_people.front()[14]);
+                std::vector<std::string> kinds;if(key)for(const auto& c:key->categories)kinds.insert(kinds.end(),c.recipes.begin(),c.recipes.end());
+                if(kinds.empty())kinds=lw_census->recipes(false);
+                std::size_t loaded=0;
+                for(std::size_t k=0;k<lw_script_people.size()&&!kinds.empty();++k){const auto& kind=kinds[k%kinds.size()];
+                    if(const auto model=living_world_model(kind,false,options.game_big_dir);!model.empty()){lw_system->add_scripted_pedestrian(kind,model);++loaded;}}
+                std::cout<<"MISSION_SCRIPT people loaded for this district's challenges: "<<loaded<<" of "<<lw_script_people.size()<<std::endl;
             }
             if(options.game_big_dir)try{ // ==== peds ==== the tazer hand prop (livingworld_handprops tazr -> tasergun_lw, built once)
                 const auto prop_db=assets::shared_attrib_database(*options.game_big_dir/"db.big");
@@ -4418,6 +4435,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 std::cout<<"MISSION_SCRIPT "<<recipe->name<<" at "<<rows[3][0]<<','<<rows[3][1]<<','<<rows[3][2]<<": object "<<serial<<std::endl;
                 return serial;};
             challenge_bridge->world_scripts().remove_prop=[upload_park](std::uint32_t serial){if(park_session::park.remove(serial))upload_park();};
+            // ... and the people (Pedestrian.Spawn 828A57B8), loaded with the district
+            challenge_bridge->world_scripts().person_model=[&lw_system]{return lw_system?lw_system->scripted_model():std::string{};};
+            challenge_bridge->world_scripts().spawn_person=[&lw_system,&viewer](const std::string& kind,const std::array<float,16>& at)->std::uint32_t{
+                const auto person=lw_system?lw_system->spawn_scripted(kind,at,[&viewer](float x,float y,float z,float depth)->std::optional<float>{
+                    if(const auto hit=viewer.collision().debug_raycast({x,y,z},{0.f,-1.f,0.f},depth))return hit->point.y;return std::nullopt;}):0u;
+                std::cout<<"MISSION_SCRIPT person "<<person<<' '<<kind<<" at "<<at[12]<<','<<at[13]<<','<<at[14]<<std::endl;
+                return person;};
+            challenge_bridge->world_scripts().remove_person=[&lw_system](std::uint32_t person){if(lw_system)lw_system->remove_scripted(person);};
         }
 #endif
 #endif
@@ -10006,6 +10031,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end())p.under_player=under(p,&o->second->rails);
                         view.props.push_back(p);}
                     view.grabbing=dropper_live::dragging.has_value();
+                    if(lw_system)view.people_down=lw_system->scripted_down();
                     view_park(view);
                     for(auto& p:view.park_objects){const auto* m=viewer.park_model(park_session::arena_of(p.recipe));p.under_player=under(p,m?&m->rails:nullptr);}
                     mission_host->set_world_view(std::move(view));
@@ -13950,7 +13976,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // VisualIndicators: chevrons) as the sign-up emblems above (400 m, nearest 22). Textures: the gate's ribbon_spline_colour
                     // (the finish's is red), the blue pair when it has none (the `default` key). HOST: Update's own distance cull is not ported.
                     else if(options.game_big_dir&&!park_session::live&&challenge_bridge&&challenge_bridge->running()&&trail_textures&&
-                            (!challenge_bridge->trigger_indicators().empty()||challenge_bridge->challenge_indicators_shown())){
+                            (!challenge_bridge->trigger_indicators().empty()||challenge_bridge->challenge_indicators_shown()||!challenge_bridge->world_scripts().indicators().empty())){
                         static std::vector<std::uint8_t> gate_rx2;static bool gate_rx2_read=false;
                         if(!gate_rx2_read){gate_rx2_read=true;try{const assets::BigArchive load(*options.game_big_dir/"miscload.big");
                             if(const auto* en=load.find("data/content/world/models/visual_indicators_sk82.rx2"))gate_rx2=load.read(*en);}catch(const std::exception&){}}
@@ -14023,6 +14049,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             add(look,axes,{box->center[0],box->center[1],box->center[2]},st->second->colour);++gates_drawn;
                         }
                         std::size_t ribbons_drawn=0;
+                        const auto ribbon_at=[&](std::uint64_t ribbon_key,const std::array<float,16>& m,float up,std::uint64_t colour_key){
+                            const auto& look=look_of(ribbon_key);
+                            if(!look.spline)return;
+                            float axes[3][3]{{m[0],m[1],m[2]},{m[4],m[5],m[6]},{m[8],m[9],m[10]}};
+                            if(look.spline->flags&1u){const auto fw=viewer.camera().forward();viewer::billboard_axes(axes,fw.x,fw.y,fw.z);} // Cull 0x827B1A00
+                            add(look,axes,{m[12],m[13]+up,m[14]},colour_key);++ribbons_drawn;};
+                        // a world script's indicator goes along with its person (828A80F8 -> 828A5A90)
+                        if(lw_system)for(const auto& [person,vi]:challenge_bridge->world_scripts().indicators())
+                            if(const auto place=lw_system->scripted_place(person))ribbon_at(vi.ribbon,*place,vi.height,vi.colour);
                         if(challenge_bridge->challenge_indicators_shown()){
                             std::vector<std::pair<float,const missions::Mission::SplineIndicator*>> nearby;
                             for(const auto& vi:md.spline_indicators){
@@ -14031,13 +14066,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(d2<400.f*400.f)nearby.push_back({d2,&vi});}
                             std::sort(nearby.begin(),nearby.end(),[](const auto& a,const auto& b){return a.first<b.first;});
                             if(nearby.size()>22)nearby.resize(22);
-                            for(const auto& [d2,vi]:nearby){
-                                const auto& look=look_of(vi->ribbon_indicator);
-                                if(!look.spline)continue;
-                                const std::array<float,3> at{vi->transform[12],vi->transform[13],vi->transform[14]};
-                                float axes[3][3]{{vi->transform[0],vi->transform[1],vi->transform[2]},{vi->transform[4],vi->transform[5],vi->transform[6]},{vi->transform[8],vi->transform[9],vi->transform[10]}};
-                                if(look.spline->flags&1u){const auto fw=viewer.camera().forward();viewer::billboard_axes(axes,fw.x,fw.y,fw.z);} // Cull 0x827B1A00
-                                add(look,axes,at,0);++ribbons_drawn;}
+                            for(const auto& [d2,vi]:nearby)ribbon_at(vi->ribbon_indicator,vi->transform,0.f,0);
                         }
                         const auto base_back=static_cast<std::uint32_t>(ribbon.size());ribbon.insert(ribbon.end(),back_v.begin(),back_v.end());
                         for(auto b:back_b){b.first_vertex+=base_back;ribbon_batches.push_back(b);}

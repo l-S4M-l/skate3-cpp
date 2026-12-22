@@ -31,10 +31,19 @@ public:
     // The numbers of the script's table; "pedHandles." = there is an inner table, "pedHandles.3" = its third item. Nothing: the
     // challenge has no such script.
     std::optional<std::map<std::string, double>> shared(std::uint64_t script) const;
+    // The places where a challenge's scripts put people when it begins (the word `start`): the game loads as many with the district.
+    static std::vector<std::array<float, 16>> people(const assets::ChallengeDb& db, const missions::Catalog& catalog, const missions::Mission& mission);
 
     // The game's side: a prop by its model's id (dmo_models AssetID) at a place; its serial, 0 when it cannot be made.
     std::function<std::uint32_t(std::uint64_t model, const std::array<float, 16>& at)> spawn_prop;
     std::function<void(std::uint32_t serial)> remove_prop;
+    // A pedestrian's model that is loaded, "" for none; one put at a place: his number, 0 when there is nobody left.
+    std::function<std::string()> person_model;
+    std::function<std::uint32_t(const std::string& model, const std::array<float, 16>& at)> spawn_person;
+    std::function<void(std::uint32_t person)> remove_person;
+    // The indicators over people, by their numbers: a ribbon_indicator and a ribbon_spline_colour collection, the height over the feet.
+    struct Indicator { std::uint64_t ribbon{}, colour{}; float height{}; };
+    const std::map<std::uint32_t, Indicator>& indicators() const { return indicators_; }
 
 private:
     struct Instance {
@@ -42,13 +51,14 @@ private:
         std::string table; // the registry name of its shared variables
         std::map<std::uint32_t, Graph*> graphs;
         std::set<const Graph*> busy;
-        std::vector<std::uint32_t> props;
+        std::vector<std::uint32_t> props, people;
     };
     Runtime& runtime_;
     const assets::ChallengeDb& db_;
     const missions::Catalog* catalog_{};
     const missions::Mission* mission_{};
     std::map<std::uint64_t, Instance> instances_;
+    std::map<std::uint32_t, Indicator> indicators_;
     std::deque<std::array<float, 16>> places_; // HOST: the matrices the scripts hold, each by its address
     Instance* current();                       // the instance whose graph is running a handler
     LightPointer keep(const std::array<float, 16>& place);

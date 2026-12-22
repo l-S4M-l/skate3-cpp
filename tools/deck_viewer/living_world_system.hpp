@@ -353,12 +353,7 @@ public:
             for (const auto& recipe : census_->recipes(false)) {
                 if (peds_.size() >= policy.pedestrian_cap) break;
                 const auto model = model_for ? model_for(recipe, false) : std::filesystem::path{};
-                if (!model.empty() && skate3::io::exists(model)) {
-                    peds_.push_back({recipe, model});
-                    peds_.back().look.model = census_->look(recipe);
-                    // The recipe's LOD 2 (livingworld recipes `<lod idx=0|2>`, tools/livingworld/convert_peds.py <recipe>.lod2.s3skater).
-                    if (const auto lod2 = model.parent_path() / (recipe + ".lod2.s3skater"); skate3::io::exists(lod2)) peds_.back().lod2_model = lod2;
-                }
+                if (!model.empty() && skate3::io::exists(model)) add_pedestrian(recipe, model);
             }
             if (roads_)
                 for (const auto& recipe : census_->recipes(true)) {
@@ -687,6 +682,41 @@ public:
         signups_.push_back(std::move(c));
     }
     std::size_t signup_characters() const { return signups_.size(); }
+    // ==== career story ==== the people a challenge's world script puts somewhere (RECOVERED: Pedestrian.Spawn 828A57B8, the behaviour
+    // WorldScripting 826A8B88; research/PRESENTATION_DIRECTOR.md 5): ordinary pedestrians who stand where they were put instead of
+    // wandering. HOST: each needs a slot loaded with the district. Call add_scripted_pedestrian before models() / bind().
+    void add_scripted_pedestrian(const std::string& recipe, const std::filesystem::path& model) { add_pedestrian(recipe, model).scripted = true; }
+    // The name of a loaded one (GetAvailableModel 828A60E0: any), "" without any.
+    std::string scripted_model() {
+        std::vector<const PedSlot*> loaded;
+        for (const auto& p : peds_) if (p.scripted) loaded.push_back(&p);
+        return loaded.empty() ? std::string{} : loaded[std::uniform_int_distribution<std::size_t>(0, loaded.size() - 1)(rng_)]->recipe;
+    }
+    // Puts one there, the named one if he is free: his number, 0 when all are out already.
+    std::uint32_t spawn_scripted(const std::string& recipe, const Mat4& at, const GroundProbe& ground) {
+        PedSlot* slot = nullptr;
+        if (ped_bank_)
+            for (auto& p : peds_)
+                if (p.scripted && !p.active && (!slot || (slot->recipe != recipe && p.recipe == recipe))) slot = &p;
+        if (!slot) return 0;
+        slot->actor.world = at;
+        slot->actor.world[13] = ground(at[12], at[13] + policy_.ground_ray_up, at[14], policy_.ground_ray_up + policy_.ground_ray_down).value_or(at[13]);
+        spawn_reset(*slot, false);
+        dress(slot->look, true);
+        slot->active = true;
+        return static_cast<std::uint32_t>(slot - peds_.data()) + 1;
+    }
+    void remove_scripted(std::uint32_t person) { if (person && person <= peds_.size() && peds_[person - 1].scripted) peds_[person - 1].active = false; }
+    std::optional<Mat4> scripted_place(std::uint32_t person) const {
+        return person && person <= peds_.size() && peds_[person - 1].scripted && peds_[person - 1].active ? std::optional{peds_[person - 1].actor.world} : std::nullopt;
+    }
+    // The ones the player's body or board knocked down, until they start to get up (Pedestrian.GetState 828A9B18).
+    std::vector<std::uint32_t> scripted_down() const {
+        std::vector<std::uint32_t> out;
+        for (std::size_t i = 0; i < peds_.size(); ++i)
+            if (const auto& p = peds_[i]; p.scripted && p.active && p.by_player && (p.mode == Mode::fall || p.mode == Mode::down)) out.push_back(static_cast<std::uint32_t>(i) + 1);
+        return out;
+    }
     // ==== career story ==== the ambient pedestrians are not drawn while a story cutscene plays (user's retail call 2026-11-20:
     // "peds should disappear in cutscenes"); they keep walking underneath. HOST rule (TU3's NIS-time population state not traced).
     // Returns true when the state changed (pose again so it shows at once).
@@ -929,7 +959,7 @@ public:
         // One entity type per frame in rotation over four (pedestrians, vehicles, two not ported), 2 tries, 1 spawn.
         const auto turn = frame_++ % 4;
         // 826BA990..9B0: the census cull removes an entity when its 3D distance^2 - cull^2 >= 0.
-        for (auto& p : peds_) if (p.active && (distance3_squared(p.actor.world, centre_) >= ped_cull * ped_cull || ped_scale == 0.f)) { p.active = false; p.gone = "census cull"; }
+        for (auto& p : peds_) if (p.active && !p.scripted && (distance3_squared(p.actor.world, centre_) >= ped_cull * ped_cull || ped_scale == 0.f)) { p.active = false; p.gone = "census cull"; }
         for (auto& c : cars_) if (c.active && !c.parked && (distance3_squared(c.vehicle.world, vehicle_centre_) >= policy_.vehicle_cull * policy_.vehicle_cull || car_scale == 0.f)) { c.active = false; c.gone = "census cull"; }
         if (turn == 0) for (int t = 0; t < 2; ++t) if (try_pedestrian(policy_.ped_spawn_min, ped_max, ped_scale, ground)) break;
         if (diag_.zombie_trace_every > 0 && frame_ % static_cast<unsigned>(diag_.zombie_trace_every) == 0) zombie_trace(skater);
@@ -1386,6 +1416,7 @@ public:
     void touched(std::size_t ped, bool by_board, const std::array<float, 3>& player, const std::array<float, 3>& velocity, bool arm = false) {
         if (ped >= peds_.size()) return;
         auto& p = peds_[ped];
+        p.by_player = true;
         if (!p.active || p.mode == Mode::fall || p.mode == Mode::down) return;
         float dx = p.actor.world[12] - player[0], dz = p.actor.world[14] - player[2];
         const float d = std::hypot(dx, dz);
@@ -1625,7 +1656,16 @@ private:
         float stuck_time = 0.f;          // HOST safety net: seconds walking without getting 0.5 m from stuck_from
         std::array<float, 2> stuck_from{};
         mutable SnapTrack snap;          // diagnostics snaps=1
+        bool scripted = false;           // ==== career story ==== a world script's (add_scripted_pedestrian)
+        bool by_player = false;          // the player touched it since it last got up (82E38FB8 flag 0x40, ResetCollisionFlags 82E38C18)
     };
+    PedSlot& add_pedestrian(const std::string& recipe, const std::filesystem::path& model) {
+        auto& p = peds_.emplace_back(PedSlot{recipe, model});
+        if (census_) p.look.model = census_->look(recipe);
+        // The recipe's LOD 2 (livingworld recipes `<lod idx=0|2>`, tools/livingworld/convert_peds.py <recipe>.lod2.s3skater).
+        if (auto lod2 = model.parent_path() / (recipe + ".lod2.s3skater"); skate3::io::exists(lod2)) p.lod2_model = std::move(lod2);
+        return p;
+    }
     struct CarSlot {
         std::string recipe;
         std::filesystem::path model;
@@ -1876,7 +1916,10 @@ private:
         const CensusKey::Category* category = &key.categories.back();
         for (const auto& c : key.categories) { if (roll < c.probability) { category = &c; break; } roll -= c.probability; }
         const auto& recipe = category->recipes[std::uniform_int_distribution<std::size_t>(0, category->recipes.size() - 1)(rng_)];
-        for (auto& s : slots) if (!s.active && s.recipe == recipe) return &s;
+        for (auto& s : slots) {
+            if constexpr (requires { s.scripted; }) if (s.scripted) continue;
+            if (!s.active && s.recipe == recipe) return &s;
+        }
         return nullptr; // that entity is already out (one slot per recipe): no spawn this try
     }
 
@@ -1935,6 +1978,7 @@ private:
         release_prop(p);
         p.audio_state = p.audio_heard = 0; // a new pedestrian: its SFX object starts over
         p.zombie_born = zombie_;
+        p.by_player = false;
         p.actor.fading.clip = nullptr;
         p.actor.from.clear();
         p.actor.blend = 1.f;
@@ -2598,6 +2642,7 @@ private:
         // the capsule contacts hit it when it has capsules in the solve (an S3CENSUS3 collision line), else the radius
         const bool capsules = !ai_skater && physics_contacts_ && p.look.model && p.look.model->collision_main[0] > 0.f && p.look.model->collision_arm[0] > 0.f;
         if (!capsules && d2 < policy_.contact_radius * policy_.contact_radius) {
+            if (!ai_skater) p.by_player = true;
             if (ai_skater) { ++ai_ped_hits_; std::cout << "LIVING_WORLD AI skater hit pedestrian " << p.recipe << " at " << std::sqrt(speed2) << " m/s\n"; }
             if (hit(p, dx, dz, std::sqrt(speed2)) && !ai_skater) note_anger(p); // ==== peds ==== (an AI skater's hit is ai_spectatecollision's business, not ported)
             return;
@@ -3108,6 +3153,7 @@ private:
                 const float requested = following ? (p.chase == PedSlot::Chase::intercept ? chase_target(p, dt, player, velocity) : zombie_target(p, dt, player))
                                       : angry_run ? chase_target(p, dt, player, velocity)
                                       : flee_run  ? flee_target(p, dt, player)
+                                      : p.scripted ? 0.f // WorldScripting 826A8CB0: it stands, also where it got up again
                                                   : nav_ ? wander_target(p, dt) : host_wander(p, dt);
                 drive = follow(p, dt, requested, player, velocity);
             }
@@ -3205,6 +3251,7 @@ private:
         const Packet packet = p.loco.packet();
         p.mode = packet == Packet::fall ? Mode::fall : packet == Packet::down ? Mode::down : packet == Packet::getup ? Mode::getup
                : packet != Packet::none ? Mode::avoid : p.loco.standing() ? Mode::idle : Mode::walk;
+        if (p.mode == Mode::getup) p.by_player = false;
         // ==== cheat codes ==== PedestrianColliding::UpdateRecoveringCollisionState 8269E170 in zombie mode: on reaching the
         // recovery state the pedestrian gets the 0.5 s removal (+5984 = 1, +5988 = 0.5, +3112 = 1, +3116 = 0.5, +3277 |= 8)
         // instead of getting up (INFERRED meaning: the same block SetZombieMode(false) uses to drop the peds beyond 15).

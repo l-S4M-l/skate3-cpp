@@ -131,7 +131,7 @@ VendingMachine, Staircase, Shopping 40; static objects from 41.
 
 ## Not produced by the port
 
-`Pedestrian.GetState`, `Gesture.IsGesturing`, `ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics
+`Gesture.IsGesturing`, `ObjectiveAir.IsDoingSpecificBoardAdjust` (hints of two lessons only), wipeouts that are physics
 teleports. (`ObjectiveHOM.GetNumDMOsHit` / `GetNumVehiclesHit` / `GetNumPedestriansHit`, how many different ones the bail hit, 8 at most:
 since 2026-12-22 from `hom::BailBonus::hits`, `research/PARTY_PLAY.md` section 21.) `skate3_challenge_bridge_check <data> --scripts` runs every script of the catalogue against scripted telemetry and lists
 what is still unanswered.

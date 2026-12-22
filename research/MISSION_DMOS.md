@@ -144,7 +144,7 @@ of them are added: the challenge's own group, its required hulls, and a contest 
 **Fixed props.** Field 198A0E276E56A9D6 (bool) makes the challenge's own props fixed (locator flag 0x08 mbStatic): their body starts in
 state 1 instead of 4 (82C4D440), every force, impulse and torque call does nothing (82C52B30 ... 82C53040) and they cannot be grabbed
 (82C4BB08 / 82C4BE80). True for the families own_the_lots, own_the_spots_battles, hall_of_meats, hall_of_meats_battles, races,
-dominations, contests, s_k_a_t_e, demos, freeskate_activities, 1ups and eight single challenges (among them photo_univ_05 and ftl_univ_02);
+dominations, contests, s_k_a_t_e, demos, freeskate_activities, 1ups and nine single challenges (among them photo_univ_05 and ftl_univ_02);
 false for the rest (films, photos, tutorials, Own the Spots, the other follow-the-leaders).
 
 **Restart and Retry (`RestartChallenge` 8255E9E0).** Only when `challenge_local_data` field 53688086474E81EB is true the operations are

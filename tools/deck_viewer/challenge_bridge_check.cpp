@@ -15,6 +15,7 @@
 //        [--volumes]                          list the challenge's trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
 //        [--wipeout FRAME]                    the player bails (one tick)
+//        [--knock FRAME:N]                    the first N people of its world script lie on the ground for two seconds
 //        [--pad FRAME:LT,RT,LX,LY,RX,RY] ...  the triggers and sticks from that frame on
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
@@ -39,7 +40,8 @@
 //   skate3_challenge_bridge_check <game data folder> --props [--no-dlc]
 //
 // What the challenges do to the world's props (operations, world scripts), one line each, then Connect the Pipes' world script run twice:
-// exit 1 unless it spawns its three props at their places, leaves their handles for the goals and takes the first three away again.
+// exit 1 unless it spawns its three props at their places, leaves their handles for the goals and takes the first three away again,
+// and Commuter Calamity's puts its ten people at the bus stop.
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
@@ -80,6 +82,7 @@ int main(int argc, char** argv) try {
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
     std::map<int, viewer::host::GameplayTelemetry::Pad> pads;
+    std::map<int, std::size_t> knocks;
     std::string expect;
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -102,6 +105,10 @@ int main(int argc, char** argv) try {
             spec >> at;
             auto& pad = pads[at];
             for (auto* value : {&pad.left_trigger, &pad.right_trigger, &pad.left[0], &pad.left[1], &pad.right[0], &pad.right[1]}) spec.ignore() >> *value;
+        }
+        else if (arg == "--knock") { // FRAME:N: the first N people of the challenge's world script lie on the ground for two seconds
+            const auto spec = next();
+            if (const auto colon = spec.find(':'); colon != std::string::npos) knocks[std::atoi(spec.c_str())] = static_cast<std::size_t>(std::atoi(spec.c_str() + colon + 1));
         }
         else if (arg == "--expect") expect = next();
         else if (arg == "--force") {
@@ -171,10 +178,13 @@ int main(int argc, char** argv) try {
                     });
                     challenge::Runtime runtime(db);
                     challenge::WorldScripts world_scripts(runtime, db); // (every command it has was given)
+                    viewer::host::MissionWorldView view; // (its people are all down)
+                    world_scripts.spawn_person = [&](const std::string&, const auto&) { return view.people_down.emplace_back(static_cast<std::uint32_t>(view.people_down.size()) + 1); };
                     world_scripts.begin(catalog, m);
                     for (const auto& script : m.world_scripts) world_scripts.command(script.id, "start"), world_scripts.command(script.id, "spawnDMOs");
                     if (!m.world_scripts.empty()) for (int i = 0; i < 4; ++i) runtime.update();
                     host.set_shared_vars([&](std::uint64_t script) { return world_scripts.shared(script); });
+                    host.set_world_view(view);
                     std::vector<missions::Point> places(1, m.start ? missions::Point{(*m.start)[12], (*m.start)[13], (*m.start)[14]} : missions::Point{});
                     for (const auto& volume : m.volumes) places.push_back(volume.center);
                     const missions::Frame::Trick trick{"fs_kickflip", {"fliptricks", "grinds", "fsgrabs", "multi_trick", "ground_tricks", "manuals"}};
@@ -252,11 +262,15 @@ int main(int argc, char** argv) try {
         scripts.end();
         ok = ok && removed.size() == 6 && !scripts.shared(script);
         std::cout << "WORLD_SCRIPTS Connect the Pipes: " << (ok ? "ok" : "WRONG") << std::endl;
-        const auto* commuters = catalog.find("hom_indu_02"); // its script stands the first commuter at the start of its spline
-        const bool spline = commuters && commuters->world_scripts.size() == 1 && commuters->world_scripts[0].splines.size() == 1 &&
-                            std::abs(commuters->world_scripts[0].splines[0].second[12] + 119.84f) < .01f && std::abs(commuters->world_scripts[0].splines[0].second[14] + 197.87f) < .01f;
-        std::cout << "WORLD_SCRIPTS Commuter Calamity's spline: " << (spline ? "ok" : "WRONG") << std::endl;
-        return ok && spline ? 0 : 1;
+        const auto* calamity = catalog.find("hom_indu_02"); // the first stands at the start of a spline, the others at nine locators
+        const auto people = calamity ? challenge::WorldScripts::people(db, catalog, *calamity) : std::vector<std::array<float, 16>>{};
+        bool queue = people.size() == 10 && std::abs(people[0][12] + 119.84f) < .01f && std::abs(people[0][14] + 197.87f) < .01f;
+        for (std::size_t i = 1; queue && i < people.size(); ++i) {
+            const auto* stand = catalog.locator(*calamity, "hom_indu_02_ws_pedgather_0" + std::to_string(i));
+            queue = stand && stand->matrix == people[i];
+        }
+        std::cout << "WORLD_SCRIPTS Commuter Calamity's people: " << (queue ? "ok" : "WRONG") << std::endl;
+        return ok && queue ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
@@ -463,6 +477,11 @@ int main(int argc, char** argv) try {
     }
     missions::Point at{};
     if (mission->start) at = {(*mission->start)[12], (*mission->start)[13], (*mission->start)[14]};
+    std::vector<std::uint32_t> people;
+    std::uint32_t last_person = 0;
+    bridge.world_scripts().person_model = [] { return std::string("somebody"); };
+    bridge.world_scripts().spawn_person = [&](const std::string&, const auto&) { return people.emplace_back(++last_person); };
+    bridge.world_scripts().remove_person = [&](std::uint32_t person) { std::erase(people, person); };
     viewer::host::GameplayTelemetry telemetry;
     telemetry.on_ground = true;
     std::optional<int> finished;
@@ -482,6 +501,12 @@ int main(int argc, char** argv) try {
         telemetry.bail.reset(); // a bail of one tick: it scores, and on the next one it is over
         if (telemetry.wiping_out || wipeouts.contains(frame - 1)) telemetry.bail.emplace().scoring = telemetry.wiping_out;
         if (const auto it = pads.find(frame); it != pads.end()) telemetry.pad = it->second;
+        if (!knocks.empty()) {
+            const auto last = knocks.upper_bound(frame);
+            viewer::host::MissionWorldView view;
+            if (last != knocks.begin() && frame < std::prev(last)->first + 120) view.people_down.assign(people.begin(), people.begin() + static_cast<std::ptrdiff_t>((std::min)(people.size(), std::prev(last)->second)));
+            host.set_world_view(std::move(view));
+        }
         if (const auto it = distance_changes.find(frame); it != distance_changes.end()) leader_distance = it->second;
         host.set_leader_telemetry(leader_distance, leader_distance);
         if (arrivals.contains(frame)) host.leader_arrived();

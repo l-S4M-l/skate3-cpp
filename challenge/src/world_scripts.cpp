@@ -62,6 +62,48 @@ WorldScripts::WorldScripts(Runtime& runtime, const assets::ChallengeDb& db) : ru
         if (auto* s = current(); s && std::erase(s->props, serial) && remove_prop) remove_prop(serial);
         return 0;
     });
+    runtime.bind("Pedestrian", "GetAvailableModel", [this](Call& call) { // 828A60E0: nil when no model is loaded
+        const auto model = person_model ? person_model() : std::string{};
+        return model.empty() ? 0 : call.push(model);
+    });
+    runtime.bind("Pedestrian", "Spawn", [this](Call& call) { // 828A57B8: 0 when it fails
+        auto* s = current();
+        const auto* at = place(call.pointer(2));
+        const auto person = s && at && spawn_person ? spawn_person(call.string(1), *at) : 0u;
+        if (person) s->people.push_back(person);
+        return call.push(static_cast<float>(person));
+    });
+    runtime.bind("Pedestrian", "Unspawn", [this](Call& call) {
+        const auto person = static_cast<std::uint32_t>(call.integer(1));
+        indicators_.erase(person);
+        if (auto* s = current(); s && std::erase(s->people, person) && remove_person) remove_person(person);
+        return 0;
+    });
+    runtime.bind("Pedestrian", "ShowVI", [this](Call& call) { // 828A5BA0: nothing for somebody the script did not put there
+        const auto person = static_cast<std::uint32_t>(call.integer(1));
+        if (const auto* s = current(); s && std::find(s->people.begin(), s->people.end(), person) != s->people.end())
+            indicators_[person] = {assets::attrib_hash64(call.string(2)), assets::attrib_hash64(call.string(3)), call.number(4)};
+        return 0;
+    });
+    runtime.bind("Pedestrian", "HideVI", [this](Call& call) {
+        indicators_.erase(static_cast<std::uint32_t>(call.integer(1)));
+        return 0;
+    });
+}
+
+std::vector<std::array<float, 16>> WorldScripts::people(const assets::ChallengeDb& db, const missions::Catalog& catalog, const missions::Mission& mission) {
+    std::vector<std::array<float, 16>> out;
+    if (mission.world_scripts.empty()) return out;
+    Runtime runtime(db);
+    WorldScripts scripts(runtime, db);
+    scripts.spawn_person = [&](const std::string&, const std::array<float, 16>& at) {
+        out.push_back(at);
+        return static_cast<std::uint32_t>(out.size());
+    };
+    scripts.begin(catalog, mission);
+    for (const auto& script : mission.world_scripts) scripts.command(script.id, "start");
+    for (int i = 0; i < 4; ++i) runtime.update();
+    return out;
 }
 
 void WorldScripts::begin(const missions::Catalog& catalog, const missions::Mission& mission) {
@@ -158,6 +200,10 @@ const std::array<float, 16>* WorldScripts::place(const void* pointer) const {
 void WorldScripts::leave(Instance& s) {
     for (const auto serial : std::exchange(s.props, {}))
         if (remove_prop) remove_prop(serial);
+    for (const auto person : std::exchange(s.people, {})) {
+        indicators_.erase(person);
+        if (remove_person) remove_person(person);
+    }
 }
 
 } // namespace skate3::challenge

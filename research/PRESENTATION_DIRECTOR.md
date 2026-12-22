@@ -105,9 +105,18 @@ Connect the Pipes, the ten people at the bus stop of Commuter Calamity.
 * **`sharedvars`** is the instance's own table; it stays from command to command until the stream unloads. The goals read it with
   `WorldScripting.GetSharedVars(id)`: nil when no such instance is loaded.
 * **When the stream unloads** everything the script spawned is removed.
+* **People** (RECOVERED). `Pedestrian.GetAvailableModel()` 828A60E0: any pedestrian model that is loaded, nil without one. `Spawn(model, matrix)`
+  828A57B8: the handle, 0 when it fails. The person is an ordinary pedestrian whose AI graph has the substate `WorldScripting` (826A8B88 /
+  826A8CB0) in the place of the wandering: it stands where it was put, still warns, flees, chases, looks on and falls, and stands where it got
+  up again (the speed back to its place is 0). `ShowVI(handle, indicator, colour, height)` 828A5BA0 puts a `ribbon_indicator` over it that goes
+  along with it (828A80F8 -> 828A5A90); `HideVI`, `Unspawn` take it away.
+* **`Pedestrian.GetState`** 828A9B18, asked by the goals: `KnockDown` (1) from the fall until the person starts to get up, and only when the local
+  player's body or board touched it (82E38FB8; not a shove, another skater or a car); a stagger is no knock-down (8269DA00). Else `Idle` (0).
 * A command graph lists its own `execute` first, then the default graph's `initial` (-> execute) and `complete`.
 * `Spline.GetTransform(spline, t)` 828A7988: t is a percentage of the spline (0 .. 100).
 * Used by: hom_indu_02 (start / stop), tut_skpk_02 (spawndmos; its `removedmos` is never sent), hom_dwtn_05 and hom_dwtn_09 (`_sp`: not in the
   story). tut_sksc_11 has an instance without graphs.
-* Port: `challenge/src/world_scripts.cpp` runs them; `Dmo.Spawn / Unspawn` go to the live props. HOST: a second command takes away what the
-  first one placed. Not bound: `Vehicle.*` and the moving splines of hom_dwtn_05 (not in the story: one Lua error per start).
+* Port: `challenge/src/world_scripts.cpp` runs them; `Dmo.Spawn / Unspawn` go to the live props, `Pedestrian.*` to the living world
+  (`living_world_system.hpp` add_scripted_pedestrian / spawn_scripted). HOST: a second command takes away what the first one placed; the people
+  are loaded with the district, also with the living world off: as many as the scripts of its open challenges put out, of the kinds that live
+  at that place. Not bound: `Vehicle.*` and the moving splines of hom_dwtn_05 (not in the story: one Lua error per start).

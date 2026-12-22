@@ -77,6 +77,7 @@ struct MissionWorldView {
     std::optional<std::array<std::uint64_t,2>> grind_guids; // the grind's spline GUIDs while grinding (GrindOutputFields +224 / +232)
     bool in_dropper{}; int fe_mode{};                 // object dropper open; its FE mode (1 free cam, 2 catalog, 3 manipulate, 4 group select)
     std::vector<Piece> held, highlighted, pieces;     // held / highlighted items (a group: all its members) and the park's placed pieces
+    std::vector<std::uint32_t> people_down;           // the world scripts' people the player knocked down (lw::System::scripted_down)
 };
 // ==== career story ==== IsActorAboveDMO 82DA6DB8 (RECOVERED): the line from a point of the skater to 10 m below it crosses the prop's
 // local box, and the ground found under that point is higher than where the line leaves the box: the prop, not the floor beneath it.
@@ -553,6 +554,7 @@ public:
         const auto tester_prop=[&]{const auto id=number(0);return id>=0&&id<static_cast<double>(testers_.size())?prop_of(testers_[static_cast<std::size_t>(id)]):nullptr;};
         const auto answer=[](std::optional<bool> in){return in?std::optional<V>{*in}:std::nullopt;};
         const auto handle=[&]{const auto id=number(0);return id>0?static_cast<std::uint32_t>(id):0u;}; // (the ids are -1 for "none")
+        if(api=="Pedestrian.GetState")return V{std::find(view_.people_down.begin(),view_.people_down.end(),handle())!=view_.people_down.end()?1.:0.}; // ePedestrianState KnockDown, Idle
         if(api=="DMOs.IsDMOTesterReady")return V{true}; // the tester adapter's slot 28 (822FF890) answers true for every tester, also one whose prop is gone
         if(api=="DMOs.IsDMOInVolume"){const auto* p=tester_prop();return p?answer(in_volume(u64(1),*p)):V{false};}
         if(api=="DMOs.ReleaseDMOVolumeTester")return V{true};
