@@ -283,7 +283,9 @@ struct Settings { int traffic = 10, pedestrians = 10; bool ai_skaters = true; bo
                   // is not usable as an ambient skater (SkaterAssetManager::IsRecipeUsable 82461878 -> IsRecipeUsedByPlayer 82461790).
                   std::string player_character;
                   // ==== Free Play ==== the session is Free Play (TU3 gameMode 3, GM_ProfileFreeSkate): no ambient pros ride (see update()).
-                  bool free_play = false; };
+                  bool free_play = false;
+                  // ==== career story ==== false: no new cars, the ones that are out drive on until they are far away
+                  bool new_traffic = true; };
 // Height of the first surface below (x, y, z), searching `depth` metres down; nullopt when there is none.
 using GroundProbe = std::function<std::optional<float>(float x, float y, float z, float depth)>;
 // Distance to the first collision surface from `from` along the unit `direction` within `length`; nullopt when clear.
@@ -953,7 +955,7 @@ public:
             int spawned = 0;
             for (int t = 0; t < policy_.initial_tries && spawned < policy_.initial_spawns; ++t) {
                 if (try_pedestrian(policy_.initial_min, policy_.initial_max, ped_scale, ground)) ++spawned;
-                if (try_vehicle(policy_.initial_min, policy_.initial_max, car_scale)) ++spawned;
+                if (settings.new_traffic && try_vehicle(policy_.initial_min, policy_.initial_max, car_scale)) ++spawned;
             }
         }
         // One entity type per frame in rotation over four (pedestrians, vehicles, two not ported), 2 tries, 1 spawn.
@@ -963,7 +965,7 @@ public:
         for (auto& c : cars_) if (c.active && !c.parked && (distance3_squared(c.vehicle.world, vehicle_centre_) >= policy_.vehicle_cull * policy_.vehicle_cull || car_scale == 0.f)) { c.active = false; c.gone = "census cull"; }
         if (turn == 0) for (int t = 0; t < 2; ++t) if (try_pedestrian(policy_.ped_spawn_min, ped_max, ped_scale, ground)) break;
         if (diag_.zombie_trace_every > 0 && frame_ % static_cast<unsigned>(diag_.zombie_trace_every) == 0) zombie_trace(skater);
-        if (turn == 1) for (int t = 0; t < 2; ++t) if (try_vehicle(policy_.vehicle_spawn_min, policy_.vehicle_spawn_max, car_scale)) break;
+        if (turn == 1 && settings.new_traffic) for (int t = 0; t < 2; ++t) if (try_vehicle(policy_.vehicle_spawn_min, policy_.vehicle_spawn_max, car_scale)) break;
         if (diag_.ahead > 0.f) place_test_pedestrian(skater, skater_velocity, ground);
         if (diag_.at && !test_ped_) place_test_pedestrian_at(skater, ground);
         if (diag_.car_ahead > 0.f && !test_car_) place_test_car(skater, skater_velocity, ground);

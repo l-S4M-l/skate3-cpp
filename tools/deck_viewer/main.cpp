@@ -2976,13 +2976,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::map<std::string,std::pair<std::filesystem::path,std::optional<bool>>> mission_leader_models; // lower-case follow challenge id -> its leader's model, stance
         std::vector<std::filesystem::path> lw_other_leaders;
         const std::string npc_district="DIST_"+options.map.stem().string();
-        // the people a world script of one of this district's challenges puts somewhere (Commuter Calamity's bus queue): where. HOST: they are
-        // loaded with the district as long as the career has the challenge open (all of them on the process's first scene, as below).
-        std::vector<std::array<float,16>> lw_script_people;
+        // the people a world script of one of this district's challenges puts somewhere (Commuter Calamity's bus queue): where; and whether a goal
+        // of one of them wants a car hit (Free Ride). HOST: with the living world off they are loaded with the district as long as the career has
+        // the challenge open (all of them on the process's first scene, as below).
+        std::vector<std::array<float,16>> lw_script_people;bool lw_cars_wanted=false;
+        const auto goal_wants_cars=[](const missions::Mission& m){
+            return std::any_of(m.objectives.begin(),m.objectives.end(),[](const missions::Objective& o){return o.source.find("GetNumVehiclesHit")!=std::string::npos;});};
 #if defined(SKATE3_HAS_CHALLENGE)
         if(npc_tables.retail&&!scene_picker)if(const auto* data=retail_challenge_data(options.game_big_dir))for(const auto& m:data->catalog.missions)
-            if(!m.world_scripts.empty()&&viewer::host::MissionHost::iequals(m.district,npc_district)&&(!retail_career||retail_career->available(m.id)))
-                if(auto people=challenge::WorldScripts::people(*data->db,data->catalog,m);people.size()>lw_script_people.size())lw_script_people=std::move(people);
+            if(viewer::host::MissionHost::iequals(m.district,npc_district)&&(!retail_career||retail_career->available(m.id))){
+                lw_cars_wanted=lw_cars_wanted||goal_wants_cars(m);
+                if(auto people=challenge::WorldScripts::people(*data->db,data->catalog,m);people.size()>lw_script_people.size())lw_script_people=std::move(people);}
 #endif
         bool lw_signups_here=false; // this district has sign-up characters to stand (the living world then runs for them alone)
         if(npc_tables.retail){
@@ -3075,12 +3079,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }catch(const std::exception& error){std::cout<<"MISSION_TEAMMATE models not built: "<<error.what()<<"\n";}
         }
 #else
-        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::vector<std::array<float,16>> lw_script_people;
+        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::vector<std::array<float,16>> lw_script_people;const bool lw_cars_wanted=false;
 #endif
         // ==== Call Skater ==== the character-creator set is a loose world over the paused game (StateCAC 82706138: PauseMan::Push,
         // the DIST_CreateSakter assets): no living world there; the scene keeps --lw-skate-with only to mark the called rows.
         if(scene_picker)lw_enabled=false;
-        const bool lw_called_only=!scene_picker&&!lw_enabled&&(!lw_skate_with.empty()||!lw_leader_model.empty()||lw_signups_here||!lw_script_people.empty()); // ==== Call Skater ==== only the called pros (and a mission leader / ==== career story ==== the district's sign-up characters and world scripts' people), no population
+        const bool lw_called_only=!scene_picker&&!lw_enabled&&(!lw_skate_with.empty()||!lw_leader_model.empty()||lw_signups_here||!lw_script_people.empty()||lw_cars_wanted); // ==== Call Skater ==== only the called pros (and a mission leader / ==== career story ==== what the district's challenges need: sign-up characters, people, cars), no population
         if(lw_called_only)lw_enabled=true;
         std::optional<lw::ClipBank> lw_peds;
         if(lw_enabled){
@@ -3156,7 +3160,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(const auto f=lw_file(".s3rain");!f.empty())lw_roads=lw::Roads::load(f);
             if(const auto f=lw_file(".s3navmesh");!f.empty())lw_nav=lw::NavMesh::load(f); // pedestrians walk the game's navmesh
             lw::Policy policy;policy.pedestrian_cap=lw_policy_peds;policy.ambient_ai=lw_policy_ai;
-            if(lw_called_only){policy.pedestrian_cap=0;policy.vehicle_cap=0;policy.ambient_ai=0;} // Call Skater without --living-world
+            if(lw_called_only){policy.pedestrian_cap=0;if(!lw_cars_wanted)policy.vehicle_cap=0;policy.ambient_ai=0;} // Call Skater without --living-world
             // ==== Call Skater ==== the called skaters' models: a teammate's built from his CAC record (call_skater_model), a pro built from
             // the game's marquee.big as the Free Play picker builds him (marquee_character; the converted bundle only without marquee.big)
             std::vector<std::filesystem::path> called;
@@ -16072,6 +16076,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 return mission_host->challenge_signup_shown(id);},running?running->id:std::string{},
                                 [&](float x,float y,float z,float depth)->std::optional<float>{if(const auto hit=viewer.collision().debug_raycast({x,y,z},{0.f,-1.f,0.f},depth))return hit->point.y;return std::nullopt;},
                                 running&&keep_others.contains(running->id));}
+#endif
+#if defined(SKATE3_HAS_MISSIONS)
+                        if(lw_called_only)settings.new_traffic=mission_host&&mission_host->active_mission()&&goal_wants_cars(*mission_host->active_mission());
 #endif
                         lw_system->set_skater_down(state==PS::WipeoutGround||state==PS::Teleporting); // ==== zombie takedown ==== Actor::IsWipedOut (ChaseeIsWipedOut)
                         lw_system->update(dt,lw_at,lw_velocity,settings,[&](float x,float y,float z,float depth)->std::optional<float>{

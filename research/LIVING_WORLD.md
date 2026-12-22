@@ -1013,6 +1013,12 @@ is the current one.)
 (`tools/livingworld/pack_population.py` over the Data JSON), `<District>.s3aipath` (`tools/livingworld/pack_aipaths.py`),
 the stock banks `PedestrianSkeletonPres.abin` and `OnBoard.abin`, and the retail board.
 
+**Switched off** (`living_world = off`, the default): the system is still built when the district needs a part of it: the challenges' sign-up
+characters and follow leaders, called skaters, the people of a challenge's world script (`research/PRESENTATION_DIRECTOR.md` section 5) and,
+since 2026-12-22, the cars, when the career has a challenge open there whose goal asks how many were hit (`ObjectiveHOM.GetNumVehiclesHit`:
+only "Free Ride" hom_indu_01 in the story). HOST: new cars then come only while such a challenge runs (`Settings::new_traffic`); those that
+are out when it ends drive on until they are culled.
+
 **Viewer.** `ViewerOptions::extra_actor_models` (one bundle per instance; skinned or rigid) are merged into the actor
 upload at load; each frame the host sets every instance's joint palette (`set_extra_actor_poses`, empty = hidden) and
 the viewer skins them in parallel into the actor stream. Pools are therefore fixed at load.
