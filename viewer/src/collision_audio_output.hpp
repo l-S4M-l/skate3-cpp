@@ -351,8 +351,7 @@ public:
                     c.data[s].volume = info->at(2);
                     c.data[s].pitch = info->at(3);
                     const auto bank = static_cast<std::size_t>(std::clamp(info->at(0), 0, 2));
-                    if (!e.splice_bank(bank, bank == 0 ? "data/audio/Skate_Collisions.bnk" : bank == 1 ? "data/audio/Skate_Metal.bnk"
-                                                                                                    : "data/audio/HOM_Set_1.bnk"))
+                    if (!(bank == 2 ? e.hom_bank() : e.splice_bank(bank, bank == 0 ? "data/audio/Skate_Collisions.bnk" : "data/audio/Skate_Metal.bnk")))
                         continue;
                     // CreateCollisionVoice 824D25E0: stage 4, mono "Collision SubMix" and two Sends: GlobalEffects' env
                     // send at the wet level, the effect sub mix sub_82497BF8 picks (local player).

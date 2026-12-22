@@ -38,6 +38,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <random>
 #include <thread>
 
 namespace skate3::viewer::audio::rwac {
@@ -122,6 +123,12 @@ public:
         }
         splice_banks_[slot] = ok;
         return ok;
+    }
+
+    // Slot 2: one of the five Hall of Meat sets, picked at random once a run (TU3 82489118 / 82489218; it never swaps it again).
+    bool hom_bank() {
+        if (!hom_set_) hom_set_ = static_cast<char>('1' + std::random_device{}() % 5u);
+        return splice_bank(2, std::string("data/audio/HOM_Set_") + hom_set_ + ".bnk");
     }
 
     // An AEMS module bank (`SNDAEMS_addmodulebank`), loaded once; `member` like "data/audio/Common.abk". Caller holds lock().
@@ -298,6 +305,7 @@ private:
     bool vault_open_{};
     std::unique_ptr<skate3::assets::BigArchive> audiofiles_;
     std::map<std::size_t, bool> splice_banks_;
+    char hom_set_ = 0;
     std::map<std::string, std::optional<std::int32_t>> aems_banks_;
     std::map<std::string, aems::ClassObject> utilities_;
 

@@ -104,16 +104,22 @@ int main(int argc, char** argv) {
         v.tick(true, 0.f, 0.f, false, hurt);
         check(v.sound().has_value(), "the next bail sounds again");
     }
-    { // each bone's sound is a record of the database, found by the high half of its key
+    { // each bone's sound: a record of the database (the high half of its key) with a sound of the Hall of Meat bank; the groin's has none
         const auto db = assets::shared_attrib_database(argv[1]);
         const auto fe = assets::attrib_hash64("fe");
-        for (const auto hash : viewer::hom::kBoneSound) {
-            const auto& all = db->collections();
-            const auto at = std::find_if(all.begin(), all.end(), [&](const auto& c) { return c.class_key == fe && static_cast<std::uint32_t>(c.key >> 32) == hash; });
-            check(at != all.end(), "a bone's sound record");
-            if (at != all.end()) std::printf("%s ", db->name(at->key).c_str());
+        std::size_t found = 0, sounds = 0;
+        for (const auto& c : db->collections()) {
+            if (c.class_key != fe) continue;
+            const auto at = std::find(viewer::hom::kBoneSound.begin(), viewer::hom::kBoneSound.end(), static_cast<std::uint32_t>(c.key >> 32));
+            const auto trigger = db->resolve_field(c, 0x845A10052522A2FBull);
+            const bool sound = trigger && trigger->value && trigger->value->as_int32() != 0;
+            if (at == viewer::hom::kBoneSound.end()) { if (sound) std::printf("another Hall of Meat sound: %s\n", db->name(c.key).c_str()); continue; }
+            found += static_cast<std::size_t>(std::count(viewer::hom::kBoneSound.begin(), viewer::hom::kBoneSound.end(), *at));
+            sounds += sound;
+            check(sound || db->name(c.key) == "hom_groin", "a bone's sound");
         }
-        std::printf("\n");
+        std::printf("hom sounds: %zu of %zu bones' records, %zu with a sound\n", found, viewer::hom::kBoneSound.size(), sounds);
+        check(found == viewer::hom::kBoneSound.size(), "every bone's sound record");
     }
     if (argc > 2) { // the bones' model from marquee.big
         const auto bones = viewer::hom::load_skeleton(argv[2]);
