@@ -13474,7 +13474,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // dialog is the graph's own pause and its answer is a message, so the graph keeps running under it.
                     // ==== career story ==== the object dropper is not a pause: a challenge's objectives drive the dropper (DIY Skate Park's
                     // "Open the Park Editor" completes inside it and its next objective opens New Object; diy-park-report.md)
-                    if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),static_cast<float>(frame_seconds));
+                    // (its clock is the simulation's, also in slow motion; real time only while the simulation is held)
+                    if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f);
                     if(const auto move=challenge_bridge->take_player_move()){ // AI.RepositionAI of the player
                         place_player(move->at,move->on_board);
                         std::cout<<"CHALLENGE_HOST the player goes to "<<move->at[12]<<','<<move->at[13]<<','<<move->at[14]<<(move->on_board?" (on board)":" (off board)")<<" at tick "<<lab.ticks()<<std::endl;
@@ -14959,13 +14960,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const bool editor_world=menu&&menu->object_dropper_open()&&menu->park_edit().sim;
             const bool editor_world_only=editor_world&&!menu->park_edit().world_spawner;
             const bool spawner_world_ticks=editor_world&&!editor_world_only;
-            const bool held = paused || (menu_open && !poster_settling && !spawner_world_ticks) || scene_picker || debug_cam.has_value() || boot_seq.has_value() // the debug camera freezes the game; ==== startup sequence ==== the boot holds it
+            bool challenge_held=false,reel_shown=false; // ==== career story ==== Pause.PauseSimulation: the result's replay and a photo's outro run over a paused game
+#if defined(SKATE3_HAS_CHALLENGE)
+            challenge_held=challenge_bridge&&challenge_bridge->simulation_paused();
+            reel_shown=story_nis&&story_nis->replay;
+#endif
+            const bool held = paused || challenge_held || (menu_open && !poster_settling && !spawner_world_ticks) || scene_picker || debug_cam.has_value() || boot_seq.has_value() // the debug camera freezes the game; ==== startup sequence ==== the boot holds it
                               || map_tutorial_wait // ==== career story ==== FrontEndState_MapTutorial over the game
                               || (menu && menu->presentation_locked()); // ==== challenge result ==== LockForPresentation: PauseMan::Push(6) under the result card
             pad_sim_held=held; // ==== pad poll rate ==== the next frame reads on the tick (not held) or on the timer clock (held)
             // ==== pause ==== the world sounds go quiet while the game is held (the MixMap Pause object's gate, AudioEngine::set_world_open);
-            // the Replay Editor plays its own sound (TU3: IsInReplay keeps the Pause object off)
-            if(viewer::audio::rwac::AudioEngine::enabled())viewer::audio::rwac::AudioEngine::get().set_world_open(!held||(menu&&menu->replay_active()));
+            // the Replay Editor plays its own sound (TU3: IsInReplay keeps the Pause object off), and the challenge's replay is one
+            if(viewer::audio::rwac::AudioEngine::enabled())viewer::audio::rwac::AudioEngine::get().set_world_open(!held||reel_shown||(menu&&menu->replay_active()));
             if (held) {
                 accumulator = 0.0;
             } else if (record_script && !record_dir && script_realtime) {
