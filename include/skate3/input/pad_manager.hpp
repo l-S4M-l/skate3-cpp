@@ -43,6 +43,17 @@ struct ManagerOptions {
     std::ostream* log = nullptr;
 };
 
+// ==== controller reconnect ==== (HOST; 2026-12-07, user: "some users are reporting that sometimes if a controller has a partially
+// bad connection the controller gets lost and the player has to unplug and then replug the controller")
+// - A PlayStation pad seen streaming (200 reports since it opened) whose reads then stop for this long (a read left waiting on a
+//   half-dropped link never ends nor fails) is closed and opened again at the next scan (every 2 s); a pad found again at the same
+//   device path keeps its number and its place (connection order), so player 1 stays player 1.
+inline constexpr double hid_silence_reopen_seconds = 2.5;
+// - The XInput pad a player configured as "XInput Pad #configured" (1-based) reads: that one while it is connected, else the lowest
+//   connected number that no player is set to and no player took this poll (a pad that dropped out can come back under another
+//   number: Windows gives it the lowest free one). 0 = none.
+int xinput_number_for(int configured, const std::array<bool, 4>& connected, const std::array<bool, 4>& claimed);
+
 // A device a handler can see right now (the config app lists these).
 struct DeviceListing {
     Handler handler = Handler::null;

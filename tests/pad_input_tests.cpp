@@ -639,6 +639,21 @@ int probe(int argc, char** argv) {
 }
 #endif
 
+#if defined(_WIN32)
+// ==== controller reconnect ==== (pad_manager.hpp xinput_number_for) A configured player reads its own XInput number while that pad
+// is there; a pad that dropped out and came back under another number is taken, never one another player is set to or took.
+void reconnect_tests() {
+    using A = std::array<bool, 4>;
+    CHECK(xinput_number_for(1, A{true, false, false, false}, A{true, false, false, false}) == 1); // its own
+    CHECK(xinput_number_for(1, A{false, true, false, false}, A{true, false, false, false}) == 2); // came back as #2
+    CHECK(xinput_number_for(1, A{false, true, false, false}, A{true, true, false, false}) == 0);  // #2 is player 2's
+    CHECK(xinput_number_for(2, A{true, false, true, false}, A{true, true, false, false}) == 3);   // the lowest free one
+    CHECK(xinput_number_for(1, A{false, false, false, false}, A{true, false, false, false}) == 0); // none connected
+    CHECK(xinput_number_for(3, A{true, true, true, true}, A{false, false, true, false}) == 3);     // its own wins over lower ones
+    CHECK(hid_silence_reopen_seconds > 1.0 && hid_silence_reopen_seconds < 5.0);
+}
+#endif
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc >= 2 && std::string_view(argv[1]) == "--probe") return probe(argc, argv);
@@ -656,6 +671,7 @@ int main(int argc, char** argv) {
 #if defined(_WIN32)
     capture_tests();
     manager_and_editor_tests();
+    reconnect_tests();
 #endif
     if (failures) {
         std::cerr << failures << " check(s) failed\n";
