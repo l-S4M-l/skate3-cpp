@@ -38,19 +38,18 @@ public:
     }
 
     void bail_contact(const std::array<assets::BailContactForce, 24>& contacts, bool over) {
-        if (bail_recorded_) return;
         // UpdateWipeouts 82774DA0 counts the first Skeleton+599 over tick.
-        if (over) {
+        if (over && !bail_recorded_) {
             stats_.add(assets::Statistic::wipeouts, 1.f);
             if (bail_damage_) {
                 const auto seconds = static_cast<float>(bail_frames_) * (1.f / 60.f);
                 stats_.finish_bail(bail_damage_->result(), seconds, seconds);
             }
             bail_recorded_ = true;
-        } else if (bail_damage_) {
-            bail_damage_->tick(contacts);
-            ++bail_frames_;
         }
+        // The bones break for as long as the bail is scored (82DAF1D8), over or not: a body at rest can start to roll again.
+        if (bail_damage_) bail_damage_->tick(contacts);
+        if (!bail_recorded_) ++bail_frames_;
     }
 
     void movement(std::array<float, 3> position, unsigned state, bool pushed, bool mongo) {

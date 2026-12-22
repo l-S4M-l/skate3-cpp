@@ -126,6 +126,11 @@ void test_bail_damage(const std::filesystem::path& db, const StatsDefinitions& d
     feed.bail_contact({}, true);
     check(live_stats.value(Statistic::wipeouts) == 1.f && live_stats.value(Statistic::head_hits) == 1.f,
           "a settled wipeout was recorded twice");
+    const auto settled = feed.bail_result()->score;
+    contacts = {};
+    contacts[10].normal = 50.f;
+    feed.bail_contact(contacts, false);
+    check(feed.bail_result()->score > settled && live_stats.value(Statistic::wipeouts) == 1.f, "a bail that rolls on after it settled no longer breaks bones");
 }
 
 struct ScratchProfile {
