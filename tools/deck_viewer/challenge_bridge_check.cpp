@@ -30,13 +30,11 @@
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
-#include <cctype>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <map>
-#include <tuple>
 #include <set>
 #include <sstream>
 #include <string>
@@ -195,32 +193,12 @@ int main(int argc, char** argv) try {
                                         break;
                                     }
                             }
-                        // A race: once the heat runs, the scripted player rides its gates in order (the gate / spot volumes by their
-                        // number, one every half second), then the finish (the volume named *finish*; the online variant's
-                        // "..._FINISH_OL" only for an `_ol` race).
+                        // A race: once the heat runs, the scripted player rides the record's gates, then its split triggers (the last
+                        // one is the finish), one every half second.
                         if (bridge.state() == "run_heat" && ++heat_frames > 120 && (heat_frames - 121) % 30 == 0) {
-                            if (race_route.empty()) {
-                                const bool online = m.id.ends_with("_ol");
-                                std::vector<std::tuple<int, int, std::string, missions::Point>> order; // finish last, number, name
-                                for (const auto& volume : m.volumes) {
-                                    if (!volume.supported) continue;
-                                    std::string name = volume.name;
-                                    for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                                    const bool finish = name.find("finish") != std::string::npos;
-                                    if (!finish && name.find("gate") == std::string::npos && name.find("spotvolume") == std::string::npos) continue;
-                                    if (name.find("clear") != std::string::npos || name.find("barrier") != std::string::npos || name.find("_pre") != std::string::npos) continue;
-                                    if (finish && name.ends_with("_ol") != online) continue;
-                                    int number = 9999;
-                                    if (const auto digits = name.find_last_of("0123456789"); digits != std::string::npos) {
-                                        auto first = digits;
-                                        while (first > 0 && std::isdigit(static_cast<unsigned char>(name[first - 1]))) --first;
-                                        number = std::atoi(name.substr(first, digits - first + 1).c_str());
-                                    }
-                                    order.emplace_back(finish ? 1 : 0, number, name, volume.center);
-                                }
-                                std::sort(order.begin(), order.end(), [](const auto& x, const auto& y) { return std::tie(std::get<0>(x), std::get<1>(x), std::get<2>(x)) < std::tie(std::get<0>(y), std::get<1>(y), std::get<2>(y)); });
-                                for (const auto& entry : order) race_route.push_back(std::get<3>(entry));
-                            }
+                            if (race_route.empty())
+                                for (const auto* list : {"Gates", "SplitTimeTriggers"})
+                                    for (const auto& leg : bridge.race_points(list)) race_route.insert(race_route.end(), leg.begin(), leg.end());
                             if (race_next < race_route.size()) at = race_route[race_next++];
                         }
                         if (frame == answer_at) bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
@@ -307,7 +285,7 @@ int main(int argc, char** argv) try {
         const auto moves = rider_moves.equal_range(frame);
         for (auto it = moves.first; it != moves.second; ++it)
             if (const auto* volume = volume_named(it->second.second)) {
-                bridge.set_rider(it->second.first, volume->center, 1.f);
+                bridge.set_rider(it->second.first, volume->center);
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << it->second.first << " moved into " << volume->name << std::endl;
             }
         if (quits.contains(frame)) bridge.quit();
