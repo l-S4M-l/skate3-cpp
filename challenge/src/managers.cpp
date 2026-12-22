@@ -1036,6 +1036,13 @@ void Managers::bind_misc() {
         return call.push(0.f);
     });
     forward("Teleport", "TeleportLocalPlayerToSessionMarker");
+    // The walk-in teleporters (graph `teleport`) and the goto: Teleport.ToWorldFileLocation 0x82D5C8F0, Popup.ShowYesNoPopup
+    // 0x828556D8 (answered by cMsgHUDYes / cMsgHUDNo), Challenge.IsChallengeAboutToStartDuringLoad 0x82840318 (a flag at
+    // 0x830B7C29) and IsSigningup 0x828403C0: both false unless the host says so (the goto compares with `false`). RECOVERED
+    forward("Teleport", "ToWorldFileLocation");
+    forward("Popup", "ShowYesNoPopup");
+    ask("Challenge", "IsChallengeAboutToStartDuringLoad", false);
+    ask("Challenge", "IsSigningup", false);
     // ==== career story ==== ChallengeSpeech (session notes challenge-speech-report.md 1.2, TU3 82843468..828440E0): every
     // native ends in AudioSystem::PlayMissionSpeech(character, id, param). A record argument is a tSpeechInfo (BE int32
     // character, BE int16 id); character 104 or id 0 = nothing. The game gets ChallengeSpeech.PlayMissionSpeech(character,
@@ -1185,13 +1192,14 @@ void Managers::bind_modes() {
         });
     };
     // ---- Race (cChallengeRaceManager): the per-racer records the scripts keep; standings come from the game.
-    // AddPlayerToRace(id, flag, leg = -1) 0x82856330: the leg is 1-based in Lua; an existing id is overwritten.
+    // AddPlayerToRace(id, flag, team = -1) 0x82856330: the team is 1-based in Lua (the record's +32, read by the team points of
+    // the tick 0x82560170); an existing id is overwritten.
     runtime_.bind("Race", "AddPlayerToRace", [this](Call& call) {
         Racer racer;
         racer.id = call.integer(1);
         racer.flag = call.boolean(2);
-        const int leg = call.integer(3, -1);
-        racer.start_leg = leg == -1 ? -1 : leg - 1;
+        const int team = call.integer(3, -1);
+        racer.team = team == -1 ? -1 : team - 1;
         racers_[racer.id] = racer;
         host().request(make_request("Race.AddPlayerToRace", call));
         return 0;
@@ -1227,7 +1235,7 @@ void Managers::bind_modes() {
         return 0;
     });
     // StartRaceStats(startLocation, heat RefSpec, flag, key) 0x82856708: cChallengeRaceManager::StartRace builds the legs and
-    // gates of the heat. The race-active byte is set when the race starts (setter not traced: INFERRED here).
+    // gates of the heat and sets the race-active byte (+1628, RECOVERED).
     runtime_.bind("Race", "StartRaceStats", [this](Call& call) {
         race_active_ = true;
         host().request(make_request("Race.StartRaceStats", call));
@@ -1239,7 +1247,7 @@ void Managers::bind_modes() {
         return 0;
     });
     runtime_.bind("Race", "IsInRace", [this](Call& call) { return call.push(race_active_); });
-    // The standing and the estimated time are computed by the race manager's tick (not traced): the game answers. Without it:
+    // The standing and the estimated time are computed by the race manager's tick (0x82560170: the host's RaceProgress). Without it:
     // PROVISIONAL standing from the records (finished first by time, then leg, then gate; 1-based), 0 for the estimate.
     runtime_.bind("Race", "GetRank", [this](Call& call) {
         if (const auto answer = host().query(make_request("Race.GetRank", call))) return call.push(*answer);

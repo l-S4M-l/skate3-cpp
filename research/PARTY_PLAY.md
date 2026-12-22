@@ -118,11 +118,19 @@ Viewer host (party_play_host.hpp), **P** where noted:
 ## 3. Modes
 
 ### Spot Battle (spot_battle, type 53)
-Players take timed turns (`self.TimeLimit`) at the spot; **R** `challenge_running/sequencecomplete`: a line landed without a bail
-inside the scoring boundary (`vars.InScoringBoundary`, or `ForceEnableScoring`) is the player's score when it beats it (the turn's
-sum when `UseCumulativePoints`), with `HUD2.LeaderboardHUDSetInt` and a re-rank; `vars.NumRounds` from
-`GameMode.SpotBattleHOMNumRounds` (**P** 2, the native's answer in the port); end: leaderboard state -> results + Rematch / Exit
-Party Play / Change Settings.
+Rules, **R** from the graph `spot_battle` and the 43 records (checked 2026-12-22, no difference left in the port):
+- `self.NumRounds` rounds (3 in every record); a random player starts, each plays once a round in turn order.
+- A turn is `self.NumSequencesToEndTurn` lines (1; ots_dwtn_05_ol 10, ots_univ_02_ol 2) or `self.TimeLimit` seconds (15 to 65), then
+  2 s; the last turn's line ends it at once.
+- A line counts when it is the active player's, lands without a bail and was in a `SpotVolumes` volume (or left it with the line
+  begun). The score is the best line. The 24 Session Spots (`CumulativeScoring` true) add a turn's lines and keep the best turn.
+- A tie keeps the earlier holder; rank 1 wins. End: leaderboard state -> results + Rematch / Exit Party Play / Change Settings.
+- `Objectives.Count` is 0 in all 43 records: the graph's bonus objectives never run.
+- The line's score is a whole number: `cMsgSequenceComplete` 781C092D (fields 822F0CB0) carries ScoringOut +108, which EndSequence
+  82DA6538 stores with fctidz (82DA659C / 82DA65B8). The port sent the float until 2026-12-22: 82.5 beat 82.
+- Why the challenge sweep saw every battle stop in `countdown`: `countdown/skaterteleportcomplete` starts a 0.5 s timer that places
+  everyone again. This host does not report that repeat (**INFERRED**: what ends the loop in TU3 was not found; cMsgSkaterTeleportComplete
+  1900A023 is sent by 82DF18B0). The career bridge reports each teleport, so it loops; the game never runs a battle there.
 
 ### S.K.A.T.E. (skate, type 4)
 Leader sets a trick inside `SpotVolumes` within the time limit (fail: out of bounds, repeated trick, bail, time); the follower must
@@ -648,6 +656,9 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   0x5221C726 (5); 1-Up letters 1 / 2 / 3: the local player's 0xCB9624A4 / 0x59708C04 / 0xBB725A63, the other's 0x806E8F25 / 0xA64002B7
   / 0x29E6ED21. Update ignores the visibility and no graph shows the component: the movie shows itself (any state but -2). skate gives
   `SkatersList[j].letters`, 1up end_run `(NumLetters, false, CurrentCompetitorIndex == LocalPlayerIndex)`. Port: `HudThrowMesScreen`.
+- **Two DPOs (R, 2026-12-22).** The data is two 412-byte slots; DPOUseSecondDPO 828530B8 sets byte +840 and then DPO_GetParams returns ten
+  values, slot 0's five and slot 1's. DPOSetParams 82852D20, DPOSetTitle 82852E78 and DPOSetFormatType 82852B80 take the slot last,
+  both slots without it. Own the Spot shows the target in slot 0 and the personal best in slot 1.
 - **DPOHUD (15, hud2/dpo) (R).** A "numerator / denominator" bar with a title and an icon. OnShow 0x82667758 states 1 (SetupDPO) and 3,
   OnHide state 2, Update 0x82667880 only while shown: 3 when dirty. DPO_GetParams (sub_8265D420; IDA's sMethod_DPO_GetParams 0x8265D540 is
   DPO_IsUsingTwoDPOs) = [text A, text B, title, icon, highlight]. The texts (0x8266AF68, each rebuilt only when its value changes; the

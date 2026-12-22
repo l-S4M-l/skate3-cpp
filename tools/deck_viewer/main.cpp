@@ -28,6 +28,7 @@
 #include "../../viewer/src/character_scene_lighting.hpp"
 #include "audio_region_data.hpp" // ==== retail direct ==== the district's audio region packs from its world stream
 #include "graph_skater.hpp"
+#include "tu3_words.hpp"
 #include "trick_feed.hpp"
 #include "score_feed.hpp"
 #include "stats_feed.hpp"
@@ -75,6 +76,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "discord_presence.hpp" // ==== discord ==== the Discord status
 #include <deque>
 #include "challenge_ai_lines.hpp" // ==== missions ==== follow-the-leader lines
+#include "race_routes.hpp" // ==== races ==== the line of each opponent
 #include "nis_speech.hpp"         // ==== cutscenes ==== the scenes' speech (nis.big)
 #include "magazine_cover.hpp"     // ==== career story ==== the magazine / billboard picture of a cover photo challenge
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
@@ -126,6 +128,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "../../viewer/examples/mission_host.hpp"
 #include "skate3/missions/career_progress_save.hpp"
 #include "../../viewer/examples/retail_career.hpp" // ==== career story ==== the session's career: the retail progression graphs (research/CAREER_STORY.md sections 9, 10)
+#include "../../viewer/examples/career_profile.hpp" // ==== saves ==== the whole career <-> SKATER.P
 #include "../../viewer/examples/challenge_bridge.hpp" // ==== career story ==== the running challenge's retail state graph (research/CAREER_STORY.md section 11)
 #include "mission_npcs.hpp" // ==== career story ==== the mission NPC tables (retail archives at run time; converted sidecars with --mission-bundle)
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -208,12 +211,6 @@ static const skate3::viewer::host::CareerNames& career_names(){
 #if defined(SKATE3_HAS_CHALLENGE)
 // ==== career story ==== The save's ChallengeStatusData is a large value (about 45 KB): these stay out of main's own stack frame
 // (the chunk lives on the heap here).
-// The Killed It tier of the save's completions (tier-1 list): a replay then knows the challenge is already Killed.
-static void career_story_killed_tiers(skate3::viewer::host::RetailCareer& career){
-    const auto status=std::make_unique<std::optional<skate3::assets::NativeChallengeStatusChunk>>(skate3::viewer::host::PauseMenuHost::profile_save().challenge_status());
-    if(!*status)return;
-    for(const auto id:(*status)->status_ids[1])if(id&&career.progression().status(id)==0)career.progression().challenge_status[id]=1;
-}
 // ChallengeStatus.GetHighScore: the personal bests of the save (score map: challenge id -> float bits).
 static void career_story_load_high_scores(skate3::viewer::host::ChallengeBridge& bridge){
     const auto status=std::make_unique<std::optional<skate3::assets::NativeChallengeStatusChunk>>(skate3::viewer::host::PauseMenuHost::profile_save().challenge_status());
@@ -235,27 +232,26 @@ static void career_story_store_high_score(const std::string& name,float value){
         if(slot!=status->scores.end()){slot->challenge_id=id;slot->value_bits=bits;profile.set_challenge_status(*status);profile.write();}
     }catch(const std::exception& error){std::cerr<<"CAREER_SCORE not written: "<<error.what()<<std::endl;}
 }
-// The team of the save into the career: active members (Progression::TeamData; member 0 is the player), the team-brand bit set
-// (Progression::TeamBrandManagerData) and the pending-reward state (Progression::RewardTracker: tuple 0 the MilestoneEarned
-// counter, tuple 1 the UnlockTeammate counter, then the reward keys to show).
-static void career_story_load_team(skate3::viewer::host::RetailCareer& career){
-    using namespace skate3::assets;
-    auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
-    auto& p=career.progression();
-    p.teammates=1; // a career has its player; a save's own count replaces it
+// The save's career into the retail progression, once, before its load step (career_profile.hpp). False: the save has no career.
+static bool career_story_writable=true; // (a career that did not decode is never written over)
+static bool career_story_load(skate3::viewer::host::RetailCareer& career){
     try{
-        if(const auto* leaf=profile.leaf(save_tag::career_group,kSaveTeamBrandTag))p.brand_bits=decode_save_team_brand(*leaf).bits;
-        if(const auto* leaf=profile.leaf(save_tag::career_group,kSaveTeamDataTag)){
-            const auto team=std::make_unique<SaveTeamData>(decode_save_team_data(*leaf));
-            int active=0;for(const auto& member:team->members)active+=member.active!=0;
-            p.teammates=(std::max)(1,active);}
-        if(const auto* leaf=profile.leaf(save_tag::career_group,kSaveRewardTrackerTag)){
-            const auto tracker=decode_save_reward_tracker(*leaf);
-            p.tracker.milestones=tracker.consumed;p.tracker.teammates=tracker.pending;
-            for(const auto key:tracker.speeches)if(key)p.tracker.shown.push_back(key);}
-    }catch(const std::exception& error){std::cerr<<"CAREER_TEAM not loaded: "<<error.what()<<std::endl;}
-    std::cout<<"CAREER_TEAM loaded: "<<p.teammates<<" member(s), "<<std::count_if(p.brand_bits.begin(),p.brand_bits.end(),[](std::uint8_t b){return b!=0;})<<" brand byte(s) set, "
-             <<p.tracker.shown.size()<<" reward(s) to show"<<std::endl;
+        const bool saved=skate3::viewer::host::load_career(career,skate3::viewer::host::PauseMenuHost::profile_save());
+        const auto& p=career.progression();
+        std::cout<<"CAREER_SAVE career "<<(saved?"loaded":"not in the save")<<": board sales "<<p.rewards[0]+p.rewards[1]+p.rewards[2]+p.rewards[3]<<", cash "<<p.rewards[4]<<", "<<p.teammates<<" team member(s)"<<std::endl;
+        return saved;
+    }catch(const std::exception& error){career_story_writable=false;std::cerr<<"CAREER_SAVE not loaded, and not written over: "<<error.what()<<std::endl;return false;}
+}
+// ... and back when it changed, once no progression graph runs (store_career).
+static void career_story_store(skate3::viewer::host::RetailCareer& career){
+    static std::optional<decltype(skate3::viewer::host::career_state(career.progression()))> written;
+    auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
+    if(!career_story_writable||profile.path().empty()||career.progression().busy())return;
+    auto now=skate3::viewer::host::career_state(career.progression());
+    if(written==now)return;
+    try{if(skate3::viewer::host::store_career(career,profile)&&profile.write())std::cout<<"CAREER_SAVE written"<<std::endl;}
+    catch(const std::exception& error){std::cerr<<"CAREER_SAVE not written: "<<error.what()<<std::endl;}
+    written=std::move(now);
 }
 // ==== career story ==== a new teammate's skater. TU3 state 66 (the "New Teammate!" screen), sub_82650170: when the screen is
 // ready and the teammate's Create-A-Skater slot t holds no skater, a random one of the ten presets (the
@@ -396,31 +392,6 @@ static void career_story_save_discovery(skate3::viewer::host::RetailCareer& care
         profile.mark_dirty();profile.write();
         std::cout<<"CAREER_DISCOVERY written: "<<career.discovered_keys().size()<<" discovered spot(s)"<<std::endl;
     }catch(const std::exception& error){std::cerr<<"CAREER_DISCOVERY not written: "<<error.what()<<std::endl;}
-}
-static void career_story_save_team(skate3::viewer::host::RetailCareer& career){
-    using namespace skate3::assets;
-    static std::array<std::uint8_t,64> saved_bits{};static int saved_members=-1;static std::uint32_t saved_milestones=0,saved_pending=0;static std::size_t saved_shown=0;
-    auto& p=career.progression();
-    const auto remember=[&]{saved_bits=p.brand_bits;saved_members=p.teammates;saved_milestones=p.tracker.milestones;saved_pending=p.tracker.teammates;saved_shown=p.tracker.shown.size();};
-    if(saved_members<0){remember();return;} // the state the save was loaded with
-    if(saved_bits==p.brand_bits&&saved_members==p.teammates&&saved_milestones==p.tracker.milestones&&saved_pending==p.tracker.teammates&&saved_shown==p.tracker.shown.size())return;
-    auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
-    if(!profile.path().empty())try{
-        {auto& leaf=profile.ensure_component(save_tag::career_group,kSaveTeamBrandTag,0);
-         SaveTeamBrand brand=leaf.tuples.empty()?SaveTeamBrand{}:decode_save_team_brand(leaf);brand.bits=p.brand_bits;encode_save_team_brand(brand,leaf);}
-        {auto& leaf=profile.ensure_component(save_tag::career_group,kSaveRewardTrackerTag,0);
-         SaveRewardTracker tracker=leaf.tuples.empty()?SaveRewardTracker{}:decode_save_reward_tracker(leaf);
-         tracker.consumed=p.tracker.milestones;tracker.pending=p.tracker.teammates;tracker.speeches.fill(0);
-         for(std::size_t i=0;i<p.tracker.shown.size()&&i<tracker.speeches.size();++i)tracker.speeches[i]=p.tracker.shown[i];
-         encode_save_reward_tracker(tracker,leaf);}
-        if(saved_members!=p.teammates){auto& leaf=profile.ensure_component(save_tag::career_group,kSaveTeamDataTag,8);
-            auto team=std::make_unique<SaveTeamData>(leaf.tuples.empty()?SaveTeamData{}:decode_save_team_data(leaf));
-            for(std::size_t i=0;i<team->members.size();++i)if(static_cast<int>(i)<p.teammates)team->members[i].active=1;
-            encode_save_team_data(*team,leaf);}
-        profile.mark_dirty();profile.write();
-        std::cout<<"CAREER_TEAM written: "<<p.teammates<<" member(s), milestones "<<p.tracker.milestones<<", rewards to show "<<p.tracker.shown.size()<<std::endl;
-    }catch(const std::exception& error){std::cerr<<"CAREER_TEAM not written: "<<error.what()<<std::endl;}
-    remember();
 }
 #endif
 #endif
@@ -569,7 +540,8 @@ std::optional<PoseWords> target_clip_skater(DeckLab& lab,const AnimationPoseFram
     actor.update_animation(drives,false,collision_weight);
     if(g_targets_trace){const auto at=[&](unsigned i,unsigned k){return std::bit_cast<float>(drives[i][12+k]);};
         std::cout<<"TARGETS tick "<<lab.ticks();for(const unsigned i:{3u,7u,23u})std::cout<<' '<<at(i,0)<<','<<at(i,1)<<','<<at(i,2);
-        std::cout<<'\n'<<"WTARGETS tick "<<lab.ticks();for(unsigned i=0;i<24;++i)std::cout<<' '<<f(pose[i][12])<<','<<f(pose[i][13])<<','<<f(pose[i][14]);std::cout<<'\n';}
+        std::cout<<'\n'<<"WTARGETS tick "<<lab.ticks();const auto world=actor.animation_world_pose(drives,carrier); // the drives (foot IK in) without the common hip drop, which TU3 keeps out of 12624
+        for(unsigned i=0;i<24;++i){std::cout<<' ';for(unsigned k=0;k<3;++k)std::cout<<(k?",":"")<<f(world[i][12+k])-(f(world[23][12+k])-f(pose[23][12+k]));}std::cout<<'\n';}
     actor.set_targets({pose[23],carrier,com,com});
     return pose[23];
 }
@@ -615,6 +587,7 @@ struct FreePlaySession { bool active=false; assets::FreeSkateOptionsModel settin
     // Edit Skater set, the picker) leaves it as it is; any other map's run replaces it (none there: none kept).
     struct KeptMarker{std::filesystem::path map;std::array<std::array<float,4>,4> mark{};std::uint32_t stance=0;bool on_board=true;};
     std::optional<KeptMarker> kept_marker;
+    bool test_placement=false; // ==== last position ==== started with --mission-inspect (a test), not by a trip in the game, which adds its own
     // ==== worlds ==== every map folder this run has loaded a map from: the installed base maps stay searchable after travel into a
     // DLC world (whose map is in private/maps); without them every base-world row lost can_travel and its "Teleport" option.
     std::vector<std::filesystem::path> map_dirs;
@@ -1636,10 +1609,11 @@ static std::optional<std::filesystem::path> marquee_recipe_model(const std::stri
     // his own board (S3SKTR09) takes the stock board's four physics settings (global physics_skeleton values, not per character)
     const auto board_settings=stock_board_settings(game_big_dir);
     if(!board_settings)std::cout<<"MARQUEE_SKATER no stock board settings: the pros hold the stock board\n";
-    const auto built=viewer::host::marquee_skater_cached(recipe,marquee,
+    const auto archive=viewer::host::character_archive(recipe,marquee); // ==== DLC characters ==== (danny_way_vert ...: his pack's own .big)
+    const auto built=viewer::host::marquee_skater_cached(recipe,archive,
         [&]()->const assets::CasBankContext*{if(banks)return banks();return open_cas_live(game_big_dir)?cas_live_skater().banks():nullptr;},
-        std::filesystem::path("private/cas/marquee"),board_settings);
-    if(built)std::cout<<"MARQUEE_SKATER "<<recipe<<" from marquee.big ("<<built->string()<<")\n";
+        std::filesystem::path("private/cas/marquee"),board_settings,"marquee",marquee);
+    if(built)std::cout<<"MARQUEE_SKATER "<<recipe<<" from "<<archive.filename().string()<<" ("<<built->string()<<")\n";
     return built;
 }
 // ==== cutscenes ==== a living-world recipe of content/livingworld.big (a cutscene's `livingworld` prop, zprop_rail ...: one Accessory
@@ -2195,6 +2169,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<std::filesystem::path> anim_db;
         bool action_trace=false; // --action-trace: print the ActionGraph state path when it changes
         unsigned pos_trace=0; // --pos-trace N: print the deck position, velocity and forward every N ticks
+        skate3::viewer::tu3_words::Probe tu3_probe; // --tu3-words / --tu3-force: the board bodies around the step against a TU3 recording
         bool parts_trace=false;std::optional<std::array<std::uint32_t,4>> gesture_override; // --parts-trace / --gesture-selections
         bool teleport_trace=false; // --teleport-trace: a TP_TRACE line per tick for 90 ticks after each respawn teleport (HOST diagnostic)
         bool ground_trace=false; // --ground-trace: the per-tick GROUND line while Balance / Spin is held in live play (always on in --script-input runs)
@@ -2217,7 +2192,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // --host-skeleton-collision: no Processed2472 bit 17 / Processed736 publication (ProcessData 82BD8E54..8E88), so the
         // collision response 82D944E8 never answers (the previous behaviour); --host-physics-air-board: PhysicsAir runs only its
         // trajectory part (no UpdateSkateboard 82D34AB0, no 82BDE600 placement on the COM trajectory; the previous behaviour).
-        bool host_skeleton_collision=false,host_physics_air_board=false,collision_response_trace=false,host_manual_noise_time=false,host_danger_latch=false,host_any_contact=false,host_body_contact=false,host_prestate=false,host_mount_heading=false,host_ground_record_board=false;
+        bool host_skeleton_collision=false,host_physics_air_board=false,collision_response_trace=false,host_manual_noise_time=false,host_live_motion=false,host_danger_latch=false,host_any_contact=false,host_body_contact=false,host_prestate=false,host_mount_heading=false,host_ground_record_board=false;
         // --host-offset-owners: none of the other ProcessData board offset owners (the previous HOST); singly --host-offboard-adjust
         // (82BD8F10), --host-landing-on-board-adjust (82BDCC28), --host-landing-adjust (82BD9028). --board-offset-trace: per-tick trace.
         bool host_offboard_adjust=false,host_landing_on_board_adjust=false,host_landing_adjust=false,board_offset_trace=false;
@@ -2277,7 +2252,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<std::array<float,4>> dump_tris; // ==== skate3-phys ==== --dump-tris X,Y,Z,R: the collision triangles within R of the point
         bool hippy_trace=false; // ==== hippy ==== --hippy-trace: per-tick deck / root / COM / hips / feet heights (world and deck-local)
         bool pop_trace=false; // ==== nate pop ==== --pop-trace: the --pad-record trace also carries the physical skater COM and KnownAir's flight time (HOST diagnostic)
-        bool host_air_reckoning_order=false; // ==== nate pop ==== --host-air-reckoning-order: KnownAir's reckoning writes one tick late (the old order)
+        bool host_air_reckoning_order=false; // ==== nate pop ==== --host-air-reckoning-order: the air states' reckoning one tick late, after an extra ground update (the old order)
         bool host_feet_deck=false; // ==== hippy ==== --host-feet-deck: Processed2480 bits 10 / 9 (feet in the deck box, 82BF22A0) stay 0
         bool host_surfaces=false,surfaces_trace=false; // ==== surfaces ==== --host-surfaces: physics_surfaces smooth, no surface vote / special-surface publication
         bool host_respawn=false; // ==== respawn ==== --host-respawn: no checkpoint history (702's reply is the viewer's reset spot, the board dropped like T)
@@ -2397,6 +2372,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--anim-trace"){anim_trace=true;continue;}
             if(arg=="--action-trace"){action_trace=true;continue;}
             if(arg=="--pos-trace"&&i+1<argc){pos_trace=static_cast<unsigned>(std::stoul(argv[++i]));continue;}
+            if(arg=="--tu3-words"&&i+1<argc){tu3_probe.open(argv[++i]);continue;} // HOST diagnostic (tu3_words.hpp)
+            if(arg=="--tu3-force"&&i+1<argc){tu3_probe.load(argv[++i]);continue;}
+            if(arg=="--tu3-force-pre"){tu3_probe.force_pre=true;continue;}
             if(arg=="--ground-trace"){ground_trace=true;continue;}
             if(arg=="--wobble-trace"){wobble_trace=true;continue;}
             if(arg=="--skater-on-deck"){skater_on_deck=true;continue;} // diagnostic: the old placement on the physical deck in the air
@@ -2460,7 +2438,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--host-ground-record-board"){host_ground_record_board=true;continue;} // ==== mount-stance ==== diagnostic: BipedGround's held-board target from the record board, before the off-board hand adjust
             if(arg=="--host-prestate"){host_prestate=true;continue;} // diagnostic: finish_known_air's board carries into the next root update (no PreState 82DB6050)
             if(arg=="--host-mount-heading"){host_mount_heading=true;continue;} // diagnostic: no PhysicsAir Enter heading re-initialisation (82D34560); the 501 exit root update before UpdateKnownAir
-            if(arg=="--host-manual-noise-time"){host_manual_noise_time=true;continue;} // diagnostic: CalcManualEffect noise time = the reset Player+1344
+            if(arg=="--host-manual-noise-time"){host_manual_noise_time=true;continue;} // diagnostic: CalcManualEffect noise time = the timer before a state change
+            if(arg=="--host-live-motion"){host_live_motion=true;continue;} // diagnostic: Processed400 / 416 / 720 ... read from the live deck, after a state change moved it (before 2026-12-21)
             if(arg=="--collision-response-trace"){collision_response_trace=true;continue;} // per-call 82D944E8 inputs / outputs
             if(arg=="--grind-air-trace"){grind_air_trace=true;continue;} // per-tick GrindAirAdjust selection / offset trace
             if(arg=="--host-offset-owners"){host_offboard_adjust=host_landing_on_board_adjust=host_landing_adjust=host_root_board=true;continue;} // diagnostic: no 82BD8F10 / 82BDCC28 / 82BD9028, root on the record board (the old HOST)
@@ -2978,6 +2957,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<bool> mission_leader_regular;
         std::map<std::string,std::pair<std::filesystem::path,std::optional<bool>>> mission_leader_models; // lower-case follow challenge id -> its leader's model, stance
         std::vector<std::filesystem::path> lw_other_leaders;
+        std::unordered_map<std::string,bool> lw_mission_regular; // ==== mission characters ==== a competitor's natural stance (a DLC character has no roster row)
         const std::string npc_district=worlds.district_of(options.map); // (the world's stream: a DLC world's has no DIST_, e.g. DLC_DW_MegaCompund)
         bool lw_signups_here=false; // this district has sign-up characters to stand (the living world then runs for them alone)
         if(npc_tables.retail){
@@ -3019,8 +2999,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // are these pros (Competitors -> ai_characters -> characters_marquee recipe), so their models are loaded with the scene
         // like the other leaders and start_rider takes the competitor's own slot. HOST limit: models cannot be added after the
         // scene is made, so the launched challenge's first, then the district's challenges still to play (every one on the
-        // process's first scene), up to kOpponentModels characters; a competitor past that rides as a random skater as before.
-        std::map<std::string,std::vector<std::filesystem::path>> mission_opponent_models; // lower-case challenge id -> its competitors' models by index (empty path: none)
+        // process's first scene), up to kOpponentModels characters; a competitor past that rides as a random skater (logged).
+        // 20: the most one district names is 19 (University, Industrial; retail_npcs_check "opponents of"), about 17 MB of model and
+        // maps each. TU3 has six slots and loads the running challenge's characters only.
+        std::map<std::string,std::filesystem::path> mission_opponent_models; // ai_characters name (ChallengeBridge::ai_character) -> his model
         // ==== career story ==== the player's teammates ride a team challenge as themselves: teammate t is CAC slot t of the
         // profile (TeamData member t - 1), his model built from that record as Call Skater builds it (call_skater_model). They
         // load beside the leader like the opponents (HOST: the first two; a team contest has one teammate). The AI id on the
@@ -3030,7 +3012,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         static bool team_picking=false;static std::vector<int> team_picks,team_choice;static std::string team_pick_id,team_choice_id;
         static WORD team_pick_buttons=0;static std::uint32_t team_pick_key=0;static int team_menu_index=0;
         if(npc_tables.retail&&!scene_picker&&options.game_big_dir){
-            constexpr std::size_t kOpponentModels=9;std::set<std::string> recipes;
+            constexpr std::size_t kOpponentModels=20;std::set<std::string> recipes,left_out;
             const auto to_play=[&](const std::string& id){
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(retail_career)return retail_career->available(id)&&!retail_career->completed(id);
@@ -3040,16 +3022,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const bool launched=!mission_inspect.empty()&&viewer::host::MissionHost::iequals(c.challenge,mission_inspect);
                 if((pass==0)!=launched)continue;
                 if(!launched&&(!viewer::host::MissionHost::iequals(c.district,npc_district)||!to_play(c.challenge)))continue;
-                auto& models=mission_opponent_models[viewer::host::MissionNpcTables::lower(c.challenge)];
-                if(models.size()<=c.index)models.resize(c.index+1);
-                if(c.recipe.empty()||(!recipes.contains(c.recipe)&&recipes.size()>=kOpponentModels))continue;
+                if(c.recipe.empty()||mission_opponent_models.contains(c.ai_record))continue;
+                if(!recipes.contains(c.recipe)&&recipes.size()>=kOpponentModels){left_out.insert(c.recipe);continue;}
                 const auto model=marquee_recipe_model(c.recipe,options.game_big_dir);
                 if(!model)continue;
-                models[c.index]=*model;
+                mission_opponent_models[c.ai_record]=*model;
+                if(c.regular)lw_mission_regular[c.recipe]=*c.regular;
                 if(recipes.insert(c.recipe).second&&*model!=lw_leader_model&&std::find(lw_other_leaders.begin(),lw_other_leaders.end(),*model)==lw_other_leaders.end()){
                     lw_other_leaders.push_back(*model);
                     std::cout<<"MISSION_OPPONENT "<<c.challenge<<' '<<c.index+1<<": "<<c.ai_record<<" -> "<<c.recipe<<" ("<<model->filename().string()<<")\n";}
             }
+            if(!left_out.empty()){std::cout<<"MISSION_OPPONENT not loaded, past the "<<kOpponentModels<<" of a scene (an ambient skater rides for each):";
+                for(const auto& recipe:left_out)std::cout<<' '<<recipe;std::cout<<'\n';}
             try{
                 auto& team_profile=viewer::host::PauseMenuHost::profile_save();
                 // (a process's first scene reaches this before the profile is opened further down: open it here the same way)
@@ -3070,7 +3054,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }catch(const std::exception& error){std::cout<<"MISSION_TEAMMATE models not built: "<<error.what()<<"\n";}
         }
 #else
-        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::string npc_district;
+        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::unordered_map<std::string,bool> lw_mission_regular;const std::string npc_district;
 #endif
         // ==== Call Skater ==== the character-creator set is a loose world over the paused game (StateCAC 82706138: PauseMan::Push,
         // the DIST_CreateSakter assets): no living world there; the scene keeps --lw-skate-with only to mark the called rows.
@@ -3224,6 +3208,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                  for(std::string line;std::getline(roster,line);){if(!line.empty()&&line.back()=='\r')line.pop_back();std::vector<std::string> row;std::istringstream cells(line);for(std::string c;std::getline(cells,c,'|');)row.push_back(c);
                     if(row.size()==6)stances[row[1]]=row[4]=="1";}}
                 for(const auto& [recipe,regular]:lw_cast_regular)stances[recipe]=regular; // the cast's own records (db.big)
+                for(const auto& [recipe,regular]:lw_mission_regular)stances[recipe]=regular;
                 lw_system->set_skater_stances(std::move(stances));
                 if(const auto scorables=session.retail_executable?lw::load_scorables(*session.retail_executable):std::unordered_map<int,lw::Scorable>{};!scorables.empty()){
                     std::unordered_map<int,std::string> names;for(const auto& [id,s]:scorables)names[id]=s.name;lw_system->set_leader_trick_names(std::move(names));}
@@ -3607,6 +3592,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 catch(const std::exception& e) { std::cerr<<"Pause menu unavailable: "<<e.what()<<'\n'; }
                 loading_host=menu.get();start_preloader(); // first launch
             }
+            if(menu&&reused_menu_resources)menu->clear_replay(); // ==== replay editor ==== the last scene's footage goes, as with a new menu
             if(!menu) std::cout<<"Pause menu disabled: original frontend unavailable\n";
             // ==== trick guide ==== a reused host may already show the crossbar; ==== Call Skater ==== a screen still playing its outro (Call
             // Skater leaving the set) leaves the front end closed: the crossbar opens
@@ -3686,13 +3672,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool career_test_tail=false; // --career-complete ran: its queued presentations start at frame 200
         if(mission_host&&retail_career&&!mission_bundle_explicit){
             if(!retail_career->begun()){
-                career_story_load_team(*retail_career); // before the load step: an action that fires at load may unlock a teammate
-                career_story_save_team(*retail_career);  // (takes the loaded state as the baseline: what the load step or a test hook changes is written)
+                const bool from_save=career_story_load(*retail_career); // before the load step: an action that fires at load may unlock a teammate
                 career_story_load_discovery(*retail_career);
                 career_story_save_discovery(*retail_career); // (baseline)
-                retail_career->begin(session.career_progress); // once: the save's career, or a new one (starting_action)
-                // the Killed It tier of the save's completions (ChallengeStatusData tier-1 list): a replay then knows it is already Killed
-                career_story_killed_tiers(*retail_career);
+                retail_career->begin(from_save?std::nullopt:session.career_progress); // once: the save's career (loaded above), the old sidecar's, or a new one (starting_action)
                 for(std::size_t at=0;at<career_activate.size();){ // --career-activate: a test's way to a challenge the save has not reached
                     const auto comma=career_activate.find(',',at);const auto id=career_activate.substr(at,comma==std::string::npos?std::string::npos:comma-at);
                     if(!id.empty()&&retail_career->progression().active_challenges.insert(retail_career->progression().key_of(id)).second)std::cout<<"CAREER test hook: "<<id<<" activated (--career-activate)"<<std::endl;
@@ -3809,6 +3792,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<StoryNis> story_nis;
         std::optional<double> reel_end;int reel_idle_frames=0; // the recording time the running reel ends at (kept across its scenes)
         std::vector<std::string> round_hulls; // ==== career story ==== the contest round's props hulls the graph has loaded
+        std::map<int,std::shared_ptr<const viewer::contest_ai::Ride>> rider_rides; // ==== contests ==== what each contestant rides (his route points into it)
         std::map<int,viewer::host::ChallengeBridge::AiTeleport> rider_places; // ==== career story ==== AI.RepositionAI of the riders, until applied
         float photo_contrast=0.f;
         // The picker's effects are STEPS of float tables (TU3 input handler sub_82617458: an index per effect into the Attrib
@@ -3964,7 +3948,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         if(mission_host&&session.career_progress)mission_host->restore_career(*session.career_progress);
         // ==== missions ==== follow the leader: the accepted challenge's retail AI lines, the leader's recent positions (the
         // --mission-follow-diag trail), the bail edge and the follow-indicator request last reported.
-        std::optional<lw::ChallengeLines> rider_lines;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
+        std::optional<lw::ChallengeLines> rider_lines;std::optional<lw::RaceRoutes> race_routes;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
         std::uint64_t leader_accepts=0,leader_follow_next=0;float leader_start_countdown=0.f;std::optional<lw::ChallengeLines> leader_lines;std::deque<std::array<float,3>> leader_trail;
         bool leader_wiping=false;std::optional<int> leader_indicator;
         ftl_ribbon::Trail ftl_trail;ftl_ribbon::Style trail_style;bool trail_textures=false; // ==== missions ==== follow trail
@@ -4904,10 +4888,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         }
         if(spawn_override&&spawn_ground){spawn=ground(spawn);std::cout<<"WORLD arrival grounded at "<<spawn.x<<','<<spawn.y<<','<<spawn.z<<'\n';}
         // ==== last position ==== a cold start of a Port Carverton district begins where the player last skated in it (read_last_position),
-        // set down on the ground like an arrival and facing the way the checkpoint did; not for test placements, scripts or scenes
-        const bool keep_last_position=!scene_picker&&!script_path&&party_play_arg.empty()&&mission_inspect.empty()&&last_position_district(options.map);
+        // set down on the ground like an arrival and facing the way the checkpoint did; not for test placements, scripts or scenes. A district
+        // reached by a trip (--mission-inspect) keeps its own start and is kept too
+        const bool keep_last_position=!scene_picker&&!script_path&&party_play_arg.empty()&&!session.test_placement&&last_position_district(options.map);
         std::chrono::steady_clock::time_point last_position_written{};
-        if(keep_last_position&&!spawn_override&&!arrival)
+        if(keep_last_position&&!spawn_override&&!arrival&&mission_inspect.empty())
             if(const auto last=read_last_position(viewer::host::resolve_demo_asset(native_profile_dir));last&&last_position_same_map(last->map,options.map)){
                 spawn=ground({last->at[0],last->at[1],last->at[2]});spawn_yaw=last->yaw;
                 std::cout<<"LAST_POSITION start at "<<spawn.x<<','<<spawn.y<<','<<spawn.z<<" heading "<<last->yaw<<" deg ("<<options.map.stem().string()<<")\n";
@@ -5182,6 +5167,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"SCORING TU3 ScoreModule port: tuning and tricks from "<<(*options.game_big_dir/"db.big").string()<<", scorable table from the TU3 image\n";}
                 else std::cout<<"SCORING unavailable: "<<score_feed.why()<<"\n";}
             catch(const std::exception& e){std::cout<<"SCORING unavailable: "<<e.what()<<"\n";}
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(challenge_bridge)challenge_bridge->seed(std::random_device{}()); // ==== contests ==== solo rounds: other AI scores every session
+            if(challenge_bridge&&score_feed.loaded()){challenge_bridge->contest_scoring=&score_feed.retail();challenge_bridge->contest_big_dir=*options.game_big_dir;} // ==== contests ==== the AI contestants' tricks
+#endif
         }
         std::shared_ptr<skate3::viewer::physical_leader::Leader> physical_leader; // ==== career story ==== (attach_grinds below)
         if(graph_enabled){
@@ -6305,6 +6294,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                              :s==PS::PhysicsAirSecondary?Air::grind_trick:Air::air;}; // ==== grind trick: 202 (GroundAnimation's reckoning) ====
         const auto is_air=[](PS s){return rf::state_category(s)==200u;};
         const auto deck_v4=[&](unsigned w){const auto& d=lab.body();return rf::V4{f(d[w]),f(d[w+1]),f(d[w+2]),0.f};};
+        // ==== physics parity ==== TU3 fills the motion words of Processed once a tick (ProcessInput 82DB4048: 400 velocity, 416 / 2652 /
+        // 2656 the ground velocity and speeds, 432 / 448 / 2616 the toolkit, 720 angular velocity), before SetPhysicsState. The Exit / Enter
+        // of a state change then move the deck, and the new state's Update still reads the old words; only 2612 is written again, by
+        // KnownAir Exit's RestoreVelocity (82D35C28). MEASURED on all 20 state changes of a line (research/PHYSICS_PARITY.md).
+        rf::V4 processed_400{},processed_720{};std::optional<float> processed_2612;
+        const auto publish_motion=[&]{processed_400=deck_v4(8);processed_720=deck_v4(12);processed_2612.reset();};
+        const auto motion_400=[&]{return host_live_motion?deck_v4(8):processed_400;};
+        const auto motion_720=[&]{return host_live_motion?deck_v4(12):processed_720;};
         // Processed592 / 608: the physical skater's published COM and velocity
         // (Skeleton+16144 / +16176, 82BD9FB0); board only: the graph COM through the
         // skeleton root and the deck velocity (HOST).
@@ -6331,7 +6328,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // speed in the reckoning ground plane, |v - (v.n) n|, not its horizontal speed,
         // so pops off ramps and banks read the game's speed fraction (82D93618).
         const auto surface_speed_2656=[&](const gs::TickOutput& out){
-            const rf::V4 v=deck_v4(8),n{out.reckoning_ground_normal[0],out.reckoning_ground_normal[1],out.reckoning_ground_normal[2],0.f};
+            const rf::V4 v=motion_400(),n=out.update_ground_normal;
             const rf::V4 ground=rf::sub(v,rf::scale(n,rf::dot3(v,n)));return std::sqrt(rf::dot3(ground,ground));};
         const auto selector_input=[&](const gs::TickOutput& out){
             tr::SelectorInput in;
@@ -6341,7 +6338,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             in.heading_direction=ground_history.damped_delta_1248;   // Processed512
             in.reference_up={out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f}; // Processed544 <- Reckoning96
             processed_up_544=in.reference_up;
-            in.board_vertical_velocity=f(lab.body()[9]);             // Processed404
+            in.board_vertical_velocity=motion_400()[1];              // Processed404
             in.directional_input=out.transition_action_2636;         // Processed2636
             in.previous_physics_state=state_2504;
             in.flags_2472=flags_2472;in.flags_2476=flags_2476;
@@ -6353,7 +6350,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         const auto air_frame=[&](const gs::TickOutput& out){
             tr::PhysicsAirFrame fr;
             const auto com=skater_com(out);
-            fr.current_velocity_400=deck_v4(8);
+            fr.current_velocity_400=motion_400();
             fr.ground_position_y_500=ground_history.current_1216[1];
             fr.trajectory_position_592=com[0];fr.trajectory_velocity_608=com[1]; // Air 452 never set: Reckoning16
             fr.jump_velocity_848=post.jump_reference_1264;
@@ -6379,7 +6376,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         const auto known_frame=[&](const gs::TickOutput& out){
             ka::Frame kf;
             kf.start_flip_reference_96=deck_v4(24);               // BoardToolkit deck[2]
-            kf.velocity_400=deck_v4(8);
+            kf.velocity_400=motion_400();
             kf.start_height_484=ground_history.previous_1200[1];  // Processed480 lane 1
             kf.skater_up_544={out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f}; // Processed544 <- Reckoning96
             kf.flags_2468=flags_2468;kf.flags_2472=flags_2472;kf.flags_2484=flags_2484;kf.flags_2488=flags_2488;
@@ -6498,7 +6495,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             GroundToolkit t;t.deck_x=deck_v4(16);t.deck_y=deck_v4(20);t.deck_z=deck_v4(24);t.position=deck_v4(4);
             t.control_sign=flipped?-1.f:1.f;
             for(unsigned i=0;i<4;++i)t.forward[i]=t.deck_z[i]*t.control_sign;
-            t.speed_2612=rf::dot3(deck_v4(8),t.forward);
+            const float speed=rf::dot3(motion_400(),t.forward); // 2616 / 432 / 448 keep it when RestoreVelocity writes 2612 again
+            t.speed_2612=!host_live_motion&&processed_2612?*processed_2612:speed;
             rf::V4 h=t.forward;h[1]=0.f;
             const float horizontal_squared=rf::dot3(h,h);
             if(horizontal_squared>rf::bits(0x3727C5ACu)){const float inverse=rf::inverse_length_squared(horizontal_squared,2);for(float& lane:h)lane=lane*inverse;}
@@ -6507,9 +6505,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             rf::V4 rejected{};for(unsigned i=0;i<4;++i)rejected[i]=t.deck_y[i]-h[i]*parallel;
             const float inverse=rf::inverse_length_squared(rf::dot3(rejected,rejected),2);
             for(unsigned i=0;i<4;++i)t.transverse_up[i]=rejected[i]*inverse;
-            const float travel_sign=t.speed_2612>0.f?1.f:-1.f;
-            for(unsigned i=0;i<4;++i)t.forward_velocity[i]=t.forward[i]*t.speed_2612;
-            t.absolute_2616=t.speed_2612*travel_sign;t.mass=lab.total_mass();
+            const float travel_sign=speed>0.f?1.f:-1.f;
+            for(unsigned i=0;i<4;++i)t.forward_velocity[i]=t.forward[i]*speed;
+            t.absolute_2616=speed*travel_sign;t.mass=lab.total_mass();
             return t;};
         struct LabBodies{DeckLab& lab;
             rf::V4 linear_velocity(std::size_t part)const{const auto v=lab.part_linear_velocity(part);return {v.x,v.y,v.z,0.f};}
@@ -6533,7 +6531,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             ground_state.begin_entry();
             lab.enter_ground();                              // 82D375D0: hook animation drives off
             const rf::V4 normal=out?out->wheel_normal:rf::kUp; // Processed464 (REF BoardGround, wallride.hpp; HOST --host-wallride)
-            const auto angular=gr::entry_angular_velocity(normal,deck_v4(12)); // Processed720
+            const auto angular=gr::entry_angular_velocity(normal,motion_720()); // Processed720
             lab.set_deck_angular_velocity({angular[0],angular[1],angular[2]});
             speed_state.target_speed=gr::entry_target_speed(deck_v4(8),normal,ground_toolkit((flags_2468&0x0010'0000u)!=0u).forward);
             // SpeedWobble reset 82D376D0 and the 2640 / 2644 / pumping resets: the graph skater.
@@ -6569,7 +6567,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // gravity step, clamped against the current board velocity (ground_exit.rs); never set with --host-wallride.
         const auto ground_exit=[&]{lab.set_linear_drag_coefficient(0.f);lab.set_wheel_material(lab.standard_wheel_material());
             if(ground_state.flag_2708){
-                const auto v=wr::wall_jump_exit_velocity(ground_state.vector_2688,rf::bits(0xC11CCCCDu) /* Processed2648 */,lab.timestep(),deck_v4(8));
+                const auto v=wr::wall_jump_exit_velocity(ground_state.vector_2688,rf::bits(0xC11CCCCDu) /* Processed2648 */,lab.timestep(),motion_400()); // 82D93518: against Processed400
                 lab.set_linear_velocity({v[0],v[1],v[2]});
             }};
         // GroundAnimation Exit 82D33DB8: drag 0, standard wheels, and the jump velocity re-applied (82C04168),
@@ -6580,14 +6578,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(ground_animation_jump){
                 rf::V4 reference=*ground_animation_jump;
                 reference[1]=std::fma(rf::bits(0xC11CCCCDu),lab.timestep(),reference[1]); // Processed2648 (reset value) x 2604
-                const auto velocity=gr::clamp_jump_velocity(reference,deck_v4(8));
+                const auto velocity=gr::clamp_jump_velocity(reference,motion_400()); // 82D93518: against Processed400
                 lab.set_linear_velocity({velocity[0],velocity[1],velocity[2]});
             }
             ground_animation_jump.reset();
         };
         // BoardMotionOutput (82C02A80) speeds with the Reckoning ground normal: 2652 |v|, 416 ground velocity, 2656 |416|.
         const auto motion_speeds=[&](const gs::TickOutput& out){
-            const rf::V4 v=deck_v4(8),n{out.reckoning_ground_normal[0],out.reckoning_ground_normal[1],out.reckoning_ground_normal[2],0.f};
+            const rf::V4 v=motion_400(),n=out.update_ground_normal;
             const float along=rf::dot3(v,n);
             rf::V4 ground{};for(unsigned i=0;i<3;++i)ground[i]=v[i]-n[i]*along;
             return std::tuple<rf::V4,float,float>{ground,rf::length(v),rf::length(ground)};};
@@ -6606,9 +6604,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const auto t=ground_toolkit((flags_2468&0x0010'0000u)!=0u);
             gr::CollisionResponseInput in;
             in.flags_2472=flags_2472;in.displacement_736=processed_736;in.velocity_416=std::get<0>(motion_speeds(out));
-            in.forward_448=t.forward;if(!(t.speed_2612>0.f))for(float& lane:in.forward_448)lane=-lane;
+            in.forward_448=t.forward;if(!(rf::dot3(t.forward_velocity,t.forward)>0.f))for(float& lane:in.forward_448)lane=-lane;
             in.up_544={out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f};
-            in.ground_normal={out.reckoning_ground_normal[0],out.reckoning_ground_normal[1],out.reckoning_ground_normal[2],0.f};
+            in.ground_normal=out.update_ground_normal;
             in.timestep_2604=lab.timestep();in.mass_2660=t.mass;
             const auto r=gr::collision_response(*collision_settings,in);
             if(r){++collision_response_calls;if(r->applied)++collision_response_applied;}
@@ -6663,8 +6661,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             (void)ground_state.begin_update_at(wheel_count,t.position); // 82D37CB4 (the Skeleton16505 signal has no viewer consumer)
             // 82D38430 contact-state tracking (handplant / grab objects) and the pumping update (graph skater) precede it.
             const rf::V4 normal=out.wheel_normal;              // Processed464 (REF BoardGround, wallride.hpp; HOST --host-wallride)
-            const rf::V4 velocity=deck_v4(8),angular=deck_v4(12); // Processed400 / 720
-            const rf::V4 ground_normal{out.reckoning_ground_normal[0],out.reckoning_ground_normal[1],out.reckoning_ground_normal[2],0.f}; // Ground1216
+            const rf::V4 velocity=motion_400(),angular=motion_720(); // Processed400 / 720
+            const rf::V4 ground_normal=out.update_ground_normal; // Reckoning1216
             const rf::V4 up{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f}; // Processed544 (Reckoning96)
             const auto [velocity_416,speed_2652,speed_2656]=motion_speeds(out);
             gr::BoardInput in{};
@@ -6684,15 +6682,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             in.pump_force_={flags_2476,s.unintentional_pump_scalar,g.pump_acceleration,t.mass,dt,t.forward_velocity,gr::normal_threshold()};
             in.straighten_={0.f,wheel_hardness_2764,g.turn_2676,t.forward,velocity,normal};
             in.heading={g.balance_2720,g.spin_2672,flags_2472,dt,t.speed_2612,speed_2652,g.raw_turn_2712,g.heading_adjust_2740,
-                        t.forward_velocity,normal,angular,out.reckoning_ground};
+                        t.forward_velocity,normal,angular,out.update_ground};
             in.anti_flip_={flags_2468,g.balance_2720,t.deck_z,t.deck_x,up};
             auto& mi=in.manual_;
             mi.balance=g.balance_2720;mi.flipped_controls=t.control_sign;
-            mi.procedural_noise_time=host_manual_noise_time?state_timer_1344:processed_2664; // 82C04A2C Processed2664 (82DB46A4, before SetPhysicsState); HOST --host-manual-noise-time
+            mi.procedural_noise_time=host_manual_noise_time?processed_2664:state_timer_1344; // 82C04A2C Processed2664: SetPhysicsState zeroes it with Player+1344 (MEASURED)
             mi.absolute_speed=t.absolute_2616;mi.animation_noise=g.board_at_y_delta_2768;mi.timestep=dt;
             mi.braking=(flags_2468&0x2000'0000u)!=0u;mi.positive_balance_contact=(flags_2472&0x0800'0000u)!=0u;
             mi.negative_balance_contact=(flags_2472&0x0400'0000u)!=0u;mi.reversed_point_selection=(flags_2468&0x0010'0000u)!=0u;
-            mi.reference_x=out.reckoning_ground[0];mi.reference_z=out.reckoning_ground[2];mi.deck_z=t.deck_z;
+            mi.reference_x=out.update_ground[0];mi.reference_z=out.update_ground[2];mi.deck_z=t.deck_z;
             mi.velocity_frame_z=effective_anim_z_224;mi.angular_velocity_world=velocity_416;
             if(lab.full_board()){const auto trucks=lab.truck_base_translations();
                 mi.correction_point_7888={trucks[0].x,trucks[0].y,trucks[0].z,0.f};mi.correction_point_7952={trucks[1].x,trucks[1].y,trucks[1].z,0.f};}
@@ -6812,7 +6810,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const auto t=ground_toolkit((flags_2468&0x0010'0000u)!=0u);
             const auto& g=out.ground;
             lab.set_wheel_material(surface_wheel_material);
-            const rf::V4 normal=out.wheel_normal,velocity=deck_v4(8);
+            const rf::V4 normal=out.wheel_normal,velocity=motion_400();
             const rf::V4 up{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f};
             const auto [velocity_416,speed_2652,speed_2656]=motion_speeds(out);(void)velocity_416;(void)speed_2652;
             const float balance=g.balance_2720;
@@ -6825,7 +6823,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const auto brake=gr::braking({flags_2468,g.brake_2728,t.speed_2612,t.absolute_2616,s.surface_braking_factor,
                                           {t.horizontal_forward[0],t.horizontal_forward[1],t.horizontal_forward[2]}},s.propulsion.braking);
             const auto friction=gr::slide_friction(s.slide,{state_timer_1344,normal,velocity,t.deck_x,speed_2656,wheel_hardness_2764});
-            const float drag=gr::linear_drag({flags_2468,t.absolute_2616,balance,0.f,out.reckoning_ground_normal[1]},s.drag);
+            const float drag=gr::linear_drag({flags_2468,t.absolute_2616,balance,0.f,out.update_ground_normal[1]},s.drag);
             // 82D944E8 (82D340A8, Reckoning1216): when it applies only kCollisionResponseForce (tag 15) is queued and the drag is
             // left alone; otherwise the foot / friction / brake forces and SetLinearDrag (82D340B4..4130).
             if(const auto r=skater_collision_response(out,"GroundAnimation");r&&r->applied){
@@ -6861,11 +6859,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const auto [velocity_416,speed_2652,speed_2656]=motion_speeds(out);(void)speed_2652;(void)speed_2656;
             gr::manual::Input mi;const auto& g=out.ground;
             mi.balance=g.balance_2720;mi.flipped_controls=t.control_sign;
-            mi.procedural_noise_time=host_manual_noise_time?state_timer_1344:processed_2664; // 82C04A2C Processed2664 (82DB46A4, before SetPhysicsState); HOST --host-manual-noise-time
+            mi.procedural_noise_time=host_manual_noise_time?processed_2664:state_timer_1344; // 82C04A2C Processed2664: SetPhysicsState zeroes it with Player+1344 (MEASURED)
             mi.absolute_speed=t.absolute_2616;mi.animation_noise=g.board_at_y_delta_2768;mi.timestep=lab.timestep();
             mi.braking=(flags_2468&0x2000'0000u)!=0u;mi.positive_balance_contact=(flags_2472&0x0800'0000u)!=0u;
             mi.negative_balance_contact=(flags_2472&0x0400'0000u)!=0u;mi.reversed_point_selection=(flags_2468&0x0010'0000u)!=0u;
-            mi.reference_x=out.reckoning_ground[0];mi.reference_z=out.reckoning_ground[2];mi.deck_z=t.deck_z;
+            const auto& frame=state==PS::RevertGround?out.reckoning_ground:out.update_ground; // Revert 82D43518 runs its reckoning before the manual, Slide after
+            mi.reference_x=frame[0];mi.reference_z=frame[2];mi.deck_z=t.deck_z;
             mi.velocity_frame_z=effective_anim_z_224;mi.angular_velocity_world=velocity_416;
             if(lab.full_board()){const auto trucks=lab.truck_base_translations();
                 mi.correction_point_7888={trucks[0].x,trucks[0].y,trucks[0].z,0.f};mi.correction_point_7952={trucks[1].x,trucks[1].y,trucks[1].z,0.f};}
@@ -6903,7 +6902,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const auto& surface=stock.surfaces[surface_index];
             const auto& m=stock.materials[surface_index];
             lab.set_wheel_material(ContactMaterialWords{m[0],m[1],m[2]}); // all four wheel volumes: the surface material (2552)
-            const rf::V4 normal=out.wheel_normal,velocity=deck_v4(8),angular=deck_v4(12); // Processed464 (HOST wheel normal) / 400 / 720
+            const rf::V4 normal=out.wheel_normal,velocity=motion_400(),angular=motion_720(); // Processed464 (HOST wheel normal) / 400 / 720
             const rf::V4 up{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f}; // Processed544
             const auto [velocity_416,speed_2652,speed_2656]=motion_speeds(out);(void)velocity_416;(void)speed_2652;
             sr::SlideBoardInput in;
@@ -6943,13 +6942,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             std::cout<<"REVERT tick "<<lab.ticks()<<": enter RevertGround (direction "<<revert_state.direction<<", speed 2656 "
                      <<std::get<2>(motion_speeds(out))<<")\n";
         };
+        rf::V4 animated_board_15984{0.f,0.f,1.f,0.f}; // Skeleton15984: root x animation board Z, left by the last skeleton update
+        const auto update_pump=[&](const gs::TickOutput& out){
+            if(graph)graph->update_pumping(const_cast<gs::TickOutput&>(out),deck_v4(4),deck_v4(24),animated_board_15984,state==PS::RevertGround,lab.timestep());};
         const auto revert_update=[&](const gs::TickOutput& out){ // Update 82D43518 (board part)
+            update_pump(out);
             const auto& s=*ground_settings;const auto& settings=slide_revert->revert;const float dt=lab.timestep();
             const auto t=ground_toolkit((flags_2468&0x0010'0000u)!=0u);
             const auto& g=out.ground;
             const rf::V4 up{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f}; // Processed544
             sr::RevertBoardInput in;
-            in.velocity_400=deck_v4(8);in.deck_z_96=t.deck_z;in.normal_464=out.wheel_normal;in.angular_720=deck_v4(12);
+            in.velocity_400=motion_400();in.deck_z_96=t.deck_z;in.normal_464=out.wheel_normal;in.angular_720=motion_720();
             in.anti_flip={flags_2468,g.balance_2720,t.deck_z,t.deck_x,up};
             in.pump={flags_2476,s.unintentional_pump_scalar,g.pump_acceleration /* the revert pumping of this tick */,t.mass,dt,t.forward_velocity,
                      gr::normal_threshold()};
@@ -7051,7 +7054,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // The plant launches: GetLaunchInfo (Processed400) with the start / board position override and
         // player_jumped, then the trajectory selector Launch 82D67848 + Update 82D68800.
         const auto plant_launch=[&](const gs::TickOutput& out,const rf::V4& velocity,const rf::V4& position,const rf::V4& board_position){
-            auto info=launch_info(out,deck_v4(8));
+            auto info=launch_info(out,motion_400());
             info.start_velocity=velocity;info.start_position_override=position;info.board_position_override=board_position;
             info.use_position_override=true;info.player_jumped=true;
             const auto in=selector_input(out);
@@ -7077,6 +7080,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         const auto set_state=[&](PS requested,const gs::TickOutput* out,bool teleport){
             const PS old=state;
             if(requested==old)return;
+            if(teleport)publish_motion(); // the reset deck, not the motion it had
             // ==== offboard: SetPhysicsState 82DB8540 first runs the SkateboardController branch
             // (prepare_skateboard_controller: StopController outside 500..502, else Hold / LetGo) ====
 #if defined(SKATE3_HAS_SKATER_DRIVES)
@@ -7084,6 +7088,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
             ++state_changes;
             state_timer_1344=0.f;state_2504=rf::state_value(old);category_2516=rf::state_category(old);state=requested;
+            if(graph&&(old==PS::PhysicsGround||requested==PS::PhysicsGround))graph->reset_pumping();
             if(respawn)respawn->state_count_1312=0; // ==== respawn ==== lifecycle.rs SetPhysicsState: Player1312 = 0
             if(grind&&is_grind_state(old)){ // grind Exit 82D3F430 (701: the empty 82B61BB8)
                 grind->exit(grind_board);
@@ -7094,6 +7099,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const rf::V4 normal=out?out->wheel_normal:rf::kUp; // Processed464
                     const auto v=ka::restore_velocity(known_air,*known_air_settings,ka::SelectionView::of(trajectory->selector()).prediction,normal,deck_v4(8));
                     lab.set_linear_velocity({v[0],v[1],v[2]}); // Skateboard::SetVelocity 82C04168
+                    processed_2612=rf::dot3(v,ground_toolkit((flags_2468&0x0010'0000u)!=0u).forward); // 82D35C0C..C28
                     std::cout<<"KNOWN_AIR_EXIT tick "<<lab.ticks()<<" restore velocity "<<v[0]<<','<<v[1]<<','<<v[2]<<" (index "<<known_air.trajectory_index_216<<")\n";
                 } else if(requested==PS::PhysicsGround)
                     std::cout<<"KNOWN_AIR_EXIT tick "<<lab.ticks()<<" no restore (selection "<<trajectory->selector().selection().has_value()
@@ -7450,6 +7456,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
         };
         const auto game_owner_tick=[&](const gs::TickOutput& out,auto&& place_skater,auto&& foot_ik_drive_words){
+            publish_motion(); // ProcessInput 82DB4048
             live_up_544=out.reckoning_up; // ==== nate pop ==== see published_up_544
             if(!host_processed_up&&lab.ticks()>=nate_new_from&&out.ground_reckoning_this_tick&&published_up_544)
                 const_cast<gs::TickOutput&>(out).reckoning_up=*published_up_544;
@@ -7773,6 +7780,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             grind_trick_root_11920=roots.animation_to_world; // ==== grind trick ==== Skeleton11920 before this tick's root update (GrindTrick Update 82D33820)
             const auto ground_skeleton_state=[](PS s){return s==PS::PhysicsGround||s==PS::SlideGround||s==PS::RevertGround;}; // ==== slide/revert: their update calls the same skeleton ground update ====
             const rf::SkeletonRootFrames roots_before_update=roots;const bool roots_ground=ground_skeleton_state(state); // redone after the selection below
+            const auto take_reckoning=[&](const gs::KnownAirReckoningFrames& fr){ // the Reckoning object changed inside this tick's Update
+                auto& o=const_cast<gs::TickOutput&>(out); // the caller's mutable graph output (game_owner_tick(out, ...))
+                o.reckoning_system=fr.system;o.reckoning_heading=fr.heading;
+                live_up_544=fr.up;if(host_processed_up||lab.ticks()<nate_new_from)o.reckoning_up=fr.up; // ==== nate pop ==== Processed544 keeps the previous tick's
+                o.air_spin_angle=fr.spin_angle;o.air_spin_speed=fr.spin_speed;
+                o.body_flipping=fr.body_flipping;o.flip_requested_speed=fr.flip_requested_speed;};
+            const auto place_roots_again=[&]{roots.supplied_prediction=roots.predicted_board_position;update_roots(out,false);}; // same tick, the reckoning just taken
             if(offboard&&is_offboard(state)){}
             else{if(offboard){offboard_roots_before=roots;offboard_restore_roots=true;}
                 update_roots(out,roots_ground);}
@@ -8084,6 +8098,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(offboard&&offboard_restore_roots&&is_offboard(requested)){roots=offboard_roots_before;offboard_restore_roots=false;
                     if(graph)graph->set_skeleton_root(roots.animation_to_world);}
                 const PS left=state;
+                // The graph tick ran the ground reckoning for the state this tick STARTED in; TU3 runs only the selected state's. MEASURED
+                // (research/PHYSICS_PARITY.md): one ground update too many turned the body 3 deg on the pop off a bank, 4 cm at the hips.
+                if(graph&&!host_air_reckoning_order&&(requested==PS::PhysicsAir||requested==PS::KnownAir)&&(ground_skeleton_state(left)||left==PS::GroundAnimation)){
+                    take_reckoning(graph->undo_ground_reckoning());
+                    place_roots_again();}
                 set_state(requested,&out,false);
                 // ==== nate pop ==== The ground entry: PhysicsGround's Update finishes this tick's ground reckoning (PreUpdate 82D38018's
                 // job, copied back over the live Reckoning in 82D37F38) BEFORE the ground skeleton update 82BDF530 re-derives the heading
@@ -8196,6 +8215,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }
             // Animated board target (82BDDA5C) for the hook while the state animates the board.
             profile_go.reset();profile_go.emplace(skate3::viewer::frame_profile::go_update);
+            if(state==PS::PhysicsAir){ // 82D346C0: the trajectory owner, UpdateAirStates 82D349A0, then the skeleton update on that reckoning
+                physics_air.advance(air_frame(out),launch_info(out,motion_400()),selector_input(out),
+                                    rf::V4{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f},*trajectory,*trajectory_world);
+                if(graph&&!host_air_reckoning_order){
+                    take_reckoning(graph->apply_physics_air_reckoning(known_air_call_pending?&known_air_call:nullptr,trajectory->suggested_normal(),
+                                                                      state_timer_1344,dt));
+                    known_air_call_pending=false; // done inside apply
+                    if(!physics_air.use_centre_of_mass_velocity())place_roots_again(); // 82BDDA10; the COM trajectory places its own below (82BDE600)
+                }
+            }
             std::optional<AnimationPoseFrame> world_pose;
             // (The grind states drive the hook from their own orientation / pop, below.)
             if(state!=PS::PhysicsGround&&state!=PS::KnownAir&&!is_grind_state(state)&&state!=PS::WipeoutGround&&state!=PS::Teleporting // ==== wipeout: the hook is off ====
@@ -8249,11 +8278,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(graph&&!host_air_reckoning_order){
                     const auto fr=graph->apply_known_air_reckoning(known_air_call,lab.timestep());
                     known_air_call.applied=true;known_air_call.reset_flip=known_air_call.clear_spin=false; // done inside apply
-                    auto& o=const_cast<gs::TickOutput&>(out); // the caller's mutable graph output (game_owner_tick(out, ...))
-                    o.reckoning_system=fr.system;o.reckoning_heading=fr.heading;
-                    live_up_544=fr.up;if(host_processed_up||lab.ticks()<nate_new_from)o.reckoning_up=fr.up; // ==== nate pop ==== Processed544 keeps the previous tick's
-                    o.air_spin_angle=fr.spin_angle;o.air_spin_speed=fr.spin_speed;
-                    o.body_flipping=fr.body_flipping;o.flip_requested_speed=fr.flip_requested_speed;
+                    take_reckoning(fr);
                 }
                 if(call.grind_air_adjust_activated)grind_air.active_289=grind_air.started_288; // 82D35D28
                 // 82D35D38..5E10: targeting a grind, activated and this tick's GrindAirAdjust+290 -> SkeletonController
@@ -8379,7 +8404,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             switch(state){
             case PS::PhysicsGround: // Update 82D37C88 (ground_riding.hpp; the steering prefix ran in the graph skater)
                 if(plants&&grind) // ==== plants ==== Ground 82D38430: the HandPlantManager candidate query (ground_phase.rs advance)
-                    plants->handplant.ground_query(flags_2476,flags_2480,skater_com(out)[0],deck_v4(8),out.wheel_normal /* Processed464: HOST wheel normal */,
+                    plants->handplant.ground_query(flags_2476,flags_2480,skater_com(out)[0],motion_400(),out.wheel_normal /* Processed464: HOST wheel normal */,
                                                    processed_560(out),grind->provider().primitives());
                 if(plants&&plants_trace&&(flags_2476&0x0040'0000u)!=0u){const auto& h=plants->handplant;const auto v=deck_v4(8);
                     std::cout<<"PLANTS_HP tick "<<lab.ticks()<<" normal "<<out.wheel_normal[0]<<','<<out.wheel_normal[1]<<','<<out.wheel_normal[2]<<" speed "<<rf::length(v)
@@ -8387,7 +8412,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                              <<" hint "<<h.direction_hint<<" wheels "<<wheel_count<<" flags "<<std::hex<<h.flags<<std::dec<<" phase "<<h.phase<<" candidate "<<h.candidate.has_value();
                     if(h.candidate)std::cout<<" point "<<h.candidate->point[0]<<','<<h.candidate->point[1]<<','<<h.candidate->point[2]<<" side "<<h.candidate->side;
                     std::cout<<'\n';}
-                if(ground_settings)ground_update(out,wheel_count);
+                if(ground_settings){update_pump(out);ground_update(out,wheel_count);}
                 if(plants){ // ==== plants ==== Ground 82D37F38: consume the candidate (grind_surface investigate / prepare), then 82D633B0
                     const bool had_launch=(plants->handplant.flags&0x8000'0000u)!=0u;
                     const auto surface_valid=[&](const pl::HandplantCandidate& c){
@@ -8461,7 +8486,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if((flags_2468&0x0040'0000u)!=0u){ // 82D33E30 jump branch on the edge-filtered `jump`: 82D93618
                     auto in=lab.jump_inputs(physics_mode); // AnimationProfile physics_mode
                     const auto& deck=lab.body();
-                    const rf::V4 velocity_400=deck_v4(8);
+                    const rf::V4 velocity_400=motion_400();
                     const auto put=[&](unsigned byte,float x,float y,float z){in.processed[byte/4]=std::bit_cast<std::uint32_t>(x);in.processed[byte/4+1]=std::bit_cast<std::uint32_t>(y);in.processed[byte/4+2]=std::bit_cast<std::uint32_t>(z);};
                     // Other processed-input fields remain the old HOST values.
                     // ==== manual-pulldowns ==== Processed160 / 352 are PrepareBoardToolkit 82C013F0's EFFECTIVE forward: 160 =
@@ -8473,7 +8498,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const float control_2620=(flags_2468&0x0010'0000u)!=0u?-1.f:1.f;
                     put(160,f(deck[24])*control_2620,f(deck[25])*control_2620,f(deck[26])*control_2620);
                     put(352,f(deck[24])*control_2620,f(deck[25])*control_2620,f(deck[26])*control_2620);
-                    put(400,f(deck[8]),f(deck[9]),f(deck[10]));
+                    put(400,velocity_400[0],velocity_400[1],velocity_400[2]);
                     // Processed480 <- PlayerInput1200 (the previous ground position of the ground
                     // history, on the ground under the wheels, not the deck centre) and Processed544
                     // <- Reckoning96: 82D93618's current height is (COM - 480) . 544, so these set
@@ -8554,9 +8579,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                                  <<f(lab.body()[8])<<','<<f(lab.body()[9])<<','<<f(lab.body()[10])<<" up_y "<<f(lab.body()[21])<<" | "<<out.tree<<'\n';
                 }
                 break;
-            case PS::PhysicsAir: // 82D346C0 trajectory owner (the air reckoning runs in the next graph tick)
-                physics_air.advance(air_frame(out),launch_info(out,deck_v4(8)),selector_input(out),
-                                    rf::V4{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f},*trajectory,*trajectory_world);
+            case PS::PhysicsAir: // the trajectory and reckoning ran above, before the skater placement
                 if(!host_physics_air_board){
                     // 82D349A4..34A40 (TU3 listing): on the COM trajectory (PhysicsAir+173) the skeleton update is
                     // Skeleton::UpdateKnownAir 82BDE600 at the trajectory position just stepped (82D349B0..A18 = advance's
@@ -8874,6 +8897,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
             // ==== end offboard ====
             state_timer_1344+=dt; // 82DB6120
+            animated_board_15984=rf::compose_affine(roots.animation_to_world,frame_of(drive_part_0))[2];
             // ---- PhysOut (ProcessOutput reset + the selected state's Fill) for the next tick.
             publication=gs::PhysicalPublication{};
             publication.state_16=rf::state_value(state);
@@ -9080,6 +9104,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
 #if defined(SKATE3_HAS_CHALLENGE)
                         manuals=manuals&&(!challenge_bridge||challenge_bridge->manuals_connect()); // a career challenge's rule (Own the Spot: off)
+                        if(challenge_bridge)score_feed.trick_types=challenge_bridge->trick_types(); // ==== contests ==== an air-only round
 #endif
                         score_feed.manuals_are_connectors=manuals;
                     }
@@ -9395,7 +9420,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // Push: with the game's ground owner the push is 82D948B8's tag-3 force, queued by the ground update
             // (ground_riding.hpp propulsion, deck inverse mass in 82C03718); the HOST owner keeps the velocity change.
             if(out.push_velocity){if(!ground_settings){const auto& v=*out.push_velocity;lab.add_velocity({v[0],v[1],v[2]});}++graph_pushes;}
-            if(game_owner){const skate3::viewer::frame_profile::Scope profile_owner(skate3::viewer::frame_profile::game_owner);game_owner_tick(out,place_skater,foot_ik_drive_words);return;}
+            if(game_owner){const skate3::viewer::frame_profile::Scope profile_owner(skate3::viewer::frame_profile::game_owner);game_owner_tick(out,place_skater,foot_ik_drive_words);
+                if(graph){graph->steer_selected_state(out,state==PS::PhysicsGround?gs::PhysicalPhase::ground:state==PS::SlideGround?gs::PhysicalPhase::slide:gs::PhysicalPhase::air);
+                    truck_targets_applied=out.truck_targets;}
+                return;}
             // ---- HOST owner (--host-air-owner) ----
             // ProcessAnimAttributes jump subset: PrepareJump opens the takeoff
             // (angular-only hook follows the animated board), `jump` launches.
@@ -9534,6 +9562,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             {bool simulated=false;for(const auto& g:party_ghosts)if(g.sim)simulated=true; // ==== Party Play ==== a simulated waiting player's parts as they are now
              if(simulated)party_set_shapes();}
 #endif
+            if(tu3_probe.on())tu3_probe.before(lab,rf::state_value(state),truck_targets_applied);
             {const skate3::viewer::frame_profile::Scope tick_scope(skate3::viewer::frame_profile::lab_tick);lab.tick(world);}
 #if defined(SKATE3_HAS_SKATER_DRIVES)
             if(wipeout_trace&&lab.skater()){ // ==== bail physics ==== after the solve: the skater's mass centre, speed, spin and energy, and the contact rows that pushed hardest
@@ -9554,6 +9583,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<" rows "<<solved.rows.size();for(std::size_t i=0;i<order.size()&&i<6;++i)std::cout<<' '<<name(order[i].second.first)<<'/'<<name(order[i].second.second)<<'='<<pushes[order[i].second].first<<'x'<<pushes[order[i].second].second;
                     std::cout<<'\n';}}
 #endif
+            if(tu3_probe.on())tu3_probe.after(lab);
+            publish_motion(); // for what reads it before the next tick's ProcessInput
 #if defined(SKATE3_HAS_MISSIONS)&&defined(SKATE3_HAS_SKATER_DRIVES)
             if(!party_ghosts.empty()&&wipeout&&lab.skater()){ // ==== Party Play ==== a hit knocks a waiting player over; the knocked ones fall (party_ghost_body.hpp)
                 const auto& ws=wipeout->s;const auto& solved=lab.solved_contacts();
@@ -9703,7 +9734,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     telemetry.off_board=t.off_board;telemetry.on_ground=t.on_ground;telemetry.grinding=t.grinding;telemetry.manualing=t.manualing;telemetry.nose_manual=t.nose_manual;
                     telemetry.manual_length=t.manual_length;telemetry.manual_time=t.manual_time;telemetry.grind_length=t.grind_length;telemetry.current_spin_degrees=t.current_spin_degrees;
                     telemetry.grind_finished_length=t.grind_finished_length;telemetry.sequence_points=t.sequence_points;
-                    telemetry.air_finished=t.air_finished;telemetry.air_spin_degrees=t.air_spin_degrees;telemetry.air_height=t.air_height;telemetry.air_body_flips=t.air_body_flips;
+                    telemetry.sequence_ended=t.sequence_ended;telemetry.sequence_wiped=t.sequence_wiped;telemetry.sequence_marker=t.sequence_marker;telemetry.sequence_tricks=t.sequence_tricks;telemetry.sequence_types=t.sequence_types;telemetry.sequence_grind=t.sequence_grind;
+                    telemetry.air_finished=t.air_finished;telemetry.air_spin_degrees=t.air_spin_degrees;telemetry.air_height=t.air_height;telemetry.air_body_flips=t.air_body_flips;telemetry.air_distance=t.air_distance;telemetry.air_wiped=t.air_wiped;
                 }
                 { // ==== mission DMOs ==== the active challenge's placed retail props (tDMOData of its missions.big group; private/missions/mission-dmos.tsv
                   // from tools/mission_data/export_mission_dmos.py; research/MISSION_DMOS.md). PROVISIONAL scope: present while the challenge is active.
@@ -9758,10 +9790,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 // bank names him (spch_speech.hpp pick_named), from his recipe name, else his standings name
                                 if(!cast&&samples.empty()&&line.param<-100){
                                     const int pro=-100-line.param;std::string who=challenge_bridge->hud_name(pro);
-                                    if(const auto* speech_mission=mission_host?mission_host->active_mission():nullptr)
-                                        if(const auto speech_models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(speech_mission->id));speech_models!=mission_opponent_models.end())
-                                            if(const auto speech_entry=challenge_bridge->competitor_index(pro);speech_entry&&static_cast<std::size_t>(*speech_entry)<speech_models->second.size()&&!speech_models->second[static_cast<std::size_t>(*speech_entry)].empty())
-                                                who=speech_models->second[static_cast<std::size_t>(*speech_entry)].stem().string();
+                                    if(const auto speech_record=challenge_bridge->ai_character(pro))
+                                        if(const auto speech_model=mission_opponent_models.find(*speech_record);speech_model!=mission_opponent_models.end())
+                                            who=speech_model->second.stem().string();
                                     samples=found->second->pick_named(line.id,line.character,who,spch_random);}
                                 // a speaker who is not in the main cast bank is a living-world voice (TU3 PlayLivingWorldMissionSpeech 824AB590:
                                 // the character's aud_pedestrian class decides; here the bank that has the speaker's sentence)
@@ -9807,6 +9838,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             challenge_speech->update(challenge_speech_clock,menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
                             if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
                     }
+                    // ==== contests ==== the challenge's DMO operations on the open world's own props, before its own props come (world_dmos.hpp)
+                    // shortcut: props the player dropped himself stay (TU3 hides those too); park them when the drop list can hold hidden ones
+                    if(challenge_bridge)for(const auto& request:challenge_bridge->take_dmo_requests()){
+                        const auto stem=options.map.stem().string();if(world_dmos::stem!=stem)continue;
+                        auto& live=dropper_live::drops[stem];std::set<std::uint64_t> gone;
+                        if(request.undo)world_dmos::undo_operations(world_dmos::locators);
+                        for(const auto& [type,volume]:request.operations)
+                            for(const auto id:world_dmos::run_operation(world_dmos::locators,type,[&v=*volume](const std::array<float,3>& p){return v.overlaps(p,p,.1f,0.f,0.f);},[&](const world_dmos::Locator& l){
+                                for(const auto& p:live)if(p.locator==l.id)return world_spawner::rows_of({p.name,p.at,p.yaw,p.rot,p.body,p.locator});
+                                return l.rows;}))gone.insert(id);
+                        std::erase_if(live,[&](const dropper_live::Drop& d){return d.locator&&gone.contains(d.locator);});
+                        if(!gone.empty())dropper_live::rebuild(viewer,stem,nullptr,true);
+                        std::cout<<"WORLD_DMOS challenge operations "<<(request.undo?"undone":std::to_string(request.operations.size())+" run")<<": "<<gone.size()<<" live prop(s) removed, "
+                                 <<std::count_if(world_dmos::locators.begin(),world_dmos::locators.end(),[](const auto& l){return l.disabled;})<<" locator(s) cleared away"<<std::endl;}
                     { // ==== career story ==== the challenge's hulls: its own groups from the accept to its end (TU3 loads them in
                       // wait_for_assetload), a contest round's props between the graph's Load / UnloadAdditionalChallengeHull
                         if(challenge_bridge)for(auto& [group,load]:challenge_bridge->take_hull_requests()){
@@ -9937,7 +9982,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     for(const int landed:lw_system->take_rider_landings())if(challenge_bridge&&challenge_bridge->running())challenge_bridge->rider_landed(landed); // ==== career story ==== the score model lands with the rider
                     if(challenge_bridge&&challenge_bridge->running()&&active&&!follow){
                         if(rider_accepts!=mission_host->accepts()){rider_accepts=mission_host->accepts();
-                            lw_system->stop_riders();challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();
+                            lw_system->stop_riders();challenge_bridge->clear_riders();race_routes.reset();rider_lines.reset();rider_failed.clear();
                             if(options.game_big_dir)try{rider_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception&){}
                             if(rider_lines)std::cout<<"CHALLENGE_RIDER "<<active->id<<": "<<rider_lines->routes.size()<<" AI path chain(s), "<<active->start_slots.size()<<" start slot(s)"<<std::endl;}
                         for(auto& teleport:challenge_bridge->take_ai_teleports())rider_places[teleport.id]=std::move(teleport);
@@ -9947,9 +9992,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 const auto& chain=rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()];
                                 std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
                                 std::optional<std::array<float,16>> slot;if(static_cast<std::size_t>(id)<active->start_slots.size())slot=active->start_slots[static_cast<std::size_t>(id)];
-                                std::filesystem::path own_model; // ==== career story ==== the competitor's own character (AI slot id = Competitors index + 1)
-                                if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
-                                   models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];
+                                std::filesystem::path own_model; // ==== career story ==== the competitor's own character
+                                if(const auto record=challenge_bridge->ai_character(id)){
+                                    if(!challenge_bridge->character_exists(*record)){rider_failed.insert(id); // ==== mission characters ==== (alex_chalmers)
+                                        std::cout<<"CHALLENGE_RIDER "<<id<<": no ai_characters record is named "<<*record<<", TU3 loads no character for him: nobody rides"<<std::endl;continue;}
+                                    if(const auto model=mission_opponent_models.find(*record);model!=mission_opponent_models.end())own_model=model->second;
+                                    else std::cout<<"CHALLENGE_RIDER "<<id<<": "<<*record<<" is not loaded in this scene, an ambient skater rides for him"<<std::endl;}
                                 if(own_model.empty())if(const auto mate=challenge_bridge->teammate_index(id)){ // a teammate: his own skater (the chooser's pick for that place, else roster order)
                                     std::size_t roster=static_cast<std::size_t>(*mate);
                                     if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
@@ -9975,7 +10023,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                         const auto head=lw::sample_path(rider_lines->lines.paths[rider_lines->routes[k].front()],0.f).position;
                                         const float dx=head[0]-spot[12],dy=head[1]-spot[13],dz=head[2]-spot[14],d=dx*dx+dy*dy+dz*dz;
                                         if(d<best_d){best_d=d;best=k;}}
-                                    std::vector<const lw::AiPath*> route;for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
+                                    std::vector<const lw::AiPath*> route;
+                                    if(!challenge_bridge->race_points("SplitTimeTriggers").empty()){ // ==== races ==== TU3's path choice (race_routes.hpp)
+                                        if(!race_routes)race_routes.emplace(*rider_lines,static_cast<std::uint32_t>(lab.ticks()));
+                                        route=race_routes->plan(id,{spot[12],spot[13],spot[14]},{spot[8],spot[9],spot[10]});
+                                    }else for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
                                     // ==== career story ==== a CONTEST rider rides on when his line ends (npc-animation-review.md finding 3:
                                     // riders on a one-path chain rode about 20 s and stood still for the rest of the 90 s round): the route
                                     // goes on with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's
@@ -9991,9 +10043,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                                 if(gap<nearest){nearest=gap;next=&p;}}
                                             if(!next)break;
                                             route.push_back(next);route_seconds+=next->seconds();}}
+                                    // ==== contests ==== the ride the bridge scores him by (contest_ai.hpp), when the round has recorded lines
+                                    const auto ride=challenge_bridge->contest_ride(id),last_ride=std::exchange(rider_rides[id],ride);
+                                    if(ride){route.clear();for(const auto& piece:ride->route)route.push_back(&piece);}
                                     std::filesystem::path own_model;
-                                    if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
-                                       models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];
+                                    if(const auto record=challenge_bridge->ai_character(id))
+                                        if(const auto model=mission_opponent_models.find(*record);model!=mission_opponent_models.end())own_model=model->second;
                                 if(own_model.empty())if(const auto mate=challenge_bridge->teammate_index(id)){ // a teammate: his own skater (the chooser's pick for that place, else roster order)
                                     std::size_t roster=static_cast<std::size_t>(*mate);
                                     if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
@@ -10004,24 +10059,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 }else std::cout<<"CHALLENGE_RIDER "<<id<<": locator "<<place->second.locator<<" is not in the challenge's group"<<std::endl;
                                 rider_places.erase(place);}
                             lw_system->pin_rider(id,challenge_bridge->pinned(id)||!challenge_bridge->path_started(id));
-                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]},lw_system->rider_seconds_left(id));
+                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]});
                         }
-                        // ==== career story ==== the player's time to finish, in the riders' measure (HOST: retail's race manager estimates
-                        // it from the racer's gate progress, not traced): the recorded seconds left on the longest AI chain from the
-                        // node nearest the player (the riders' rider_seconds_left is the same measure on their own chains).
-                        if(rider_lines&&!rider_lines->routes.empty()){
-                            const auto& chain=rider_lines->routes.front();
-                            float best=std::numeric_limits<float>::max(),left=0.f;
-                            for(std::size_t k=0;k<chain.size();++k){
-                                const auto& path=rider_lines->lines.paths[chain[k]];
-                                float after=0.f;for(std::size_t j=k+1;j<chain.size();++j)after+=rider_lines->lines.paths[chain[j]].seconds();
-                                for(std::size_t i=0;i<path.nodes.size()&&i<path.time.size();++i){
-                                    const auto& q=path.nodes[i].position;
-                                    const float dx=q[0]-player_at[0],dy=q[1]-player_at[1],dz=q[2]-player_at[2],d=dx*dx+dy*dy+dz*dz;
-                                    if(d<best){best=d;left=path.seconds()-path.time[i]+after;}}}
-                            challenge_bridge->set_player_eta(left);
-                        }
-                    }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();rider_lines.reset();rider_accepts=~0ull;}
+                    }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();race_routes.reset();rider_lines.reset();rider_accepts=~0ull;}
 #endif
                 }
                 { // ==== skate.Park ==== the park's teleporters (block E -> 8286D6E8) whenever the park's slots change (load, edit, reload)
@@ -11837,6 +11877,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                      <<" (Actor::Teleport -> Teleporting 702 -> "<<(on_board?"100":"500")<<")\n";
             return true;
         };
+        // The spot the local skater is on, for what puts him back there: the deck's pose; on foot his own (the board hangs from his hand); once
+        // a fall has thrown him off it, the ground under him (past 30 m the board is hidden 1000 m above him, local_skater: Edit Skater's way
+        // back came out in the sky).
+        const auto skater_spot=[&]()->std::array<std::array<float,4>,4>{
+            if(rf::state_category(state)==500u&&marker_offboard_82591E30)return marker_offboard_82591E30->transform;
+            auto spot=obo::board_pose::body_matrix(lab.body());
+            if(const auto who=local_skater(lab);who.away){
+                spot[2]=roots.animation_to_world[2];
+                for(unsigned c=0;c<3;++c)spot[3][c]=who.position[c];
+                const rf::V4 body{spot[3][0],spot[3][1]+.9f,spot[3][2],0.f}; // his centre of mass, over the floor he lies on (his "feet" are under it)
+                if(trajectory_world)if(const auto hit=trajectory_world->thin_line_hit(body,{body[0],body[1]-500.f,body[2],0.f}))spot[3][1]=hit->position[1]+.1f;}
+            return spot;};
         if(arrival_teleport&&!location_teleport(*arrival_teleport,arrival_teleport_on_board))std::cout<<"WORLD location teleport: no game owner systems, the HOST drop stays\n";
         if(!marker_preset&&!scene_picker&&session.kept_marker&&last_position_same_map(session.kept_marker->map,options.map)){ // ==== session marker ==== (FreePlaySession::kept_marker)
             const auto& k=*session.kept_marker;
@@ -12122,6 +12174,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         double pad_clock=0.;   // the held / plain clock: seconds since its last read
         bool pad_sim_held=true; // the last frame ran no game ticks by design (held: menus, pause, picker, debug camera)
         struct PadReadCount{std::chrono::steady_clock::time_point since{};std::uint64_t reads=0,frames=0,ticks=0;} pad_read_count; // --pad-trace
+        bool pad_typing=false; // ==== text entry ==== a keyboard-driven pad's keys belong to the text being typed
         std::uint64_t pad_reads=0;WORD pad_trace_menu_buttons=0; // --pad-trace: this scene's reads; the menus' buttons last frame (PAD_MENU)
         const bool pad_reads_per_tick=pad_poll_hz==playtest_config::default_pad_poll_hz;
         // ==== controllers ==== the pad manager polls XInput as this loop did (XInputGetState on an empty slot costs ~0.2 ms of
@@ -12245,6 +12298,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(read){
                     const double since=pad_read_at?std::chrono::duration<double>(now-*pad_read_at).count():raw_frame_seconds;
                     g_pads->poll(pad_read,since); // the mappers' smoothing and the config file check run in read time
+                    // ==== text entry ==== a keyboard-driven pad holds nothing while a name or a code is typed (X is its A), nor after it
+                    // until its keys are let go (Enter, which accepts the text, is its Start)
+                    for(std::size_t slot=0;slot<pad_read.size();++slot)
+                        if(pad_read[slot]&&g_pads->slot_source(slot).starts_with("Keyboard")){
+                            if(menu&&menu->typing())pad_typing=true;else if(!pad_read[slot]->pad.buttons)pad_typing=false;
+                            if(pad_typing)pad_read[slot]->pad={};}
                     if(!clock_read)pad_clock=0.; // a tick's (or every frame's) read: the held clock counts from here
                     pad_read_at=now;++pad_reads;
                 }
@@ -12931,7 +12990,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(leave_now||(party->finished()&&(party_after_end=="exit"||party_after_end=="settings"))){
                         carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                         MapTravelRequest back{};back.map=options.map;back.party_play=false;
-                        {std::ostringstream at;at<<f(lab.body()[4])<<','<<f(lab.body()[5])<<','<<f(lab.body()[6]);back.spawn_at=at.str();back.skate_with=true;}
+                        {const auto spot=skater_spot();std::ostringstream at;at<<spot[3][0]<<','<<spot[3][1]<<','<<spot[3][2];back.spawn_at=at.str();back.skate_with=true;}
                         back.party_settings=party_after_end=="settings";
                         std::cout<<"PARTY_PLAY leaving ("<<party_after_end<<")\n";
                         menu->set_trick_display_hidden(false);if(auto* abd=menu->hud_abd_screen())abd->show(false); // the carried menu's HUD as the free world has it
@@ -13527,14 +13586,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
                 mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),end_screen_input_consumed?std::string_view{}:std::string_view(signup_action),end_screen_input_consumed);
                 if(mission_host->take_park_teleport())if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))std::cout<<"TELEPORT park: no game owner systems\n";
-                if(const auto* accepted=mission_host->active_mission();accepted&&mission_host->accepts()!=mission_spawn_accepts&&here_world&&here_world->skate_park&&!accepted->world.empty()){
+                if(const auto* accepted=mission_host->active_mission();accepted&&mission_host->accepts()!=mission_spawn_accepts&&here_world&&!accepted->world.empty()
+                   &&(here_world->skate_park||(!accepted->signup_district.empty()&&accepted->district!=mission_host->active_district()))){
                     // ==== career chain ==== a challenge plays in its own World (challenges.World; objectives_shared / tutorials wait_for_assetload
                     // -> ChallengeAsset.ActivateChallengeAssetLoadScreen loads its assets behind a transition, RECOVERED handlers): the park
                     // tutorials are dist_startpark_tutorialsignup (startpark_tutorialsignup.park) while both Start Park teleports exit into
                     // dist_startpark_progression (RECOVERED world key 70366B8AEE681F34). Another .park layout: reload as that world and start
                     // the challenge on arrival (INFERRED presentation: a map reload in place of the asset-load transition).
                     const auto* want=worlds.find(accepted->world);
-                    if(want&&want->skate_park&&want->park!=here_world->park){
+                    if(want&&want->skate_park&&want->park!=here_world->park){ // (the Stadium contest: signed up for in University)
                         const auto map=mission_host->district_map(accepted->district);
                         if(!map.empty()&&viewer::map_available(map,options.game_big_dir)){
                             std::cout<<"MISSION_ENTRY "<<accepted->id<<" plays in "<<accepted->world<<" ("<<want->park<<"): switching from "<<here_world->world<<std::endl;
@@ -13709,7 +13769,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool yes_no=popup->yes_no;
                         menu->show_park_popup(popup->description,yes_no?std::vector<std::string>{"ID_COMMON_NO","ID_COMMON_YES"}:std::vector<std::string>{"ID_COMMON_CONTINUE"},0,
                             [yes_no](int choice){if(retail_career)retail_career->popup_closed(yes_no,choice==1);},popup->title.empty()?std::string("ID_COMMON_WARNING_TITLE"):popup->title);}
-                    career_story_save_team(*retail_career);
                     career_story_save_discovery(*retail_career);
                     for(const auto& u:retail_career->take_unlocks()){ // UnlockablesBackEndCore::Unlock(category, FNV-1(name), false) 82503C30
                         const auto hash=assets::native_unlock_name_hash(u.name);
@@ -13727,6 +13786,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // dialog is the graph's own pause and its answer is a message, so the graph keeps running under it.
                     // ==== career story ==== the object dropper is not a pause: a challenge's objectives drive the dropper (DIY Skate Park's
                     // "Open the Park Editor" completes inside it and its next objective opens New Object; diy-park-report.md)
+                    if(graph)challenge_bridge->player_regular=graph->natural_checkpoint_stance()==1; // ==== mission characters ==== (Goofy vs Regular)
                     if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),static_cast<float>(frame_seconds));
                     while(const auto message=challenge_bridge->take_central()){ // HUD2.Show*CentralMessage (eMessageColour Red 1; eMessageAudioHook Fail 1, Success 2, Owned 3)
                         if(menu&&menu->hud_central_screen()&&!message->key.empty()){
@@ -13860,12 +13920,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(menu)if(auto* dpo=menu->contest_dpo_screen()){
                     std::optional<assets::DpoHudModel> model;
                     if(challenge_bridge){challenge_bridge->dpo_movie=true;if(challenge_bridge->running())model=challenge_bridge->dpo_model();}
-                    if(model&&!model->title.empty()&&!model->title.starts_with('#'))if(const auto text=menu->localize(model->title)){
+                    for(assets::DpoBox* box:{static_cast<assets::DpoBox*>(model?&*model:nullptr),model&&model->other?&*model->other:nullptr})
+                    if(box&&!box->title.empty()&&!box->title.starts_with('#'))if(const auto text=menu->localize(box->title)){
                         std::string utf8="#";for(const char16_t c:*text){
                             if(c<0x80)utf8.push_back(static_cast<char>(c));
                             else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
                             else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}
-                        model->title=std::move(utf8);}
+                        box->title=std::move(utf8);}
                     dpo->set(std::move(model));}
 #endif
                 if(const auto left=mission_host->follow_remaining();left&&!timer_logged){timer_logged=true;std::cout<<"MISSION_TIMER countdown started at presented frame "<<viewer.presented_frames()<<" (hud2/hudtimer "<<(menu&&menu->hud_timer_screen()?menu->hud_timer_screen()->describe():std::string("not loaded"))<<")"<<'\n';}
@@ -14610,7 +14671,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // (ApplyPlayerAttributes(0)) with no world reload and no teleport: the career goes on where the Free Play skater is.
                     // HOST: the port travels (a load); the arrival takes this spot and this map, no longer the spot Free Play was
                     // entered from (user, 2026-11-20: "it should just have you where you were at").
-                    if(!scene_picker){session.career_transform=obo::board_pose::body_matrix(lab.body());if(!options.map.empty())session.career_map=options.map;
+                    if(!scene_picker){session.career_transform=skater_spot();if(!options.map.empty())session.career_map=options.map;
                         const auto& t=*session.career_transform;std::cout<<"FREEPLAY_RESUME_CAREER here: "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<" on "<<session.career_map.string()<<'\n';}
                     session.active=false;session.recipe="player";session.regular_stance.reset();
                     MapTravelRequest request;request.resume_career=true;
@@ -14623,7 +14684,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // the map path only names it); backing out of the screen's top level returns to the saved map with the crossbar up (FadeComplete 0x82618EF0 pops
                 // to the pause menu). HOST: TU3 keeps the world loaded and draws the stage over it, the port travels (a load each way).
                 if(!scene_picker&&menu->take_trick_guide_enter()){
-                    session.picker_transform=obo::board_pose::body_matrix(lab.body());
+                    session.picker_transform=skater_spot();
                     carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                     MapTravelRequest to{};to.map="private/TrickGuide.skate";to.scene=true;to.trick_guide=true;next_map=to;carried_loader=std::move(menu);
                     std::cout<<"TRICK_GUIDE entering the trick guide stage\n";break;
@@ -14639,7 +14700,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // world paused: TU3 827064D8 pops the picker (FE state 62) and the crossbar under it re-enters over the world the set was loaded over.
                 static const std::filesystem::path cas_map="private/cas/CreateSkater.skate";
                 if(!scene_picker&&menu->in_spawn_skater()&&cas_set_ready(options.game_big_dir)){
-                    session.picker_transform=obo::board_pose::body_matrix(lab.body());
+                    session.picker_transform=skater_spot();
                     if(!session.active){session.career_map=options.map;session.career_character=character_model;session.career_transform=session.picker_transform;}
                     carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                     MapTravelRequest to_scene{};to_scene.map=cas_map;to_scene.scene=true;next_map=to_scene;carried_loader=std::move(menu);
@@ -14730,7 +14791,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::filesystem::path model;
                     if(row>=0&&static_cast<std::size_t>(row)<m.rows.size()&&!m.rows[static_cast<std::size_t>(row)].header)
                         model=call_skater_model(m.rows[static_cast<std::size_t>(row)].recipe,menu->call_skater_slot(m.rows[static_cast<std::size_t>(row)].recipe),options.game_big_dir);
-                    session.picker_transform=obo::board_pose::body_matrix(lab.body());
+                    session.picker_transform=skater_spot();
                     if(!session.active){session.career_map=options.map;session.career_character=character_model;session.career_transform=session.picker_transform;}
                     carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                     MapTravelRequest to_scene{};to_scene.map=cas_map;to_scene.scene=true;to_scene.call_skater=true;to_scene.character=model;to_scene.scene_row=model.empty()?-1:row;
@@ -14780,7 +14841,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 surface_wheel_material={ground_settings->wheel_material[0],ground_settings->wheel_material[1],ground_settings->wheel_material[2]};}}
                         std::cout<<"PLAY_MODE "<<modes[physics_mode]<<" (in place: the mode's settings read again, no reload)\n";
                     }else{
-                    const auto& d=lab.body();std::ostringstream at;at<<f(d[4])<<','<<f(d[5])<<','<<f(d[6]);
+                    const auto spot=skater_spot();std::ostringstream at;at<<spot[3][0]<<','<<spot[3][1]<<','<<spot[3][2];
                     carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                     MapTravelRequest request{};request.physics_mode=modes[static_cast<std::size_t>(play_mode)];request.spawn_at=at.str();
                     next_map=request;carried_loader=std::move(menu);
@@ -14816,7 +14877,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // ground there), as the Free Play picker, Call Skater and Swap Skater keep it on their way to the set (user 2026-11-29:
                         // "closing edit skater doesnt take me back to where i was in the map"). Not from inside the set (the body there is the set's).
                         if(!scene_picker){
-                            session.picker_transform=obo::board_pose::body_matrix(lab.body());
+                            session.picker_transform=skater_spot();
                             // ==== Edit Skater return ==== (user 2026-12-09: "another bug that can still happen is spawning in the sky after
                             // exiting edit skater") the spot is put on the ground HERE, by the same ray as the way back (0.75 m up, 500 m
                             // down, + 0.15 m), where the world's collision around the player is surely in: the way back's ray runs on the
@@ -14973,7 +15034,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     static std::uint64_t completions_seen=mission_host->completions();static bool autosave_due=false;static float quiet=0.f;
                     if(mission_host->completions()!=completions_seen){completions_seen=mission_host->completions();autosave_due=true;quiet=0.f;}
                     if(autosave_due){
-                        const bool screens=menu->end_challenge_active()||menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active();
+                        bool screens=menu->end_challenge_active()||menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active();
+#if defined(SKATE3_HAS_CHALLENGE)
+                        screens=screens||(retail_career&&retail_career->progression().busy());
+#endif
                         quiet=screens?0.f:quiet+static_cast<float>(frame_seconds);
                         if(quiet>=0.5f){
                             autosave_due=false;
@@ -14983,6 +15047,24 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         }
                     }
                 }
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(mission_host&&mission_host->retail_career()){ // ==== career story ==== a completion's reward summary, then the career into SKATER.P (career_profile.hpp)
+                    if(!mission_host->accepted_career_results().empty()){
+                        auto& p=retail_career->progression();auto& paid=p.tracker; // what the completion paid and unlocked (RewardTracker's transient part)
+                        assets::RewardSummaryModel model;
+                        model.owned_reward=paid.sales_owned;model.killed_reward=paid.sales_killed;
+                        model.total_before=static_cast<std::uint32_t>(p.rewards[0]+p.rewards[1]+p.rewards[2]+p.rewards[3]-paid.sales_owned-paid.sales_killed);
+                        for(const auto& tab:p.reward_tabs(paid.last)){
+                            assets::RewardSummaryModel::Tab shown;shown.id=tab.id;shown.name=tab.hal;shown.list=tab.list;
+                            for(const auto& item:tab.rewards){shown.items.push_back(item.hal);shown.icons.push_back(item.icon);shown.online.push_back(item.online);}
+                            std::cout<<"REWARDS tab "<<tab.id<<' '<<tab.hal<<": "<<tab.rewards.size()<<" unlock(s)"<<std::endl;
+                            model.tabs.push_back(std::move(shown));}
+                        p.reward_summary_done(); // FERewardSummary's OnLeave clears the transient list and the accumulators
+                        if(model.owned_reward||model.killed_reward||!model.tabs.empty())reward_pending=model;
+                        mission_host->clear_accepted_career_results();}
+                    career_story_store(*retail_career);
+                }else
+#endif
                 if(mission_host&&!career_names().empty()){ // ==== saves ==== the port's career progress into SKATER.P whenever it changes (career_save.hpp)
                     static std::optional<missions::CareerProgression::Snapshot> career_written;
                     const auto same=[](const auto& a,const auto& b){return a.available==b.available&&a.completed==b.completed&&a.actions==b.actions&&a.fired==b.fired;};
@@ -15004,18 +15086,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             model.total_before = static_cast<std::uint32_t>(before.total_board_sales());
                             model.owned_reward = after.board_sales_first_completion - before.board_sales_first_completion;
                             model.killed_reward = after.board_sales_tier1_upgrade - before.board_sales_tier1_upgrade;
-#if defined(SKATE3_HAS_CHALLENGE)
-                            if (retail_career && mission_host->retail_career()) { // ==== career story ==== what the completion unlocked (RewardTracker's transient list), in the overlay's tabs
-                                auto& tracker_owner = retail_career->progression();
-                                for (const auto& tab : tracker_owner.reward_tabs(tracker_owner.tracker.last)) {
-                                    assets::RewardSummaryModel::Tab shown; shown.id = tab.id; shown.name = tab.hal; shown.list = tab.list;
-                                    for (const auto& item : tab.rewards) { shown.items.push_back(item.hal); shown.icons.push_back(item.icon); shown.online.push_back(item.online); }
-                                    std::cout << "REWARDS tab " << tab.id << ' ' << tab.hal << ": " << tab.rewards.size() << " unlock(s)" << std::endl;
-                                    model.tabs.push_back(std::move(shown));
-                                }
-                                tracker_owner.reward_summary_done(); // FERewardSummary's OnLeave clears the transient list and the accumulators
-                            }
-#endif
                             if (model.owned_reward || model.killed_reward || !model.tabs.empty()) reward_pending = model;
                         }
                         rewards_fed=true;
@@ -15042,7 +15112,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
                 if(menu->park_edit_finished()){ // ==== skate.Park editor ==== closed with changes: reload the park in place with its layout
                     std::string joined;for(const auto& r:lw_skate_with)joined+=(joined.empty()?"":",")+r;
-                    const auto& d=lab.body();std::ostringstream at;at<<f(d[4])<<','<<f(d[5])<<','<<f(d[6]);
+                    const auto spot=skater_spot();std::ostringstream at;at<<spot[3][0]<<','<<spot[3][1]<<','<<spot[3][2];
                     carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                     MapTravelRequest request{};request.skate_with=true;request.skate_with_list=joined;request.spawn_at=at.str();
                     next_map=request;carried_loader=std::move(menu);
@@ -15095,7 +15165,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(called.dismissed>=0){const auto& r=called.rows.at(static_cast<std::size_t>(called.dismissed));list.erase(std::remove(list.begin(),list.end(),r.recipe),list.end());}
                     called.chosen=called.dismissed=-1;
                     std::string joined;for(const auto& r:list)joined+=(joined.empty()?"":",")+r;
-                    const auto& d=lab.body();std::ostringstream at;at<<f(d[4])<<','<<f(d[5])<<','<<f(d[6]);
+                    const auto spot=skater_spot();std::ostringstream at;at<<spot[3][0]<<','<<spot[3][1]<<','<<spot[3][2];
                     carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                     MapTravelRequest request{};request.skate_with=true;request.skate_with_list=joined;request.spawn_at=at.str();
                     next_map=request;carried_loader=std::move(menu);
@@ -15161,7 +15231,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== worlds ==== a walk-in teleport the player signed up for (the `teleports` challenges: University <-> Stadium / PCU Training
                 // / skate.School, Downtown <-> Downtown park, Industrial <-> Team HQ, skate.School "Back to the top"): the exit world at the
                 // exit locator. TU3: Teleport.ToWorldFileLocation 82D5C8F0 -> TeleportLocalToWorldLocation (a load when the world differs).
-                if(mission_host)if(const auto id=mission_host->take_teleport_request();!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
+                // First its question (graph `teleport`, wait_for_confirmation: Popup.ShowYesNoPopup(self.Title, 'ID_PAUSEMENU_CONFIRM'),
+                // No is the default; 'hudyes' travels, 'hudno' waits again). RECOVERED
+                static std::string teleport_confirmed;
+                if(mission_host&&menu&&menu->has_park_popup())if(const auto asked=mission_host->take_teleport_request();!asked.empty())if(const auto* exit=mission_host->teleport_exit(asked))
+                    menu->show_park_popup("ID_PAUSEMENU_CONFIRM",{"ID_COMMON_NO","ID_COMMON_YES"},0,[asked](int choice){if(choice==1)teleport_confirmed=asked;},exit->title_id);
+                if(mission_host)if(const auto id=teleport_confirmed.empty()?mission_host->take_teleport_request():std::exchange(teleport_confirmed,{});!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
                     const auto& t=exit->transform;const float yaw=viewer::host::MissionHost::locator_yaw(t);
                     if(!viewer::host::MissionHost::iequals(exit->stream,mission_host->active_district())){
                         const auto map=worlds.map(exit->world);
@@ -16386,8 +16461,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(open&&!editing){ // OnEnter 825C79E0 (entry_exit.md 2): the start spot ring (82515A38, object_dropper, lenient), the skater
                     // unspawned (cMsgUnspawnPlayer: not drawn while editing), the start marker piece at the park start matrix, the options
                     // | 0xC0 (snap + collision on), then G.Enter 0x8288B708 (pos = skater + (0, 1, 0), start spot, park volumes).
-                    const auto& d=lab.body();
-                    const assets::GodHandVec3 pos{f(d[4]),f(d[5]),f(d[6])},facing{f(d[24]),f(d[25]),f(d[26])};
+                    const auto spot=skater_spot();
+                    const assets::GodHandVec3 pos{spot[3][0],spot[3][1],spot[3][2]},facing{spot[2][0],spot[2][1],spot[2][2]};
                     assets::GodHandEnterParams enter;enter.start={pos[0],pos[1]+1.f,pos[2]};
                     if(const auto* db=park_session::database(options.game_big_dir))
                         enter.saved_eye=park_editor::start_spot(viewer.collision(),park_editor::start_ring(*db,0xF1A085A8C2D3F551ull),pos,facing,false);
@@ -16419,6 +16494,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     viewer.set_park_labels({});      // and the ribbon labels (0x82869488, drawn inside the same gate)
                     viewer::marker::Mark m=rf::kIdentity;for(unsigned c=0;c<4;++c)m[c]={marker[4*c],marker[4*c+1],marker[4*c+2],c==3?1.f:0.f};
                     (void)session_marker.tick(true,false,m,true); // cMsgSetSessionMarker (force: VerifyPosition skipped)
+                    marker_return=MarkerReturn{m,0u,true};
                     // E.OnLeave 825C8278 (entry_exit.md 3.6, RECOVERED): cMsgSpawnPlayerAtPosition 0x04AE9407 with E+624 -> PlayerUI 82899730 ->
                     // SkaterManager::OnCommand 82597A70 case 3: AdjustSpawnPosition 82598428 (0.75 m up, 500 m down, hit + 0.15 m), SpawnPlayer
                     // 82598748: a new skater ON BOARD, state 100, FootForward 0 (the Actor ctor clears +0x754). HOST: through the respawn reply.
@@ -17408,6 +17484,7 @@ static int deck_viewer_main(int argc,char** argv){
     SetUnhandledExceptionFilter([](EXCEPTION_POINTERS*)->LONG{if(const HWND c=GetConsoleWindow())ShowWindow(c,SW_SHOW);return EXCEPTION_CONTINUE_SEARCH;});
     FreePlaySession session;
     std::vector<std::string> arguments(argv,argv+argc);std::optional<MapTravelRequest> arrival;std::vector<std::string> saved_arguments;std::shared_ptr<void> carried_window,carried_renderer;std::unique_ptr<viewer::host::PauseMenuHost> carried_loader;
+    session.test_placement=std::find(arguments.begin(),arguments.end(),"--mission-inspect")!=arguments.end();
     // ==== last position ==== (read_last_position) a plain start of the default map (University) goes to the Port Carverton district the
     // player last skated in; run_viewer then starts at the spot. Anything that places the player itself keeps its map.
     if(arguments.size()>=3&&last_position_same_map(arguments[2],"University.skate")){
@@ -17473,7 +17550,7 @@ static int deck_viewer_main(int argc,char** argv){
             arrival.reset();continue;
         }
         if(!arrival->physics_mode.empty()){ // ==== pause submenus ==== Play Mode: same map, character and spot, another physics_mode
-            for(std::size_t i=3;i<arguments.size();){if(arguments[i]=="--physics-mode"||arguments[i]=="--spawn"||arguments[i]=="--menu-open"||arguments[i]=="--menu-screen"||arguments[i]=="--menu-input"){
+            for(std::size_t i=3;i<arguments.size();){if(arguments[i]=="--physics-mode"||arguments[i]=="--spawn"||arguments[i]=="--menu-open"||arguments[i]=="--menu-screen"||arguments[i]=="--menu-input"||arguments[i]=="--mission-inspect"){ // (a trip's place: its arrival is over)
                 const auto last=std::min(i+2,arguments.size());arguments.erase(arguments.begin()+i,arguments.begin()+last);}else ++i;}
             arguments.insert(arguments.end(),{"--physics-mode",arrival->physics_mode});
             if(!arrival->spawn_at.empty())arguments.insert(arguments.end(),{"--spawn",arrival->spawn_at});
@@ -17481,7 +17558,7 @@ static int deck_viewer_main(int argc,char** argv){
             arrival.reset();continue;
         }
         if(arrival->skate_with){ // ==== Call Skater ==== same map and character; the called pros and the current spot change
-            for(std::size_t i=3;i<arguments.size();){if(arguments[i]=="--lw-skate-with"||arguments[i]=="--spawn"||arguments[i]=="--menu-open"||arguments[i]=="--menu-screen"){
+            for(std::size_t i=3;i<arguments.size();){if(arguments[i]=="--lw-skate-with"||arguments[i]=="--spawn"||arguments[i]=="--menu-open"||arguments[i]=="--menu-screen"||arguments[i]=="--mission-inspect"){
                 const auto last=std::min(i+2,arguments.size());arguments.erase(arguments.begin()+i,arguments.begin()+last);}else ++i;}
             if(!arrival->skate_with_list.empty())arguments.insert(arguments.end(),{"--lw-skate-with",arrival->skate_with_list});
             if(!arrival->spawn_at.empty())arguments.insert(arguments.end(),{"--spawn",arrival->spawn_at});
@@ -17594,14 +17671,14 @@ static bool open_controller_settings(const std::filesystem::path& input_configs,
         if(!skate3::io::is_regular_file(exe,ec))continue;
         std::wstring command=L"\""+exe.wstring()+L"\"";
         if(!input_configs.empty())command+=L" --input-configs \""+std::filesystem::absolute(input_configs).wstring()+L"\"";
-        if(dry_run){std::cout<<"CONTROLLER_SETTINGS would open "<<exe.string()<<" --input-configs "<<input_configs.string()<<" (dry run)\n"<<std::flush;return true;}
+        if(dry_run){std::cout<<"CONTROLLER_SETTINGS would open "<<skate3::io::name_text(exe)<<" --input-configs "<<skate3::io::name_text(input_configs)<<" (dry run)\n"<<std::flush;return true;}
         STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
         if(CreateProcessW(nullptr,command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)){
             CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
-            std::cout<<"CONTROLLER_SETTINGS opened "<<exe.string()<<" (F8)\n";
+            std::cout<<"CONTROLLER_SETTINGS opened "<<skate3::io::name_text(exe)<<" (F8)\n";
             return true;
         }
-        std::cout<<"CONTROLLER_SETTINGS could not start "<<exe.string()<<" (error "<<GetLastError()<<")\n";
+        std::cout<<"CONTROLLER_SETTINGS could not start "<<skate3::io::name_text(exe)<<" (error "<<GetLastError()<<")\n";
         return false;
     }
     std::cout<<"CONTROLLER_SETTINGS no skate3_controller_config.exe found (F8)\n";

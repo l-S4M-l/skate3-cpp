@@ -7,10 +7,12 @@
 //
 // Builds the challenge database, the catalogue and the NPC tables from the retail archives, prints their counts and, for
 // ftl_univ_02 (PCU Tour), the sign-up character, the leader, the indicator and the placed props. Every character a challenge
-// authors (sign-up characters and leaders) must name a recipe that content/marquee.big holds
-// (data/content/recipe/marquee/<recipe>.xml: what tools/deck_viewer/marquee_skater.hpp builds from); with --build each distinct
-// recipe is also built in memory (parts, native banks, board; <repo root>/private/character-native-programs.json is the
-// build-time shader table the bank builder needs). Exit 0 when all of them resolve (and build), 1 otherwise.
+// names (sign-up characters, leaders, Competitors, the two Goofy vs Regular teams, the online lists) and the whole cutscene cast
+// must be a recipe (data/content/recipe/<category>/<recipe>.xml: what tools/deck_viewer/marquee_skater.hpp builds from) of
+// content/marquee.big, content/livingworld.big or a DLC pack, with each model and texture it lists in one of them; with --build
+// each distinct recipe is also built in memory (parts, native banks, board; a private/character-native-programs.json under
+// <repo root> is used when there is one). One line per recipe, then the totals. Exit 0 when every character of a
+// challenge resolves (and builds), 1 otherwise; a cutscene name whose recipe never shipped is listed only.
 //
 // --reference <dir>: compares row by row with signup-characters.tsv, mission-leaders.tsv, signup-indicators.tsv,
 // signup-characters-keep-others.txt and mission-dmos.tsv of that folder (whichever exist; written by
@@ -21,20 +23,26 @@
 //   keep-others      an export without the local-data field 16E7E79B28332502 lists none.
 // Rows of DLC challenges are not in a base-game export and are listed as such.
 #include "marquee_skater.hpp"
+#include "skate3/assets/apt_localization.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/challenge_db.hpp"
+#include "skate3/assets/fe_format.hpp"
+#include "skate3/assets/retail_frontend_files.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
 #include "skate3/challenge/retail_npcs.hpp"
 #include "skate3/io/long_path.hpp"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <exception>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -253,52 +261,197 @@ int main(int argc, char** argv) {
                 std::cout << "LEADER\t" << l.challenge << '\t' << l.index << '\t' << l.entity << '\t' << l.on_start_type << '\t' << l.locator << '\t' << l.recipe << '\n';
         }
 
-        // ---- every authored character must be a recipe the run-time builder has
+        // ---- every character a challenge or a cutscene names must be a recipe the run-time builder has
         std::size_t unbuildable = 0;
         {
-            const assets::BigArchive marquee(content / "marquee.big");
-            std::map<std::string, std::vector<std::string>> users; // recipe -> challenges
-            for (const auto& c : npcs.characters) {
+            struct Named {
+                std::map<std::string, std::set<std::string>> users; // role -> challenge ids (cutscene cast: scene numbers)
+                std::optional<bool> regular;
+                std::string shown; // the name the HUD shows
+                bool required = false; // named by a challenge (a scene nothing plays may name a recipe that never shipped)
+            };
+            std::map<std::pair<std::string, std::string>, Named> named; // {category, recipe}
+            const auto spawned = [&](const char* role, const challenge::SpawnCharacter& c) {
                 if (c.recipe.empty()) {
                     ++unbuildable;
                     std::cout << "RETAIL_NPCS FAIL " << c.challenge << '/' << c.index << ' ' << c.entity << ": its livingworld_models record names no recipe\n";
-                    continue;
+                    return;
                 }
-                users[c.recipe].push_back(c.challenge);
+                auto& n = named[{"marquee", c.recipe}];
+                n.users[role].insert(c.challenge);
+                n.required = true;
+                if (c.regular) n.regular = c.regular;
+            };
+            for (const auto& c : npcs.characters) spawned("sign-up", c);
+            for (const auto& c : npcs.leaders) spawned("leader", c);
+            const auto ai_records = challenge::ai_characters(db);
+            const auto [strings, histogram] = assets::RetailFrontendFiles(data / "big").language("english");
+            const auto english = assets::AptLocalization::parse(strings, histogram); // the names the HUD shows
+            std::map<std::string, std::size_t> absent; // names without an ai_characters record: retail loads nobody for them
+            for (const auto* those : {&npcs.competitors, &npcs.online_competitors})
+                for (const auto& c : *those) {
+                    if (!c.in_retail) {
+                        ++absent[c.list + " " + c.ai_record];
+                        continue;
+                    }
+                    if (c.recipe.empty()) {
+                        ++unbuildable;
+                        std::cout << "RETAIL_NPCS FAIL " << c.challenge << " " << c.list << ' ' << c.index << ' ' << c.ai_record << ": no character recipe\n";
+                        continue;
+                    }
+                    auto& n = named[{"marquee", c.recipe}];
+                    n.users[c.list].insert(c.challenge);
+                    n.required = true;
+                    if (c.regular) n.regular = c.regular;
+                    const auto id = challenge::ai_character_name_id(ai_records.at(c.ai_record));
+                    if (const auto name = english.find(id)) n.shown = '"' + assets::fe_utf8(*name) + '"';
+                    else {
+                        ++unbuildable;
+                        std::cout << "RETAIL_NPCS FAIL " << c.challenge << ' ' << c.ai_record << ": no text for its name \"" << id << "\"\n";
+                    }
+                }
+            for (const auto& [name, count] : absent)
+                std::cout << "RETAIL_NPCS no character in retail either: " << name << " (" << count << " lists; no ai_characters record has that name)\n";
+            // how many different opponents one district's challenges want (the game loads them with the scene, main.cpp kOpponentModels)
+            std::map<std::string, std::set<std::string>> opponents;
+            for (const auto& c : npcs.competitors)
+                if (!c.recipe.empty()) opponents[c.district].insert(c.recipe);
+            for (const auto& [district, who] : opponents) std::cout << "RETAIL_NPCS opponents of " << (district.empty() ? "-" : district) << ": " << who.size() << '\n';
+            // the cutscene cast (miscboot.big data/scene/scene_000.bin: the layout main.cpp's career_story_scene_info reads); a
+            // `dynamic` entry and current_player stand for a skater of the running challenge
+            std::size_t scenes = 0, entries = 0, dynamic = 0;
+            {
+                const assets::BigArchive boot(data / "big" / "miscboot.big");
+                const auto* entry = boot.find("data/scene/scene_000.bin");
+                const auto bytes = entry ? boot.read(*entry) : std::vector<std::uint8_t>{};
+                const auto word = [&](std::size_t at) {
+                    return std::uint32_t(bytes[at]) << 24 | std::uint32_t(bytes[at + 1]) << 16 | std::uint32_t(bytes[at + 2]) << 8 | bytes[at + 3];
+                };
+                const auto text = [&](std::size_t at, std::size_t size) {
+                    std::string out;
+                    for (std::size_t k = 0; k < size && bytes[at + k]; ++k) out.push_back(static_cast<char>(bytes[at + k]));
+                    return out;
+                };
+                scenes = bytes.size() >= 16 ? word(8) : 0;
+                for (std::size_t i = 0; i < scenes; ++i) {
+                    const auto counts = word(16 + i * 104 + 0x24); // {cast count, first cast entry}
+                    for (std::size_t k = 0; k < counts >> 16; ++k) {
+                        const std::size_t at = 16 + scenes * 104 + ((counts & 0xFFFF) + k) * 180;
+                        if (at + 180 > bytes.size()) break;
+                        ++entries;
+                        const auto who = text(at, 32), category = text(at + 32, 16);
+                        if (category == "dynamic" || who == "current_player") ++dynamic;
+                        else named[{category, category == "marquee" ? lower(who) : who}].users["cutscene"].insert(std::to_string(i));
+                    }
+                }
             }
+            std::cout << "RETAIL_NPCS cutscene cast: " << entries << " entries in " << scenes << " scenes, " << dynamic << " of them a skater of the running challenge\n";
+
             assets::CasBankContextPtr banks;
             if (!build_repo.empty()) banks = assets::load_cas_bank_context(data, build_repo / "private");
-            std::size_t built = 0, boards = 0;
-            for (const auto& [recipe, challenges] : users) {
-                if (!marquee.find("data/content/recipe/marquee/" + recipe + ".xml")) {
-                    unbuildable += challenges.size();
-                    std::cout << "RETAIL_NPCS FAIL recipe " << recipe << " (" << challenges.size() << " records, first " << challenges.front()
-                              << "): content/marquee.big has no data/content/recipe/marquee/" << recipe << ".xml\n";
+            const assets::BigArchive marquee(content / "marquee.big"), street(content / "livingworld.big");
+            std::map<std::string, assets::BigArchive> pack_archives;
+            std::map<std::string, std::array<float, 16>> skeleton; // bone -> the first character's inverse bind
+            std::size_t resolved = 0, built = 0, boards = 0, from_packs = 0, never_shipped = 0, without_lod2 = 0;
+            double build_ms = 0, slowest_ms = 0;
+            for (const auto& [key, n] : named) {
+                const auto& [category, recipe] = key;
+                std::string roles;
+                for (const auto& [role, who] : n.users) roles += (roles.empty() ? "" : ", ") + role + " " + std::to_string(who.size());
+                const auto fail = [&](const std::string& why, bool absent = false) { // absent: a scene's name without a recipe anywhere
+                    absent && !n.required ? ++never_shipped : ++unbuildable;
+                    std::cout << "RETAIL_NPCS " << (absent && !n.required ? "not in the game: " : "FAIL ") << category << ' ' << recipe << " (" << roles << ", first "
+                              << *n.users.begin()->second.begin() << "): " << why << '\n';
+                };
+                const assets::BigArchive* archive = category == "marquee" ? &marquee : &street;
+                if (const auto pack = viewer::host::character_archive(recipe, marquee.path()); category == "marquee" && dlc && pack != marquee.path()) {
+                    archive = &pack_archives.try_emplace(recipe, pack).first->second;
+                    ++from_packs;
+                }
+                const auto* entry = archive->find("data/content/recipe/" + category + "/" + recipe + ".xml");
+                if (!entry) {
+                    fail("no archive has data/content/recipe/" + category + "/" + recipe + ".xml", true);
                     continue;
                 }
-                if (!banks) continue;
                 try {
-                    const auto skater = viewer::host::build_marquee_skater(marquee, recipe, *banks);
-                    if (!skater.parts || !skater.model.skin || skater.model.skin->joints.size() != skater.model.vertices.size())
-                        throw std::runtime_error("no skinned parts");
-                    std::string board = "no board in the recipe";
-                    if (!skater.board.empty()) {
-                        const auto b = viewer::host::marquee_board_model(skater.board, skater.board_albedo, {1.f, 1.f, 1.f, 1.f});
-                        board = "board " + std::to_string(b.vertices.size()) + " vertices";
-                        ++boards;
+                    // where every part comes from: each model (LOD 0 and LOD 2) and texture the recipe lists, read and decoded
+                    const auto xml = archive->read(*entry);
+                    const auto parts = assets::parse_cas_db(std::string_view(reinterpret_cast<const char*>(xml.data()), xml.size()));
+                    const std::string root = "data/content/" + category + "/";
+                    std::set<std::string> slots;
+                    std::size_t models = 0, lod2 = 0, own = 0, common = 0;
+                    std::string lost;
+                    for (const auto& [id, m] : parts.models) {
+                        slots.insert(m.slot);
+                        for (const auto& lod : m.lods) {
+                            const auto path = viewer::host::marquee_id_path(root + "model/" + recipe + "/" + m.slot + "/", lod.arena);
+                            const auto* model = archive->find(path);
+                            if (!model) lost += " model " + m.slot + " LOD " + std::to_string(lod.index);
+                            else if (banks) (void)assets::read_cas_part_geometry(archive->read(*model), m.slot, false, true);
+                            ++models;
+                            lod2 += lod.index == 2 ? 1 : 0;
+                        }
                     }
-                    ++built;
-                    std::cout << "RETAIL_NPCS built " << recipe << ": " << skater.parts << " parts, " << skater.model.vertices.size() << " vertices, "
-                              << skater.model.skin->joint_names.size() << " joints, " << skater.banks << " native banks, " << board;
-                    for (const auto& n : skater.notes) std::cout << " | " << n;
+                    for (const auto& [id, material] : parts.materials)
+                        for (const auto& [channel, texture] : material.textures) {
+                            const auto path = viewer::host::marquee_id_path(root + "texture/", texture);
+                            if (archive->find(path)) ++own;
+                            else if (category == "marquee" && marquee.find(path)) ++common;
+                            else lost += " " + channel + " " + hex16(texture);
+                        }
+                    if (!lost.empty()) throw std::runtime_error("not in the archives:" + lost);
+                    ++resolved;
+                    without_lod2 += lod2 ? 0 : 1;
+                    std::string result = "all parts found";
+                    if (banks) {
+                        const double began = now_ms();
+                        const auto skater = viewer::host::build_marquee_skater(*archive, recipe, *banks, category, &marquee);
+                        if (!skater.parts || !skater.model.skin || skater.model.skin->joints.size() != skater.model.vertices.size())
+                            throw std::runtime_error("no skinned parts");
+                        std::string board = "no board";
+                        if (!skater.board.empty()) {
+                            const auto b = viewer::host::marquee_board_model(skater.board, skater.board_albedo, {1.f, 1.f, 1.f, 1.f});
+                            board = "board " + std::to_string(b.vertices.size()) + " vertices";
+                            ++boards;
+                        }
+                        const double took = now_ms() - began;
+                        // his height and build are his own meshes'; the bones are compared with the first character's (printed only:
+                        // a face or a few centimetres of a limb are his own)
+                        float low = 1e9f, high = -1e9f, bones_off = 0.f;
+                        for (const auto& v : skater.model.vertices) low = std::min(low, v.position[1]), high = std::max(high, v.position[1]);
+                        std::string bone;
+                        if (category == "marquee")
+                            for (std::size_t j = 0; j < skater.model.skin->joint_names.size(); ++j) {
+                                const auto& bind = skater.model.skin->inverse_bind[j];
+                                const auto& common_bind = skeleton.try_emplace(lower(skater.model.skin->joint_names[j]), bind).first->second;
+                                const float off = std::hypot(bind[12] - common_bind[12], bind[13] - common_bind[13], bind[14] - common_bind[14]);
+                                if (off > bones_off) bones_off = off, bone = skater.model.skin->joint_names[j];
+                            }
+                        build_ms += took;
+                        slowest_ms = std::max(slowest_ms, took);
+                        result = "built: " + std::to_string(skater.parts) + " parts, " + std::to_string(skater.model.vertices.size()) + " vertices, " +
+                                 std::to_string(skater.model.skin->joint_names.size()) + " joints, " + std::to_string(skater.banks) + " native banks, " + board + ", " +
+                                 fixed(high - low, 2) + " m tall" + (bones_off > .001f ? ", bone " + bone + " off by " + fixed(bones_off, 3) + " m" : "") + ", " +
+                                 fixed(took, 0) + " ms";
+                        for (const auto& note : skater.notes) result += " | " + note;
+                        if (n.required && !skater.notes.empty()) throw std::runtime_error("a part fell back: " + result);
+                        ++built;
+                    }
+                    std::cout << "RETAIL_NPCS " << category << ' ' << recipe << " [" << roles << "] " << archive->path().filename().string() << ": " << models << " models ("
+                              << lod2 << " LOD 2), " << own << " textures";
+                    if (common) std::cout << " + " << common << " from marquee.big";
+                    if (n.regular) std::cout << ", " << (*n.regular ? "regular" : "goofy");
+                    if (!n.shown.empty()) std::cout << ", " << n.shown;
+                    std::cout << "; " << result << "; slots";
+                    for (const auto& slot : slots) std::cout << ' ' << slot;
                     std::cout << '\n';
                 } catch (const std::exception& error) {
-                    unbuildable += challenges.size();
-                    std::cout << "RETAIL_NPCS FAIL recipe " << recipe << " does not build: " << error.what() << '\n';
+                    fail(error.what());
                 }
             }
-            std::cout << "RETAIL_NPCS characters: " << users.size() << " distinct recipes, all in content/marquee.big: " << (unbuildable ? "NO" : "yes");
-            if (banks) std::cout << "; built in memory " << built << " (" << boards << " with their own board)";
+            std::cout << "RETAIL_NPCS characters: " << named.size() << " distinct recipes named, " << resolved << " with every part in the user's archives (" << from_packs
+                      << " from a DLC pack, " << without_lod2 << " without a LOD 2), " << never_shipped << " cutscene names that never shipped";
+            if (banks) std::cout << "; built in memory " << built << " (" << boards << " with their own board) in " << fixed(build_ms, 0) << " ms, slowest " << fixed(slowest_ms, 0) << " ms";
             std::cout << '\n';
         }
 
@@ -417,7 +570,7 @@ int main(int argc, char** argv) {
                       << '\n';
             if (cmp.differences || cmp.missing) return 1;
         }
-        std::cout << "RETAIL_NPCS " << (unbuildable ? "FAIL" : "PASS") << ": " << unbuildable << " authored characters without a buildable recipe\n";
+        std::cout << "RETAIL_NPCS " << (unbuildable ? "FAIL" : "PASS") << ": " << unbuildable << " characters of a challenge without a buildable recipe\n";
         return unbuildable ? 1 : 0;
     } catch (const std::exception& error) {
         std::cerr << "RETAIL_NPCS error: " << error.what() << '\n';

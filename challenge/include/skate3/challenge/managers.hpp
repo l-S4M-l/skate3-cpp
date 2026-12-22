@@ -121,8 +121,8 @@ public:
     // cChallengeRaceManager's per-racer record (tPlayerRaceInfo), as the Race natives write it.
     struct Racer {
         int id{};
-        bool flag{};          // AddPlayerToRace's bool (the scripts pass "is human")
-        int start_leg{-1};    // 0-based; -1 = none
+        bool flag{};          // AddPlayerToRace's bool: the racer counts in the live Killed It time (the scripts: the local player)
+        int team{-1};         // 0-based; -1 = none
         float estimated{}, finish_time{-1.f};
         int timer{-1}, leg{}, gate{};
         bool finished{}, disconnected{};

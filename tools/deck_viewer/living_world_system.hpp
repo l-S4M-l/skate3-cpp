@@ -626,14 +626,6 @@ public:
         return std::array<float, 3>{a->actor.world[12], a->actor.world[13], a->actor.world[14]};
     }
     bool rider_finished(int rider) const { const auto* a = rider_slot(rider); return a && a->active && a->at_end; }
-    // Seconds of route the rider still has to play (the rest of its line and the links after it).
-    float rider_seconds_left(int rider) const {
-        const auto* a = rider_slot(rider);
-        if (!a || !a->active || !a->line) return 0.f;
-        float left = std::max(0.f, a->line->seconds() - a->seconds);
-        for (std::size_t k = a->rider_link + 1; k < a->rider_route.size(); ++k) left += a->rider_route[k]->seconds();
-        return left;
-    }
     // The challenge is over: its riders go back to the ambient pool.
     void stop_riders() {
         for (auto& a : ais_)

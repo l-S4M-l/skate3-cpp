@@ -50,6 +50,34 @@ int main(int argc, char** argv){try{
         require(again.group_points(0)==1000&&again.status(1)!=ObjectiveStatus::complete,"the reset on a bail took the wrong objective");
     }
     {
+        // ==== own the spot ==== (mode 5, 82C71E28 / 82C71E80): the line that counts begins while the group is evaluated and lands
+        // in the volume for the target; a line begun with evaluation off, a bail and a low line do not.
+        Mission m=synthetic("return ObjectiveTrigger.EnteredVolume('7','DIST_Test|spot')");
+        Volume spot;spot.id=7;spot.name="spot";spot.supported=true;spot.half={2,2,2};spot.axes={Point{1,0,0},Point{0,1,0},Point{0,0,1}};
+        m.volumes.push_back(spot);
+        m.objectives[0].trigger_activation_mode=5u;
+        m.owned_objectives={0};
+        m.owned_point_requirement=1000;
+        ObjectiveRuntime r(m);
+        auto f=known();
+        const auto rolls=[&]{f.in_sequence=true;f.sequence_completed=false;f.values.erase("ObjectivePoints.GetFinishedSequenceScore");r.update(f);};
+        const auto ends=[&](std::optional<double> score){f.in_sequence=false;f.sequence_completed=score.has_value();
+            if(score)f.values["ObjectivePoints.GetFinishedSequenceScore"]=*score;r.update(f);};
+        r.set_group_evaluation(0,false);rolls();r.set_group_evaluation(0,true);rolls();
+        require(r.status(0)==ObjectiveStatus::enabled,"a line begun while the spot was not judged went live");
+        ends(5000);
+        require(!r.group_complete()&&r.group_points(0)==0,"a line begun while the spot was not judged counted");
+        rolls();require(r.status(0)==ObjectiveStatus::active,"a line did not make the objective live");
+        ends(std::nullopt);
+        require(r.status(0)==ObjectiveStatus::enabled&&r.group_points(0)==0,"a bailed line stayed live");
+        rolls();ends(999);
+        const auto events=r.take_group_events(0);
+        require(!r.group_complete()&&events.size()==1&&events[0].event.type==kNotEnoughPointsEvent,"a line one point short was not refused");
+        r.reset_group(0);
+        rolls();ends(1000);
+        require(r.group_complete(),"a line worth the target did not own the spot");
+    }
+    {
         // Alternative groups may share the same objective record while requiring different scores.
         Mission m=synthetic("return true");
         m.objectives.push_back({"alternate","alternate","","return false","synthetic"});
