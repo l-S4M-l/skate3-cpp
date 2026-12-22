@@ -10,7 +10,7 @@
 //        [--sequence FRAME:SCORE] ...         the player lands a sequence worth SCORE (1-Up, Own the Lot accumulation)
 //        [--sequence-every N:SCORE]           such a sequence every N frames while the player is free to skate
 //        [--points FRAME:POINTS] ...          a banked score for the owned group (score challenges: Own the Spot)
-//        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume whose name contains NAME
+//        [--goto FRAME:NAME] ...              the scripted player moves into the trigger volume named NAME, else the first whose name contains it
 //        [--rider FRAME:ID:NAME] ...          challenge AI skater ID moves into that volume (race opponents)
 //        [--volumes]                          list the challenge's trigger volumes
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
@@ -264,6 +264,8 @@ int main(int argc, char** argv) try {
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
     const auto volume_named = [&](const std::string& part) -> const missions::Volume* {
+        for (const auto& volume : mission->volumes) // (race_univ_02_racegate_FINISH beside .._FINISH_OL)
+            if (volume.supported && volume.name == part) return &volume;
         for (const auto& volume : mission->volumes)
             if (volume.supported && volume.name.find(part) != std::string::npos) return &volume;
         return nullptr;

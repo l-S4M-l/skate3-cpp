@@ -424,6 +424,14 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # races, nothing forced (research/RACES.md): first in time, first but late, second, out of time; then a team race that the
+    # player's team wins 8 to 7 with the player second, and loses 6 to 9 with the player third
+    add_test(NAME challenge_bridge_race_killed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --goto 900:racegate_FINISH --choice 1500:continue --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_owned COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --frames 5200 --goto 4400:racegate_FINISH --choice 4900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --rider 900:1:racegate_FINISH --goto 1000:racegate_FINISH --choice 1600:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_timeout COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --frames 12500 --choice 11800:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_team_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_univ_02 --rider 900:3:race_univ_02_racegate_FINISH --goto 1000:race_univ_02_racegate_FINISH --choice 1700:continue --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_race_team_lost COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_univ_02 --rider 900:3:race_univ_02_racegate_FINISH --rider 950:4:race_univ_02_racegate_FINISH --goto 1000:race_univ_02_racegate_FINISH --choice 1700:quit --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()
