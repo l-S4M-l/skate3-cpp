@@ -10765,15 +10765,23 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     constexpr auto ck=viewer::audio::mixmap_keys::obj(1,4,0);
                     viewer::audio::SeamsFrame sf;
                     const auto bodies=lab.bodies();
+                    const auto sv=static_cast<int>(rf::state_value(state));
+                    // HOST (user 2026-11-28: standing still "sounds like person rolling over cracks"): each wheel's material is held while that
+                    // wheel is off the ground, so a wheel flickering in and out of contact at rest is no surface change and fires no transition
+                    // hit every flicker. On foot (500s) and while teleporting the board is in hand or being placed: no seams at all (the class
+                    // sees it airborne: no transition, no pattern), and the held materials start over.
+                    static std::array<std::uint32_t,4> seams_held{143u,143u,143u,143u};
+                    const bool seams_off=(sv>=500&&sv<600)||state==PS::Teleporting;
+                    if(seams_off)seams_held.fill(143u);
                     for(std::size_t w=0;w<4;++w){
                         const auto tag=audio_surfaces[w]&0x7Fu;
-                        sf.material[w]=wheel_contact[w]&&tag!=0?tag-1u:143u;
+                        if(!seams_off&&wheel_contact[w]&&tag!=0)seams_held[w]=tag-1u;
+                        sf.material[w]=seams_held[w];
                         if(w<bodies.size())sf.wheel_position[w]={f(bodies[w][4]),f(bodies[w][5]),f(bodies[w][6])};
-                        sf.pattern[w]=riding&&wheel_contact[w]?riding->wheel_lines.seam_patterns[w]:0u;
-                        sf.wheel_contact[w]=wheel_contact[w];
+                        sf.pattern[w]=riding&&wheel_contact[w]&&!seams_off?riding->wheel_lines.seam_patterns[w]:0u;
+                        sf.wheel_contact[w]=wheel_contact[w]&&!seams_off;
                     }
-                    const auto sv=static_cast<int>(rf::state_value(state));
-                    sf.airborne=sv>=200&&sv<300&&std::none_of(wheel_contact.begin(),wheel_contact.end(),[](bool c){return c;});
+                    sf.airborne=seams_off||(sv>=200&&sv<300&&std::none_of(wheel_contact.begin(),wheel_contact.end(),[](bool c){return c;}));
                     sf.grinding=air==Air::grind;sf.balance=audio_manual_balance;sf.soft_wheels=spatial.soft_wheels;
                     sf.push_planted=audio_push_contact;sf.ground_speed=rf::length(ground_velocity);sf.turn=spatial.steering_turn;
                     const auto in0=seams_audio->update(sf,lab.timestep(),{board_audio->mix_level(ck,1),board_audio->mix_level(ck,6),board_audio->mix_level(ck,5),
