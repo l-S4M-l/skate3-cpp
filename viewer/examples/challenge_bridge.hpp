@@ -20,6 +20,7 @@
 #include "skate3/assets/challenge_db.hpp"
 #include "skate3/challenge/managers.hpp"
 #include "skate3/challenge/natives.hpp"
+#include "skate3/challenge/retail_npcs.hpp"
 #include "skate3/challenge/runtime.hpp"
 #include <algorithm>
 #include "skate3/assets/hud_leaderboard.hpp"
@@ -37,11 +38,13 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace skate3::viewer::host {
@@ -743,6 +746,8 @@ public:
         if (r.name == "Trick.GetCompletedGrindDistance") return challenge::Value{last_grind_};
         // Challenge.GetGameMode: Challenge.GameMode.SinglePlayer (1). Online.GetSkaterName(id): the HUD name of a skater.
         if (r.name == "Challenge.GetGameMode") return challenge::Value{1.f};
+        // RECOVERED (TU3 8284B910): the skater's natural stance; the Goofy vs Regular contest names its teams by the player's
+        if (r.name == "AI.GetIfSkaterIsRegularStance" && integer(r, 0) == 0) return challenge::Value{player_regular};
         if (r.name == "Online.GetSkaterName") return challenge::Value{skater_name(integer(r, 0))};
         // ChallengeStatus.IsChallengePassed(name) / GetChallengeCompletionLevel(name): the same store, for any challenge.
         if (r.name == "ChallengeStatus.IsChallengePassed") return challenge::Value{completion_type && completion_type(text(r, 0)) != 0};
@@ -782,6 +787,29 @@ public:
             if (other > 0 && other < id && team != my_team) ++before;
         return before;
     }
+    // ==== mission characters ==== who AI skater `id` is: the name of his ai_characters record. RECOVERED (TU3 8256D970, set up by
+    // cChallengeAIManager 82566740): the opponents are the challenge's Competitors, in random order unless it is a team challenge or
+    // its Bool Hash_DE4FA13F38FB5D7D is false (follow the leader); in a Goofy vs Regular challenge both teams have a list of their
+    // own and the player's team mates come, in random order (8256D4F0), from the one of the player's stance. nullopt: one of the
+    // player's own team mates (his Skate team's skater), or nobody.
+    std::optional<std::string> ai_character(int id) const {
+        const auto mate = teammate_index(id);
+        const auto entry = goofy_vs_regular_ && mate ? mate : competitor_index(id);
+        if (!entry || !activity_) return std::nullopt;
+        const auto list = !goofy_vs_regular_ ? assets::attrib_hash64("Competitors")
+                          : mate.has_value() == player_regular ? challenge::kRegularTeam : challenge::kGoofyTeam;
+        const auto names = challenge::competitor_names(db_, activity_->records.global_data, list);
+        auto at = static_cast<std::size_t>(*entry);
+        if (at < competitor_order_.size() && (mate || !goofy_vs_regular_)) at = competitor_order_[at];
+        return at < names.size() && !names[at].empty() ? std::optional(names[at]) : std::nullopt;
+    }
+    // Whether an ai_characters record has that name; without one TU3 has key 0 for the slot (82566DF0), loads no character for it
+    // (82567B28) and binds none to the skater it spawns (8245D6D0). That such a skater is not seen is INFERRED.
+    bool character_exists(const std::string& record) const {
+        if (ai_records_.empty()) ai_records_ = challenge::ai_characters(db_);
+        return ai_records_.contains(record);
+    }
+    bool player_regular = true; // the local skater's natural stance (the game sets it before a challenge starts)
     // The additional hulls the graph asked to load (true) / unload (false) since the last call, in order.
     std::vector<std::pair<std::string, bool>> take_hull_requests() { return std::exchange(hull_requests_, {}); }
     std::optional<std::string> take_nis_request() { // the next queued cutscene, once the one before it is done
@@ -1055,64 +1083,38 @@ private:
         if (const auto* b = std::get_if<bool>(&r.args[index])) return *b ? 1 : 0;
         return 0;
     }
-    // The HUD name of a skater: the player; an opponent: the challenge's Competitors entry (the character record's name, e.g.
-    // joey_brezinski), else what the title names ("Joey Brezinski - 1-Up"), else a numbered label.
+    // The name TU3 shows for an ai_characters record (824FF158): the text of its string id (ID_COMMON_LUCAS_PUIG); without the
+    // game's texts (the headless tools) the record's name without its variant suffix.
+    std::string character_name(const std::string& record) const {
+        if (const auto known = character_names_.find(record); known != character_names_.end()) return known->second;
+        if (!character_exists(record)) return character_names_[record] = "DefaultName"; // RECOVERED text (824FF47C); that a missing record takes that branch is INFERRED
+        if (const auto id = challenge::ai_character_name_id(ai_records_.at(record)); localize && !id.empty())
+            if (auto words = localize(id); words && !words->empty()) return character_names_[record] = std::move(*words);
+        std::string name = record;
+        for (const char* suffix : {"_contests", "_contest", "_race", "_races", "_vert", "_street", "_demo", "_1up"})
+            if (name.size() > std::strlen(suffix) && name.ends_with(suffix)) { name.resize(name.size() - std::strlen(suffix)); break; }
+        bool start = true;
+        for (auto& c : name) {
+            if (c == '_') { c = ' '; start = true; continue; }
+            if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            start = false;
+        }
+        return character_names_[record] = name;
+    }
+    mutable std::unordered_map<std::string, assets::ChallengeDb::Ref> ai_records_; // by name, read once
+    mutable std::map<std::string, std::string> character_names_;
+    bool goofy_vs_regular_ = false;
+    std::vector<std::size_t> competitor_order_; // the AI slots' order -> entry of the list (Goofy vs Regular: the team mates'); empty: the list's own
+    // The HUD name of a skater: the player; an AI skater: his character's (ai_character), else what the title names ("Joey
+    // Brezinski - 1-Up"), else a numbered label.
     std::string skater_name(int id) const {
         if (id <= 0) return local_player_name.empty() ? std::string("Player") : local_player_name;
-        // ==== career story ==== a team challenge: the Competitors list is the OPPOSING team in id order; the player's own team is
-        // the player and his teammates (TeamData member names; TU3's default "Teammate N")
-        if (!teams_.empty()) {
-            const auto mine = teams_.find(0);
-            const int my_team = mine != teams_.end() ? mine->second : 0;
-            if (const auto its = teams_.find(id); its != teams_.end()) {
-                int before = 0; // skaters of the same side with a lower id (the player not counted)
-                for (const auto& [other, team] : teams_)
-                    if (other > 0 && other < id && (team == my_team) == (its->second == my_team)) ++before;
-                if (its->second == my_team)
-                    return static_cast<std::size_t>(before) < teammate_names.size() && !teammate_names[static_cast<std::size_t>(before)].empty()
-                               ? teammate_names[static_cast<std::size_t>(before)] : "Teammate " + std::to_string(before + 1);
-                id = before + 1; // the k-th opponent = Competitors[k]
-            }
+        if (const auto who = ai_character(id)) return character_name(*who);
+        // ==== career story ==== a team mate: the TeamData member's name (TU3's default "Teammate N")
+        if (const auto mate = teammate_index(id)) {
+            const auto at = static_cast<std::size_t>(*mate);
+            return at < teammate_names.size() && !teammate_names[at].empty() ? teammate_names[at] : "Teammate " + std::to_string(at + 1);
         }
-        if (activity_)
-            for (const auto* records : {&activity_->records.global_data, &activity_->records.local_data})
-                if (*records)
-                    if (const auto* list = db_.field(*records, assets::attrib_hash64("Competitors")); list && list->array && static_cast<std::size_t>(id - 1) < list->array->items.size()) {
-                        const auto& item = list->array->items[static_cast<std::size_t>(id - 1)];
-                        const auto word = [&](std::size_t at) { return std::uint64_t(item[at]) << 24 | std::uint64_t(item[at + 1]) << 16 | std::uint64_t(item[at + 2]) << 8 | item[at + 3]; };
-                        // A contest's Competitors item is 8 bytes: a string-pool offset of an `ai_characters` record name
-                        // (`puig_contests`, `reynolds_race`: a pro's variant record, session notes tu3-celebration-scenes.md).
-                        // HOST: the pro's name is that name without its variant suffix (TU3 shows the character's own name).
-                        if (item.size() == 8 && word(0) < list->heap.size()) {
-                            const auto* begin = reinterpret_cast<const char*>(list->heap.data()) + word(0);
-                            const auto* end = reinterpret_cast<const char*>(list->heap.data()) + list->heap.size();
-                            std::string name(begin, std::find(begin, end, '\0'));
-                            for (const char* suffix : {"_contests", "_contest", "_race", "_races", "_vert", "_street", "_demo", "_1up"})
-                                if (name.size() > std::strlen(suffix) && name.ends_with(suffix)) { name.resize(name.size() - std::strlen(suffix)); break; }
-                            if (!name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; })) {
-                                bool start = true;
-                                for (auto& c : name) {
-                                    if (c == '_') { c = ' '; start = true; continue; }
-                                    if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                                    start = false;
-                                }
-                                return name;
-                            }
-                        }
-                        const std::size_t at = item.size() >= 24 ? 8 : 0;
-                        if (item.size() >= at + 8 && records->db) {
-                            std::string name = records->db->name(word(at) << 32 | word(at + 4));
-                            if (!name.empty() && !name.starts_with("Hash_")) {
-                                bool start = true;
-                                for (auto& c : name) {
-                                    if (c == '_') { c = ' '; start = true; continue; }
-                                    if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                                    start = false;
-                                }
-                                return name;
-                            }
-                        }
-                    }
         if (const auto* mission = host_.active_mission())
             if (const auto dash = mission->title.find(" - "); dash != std::string::npos && dash > 0 && id == 1) return mission->title.substr(0, dash);
         return "Skater " + std::to_string(id + 1);
@@ -1421,25 +1423,17 @@ private:
             std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest round " << number << ": " << contest_rides_.size() << " contestant(s) ride recorded lines (" << round->paths.size()
                       << " in the round's list)" << std::endl;
     }
-    // How often he lands a trick (RECOVERED: 8245FFD8 from the character's `ai_skater_profiles` record, 82460460): the Competitors
-    // entry names an `ai_characters` record, whose RefSpec field names the profile. A teammate, or one without: `default`.
+    // How often he lands a trick (RECOVERED: 8245FFD8 from the character's `ai_skater_profiles` record, 82460460): his `ai_characters`
+    // record (ai_character: the order is shuffled) names the profile. A player's own team mate, or one without: `default`.
     void read_profile(int id, contest_ai::Contestant& c) const {
-        const auto index = competitor_index(id);
-        if (!activity_ || !index) return;
-        for (const auto* records : {&activity_->records.global_data, &activity_->records.local_data}) {
-            const auto* list = *records ? db_.field(*records, assets::attrib_hash64("Competitors")) : nullptr;
-            if (!list || !list->array || static_cast<std::size_t>(*index) >= list->array->items.size() || list->array->items[static_cast<std::size_t>(*index)].size() != 8) continue;
-            const auto& item = list->array->items[static_cast<std::size_t>(*index)];
-            const auto name = list->heap_string(std::uint32_t{item[0]} << 24 | std::uint32_t{item[1]} << 16 | std::uint32_t{item[2]} << 8 | item[3]);
-            const auto who = db_.find("data/db/skatercollections", "ai_characters", name);
-            const auto* spec = who ? db_.field(who, std::uint64_t{0x1540C7101EAEF5A6ull}) : nullptr;
-            const auto profile = spec ? db_.find("data/db/skatercollections", spec->refspec().class_key, spec->refspec().key) : assets::ChallengeDb::Ref{};
-            if (!profile) return;
-            const auto number = [&](std::uint64_t key, float fallback) { const auto* v = db_.field(profile, key); return v ? v->as_float() : fallback; };
-            c.land_percent = {number(0x913D2B5F07880189ull, 100.f), number(0xF83A843573435E6Cull, 90.f), number(0x06025FDC568AA983ull, 75.f)}; // layout +392, +384, +388
-            c.land_spin_factor = number(0x1DD7BEA0203DD57Bull, 1.f);
-            return;
-        }
+        const auto record = ai_character(id);
+        if (!record || !character_exists(*record)) return;
+        const auto* spec = db_.field(ai_records_.at(*record), std::uint64_t{0x1540C7101EAEF5A6ull});
+        const auto profile = spec ? db_.find("data/db/skatercollections", spec->refspec().class_key, spec->refspec().key) : assets::ChallengeDb::Ref{};
+        if (!profile) return;
+        const auto number = [&](std::uint64_t key, float fallback) { const auto* v = db_.field(profile, key); return v ? v->as_float() : fallback; };
+        c.land_percent = {number(0x913D2B5F07880189ull, 100.f), number(0xF83A843573435E6Cull, 90.f), number(0x06025FDC568AA983ull, 75.f)}; // layout +392, +384, +388
+        c.land_spin_factor = number(0x1DD7BEA0203DD57Bull, 1.f);
     }
     // Points per second of round time a model contestant totals (low, high), by the challenge's family and district.
     std::pair<float, float> contest_rate() const {
@@ -1834,6 +1828,20 @@ private:
         spawned_.clear();
         started_.clear();
         teams_.clear(); team_rows_ = {}; team_names_ = {}; board_teams_ = false; results_is_final_ = false;
+        { // ==== mission characters ==== (ai_character)
+            const auto flag = [&](std::uint64_t key, bool otherwise) {
+                const auto* v = activity_->records.global_data ? db_.field(activity_->records.global_data, key) : nullptr;
+                return v && !v->array && !v->raw.empty() ? v->raw.front() != 0 : otherwise;
+            };
+            goofy_vs_regular_ = challenge::goofy_vs_regular(db_, activity_->records.global_data);
+            competitor_order_.clear();
+            if (goofy_vs_regular_ || (!flag(0x68341E15DD55A179ull, false) && flag(0xDE4FA13F38FB5D7Dull, true))) {
+                const auto list = !goofy_vs_regular_ ? assets::attrib_hash64("Competitors") : player_regular ? challenge::kRegularTeam : challenge::kGoofyTeam;
+                competitor_order_.resize(challenge::competitor_names(db_, activity_->records.global_data, list).size());
+                std::iota(competitor_order_.begin(), competitor_order_.end(), std::size_t{0});
+                std::shuffle(competitor_order_.begin(), competitor_order_.end(), std::mt19937(random_ ? static_cast<std::uint32_t>((*random_)()) : pro_seed_));
+            }
+        }
         components_.clear();
         hud_timer_.reset();
         hud_countdown_.reset();

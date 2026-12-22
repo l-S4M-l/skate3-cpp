@@ -35,6 +35,8 @@ inline constexpr std::uint64_t kModelRecipe = 0x62F7C585686F3371ull;       // li
 inline constexpr std::uint64_t kModelCategory = 0xF6897CC7B637850Cull;     // Sk8::LivingWorld::eLivingWorldModelCategory
 inline constexpr std::uint64_t kMarqueeRecipe = 0x6C9F05D8DBE7A492ull;     // characters_marquee `recipe`
 inline constexpr std::uint64_t kMarqueeRegular = 0xA43E91B7F8380244ull;    // characters_marquee natural stance
+inline constexpr std::uint64_t kAiCharacter = 0x4B60FF565334CCD6ull;       // ai_characters -> characters_marquee
+inline constexpr std::uint64_t kAiName = 0xF515336391215B3Bull;            // ai_characters: the string id of the name on screen
 inline constexpr std::uint64_t kClassIndicator = 0x3297556BECB605E2ull;    // ribbon_indicator
 inline constexpr std::uint64_t kIndicatorSpline = 0x8D090C8B5931547Aull;   // -> ribbon_spline
 inline constexpr std::uint64_t kIndicatorBillboard = 0x6C09761AE6E69545ull;
@@ -83,6 +85,16 @@ const AttribValue* chain_field(const Ref& ref, std::uint64_t key) {
     }
     return ref.collection->own(key);
 }
+// Every collection of a class outside the challenges' own vaults (db.big and the DLC packs).
+template <class Use> void for_each_record(const assets::ChallengeDb& db, std::uint64_t class_key, const Use& use) {
+    for (const auto& info : db.vaults()) {
+        if (info.path.find("/challenge_local_data/") != std::string::npos || info.path.find("/challenge_stategraph/") != std::string::npos) continue;
+        const auto* vault = db.vault(info.path);
+        if (!vault) continue;
+        for (const auto& c : vault->collections())
+            if (c.class_key == class_key) use(Ref{vault, &c, info.path});
+    }
+}
 // {class, key} of a reference value: Attrib::RefSpec (24 bytes: class, key, extra) or Attrib::Gen::ClassRefSpec_<class>
 // (16 bytes: the key first; the class is fixed by the type).
 struct Named {
@@ -125,6 +137,30 @@ std::string instance_name(std::string_view name) {
 
 } // namespace
 
+std::vector<std::string> competitor_names(const assets::ChallengeDb& db, const Ref& global_data, std::uint64_t list) {
+    std::vector<std::string> out;
+    if (!global_data) return out;
+    if (const auto* value = db.field(global_data, list); value && value->array)
+        for (const auto& item : value->array->items) // {string pointer, type 0 = a name (the only type the retail lists hold)}
+            out.push_back(item.size() == 8 && be32(item, 0) < value->heap.size() ? value->heap_string(be32(item, 0)) : std::string());
+    return out;
+}
+
+bool goofy_vs_regular(const assets::ChallengeDb& db, const Ref& global_data) {
+    const auto* value = global_data ? db.field(global_data, kIsGoofyVsRegular) : nullptr;
+    return value && !value->array && !value->raw.empty() && value->raw[0] != 0;
+}
+
+std::unordered_map<std::string, Ref> ai_characters(const assets::ChallengeDb& db) {
+    std::unordered_map<std::string, Ref> out;
+    for_each_record(db, attrib_hash64("ai_characters"), [&](const Ref& ref) {
+        if (auto name = text_field(ref, attrib_hash64("name")); !name.empty()) out.insert_or_assign(std::move(name), ref);
+    });
+    return out;
+}
+
+std::string ai_character_name_id(const Ref& ai_character) { return text_field(ai_character, kAiName); }
+
 const SpawnCharacter* RetailNpcs::leader(std::string_view challenge) const {
     const auto wanted = lower(challenge);
     for (const auto& l : leaders)
@@ -146,20 +182,16 @@ RetailNpcs build_retail_npcs(const assets::ChallengeDb& db, const RetailCatalogS
     std::unordered_map<std::string, std::vector<std::uint32_t>> locators_by_name;
     for (std::uint32_t i = 0; i < spatial.locators.size(); ++i) locators_by_name[spatial.locators[i].name].push_back(i);
 
-    // characters_marquee: recipe -> natural stance (the leader's GetCACSettings 82590B50 input)
+    // characters_marquee: recipe -> natural stance (the leader's GetCACSettings 82590B50 input); a DLC character's record is in
+    // his pack's own vault (danny_way_vert: data/db/dlc_danny_way_park)
     std::unordered_map<std::string, bool> regular_of;
-    if (const auto* skater = db.vault(kSkaterCollections)) {
-        const auto class_key = attrib_hash64("characters_marquee");
-        for (const auto& c : skater->collections()) {
-            if (c.class_key != class_key) continue;
-            const Ref ref{skater, &c, std::string(kSkaterCollections)};
-            const auto recipe = text_field(ref, kMarqueeRecipe);
-            const auto* stance = chain_field(ref, kMarqueeRegular);
-            if (!recipe.empty() && stance && !stance->raw.empty()) regular_of.try_emplace(recipe, stance->raw[0] != 0);
-        }
-    } else {
-        out.warnings.push_back("db.big has no data/db/skatercollections vault: no entity resolves");
-    }
+    for_each_record(db, attrib_hash64("characters_marquee"), [&](const Ref& ref) {
+        const auto recipe = text_field(ref, kMarqueeRecipe);
+        const auto* stance = chain_field(ref, kMarqueeRegular);
+        if (!recipe.empty() && stance && !stance->raw.empty()) regular_of.try_emplace(recipe, stance->raw[0] != 0);
+    });
+    if (!db.vault(kSkaterCollections)) out.warnings.push_back("db.big has no data/db/skatercollections vault: no entity resolves");
+    const auto ai_records = ai_characters(db);
 
     std::unordered_set<std::string> seen;
     for (const auto& spot : spatial.spots) {
@@ -168,29 +200,34 @@ RetailNpcs build_retail_npcs(const assets::ChallengeDb& db, const RetailCatalogS
         if (!records || !records->global_data) continue;
         const Ref& global = records->global_data;
 
-        // ---- the competitors: Competitors item = a heap string, the ai_characters record's name
-        if (const auto* list = db.field(global, attrib_hash64("Competitors")); list && list->array) {
+        // ---- the competitors (and the lists that stand in for them)
+        const auto add_list = [&](std::vector<Competitor>& to, const char* label, std::uint64_t list) {
             std::uint32_t index = 0;
-            for (const auto& item : list->array->items) {
+            for (auto& name : competitor_names(db, global, list)) {
                 Competitor c;
                 c.challenge = spot.id;
+                c.list = label;
                 c.index = index++;
                 c.district = spot.world_stream;
-                if (item.size() == 8 && be32(item, 0) < list->heap.size()) c.ai_record = list->heap_string(be32(item, 0));
-                for (const std::string& name : {c.ai_record, lower(c.ai_record)}) {
-                    if (name.empty() || !c.recipe.empty()) continue;
-                    const Ref ai = find_record(db, attrib_hash64("ai_characters"), attrib_hash64(name), global.vault);
-                    if (!ai) continue;
-                    if (const auto marquee = reference(chain_field(ai, std::uint64_t{0x4B60FF565334CCD6ull}), attrib_hash64("characters_marquee")))
+                c.ai_record = std::move(name);
+                if (const auto found = ai_records.find(c.ai_record); found != ai_records.end()) {
+                    c.in_retail = true;
+                    const Ref& ai = found->second;
+                    if (const auto marquee = reference(chain_field(ai, kAiCharacter), attrib_hash64("characters_marquee")))
                         if (const Ref character = find_record(db, marquee->class_key, marquee->key, ai.vault)) {
                             c.recipe = text_field(character, kMarqueeRecipe);
                             if (const auto stance = regular_of.find(c.recipe); stance != regular_of.end()) c.regular = stance->second;
                         }
+                    if (c.recipe.empty()) out.warnings.push_back(spot.id + ": competitor " + c.ai_record + " names no character recipe");
                 }
-                if (c.recipe.empty() && !c.ai_record.empty()) out.warnings.push_back(spot.id + ": competitor " + c.ai_record + " names no character recipe");
-                out.competitors.push_back(std::move(c));
+                to.push_back(std::move(c));
             }
-        }
+        };
+        if (goofy_vs_regular(db, global)) {
+            add_list(out.competitors, "regular team", kRegularTeam);
+            add_list(out.competitors, "goofy team", kGoofyTeam);
+        } else add_list(out.competitors, "Competitors", attrib_hash64("Competitors"));
+        add_list(out.online_competitors, "online", kOnlineCompetitors);
 
         // ---- the spawn records (export_character_spawns.py + export_signup_characters.py)
         if (const auto* value = db.field(global, kSpawnCharacters); value && value->array) {

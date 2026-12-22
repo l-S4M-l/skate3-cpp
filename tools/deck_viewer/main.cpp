@@ -1624,10 +1624,11 @@ static std::optional<std::filesystem::path> marquee_recipe_model(const std::stri
     // his own board (S3SKTR09) takes the stock board's four physics settings (global physics_skeleton values, not per character)
     const auto board_settings=stock_board_settings(game_big_dir);
     if(!board_settings)std::cout<<"MARQUEE_SKATER no stock board settings: the pros hold the stock board\n";
-    const auto built=viewer::host::marquee_skater_cached(recipe,marquee,
+    const auto archive=viewer::host::character_archive(recipe,marquee); // ==== DLC characters ==== (danny_way_vert ...: his pack's own .big)
+    const auto built=viewer::host::marquee_skater_cached(recipe,archive,
         [&]()->const assets::CasBankContext*{if(banks)return banks();return open_cas_live(game_big_dir)?cas_live_skater().banks():nullptr;},
-        std::filesystem::path("private/cas/marquee"),board_settings);
-    if(built)std::cout<<"MARQUEE_SKATER "<<recipe<<" from marquee.big ("<<built->string()<<")\n";
+        std::filesystem::path("private/cas/marquee"),board_settings,"marquee",marquee);
+    if(built)std::cout<<"MARQUEE_SKATER "<<recipe<<" from "<<archive.filename().string()<<" ("<<built->string()<<")\n";
     return built;
 }
 // ==== cutscenes ==== a living-world recipe of content/livingworld.big (a cutscene's `livingworld` prop, zprop_rail ...: one Accessory
@@ -2971,6 +2972,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<bool> mission_leader_regular;
         std::map<std::string,std::pair<std::filesystem::path,std::optional<bool>>> mission_leader_models; // lower-case follow challenge id -> its leader's model, stance
         std::vector<std::filesystem::path> lw_other_leaders;
+        std::unordered_map<std::string,bool> lw_mission_regular; // ==== mission characters ==== a competitor's natural stance (a DLC character has no roster row)
         const std::string npc_district=worlds.district_of(options.map); // (the world's stream: a DLC world's has no DIST_, e.g. DLC_DW_MegaCompund)
         bool lw_signups_here=false; // this district has sign-up characters to stand (the living world then runs for them alone)
         if(npc_tables.retail){
@@ -3012,8 +3014,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // are these pros (Competitors -> ai_characters -> characters_marquee recipe), so their models are loaded with the scene
         // like the other leaders and start_rider takes the competitor's own slot. HOST limit: models cannot be added after the
         // scene is made, so the launched challenge's first, then the district's challenges still to play (every one on the
-        // process's first scene), up to kOpponentModels characters; a competitor past that rides as a random skater as before.
-        std::map<std::string,std::vector<std::filesystem::path>> mission_opponent_models; // lower-case challenge id -> its competitors' models by index (empty path: none)
+        // process's first scene), up to kOpponentModels characters; a competitor past that rides as a random skater (logged).
+        // 20: the most one district names is 19 (University, Industrial; retail_npcs_check "opponents of"), about 17 MB of model and
+        // maps each. TU3 has six slots and loads the running challenge's characters only.
+        std::map<std::string,std::filesystem::path> mission_opponent_models; // ai_characters name (ChallengeBridge::ai_character) -> his model
         // ==== career story ==== the player's teammates ride a team challenge as themselves: teammate t is CAC slot t of the
         // profile (TeamData member t - 1), his model built from that record as Call Skater builds it (call_skater_model). They
         // load beside the leader like the opponents (HOST: the first two; a team contest has one teammate). The AI id on the
@@ -3023,7 +3027,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         static bool team_picking=false;static std::vector<int> team_picks,team_choice;static std::string team_pick_id,team_choice_id;
         static WORD team_pick_buttons=0;static std::uint32_t team_pick_key=0;static int team_menu_index=0;
         if(npc_tables.retail&&!scene_picker&&options.game_big_dir){
-            constexpr std::size_t kOpponentModels=9;std::set<std::string> recipes;
+            constexpr std::size_t kOpponentModels=20;std::set<std::string> recipes,left_out;
             const auto to_play=[&](const std::string& id){
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(retail_career)return retail_career->available(id)&&!retail_career->completed(id);
@@ -3033,16 +3037,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const bool launched=!mission_inspect.empty()&&viewer::host::MissionHost::iequals(c.challenge,mission_inspect);
                 if((pass==0)!=launched)continue;
                 if(!launched&&(!viewer::host::MissionHost::iequals(c.district,npc_district)||!to_play(c.challenge)))continue;
-                auto& models=mission_opponent_models[viewer::host::MissionNpcTables::lower(c.challenge)];
-                if(models.size()<=c.index)models.resize(c.index+1);
-                if(c.recipe.empty()||(!recipes.contains(c.recipe)&&recipes.size()>=kOpponentModels))continue;
+                if(c.recipe.empty()||mission_opponent_models.contains(c.ai_record))continue;
+                if(!recipes.contains(c.recipe)&&recipes.size()>=kOpponentModels){left_out.insert(c.recipe);continue;}
                 const auto model=marquee_recipe_model(c.recipe,options.game_big_dir);
                 if(!model)continue;
-                models[c.index]=*model;
+                mission_opponent_models[c.ai_record]=*model;
+                if(c.regular)lw_mission_regular[c.recipe]=*c.regular;
                 if(recipes.insert(c.recipe).second&&*model!=lw_leader_model&&std::find(lw_other_leaders.begin(),lw_other_leaders.end(),*model)==lw_other_leaders.end()){
                     lw_other_leaders.push_back(*model);
                     std::cout<<"MISSION_OPPONENT "<<c.challenge<<' '<<c.index+1<<": "<<c.ai_record<<" -> "<<c.recipe<<" ("<<model->filename().string()<<")\n";}
             }
+            if(!left_out.empty()){std::cout<<"MISSION_OPPONENT not loaded, past the "<<kOpponentModels<<" of a scene (an ambient skater rides for each):";
+                for(const auto& recipe:left_out)std::cout<<' '<<recipe;std::cout<<'\n';}
             try{
                 auto& team_profile=viewer::host::PauseMenuHost::profile_save();
                 // (a process's first scene reaches this before the profile is opened further down: open it here the same way)
@@ -3063,7 +3069,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }catch(const std::exception& error){std::cout<<"MISSION_TEAMMATE models not built: "<<error.what()<<"\n";}
         }
 #else
-        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;
+        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::unordered_map<std::string,bool> lw_mission_regular;
 #endif
         // ==== Call Skater ==== the character-creator set is a loose world over the paused game (StateCAC 82706138: PauseMan::Push,
         // the DIST_CreateSakter assets): no living world there; the scene keeps --lw-skate-with only to mark the called rows.
@@ -3216,6 +3222,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                  for(std::string line;std::getline(roster,line);){if(!line.empty()&&line.back()=='\r')line.pop_back();std::vector<std::string> row;std::istringstream cells(line);for(std::string c;std::getline(cells,c,'|');)row.push_back(c);
                     if(row.size()==6)stances[row[1]]=row[4]=="1";}}
                 for(const auto& [recipe,regular]:lw_cast_regular)stances[recipe]=regular; // the cast's own records (db.big)
+                for(const auto& [recipe,regular]:lw_mission_regular)stances[recipe]=regular;
                 lw_system->set_skater_stances(std::move(stances));
                 if(const auto scorables=session.retail_executable?lw::load_scorables(*session.retail_executable):std::unordered_map<int,lw::Scorable>{};!scorables.empty()){
                     std::unordered_map<int,std::string> names;for(const auto& [id,s]:scorables)names[id]=s.name;lw_system->set_leader_trick_names(std::move(names));}
@@ -9775,10 +9782,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 // bank names him (spch_speech.hpp pick_named), from his recipe name, else his standings name
                                 if(!cast&&samples.empty()&&line.param<-100){
                                     const int pro=-100-line.param;std::string who=challenge_bridge->hud_name(pro);
-                                    if(const auto* speech_mission=mission_host?mission_host->active_mission():nullptr)
-                                        if(const auto speech_models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(speech_mission->id));speech_models!=mission_opponent_models.end())
-                                            if(const auto speech_entry=challenge_bridge->competitor_index(pro);speech_entry&&static_cast<std::size_t>(*speech_entry)<speech_models->second.size()&&!speech_models->second[static_cast<std::size_t>(*speech_entry)].empty())
-                                                who=speech_models->second[static_cast<std::size_t>(*speech_entry)].stem().string();
+                                    if(const auto speech_record=challenge_bridge->ai_character(pro))
+                                        if(const auto speech_model=mission_opponent_models.find(*speech_record);speech_model!=mission_opponent_models.end())
+                                            who=speech_model->second.stem().string();
                                     samples=found->second->pick_named(line.id,line.character,who,spch_random);}
                                 // a speaker who is not in the main cast bank is a living-world voice (TU3 PlayLivingWorldMissionSpeech 824AB590:
                                 // the character's aud_pedestrian class decides; here the bank that has the speaker's sentence)
@@ -9978,9 +9984,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 const auto& chain=rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()];
                                 std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
                                 std::optional<std::array<float,16>> slot;if(static_cast<std::size_t>(id)<active->start_slots.size())slot=active->start_slots[static_cast<std::size_t>(id)];
-                                std::filesystem::path own_model; // ==== career story ==== the competitor's own character (AI slot id = Competitors index + 1)
-                                if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
-                                   models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];
+                                std::filesystem::path own_model; // ==== career story ==== the competitor's own character
+                                if(const auto record=challenge_bridge->ai_character(id)){
+                                    if(!challenge_bridge->character_exists(*record)){rider_failed.insert(id); // ==== mission characters ==== (alex_chalmers)
+                                        std::cout<<"CHALLENGE_RIDER "<<id<<": no ai_characters record is named "<<*record<<", TU3 loads no character for him: nobody rides"<<std::endl;continue;}
+                                    if(const auto model=mission_opponent_models.find(*record);model!=mission_opponent_models.end())own_model=model->second;
+                                    else std::cout<<"CHALLENGE_RIDER "<<id<<": "<<*record<<" is not loaded in this scene, an ambient skater rides for him"<<std::endl;}
                                 if(own_model.empty())if(const auto mate=challenge_bridge->teammate_index(id)){ // a teammate: his own skater (the chooser's pick for that place, else roster order)
                                     std::size_t roster=static_cast<std::size_t>(*mate);
                                     if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
@@ -10030,8 +10039,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     const auto ride=challenge_bridge->contest_ride(id),last_ride=std::exchange(rider_rides[id],ride);
                                     if(ride){route.clear();for(const auto& piece:ride->route)route.push_back(&piece);}
                                     std::filesystem::path own_model;
-                                    if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
-                                       models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];
+                                    if(const auto record=challenge_bridge->ai_character(id))
+                                        if(const auto model=mission_opponent_models.find(*record);model!=mission_opponent_models.end())own_model=model->second;
                                 if(own_model.empty())if(const auto mate=challenge_bridge->teammate_index(id)){ // a teammate: his own skater (the chooser's pick for that place, else roster order)
                                     std::size_t roster=static_cast<std::size_t>(*mate);
                                     if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
@@ -13765,6 +13774,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // dialog is the graph's own pause and its answer is a message, so the graph keeps running under it.
                     // ==== career story ==== the object dropper is not a pause: a challenge's objectives drive the dropper (DIY Skate Park's
                     // "Open the Park Editor" completes inside it and its next objective opens New Object; diy-park-report.md)
+                    if(graph)challenge_bridge->player_regular=graph->natural_checkpoint_stance()==1; // ==== mission characters ==== (Goofy vs Regular)
                     if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),static_cast<float>(frame_seconds));
                     while(const auto message=challenge_bridge->take_central()){ // HUD2.Show*CentralMessage (eMessageColour Red 1; eMessageAudioHook Fail 1, Success 2, Owned 3)
                         if(menu&&menu->hud_central_screen()&&!message->key.empty()){

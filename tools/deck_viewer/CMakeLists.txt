@@ -451,8 +451,12 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_street_dwtn_01_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" street_dwtn_01 --contest 60000 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # (vert_mmcp_01: second in a round of three solo runs, first in the jam after it: a tie for the most points is a win)
     add_test(NAME challenge_bridge_vert_mmcp_01_tie COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" vert_mmcp_01 --contest 1760 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-    if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
-      add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== mission characters ==== Goofy vs Regular: a goofy player's team is the goofy list, the opponents the regular one
+    add_test(NAME challenge_bridge_goofy_vs_regular COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" street_indu_03 --goofy --frames 60
+             --expect-ai "1:busenitz_contests|kalis_contest|koston_contests" --expect-ai "2:busenitz_contests|kalis_contest|koston_contests"
+             --expect-ai 3:cole_contests --expect-ai 4:reynolds_contest --expect-ai 5:lizardking_contests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every character of a challenge or cutscene builds from the game files
+      add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" --build "${CMAKE_SOURCE_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()
   endif()
   add_executable(skate3_race_progress_tests race_progress_tests.cpp) # the race standings (viewer/examples/race_progress.hpp)
