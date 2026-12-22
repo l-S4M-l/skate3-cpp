@@ -101,7 +101,7 @@ class MissionHost {
     // ==== career chain ==== the running challenge's presentation output: the tutorial callout (hud2/hudtutorial, event 20 / 21), the
     // lines its events have said, and the scripts' host requests.
     std::optional<std::string> callout_;
-    std::vector<std::string> callout_buttons_; // events 56 (clear) / 57 (add a park-editor action) -> button names
+    std::string callout_picture_; // a trick's or a tutorial's name: its controller inputs are shown above the text
     // ==== career story ==== every presentation group the challenge starts, its goals' and its graph's, in one line
     // (research/PRESENTATION_DIRECTOR.md). `event_player_` plays the events that are not this host's (the ChallengeBridge).
     PresentationDirector director_;
@@ -588,20 +588,9 @@ public:
         if(native_host_)return native_host_(api,args);
         return std::nullopt;
     }
-    // The tutorial callout text id to show (nullopt = hidden) and the scripts' side-effect requests since the last call.
+    // The tutorial callout text id to show (nullopt = hidden) with its picture's name, and the scripts' side-effect requests since the last call.
     const std::optional<std::string>& callout()const{return callout_;}
-    const std::vector<std::string>& callout_buttons()const{return callout_buttons_;}
-    // A park-editor control action (the editor's action table at 0x8302C56C: General_Back, General_QuickMenu, ...) -> the controller
-    // glyph (buttons.rx2 "button_<name>") of the input the object dropper routes it from (research/park_editor/fe.md routing and the
-    // port's park_editor::read_input: left stick moves, D-pad up/down elevates, L-stick click resets; INFERRED pairing).
-    static std::string editor_action_button(std::string_view a){
-        static const std::map<std::string,std::string,std::less<>> table{{"General_Back","B"},{"General_QuickMenu","Back"},{"General_Delete","Y"},{"General_NewObject","X"},
-            {"Manipulate_Place","A"},{"Manipulate_Rotate","R_Trigger"},{"Manipulate_LockAxesLR","R_Bumper"},{"Manipulate_LockAxesUD","R_Bumper"},{"Manipulate_Reset","L3_Click"},
-            {"Manipulate_PlaceAndClone","L_Bumper"},{"Catalog_Browse","R_Bumper"},{"Catalog_Select","A"},{"FreeCam_PickUp","A"},{"FreeCam_GroupSelect","A"},
-            {"FreeCam_Clone","L_Trigger"},{"GroupSelect_Confirm","A"},{"GroupSelect_Add","A"},{"GroupSelect_Remove","Y"},{"GroupSelect_Clone","L_Trigger"},
-            {"General_Pan","Stick_Left"},{"General_Elevate","DPad_UpDown"},{"QuickMenu_Back","B"},{"ColorMenu_Select","A"},{"ColorMenu_Apply","A"},
-            {"ColorMenu_Back","B"},{"ColorMenu_ApplyAll","X"},{"General_AdvancedModifier","L_Trigger"}};
-        const auto it=table.find(a);return it==table.end()?std::string{}:it->second;}
+    const std::string& callout_picture()const{return callout_picture_;}
     // The action's E+536 bit (research/park_editor/fe.md 6.2, the table order at 0x8302C56C), -1 for an unknown name.
     static int editor_action_bit(std::string_view a){
         static constexpr std::string_view names[]{"General_Back","General_QuickMenu","General_Delete","General_NewObject","Manipulate_Place","Manipulate_Rotate",
@@ -1004,7 +993,7 @@ public:
     void new_attempt(){
         dropper_filter_=0;dropper_enabled_.reset();dropper_ui_=dropper_cursor_=true;
         endpoint_event_=result_in_=leader_end_volume_reached_=false;follow_remaining_.reset();owned_pending_tick_.reset();
-        director_.clear();callout_.reset();callout_buttons_.clear();results_.clear();latched_.clear();error_.clear();
+        director_.clear();callout_.reset();results_.clear();latched_.clear();error_.clear();
         graph_feed_={};wiping_=sequence_active_=false;flown_over_.clear();grind_splines_.clear();
     }
     void leave_challenge(){runtime_.reset();entries_.leave();new_attempt();}
@@ -1053,23 +1042,21 @@ public:
             return [this,left=10.f](float seconds)mutable{left-=seconds;return left<=0.f||(presentation_speech_.empty()&&!speaking_);};
         case 4u: // Wait
             return [left=static_cast<float>(std::atof(ev.arg1.c_str()))](float seconds)mutable{left-=seconds;return left<=0.f;};
-        case 20u: // Show / HideTutorialCalloutHUD (hud2/hudtutorial): the HAL text
-            if(group.name.ends_with(" activate")||!callout_)callout_buttons_.clear();
-            callout_=ev.arg2.empty()?ev.arg1:ev.arg2;told("MISSION_CALLOUT show "+*callout_);return {};
+        case 20u: // Show / HideTutorialCalloutHUD (hud2/hudtutorial)
+            callout_picture_=ev.arg1;callout_=ev.arg2;told("MISSION_CALLOUT show "+*callout_+(callout_picture_.empty()?"":" with "+callout_picture_));return {};
         case 21u:
             if(callout_)told("MISSION_CALLOUT hide");
-            callout_.reset();callout_buttons_.clear();return {};
+            callout_.reset();return {};
         // ==== career story ==== the object dropper's commands (diy-park-report.md): 55 ClearObjectDropperInputFilters, 56 AddAll...,
         // 57 RemoveObjectDropperInputFilter(name) work on E+536 (main.cpp applies dropper_filter() to the editor); 53 / 54 Show / Hide
-        // ObjectDropperUI, 60 / 61 Disable / EnableObjectDropper, 69 HideObjectDropperCursor. The callout's glyph row follows 56 / 57.
+        // ObjectDropperUI, 60 / 61 Disable / EnableObjectDropper, 69 HideObjectDropperCursor.
         case 53u:case 54u:dropper_ui_=ev.type==53u;told(std::string("MISSION_DROPPER UI ")+(dropper_ui_?"shown":"hidden"));return {};
         case 55u:dropper_filter_=0;told("MISSION_DROPPER filters cleared");return {};
         case 56u: // (82578A80 takes General_Pan and General_Elevate out again)
-            callout_buttons_.clear();dropper_filter_=~0ull;
+            dropper_filter_=~0ull;
             for(const char* action:{"General_Pan","General_Elevate"})dropper_filter_&=~(1ull<<editor_action_bit(action));
             told("MISSION_DROPPER every input but the camera's filtered");return {};
         case 57u:
-            if(const auto button=editor_action_button(name);!button.empty())callout_buttons_.push_back(button);
             if(const int bit=editor_action_bit(name);bit>=0){dropper_filter_&=~(1ull<<bit);told("MISSION_DROPPER "+name+" allowed");}
             else told("MISSION_DROPPER unknown filter "+name);
             return {};
@@ -1101,7 +1088,7 @@ public:
     void start_presentation(std::string name,std::vector<missions::PresentationEvent> events){if(!events.empty())director_.start({std::move(name),std::move(events)});}
     bool presenting(std::string_view name)const{return director_.has(name);}
     void update_presentation(float seconds){director_.update(seconds);}
-    void clear_presentation(){director_.clear();callout_.reset();callout_buttons_.clear();}
+    void clear_presentation(){director_.clear();callout_.reset();}
     // The goals' scripts while a presentation holds the simulation: nothing happens there, but the pad is read live.
     void evaluate_held(const GameplayTelemetry::Pad& pad){if(runtime_&&telemetry_){telemetry_->pad=pad;evaluate_objectives(nullptr);}}
     std::optional<float> leader_distance()const{return leader_distance_;}

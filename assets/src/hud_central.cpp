@@ -343,17 +343,13 @@ void HudTutorialScreen::state(int n) {
     player_->call_method(screen_, "SetState", args);
     player_->flush_actions();
 }
-void HudTutorialScreen::set_buttons(std::vector<std::string> buttons) {
-    if (buttons == buttons_) return;
-    buttons_ = std::move(buttons);
-    if (text_) { state(-10); state(buttons_.empty() ? 11 : 10); }
-}
-void HudTutorialScreen::set_text(std::optional<std::string> hal_id) {
-    if (hal_id == text_) return;
+void HudTutorialScreen::set(std::optional<std::string> hal_id, const TrickInputs& picture) {
+    if (hal_id == text_ && picture == picture_) return; // (82D29B60)
     text_ = std::move(hal_id);
+    picture_ = picture;
     if (!text_) { state(-20); return; }
     state(-10); // AdjustHeight + visible (PushByte 246 = -10)
-    state(buttons_.empty() ? 11 : 10); // 11: GetTutorialHalText -> the label, SizePanel, "intro"; 10: + the button row (FillTrickData)
+    state(10);
     static bool logged = false;
     if (!logged) { logged = true; std::cout << "HUD_TUTORIAL shown " << *text_ << "; unanswered natives:"; for (const auto& m : missing_) std::cout << ' ' << m; std::cout << std::endl; }
 }
@@ -376,12 +372,8 @@ AptValue HudTutorialScreen::invoke(const AptValue& object, std::string_view meth
     if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.HUDComponents") {
         if (method == "GetTutorialHalText") return AptValue::of(text_.value_or(std::string{})); // an ID_ key: label.text localizes it
-        if (method == "GetTutorialGesturesButtons") { // [count, gesture, button, connector] per item (FillTrickData 0x2765 reads them in that order)
-            std::vector<AptValue> items{AptValue::of(static_cast<double>(buttons_.size()))};
-            for (const auto& b : buttons_) { items.push_back(AptValue::of("")); items.push_back(AptValue::of(b)); items.push_back(AptValue::of("")); }
-            return AptValue::of(AptScript::make_array(std::move(items)));
-        }
-        if (method == "PlayerStance_IsRegular") return AptValue::of(true);
+        if (method == "GetTutorialGesturesButtons") return trick_input_row(picture_); // 0x82661238
+        if (method == "PlayerStance_IsRegular") return AptValue::of(regular_stance);
     }
     if (object.text == "_global.Audio" && method == "PlaySound") return {};
     missing_.insert(object.text + "." + std::string(method));

@@ -288,7 +288,12 @@ public:
     bool start_map_tutorial(){if(!map_tutorial_)return false;map_tutorial_->show();map_tutorial_on_=true;map_tutorial_seconds_=0.;
         std::cout<<"MAP_TUTORIAL started (tutorial_videos/map_tutorial SetState 0, 1)"<<std::endl;return true;}
     bool map_tutorial_running()const{return map_tutorial_on_;}
-    assets::HudTutorialScreen* hud_tutorial_screen()const{return hud_tutorial_.get();} // ==== career chain ==== tutorial callouts
+    // ==== career chain ==== the running challenge's tutorial callout: its text (nullopt = none) and the name of its picture
+    void set_callout(const std::optional<std::string>& text,const std::string& picture){
+        if(!hud_tutorial_)return;
+        if(picture!=callout_picture_){callout_picture_=picture;callout_inputs_=sound_db?assets::trick_inputs(*sound_db,picture):assets::TrickInputs{};}
+        hud_tutorial_->regular_stance=!goofy_;
+        hud_tutorial_->set(text,callout_inputs_);}
     // ==== missions ==== the end-of-challenge screen (hudComponents/endchallenge_small).
     // A loss opens hudComponents/challengefailed_small instead (FrontEndState_EndChallengeOptions screens 42 / 45; same
     // Mission natives, ID_CHALLENGE_FAILED_COMMENT0..4).
@@ -2618,6 +2623,7 @@ private:
     std::unique_ptr<assets::KilledItScreen> map_tutorial_;    // ==== career story ==== FMV_tutorial_map (tutorial_videos/map_tutorial)
     bool map_tutorial_on_=false;double map_tutorial_seconds_=0.;
     std::unique_ptr<assets::HudTutorialScreen> hud_tutorial_;
+    std::string callout_picture_;assets::TrickInputs callout_inputs_{};
     std::unique_ptr<assets::HudObjectiveScreen> hud_objective;
     std::unique_ptr<assets::HudDistanceScreen> hud_distance;
     assets::FreeSkateOptionsModel freeskate_model;

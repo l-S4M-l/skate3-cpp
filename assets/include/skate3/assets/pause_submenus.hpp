@@ -16,7 +16,16 @@
 
 namespace skate3::assets {
 
+class AttribDatabase;
+struct AttribCollection;
 class ProfileSave;
+
+// A trick's or a tutorial's controller input (TrickButtonInputs Hash_03ACC9F200807B87): up to four {eSk8ControllerGesture, button,
+// connector}, 0 = none.
+using TrickInputs = std::array<int, 12>;
+TrickInputs trick_inputs(const AttribDatabase&, const AttribCollection&);
+TrickInputs trick_inputs(const AttribDatabase&, std::string_view name); // a scoring_trick, else a scoring_tutorial (0x82661238)
+AptValue trick_input_row(const TrickInputs&); // as the movies read it: [count, then a gesture, a button and a connector name per slot]
 
 // The profile's game settings block (TU3 ProfileBackEnd, dword_8306707C + 0x80; defaults sub_824FFAB0; saved as chunk
 // "ProfileBackEnd::Settings" v13). Game Settings, the Music Player and On Screen Help edit it; the host applies it.
@@ -54,7 +63,7 @@ public:
     explicit TrickGuideScreen(std::shared_ptr<const AptMovieContext>);
     // anim: the demonstration clip (Hash_3B71EA27D53D7C4F, "trickguide_<x>_01"); camera: its trickbook_camera_tracks number
     // (Hash_3D3A79F16DCB54BB -> Hash_FB37E863C5C1700D), -1 none (SetNewTrickName 0x82619D38).
-    struct Item { std::string title, desc; bool has_tricks = false; std::array<int, 12> slots{}; std::vector<Item> children; std::string anim; int camera = -1; };
+    struct Item { std::string title, desc; bool has_tricks = false; TrickInputs slots{}; std::vector<Item> children; std::string anim; int camera = -1; };
     const std::vector<Item>& categories() const { return categories_; }
     // ==== trick guide ==== the game's db.big (set by the host): the menu, clips and camera tracks are read from it at run time
     // (scoring_trickcategory / scoring_tricksubcategory / scoring_trick); private/menu/trickguide.txt is the HOST fallback without it.
@@ -80,7 +89,7 @@ private:
     int level_ = 0, selection_ = 0;
     std::array<int, 2> history_{};
     bool skipped_level1_ = false;                     // a category with one sub-category lists its tricks directly
-    std::array<int, 12> slots_{};                     // SetNewTrickName 0x82619D38
+    TrickInputs slots_{};                             // SetNewTrickName 0x82619D38
     bool load_db();                                   // the db.big path of load()
     std::string shown(const std::string& key) const;  // a menu Text as the movie shows it (non-ID_ keys localized here)
     Demo demo_, selected_;                            // mLastSelectedTrickName / mSelectedTrickName (+ camera track +8)

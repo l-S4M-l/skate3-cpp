@@ -79,6 +79,39 @@ constexpr std::array<const char*, 28> kButtons{
 constexpr std::array<const char*, 4> kConnectors{"", "Plus", "Arrow", "Or"};
 } // namespace
 
+TrickInputs trick_inputs(const AttribDatabase& db, const AttribCollection& record) {
+    TrickInputs out{};
+    const auto f = db.resolve_field(record, 0x03ACC9F200807B87ull);
+    if (!f || !f->value || !f->value->array) return out;
+    std::size_t k = 0;
+    for (const auto& item : f->value->array->items) {
+        for (std::size_t w = 0; w < 3 && k < 12 && item.size() >= 4 * (w + 1); ++w, ++k)
+            out[k] = static_cast<int>(item[4 * w] << 24 | item[4 * w + 1] << 16 | item[4 * w + 2] << 8 | item[4 * w + 3]);
+        if (k >= 12) break;
+    }
+    return out;
+}
+TrickInputs trick_inputs(const AttribDatabase& db, std::string_view name) {
+    std::string key(name); // StringToLowerCaseKey
+    for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto* record = db.find_collection("scoring_trick", key);
+    if (!record) record = db.find_collection("scoring_tutorial", key);
+    return record ? trick_inputs(db, *record) : TrickInputs{};
+}
+AptValue trick_input_row(const TrickInputs& inputs) {
+    const auto name = [](const auto& names, int i) { return AptValue::of(i >= 0 && i < static_cast<int>(names.size()) ? names[static_cast<std::size_t>(i)] : ""); };
+    std::vector<AptValue> out{AptValue::of(0)};
+    int count = 0;
+    for (std::size_t s = 0; s < inputs.size(); s += 3) {
+        if (inputs[s] || inputs[s + 1]) ++count;
+        out.push_back(name(kGestures, inputs[s]));
+        out.push_back(name(kButtons, inputs[s + 1]));
+        out.push_back(name(kConnectors, inputs[s + 2]));
+    }
+    out[0] = AptValue::of(count);
+    return AptValue::of(AptScript::make_array(std::move(out)));
+}
+
 // ================================================================ Trick Guide
 TrickGuideScreen::TrickGuideScreen(std::shared_ptr<const AptMovieContext> movie)
     : RetailScreen(std::move(movie), "TrickGuide", {"FETrickTutorial", "Tricks"}) {}
@@ -91,7 +124,7 @@ bool TrickGuideScreen::load_db() {
     try {
         const auto db = load_attrib_database(db_big);
         constexpr std::uint64_t kTitle = 0x7296FFD6010D73EFull, kDesc = 0x273DF7D4EE7A4C1Cull, kSubs = 0x57035D975F71D506ull,
-                                kHasTricks = 0xA990472B974734C3ull, kSlots = 0x03ACC9F200807B87ull, kTrickTitle = 0x843613E915014627ull,
+                                kHasTricks = 0xA990472B974734C3ull, kTrickTitle = 0x843613E915014627ull,
                                 kTrickDesc = 0x4663ADFED2CD5EF7ull, kTrickSort = 0xF9E5D2F69066E925ull,
                                 kAnim = 0x3B71EA27D53D7C4Full, kCamera = 0x3D3A79F16DCB54BBull, kTrack = 0xFB37E863C5C1700Dull;
         const auto field = [&](const AttribCollection& c, std::uint64_t key) -> const AttribValue* {
@@ -111,18 +144,6 @@ bool TrickGuideScreen::load_db() {
             if (v->def && v->def->size == 1) return static_cast<int>(r[0]);
             if (v->def && v->def->size == 2) return static_cast<int>(static_cast<std::int16_t>(r[0] << 8 | r[1]));
             return r.size() >= 4 ? v->as_int32() : fallback;
-        };
-        const auto slots_of = [&](const AttribCollection& c) {
-            std::array<int, 12> out{};
-            const auto* v = field(c, kSlots);
-            if (!v || !v->array) return out;
-            std::size_t k = 0;
-            for (const auto& item : v->array->items) {
-                for (std::size_t w = 0; w < 3 && k < 12 && item.size() >= 4 * (w + 1); ++w, ++k)
-                    out[k] = static_cast<int>(item[4 * w] << 24 | item[4 * w + 1] << 16 | item[4 * w + 2] << 8 | item[4 * w + 3]);
-                if (k >= 12) break;
-            }
-            return out;
         };
         const std::uint64_t camera_class = attrib_hash64("trickbook_camera_tracks");
         const auto demo_of = [&](const AttribCollection& c, Item& item) { // SetNewTrickName: the clip and its camera track
@@ -150,7 +171,7 @@ bool TrickGuideScreen::load_db() {
                     if (!sub) continue;
                     Item s{text_of(*sub, kTitle), text_of(*sub, kDesc)};
                     s.has_tricks = int_of(*sub, kHasTricks, 0) != 0;
-                    s.slots = slots_of(*sub);
+                    s.slots = trick_inputs(db, *sub);
                     demo_of(*sub, s);
                     if (s.has_tricks) {
                         std::vector<std::tuple<int, std::uint64_t, const AttribCollection*>> tricks;
@@ -164,7 +185,7 @@ bool TrickGuideScreen::load_db() {
                         });
                         for (const auto& [sort, key2, t] : tricks) {
                             Item ti{text_of(*t, kTrickTitle), text_of(*t, kTrickDesc)};
-                            ti.slots = slots_of(*t);
+                            ti.slots = trick_inputs(db, *t);
                             demo_of(*t, ti);
                             s.children.push_back(std::move(ti));
                         }
@@ -294,19 +315,7 @@ std::optional<AptValue> TrickGuideScreen::native(std::string_view object, std::s
         if (method == "GetMenuItemData") { const auto* item = highlighted(); return array({AptValue::of(level_), AptValue::of(has_sub_menu()), AptValue::of(item && !item->desc.empty() ? shown(item->desc) : std::string("#"))}); }
         if (method == "GetCurrentMenuItem") return AptValue::of(selection_);
         if (method == "IsGoofy") return AptValue::of(false); // 0x825AEBF0 is a stub returning false
-        if (method == "GetMenuItemGesturesButtons") { // 0x825AE968
-            std::vector<AptValue> out{AptValue::of(0)};
-            int count = 0;
-            for (int s = 0; s < 4; ++s) {
-                const int g = slots_[static_cast<std::size_t>(3 * s)], b = slots_[static_cast<std::size_t>(3 * s + 1)], c = slots_[static_cast<std::size_t>(3 * s + 2)];
-                if (g || b) ++count;
-                out.push_back(AptValue::of(g >= 0 && g < static_cast<int>(kGestures.size()) ? kGestures[static_cast<std::size_t>(g)] : ""));
-                out.push_back(AptValue::of(b >= 0 && b < static_cast<int>(kButtons.size()) ? kButtons[static_cast<std::size_t>(b)] : ""));
-                out.push_back(AptValue::of(c >= 0 && c < static_cast<int>(kConnectors.size()) ? kConnectors[static_cast<std::size_t>(c)] : ""));
-            }
-            out[0] = AptValue::of(count);
-            return array(std::move(out));
-        }
+        if (method == "GetMenuItemGesturesButtons") return trick_input_row(slots_); // 0x825AE968
     }
     if (object == "Tricks" && method == "IsStanceTrickGesturesFlipped") return AptValue::of(false);
     return std::nullopt;

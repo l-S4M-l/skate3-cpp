@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // ==== trick guide ==== the demonstration's retail inputs, read from the user's game data at run time (trick_guide.hpp,
 // research/TRICK_GUIDE.md): the DIST_TrickGuide stage (miscload.big), the ViewScene camera tracks (scene.big data/scene/ice_000.bin)
-// and the clips' entry names (scene.big data/scene/trickguide/).
+// and the clips' entry names (scene.big data/scene/trickguide/); and the stick and button pictures of the guide and of the challenges'
+// tutorial callouts (db.big TrickButtonInputs).
 // Usage: skate3_trick_guide_tests <game data folder (big/miscload.big, big/scene.big)>
+#include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/game_data.hpp"
+#include "skate3/assets/pause_submenus.hpp"
 #include "skate3/assets/trick_guide.hpp"
 
 #include <cmath>
@@ -68,6 +73,19 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) {
         fail(std::string("scene.big: ") + e.what());
     }
+
+    // the pictures
+    const auto db = load_attrib_database(big / "db.big");
+    const auto row = [&](std::string_view name) {
+        std::string out;
+        const auto value = trick_input_row(trick_inputs(db, name));
+        for (const auto& item : value.object->items) out += item.to_string() + ' ';
+        return out.substr(0, out.find_last_not_of(' ') + 1);
+    };
+    if (const auto got = row("Tutorial_Bail"); got != "4  L_Trigger Plus  R_Trigger Plus  L3_Click Plus  R3_Click") fail("bail picture: " + got); // (any case)
+    if (const auto got = row("kickflip"); got != "1 ollie_kickflip") fail("kickflip picture: " + got);
+    if (const auto got = row("nocomply"); got != "2  A Arrow ollie") fail("no comply picture: " + got);
+    if (const auto got = row(""); got != "0") fail("no picture: " + got);
 
     // the stage
     if (!trick_guide::set_available(big)) fail("miscload.big has no DIST_TrickGuide");

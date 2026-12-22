@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "skate3/assets/apt_renderer.hpp"
+#include "skate3/assets/pause_submenus.hpp"
 #include <functional>
 #include <optional>
 #include <set>
@@ -139,16 +140,14 @@ private:
 // ==== career chain ==== the original hud2/hudtutorial movie: the tutorial callout box a challenge's ShowTutorialCalloutHUD presentation
 // event (type 20, arg2 = HAL text id) opens and HideTutorialCalloutHUD (21) closes. RECOVERED from the movie bytecode
 // (private/hud-data/actions/data_fe_source_screens_hud2_hudtutorial.txt; PushByte is signed): SetState -10 AdjustHeight + visible, -20 hidden, -1 ClearTricks,
-// 11 text only (HUDComponents.GetTutorialHalText -> label.text, SizePanel, "intro"), 10 text + gesture rows (FillTrickData from
-// GetTutorialGesturesButtons), 13 hidden + ClearTricks. The gesture / button rows (events 54 / 56 / 57) are not decoded: text only.
+// 10 the text (HUDComponents.GetTutorialHalText -> label.text) under a row of stick and button pictures (FillTrickData from
+// GetTutorialGesturesButtons; none: the text alone, as 11), SizePanel, "intro"; 13 hidden + ClearTricks.
 class HudTutorialScreen final : public AptHost {
 public:
     explicit HudTutorialScreen(std::shared_ptr<const AptMovieContext>);
     ~HudTutorialScreen() override;
-    void set_text(std::optional<std::string> hal_id); // nullopt hides
-    // The callout's button row (state 10: FillTrickData over GetTutorialGesturesButtons = [count, gesture, button, connector, ...]):
-    // glyph names of buttons.rx2 ("A", "X", "L_Bumper", "R_Trigger", "Stick_Left", "DPad_UpDown" ...). Empty = text only (state 11).
-    void set_buttons(std::vector<std::string> buttons);
+    void set(std::optional<std::string> hal_id, const TrickInputs& picture); // nullopt hides
+    bool regular_stance = true; // the player's (a goofy player sees the stick pictures mirrored)
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     const std::set<std::string>& missing() const { return missing_; }
@@ -165,7 +164,7 @@ private:
     std::unique_ptr<AptPlayer> player_;
     AptValue screen_;
     std::optional<std::string> text_;
-    std::vector<std::string> buttons_;
+    TrickInputs picture_{};
     double clock_{};
     std::set<std::string> missing_;
 };

@@ -58,7 +58,7 @@ Port: one Lua state per objective holding its predicate and hints, one `vars` ta
 (`raw/db/data/db/challengebanks/main.bin`), 16 = none. S3MIS020 resolves them. ActivationEvents = `E73C9CF0F75A6FCD` (accessor
 `82C5F9E8`). The host plays 20 ShowTutorialCalloutHUD (arg2 HAL id), 21 HideTutorialCalloutHUD, 3 SpeechNoWait (speaker, line id:
 logged, playback not ported), 4 Wait (arg1 seconds, holds the rest of the group). Others (6, 7, 11, 12, 54, 56, 57, 60, 61, 66, 69 ...)
-are logged as not run; 56 / 57 look like the callout's button / gesture rows (`General_Pan`, `Catalog_Select`): not decoded.
+are logged as not run (2026-12-22: most run now, PRESENTATION_DIRECTOR.md; 56 / 57 are the object dropper's input filter).
 
 ## 5. HUD
 
@@ -144,7 +144,7 @@ Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
   when the challenge ends. Verified: Connect the Pipes culls / locks, spawns its quarter pipe at `tut_park_02_qp1_spawnpoint1` once.
 * **Vars on error**: a script that already changed the world (Terrain.Spawn, a lock / cull / filter request) keeps its partial vars when
   a later call errors, as retail Lua would; otherwise the rollback re-spawned every tick.
-* **Callout button rows**: events 56 (clear) / 57 (add a park-editor action from the editor's action table 0x8302C56C) build the
+* **Callout button rows** (WRONG, removed 2026-12-22: PRESENTATION_DIRECTOR.md section 4): events 56 (clear) / 57 (add a park-editor action from the editor's action table 0x8302C56C) build the
   `GetTutorialGesturesButtons` list ([count, gesture, button, connector] per item, FillTrickData) and the callout uses SetState(10);
   actions map to buttons from the editor input routing (research/park_editor/fe.md; INFERRED); stick actions (Pan, Elevate, Reset)
   are left out (gesture names not decoded); event 54 unresolved.

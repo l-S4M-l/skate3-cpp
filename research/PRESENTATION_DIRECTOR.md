@@ -79,8 +79,13 @@ Not presented: 9, 10, 17, 18, 22, 24, 25, 62, 63 (nowhere in the challenges' dat
 
 ## 4. Callout pictures (82661238 GetTutorialGesturesButtons)
 
-arg1, in lower case, is a collection key: first in the tricks' class 6918469984A8C596, else in the tutorial class C294E3D46E9A4CAC. Its
+arg1, in lower case, is a collection key: first in the class `scoring_trick` (6918469984A8C596), else in `scoring_tutorial` (C294E3D46E9A4CAC). Its
 field 03ACC9F200807B87 (TrickButtonInputs) holds up to 4 slots {gesture, button, connector}, ended by one without gesture and button;
 gestures 58 and 59 are none. The movie gets [count, then per slot the gesture's name, the button's name, the connector (1 plus, 2 arrow,
 3 or)]. The screen's state (82667958): `clear` / `tutorial_clear` hide it, `none` / `tutorial_none` are state 11 (the text alone), every
-other name, an empty one too, state 10 (the picture row). (Skate 2 has five more, one per flick lesson.)
+other name, an empty one too, state 10 (the picture row). (Skate 2 has five more, one per flick lesson.) In the movie state 10 without a
+slot looks like state 11, so the port has one path. A slot is `g_<gesture>` of controls/gesture_item (mirrored for a goofy player) or
+`button_<name>_hud`; 1 / 2 / 3 / 4 slots start at x 390 / 260 / 130 / 0.
+About 100 callouts name a picture, 83 of them in Skate School. The park lessons name none: their texts hold the button icons themselves
+(`<B:X_hud> Create a new ramp`), and events 56 / 57 are the object dropper's input filter, not a button row.
+In the port: `assets::trick_inputs` / `trick_input_row` (shared with the Trick Guide), `PauseMenuHost::set_callout`.
