@@ -417,6 +417,13 @@ if(TARGET skate3_missions)
   if(MSVC)
     target_compile_options(skate3_challenge_bridge_check PRIVATE /bigobj)
   endif()
+  # Film and photo challenges: every native, trick name and trick group their objective scripts ask for against what the game supplies
+  add_executable(skate3_film_photo_check film_photo_check.cpp)
+  target_link_libraries(skate3_film_photo_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_core skate3_debug_viewer Xinput9_1_0)
+  target_compile_definitions(skate3_film_photo_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  if(MSVC)
+    target_compile_options(skate3_film_photo_check PRIVATE /bigobj)
+  endif()
   if(SKATE3_GAME_DATA_DIR AND EXISTS "${SKATE3_GAME_DATA_DIR}/big/db.big")
     add_test(NAME challenge_db_retail COMMAND skate3_challenge_db_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # ==== career story ==== the first challenges of the career through the game-side flow (MissionHost + ChallengeBridge on the retail

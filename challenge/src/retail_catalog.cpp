@@ -187,6 +187,7 @@ struct Keys {
         hud_row_type = 0x2B245EC6D20A64AAull,                            // Int16, cChallengeObjective ctor: > 1 = fraction row
         activation_mode = 0xD7332063BE5CC0EBull,                         // eTriggerActivationMode
         display_in_hud = 0x014F34B886D669A4ull,                          // = attrib_hash64("DisplayInHUD") (accessor 0x8264A850)
+        evaluation_triggers = 0xD4965ED3BD43EC44ull,                     // 14 bools: the messages that evaluate the objective (82C6FBB8)
         hints_first = 0xB053106604767956ull,                             // DoFullCompletionTest 0x82C752A8
         activation_events = 0xE73C9CF0F75A6FCDull,                       // accessor 0x82C5F9E8
         hint_objectives = 0xECAEB8E619A68AF3ull,                         // cChallengeObjective ctor 0x82C726E8
@@ -1724,6 +1725,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // RECOVERED schema type: eTriggerActivationMode; mode 5 has sequence-begin/complete behaviour
         if (const auto mode = model.field(r, Keys::activation_mode, scope); mode && !mode.value->array && mode.value->raw.size() >= 4)
             o.trigger_activation_mode = be32(mode.value->raw, 0);
+        if (const auto on = model.field(r, Keys::evaluation_triggers, scope); on && !on.value->array && on.value->raw.size() >= 14)
+            for (std::size_t bit = 0; bit < 14; ++bit) o.evaluation_triggers |= on.value->raw[bit] == 1 ? 1u << bit : 0u;
         m.objectives.push_back(std::move(o));
     }
     // ---- objective groups (prepare_district.py:356-390)

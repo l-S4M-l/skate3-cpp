@@ -45,6 +45,11 @@ struct PresentationEvent { std::uint32_t type{}; std::string arg1, arg2; };
 // starts its presentation events (callout / speech). RECOVERED: a hint never fails the objective.
 struct HintObjective { std::string name, source; std::vector<PresentationEvent> events; };
 struct Objective { std::string id, name, label_hint, source, source_record; bool checkbox_row{true}; std::optional<std::uint32_t> trigger_activation_mode;
+    // Which messages evaluate the objective (field D4965ED3BD43EC44, 14 bools; matcher 0x82C6FBB8, RECOVERED): bit 0 wipeout over,
+    // 1 sequence complete, 2 trigger volume entered, 3 challenge complete, 4 another objective completed, 5 session marker set / used,
+    // 6 pushed, 7 off board / on board / object grabbed, 8 manual pump, 9 air completed, 10 grind completed, 12 every update,
+    // 13 every update of a wipeout. 0: the record has none (the packed bundles; TU3's default), polled every tick (HOST).
+    std::uint32_t evaluation_triggers{};
     std::optional<bool> display_in_hud;             // S3MIS020: challenge_objective DisplayInHUD when authored
     bool hints_first{};                               // S3MIS020: attrib B053106604767956 (DoFullCompletionTest 0x82C752A8 order)
     std::vector<PresentationEvent> activation_events; // S3MIS020: ActivationEvents (E73C9CF0F75A6FCD), started when the objective activates
