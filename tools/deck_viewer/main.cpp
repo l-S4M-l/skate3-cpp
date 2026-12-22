@@ -1993,7 +1993,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
     const auto run_load_began=std::chrono::steady_clock::now();
     // ==== pause ==== a scene that ends (map travel, Edit Skater, the Free Play set) leaves its world sounds silent through the loading
     // screen (TU3: AudioSystem::UnloadInGameData 82487CD0 stops them); the next scene's first game tick opens the gate again.
-    struct WorldSoundGate{~WorldSoundGate(){if(viewer::audio::rwac::AudioEngine::enabled())viewer::audio::rwac::AudioEngine::get().set_world_open(false);}} world_sound_gate;
+    // ==== stuck sounds ==== (user 2026-12-01: "stuck sounds ... when switching maps") destroyed after every sound owner of the run:
+    // the AEMS objects still alive on the engine then are the utilities' and whatever the next scene must not inherit (each patch
+    // now releases its object with it, aems_flip_audio.hpp AemsEngineObject); the count is logged for that check.
+    struct WorldSoundGate{~WorldSoundGate(){if(!viewer::audio::rwac::AudioEngine::enabled())return;auto& e=viewer::audio::rwac::AudioEngine::get();e.set_world_open(false);
+        std::size_t live=0;{auto guard=e.lock();live=e.aems.instance_count();}std::cout<<"AUDIO_ENGINE scene ended: "<<live<<" AEMS instances live\n";}} world_sound_gate;
     const int load_run=++g_load_run;const std::string load_kind=load_timing_kind(arrival);
     std::cout<<"LOAD_TIMING run="<<load_run<<" begin t_ms="<<load_timing_now()<<" kind="<<load_kind
              <<" since_request_ms="<<(arrival?std::chrono::duration<double,std::milli>(run_load_began-arrival->requested_at).count():load_timing_now())<<'\n';
@@ -15071,6 +15075,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     record_marker_buttons=rs.buttons;
                     tick_pads={};tick_pads[0]=gs::PadState{rs.buttons,rs.left_trigger,rs.right_trigger,rs.left_x,rs.left_y,rs.right_x,rs.right_y,false};tick_device=0;
                     const viewer::host::RawPad raw{rs.left_x,(rs.buttons&(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_X))!=0,(rs.buttons&XINPUT_GAMEPAD_B)!=0,false,false,false,false,rs.left_y,rs.right_x,rs.right_y};
+            if(viewer::audio::rwac::AudioEngine::enabled()&&viewer.presented_frames()==120){ // ==== stuck sounds ==== the scene's own sounds 2 s in (the last scene's released ones are gone)
+                auto& e=viewer::audio::rwac::AudioEngine::get();std::size_t live=0;{auto guard=e.lock();live=e.aems.instance_count();}
+                std::cout<<"AUDIO_ENGINE 2 s into the scene: "<<live<<" AEMS instances live\n";}
                     const auto script_pad=viewer::host::decode(raw,{},XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);
                     control_tick(0.f,script_pad.steer,script_pad.brake);camera_tick(0.f,script_pad.steer);
                     if(record_tick<record_ticks)++record_tick;else ++record_tail;
