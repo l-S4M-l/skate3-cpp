@@ -45,6 +45,12 @@ int traceback(lua_State* L) {
 }
 } // namespace
 
+std::optional<int> enum_number(std::string_view module, std::string_view table, std::string_view name) {
+    for (const auto& row : kEnums)
+        if (!row.text && row.module == module && row.table == table && row.name == name) return row.number;
+    return std::nullopt;
+}
+
 std::uint64_t fnv1_64(std::string_view text) {
     std::uint64_t h = 0xCBF29CE484222325ull;
     for (const unsigned char c : text) h = (h * 0x100000001B3ull) ^ c;

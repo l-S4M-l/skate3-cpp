@@ -9679,9 +9679,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(challenge_bridge){ // ==== career story ==== the challenge's voice lines
                         auto speech_lines=challenge_bridge->take_speech_requests();
                         // a presentation event's speech (Objectives.PresentationEvent(.., 3, "Reda", "308")): the character by name
-                        // (TU3 hashes it through the eSk8Characters table: the two names the retail events use)
+                        // through the eSk8Characters table (TU3 8257C3E0..8257C44C hashes the name, case sensitive, into a map of it): the
+                        // follow leaders warn in their own voice (Dyrdek, Caroll, LizKing, Haslam). "Unknown" (39) is the challenge's
+                        // AudioCharacterOverride in TU3 (8257C450..4B8), only the films use it: not done, silent as before.
                         if(mission_host)for(const auto& [name,id]:mission_host->take_presentation_speech()){
-                            const int character=name=="Reda"?30:name=="SkateCoach"?31:name=="CameraMan"?40:-1;
+                            const int character=challenge::enum_number("ChallengeSpeech","eSk8Characters",name).value_or(-1);
                             if(character>=0&&id>0)speech_lines.push_back({character,id,0,104});}
                         spch_time+=static_cast<double>(lab.timestep());
                         for(const auto& line:speech_lines){
