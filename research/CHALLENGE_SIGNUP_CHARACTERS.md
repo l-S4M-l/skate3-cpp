@@ -125,7 +125,8 @@ RECOVERED (TU3)
   `characters_marquee` record, whose `recipe` is the character. All 329 retail entries are plain names (type 0).
 * A name without a record: 82567B28 loads characters for the non-zero slots only, and the spawn 8284A248 -> 8245DA78 -> 8245D6D0
   gets recipe -1 from 82461308, so nothing is bound. `alex_chalmers` (template `dominations`, all its children, and
-  `vert_ind_01`) is the only such name: no `ai_characters` and no `characters_marquee` record in db.big or a pack. The domination
+  `vert_ind_01`) is the only such name: his recipe ships in marquee.big (five cutscene casts use it), but no `ai_characters` and no
+  `characters_marquee` record in db.big or a pack names it. The domination
   graph never spawns an AI skater in single player, so it shows nowhere there. `vert_ind_01` (no sign-up poster) spawns it: the port
   lets nobody ride. INFERRED: that such an actor is not drawn (no binding was found; not seen in the retail game).
 * Order: the slots are shuffled unless the challenge has `Teams` (68341E15DD55A179) or its Bool Hash_DE4FA13F38FB5D7D is false (the
@@ -145,7 +146,17 @@ Data
 * Recipes in a pack: `danny_way_vert` (dway_park_00000000.big), `slappy` and `z_kook_1` (creator_00000000.big). They use textures of
   marquee.big as well, so both archives are searched.
 * The pros' `.recipe` files end after their part lists: no colour rows, so white modulate colours are right.
-* No height or scale record exists for a character: height and build are in his own meshes, on one common skeleton.
+* No height or scale record was found for a character: height and build are in his own meshes (1.74 to 1.82 m with hair or hat), on one
+  common skeleton: the body bones agree within 1 mm; face bones differ by up to 5 cm, and RightUpLegHlp for brezinski and cardiel.
+* The mesh of a `pedestrian_low` part has no normals (`ai_skater_06` InnerTorso, LOD 2 of `skate_ambassador`'s coat): the port makes
+  them from the triangles. INFERRED: TU3's own shading of that material was not traced.
+* Different opponents one district's challenges name: University 19, Industrial 19, Downtown 18, Danny Way park 11, Maloof 10, the
+  others 8 or fewer. The port loads them with the scene (limit 20, about 17 MB each); TU3 loads the running challenge's six at most.
+* Characters have LOD 0 and LOD 2 (15 / 15 / 25 m, RENDER_CULL_LOD.md 1.4). The port draws a skater's LOD 0 at every distance and does
+  not load his LOD 2: finer than retail far away, never coarser.
+* Names the scene directory casts but no archive holds (cut content): z_architect, _logo, _prop, z_artist, _logo, z_chair_table,
+  z_fresh_2, z_fresh_3, z_kook_2, z_kook_3, z_legend_logo, z_masochist, z_rookie, _logo, zzz_haslam_2.
+* `skate3_retail_npcs_check <data> --build <repo>` prints the whole table (recipe, archive, models, textures, stance, name, build).
 * `characters_marquee` Hash_34418CAD1C23BC94 is 4 for pat_duffy, pj_ladd, john_rattray, rob_dyrdek, ryan_smith, colin_mckay and 0
   for the others. Its reader was not found: not used.
 * Judges and cameramen have no character record of their own. Contest crowds are sound (`aud_crowds`) and LargeCrowdData.
