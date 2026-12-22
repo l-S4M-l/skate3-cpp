@@ -291,7 +291,7 @@ std::optional<std::filesystem::path> marquee_skater_cached(const std::string& re
     const auto model = dir / (recipe + ".s3skater");
     const auto base = (dir / recipe).string();
     std::ostringstream key;
-    key << "marquee_skater 3\n" << std::filesystem::absolute(marquee_big, ec).string() << '\n' << skate3::io::file_size(marquee_big, ec) << '\n'
+    key << "marquee_skater 4\n" << std::filesystem::absolute(marquee_big, ec).string() << '\n' << skate3::io::file_size(marquee_big, ec) << '\n'
         << skate3::io::last_write_time(marquee_big, ec).time_since_epoch().count() << '\n' << (board_settings ? "board\n" : "no board\n");
     if (category != "marquee") key << category << " typed\n"; // (a marquee build's key is unchanged: its caches stay valid; typed: material names carry the recipe type)
     {
