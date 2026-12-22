@@ -1693,3 +1693,31 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   centre is inside or it overlaps the volume (Volume::overlaps_box, 15-axis SAT). ObjectDropper.Is*SimilarToSelectedItem: dot > 0.999
   on rows 0 / 1, |dy| < 0.15, distance under arg 3 (default 0.1). With these the DIY ramp (lowered with Elevate onto the outlined pad)
   passes hint 5 and places.
+
+## 49. Own the Spot: what counts, and what is on screen (2026-12-22)
+
+RECOVERED from the graph `ownthespot_shared_mlui`, the 25 records and TU3; "was" = the port until this date.
+
+* Targets: `ObjectivesOwned[1].PointRequirement` and `ObjectivesKilledIt[1].PointRequirement` (Planter Madness 1000 / 1500). One line is one
+  score, never a sum; no time limit. The current goal is Own, then Kill, then a friend's score, then the personal best.
+* A line counts when it lands without a bail in the spot's volume (`EnteredVolume` 82C65438) AND began while the objectives were judged.
+  Group +68 is the judging flag (82C61500 -> 82C6CF90); OnSequenceBegin 82C71E28 -> 82C6DA68 and OnSequenceComplete 82C71E80 -> 82C6DB50 are
+  skipped while it is 0. A mode-5 objective goes Enabled -> Active at a begin (with the volumes the skater is in, 82C75960) and back to
+  Enabled at the end, bailed or not. The graph turns the flag off outside the area, during a bail and for 0.5 s after a line that was too
+  low. Was: any line that ended in the volume counted, wherever and whenever it began.
+* Points: the objective's points script (every spot: IsSequenceNewlyCompletePoints 82C652A0) banks the line (82C6F2B8). Under the target:
+  cMsgDidNotGetEnoughPoints; the graph keeps it as the personal best when it is one, and resets the group.
+* The score is a whole number (PARTY_PLAY.md section 3).
+* The score panel has two rows (PARTY_PLAY.md section 15): "Target" score / current target, "Personal Best" score / best. Was: the second
+  row overwrote the first, so the target was never shown.
+* The objective box: `Objectives.ChangeObjectiveText` 82C61010 replaces the objective's text (+1292) with "Own the spot", "Kill the Spot",
+  "Beat your Personal Best" (or "Beat Your Friend's Score"). Was: not acted on; 14 of the 25 records have no text of their own, so their
+  row was empty.
+* Discovery 8255BD38: entering `OTSTriggerBoundary` with discovery allowed and no challenge running sets the spot to Discovered and +8496;
+  the manager's update 8255BC28 then shows ID_EVENT_SPOT_FOUND ("Spot Found") as a green central message without sound. Was: found
+  silently. Not ported: that message sits 100 lower while something else is on screen (8255BCB4..BD08; the condition is not traced).
+* ots_indu_02..05 have activation mode 0: always live, no seeding. A low line's reset (82C6F430 -> 82C73EB8) empties the entered list and
+  82C73FC8 does not fill it again, so the player has to leave the volume and come back before a line counts. The port does the same.
+* Open: TU3 drops a volume entered while the flag is off; the port reports it when the flag comes on again. Only ots_indu_02..05 (mode 0,
+  always Active) could tell. `ots_ind_01` is an unplaced leftover without volumes.
+* Check: `skate3_challenge_bridge_check <data> --all --only ots_` (ctest challenge_bridge_own_the_spots).

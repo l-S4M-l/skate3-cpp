@@ -185,6 +185,7 @@ public:
     std::optional<float> timer_seconds() const { return seconds_of(hud_timer_); }         // HUD2.StartTimer
     std::optional<float> countdown_seconds() const { return seconds_of(hud_countdown_); } // HUD2.StartCountdown
     std::optional<Central> take_central() {
+        if (host_.take_spot_found()) return Central{"ID_EVENT_SPOT_FOUND", 2, 0, false, {}}; // RECOVERED 8255BC80..BD2C: green, no sound
         if (centrals_.empty()) return std::nullopt;
         auto out = std::move(centrals_.front());
         centrals_.pop_front();
@@ -375,18 +376,24 @@ public:
             return;
         }
         if (n == "HUD2.CreateGroup" || n == "HUD2.SetActiveGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
-        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); dpo_second_ = {}; dpo_second_used_ = false; board_.clear(); board_show_players_ = true; return; }
+        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); dpo_second_ = {}; dpo_second_used_ = false; board_.clear(); board_show_players_ = true; host_.clear_objective_texts(); return; }
         // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
         // the objective box shows (graph_rows).
-        // The second box (DPOUseSecondDPO: a team race's position beside its Killed It time); the last argument names the box.
+        if (n == "Objectives.ChangeObjectiveText") { // (group, objective, HAL id)
+            const auto id = text(r, 2);
+            host_.set_objective_text(static_cast<std::size_t>(integer(r, 1)), localize ? localize(id).value_or(id) : id);
+            return;
+        }
+        // The box is the last argument, both without one (RECOVERED 82852E78 / 82852D20; INFERRED for the format); DPOUseSecondDPO
+        // 828530B8 shows the second: a team race's position beside its Killed It time, Own the Spot's personal best under its target.
+        const auto dpo_box = [&](std::size_t at) { return r.args.size() > at ? integer(r, at) : -1; };
         if (n == "HUD2.DPOUseSecondDPO") { dpo_second_used_ = boolean(r, 1); return; }
-        if (n == "HUD2.DPOSetTitle" && integer(r, 2) == 1) { dpo_second_.title = text(r, 1); return; }
-        if (n == "HUD2.DPOSetFormatType" && integer(r, 2) == 1) { dpo_second_.format = integer(r, 1); return; }
-        if (n == "HUD2.DPOSetParams" && integer(r, 3) == 1) { dpo_second_.first = real(r, 1); dpo_second_.second = real(r, 2); return; }
-        if (n == "HUD2.DPOSetTitle") { dpo_title_ = text(r, 1); return; }
-        if (n == "HUD2.DPOSetFormatType") { dpo_format_ = integer(r, 1); return; } // eDPOFormat: Ints 0, Points 1, Time 2, Distance 3, Players 4
+        if (n == "HUD2.DPOSetTitle") { if (dpo_box(2) != 1) dpo_title_ = text(r, 1); if (dpo_box(2) != 0) dpo_second_.title = text(r, 1); return; }
+        if (n == "HUD2.DPOSetFormatType") { if (dpo_box(2) != 1) dpo_format_ = integer(r, 1); if (dpo_box(2) != 0) dpo_second_.format = integer(r, 1); return; } // eDPOFormat: Ints 0, Points 1, Time 2, Distance 3, Players 4
         if (n == "HUD2.DPOSetStatus") { dpo_status_ = integer(r, 1); return; }     // eDPOStatus: None 0, Close 1, Failed 2, Success 3, Off 4
         if (n == "HUD2.DPOSetParams") {
+            if (dpo_box(3) != 0) { dpo_second_.first = real(r, 1); dpo_second_.second = real(r, 2); } // a missing number is 0
+            if (dpo_box(3) == 1) return;
             dpo_a_ = r.args.size() > 1 ? std::optional<float>(real(r, 1)) : std::nullopt;
             dpo_b_ = r.args.size() > 2 ? std::optional<float>(real(r, 2)) : std::nullopt;
             return;
@@ -1183,6 +1190,7 @@ private:
                 if (!dpo_title_.empty()) rows.push_back(dpo_title_);
                 if (!value.empty()) rows.push_back(value);
             }
+            if (dpo_second_used_) { rows.push_back(dpo_second_.title); rows.push_back(number(dpo_second_.first) + " / " + number(dpo_second_.second)); }
         }
         if (component_visible(kLeaderboardHud) && !board_.empty() && !leaderboard_movie) {
             std::vector<std::pair<int, int>> order; // rank, skater

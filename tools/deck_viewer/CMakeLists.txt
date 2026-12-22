@@ -438,6 +438,9 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_teleport_no COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" tele_sksc_01 --trace --frames 300 --goto 10:away --goto 60:tele_sksc_01 --press 120:sign-up --press 180:no WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(challenge_bridge_teleport_no PROPERTIES PASS_REGULAR_EXPRESSION "wait_for_confirmation -> wait_for_teleport_volume" FAIL_REGULAR_EXPRESSION "ToWorldFileLocation")
     add_test(NAME challenge_bridge_goto COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" goto_ind_01 --goto 100:away --goto 200:goto --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== own the spot ==== every spot skated through its own objective (one point short, then the Kill It target), its goal and
+    # target on screen; every Spot Battle played to its end by two auto-players
+    add_test(NAME challenge_bridge_own_the_spots COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --all --only ots_ WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()

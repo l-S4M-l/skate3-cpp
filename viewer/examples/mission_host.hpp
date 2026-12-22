@@ -606,20 +606,21 @@ public:
         model.visible=true;model.activity_title=mission->title;
         model.skatepark_tutorial=mission->family=="tutorial"&&iequals(mission->district,"DIST_StartPark"); // Mission.IsInSkateParkTutorial (INFERRED)
         const auto& objective_rows=kill_it_replay_?mission->killed_it_groups.front().objectives:mission->owned_objectives;
+        std::size_t row_number=0;
         for(auto index:objective_rows)if(index<mission->objectives.size()){
+            const auto changed=objective_texts_.find(row_number++);
+            const auto& label=changed!=objective_texts_.end()?changed->second:mission->objectives[index].label_hint;
             // challenge_objective DisplayInHUD (accessor 0x8264A850) false: the objective has no row (the 1-Up's "landed sequence",
             // the tutorials' helper objectives: before this they were empty rows). INFERRED use of the RECOVERED field.
             if(mission->objectives[index].display_in_hud&&!*mission->objectives[index].display_in_hud)continue;
-            if(mission->graph_group&&mission->objectives[index].label_hint.empty())continue; // a graph-grouped list's unlabeled objective (1up_sequence_anywhere)
-            model.objectives.push_back(format_objective(mission->objectives[index].label_hint,mission->follow_max_distance_meters));
+            if(mission->graph_group&&label.empty())continue; // a graph-grouped list's unlabeled objective (1up_sequence_anywhere)
+            model.objectives.push_back(format_objective(label,mission->follow_max_distance_meters));
             const auto st=runtime_->status(index,kill_it_replay_);
             model.completed.push_back(st==missions::ObjectiveStatus::complete);
             // RECOVERED row states (native row builder, audit 2026-11-10): Disabled 1 -> APT DISABLED 4, Enabled 2 -> INACTIVE 2,
-            // Active 4 -> ACTIVE 3, Complete 8 -> SUCCESS 1, Failed 16 -> FAIL 0. A mode-5 objective is Active while its sequence runs
-            // (OnSequenceBegin), so an Enabled mode-5 row shows ACTIVE during a sequence.
-            const bool sequence_live=st==missions::ObjectiveStatus::enabled&&mission->objectives[index].trigger_activation_mode==5u&&sequence_active_;
-            model.states.push_back(st==missions::ObjectiveStatus::complete?1:st==missions::ObjectiveStatus::failed?0:st==missions::ObjectiveStatus::active||sequence_live?3:st==missions::ObjectiveStatus::enabled?2:4);
-            model.active_rows.push_back(st==missions::ObjectiveStatus::active||sequence_live);
+            // Active 4 -> ACTIVE 3, Complete 8 -> SUCCESS 1, Failed 16 -> FAIL 0. A mode-5 objective is Active while its sequence runs.
+            model.states.push_back(st==missions::ObjectiveStatus::complete?1:st==missions::ObjectiveStatus::failed?0:st==missions::ObjectiveStatus::active?3:st==missions::ObjectiveStatus::enabled?2:4);
+            model.active_rows.push_back(st==missions::ObjectiveStatus::active);
             // RECOVERED TU3 row type is carried per objective by S3MIS017, directly from the
             // retail Int16 field and constructor default. Do not infer checkbox/fraction layout
             // from FTL, Photo, Film or any mission ID.
@@ -854,7 +855,7 @@ public:
         // time the player is inside a spot's OTSTriggerBoundary the spot is discovered (its sign-up and map row appear)
         if(retail_career_&&retail_career_->discover&&retail_career_->discovery_allowed&&!runtime_&&!freeplay_&&retail_career_->discovery_allowed())
             for(const auto& m:catalog_.missions)if(m.spot_trigger_volume_id&&iequals(m.district,active_district_)&&!retail_career_->discovered(m.id))
-                for(const auto& v:m.volumes)if(v.id==*m.spot_trigger_volume_id&&v.supported&&v.overlaps(point,point,0.3f,0.5f,1.74f)){retail_career_->discover(m.id);break;}
+                for(const auto& v:m.volumes)if(v.id==*m.spot_trigger_volume_id&&v.supported&&v.overlaps(point,point,0.3f,0.5f,1.74f)){retail_career_->discover(m.id);spot_found_=true;break;}
         entries_.update(point);last_point_=point;
         if(photographer_&&!photographer_option()){photographer_.reset();++photographer_version_;} // the challenge ended: he leaves
         const auto* was=teleport_nearby_;teleport_nearby_=nullptr;
@@ -1067,6 +1068,10 @@ public:
     // A ChallengeBridge drives this host's challenges (set once, by the bridge): an Own the Lot then starts its activities.
     void set_graph_flow(bool on){graph_flow_=on;}
     void set_graph_rows(std::vector<std::string> rows){graph_rows_=std::move(rows);}
+    // Objectives.ChangeObjectiveText (RECOVERED 82C61010: the text replaces the objective's own, +1292): Own the Spot's current goal.
+    void set_objective_text(std::size_t row,std::string text){objective_texts_[row]=std::move(text);}
+    void clear_objective_texts(){objective_texts_.clear();}
+    bool take_spot_found(){return std::exchange(spot_found_,false);} // cChallengeOtsDiscoveryManager +8496 (8255BE98, read by 8255BC74)
     bool retail_graph()const{return retail_graph_;}
     missions::ObjectiveRuntime* objective_runtime(){return runtime_.get();}
     // An activation event or hint the objective runtime started, handed back by the graph's managers.
@@ -1160,6 +1165,8 @@ private:
     std::optional<RetailCareer> retail_career_;
     bool graph_flow_{};
     std::vector<std::string> graph_rows_;
+    std::map<std::size_t,std::string> objective_texts_; // by row of the objective list
+    bool spot_found_=false;
     std::uint64_t dropper_filter_=0;std::optional<bool> dropper_enabled_;bool dropper_ui_=true,dropper_cursor_=true; // ==== career story ==== (play_presentation)
     std::function<void()> accept_hook_;std::uint64_t accept_hook_seen_{};
     std::uint64_t presented_wins_{};

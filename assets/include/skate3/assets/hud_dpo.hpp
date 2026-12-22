@@ -18,6 +18,8 @@ namespace skate3::assets {
 //    DPO_IsUsingTwoDPOs(). The movie stacks itself above the Leaderboard HUD (_global.LeaderboardHUD_Height).
 //    0x8265D420: the second DPO (the component's +840, HUD2.DPOUseSecondDPO) adds the same five values of the second record.
 //  * DPOSetParams formats by eDPOFormat: Ints 0, Points 1 ("{0:points} pts"), Time 2, Distance 3, Players 4 ("{0:d} Finished").
+//  * Two slots of 412 bytes (8265D420); byte +840 (DPOUseSecondDPO 828530B8) shows the second: Own the Spot has the target in
+//    slot 0 and the personal best in slot 1. The colour of slot 1 is INFERRED (the constructor's, as slot 0).
 // INFERRED: the number grouping; the distance text uses the port's distance format (mission_host.hpp format_objective).
 struct DpoBox {
     std::string title;      // as DPOSetTitle gave it (a string id or a '#' literal)
@@ -28,7 +30,7 @@ struct DpoBox {
     bool operator==(const DpoBox&) const = default;
 };
 struct DpoHudModel : DpoBox {
-    std::optional<DpoBox> other; // the second DPO (team races: the place beside the Killed It time)
+    std::optional<DpoBox> other; // the second DPO (team races: the place beside the Killed It time; Own the Spot: the personal best)
     bool operator==(const DpoHudModel&) const = default;
 };
 
@@ -43,6 +45,7 @@ public:
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     const std::set<std::string>& missing() const { return missing_; }
+    AptPlayer* player() const { return player_.get(); }
     std::function<float()> leaderboard_height; // _global.LeaderboardHUD_Height of the standings movie (0 when hidden)
     AptValue global(std::string_view) override;
     AptValue get(const AptValue&, std::string_view) override;
