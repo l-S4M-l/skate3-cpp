@@ -20,9 +20,9 @@ layout(location = 5) in vec3 in_normal;
 layout(location = 6) in vec4 in_tangent; // int8 frame: xyz tangent, w handedness (0 when absent)
 layout(location = 12) in float in_binormal_z; // S3SKTR05 aliases the final four vertex bytes as float
 
-// The frame block (map.frag ShadowFrame, binding 10): only g_fAnimationTime, its `water_time` member (GraphicsMan+0x443D0, device
+// The frame block (map.frag ShadowFrame, set 1 binding 0): only g_fAnimationTime, its `water_time` member (GraphicsMan+0x443D0, device
 // parameter 0xE5A76988, written by Sk8::WorldPresentation::Update 0x82791628; vk_renderer.cpp ShadowUniform asserts the offset).
-layout(set = 0, binding = 10, std140) uniform ShadowFrame { layout(offset = 336) vec4 water_time; } s3_frame;
+layout(set = 1, binding = 0, std140) uniform ShadowFrame { layout(offset = 336) vec4 water_time; } s3_frame;
 
 layout(push_constant) uniform Push {
     mat4 view_projection;

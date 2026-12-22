@@ -587,10 +587,14 @@ inline void redirect_output(const Layout& l) {
     if (type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE) return; // a test run that captures the output itself
     FILE* out = nullptr;
     if (_wfreopen_s(&out, skate3::io::long_path(l.log).c_str(), L"w", stdout) != 0 || !out) return;
-    _dup2(_fileno(stdout), _fileno(stderr));
+    if (_fileno(stderr) >= 0) _dup2(_fileno(stdout), _fileno(stderr));
     std::setvbuf(stdout, nullptr, _IOLBF, 1 << 16);
     std::cout.clear();
     std::cerr.clear();
+    // The game is a windowed program (/SUBSYSTEM:WINDOWS): its stderr has no descriptor, so the _dup2 above did nothing and every
+    // std::cerr line (the run's "ERROR: ..." among them) was lost; a tester's log ended with no reason (2026-12-03). std::cerr writes
+    // through std::cout's buffer now: into the log, in order with the rest.
+    std::cerr.rdbuf(std::cout.rdbuf());
 #endif
 }
 

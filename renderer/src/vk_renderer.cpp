@@ -605,6 +605,59 @@ struct VulkanRenderer::Impl {
     VkDescriptorPool map_pool = VK_NULL_HANDLE;
     VkDescriptorSet map_set = VK_NULL_HANDLE; // the set of the frame being recorded (map_sets[frame], swapped in draw)
     std::array<VkDescriptorSet, frames_in_flight> map_sets{}; // one per frame in flight: stream swaps never touch a pending set
+    // ==== texture limits ==== (HOST, 2026-12-03: a tester's Intel UHD 620 closed before its first frame, its driver lets a stage see 200
+    // sampled images; the user: "make it dynamically work where it knows how much it can handles so a higher end machine doesnt miss
+    // out") The map's texture array (set 0 binding 0, cubes binding 3) and the UI's image table (ui_set_layout binding 0) are one
+    // descriptor array each. A device whose plain limits hold the map's fixed layout keeps plain sets, as before. A device below that
+    // which offers more room for update-after-bind sampled images gets those two sets from update-after-bind pools, whose own limits
+    // apply (VkPhysicalDeviceVulkan12Properties). texture_array_limit / texture_array_samplers: what either set may hold on this device.
+    // SKATE3_SAMPLED_IMAGE_LIMIT=N (test aid) acts as a device whose plain limit is N.
+    bool texture_arrays_uab = false;
+    std::uint64_t texture_array_limit = 0, texture_array_samplers = 0;
+    // The map's frame block (map.vert / map.frag ShadowFrame, a dynamic uniform buffer: frame / mark / character offsets) is set 1 of
+    // map_layout: an update-after-bind set may hold no dynamic buffer. One set for every frame (the offset picks the frame's block).
+    VkDescriptorSetLayout map_frame_set_layout = VK_NULL_HANDLE;
+    VkDescriptorPool map_frame_pool = VK_NULL_HANDLE;
+    VkDescriptorSet map_frame_set = VK_NULL_HANDLE;
+    std::array<VkDescriptorSet, 2> map_bind_sets() const { return {map_set, map_frame_set}; } // map_layout's sets 0 and 1
+    void ensure_map_frame_set() {
+        if (map_frame_set) return;
+        const VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        sl.bindingCount = 1;
+        sl.pBindings = &binding;
+        check(vkCreateDescriptorSetLayout(device, &sl, nullptr, &map_frame_set_layout), "vkCreateDescriptorSetLayout(map frame block)");
+        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1};
+        VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        pi.maxSets = 1;
+        pi.poolSizeCount = 1;
+        pi.pPoolSizes = &size;
+        check(vkCreateDescriptorPool(device, &pi, nullptr, &map_frame_pool), "vkCreateDescriptorPool(map frame block)");
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool = map_frame_pool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &map_frame_set_layout;
+        check(vkAllocateDescriptorSets(device, &ai, &map_frame_set), "vkAllocateDescriptorSets(map frame block)");
+    } // (written by write_map_shadow_descriptors, once the frame block's buffer exists)
+    // the layout flags of a set holding one of the big texture arrays (`arrays`: its bindings' flags, update-after-bind on those arrays)
+    void texture_array_flags(VkDescriptorSetLayoutCreateInfo& info, VkDescriptorSetLayoutBindingFlagsCreateInfo& flags_info,
+                             std::vector<VkDescriptorBindingFlags>& flags, const VkDescriptorSetLayoutBinding* bindings,
+                             std::initializer_list<std::uint32_t> arrays) const {
+        if (!texture_arrays_uab) return;
+        flags.assign(info.bindingCount, 0);
+        for (std::uint32_t i = 0; i < info.bindingCount; ++i)
+            if (std::find(arrays.begin(), arrays.end(), bindings[i].binding) != arrays.end()) flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT;
+        flags_info = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+        flags_info.bindingCount = info.bindingCount;
+        flags_info.pBindingFlags = flags.data();
+        info.pNext = &flags_info;
+        info.flags |= VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+    }
+    // the human reason a texture array does not fit this device (thrown: the playtest shows it in its message box)
+    std::string texture_limit_problem(const char* what, std::uint64_t needed) const {
+        return std::string("This graphics card (") + device_name + ") can use " + std::to_string(texture_array_limit) + " textures at once; " + what + " " +
+               std::to_string(needed) + ".\n\nUpdate the graphics driver and try again. If that does not help, this card cannot run the game.";
+    }
     bool bc_supported = false;
     std::map<VkFormat, bool> format_usable_cache;
     // ---- world texture streaming (stream_map_texture)
@@ -630,6 +683,7 @@ struct VulkanRenderer::Impl {
     // pipelines are compiled once, started when the renderer is created (prepare_map_pipelines) and kept for the renderer's life.
     // A map that does not fit takes the old per-map layout. HOST: no shader, pipeline state, draw or descriptor content changes.
     static constexpr std::size_t map_fixed_slots_wanted=16384,map_fixed_cubes_wanted=64;
+    static constexpr std::size_t map_extra_sampled_images=5; // make_map_set_layout's bindings 4, 5, 8, 11, 12
     std::size_t map_fixed_slots=0,map_fixed_cubes=0; // 0: no fixed layout (the device limits are too small)
     enum MapPipeline : std::size_t {mp_char_opaque,mp_char_blend,mp_hair_back,mp_hair_front,mp_world_opaque,mp_world_blend,mp_foreground,
                                     mp_ghost_depth,mp_ghost_blend,mp_park_mask,mp_park_char_mark,mp_char_blend_depth,mp_count};
@@ -853,6 +907,7 @@ struct VulkanRenderer::Impl {
         vkGetPhysicalDeviceFeatures2(physical, &supported);
         if (!v12.runtimeDescriptorArray || !v12.shaderSampledImageArrayNonUniformIndexing || !supported.features.samplerAnisotropy)
             throw std::runtime_error("Vulkan: device lacks descriptor indexing or sampler anisotropy");
+        const bool uab_images = v12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE; // ==== texture limits ====
         v12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         v12.descriptorIndexing = VK_TRUE;
         v12.runtimeDescriptorArray = VK_TRUE;
@@ -873,6 +928,34 @@ struct VulkanRenderer::Impl {
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(physical, &props);
         limits = props.limits;
+        { // ==== texture limits ==== plain sets while they hold the map's fixed layout, else update-after-bind ones when those hold more
+            VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
+            VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+            p2.pNext = &p12;
+            vkGetPhysicalDeviceProperties2(physical, &p2);
+            std::uint64_t plain = std::min<std::uint64_t>(limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSampledImages);
+            { char* v = nullptr; std::size_t env_len = 0;
+              if (_dupenv_s(&v, &env_len, "SKATE3_SAMPLED_IMAGE_LIMIT") == 0 && v && std::atoll(v) > 0) plain = std::min<std::uint64_t>(plain, static_cast<std::uint64_t>(std::atoll(v)));
+              std::free(v); }
+            bool uab_allowed = true; // SKATE3_UPDATE_AFTER_BIND=0 (test aid / a driver that misbehaves): plain sets whatever the limits
+            { char* v = nullptr; std::size_t env_len = 0; if (_dupenv_s(&v, &env_len, "SKATE3_UPDATE_AFTER_BIND") == 0 && v && *v == '0') uab_allowed = false; std::free(v); }
+            // maxPerStageUpdateAfterBindResources counts every descriptor of a stage (the other bindings, the attachments): 64 kept for them
+            const std::uint64_t uab = uab_images && uab_allowed ? std::min<std::uint64_t>({p12.maxPerStageDescriptorUpdateAfterBindSampledImages, p12.maxDescriptorSetUpdateAfterBindSampledImages,
+                                                                             p12.maxPerStageUpdateAfterBindResources > 64 ? p12.maxPerStageUpdateAfterBindResources - 64u : 0u})
+                                                 : 0;
+            const std::uint64_t fixed_layout = map_fixed_slots_wanted + map_fixed_cubes_wanted + map_extra_sampled_images;
+            texture_arrays_uab = plain < fixed_layout && uab > plain;
+            texture_array_limit = texture_arrays_uab ? uab : plain;
+            texture_array_samplers = texture_arrays_uab ? std::min(p12.maxPerStageDescriptorUpdateAfterBindSamplers, p12.maxDescriptorSetUpdateAfterBindSamplers)
+                                                        : std::min(limits.maxPerStageDescriptorSamplers, limits.maxDescriptorSetSamplers);
+            v12.descriptorBindingSampledImageUpdateAfterBind = texture_arrays_uab ? VK_TRUE : VK_FALSE; // the device below is made with it
+            std::cout << "TEXTURE_LIMITS sampled images a stage: plain " << plain << ", update-after-bind "
+                      << (!uab_allowed ? std::string("off (SKATE3_UPDATE_AFTER_BIND=0)") : uab_images ? std::to_string(uab) : std::string("unsupported"))
+                      << ": " << (texture_arrays_uab ? "update-after-bind" : "plain") << " texture arrays of up to " << texture_array_limit << '\n';
+        }
+        if (limits.maxUniformBufferRange < sizeof(ShadowUniform))
+            throw std::runtime_error("the GPU's uniform buffers are too small for the frame block (maxUniformBufferRange " +
+                                     std::to_string(limits.maxUniformBufferRange) + " < " + std::to_string(sizeof(ShadowUniform)) + ")");
         // Largest supported power of two not above the request, for colour and depth together.
         const VkSampleCountFlags supported_samples = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
         for (std::uint32_t c = std::bit_floor(std::clamp(options.msaa_samples, 1u, 64u)); c > 1; c >>= 1)
@@ -1999,7 +2082,7 @@ struct VulkanRenderer::Impl {
     void draw_caster_run(VkCommandBuffer c, const CullRun& run, VkPipeline alpha, std::uint32_t frame_offset, std::int32_t vertex_base = 0) {
         if (!run.cull_back && alpha) {
             vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, alpha);
-            vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &frame_offset);
+            vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &frame_offset);
         } else
             vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, run.cull_back ? shadow_caster_pipeline : shadow_caster_two_sided_pipeline);
         vkCmdDrawIndexed(c, run.count, 1, run.first, vertex_base, 0);
@@ -2092,6 +2175,10 @@ struct VulkanRenderer::Impl {
         const VkDescriptorImageInfo board{VK_NULL_HANDLE, board_occlusion_textures.back().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorImageInfo board_s{board_sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
         const VkDescriptorBufferInfo frame_block{shadow_uniforms.buffer, 0, sizeof(ShadowUniform)};
+        ensure_map_frame_set(); // ==== texture limits ==== the frame block is map_layout's set 1
+        const VkWriteDescriptorSet frame_write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, map_frame_set, 0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                                               nullptr, &frame_block, nullptr};
+        vkUpdateDescriptorSets(device, 1, &frame_write, 0, nullptr);
         for (const VkDescriptorSet set : map_sets) { // every frame's set (callers have waited for the device)
         if (!set) continue;
         const auto image = [&](std::uint32_t binding, VkDescriptorType type, const VkDescriptorImageInfo* info) {
@@ -2101,8 +2188,6 @@ struct VulkanRenderer::Impl {
             image(4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &depth), image(5, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &blurred),
             image(6, VK_DESCRIPTOR_TYPE_SAMPLER, &point), image(7, VK_DESCRIPTOR_TYPE_SAMPLER, &border),
             image(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &board), image(9, VK_DESCRIPTOR_TYPE_SAMPLER, &board_s),
-            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 10, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr,
-             &frame_block, nullptr},
             image(11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &world), image(12, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &exponential),
             image(13, VK_DESCRIPTOR_TYPE_SAMPLER, &exp_sampler)};
         vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(std::size(writes)), writes, 0, nullptr);
@@ -3816,7 +3901,7 @@ struct VulkanRenderer::Impl {
         // compile. Bound a power-of-two capacity by the actual device limits.
         std::size_t capacity=128;
         while(capacity<actual_slots)capacity*=2;
-        const bool supported_capacity=capacity+actual_cubes<=limits.maxPerStageDescriptorSampledImages&&capacity+actual_cubes<=limits.maxDescriptorSetSampledImages;
+        const bool supported_capacity=capacity+actual_cubes+map_extra_sampled_images<=texture_array_limit; // ==== texture limits ====
         const std::size_t slots=fixed_layout?map_fixed_slots:supported_capacity?capacity:actual_slots;
         const std::size_t cube_slots=fixed_layout?map_fixed_cubes:actual_cubes;
         if(!fixed_layout&&map_fixed_slots)std::cout<<"LOADING map layout: "<<actual_slots<<" textures / "<<actual_cubes<<" cubes do not fit the fixed "
@@ -3860,9 +3945,10 @@ struct VulkanRenderer::Impl {
                                    map_texture_capacity==slots&&map_cube_capacity==cube_slots;
         destroy_visual_map(progress,reuse_pipelines||adopt_prepared,true);
         stage("textures");
-        if (slots + cube_slots > limits.maxPerStageDescriptorSampledImages || samplers.size() > limits.maxPerStageDescriptorSamplers ||
-            slots + cube_slots > limits.maxDescriptorSetSampledImages || samplers.size() > limits.maxDescriptorSetSamplers)
-            throw std::runtime_error("Vulkan: too many map textures for one descriptor array on this device");
+        if (slots + cube_slots + map_extra_sampled_images > texture_array_limit) // ==== texture limits ====
+            throw std::runtime_error(texture_limit_problem("this map needs", slots + cube_slots + map_extra_sampled_images));
+        if (samplers.size() + 4 > texture_array_samplers)
+            throw std::runtime_error("Vulkan: this graphics card allows " + std::to_string(texture_array_samplers) + " samplers in a set; the map needs " + std::to_string(samplers.size() + 4));
         for (const VisualMaterial& m : data.materials)
             if (m.albedo >= actual_slots || m.lightmap >= actual_slots || m.decal >= actual_slots || m.normal >= actual_slots || m.specular >= actual_slots ||
                 m.environment >= cube_slots || m.reserved[0]>=actual_slots || m.reserved[1]>=actual_slots)
@@ -4073,13 +4159,13 @@ struct VulkanRenderer::Impl {
 
         if(!reuse_pipelines&&!adopt_prepared)map_set_layout=make_map_set_layout(slots,cube_slots);
         // one set per frame in flight (world texture streaming swaps a frame's set only after that frame's fence)
-        const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, static_cast<std::uint32_t>((slots + cube_slots + 5) * frames_in_flight)},
+        const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, static_cast<std::uint32_t>((slots + cube_slots + map_extra_sampled_images) * frames_in_flight)},
                                               {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frames_in_flight},
-                                              {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<std::uint32_t>((samplers.size() + 4) * frames_in_flight)},
-                                              {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, frames_in_flight}};
+                                              {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<std::uint32_t>((samplers.size() + 4) * frames_in_flight)}};
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        if (texture_arrays_uab) pi.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT; // ==== texture limits ====
         pi.maxSets = frames_in_flight;
-        pi.poolSizeCount = 4;
+        pi.poolSizeCount = static_cast<std::uint32_t>(std::size(sizes));
         pi.pPoolSizes = sizes;
         check(vkCreateDescriptorPool(device, &pi, nullptr, &map_pool), "vkCreateDescriptorPool(map)");
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -4167,23 +4253,28 @@ struct VulkanRenderer::Impl {
             {7, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             {8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             {9, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-            // The frame block; map.vert reads its g_fAnimationTime (water_time) for TU3's UV scroll (visual_material_flags::uv_scroll).
-            {10, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+            // 10, the frame block, is set 1 (map_frame_set_layout: ==== texture limits ====); map.vert reads its g_fAnimationTime
+            // (water_time) for TU3's UV scroll (visual_material_flags::uv_scroll).
             {11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},  // shadowWorld (research/SHADOWS.md 8)
             {12, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},  // shadowAtlasExponential (SHADOWS.md 9)
             {13, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};      // its sampler state 8307E028 (SHADOWS.md 9)
         VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         sl.bindingCount = static_cast<std::uint32_t>(std::size(bindings));
         sl.pBindings = bindings;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info{};
+        std::vector<VkDescriptorBindingFlags> flags;
+        texture_array_flags(sl, flags_info, flags, bindings, {0, 3}); // ==== texture limits ==== the textures and the cubes
         VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
         check(vkCreateDescriptorSetLayout(device, &sl, nullptr, &set_layout), "vkCreateDescriptorSetLayout(map)");
         return set_layout;
     }
     VkPipelineLayout make_map_pipeline_layout(VkDescriptorSetLayout set_layout) {
+        ensure_map_frame_set(); // ==== texture limits ==== set 1: the frame block
         VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants)};
+        const VkDescriptorSetLayout sets[2] = {set_layout, map_frame_set_layout};
         VkPipelineLayoutCreateInfo l{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        l.setLayoutCount = 1;
-        l.pSetLayouts = &set_layout;
+        l.setLayoutCount = 2;
+        l.pSetLayouts = sets;
         l.pushConstantRangeCount = 1;
         l.pPushConstantRanges = &range;
         VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
@@ -4283,8 +4374,8 @@ struct VulkanRenderer::Impl {
     // (Options::prepare_map_pipelines). upload_visual_map takes them for the first map that fits the layout.
     // The fixed layout and its cache (VulkanRenderer construction); the compile itself starts in start_map_pipelines.
     void prepare_map_pipelines() {
-        const std::uint64_t image_limit = std::min<std::uint64_t>(limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSampledImages);
-        if (map_fixed_slots_wanted + map_fixed_cubes_wanted + 5 > image_limit) {
+        const std::uint64_t image_limit = texture_array_limit; // ==== texture limits ====
+        if (map_fixed_slots_wanted + map_fixed_cubes_wanted + map_extra_sampled_images > image_limit) {
             std::cout << "LOADING map pipelines not prepared: the device allows " << image_limit << " sampled images (the fixed layout needs "
                       << map_fixed_slots_wanted + map_fixed_cubes_wanted + 5 << "); per-map layouts\n";
             return;
@@ -4364,8 +4455,7 @@ struct VulkanRenderer::Impl {
         std::vector<Texture> previous = std::move(ui_textures);
         ui_textures.clear();
         const std::uint64_t image_count = source.size() + 1ull;
-        if (image_count > limits.maxPerStageDescriptorSampledImages || image_count > limits.maxDescriptorSetSampledImages)
-            throw std::runtime_error("Vulkan: too many APT textures for one descriptor array on this device");
+        if (image_count > texture_array_limit) throw std::runtime_error(texture_limit_problem("the menus need", image_count)); // ==== texture limits ====
         for (const auto& texture : source) {
             const std::uint64_t expected = std::uint64_t{texture.width} * texture.height * 4;
             if (!texture.width || !texture.height || expected != texture.rgba.size())
@@ -4407,7 +4497,7 @@ struct VulkanRenderer::Impl {
         // unsized array). While that size is the current set's, the set layout, the pipeline layouts, the samplers and the UI / ribbon /
         // particle / label pipelines stay and only the image descriptors are written again: every table upload used to rebuild ~20
         // pipelines (~110 ms when entering Create-A-Skater, a few ms on a driver-cache hit).
-        const std::uint64_t descriptor_limit = (std::min)(limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSampledImages);
+        const std::uint64_t descriptor_limit = texture_array_limit; // ==== texture limits ====
         const std::uint32_t count = static_cast<std::uint32_t>(
             (std::max<std::uint64_t>)(ui_textures.size(), (std::min<std::uint64_t>)((ui_textures.size() + 255) / 256 * 256, descriptor_limit)));
         std::vector<VkDescriptorImageInfo> descriptor_images(count);
@@ -4442,10 +4532,14 @@ struct VulkanRenderer::Impl {
         VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         set_info.bindingCount = 2;
         set_info.pBindings = bindings;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info{};
+        std::vector<VkDescriptorBindingFlags> binding_flags;
+        texture_array_flags(set_info, flags_info, binding_flags, bindings, {0}); // ==== texture limits ==== the image table
         check(vkCreateDescriptorSetLayout(device, &set_info, nullptr, &ui_set_layout), "vkCreateDescriptorSetLayout(APT)");
         const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, count},
                                                {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<std::uint32_t>(ui_samplers.size())}};
         VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        if (texture_arrays_uab) pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
         pool_info.maxSets = 1;
         pool_info.poolSizeCount = 2;
         pool_info.pPoolSizes = sizes;
@@ -5108,7 +5202,7 @@ struct VulkanRenderer::Impl {
                 const VkDeviceSize origin = 0;
                 const std::uint32_t mark_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, park_mask_pipeline);
-                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &mark_offset);
+                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &mark_offset);
                 vkCmdBindVertexBuffers(cb, 0, 1, &prop_vertices.buffer, &origin);
                 vkCmdBindIndexBuffer(cb, prop_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                 PushConstants mark_push{};
@@ -5250,7 +5344,7 @@ struct VulkanRenderer::Impl {
             vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
             vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
             const std::uint32_t frame_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
-            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &frame_offset);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &frame_offset);
             // Opaque ranges, after binding map_opaque_pipeline (dynamic cull mode): each run with TU3's cull state, in index order.
             const auto draw_opaque = [&](const std::vector<CullRun>& runs, std::int32_t vertex_offset) {
                 for (const CullRun& run : runs) {
@@ -5658,7 +5752,7 @@ struct VulkanRenderer::Impl {
                     vkCmdSetScissor(cb, 0, 1, &scissor);
                     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, park_char_mark_pipeline);
                     const std::uint32_t char_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
-                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &char_offset);
+                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &char_offset);
                     vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
                     vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                     PushConstants char_push = push;
@@ -5700,7 +5794,7 @@ struct VulkanRenderer::Impl {
                 vkCmdSetScissor(cb, 0, 1, &scissor);
                 const std::uint32_t mark_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, park_mask_pipeline);
-                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &mark_offset);
+                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &mark_offset);
                 vkCmdBindVertexBuffers(cb, 0, 1, &prop_vertices.buffer, &zero);
                 vkCmdBindIndexBuffer(cb, prop_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                 PushConstants mark_push = push;
@@ -6087,6 +6181,8 @@ struct VulkanRenderer::Impl {
             stream_pool.clear();
             for(auto& [key,pipelines]:retained_map_pipelines)destroy_retained_map_pipelines(pipelines);
             retained_map_pipelines.clear();
+            if(map_frame_pool)vkDestroyDescriptorPool(device,map_frame_pool,nullptr); // ==== texture limits ==== map_layout's set 1
+            if(map_frame_set_layout)vkDestroyDescriptorSetLayout(device,map_frame_set_layout,nullptr);
             if(map_pipeline_cache)vkDestroyPipelineCache(device,map_pipeline_cache,nullptr);
             for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
                 if (debug_mapped[i]) vkUnmapMemory(device, debug_lines[i].memory);

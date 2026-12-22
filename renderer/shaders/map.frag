@@ -30,7 +30,7 @@ layout(set = 0, binding = 6) uniform sampler shadow_point_sampler;   // TU3 8307
 layout(set = 0, binding = 7) uniform sampler shadow_border_sampler;  // TU3 8307E024: linear, BORDER, black border (RECOVERED; alpha I)
 layout(set = 0, binding = 8) uniform texture2D board_occlusion;      // globaltextures.rx2 board_occlusion.Texture
 layout(set = 0, binding = 9) uniform sampler board_sampler;          // bilinear clamp (INFERRED)
-layout(set = 0, binding = 10, std140) uniform ShadowFrame {
+layout(set = 1, binding = 0, std140) uniform ShadowFrame { // set 1: the frame block alone (vk_renderer.cpp ==== texture limits ====)
     vec4 csm_row0[3];   // CSM_Mat_Row0[0..2]: cascade-0 x row, cascade 1/2 (scale.xy, offset.xy)
     vec4 csm_row1;      // CSM_Mat_Row1: cascade-0 y row
     vec4 csm_row2;      // CSM_Mat_Row2: height-ramp depth row
