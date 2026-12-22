@@ -15,7 +15,8 @@ void EntryController::update(Point point){
         // online/mode/teleport-only definitions require different admission.
         if(m.district!=district_||!m.start||!startable(m)||m.signup_half_extent<=0)continue;
         const auto& s=*m.start;const auto h=m.signup_half_extent;
-        if(std::abs(point[0]-s[12])<=h&&std::abs(point[1]-s[13])<=h&&std::abs(point[2]-s[14])<=h)nearby_.push_back(&m);
+        // the skater's box (GenerateTesterBBox 82DD7F68: his base -/+ 0.29 m, 1.74 m tall) against the sign-up's cube
+        if(std::abs(point[0]-s[12])<=h+0.29f&&std::abs(point[2]-s[14])<=h+0.29f&&point[1]<=s[13]+h&&point[1]+1.74f>=s[13]-h)nearby_.push_back(&m);
     }
     const auto distance=[&](const Mission* m){const auto& s=*m->start;double d=0;for(unsigned i=0;i<3;++i){const double v=double(point[i])-s[12+i];d+=v*v;}return d;};
     std::stable_sort(nearby_.begin(),nearby_.end(),[&](auto* a,auto* b){return distance(a)<distance(b);});

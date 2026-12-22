@@ -14853,10 +14853,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_MISSIONS)
                 // ==== loading times ==== test hook: SKATE3_TEST_TELEPORT="FRAME:ID;FRAME:ID;..." puts the next entry's Challenge Map
                 // location ID (e.g. fe:...) in the map's teleport request at that presented frame of the next scene, as the map's
-                // Teleport does (one entry per scene, in order); ID "list" prints the location ids. Unset: nothing.
+                // Teleport does (one entry per scene, in order); ID "list" prints the location ids; "signup:ID" opens the challenge's poster there. Unset: nothing.
                 if(mission_host&&!g_test_teleport.empty()&&g_test_teleport_next<g_test_teleport.size()&&
                    g_test_teleport[g_test_teleport_next].first==viewer.presented_frames()){
-                    const auto id=g_test_teleport[g_test_teleport_next++].second;
+                    auto id=g_test_teleport[g_test_teleport_next++].second;
+                    if(id.starts_with("signup:")){id=id.substr(7);menu->mission_map_model().signup_request=true;}
                     if(id=="list"){std::cout<<"TEST_TELEPORT locations:";for(const auto& l:mission_host->location_ids())std::cout<<' '<<l;std::cout<<'\n';}
                     else{std::cout<<"TEST_TELEPORT frame "<<viewer.presented_frames()<<" -> "<<id<<'\n';menu->mission_map_model().teleport_request=id;}
                 }
@@ -14882,7 +14883,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const auto p=mission_host->teleport_to(request);spawn={p[0],p[1],p[2]};
                     if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))
                         teleport_here(m?std::optional<float>(viewer::host::MissionHost::locator_yaw(*m)):std::nullopt);
-                    menu->toggle();
+                    if(menu->active())menu->toggle(); // (the test hook above asks without the map)
                     if(std::exchange(menu->mission_map_model().signup_request,false))mission_host->map_signup(request);
                 }
                 // ==== worlds ==== a walk-in teleport the player signed up for (the `teleports` challenges: University <-> Stadium / PCU Training

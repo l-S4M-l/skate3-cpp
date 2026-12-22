@@ -1729,3 +1729,8 @@ RECOVERED unless marked; the slot rule also from a recording of the real game (p
 * Until this the player stood at the challenge's sign-up in every contest round, 1-Up and S.K.A.T.E. turn (up to 633 m from the round's own
   start), and each of those moves reset the attempt.
 * A restarted anywhere film or photo goes back to the session marker (`Teleport.TeleportLocalPlayerToSessionMarker` 82D5CA98).
+* **The sign-up zone** is a cube about the LOCATOR'S OWN position (`GenerateLocationActivityBBox` 82BD2858; half extent = field
+  8022BA64CB8E431D: 3 m by default, tutorials 4, teleports 3.5, Own the Spot 10). `PerformBBoxTests` 82D53B38 meets it with the skater's
+  box (`GenerateTesterBBox` 82DD7F68: his position -/+ 0.29 m in x and z, 1.74 m tall), not with a point. Slot 0 is often just outside:
+  of 420 challenges with a place, 129 "Go there" arrivals stand in front of the character and the player walks up to him, as in retail;
+  23 more are inside for the body and were outside for the port's point.

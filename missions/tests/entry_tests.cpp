@@ -14,7 +14,9 @@ int main(){try{
     entries.decline();entries.update({11.5f,0,0});check(entries.selected()->id=="b","nearby entry selection did not refresh");check(!entries.accept(),"accept without confirmation");
     check(entries.open()&&entries.accept(),"accept flow failed");entries.update({0,0,0});check(entries.state()==EntryController::State::active&&entries.selected()->id=="b","active entry lost on movement");
     entries.leave();entries.update({10,3.01f,0});check(!entries.selected(),"entry ignores vertical extent");entries.update({10,3,0});check(entries.selected()&&entries.open(),"authored boundary excluded");
-    entries.decline();entries.update({100,0,0});check(!entries.selected(),"stale entry after leave");
+    entries.decline();entries.update({6.75f,-4.7f,3.25f});check(entries.selected(),"the skater's body reaches into the box");entries.update({6.7f,0,0});check(!entries.selected(),"his body is 0.58 m wide");
+    entries.update({10,-4.8f,0});check(!entries.selected(),"his body is 1.74 m tall");
+    entries.update({100,0,0});check(!entries.selected(),"stale entry after leave");
     {   // where a named place puts skater n (GetSpawnLocation 82910EB0), and which of the same-named places a challenge means
         const auto at=[](float x){std::array<float,16> m{};m[12]=x;return m;};
         const auto x=[&](const Mission& m,std::string_view name,int slot=0){const auto p=catalog.place(m,name,slot);return p?(*p)[12]:-1.f;};
