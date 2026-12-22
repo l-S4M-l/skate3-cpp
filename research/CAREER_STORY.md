@@ -1716,6 +1716,8 @@ RECOVERED from the graph `ownthespot_shared_mlui`, the 25 records and TU3; "was"
 * Discovery 8255BD38: entering `OTSTriggerBoundary` with discovery allowed and no challenge running sets the spot to Discovered and +8496;
   the manager's update 8255BC28 then shows ID_EVENT_SPOT_FOUND ("Spot Found") as a green central message without sound. Was: found
   silently. Not ported: that message sits 100 lower while something else is on screen (8255BCB4..BD08; the condition is not traced).
+* ots_indu_02..05 have activation mode 0: always live, no seeding. A low line's reset (82C6F430 -> 82C73EB8) empties the entered list and
+  82C73FC8 does not fill it again, so the player has to leave the volume and come back before a line counts. The port does the same.
 * Open: TU3 drops a volume entered while the flag is off; the port reports it when the flag comes on again. Only ots_indu_02..05 (mode 0,
   always Active) could tell. `ots_ind_01` is an unplaced leftover without volumes.
 * Check: `skate3_challenge_bridge_check <data> --all --only ots_` (ctest challenge_bridge_own_the_spots).

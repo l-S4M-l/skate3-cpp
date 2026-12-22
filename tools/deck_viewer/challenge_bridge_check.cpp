@@ -252,8 +252,13 @@ int main(int argc, char** argv) try {
                         telemetry.sequence_completed = false;
                         telemetry.sequence_points.reset();
                         if (spot && bridge.running() && !bridge.pinned(0) && answer_at < 0) {
+                            // In from beyond its long end for each line: a spot whose objective is always live (ots_indu_02..05, mode 0) forgets
+                            // the volume with a low line, in TU3 too (82C6F430), so it has to be entered again.
+                            ++skated;
                             at = spot->center;
-                            if (++skated == 30) { // the goal in the objective box, the target and the personal best in the two DPOs
+                            if (skated % 180 < 45 || skated % 180 >= 100)
+                                for (std::size_t axis = 0; axis < 3; ++axis) at[axis] += spot->axes[0][axis] * (spot->half[0] + 1.f);
+                            if (skated == 58) { // the goal in the objective box, the target and the personal best in the two DPOs
                                 const auto box = host.objective_hud_model();
                                 const auto dpo = bridge.dpo_model();
                                 if (box.objectives.empty() || box.objectives.front() != "ID_CHALLENGE_OBJECTIVE_BEAT_OWNSPOT" || !dpo || !dpo->two || dpo->title != "ID_COMMON_TARGET" ||
