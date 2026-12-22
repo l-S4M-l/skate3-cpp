@@ -18,7 +18,7 @@ namespace {
 enum Api { in_sequence, sequence_completed, off_board, wiping_out, session_marker, group_current, group_this_frame, in_volume, entered_volume,
            follow_add, follow_remove, leader_distance, nearest_ai_distance, generic_value, generic_member, set_fraction, set_marker, host_call,
            create_guid, group_points, group_completed, objective_status, group_reset,
-           flow_activate, flow_deactivate, flow_reset };
+           flow_activate, flow_deactivate, flow_reset, group_fail };
 // Host natives that are side-effect requests: the scripts ignore their result (ObjectDropper.SetCatalogFilter, Terrain.Lock ...).
 // They are recorded for the host and never fail for missing telemetry.
 bool request_only(std::string_view key){
@@ -137,7 +137,7 @@ struct Script {
         }
         if(api==group_points){lua_pushnumber(l,static_cast<lua_Number>(p.shared->point_requirement));return 1;}
         if(api==group_completed){lua_pushnumber(l,static_cast<lua_Number>(p.shared->completed_objectives));return 1;}
-        if(api==group_reset){
+        if(api==group_reset||api==group_fail){
             if(!queue_flow_change(*p.shared,api,0))return luaL_error(l,"objective group reset failed");
             return 0;
         }
@@ -268,7 +268,7 @@ struct Script {
         generic("Stance","IsFakie",generic_value);
         module("Flow",{{"GetObjectiveStatus",objective_status},{"ActivateObjective",flow_activate},
                        {"DeactivateObjective",flow_deactivate},{"ResetObjective",flow_reset}});
-        module("Reset",{{"ResetAllObjectives",group_reset}});
+        module("Reset",{{"ResetAllObjectives",group_reset},{"FailAllObjectives",group_fail}});
         lua_getglobal(lua,"Flow");
         lua_newtable(lua);
         for(const auto& [name,status]:std::initializer_list<std::pair<const char*,ObjectiveStatus>>{
@@ -298,7 +298,14 @@ struct Script {
         for(const auto& [name,value]:std::initializer_list<std::pair<const char*,int>>{{"Barrier",14},{"Bench",15},{"Box",16},{"Chair",17},{"Dumpster",18},{"GarbageBin",19},
                 {"Keg",20},{"Mailbox",21},{"ManniePad",22},{"NewspaperBox",23},{"OilDrum",24},{"Planter",25},{"Pylon",26},{"QuarterPipe",27},{"Rail",28},{"Ramp",29},{"Table",30}}){
             lua_pushinteger(lua,value);lua_setfield(lua,-2,name);}
-        lua_setfield(lua,-2,"EEntityType");lua_setglobal(lua,"ObjectiveContextual");
+        lua_setfield(lua,-2,"EEntityType");
+        lua_newtable(lua); // ==== own the lot ==== eContextualAchievementType (RECOVERED, its initialiser 82C6A828)
+        for(const auto& [name,value]:std::initializer_list<std::pair<const char*,int>>{{"AirOnto",0},{"AirOff",1},{"AirOver",2},{"Grind",3}}){
+            lua_pushinteger(lua,value);lua_setfield(lua,-2,name);}
+        lua_setfield(lua,-2,"eContextualAchievementType");lua_setglobal(lua,"ObjectiveContextual");
+        // ==== own the lot ==== natives the host answers (mission_host.hpp native()).
+        for(const auto& [name,method]:std::initializer_list<std::pair<const char*,const char*>>{{"Grind","DidSpecificGrind"},{"Tricks","GetNumTricksDoneInTrickGroup"},{"ObjectiveContextual","DidAchievement"}}){
+            lua_getglobal(lua,name);lua_pushlightuserdata(lua,this);lua_pushinteger(lua,host_call);lua_pushfstring(lua,"%s.%s",name,method);lua_pushcclosure(lua,dispatch,3);lua_setfield(lua,-2,method);lua_pop(lua,1);}
         const auto compile=[&](const std::string& name,const std::string& source){
             const std::string wrapper="return function(vars)\n"+source+"\nend";
             std::string error;
@@ -445,6 +452,11 @@ struct ObjectiveGroupRuntime {
         bool reset=false;
         for(const auto& [command, i]:shared.flow_changes){
             if(command==group_reset){reset_group();reset=true;continue;}
+            // ==== own the lot ==== Reset.FailAllObjectives (82C64030 -> 82C6F540): every objective that is not Disabled is set to
+            // Failed, without an objectivefailed message (otl_dwtn_03_tag_03 resets them all right after).
+            if(command==group_fail){
+                for(auto k:group)if(status[k]!=ObjectiveStatus::disabled)status[k]=ObjectiveStatus::failed;
+                shared.completed_objectives=0;reset=true;continue;}
             if(command==flow_deactivate){
                 if(status[i]==ObjectiveStatus::active||status[i]==ObjectiveStatus::enabled)status[i]=ObjectiveStatus::disabled;
                 script_disabled[i]=true;

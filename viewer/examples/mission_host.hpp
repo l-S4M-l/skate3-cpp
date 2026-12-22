@@ -75,6 +75,8 @@ class MissionHost {
     bool sequence_active_=false;
     bool feed_in_air_=false;std::optional<missions::Point> feed_air_start_;
     std::set<std::string> sequence_trick_groups_, sequence_tricks_;
+    std::vector<std::uint64_t> sequence_grinds_;std::array<std::uint64_t,2> last_grind_{};std::map<std::string,int> sequence_group_counts_; // ==== own the lot ====
+    std::set<std::size_t> air_from_,air_over_;std::set<std::pair<int,std::size_t>> achievements_;
     bool kill_it_replay_{};
     // cChallengeObjective::mCompletedTricks: the last 32 tricks completed while the objective is active (S2
     // objectives.rs TrickCompleteMsg; INFERRED for Skate 3), held here as their trick-group sets.
@@ -459,6 +461,12 @@ public:
         const auto* mission=active_mission();if(!mission)return std::nullopt;
         for(const auto& v:mission->volumes)if(v.id==id){if(!v.supported)return std::nullopt;try{return v.contains({at[0],at[1],at[2]});}catch(const std::exception&){return std::nullopt;}}
         return std::nullopt;}
+    // ==== own the lot ==== the challenge's placed props under the player: stood on, or anywhere below him (PROVISIONAL footprint test).
+    std::set<std::size_t> props_under(bool on)const{
+        std::set<std::size_t> out;const auto& q=view_.player;
+        for(std::size_t k=0;k<view_.props.size();++k){const auto& p=view_.props[k];
+            if(q[0]>=p.lo[0]&&q[0]<=p.hi[0]&&q[2]>=p.lo[2]&&q[2]<=p.hi[2]&&(on?std::fabs(q[1]-p.hi[1])<.6f:q[1]>=p.hi[1]-.1f))out.insert(k);}
+        return out;}
     std::optional<missions::NativeValue> native(std::string_view api,const std::vector<missions::NativeValue>& args){
         using V=missions::NativeValue;
         // ==== Anywhere photos ==== (TU3 AnywherePhotoManager natives; HOST answers: the placed photographer and the pad)
@@ -515,10 +523,13 @@ public:
             for(const auto& p:view_.park_objects)if(handle&&p.name=="#"+std::to_string(handle)){if(const auto in=volume_contains(u64(1),p.at))return V{*in};return std::nullopt;}
             return V{false};}
         if(api=="DMOs.IsOverDMO"||api=="DMOs.IsOnDMO"){
-            const int type=static_cast<int>(number(0));const auto& q=view_.player;bool hit=false;
-            for(const auto& p:view_.props)if(entity(p.name,type)&&q[0]>=p.lo[0]&&q[0]<=p.hi[0]&&q[2]>=p.lo[2]&&q[2]<=p.hi[2])
-                hit=hit||(api=="DMOs.IsOverDMO"?q[1]>=p.hi[1]-.1f:std::fabs(q[1]-p.hi[1])<.6f);
+            const int type=static_cast<int>(number(0));bool hit=false;
+            for(const auto k:props_under(api=="DMOs.IsOnDMO"))hit=hit||entity(view_.props[k].name,type);
             return V{hit};}
+        // ==== own the lot ==== ObjectiveContextual.DidAchievement(EEntityType, eContextualAchievementType) 82C6C780
+        if(api=="ObjectiveContextual.DidAchievement"){bool did=false;
+            for(const auto& [type,k]:achievements_)did=did||(type==static_cast<int>(number(1))&&k<view_.props.size()&&entity(view_.props[k].name,static_cast<int>(number(0))));
+            return V{did};}
         if(api=="ObjectDropper.IsInDropper")return V{view_.in_dropper};
         if(api=="ObjectDropper.IsInFreeCamMode")return V{view_.in_dropper&&view_.fe_mode==1};
         if(api=="ObjectDropper.IsInCatalogMode")return V{view_.in_dropper&&view_.fe_mode==2};
@@ -552,6 +563,15 @@ public:
             {static std::uint32_t told=~0u;if(told!=handle){told=handle;std::cout<<"MISSION_VOLUME Terrain.IsInVolume: no piece "<<handle<<" held or placed ("<<view_.held.size()<<" held";
                 for(const auto& h:view_.held)std::cout<<' '<<h.handle;std::cout<<")\n";}}
             return V{false};}
+        // ==== own the lot ==== Grind.DidSpecificGrind(guid) 82C65A68: the objective's finished grinds (+2832: both spline GUIDs of each,
+        // 82C74584) hold one equal to the argument, compared as floats as TU3 does (the scripts pass a number). Tricks.
+        // GetNumTricksDoneInTrickGroup(group) 82C669F0: how many of its finished tricks (+3104) are in the group. Both lists are
+        // emptied when the objective is reset: here with each sequence, which is that for the mode-5 objectives.
+        // shortcut: per sequence for every objective, per objective when a mode-0 one asks (tut_sksc_05 is the only other user).
+        if(api=="Grind.DidSpecificGrind"){const auto* n=args.empty()?nullptr:std::get_if<double>(&args[0]);bool did=false;
+            for(const auto g:sequence_grinds_)did=did||(n&&static_cast<float>(g)==static_cast<float>(*n));return V{did};}
+        if(api=="Tricks.GetNumTricksDoneInTrickGroup"){const auto* s=args.empty()?nullptr:std::get_if<std::string>(&args[0]);
+            return V{s&&sequence_group_counts_.contains(*s)?static_cast<double>(sequence_group_counts_.at(*s)):0.0};}
         if(api=="Grind.IsGrindingGUID"){const auto g=u64(0);return V{view_.grind_guids&&((*view_.grind_guids)[0]==g||(*view_.grind_guids)[1]==g)};}
         if(native_host_)return native_host_(api,args);
         return std::nullopt;
@@ -753,7 +773,7 @@ public:
     // The open sign-up poster's challenge starts (the A press; also a world-switch arrival).
     bool accept_selected(){
         if(!modal()||!entries_.selected())return false;
-        owned_pending_tick_.reset();callout_.reset();presentations_.clear();testers_.clear();tester_guids_.clear();
+        owned_pending_tick_.reset();callout_.reset();presentations_.clear();testers_.clear();tester_guids_.clear();achievements_.clear();
         // ==== career story ==== an Own the Lot sign-up starts the lot's next activity (the lot's own graph is empty; INFERRED from
         // the end screen's More Activities, which re-opens the lot's sign-up: research/CAREER_STORY.md).
         const auto* chosen=entries_.selected();
@@ -772,7 +792,7 @@ public:
     // mChallengeInfo, mState_UpdateObjectives, ID_COMMON_BACK). The game stays paused while it is open.
     bool objectives_view_open()const{return objectives_view_;}
     void open_objectives_view(){if(runtime_){objectives_view_=true;std::cout<<"MISSION_PAUSE Challenge Objectives "<<runtime_->mission().id<<std::endl;}}
-    void reset(){dropper_filter_=0;dropper_enabled_.reset();dropper_ui_=dropper_cursor_=true;endpoint_event_=false;result_in_=false;if(runtime_)runtime_->reset();owned_pending_tick_.reset();callout_.reset();presentations_.clear();requests_.clear();testers_.clear();tester_guids_.clear();results_.clear();error_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();completed_groups_.clear();latched_.clear();completed_names_.clear();acc_={};follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;}
+    void reset(){dropper_filter_=0;dropper_enabled_.reset();dropper_ui_=dropper_cursor_=true;endpoint_event_=false;result_in_=false;if(runtime_)runtime_->reset();owned_pending_tick_.reset();callout_.reset();presentations_.clear();requests_.clear();testers_.clear();tester_guids_.clear();achievements_.clear();results_.clear();error_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();completed_groups_.clear();latched_.clear();completed_names_.clear();acc_={};follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;}
     bool input(WORD buttons,bool key_accept,bool key_decline,bool paused,std::string_view scripted={},bool suppress_actions=false){
         if(freeplay_)return false;
         const auto pressed=[&](WORD bit){return (buttons&bit)&&!(previous_buttons_&bit);};
@@ -884,6 +904,11 @@ public:
                 if(telemetry->in_sequence&&!sequence_active_){
                     sequence_trick_groups_.clear();
                     sequence_tricks_.clear();
+                    sequence_grinds_.clear();sequence_group_counts_.clear();
+                    // ==== own the lot ==== RECOVERED: OnSequenceBegin 82C6DA68 clears the sequence's grind lengths (+1160 total, +1156 longest)
+                    // and points (+696) of every objective; the mode-5 ones also lose the last air's and grind's values, with the reset at
+                    // the last sequence's end (82C73EB8), so a 720 from an earlier line does not count in this one. Here for all of them.
+                    acc_.max_grind_seq=acc_.total_grind_seq=acc_.last_grind=acc_.last_sequence_points=acc_.air_spin=acc_.air_height=0.f;acc_.air_flips=0;
                 }
                 // ==== career story ==== the scoring events the retail state graphs listen to (sequencebegin, sequencecomplete,
                 // aircompleted, grindcompleted, wipeoutover): taken by the ChallengeBridge once per challenge tick
@@ -891,12 +916,22 @@ public:
                 if(telemetry->sequence_completed){graph_feed_.sequence_complete=true;graph_feed_.sequence_score=telemetry->sequence_points.value_or(0.f);
                     graph_feed_.sequence_tricks=static_cast<int>(telemetry->completed_tricks.size());graph_feed_.sequence_wiped=telemetry->wiping_out;}
                 // the air's horizontal distance: from where the skater left the ground to where the air ended (HOST measure)
-                if(telemetry->in_air&&!feed_in_air_)feed_air_start_=point;
+                if(telemetry->in_air&&!feed_in_air_){feed_air_start_=point;air_from_=props_under(true);air_over_.clear();}
+                // ==== own the lot ==== a landed air's contextual achievements (RECOVERED 82C74738: AirOnto = landed on less taken off
+                // from, AirOff the reverse, AirOver = passed over less both). HOST: the challenge's placed props only.
+                if(telemetry->in_air)air_over_.merge(props_under(false));
+                if(telemetry->air_finished&&!telemetry->wiping_out){const auto to=props_under(true);
+                    for(const auto k:to)if(!air_from_.contains(k))achievements_.insert({0,k});
+                    for(const auto k:air_from_)if(!to.contains(k))achievements_.insert({1,k});
+                    for(const auto k:air_over_)if(!to.contains(k)&&!air_from_.contains(k))achievements_.insert({2,k});}
                 feed_in_air_=telemetry->in_air;
                 if(telemetry->air_finished){graph_feed_.air_completed=true;graph_feed_.air_height=telemetry->air_height;
                     if(feed_air_start_){const double dx=point[0]-(*feed_air_start_)[0],dz=point[2]-(*feed_air_start_)[2];graph_feed_.air_distance=static_cast<float>(std::sqrt(dx*dx+dz*dz));}
                     feed_air_start_.reset();}
                 for(const auto& groups:telemetry->completed_trick_groups)graph_feed_.trick_groups.insert(graph_feed_.trick_groups.end(),groups.begin(),groups.end());
+                for(const auto& groups:telemetry->completed_trick_groups)for(const auto& group:groups)++sequence_group_counts_[group];
+                if(view_.grind_guids)last_grind_=*view_.grind_guids;
+                if(telemetry->grind_finished_length)sequence_grinds_.insert(sequence_grinds_.end(),last_grind_.begin(),last_grind_.end());
                 if(telemetry->grind_finished_length){graph_feed_.grind_completed=true;graph_feed_.grind_length=*telemetry->grind_finished_length;}
                 if(telemetry->wipeout_over.value_or(false)&&!wipeout_over_seen_)graph_feed_.wipeout_over=true;
                 wipeout_over_seen_=telemetry->wipeout_over.value_or(false);
