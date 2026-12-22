@@ -428,6 +428,8 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_hom_indu_07_short COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_07 --bail 500:score=49999 --frames 1500 --expect running WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_hom_indu_07_owned COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_07 --bail 500:score=50000 --choice 1300:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_hom_indu_07_killed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_07 --bail 500:score=90000 --choice 1300:continue --frames 1500 --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # a mission the career has as Owned: the Owned target no longer ends it
+    add_test(NAME challenge_bridge_hom_indu_07_replay COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_07 --stored 1 --bail 500:score=50000 --frames 1500 --expect running WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # the objective completes only after the bail, and two of the world script's commuters must be down
     add_test(NAME challenge_bridge_hom_indu_02_killed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_02 --bail 500:people=2 --goto 510:hom_indu_02_spotvolume_02 --choice 1300:continue --frames 1500 --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # ten objectives over four bails: nothing is lost between them
