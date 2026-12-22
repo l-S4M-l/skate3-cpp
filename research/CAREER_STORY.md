@@ -467,7 +467,22 @@ is RECOVERED from that graph's 36 Lua chunks, the records and TU3, unless marked
 
 ### Headless
 
-RESULTS_PLACEHOLDER
+`skate3_challenge_bridge_check <data> dom_dwtn_01 --session 2 ...` answers the graph as TU3's network game would (GameMode 5, two
+skaters), `--skate` runs a line through a spot and lands (or bails) it, `--rival` lands one for the other skater. Two tests:
+
+* `challenge_bridge_domination_won`: spot 1 taken with 1000, lost to 1500, retaken with 2000 without leaving it; a bail on spot 2 gives
+  nothing; the grind spot 6 taken with 800. End: 2 spots / 2800 against 1 / 700.
+* `challenge_bridge_domination_lost`: one spot with 1000 and a bail on another, against two spots with 300 each. End: 1 spot against 2:
+  the number of spots decides, not the score.
+* Proof (one build with switches, before spot-battle's merge): without the landing rule the second fails (the bailed spot counts), without
+  the ResetObjective rule the first fails (the retake does not count). Since that merge (read from the code, not run) an idle tick between two lines also puts a
+  mode-5 objective back to Enabled, so the first test alone no longer proves the ResetObjective rule.
+* Alone (`dom_univ_03`): spots are taken and counted, the clock runs out, CompleteChallenge Abandoned. Every sweep row ends that way at
+  frame 11171 (7571 for the 120 s one); before, all 18 were still in `run_challenge` at the sweep's 3600 frames.
+* Every spot can be taken in 17 of 18 challenges (each volume entered and a line landed). `dom_dwtn_03`: 7 of 9. Its spots 2 and 3 are
+  boxes whose authored bounds differ from the box; the catalogue refuses those (16 volumes of missions.big), TU3 does not: a volume is a
+  candidate where its bounds (+64 / +80) meet the skater's (0x82DD7668, 0x82DD90E0), then the box itself is tested (0x82DD8498 ->
+  0x82AD3CD8). The own-the-lot track has that fix.
 
 ### Left
 
@@ -475,6 +490,8 @@ RESULTS_PLACEHOLDER
 * The spots' ribbons do not change colour with their owner: `VisualIndicators.ChangeIndicatorColour` / `ChangeRibbonIndicator`
   (`RibbonColourNeutral`, `RibbonColoursPlayers`, `RibbonColoursTeams`) and `Map.ChangeMapIconPlayerColour` reach the bridge and are
   only logged. Team games are not exercised.
+* The landing rule is applied to the lists a graph groups itself only (`Mission::graph_group`); the film-photo and hall-of-meat tracks read
+  the same field as `Objective::evaluation_triggers` (all 14 bytes): `on_sequence_complete` is its value "byte 1 alone".
 
 ## 16. The whole career in the game; what the story reaches (2026-11-14 night)
 
