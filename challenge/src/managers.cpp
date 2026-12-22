@@ -540,12 +540,15 @@ void Managers::bind_objectives() {
             if (index >= 0 && index < static_cast<int>(g->objectives.size())) {
                 auto& objective = g->objectives[static_cast<std::size_t>(index)];
                 objective.accumulated = 0.f;
-                // INFERRED from the 1-Up graph (it resets the objective after every objectivecomplete and adds up several
-                // sequences per run): a completed objective is live again.
+                // RECOVERED 0x82C73EB8 -> 0x82C75740: a completed objective is live again, Active with ActivationMode 0, else
+                // Enabled (mode 5: the next sequence activates it and notes the volumes the skater already stands in). The
+                // other modes stay Active here: the port has no trigger that would activate them.
                 if (objective.state == ObjectiveState::complete) {
-                    objective.state = ObjectiveState::active;
+                    const auto* mission = catalog_ && g->activity ? catalog_->find(g->activity->id) : nullptr;
+                    const bool waits = mission && objective.mission_index >= 0 && mission->objectives[static_cast<std::size_t>(objective.mission_index)].trigger_activation_mode == 5u;
+                    objective.state = waits ? ObjectiveState::enabled : ObjectiveState::active;
                     if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::active);
+                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), waits ? missions::ObjectiveStatus::enabled : missions::ObjectiveStatus::active);
                 }
                 activate(*g);
             }
