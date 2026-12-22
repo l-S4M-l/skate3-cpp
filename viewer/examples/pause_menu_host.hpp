@@ -2695,6 +2695,7 @@ private:
     std::array<std::uint64_t,40> cas_thumb_used_{};
     std::uint64_t cas_thumb_clock_=0;
     std::vector<std::pair<std::uint32_t,assets::SkateTexture>> cas_thumb_uploads_;
+    std::unordered_set<std::string> cas_thumb_failed_; // pictures that threw: logged once, not read again
     // the least recently used slot of a pool takes a new image (same size as the pool's probe)
     template<std::size_t N> const assets::AptTextureBinding* cas_pooled_image(const std::filesystem::path& dir,std::array<assets::AptTextureBinding,N>& slots,
                                                                              std::array<std::string,N>& names,std::array<std::uint64_t,N>& used,std::string_view name){
@@ -2704,10 +2705,11 @@ private:
             if(names[k]==key){used[k]=++cas_thumb_clock_;return &slots[k];}
             if(used[k]<used[pick])pick=k;
         }
-        if(slots[pick].width==0)return nullptr;
-        std::vector<std::uint8_t> bytes;
-        if(!cas_image_bytes(dir,key,bytes))return nullptr;
-        auto decoded=assets::decode_rx2_ui_textures(bytes,key);
+        if(slots[pick].width==0||cas_thumb_failed_.contains(key))return nullptr;
+        // (user 2026-12-17: a damaged DLC pack's thumbnail closed the game from the Hoodies list) a bad picture leaves its slot empty
+        std::vector<assets::SkateTexture> decoded;
+        try{std::vector<std::uint8_t> bytes;if(!cas_image_bytes(dir,key,bytes))return nullptr;decoded=assets::decode_rx2_ui_textures(bytes,key);}
+        catch(const std::exception& e){std::cerr<<"CAS thumbnail "<<key<<" unreadable: "<<e.what()<<'\n';cas_thumb_failed_.insert(key);return nullptr;}
         if(decoded.empty()||decoded.front().width!=slots[pick].width||decoded.front().height!=slots[pick].height)return nullptr;
         names[pick]=key;used[pick]=++cas_thumb_clock_;
         cas_thumb_uploads_.emplace_back(slots[pick].slot,std::move(decoded.front()));

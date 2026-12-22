@@ -260,7 +260,12 @@ private:
             if (const auto m = db_->materials.find(p.material); m != db_->materials.end())
                 for (const auto& [channel, id] : m->second.textures)
                     if (channel == "alpha") { masked.push_back("Retail_" + p.slot); break; }
-            auto g = geometry(p);
+            Geometry g;
+            try { g = geometry(p); }
+            catch (const std::exception& e) { // (user 2026-12-17: one damaged DLC part must not lose the whole skater)
+                std::cout << "CAS part " << p.slot << " (model " << std::hex << p.asset << std::dec << ") left out: " << e.what() << '\n';
+                continue;
+            }
             try {
                 const auto m = material(r, p, *g);
                 maps.insert(maps.end(), m->maps.begin(), m->maps.end());
