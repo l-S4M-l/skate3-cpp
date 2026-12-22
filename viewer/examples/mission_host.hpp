@@ -1186,8 +1186,10 @@ public:
     }
     // AI.RepositionAI(LocalPlayerID, StartLocation ...) of a restarted challenge: the objectives start over and the viewer's
     // accept edge places the player and the leader again.
-    void graph_reposition(){
+    // keep_objectives: the teleport alone, as TU3's AI.RepositionAI does it (Hall of Meat, after a bail or out of bounds).
+    void graph_reposition(bool keep_objectives=false){
         if(!runtime_)return;
+        if(keep_objectives){++accepts_;std::cout<<"MISSION_ENTRY back to the start "<<runtime_->mission().id<<" [retail state graph]"<<std::endl;return;}
         const auto& m=runtime_->mission();
         const std::string id=m.id;
         // ==== career story ==== the objective card's group is picked again for the new attempt (objectives_shared make_objectives

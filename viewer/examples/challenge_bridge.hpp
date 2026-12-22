@@ -395,7 +395,9 @@ public:
             if (boolean(r, 3)) { marker_spawn_request_ = true; std::cout << "CHALLENGE_HOST the challenge start becomes the session marker (AI.RepositionAI repositionMarker)" << std::endl; }
             // The accept (or a host restart) already placed the player and the leader for this attempt.
             if (std::exchange(placed_, false)) return;
-            host_.graph_reposition();
+            // ==== Hall of Meat ==== run_challenge moves the player back after every bail (wipeoutover 311e3918) and out of bounds
+            // (timerexpired 60b75188) and resets no objective: points, bones and people hit count on (RECOVERED).
+            host_.graph_reposition(activity_ && activity_->graph.name == "hom_challenge" && state() == "run_challenge");
             seen_accepts_ = host_.accepts();
             return;
         }
