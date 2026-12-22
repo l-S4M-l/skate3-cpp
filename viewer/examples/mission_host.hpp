@@ -234,9 +234,9 @@ public:
         entries_.set_walk_in_filter([this](std::string_view mission){return content_browser_||!career_completed(mission);});
         requested_id_=std::string(id);
         initial_=catalog_.find(id);
-        if(id.empty()||location_id(id)||(!content_browser_&&!career_available(id)))for(const auto& m:catalog_.missions)if((content_browser_||career_available(m.id))&&m.district==active_district_&&m.start&&!m.owned_objectives.empty()){initial_=&m;break;}
+        if(id.empty()||location_id(id)||(!content_browser_&&!career_available(id)))for(const auto& m:catalog_.missions)if((content_browser_||career_available(m.id))&&m.start_district()==active_district_&&m.start&&!m.owned_objectives.empty()){initial_=&m;break;}
         // A map location (fe:) opens its district even when no mission there is unlocked yet: any mission of the district only serves as the placeholder definition.
-        if(!initial_&&(id.empty()||location_id(id)))for(const auto& m:catalog_.missions)if(m.district==active_district_&&m.start){initial_=&m;break;}
+        if(!initial_&&(id.empty()||location_id(id)))for(const auto& m:catalog_.missions)if(m.start_district()==active_district_&&m.start){initial_=&m;break;}
         if(!initial_&&(id.empty()||location_id(id))&&!catalog_.missions.empty())initial_=&catalog_.missions.front();
         if(!initial_)throw std::runtime_error("Mission not in bundle district: "+std::string(id));
         std::cout<<"MISSION_ENTRY district="<<active_district_<<" initial="<<initial_->id<<"; original signup HUD/poster; native progression admission and mission completion pending\n";
@@ -267,7 +267,7 @@ public:
         entries_.set_startable([](const missions::Mission& m){return graph_startable(m);});
         const auto usable=[&](const missions::Mission& m){return (content_browser_||career_available(m.id))&&m.start&&graph_startable(m);};
         if(const auto* wanted=catalog_.find(requested_id_);wanted&&!runtime_&&usable(*wanted))initial_=wanted;
-        else if(!runtime_&&!(initial_&&usable(*initial_)))for(const auto& m:catalog_.missions)if(m.district==active_district_&&usable(m)){initial_=&m;break;}
+        else if(!runtime_&&!(initial_&&usable(*initial_)))for(const auto& m:catalog_.missions)if(m.start_district()==active_district_&&usable(m)){initial_=&m;break;}
         std::cout<<"MISSION_ENTRY career: the retail progression graphs (initial="<<(initial_?initial_->id:std::string("-"))<<")"<<std::endl;
     }
     bool retail_career()const{return retail_career_.has_value();}
@@ -360,7 +360,7 @@ public:
     std::string destination_district(std::string_view id)const{
         for(const auto& location:catalog_.locations)if(location.id==id)return catalog_.district;
         for(const auto& d:catalog_.map_districts)for(const auto& location:d.locations)if(location.id==id)return location_world(d,location);
-        if(const auto* m=catalog_.find(id))return m->district;
+        if(const auto* m=catalog_.find(id))return m->start_district();
         throw std::runtime_error("Unknown map destination");
     }
     static bool iequals(std::string_view a,std::string_view b){return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](char x,char y){return std::tolower(static_cast<unsigned char>(x))==std::tolower(static_cast<unsigned char>(y));});}
@@ -594,7 +594,7 @@ public:
         const auto& mission=runtime_->mission();
         // The retail StartLocation's player slot 0 (objectives_shared spawn: AI.RepositionAI(LocalPlayerID, StartLocation)),
         // exported for every challenge from missions.big. The sign-up locator is only a fallback.
-        return mission.challenge_start ? mission.challenge_start : mission.start;
+        return mission.challenge_start || !mission.signup_district.empty() ? mission.challenge_start : mission.start;
     }
     std::optional<std::array<float,16>> active_leader_spawn_transform()const{
         if(!runtime_)return std::nullopt;
@@ -661,14 +661,14 @@ public:
                 if(!match.value.value_or(false))continue;
                 // No helper text: TU3's HasHelper (826485A0) is true only for map_filter / map_listing rows (the category above).
                 assets::ChallengeMapModel::Item row;row.mission_id=m.id;row.text=text(m.title);row.description=text(m.description);
-                row.can_travel=anywhere(m)||m.district==active_district_||!district_map(m.district).empty();row.can_sign_up=row.can_travel&&entries_.startable(m);
+                row.can_travel=anywhere(m)||m.start_district()==active_district_||!district_map(m.start_district()).empty();row.can_sign_up=row.can_travel&&entries_.startable(m);
                 for(auto index:m.owned_objectives)if(index<m.objectives.size()&&!m.objectives[index].label_hint.empty())row.objectives.push_back(text(format_objective(m.objectives[index].label_hint,m.follow_max_distance_meters))); // (the Challenge Map showed the raw {0:distance.1})
                 // ==== career story ==== the Kill It list, the standing and the row's icon (menu_picker SetIconState: owned / killed)
                 for(const auto& line:killed_rows(m))row.killed_objectives.push_back(text(line));
                 row.killable=!m.killed_it_groups.empty();row.owned=!content_browser_&&career_completed(m.id);row.killed=!content_browser_&&career_killed(m.id);
                 if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";
                 if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);row.rewards_shown=true;row.owned_reward=reward[0];row.killed_reward=reward[1];}
-                if(m.start)row.map_offset=map_offset(m.district,(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
+                if(m.start)row.map_offset=map_offset(m.start_district(),(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
                 (!content_browser_&&career_completed(m.id)?done_category:category).children.push_back(std::move(row));
             }
             if(!category.children.empty())model.listings[0].items.push_back(std::move(category));
@@ -712,7 +712,7 @@ public:
         // HOST drop at the locator (+1 m, no Teleporting 702, no skeleton reset), which kicked a riding / airborne skater off the board.
         for(const auto& location:catalog_.locations)if(location.id==id){runtime_.reset();entries_.leave();reset();const auto& s=location.transform;teleport_matrix_=s;std::cout<<"MISSION_MAP location "<<location.id<<" locator="<<location.locator<<'\n';return {s[12],s[13],s[14]};}
         for(const auto& d:catalog_.map_districts)for(const auto& location:d.locations)if(location.id==id&&iequals(location_world(d,location),active_district_)){runtime_.reset();entries_.leave();reset();const auto& s=location.transform;teleport_matrix_=s;std::cout<<"MISSION_MAP location "<<location.id<<" locator="<<location.locator<<" district="<<location_world(d,location)<<'\n';return {s[12],s[13],s[14]};}
-        const auto* m=catalog_.find(id);if(freeplay_||!m||!m->start||m->district!=active_district_||(!content_browser_&&!career_available(id)))throw std::runtime_error("Invalid or locked map mission entry");
+        const auto* m=catalog_.find(id);if(freeplay_||!m||!m->start||m->start_district()!=active_district_||(!content_browser_&&!career_available(id)))throw std::runtime_error("Invalid or locked map mission entry");
         runtime_.reset();entries_.leave();initial_=m;reset();const auto& s=*m->start;teleport_matrix_=s; // "Go there": the challenge's start (MapStartLocation / Location)
         std::cout<<"MISSION_MAP teleport "<<m->id<<" (HOST locator reset; native travel pending)\n";return {s[12],s[13],s[14]};
     }

@@ -13483,14 +13483,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
                 mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),end_screen_input_consumed?std::string_view{}:std::string_view(signup_action),end_screen_input_consumed);
                 if(mission_host->take_park_teleport())if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))std::cout<<"TELEPORT park: no game owner systems\n";
-                if(const auto* accepted=mission_host->active_mission();accepted&&mission_host->accepts()!=mission_spawn_accepts&&here_world&&here_world->skate_park&&!accepted->world.empty()){
+                if(const auto* accepted=mission_host->active_mission();accepted&&mission_host->accepts()!=mission_spawn_accepts&&here_world&&!accepted->world.empty()
+                   &&(here_world->skate_park||(!accepted->signup_district.empty()&&accepted->district!=mission_host->active_district()))){
                     // ==== career chain ==== a challenge plays in its own World (challenges.World; objectives_shared / tutorials wait_for_assetload
                     // -> ChallengeAsset.ActivateChallengeAssetLoadScreen loads its assets behind a transition, RECOVERED handlers): the park
                     // tutorials are dist_startpark_tutorialsignup (startpark_tutorialsignup.park) while both Start Park teleports exit into
                     // dist_startpark_progression (RECOVERED world key 70366B8AEE681F34). Another .park layout: reload as that world and start
                     // the challenge on arrival (INFERRED presentation: a map reload in place of the asset-load transition).
                     const auto* want=worlds.find(accepted->world);
-                    if(want&&want->skate_park&&want->park!=here_world->park){
+                    if(want&&want->skate_park&&want->park!=here_world->park){ // (the Stadium contest: signed up for in University)
                         const auto map=mission_host->district_map(accepted->district);
                         if(!map.empty()&&viewer::map_available(map,options.game_big_dir)){
                             std::cout<<"MISSION_ENTRY "<<accepted->id<<" plays in "<<accepted->world<<" ("<<want->park<<"): switching from "<<here_world->world<<std::endl;
