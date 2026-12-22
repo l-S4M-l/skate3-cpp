@@ -505,18 +505,24 @@ void manager_and_editor_tests() {
     CHECK(slots[0] && slots[0]->pad.buttons == xbox::a);
     CHECK(log.str().find("PAD slot 0: DS4 Pad #1 (virtual, USB reports, automatic)") != std::string::npos);
     CHECK(log.str().find("PAD_STATE frame=") != std::string::npos);
-    { // --virtual-pad-input: a scripted DualSense Select (polls 3..6) reaches the game as Back (RPCS3 layout), nothing before / after
+    { // --virtual-pad-input: a scripted DualSense Select (polls 3..6) reaches the game as Back (RPCS3 layout), nothing before / after; the sticks too
         ManagerOptions scripted = options;
         scripted.virtual_pad = ps::Model::dualsense;
-        scripted.virtual_input = "3-6:select";
+        scripted.virtual_input = "3-6:select+lsright+rsup";
         scripted.trace = false;
         std::ostringstream scripted_log;
         scripted.log = &scripted_log;
         Manager select_pad(scripted);
         std::array<std::optional<SlotState>, game_slots> s;
         std::array<std::uint16_t, 8> words{};
-        for (auto& w : words) { select_pad.poll(s, 1.0 / 60.0); w = s[0] ? s[0]->pad.buttons : 0xFFFF; }
+        std::array<int, 8> sticks{};
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            select_pad.poll(s, 1.0 / 60.0);
+            words[i] = s[0] ? s[0]->pad.buttons : 0xFFFF;
+            sticks[i] = s[0] ? (s[0]->pad.left_x > 30000) + 2 * (s[0]->pad.right_y > 30000) : -1;
+        }
         CHECK(words[0] == 0 && words[1] == 0 && words[2] == xbox::back && words[5] == xbox::back && words[6] == 0 && words[7] == 0);
+        CHECK(sticks[1] == 0 && sticks[2] == 3 && sticks[5] == 3 && sticks[7] == 0);
     }
 
     // The config app's model on the same folder: nothing saved yet, so it shows the automatic layout (the virtual pad).
