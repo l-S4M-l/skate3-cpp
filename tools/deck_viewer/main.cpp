@@ -909,6 +909,7 @@ inline PropDraw prop_draw(skate3::viewer::DebugViewer& viewer,const skate3::asse
 // skater stood on a prop).
 inline std::vector<std::pair<std::uint32_t,std::uint32_t>> prop_vertex_ranges;
 inline const void* uploaded_viewer=nullptr;
+inline std::string uploaded_map; // (the map `uploaded` / prop_vertex_ranges were built for: an in-place write needs the same one)
 inline std::uint64_t moves_in_place=0,moves_rebuilt=0; // --world-dmo-trace / FRAME_PROFILE diagnostics
 // HOST diagnostic (SKATE3_DMO_DRAW_TRACE=1; the dmo-frame-drops test launcher sets it): a DMO_DRAW line for every prop upload (why,
 // how many props are opaque / fading / invisible, the vertex and index counts) and for every fade pass that changes how many props can
@@ -925,7 +926,11 @@ inline bool in_place_off(){static const bool off=[]{char* e=nullptr;std::size_t 
 // viewer, a prop without a range or with another vertex count, the renderer refused): the caller re-uploads.
 inline bool move_in_place(skate3::viewer::DebugViewer& viewer,const std::string& map,const std::vector<std::size_t>& moved){
     if(uploaded_viewer!=&viewer)return false;
+    // HOST (user 2026-12-13, props drawn as long spikes after loading a demo, most from another map): the last upload must be this map's
+    // and of this many props, else prop k of the list now would be written over another prop's vertices: the caller re-uploads
+    if(uploaded_map!=map)return false;
     const auto list=drops.find(map);if(list==drops.end())return moved.empty();
+    if(list->second.size()!=prop_vertex_ranges.size())return false;
     for(const auto k:moved){
         if(k>=list->second.size()||k>=prop_vertex_ranges.size())return false;
         const auto [first,end]=prop_vertex_ranges[k];
@@ -1053,7 +1058,7 @@ inline std::size_t rebuild(skate3::viewer::DebugViewer& viewer,const std::string
     if(park_session::live)park_session::append_geometry(viewer,vertices,indices,park_ghosts); // ==== skate.Park ==== the live park's pieces
     else park_session::ghosts_uploaded=false; // no held items' vertices in this upload (update_ghost_vertices)
     viewer.set_dynamic_props(vertices,indices,casters);
-    uploaded=vertices;uploaded_viewer=&viewer; // fade_tick's opacity rewrites (open worlds) and move_in_place
+    uploaded=vertices;uploaded_viewer=&viewer;uploaded_map=map; // fade_tick's opacity rewrites (open worlds) and move_in_place
     if(fade_gate&&!park_session::live)ghost_ranges=std::move(ghost_at);else ghost_ranges.clear();
     ++park_session::frame_cost.renders;park_session::frame_cost.render_ms+=park_session::elapsed_ms(began);
     if(draw_trace()){std::size_t opaque=0,fading=0,invisible=0;for(const auto b:fades)(b==0x100?opaque:b==0?invisible:fading)++;
@@ -1093,7 +1098,7 @@ inline void fade_tick(skate3::viewer::DebugViewer& viewer,const std::string& map
         if(seen(now)!=seen(fade_drawn))std::printf("DMO_DRAW fade frame %llu t %.2f s: props that can be seen %zu -> %zu of %zu (camera %.1f,%.1f,%.1f)\n",
             static_cast<unsigned long long>(trace_frame),trace_seconds(),seen(fade_drawn),seen(now),now.empty()?0u:now.size()-1,eye.x,eye.y,eye.z);}
     // the same props fading as drawn: only their opacity byte changed (the vertex's lightmap_uv.y = byte + 256 x 5, map.frag)
-    bool in_place=!uploaded.empty()&&now.size()==fade_drawn.size()&&ghost_ranges.size()==now.size();
+    bool in_place=!uploaded.empty()&&uploaded_map==map&&uploaded_viewer==&viewer&&now.size()==fade_drawn.size()&&ghost_ranges.size()==now.size();
     for(std::size_t k=0;in_place&&k<now.size();++k)in_place=(now[k]==0x100)==(fade_drawn[k]==0x100)&&(now[k]==0x100||ghost_ranges[k].second>ghost_ranges[k].first);
     if(in_place){
         for(std::size_t k=0;k<now.size()&&in_place;++k){
