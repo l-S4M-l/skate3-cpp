@@ -114,6 +114,9 @@ struct Graph {
     std::uint64_t current{}, subscribed{};
     Activity* owner{};
     std::function<void(Graph&)> on_complete; // fired when the state named `complete` is entered
+    // A world script's graph (world_scripts.hpp): what pushes its `self`, and the registry name of the `sharedvars` its script keeps.
+    std::function<int(Call&)> push_self;
+    std::string shared;
     std::string state_name() const;
 };
 

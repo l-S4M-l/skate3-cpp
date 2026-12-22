@@ -19,6 +19,7 @@
 #include "skate3/challenge/managers.hpp"
 #include "skate3/challenge/natives.hpp"
 #include "skate3/challenge/runtime.hpp"
+#include "skate3/challenge/world_scripts.hpp"
 #include <algorithm>
 #include "skate3/assets/hud_leaderboard.hpp"
 #include "skate3/assets/hud_dpo.hpp"
@@ -54,7 +55,7 @@ public:
     enum class Choice { continue_, retry, quit };
 
     ChallengeBridge(const assets::ChallengeDb& db, const missions::Catalog& catalog, MissionHost& host, bool trace = false)
-        : db_(db), catalog_(catalog), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), trace_(trace) {
+        : db_(db), catalog_(catalog), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), world_scripts_(runtime_, db), trace_(trace) {
         managers_.set_catalog(&catalog);
         host_.set_graph_flow(true);
         runtime_.trace = trace;
@@ -69,10 +70,12 @@ public:
         seen_accepts_ = host_.accepts();
         host_.set_accept_hook([this] { watch_accepts(); }); // the graph starts before the host evaluates the accepted challenge
         host_.set_event_player([this](const missions::PresentationEvent& event) { return present(event); });
+        host_.set_shared_vars([this](std::uint64_t script) { return world_scripts_.shared(script); });
     }
     ~ChallengeBridge() override {
         host_.set_accept_hook({});
         host_.set_event_player({});
+        host_.set_shared_vars({});
     }
 
     // The career's stored completion of a challenge (0 none, 1 Owned, 2 Killed), for Progression.GetChallengeCompletionType.
@@ -89,6 +92,7 @@ public:
     std::string state() const { return activity_ ? activity_->graph.state_name() : std::string{}; }
     challenge::Runtime& runtime() { return runtime_; }
     challenge::Managers& managers() { return managers_; }
+    challenge::WorldScripts& world_scripts() { return world_scripts_; } // what they put into the world is the game's to make
 
     // Real time since the last call: the challenge system runs at 60 Hz (timers count sim frames), also while the end dialog
     // has the simulation paused (the dialog's answer is a message). Call once per presented frame, after MissionHost::step.
@@ -138,6 +142,7 @@ public:
             runtime_.restart_main();
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDRetry"), {}});
             new_attempt();
+            redo_props();
             host_.graph_retry();
         } else {
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDContinue"), {}});
@@ -341,6 +346,7 @@ public:
         // ==== career story ==== ChallengePresentation.StartPresentation(group id, event...): each event is a
         // tChallengePresentationEvent {type, arg1, arg2, mask} (argument words into the record's string pool). The mission host's one
         // director plays the group; the graph's wait is "presentation:<id>".
+        if (n == "DMO.RunDMOOperations") { prop_operations_ = true; return; } // a contest's round begins (setup_round)
         if (n == "ChallengePresentation.StartPresentation") {
             std::vector<missions::PresentationEvent> events;
             for (std::size_t i = 1; i < r.args.size(); ++i)
@@ -768,6 +774,9 @@ public:
     }
     // The additional hulls the graph asked to load (true) / unload (false) since the last call, in order.
     std::vector<std::pair<std::string, bool>> take_hull_requests() { return std::exchange(hull_requests_, {}); }
+    // ==== career story ==== the challenge's prop operations are due again: the graph's DMO.RunDMOOperations, a restart that redoes them.
+    bool take_prop_operations() { return std::exchange(prop_operations_, false); }
+    std::function<void(std::uint64_t volume)> clear_props; // the event ClearDMOsWithinVolume (8255F3A0): the props in that trigger volume go
     std::optional<std::string> take_nis_request() { // the next queued cutscene, once the one before it is done
         if (nis_playing_ || nis_queue_.empty()) return std::nullopt;
         nis_playing_ = true;
@@ -811,6 +820,7 @@ private:
     MissionHost& host_;
     challenge::Runtime runtime_;
     challenge::Managers managers_;
+    challenge::WorldScripts world_scripts_;
     bool trace_{};
 
     bool running_{};
@@ -873,6 +883,7 @@ private:
     int board_type_ = 14, board_players_ = 0; // HUD2.eLeaderboardHUDMenuType (14 = undefined), LeaderboardHUDInit's player count
     std::string board_variant_;
     std::vector<std::pair<std::string, bool>> hull_requests_; // (group, load) in call order
+    bool prop_operations_ = false;
 public:
     struct AiTeleport { int id{}; std::array<float, 16> at{}; }; // AI.SpawnAIAtLocation / RepositionAI: he stands there until AI.StartPath
     std::vector<AiTeleport> take_ai_teleports() { return std::exchange(ai_teleports_, {}); }
@@ -1537,17 +1548,29 @@ private:
         case 13: case 14: marker_use_blocked_ = event.type == 14; return at_once; // Enable / DisableUseSessionMarker
         case 23: centrals_.push_back({event.arg1, 0, 0, false, {}}); return at_once; // ShowCentralMessage
         case 28: case 29: return at_once; // GrantAchievement, PreloadNIS: nothing to do here
+        case 32: // ClearDMOsWithinVolume
+            if (clear_props) clear_props(std::strtoull(event.arg1.c_str(), nullptr, 10));
+            return at_once;
         case 35: case 36: hold_.fixed_in_air = event.type == 35; return at_once; // Fix / UnfixSkaterInAir
         case 43: case 44: hold_.evaluate = event.type == 43; return at_once;     // Enable / DisableEvaluationWhilePaused
         case 45: case 46: hold_.paused = event.type == 45; return at_once;       // Pause / UnpauseSim
         case 47: case 48: hold_.rate = event.type == 47 ? number : 0.f; return at_once; // Set / RestoreSimRate
         case 51: hold_.input_mask |= static_cast<std::uint32_t>(std::strtoul(event.arg1.c_str(), nullptr, 10)); return at_once; // EnableInputRestrictions
         case 52: hold_.input_mask = 0; return at_once;                                                                           // ClearInputRestrictions
+        case 58: case 59: { // WorldScriptCommand, WorldScriptCommandAndWait (828A9E98)
+            const std::uint64_t script = std::strtoull(event.arg1.c_str(), nullptr, 10);
+            world_scripts_.command(script, event.arg2);
+            if (event.type == 58) return at_once;
+            return [this, script](float) { return !world_scripts_.running(script); };
+        }
         case 65: ui_sounds_.push_back(event.arg1); return at_once; // SFX
         default: return std::nullopt;
         }
     }
 
+    void redo_props() { // RestartChallenge 8255E9E0
+        if (const auto* mission = catalog_.find(id_); mission && mission->redo_props_on_restart) prop_operations_ = true;
+    }
     void new_attempt() {
         release();
         centrals_.clear();
@@ -1579,6 +1602,7 @@ public:
         if (running_ && activity_ && id_ == mission->id) {
             runtime_.restart_main();
             new_attempt();
+            redo_props();
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
             return;
         }
@@ -1635,9 +1659,12 @@ private:
         // (ChallengeBoundary, PhotoChallengeBoundary, OTSTriggerBoundary, FTLEndVolume ...). Here: the volumes the catalogue
         // holds for this challenge (the ones its records reference).
         player_volumes_.clear();
-        if (const auto* mission = host_.active_mission())
+        prop_operations_ = false; // (the accept runs them)
+        if (const auto* mission = host_.active_mission()) {
             for (const auto& volume : mission->volumes)
                 if (volume.supported && volume.id) player_volumes_.push_back(volume.id);
+            world_scripts_.begin(catalog_, *mission);
+        }
         host_.set_retail_graph(true);
         adopt();
         // The sign-up takes him to the start in the dark, on his board (cChallengeTeleportManager::OnChallengeSelect 82D55BF0, 1 s): not at an
@@ -1668,6 +1695,7 @@ private:
         running_ = false;
         manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
         release();
+        world_scripts_.end();
         adopted_ = nullptr;
         finished_.reset();
         host_.set_graph_timer(std::nullopt);

@@ -542,7 +542,7 @@ void load_rows(Model& m, unsigned workers, std::vector<std::string>& warnings) {
 
 inline constexpr std::uint32_t kArenaProcessor = 0xAB329A6A; // ATOC processor of a Sim RW4 arena (arenas.py)
 inline constexpr std::uint32_t kVolumeSet = 0x00EB0019, kVolumeLink = 0x00EB000A, kRwVolume = 0x00080001, kLocationTable = 0x00EB0009,
-                               kSplineTable = 0x00EB0021, kVolumeSetMagic = 0x46DB86E5;
+                               kSplineTable = 0x00EB0021, kSplineData = 0x00EB0004, kWorldScriptTable = 0x00EB0029, kVolumeSetMagic = 0x46DB86E5;
 
 // One trigger volume as tools/asset_pipeline/map_volumes.py + export.py mission_volumes() describe it. The box is composed in
 // double precision exactly as the Python does (the packed floats are the rounded doubles).
@@ -565,6 +565,10 @@ struct MissionSpline {
     std::string group;
     std::uint64_t guid{};
     std::vector<std::array<float, 16>> segments;
+};
+struct MissionWorldScript {
+    std::string group;
+    missions::Mission::WorldScript script;
 };
 struct Locator {
     std::string district, name;
@@ -736,10 +740,66 @@ void arena_splines(Bytes a, const std::vector<ArenaDictEntry>& dict, std::string
         }
     }
 }
+// Where a grind spline of the arena starts, as Spline.GetTransform(id, 0) gives it (828A7988 -> 82D01D88): z = its direction, x = up x z,
+// y = z x x; the identity for an unknown id.
+std::array<float, 16> spline_start(Bytes a, const std::vector<ArenaDictEntry>& dict, std::uint64_t id) {
+    for (const auto& t : dict) {
+        if (t.type != kSplineData) continue;
+        const std::uint32_t rails = be32(a, t.ptr) & 0xFFFF, table = be32(a, t.ptr + 8);
+        for (std::uint32_t r = 0; r < rails; ++r) {
+            const std::size_t at = t.ptr + std::size_t{table} + std::size_t{r} * 32;
+            if (be64(a, at) != id) continue;
+            const std::size_t segment = t.ptr + std::size_t{be32(a, at + 20)}; // a t^3 + b t^2 + c t + d
+            std::array<float, 3> z{bef(a, segment + 32), bef(a, segment + 36), bef(a, segment + 40)};
+            const float length = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+            if (!(length > 0.f)) return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, bef(a, segment + 48), bef(a, segment + 52), bef(a, segment + 56), 1};
+            for (auto& v : z) v /= length;
+            const std::array<float, 3> x{z[2], 0.f, -z[0]}, y{z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+            return {x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, bef(a, segment + 48), bef(a, segment + 52), bef(a, segment + 56), 1};
+        }
+    }
+    return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+}
+// The world script instances of a group (type 0x00EB0029, RECOVERED 82D031D0; research/PRESENTATION_DIRECTOR.md): their id, the state
+// graphs their commands start and the splines they name.
+void arena_world_scripts(Bytes a, const std::vector<ArenaDictEntry>& dict, std::string_view group, std::vector<MissionWorldScript>& out) {
+    static constexpr std::uint32_t on_command = 0x04F69D49; // FNV-1 32 of "oncommand"
+    for (const auto& t : dict) {
+        if (t.type != kWorldScriptTable) continue;
+        const std::size_t base = t.ptr;
+        const std::uint32_t count = be32(a, base + 8), first = be32(a, base + 0x20);
+        if (std::uint64_t(first) + std::uint64_t(count) * 0x90 > t.size) throw std::runtime_error("world script table out of range");
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::size_t at = base + first + std::size_t{i} * 0x90;
+            MissionWorldScript s;
+            s.group = std::string(group);
+            s.script.id = be64(a, at + 0x68);
+            const std::uint32_t graphs = be32(a, at + 0x7C), graph_count = be32(a, at + 0x80), lists = be32(a, at + 0x84), list_count = be32(a, at + 0x88);
+            if (std::uint64_t(graphs) + std::uint64_t(graph_count) * 16 > t.size || std::uint64_t(lists) + std::uint64_t(list_count) * 16 > t.size)
+                throw std::runtime_error("world script references out of range");
+            for (std::uint32_t k = 0; k < graph_count; ++k) {
+                const std::size_t g = base + graphs + std::size_t{k} * 16;
+                if (be32(a, g + 8) == on_command) s.script.commands[be32(a, g + 12)] = be64(a, g);
+            }
+            const auto text = [&](std::size_t name) { return heap_string(a.subspan(base, t.size), be32(a, name)); };
+            for (std::uint32_t k = 0; k < list_count; ++k) { // {name, entries, count, 0}, an entry {id, type, name}: self.Model.Spline[1..]
+                const std::size_t list = base + lists + std::size_t{k} * 16;
+                const std::uint32_t entries = be32(a, list + 4), n = be32(a, list + 8);
+                if (std::uint64_t(entries) + std::uint64_t(n) * 16 > t.size) throw std::runtime_error("world script list out of range");
+                for (std::uint32_t e = 0; text(list) == "Model" && e < n; ++e) {
+                    const std::size_t entry = base + entries + std::size_t{e} * 16;
+                    if (const auto id = be64(a, entry); text(entry + 12) == "Spline") s.script.splines.emplace_back(id, spline_start(a, dict, id));
+                }
+            }
+            out.push_back(std::move(s));
+        }
+    }
+}
 struct ArchiveScan {
     std::vector<Trigger> triggers;
     std::vector<MissionLocator> locators;
     std::vector<MissionSpline> splines;
+    std::vector<MissionWorldScript> scripts;
     std::vector<std::string> warnings;
 };
 // Every Sim arena of every stream directory of one archive (arenas.big_arenas: the directories sorted by path, each
@@ -804,6 +864,11 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
                         } catch (const std::exception& error) {
                             result.warnings.push_back(archive_name + ":" + *job.dir + " splines: " + error.what());
                         }
+                        try {
+                            arena_world_scripts(data, dict, group, result.scripts);
+                        } catch (const std::exception& error) {
+                            result.warnings.push_back(archive_name + ":" + *job.dir + " world scripts: " + error.what());
+                        }
                     } catch (const std::exception& error) {
                         result.warnings.push_back(archive_name + ":" + *job.dir + " arena " + hex16(slot.asset_id) + ": " + error.what());
                     }
@@ -818,6 +883,7 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
         std::move(job.result.triggers.begin(), job.result.triggers.end(), std::back_inserter(out.triggers));
         std::move(job.result.locators.begin(), job.result.locators.end(), std::back_inserter(out.locators));
         std::move(job.result.splines.begin(), job.result.splines.end(), std::back_inserter(out.splines));
+        std::move(job.result.scripts.begin(), job.result.scripts.end(), std::back_inserter(out.scripts));
         std::move(job.result.warnings.begin(), job.result.warnings.end(), std::back_inserter(out.warnings));
     }
     return out;
@@ -892,6 +958,7 @@ struct Spatial {
     std::vector<std::unordered_map<std::string, std::vector<const Trigger*>>> group_triggers_package;
     std::vector<MissionLocator> mission_locators;
     std::vector<MissionSpline> mission_splines;
+    std::vector<MissionWorldScript> mission_scripts;
     std::unordered_map<std::string, std::vector<const MissionLocator*>> mission_locators_by_group;
     std::map<std::pair<std::string, std::uint64_t>, const MissionSpline*> mission_splines_by_key;
     std::vector<Locator> base_locators;                      // content/global_locators/**/*.rx2
@@ -934,6 +1001,7 @@ void load_spatial(Model& model, const RetailCatalogOptions& options, unsigned wo
         s.base_triggers = std::move(scan.triggers);
         s.mission_locators = std::move(scan.locators);
         s.mission_splines = std::move(scan.splines);
+        s.mission_scripts = std::move(scan.scripts);
     } catch (const std::exception& error) {
         warnings.push_back(std::string("missions.big: ") + error.what());
     }
@@ -1048,6 +1116,7 @@ void load_spatial(Model& model, const RetailCatalogOptions& options, unsigned wo
         // mission-local start or spline for a DLC challenge; they are read here (deliberate difference, see the header).
         std::move(scans[p].locators.begin(), scans[p].locators.end(), std::back_inserter(s.mission_locators));
         std::move(scans[p].splines.begin(), scans[p].splines.end(), std::back_inserter(s.mission_splines));
+        std::move(scans[p].scripts.begin(), scans[p].scripts.end(), std::back_inserter(s.mission_scripts));
         if (model.packages[p].archive)
             for (const auto& e : model.packages[p].archive->entries()) { // package.json "worlds"
                 const auto parts = split(e.path, '/');
@@ -1681,23 +1750,24 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         }
         else if (!located.empty()) warn(m.id + ": Ambiguous start locator; no position selected.");
     }
-    for (const auto* t : volumes) {
+    const auto volume_of = [&](const Trigger& t) {
         missions::Volume v;
-        v.id = t->id;
-        v.name = t->name;
-        v.supported = t->supported();
+        v.id = t.id;
+        v.name = t.name;
+        v.supported = t.supported();
         if (v.supported) {
             for (std::size_t i = 0; i < 3; ++i) {
-                v.center[i] = static_cast<float>(t->center[i]);
-                v.half[i] = static_cast<float>(t->half[i]);
-                for (std::size_t j = 0; j < 3; ++j) v.axes[i][j] = static_cast<float>(t->axes[i][j]);
+                v.center[i] = static_cast<float>(t.center[i]);
+                v.half[i] = static_cast<float>(t.half[i]);
+                for (std::size_t j = 0; j < 3; ++j) v.axes[i][j] = static_cast<float>(t.axes[i][j]);
             }
         } else {
             v.unsupported_reason = "Shape missing, rounded/unsupported, or authored-AABB consistency warning; query disabled.";
-            warn(m.id + ": volume " + hex16(t->id, false) + " " + t->name + ": " + v.unsupported_reason);
+            warn(m.id + ": volume " + hex16(t.id, false) + " " + t.name + ": " + v.unsupported_reason);
         }
-        m.volumes.push_back(std::move(v));
-    }
+        return v;
+    };
+    for (const auto* t : volumes) m.volumes.push_back(volume_of(*t));
     // ---- objectives (prepare_district.py:316-355)
     std::unordered_map<std::uint64_t, std::uint32_t> by_key; // objective key -> index (the last record of a key)
     for (std::size_t i = 0; i < objectives.size(); ++i) {
@@ -1809,6 +1879,25 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             auto name = lower(heap_string(hulls.value->heap, be32(raw, 0)));
             if (!name.empty()) m.required_hulls.push_back(std::move(name));
         }
+    {
+        // ==== career story ==== the props' operations and the world scripts: only what is in a stream the challenge has loaded counts
+        // (its own groups' and its world's), as TU3 asks its trigger groups (8255EBE0) and its script instances (82D031D0)
+        const auto loaded = [&](const std::string& group) {
+            return group == own_group || group == asset_group || group == lower(info.world_stream) ||
+                   std::find(m.required_hulls.begin(), m.required_hulls.end(), group) != m.required_hulls.end();
+        };
+        if (const auto operations = model.field(g, 0x915C7BF8B06D5A58ull, scope); operations && operations.value->array) // DmoResetOperations
+            for (const auto raw : operations.value->array->items) {
+                if (raw.size() < 24) continue;
+                const auto it = spatial.trigger_index.find(be64(raw, 16));
+                if (it == spatial.trigger_index.end() || !loaded(it->second->group)) continue;
+                if (auto v = volume_of(*it->second); v.supported) m.prop_operations.push_back({be32(raw, 0), std::move(v)});
+            }
+        m.redo_props_on_restart = number_of(local_field(0x53688086474E81EBull)).is_true();
+        m.static_props = number_of(model.field(g, 0x198A0E276E56A9D6ull, scope)).is_true();
+        for (const auto& s : spatial.mission_scripts)
+            if (loaded(s.group)) m.world_scripts.push_back(s.script);
+    }
     if (const auto flow = model.field(g, Keys::objective_flow, scope); flow && !flow.value->array && flow.value->raw.size() == 8) {
         m.flow_type = be32(flow.value->raw, 0);
         m.flow_count = be32(flow.value->raw, 4);

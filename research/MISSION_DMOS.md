@@ -71,7 +71,7 @@ the map.
 1. `skate3_mission_dmo_check ... <challenge id>`: what retail places and whether it resolves.
 2. Nothing else is needed for resolved rows: the viewer spawns them when that challenge is active.
 3. For unresolved models (the three names above), find the model in the static recipe / `dmo_models` in db.big and extend the lookup.
-4. Contest / round props (`street_*_props_r2` style groups) need round scoping (`DMO.RunDMOOperations`), not done.
+4. Contest / round props (`street_*_props_r2` style groups) come with their round (section 9).
 
 ## 7. Update (same day): load / unload timing and physics
 
@@ -109,8 +109,50 @@ NewsPaperBox 36, Bench_DMO 22, ...; research/LIVING_WORLD.md). Their models are 
 DMO_University, research/park_editor/entry_exit.md 5). The port spawns none of them (no tDMOData consumer outside the mission props), so
 benches / bins along any route are missing in the open world, with or without a mission. Not mission-scoped; left for its own task.
 
-**Retry (INFERRED).** `cChallengeDMOManager::RestartChallenge 8255E9E0` only replays authored reset operations
+**Retry (INFERRED; settled in section 9).** `cChallengeDMOManager::RestartChallenge 8255E9E0` only replays authored reset operations
 (`RedoDMOOperationsOnRestart 8255EA68`; FTL groups have none) and `cChallengeAssetManager` has no restart override in the symbol
 database, so the mission assets stay loaded and a knocked prop most likely stays where it fell. The port matches: a retry keeps the same
 challenge id, so the props are not respawned. Open: whether the LW persistence table (`AddLocatorToPersistence 82C50BC0`,
 `RecreateStreamedLocators 82C4F978`) brings a knocked mission prop back moved at the next accept; the port respawns it at its authored spot.
+
+## 9. What a challenge does with the props of its place (2026-12-22, `cChallengeDMOManager`)
+
+RECOVERED from the TU3 code unless marked.
+
+**The operations.** `challenge_global_data` field 915C7BF8B06D5A58 (`DmoResetOperations`) is a list of `tDMOResetInfo`, 24 bytes:
+u32 type, u64 at +8, u64 trigger volume at +16. Types (`eDMOResetType`): 0 Reset, 1 Clear, 2 Save, 3 DisableAll (never used). The base
+game has 106. A volume is looked up among the triggers of the streams that are loaded; a missing one is skipped. In the port that is:
+the challenge's own group, its asset group, its required hulls and its world's stream (`retail_catalog.cpp`; 105 operations with the
+DLC packs; `skate3_challenge_bridge_check <data> --props` lists them). Left out, because their volume lies in another challenge's stream:
+`otl_dwtn_02_gap_01`, `otl_dwtn_02_gap_03`, `otl_univ_03_tag_02`, the second one of `race_dwtn_03_ol`, three of `street_indu_02`.
+
+| type | when it runs | at the challenge's end (`UnwindDMOOperations` 8255EEB8) |
+|---|---|---|
+| Reset | the live props in the volume are removed (82C58FA8); every locator whose present or authored place touches it goes back to its authored place (82C511E0): the census spawns them again | nothing |
+| Clear | the live props are removed and the volume's locators switched off (82C51540, flag 0x80): none comes back | switched on again |
+| Save | the volume's locators are remembered, then as Clear | put back as they were (82C50298) |
+
+**When (`RunDMOOperations` 8255EBE0).** At accept, once the challenge's hulls are loaded (8255FA18 / 8255FA98), and again each time a
+contest's graph calls `DMO.RunDMOOperations(self)` (`setup_round/timerexpired`). First every operation, then the challenge's own prop
+groups are added: so its own props are not cleared, and on a later run they come back at their authored places
+(82C4F228; an object that is still live stays where it is).
+
+**The groups.** `RegDMOArena` 8285B080 puts the prop arena of every challenge hull that loads while a challenge is on into a list, and all
+of them are added: the challenge's own group, its required hulls, and a contest round's hull (`street_dwtn_02_props_r2` / `_r3`,
+`street_indu_02_props_r3`, `vert_indu_02_props_r1`). When a hull unloads (`DRegDMOArena` 8285B630), its props go with it.
+
+**Fixed props.** Field 198A0E276E56A9D6 (bool) makes the challenge's own props fixed (locator flag 0x08 mbStatic): their body starts in
+state 1 instead of 4 (82C4D440), every force, impulse and torque call does nothing (82C52B30 ... 82C53040) and they cannot be grabbed
+(82C4BB08 / 82C4BE80). True for the families own_the_lots, own_the_spots_battles, hall_of_meats, hall_of_meats_battles, races,
+dominations, contests, s_k_a_t_e, demos, freeskate_activities, 1ups and eight single challenges (among them photo_univ_05 and ftl_univ_02);
+false for the rest (films, photos, tutorials, Own the Spots, the other follow-the-leaders).
+
+**Restart and Retry (`RestartChallenge` 8255E9E0).** Only when `challenge_local_data` field 53688086474E81EB is true the operations are
+undone and done again and the groups added anew: 1up_sksc_01, film_univ_09, the Skate School lessons, nine Hall of Meats, otl_dwtn_02_gap_03
+and otl_univ_03_tag_03. Without it nothing is moved back.
+
+**Event 32** (`ClearDMOs` 8255F3A0) is the same pair as Clear for one volume. Only park lessons 1 and 5 use it.
+
+**In the port.** `operate_props` and the mission-props block of `tools/deck_viewer/main.cpp`; the locators are `world_dmos::Locator`s. In a
+park world the props are the live park's own objects: Reset puts them back where the park was loaded or last placed them, the others remove
+them. A prop the player placed (no locator) inside a cleared volume is gone for good, as in TU3.

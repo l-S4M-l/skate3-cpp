@@ -145,15 +145,17 @@ int change_state(lua_State* L) { // sub_82D05F10: one argument, converted with t
     if (name && graph) runtime->impl_request_state(*graph, std::string_view(name, length));
     return 0;
 }
-// The progression Lua's one `globalvars` table for every graph (sub_82D04980), made on first use.
-void push_globalvars(lua_State* L) {
-    lua_getfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
+// A table that is kept between deliveries under its registry name, made on first use.
+void push_kept_table(lua_State* L, const char* name) {
+    lua_getfield(L, LUA_REGISTRYINDEX, name);
     if (!lua_isnil(L, -1)) return;
     lua_pop(L, 1);
     lua_newtable(L);
     lua_pushvalue(L, -1);
-    lua_setfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
+    lua_setfield(L, LUA_REGISTRYINDEX, name);
 }
+// The progression Lua's one `globalvars` table for every graph (sub_82D04980).
+void push_globalvars(lua_State* L) { push_kept_table(L, "SharedVarsTable_0xce5b5265bcf0388c"); }
 
 int script_print(lua_State* L) { // TU3 replaces print with a no-op (sub_82D9E0A0); the port can show it while tracing
     auto* runtime = static_cast<Runtime*>(lua_touserdata(L, lua_upvalueindex(1)));
@@ -453,6 +455,7 @@ void Runtime::deliver(Graph& graph, const Message& message) { // sub_82D05D38
     }
     const int message_index = lua_gettop(L);
     if (graph.owner) impl_->values.push_self(L, *graph.owner);
+    else if (Call call(L, *this); graph.push_self) graph.push_self(call);
     else lua_newtable(L); // a progression graph's self is an empty table (sub_82C1B2B8)
     const int self_index = lua_gettop(L);
     const auto vars_key = hex_key(graph.id); // cStateGraph::PushActivityVars 0x82D057C0
@@ -466,7 +469,8 @@ void Runtime::deliver(Graph& graph, const Message& message) { // sub_82D05D38
         lua_setfield(L, LUA_REGISTRYINDEX, vars_key.c_str());
     }
     const int vars_index = lua_gettop(L);
-    lua_newtable(L); // sharedvars: a fresh empty table on every delivery (off_82326110 slot 1)
+    if (graph.shared.empty()) lua_newtable(L); // sharedvars: a fresh empty table on every delivery (off_82326110 slot 1)
+    else push_kept_table(L, graph.shared.c_str());
     const int shared_index = lua_gettop(L);
     if (persistent_globalvars) push_globalvars(L);
     else lua_newtable(L); // globalvars: a fresh empty table too for challenge graphs

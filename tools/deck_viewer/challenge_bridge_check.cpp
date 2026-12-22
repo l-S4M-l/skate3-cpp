@@ -35,6 +35,11 @@
 // Every objective, hint, failure and points script of the catalogue on a scripted run that visits the challenge's volumes and has
 // every kind of event in it (a sequence, tricks, a grind, an air, a manual, a bail, markers). Lists what a script could not ask
 // or do, and the goals' teleports to a place that is not in the data; exit 1 when there is any (the retail data has some).
+//
+//   skate3_challenge_bridge_check <game data folder> --props [--no-dlc]
+//
+// What the challenges do to the world's props (operations, world scripts), one line each, then Connect the Pipes' world script run twice:
+// exit 1 unless it spawns its three props at their places, leaves their handles for the goals and takes the first three away again.
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
@@ -164,6 +169,12 @@ int main(int argc, char** argv) try {
                         if (api.starts_with("Terrain.") || api.starts_with("ObjectDropper.")) return missions::NativeValue{1.0};
                         return std::nullopt;
                     });
+                    challenge::Runtime runtime(db);
+                    challenge::WorldScripts world_scripts(runtime, db); // (every command it has was given)
+                    world_scripts.begin(catalog, m);
+                    for (const auto& script : m.world_scripts) world_scripts.command(script.id, "start"), world_scripts.command(script.id, "spawnDMOs");
+                    if (!m.world_scripts.empty()) for (int i = 0; i < 4; ++i) runtime.update();
+                    host.set_shared_vars([&](std::uint64_t script) { return world_scripts.shared(script); });
                     std::vector<missions::Point> places(1, m.start ? missions::Point{(*m.start)[12], (*m.start)[13], (*m.start)[14]} : missions::Point{});
                     for (const auto& volume : m.volumes) places.push_back(volume.center);
                     const missions::Frame::Trick trick{"fs_kickflip", {"fliptricks", "grinds", "fsgrabs", "multi_trick", "ground_tricks", "manuals"}};
@@ -207,6 +218,45 @@ int main(int argc, char** argv) try {
         }
         std::cout << "OBJECTIVE_SCRIPTS " << catalog.missions.size() << " challenges, " << scripts << " scripts, " << problems.size() << " different problems" << std::endl;
         return problems.empty() ? 0 : 1;
+    }
+    if (id == "--props") {
+        for (const auto& m : catalog.missions) {
+            for (const auto& o : m.prop_operations)
+                std::cout << m.id << '\t' << (o.type == 0 ? "Reset" : o.type == 1 ? "Clear" : o.type == 2 ? "Save" : "?") << '\t' << o.volume.name << (o.volume.supported ? "" : " (not a box)")
+                          << (m.redo_props_on_restart ? "\tagain on a restart" : "") << '\n';
+            for (const auto& s : m.world_scripts) std::cout << m.id << "\tscript " << s.id << '\t' << s.commands.size() << " commands, " << s.splines.size() << " splines\n";
+        }
+        const auto* lesson = catalog.find("tut_skpk_02");
+        if (!lesson) return 1;
+        challenge::Runtime runtime(db);
+        challenge::WorldScripts scripts(runtime, db);
+        std::vector<std::pair<std::uint64_t, std::array<float, 16>>> spawned;
+        std::vector<std::uint32_t> removed;
+        scripts.spawn_prop = [&](std::uint64_t model, const std::array<float, 16>& at) { spawned.emplace_back(model, at); return static_cast<std::uint32_t>(spawned.size()); };
+        scripts.remove_prop = [&](std::uint32_t serial) { removed.push_back(serial); };
+        constexpr std::uint64_t script = 3202084649600025325ull;
+        scripts.begin(catalog, *lesson);
+        bool ok = scripts.shared(script) && scripts.shared(script)->empty() && !scripts.shared(1);
+        for (int run = 0; run < 2; ++run) {
+            scripts.command(script, "spawnDMOs");
+            ok = ok && scripts.running(script);
+            for (int i = 0; i < 4; ++i) runtime.update();
+            ok = ok && !scripts.running(script);
+        }
+        const auto vars = scripts.shared(script).value_or(std::map<std::string, double>{});
+        const std::map<std::string, double> handles{{"dmoHandle1", 4}, {"dmoHandle2", 5}, {"dmoHandle3", 6}};
+        const auto* place = catalog.locator(*lesson, "Pylon_DMO_1004");
+        for (const auto& [model, at] : spawned) std::cout << "tut_skpk_02 spawns model " << model << " at " << at[12] << ',' << at[13] << ',' << at[14] << '\n';
+        ok = ok && vars == handles && spawned.size() == 6 && spawned[0].first == 187346538694407ull && spawned[2].first == 421877522859783ull && place && spawned[1].second == place->matrix &&
+             removed == std::vector<std::uint32_t>{1, 2, 3};
+        scripts.end();
+        ok = ok && removed.size() == 6 && !scripts.shared(script);
+        std::cout << "WORLD_SCRIPTS Connect the Pipes: " << (ok ? "ok" : "WRONG") << std::endl;
+        const auto* commuters = catalog.find("hom_indu_02"); // its script stands the first commuter at the start of its spline
+        const bool spline = commuters && commuters->world_scripts.size() == 1 && commuters->world_scripts[0].splines.size() == 1 &&
+                            std::abs(commuters->world_scripts[0].splines[0].second[12] + 119.84f) < .01f && std::abs(commuters->world_scripts[0].splines[0].second[14] + 197.87f) < .01f;
+        std::cout << "WORLD_SCRIPTS Commuter Calamity's spline: " << (spline ? "ok" : "WRONG") << std::endl;
+        return ok && spline ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

@@ -41,7 +41,7 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 | 22 - 25 | (Modified)(Custom)CentralMessage; 23 is the plain one | no |
 | 28 GrantAchievement, 29 PreloadNIS | | no |
 | 31 SetDynamicHullState | hull arg1, state arg2 | until it is there |
-| 32 ClearDMOsWithinVolume | takes the movable objects out of volume arg1 | no |
+| 32 ClearDMOsWithinVolume | takes the movable objects out of volume arg1 until the challenge ends (MISSION_DMOS.md 9) | no |
 | 35 / 36 Fix / UnfixSkaterInAir | section 3 | no |
 | 37 - 42 | trick analyzer on / off, pump meter on / off, manual meter on / off (a "show" turns the other two off) | no |
 | 43 / 44 | goals are judged while the simulation is paused: on / off | no |
@@ -50,7 +50,7 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 | 49 / 50 | only the small scoring HUD / all of it | no |
 | 51 / 52 Enable / ClearInputRestrictions | arg1 is a bit mask, added to the ones before; 52 clears them | no |
 | 53 - 57, 60, 61, 69 | the object dropper (CAREER_STORY.md 47). 56 "add all" leaves General_Pan and General_Elevate allowed | no |
-| 58 / 59 WorldScriptCommand(AndWait) | | 59 |
+| 58 / 59 WorldScriptCommand(AndWait) | tells world script arg1 the word arg2 (section 5) | 59 |
 | 62 / 63, 64 | a progression graph, a movie (progression only) | 64 |
 | 65 SFX | `PlayMenuSound(arg1)` | no |
 | 66 / 67 Add / RemoveIcon | a visual indicator: style arg1, name arg2 | no |
@@ -89,3 +89,25 @@ slot looks like state 11, so the port has one path. A slot is `g_<gesture>` of c
 About 100 callouts name a picture, 83 of them in Skate School. The park lessons name none: their texts hold the button icons themselves
 (`<B:X_hud> Create a new ramp`), and events 56 / 57 are the object dropper's input filter, not a button row.
 In the port: `assets::trick_inputs` / `trick_input_row` (shared with the Trick Guide), `PauseMenuHost::set_callout`.
+
+## 5. World scripts (events 58 / 59)
+
+Small state graphs (db.big `worldscripting_stategraph` / `_state` / `_handler`) that put things into the world: the pylons and the barrier of
+Connect the Pipes, the ten people at the bus stop of Commuter Calamity.
+
+* **The instance** is a record 0x00EB0029 in the challenge's own stream (`content/missions.big`, `cSim_Global.xsf`): header +8 count,
+  +0x20 offset of the instances; an instance is 0x90 bytes: matrix, box, key +0x60, id +0x68 (what the events name), flags +0x78,
+  +0x7C / +0x80 offset / count of the graphs (16 bytes: u64 graph key, u32 event, u32 word), +0x84 / +0x88 of the named lists (16 bytes:
+  name offset, entries offset, count). A list called `Model` holds 16-byte entries {u64 spline, u32 type, u32 name offset}, each named `Spline`:
+  the scripts read them as `self.Model.Spline[n]`. The event and word hashes are FNV-1 32 of the lower-case word.
+* **A command** (82D031D0): the graph of that word starts, afresh if it still runs. An id that is not loaded does nothing: Industrial's
+  other Hall of Meats command the bus stop script of hom_indu_02 and nothing appears (INFERRED). A word without a graph does nothing.
+* **`sharedvars`** is the instance's own table; it stays from command to command until the stream unloads. The goals read it with
+  `WorldScripting.GetSharedVars(id)`: nil when no such instance is loaded.
+* **When the stream unloads** everything the script spawned is removed.
+* A command graph lists its own `execute` first, then the default graph's `initial` (-> execute) and `complete`.
+* `Spline.GetTransform(spline, t)` 828A7988: t is a percentage of the spline (0 .. 100).
+* Used by: hom_indu_02 (start / stop), tut_skpk_02 (spawndmos; its `removedmos` is never sent), hom_dwtn_05 and hom_dwtn_09 (`_sp`: not in the
+  story). tut_sksc_11 has an instance without graphs.
+* Port: `challenge/src/world_scripts.cpp` runs them; `Dmo.Spawn / Unspawn` go to the live props. HOST: a second command takes away what the
+  first one placed. Not bound: `Vehicle.*` and the moving splines of hom_dwtn_05 (not in the story: one Lua error per start).

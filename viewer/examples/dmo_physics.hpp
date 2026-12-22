@@ -373,14 +373,15 @@ struct Body {
 };
 inline std::vector<Body> bodies;
 // The body state words (rw::physics::RigidBody +0x8C, word 35): 1 static, 2 frozen, 4 active (bit 8 kept).
-inline bool frozen(const Body& b) { return (b.body[35] & 7u) == 2u; }
+inline bool frozen(const Body& b) { return (b.body[35] & 4u) == 0u; } // not on the active list: asleep, or static for good
+inline bool asleep(const Body& b) { return (b.body[35] & 7u) == 2u; } // a touch wakes it
 // FreezeIfNecessary 82DC3130: state (s & 8) | 2 and the cool counter (+0xAC, word 43) = m_CoolDown; the words are kept, the body is no
 // longer integrated (DynamicUpdateJob 82DC30D0 walks the active list only).
 inline void freeze(Body& b) { b.body[35] = (b.body[35] & 8u) | 2u; b.body[43] = settings.simulation[0xA8 / 4]; }
 // rw::physics::Part::Activate 82ADF7B8 (82763B08's thaw list): a frozen body back on the active list with state (s & 8) | 4; the cool
 // counter is 0 afterwards.
 inline void thaw(Body& b) {
-    if ((b.body[35] & 7u) == 2u) { b.body[35] = (b.body[35] & 8u) | 4u; ++b.wakes; }
+    if (asleep(b)) { b.body[35] = (b.body[35] & 8u) | 4u; ++b.wakes; }
     b.body[43] = 0u;
 }
 // The collision-world triangles of pool bodies ([begin, end) index ranges, sorted; the host keeps every body's triangles at its current
@@ -424,6 +425,8 @@ inline M3 model_rotation(const sa::ParkRows& r) { // columns = rows x / y / z (o
 }
 inline Body* find(std::uint64_t key) { for (auto& b : bodies) if (b.key == key) return &b; return nullptr; }
 inline void remove(std::uint64_t key) { std::erase_if(bodies, [key](const Body& b) { return b.key == key; }); }
+// ==== career story ==== an object spawned static (82C4D440: state 1 instead of 4): solid, and nothing moves it.
+inline void fix(std::uint64_t key) { if (Body* b = find(key)) b->body[35] = (b->body[35] & 8u) | 1u; }
 inline bool active() { return !bodies.empty(); }
 // ==== retail object moving ==== the grabbed DMO's push (RECOVERED, IDA copy sk83_tu3-worlddmo.i64, dumps worlddmo/push1..push13):
 // PhysState_OffBoard_Pushing::MoveObject 82D45318 queues ApplyForceToGrabSplineObjectDeferred 8275FF00 {descriptor, force, point,
@@ -947,7 +950,7 @@ inline rs::DeckLab::PoolContacts generate(const skate3::CollisionWorld& world, s
                         if (valid(contact)) keep(contact);
                     }
                 }
-            if (wrote) { if (frozen(bodies[i])) thaw_list[i] = true; if (frozen(bodies[j])) thaw_list[j] = true; }
+            if (wrote) { if (asleep(bodies[i])) thaw_list[i] = true; if (asleep(bodies[j])) thaw_list[j] = true; }
         }
     // 3. SkaterDmoCollisionPipeline (8277DBD0 -> 8277DA38 -> 8277D4A8): the board's and the skater's volumes against each DMO's mesh
     //    triangles. Material = the volume's with friction max(mu, 0), restitution min(res, 0); separation limit 0.5 m on the volume's
@@ -985,14 +988,14 @@ inline rs::DeckLab::PoolContacts generate(const skate3::CollisionWorld& world, s
                             rs::VectorWords pa{}, pb{}, normal{};
                             for (std::size_t w = 0; w < 4; ++w) { pa[w] = pairs.words[12 + 8 * k + w]; pb[w] = pairs.words[16 + 8 * k + w]; normal[w] = pairs.words[8 + w]; }
                             auto contact = rs::generate_world_contact_candidate(pa, pb, normal, a, inputs[i], material, (v.tag << 16) | t.packed_surface, q.feature);
-                            if (frozen(b)) contact.words[47] = 4u; // contact +188
+                            if (asleep(b)) contact.words[47] = 4u; // contact +188
                             ++rows;
                             wrote = true;
                             if (valid(contact)) keep(contact);
                         }
                     }
                 }
-                if (wrote && frozen(b)) thaw_list[i] = true;
+                if (wrote && asleep(b)) thaw_list[i] = true;
             }
         }
     }

@@ -24,10 +24,11 @@ int main() {
         const world_dmos::Circle c{0.f, 90.f, 100.f, 0.f, 0.f};
         const std::array<float, 3> centre{0.f, 0.f, 0.f};
         const auto no_objects = [](std::size_t) { return std::array<float, 3>{}; };
-        { // nearest first, outer radius inclusive, model-less / deleted skipped
-            std::vector<world_dmos::Locator> l{at(50, 0, 1), at(10, 0, 2), at(90, 0, 3), at(91, 0, 4), at(5, 0, 5), at(20, 0, 6)};
+        { // nearest first, outer radius inclusive, model-less / deleted / switched off skipped
+            std::vector<world_dmos::Locator> l{at(50, 0, 1), at(10, 0, 2), at(90, 0, 3), at(91, 0, 4), at(5, 0, 5), at(20, 0, 6), at(30, 0, 7)};
             l[4].name.clear();    // no model in the game data
             l[5].deleted = true;  // flag 4
+            l[6].disabled = true; // a challenge's prop operation
             const auto e = world_dmos::evaluate(std::span<const world_dmos::Locator>(l), centre, c, false, 0, no_objects);
             expect(e.cull.empty(), "nothing live: nothing to cull");
             expect(e.spawn == std::vector<std::size_t>{1, 0, 2}, "spawn order: 10 m, 50 m, 90 m (91 m outside)");

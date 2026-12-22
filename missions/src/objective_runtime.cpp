@@ -138,8 +138,20 @@ struct Script {
         else if (const auto* t = std::get_if<std::map<std::string, double>>(&v)) {
             lua_newtable(l);
             for (const auto& [k, value] : *t) {
-                lua_pushlstring(l, k.data(), k.size());
-                lua_pushnumber(l, static_cast<lua_Number>(value));
+                const auto dot = k.find('.');
+                lua_pushlstring(l, k.data(), (std::min)(dot, k.size()));
+                if (dot != std::string::npos) { // "pedHandles.": an inner table, "pedHandles.3": its third item
+                    lua_pushvalue(l, -1);
+                    lua_rawget(l, -3);
+                    if (lua_isnil(l, -1)) {
+                        lua_pop(l, 1);
+                        lua_newtable(l);
+                    }
+                    if (dot + 1 < k.size()) {
+                        lua_pushnumber(l, static_cast<lua_Number>(value));
+                        lua_rawseti(l, -2, std::atoi(k.c_str() + dot + 1));
+                    }
+                } else lua_pushnumber(l, static_cast<lua_Number>(value));
                 lua_rawset(l, -3);
             }
         } else lua_pushnil(l);

@@ -138,6 +138,20 @@ struct Mission {
     // itself (global field 876BF0819AA58858, tRequiredChallengeHull: its own group first, then an extra props hull), lower
     // case. A contest's per-round props are asked for by its graph (ChallengeAsset.LoadAdditionalChallengeHull).
     std::vector<std::string> required_hulls;
+    // ==== career story ==== what the challenge does to the props of the world while it runs (DmoResetOperations, 8255EBE0; run-time
+    // catalogue only, research/MISSION_DMOS.md): 0 Reset = the props in the volume go back to their authored places, 1 Clear and
+    // 2 Save = they are gone until the challenge ends.
+    struct PropOperation { std::uint32_t type{}; Volume volume; };
+    std::vector<PropOperation> prop_operations;
+    bool redo_props_on_restart{}; // the operations run again on a restart and a retry
+    bool static_props{};          // its own props stand fixed: no hit moves them, no hand takes them
+    // A world script of its groups (0x00EB0029; run-time catalogue only): presentation events 58 / 59 start one of its state graphs.
+    struct WorldScript {
+        std::uint64_t id{};                                                   // the GUID its events and WorldScripting.GetSharedVars name
+        std::map<std::uint32_t, std::uint64_t> commands;                      // FNV-1 32 of the command: the state graph's key
+        std::vector<std::pair<std::uint64_t, std::array<float,16>>> splines;  // self.Model.Spline: a spline's id and the place where it starts
+    };
+    std::vector<WorldScript> world_scripts;
     std::uint32_t flow_type{0}, flow_count{1};
     // ==== career story ==== Own the Lot (run-time catalogue only, not serialized): a lot's OnlineFreeSkateActivities (the keys of
     // its activities' `challenges` records, the hash of their ids, in the lot's order) and an activity's parent lot (global
@@ -224,7 +238,8 @@ private:
 };
 // Missing telemetry is an explicit gap, not false/success. Producers must supply
 // semantic gameplay events, not infer scores/trick groups from controller buttons.
-// A native's value; the map is a Lua table of numbers (Terrain.GetTintColour {r,g,b,a}, WorldScripting.GetSharedVars).
+// A native's value; the map is a Lua table of numbers (Terrain.GetTintColour {r,g,b,a}, WorldScripting.GetSharedVars: "pedHandles.3" is
+// the third item of its inner table).
 using NativeValue = std::variant<std::monostate, bool, double, std::string, std::map<std::string, double>>;
 struct Frame {
     Point position{};

@@ -50,6 +50,7 @@ struct Locator {
     bool live = false;               // its object is spawned (attached; out of the passive tree)
     bool record = false;             // a persistence record of this id gave the transform
     bool deleted = false;            // flag 4 (the object dropper deleted its object)
+    bool disabled = false;           // flag 0x80 clear: a challenge's prop operation took its object away until the challenge ends
 };
 struct Circle { float inner = 0.f, outer = 0.f, cull = 0.f, shift = 0.f, speed = 0.f; };
 struct Ranges { Circle low, high; bool ready = false; };
@@ -132,7 +133,7 @@ Evaluation evaluate(std::span<const Locator> locators, const std::array<float, 3
     for (const auto& [d, k] : found) {
         if (budget <= 0) break;
         if (!initial && d < c.inner) continue;
-        if (locators[k].deleted) continue;
+        if (locators[k].deleted || locators[k].disabled) continue;
         if (live >= kLiveCap) break; // SpawnDynamicObject refuses: the rest stay passive
         e.spawn.push_back(k);
         ++live;

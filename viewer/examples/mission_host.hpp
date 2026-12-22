@@ -139,6 +139,7 @@ public:
 private:
     std::vector<std::pair<std::string,std::vector<missions::NativeValue>>> requests_;
     std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> native_host_;
+    std::function<std::optional<std::map<std::string,double>>(std::uint64_t)> shared_vars_;
     bool marker_set_{};
     bool objectives_view_{};
     bool evaluation_=true;
@@ -481,6 +482,8 @@ public:
     void note_session_marker_set(){marker_set_=true;} // ==== career chain ==== ObjectiveSessionMarker.JustSetSessionMarker (cMsgSetMarker)
     // ==== career chain ==== the host's answers to the park / DMO natives (DMOs.*, ObjectDropper.*, Terrain.*, Grind.IsGrindingGUID).
     void set_native_host(std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> host){native_host_=std::move(host);}
+    // ==== career story ==== the variables of a world script of the challenge (challenge::WorldScripts::shared)
+    void set_shared_vars(std::function<std::optional<std::map<std::string,double>>(std::uint64_t)> vars){shared_vars_=std::move(vars);}
     void set_world_view(MissionWorldView v){view_=std::move(v);}
     const MissionWorldView& world_view()const{return view_;}
     // The park / DMO natives answered from the world view (Frame::host when the viewer sets no other host): research/CAREER_CHAIN.md 6.
@@ -586,6 +589,9 @@ public:
                 for(const auto& h:view_.held)std::cout<<' '<<h.handle;std::cout<<")\n";}}
             return V{false};}
         if(api=="Grind.IsGrindingGUID"){const auto g=u64(0);return V{view_.grind_guids&&((*view_.grind_guids)[0]==g||(*view_.grind_guids)[1]==g)};}
+        if(api=="WorldScripting.GetSharedVars"&&shared_vars_){ // 82D03FF0: nil when no script of that id is loaded
+            if(auto vars=shared_vars_(u64(0)))return V{std::move(*vars)};
+            return V{};}
         if(native_host_)return native_host_(api,args);
         return std::nullopt;
     }

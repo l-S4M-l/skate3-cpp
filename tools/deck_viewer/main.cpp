@@ -795,6 +795,9 @@ struct Drop { std::string name; std::array<float,3> at{}; float yaw{}; // at = f
     std::uint64_t locator=0;                                            // ==== world spawner ==== the world object's locator id (0: TU3's null id, a spawned prop; world_spawner::Prop)
     std::string mission;                                                // ==== mission DMOs ==== != "": a retail mission prop of this challenge (research/MISSION_DMOS.md); never saved
     std::uint64_t script_guid=0;                                        // ==== career story ==== a mission prop's GUID in the challenge scripts
+    std::string group;                                                  // ==== career story ==== a mission prop's missions.big group
+    bool fixed=false;                                                   // ==== career story ==== a mission prop nothing moves (TU3 mbStatic, research/MISSION_DMOS.md)
+    skate3::assets::ParkRows authored{};                                // ==== career story ==== a mission prop's own place (its locator's initial transform)
     std::array<std::array<float,3>,3> rows()const{if(rot)return *rot;const float c=std::cos(yaw),s=std::sin(yaw);return {{{c,0.f,-s},{0.f,1.f,0.f},{s,0.f,c}}};}
 };
 inline std::map<std::string,std::shared_ptr<const skate3::assets::DropperObject>> objects; // catalogue name -> retail object
@@ -1249,11 +1252,12 @@ inline void drop_park_bodies(){
 // object back at once: one that had moved joins the pool awake (an editor commit's transform is the held matrix, which can be above the
 // ground: it settles as a committed object does), the others frozen as a loaded park's objects (INFERRED). Not ported: an object the
 // editor deleted this session (flag 4) is not brought back (the port does not keep its locator). Returns how many objects had moved.
-inline std::size_t reset_park_props(skate3::viewer::DebugViewer& viewer,const std::string& map){
+inline std::size_t reset_park_props(skate3::viewer::DebugViewer& viewer,const std::string& map,const std::function<bool(const skate3::assets::ParkObject&)>& chosen={}){ // (no `chosen`: all)
     if(!park_session::live)return 0;
     std::size_t moved=0;std::vector<std::uint32_t> awake;
     for(auto& o:park_session::park.objects){
         if(park_session::is_hidden&&park_session::is_hidden(o.serial))continue; // held in the editor (not reachable from the quick menu)
+        if(chosen&&!chosen(o))continue;
         if(o.rows!=o.placed){++moved;awake.push_back(o.serial);}
         o.rows=o.placed;
     }
@@ -1337,10 +1341,10 @@ inline void physics_tick(skate3::viewer::DebugViewer& viewer,const std::string& 
         if(dragging&&*dragging==k&&!drag_in_pool){if(d.body){dmo_physics::remove(d.body);synced_rows.erase(d.body);placed_moves.erase(d.body);d.body=0;membership=true;}continue;} // carried (HOST) / pushed by the stand-in: out of the pool until let go
         if(d.body&&!dmo_physics::find(d.body)){ // a falling prop without a body (a release, a reload): it goes on from where it is
             const world_spawner::Prop p{d.name,d.at,d.yaw,d.rot,d.body};
-            if(const auto* s=shape(d.name)){dmo_physics::add(d.body,d.name,world_spawner::rows_of(p),*s);membership=true;}else d.body=0;}
+            if(const auto* s=shape(d.name)){dmo_physics::add(d.body,d.name,world_spawner::rows_of(p),*s);if(d.fixed)dmo_physics::fix(d.body);membership=true;}else d.body=0;}
         else if(!d.body&&dmo_physics::settings.ready&&shape(d.name)){ // a restored or released prop: frozen in the pool where it is
             const world_spawner::Prop p{d.name,d.at,d.yaw,d.rot,0};const auto rows=world_spawner::rows_of(p);
-            d.body=next_body++;dmo_physics::add(d.body,d.name,rows,*shape(d.name),true);synced_rows[d.body]=rows;membership=true;}
+            d.body=next_body++;dmo_physics::add(d.body,d.name,rows,*shape(d.name),true);if(d.fixed)dmo_physics::fix(d.body);synced_rows[d.body]=rows;membership=true;}
     }
     const auto park_owner=[](std::uint64_t key)->skate3::assets::ParkObject*{
         const auto serial=static_cast<std::uint32_t>(key&0xFFFFFFFFu);
@@ -3925,6 +3929,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(const auto* vm=park_session::validity_model(park_session::arena_of(recipe));vm&&vm->bounds_max[0]>=vm->bounds_min[0]){
                 for(int k=0;k<3;++k){p.lo[k]=vm->bounds_min[k];p.hi[k]=vm->bounds_max[k];}p.bounded=true;}
             return p;};
+        const auto drop_piece=[bounded_piece](const dropper_live::Drop& d){ // the same of a live prop
+            viewer::host::MissionWorldView::Piece p;p.at=d.at;
+            if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end()){const auto& ob=*o->second;
+                p=bounded_piece(0,0,dropper_live::placed_rows(d.rows(),dropper_live::origin_for(ob,d)));p.lo=ob.bounds_min;p.hi=ob.bounds_max;p.bounded=true;
+                if(const auto* s=dropper_live::shape(d.name))p.type=s->entity_type;}
+            p.terrain=false;p.guid=d.script_guid;return p;};
         // the park's part of that view: the object dropper's mode and items, the placed pieces and props
         const auto view_park=[&](viewer::host::MissionWorldView& view){
             view.held.clear();view.highlighted.clear();view.pieces.clear();view.park_objects.clear();
@@ -4371,6 +4381,46 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }
             if(const auto n=dropper_live::rebuild(viewer,options.map.stem().string(),nullptr,true))std::cout<<"DROPPER live props restored: "<<n<<'\n';
         }
+#if defined(SKATE3_HAS_MISSIONS)
+        // ==== career story ==== a challenge changes the live park: drawn at once, the terrain solid when the fuser job is done
+        const auto upload_park=[]{park_session::park.dirty=true;(void)park_session::request_collision();if(park_editor::rebuild)park_editor::rebuild(true);};
+        // ==== career story ==== one prop operation of a challenge (cChallengeDMOManager 8255EBE0, research/MISSION_DMOS.md) on the props in a
+        // volume: 0 Reset = back to where the world has them, else (1 Clear, 2 Save, the event ClearDMOs) gone, the world's own until the
+        // challenge ends. True when the live props changed: the caller uploads them.
+        const auto operate_props=[&viewer,stem=options.map.stem().string(),drop_piece,bounded_piece,upload_park](const missions::Volume& volume,std::uint32_t operation){
+            if(!volume.supported)return false;
+            auto& live=dropper_live::drops[stem];const bool here=world_dmos::stem==stem;std::size_t places=0,objects=0;
+            const auto gone=std::erase_if(live,[&](const dropper_live::Drop& d){ // 82C58FA8
+                if(dropper_live::dragging||!viewer::host::piece_in_volume(volume,drop_piece(d)))return false;
+                if(d.locator&&here)for(auto& l:world_dmos::locators)if(l.id==d.locator){l.rows=world_spawner::rows_of({d.name,d.at,d.yaw,d.rot});l.live=false;break;}
+                return true;});
+            const auto touches=[&](const std::array<float,3>& at){return volume.overlaps(at,at,.1f,0.f,0.f);};
+            if(here)for(auto& l:world_dmos::locators)if(touches(l.rows[3])||touches(l.initial[3])){ // 82C511E0 / 82C51540
+                ++places;if(operation==0)l.rows=l.initial;else l.disabled=true;}
+            if(park_session::live){ // the park's own props
+                const auto inside=[&](const assets::ParkObject& o){return !(park_session::is_hidden&&park_session::is_hidden(o.serial))&&viewer::host::piece_in_volume(volume,bounded_piece(o.serial,o.id,o.rows));};
+                objects=static_cast<std::size_t>(std::count_if(park_session::park.objects.begin(),park_session::park.objects.end(),inside));
+                if(objects&&operation==0)dropper_live::reset_park_props(viewer,stem,inside);
+                else if(objects){std::erase_if(park_session::park.objects,inside);upload_park();}}
+            std::cout<<"MISSION_DMO "<<(operation==0?"Reset":operation==1?"Clear":"Save")<<" in "<<volume.name<<": "<<gone<<" live props out, "<<places<<" of the world's places "<<(operation==0?"reset":"off")<<", "<<objects<<" park props"<<std::endl;
+            return gone>0||places>0;};
+#if defined(SKATE3_HAS_CHALLENGE)
+        if(challenge_bridge){
+            challenge_bridge->clear_props=[&viewer,&options,&mission_host,operate_props](std::uint64_t id){
+                if(const auto* active=mission_host->active_mission())for(const auto& volume:active->volumes)
+                    if(volume.id==id){if(operate_props(volume,1u))dropper_live::rebuild(viewer,options.map.stem().string(),nullptr,true);break;}};
+            // what the world scripts spawn (828A65F0): a dynamic object of the live park, by its model (HOST: only the park lessons spawn any)
+            challenge_bridge->world_scripts().spawn_prop=[upload_park](std::uint64_t model,const std::array<float,16>& at)->std::uint32_t{
+                const auto recipe=std::find_if(park_session::recipes.begin(),park_session::recipes.end(),[&](const auto& r){return !r.terrain&&r.arena_id==model;});
+                if(!park_session::live||recipe==park_session::recipes.end()){std::cout<<"MISSION_SCRIPT prop model "<<std::hex<<model<<std::dec<<(park_session::live?" is not in the park's catalogue":": not in a park")<<std::endl;return 0;}
+                assets::ParkRows rows{};for(std::size_t r=0;r<4;++r)for(std::size_t k=0;k<3;++k)rows[r][k]=at[4*r+k];
+                const auto serial=park_session::park.add_object(recipe->id,rows);upload_park();
+                std::cout<<"MISSION_SCRIPT "<<recipe->name<<" at "<<rows[3][0]<<','<<rows[3][1]<<','<<rows[3][2]<<": object "<<serial<<std::endl;
+                return serial;};
+            challenge_bridge->world_scripts().remove_prop=[upload_park](std::uint32_t serial){if(park_session::park.remove(serial))upload_park();};
+        }
+#endif
+#endif
         if(menu){ // ==== skate.Park ==== the park flows' host hooks (park_session.hpp; pause_menu_host.hpp save_park_checked / My Parks)
             menu->in_park_world=here_world&&here_world->skate_park;
             menu->park_db=park_session::database(options.game_big_dir); // ==== skate.Park ==== db.big + DLC vaults
@@ -9719,32 +9769,46 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             dropper_live::rebuild(viewer,options.map.stem().string(),nullptr,true);}
                     }
 #endif
-                    if(want!=mission_dmo_id&&!dropper_live::objects.empty()){
+                    // ==== career story ==== the challenge's prop operations, then the props of its loaded groups that do not stand yet: at the
+                    // accept, when a contest's graph asks (each round) and at a restart that redoes them (cChallengeDMOManager 8255EBE0,
+                    // research/MISSION_DMOS.md). Later while a prop is in the skater's hands or the world spawner holds the list: they keep indexes.
+                    if(!dropper_live::objects.empty()&&!dropper_live::dragging&&!(world_spawner::hand&&world_spawner::hand->active())){
                         const auto stem=options.map.stem().string();auto& live=dropper_live::drops[stem];
-                        const auto before=live.size();std::erase_if(live,[](const dropper_live::Drop& d){return !d.mission.empty();});
-                        const bool removed=live.size()!=before;std::size_t added=0;
-                        // ==== career chain ==== the rows of the challenge's missions.big group (S3MIS020 asset_group: film_univ_09 -> tut_univ_01);
-                        // the challenge id itself for the groups named after it (ftl_univ_02).
                         const auto* wanted_mission=want.empty()?nullptr:mission_host->catalog_mission(want);
-                        const std::string group=wanted_mission&&!wanted_mission->asset_group.empty()?wanted_mission->asset_group:want;
-                        const auto& dmo_tables=mission_npc_tables(options.game_big_dir,mission_bundle_explicit);
-                        const auto mission_props=dmo_tables.props(want,group);
-                        if(!want.empty())std::cout<<"MISSION_DMO table: "<<mission_props.size()<<" retail mission props of "<<want<<(group!=want?" / "+group:std::string{})<<" ("<<dmo_tables.source<<")\n";
-                        for(const auto& prop:mission_props){
-                            const auto model=prop.model;std::string name;
-                            for(const auto& [n,arena]:dropper_live::arenas)if(arena==model){name=n;break;}
-                            const auto obj=name.empty()?dropper_live::objects.end():dropper_live::objects.find(name);
-                            if(obj==dropper_live::objects.end()){std::cout<<"MISSION_DMO "<<prop.instance<<": model "<<std::hex<<prop.model<<std::dec<<" not in the dynamic catalogue\n";continue;}
-                            const std::array<float,3> origin=prop.origin;
-                            const std::array<std::array<float,3>,3> rows=prop.rows;
-                            const auto& o=*obj->second;const float cx=.5f*(o.bounds_min[0]+o.bounds_max[0]),cz=.5f*(o.bounds_min[2]+o.bounds_max[2]);
-                            dropper_live::Drop d{name,{origin[0]+cx*rows[0][0]+cz*rows[2][0],origin[1]+cx*rows[0][1]+cz*rows[2][1],origin[2]+cx*rows[0][2]+cz*rows[2][2]},
-                                                 std::atan2(rows[2][0],rows[2][2]),rows,0,0,want}; // `at` = footprint centre (origin_for inverts it to the retail origin)
-                            d.script_guid=prop.script_guid;
-                            live.push_back(std::move(d));++added;
-                            std::cout<<"MISSION_DMO "<<want<<": "<<prop.instance<<" ("<<name<<") at "<<origin[0]<<','<<origin[1]<<','<<origin[2]<<" script guid "<<prop.script_guid<<'\n';
+                        const bool begins=want!=mission_dmo_id;bool operate=begins&&!want.empty();
+                        std::vector<std::string> groups; // its own, the one its Location names (film_univ_09 -> tut_univ_01), its hulls
+                        const auto add_group=[&](const std::string& name){auto group=viewer::host::MissionNpcTables::lower(name);
+                            if(!group.empty()&&std::find(groups.begin(),groups.end(),group)==groups.end())groups.push_back(std::move(group));};
+                        add_group(want);
+                        if(wanted_mission){add_group(wanted_mission->asset_group);for(const auto& hull:wanted_mission->required_hulls)add_group(hull);}
+#if defined(SKATE3_HAS_CHALLENGE)
+                        for(const auto& hull:round_hulls)add_group(hull);
+                        if(challenge_bridge&&challenge_bridge->take_prop_operations())operate=true;
+#endif
+                        const auto removed=std::erase_if(live,[&](const dropper_live::Drop& d){
+                            return !d.mission.empty()&&(d.mission!=want||std::find(groups.begin(),groups.end(),d.group)==groups.end());});
+                        bool changed=removed>0;std::size_t added=0;
+                        if(begins)for(auto& l:world_dmos::locators)changed=std::exchange(l.disabled,false)||changed; // UnwindDMOOperations 8255EEB8
+                        if(operate){
+                            if(wanted_mission)for(const auto& operation:wanted_mission->prop_operations)changed=operate_props(operation.volume,operation.type)||changed;
+                            const auto& dmo_tables=mission_npc_tables(options.game_big_dir,mission_bundle_explicit);
+                            for(const auto& group:groups)if(dmo_tables.group_props)for(const auto& prop:dmo_tables.group_props(group)){
+                                if(prop.script_guid&&std::any_of(live.begin(),live.end(),[&](const dropper_live::Drop& d){return !d.mission.empty()&&d.script_guid==prop.script_guid;}))continue;
+                                std::string name;for(const auto& [n,arena]:dropper_live::arenas)if(arena==prop.model){name=n;break;}
+                                const auto obj=name.empty()?dropper_live::objects.end():dropper_live::objects.find(name);
+                                if(obj==dropper_live::objects.end()){std::cout<<"MISSION_DMO "<<prop.instance<<": model "<<std::hex<<prop.model<<std::dec<<" not in the dynamic catalogue\n";continue;}
+                                const std::array<float,3> origin=prop.origin;
+                                const std::array<std::array<float,3>,3> rows=prop.rows;
+                                const auto& o=*obj->second;const float cx=.5f*(o.bounds_min[0]+o.bounds_max[0]),cz=.5f*(o.bounds_min[2]+o.bounds_max[2]);
+                                dropper_live::Drop d{name,{origin[0]+cx*rows[0][0]+cz*rows[2][0],origin[1]+cx*rows[0][1]+cz*rows[2][1],origin[2]+cx*rows[0][2]+cz*rows[2][2]},
+                                                     std::atan2(rows[2][0],rows[2][2]),rows,0,0,want}; // `at` = footprint centre (origin_for inverts it to the retail origin)
+                                d.script_guid=prop.script_guid;d.group=group;d.fixed=wanted_mission&&wanted_mission->static_props;d.authored={rows[0],rows[1],rows[2],origin};
+                                live.push_back(std::move(d));++added;
+                                std::cout<<"MISSION_DMO "<<want<<": "<<prop.instance<<" ("<<name<<") at "<<origin[0]<<','<<origin[1]<<','<<origin[2]<<" script guid "<<prop.script_guid<<'\n';
+                            }
+                            std::cout<<"MISSION_DMO "<<want<<": "<<added<<" of its own props placed"<<(wanted_mission&&wanted_mission->static_props?", fixed":"")<<" ("<<groups.size()<<" groups, "<<dmo_tables.source<<")\n";
                         }
-                        if(added||removed)dropper_live::rebuild(viewer,stem,nullptr,true);
+                        if(changed||added)dropper_live::rebuild(viewer,stem,nullptr,true);
                         if(removed&&want.empty())std::cout<<"MISSION_DMO props of "<<mission_dmo_id<<" removed (challenge over)\n";
                         mission_dmo_id=want;
                     }
@@ -9938,12 +10002,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto above=[&](const scoring::GroundProbe& g){return g.valid&&viewer::host::above_prop(p,{g.start.x,g.start.y,g.start.z},{g.hit.x,g.hit.y,g.hit.z});};
                         return (!ground&&above(in.below_hips))||((ground||in.filtered==FS::air)&&above(in.below_deck));};
                     if(const auto it=dropper_live::drops.find(stem);it!=dropper_live::drops.end())for(const auto& d:it->second)if(!d.mission.empty()){
-                        viewer::host::MissionWorldView::Piece p;p.at=d.at;
-                        if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end()){const auto& ob=*o->second;
-                            p=bounded_piece(0,0,dropper_live::placed_rows(d.rows(),dropper_live::origin_for(ob,d)));p.lo=ob.bounds_min;p.hi=ob.bounds_max;p.bounded=true;
-                            if(const auto* s=dropper_live::shape(d.name))p.type=s->entity_type;
-                            p.under_player=under(p,&ob.rails);}
-                        p.terrain=false;p.guid=d.script_guid;view.props.push_back(p);}
+                        auto p=drop_piece(d);
+                        if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end())p.under_player=under(p,&o->second->rails);
+                        view.props.push_back(p);}
                     view.grabbing=dropper_live::dragging.has_value();
                     view_park(view);
                     for(auto& p:view.park_objects){const auto* m=viewer.park_model(park_session::arena_of(p.recipe));p.under_player=under(p,m?&m->rails:nullptr);}
@@ -9979,12 +10040,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(const auto it=locators.find(n);it!=locators.end())return it->second;return std::nullopt;};
                             const auto pieces_in=[&](std::uint64_t volume){std::vector<std::uint32_t> out;
                                 for(const auto& pc:park_session::park.pieces)if(host->in_volume(volume,bounded_piece(pc.serial,pc.id,pc.rows)).value_or(false))out.push_back(pc.serial);return out;};
-                            const auto rebuild=[&]{park_session::park.dirty=true;if(park_editor::rebuild)park_editor::rebuild(true);};
                             if(api=="Terrain.Spawn"){ // the model at the locator's transform, committed into the live park (AddPiece 0x828662B8)
                                 const auto rows=locator(text(1));if(!rows){std::cout<<"MISSION_TERRAIN spawn: locator "<<text(1)<<" not in the district"<<'\n';return V{-1.};}
                                 const auto model=u64(0);const assets::DropperCatalogItem* r=nullptr;for(const auto& c:park_session::recipes)if(c.id==model){r=&c;break;}
                                 if(!r){std::cout<<"MISSION_TERRAIN spawn: model "<<model<<" not in the recipes"<<'\n';return V{-1.};}
-                                const auto serial=park_session::park.add_piece(r->id,*rows,park_editor::default_tint(r->id));rebuild();
+                                const auto serial=park_session::park.add_piece(r->id,*rows,park_editor::default_tint(r->id));upload_park();
                                 std::cout<<"MISSION_TERRAIN spawn "<<r->name<<" at "<<text(1)<<" -> piece "<<serial<<'\n';return V{static_cast<double>(serial)};}
                             if(api=="Terrain.Lock"||api=="Terrain.Unlock"){const auto h=static_cast<std::uint32_t>(num(0));if(api=="Terrain.Lock")park_editor::locked.insert(h);else park_editor::locked.erase(h);return V{true};}
                             if(api=="Terrain.LockTerrainPiecesInVolume"){ // 8255CF78 (volume, lock = true): `false` unlocks them
@@ -9992,7 +10052,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 for(const auto h:in)if(lock)park_editor::locked.insert(h);else park_editor::locked.erase(h);
                                 std::cout<<"MISSION_TERRAIN "<<(lock?"locked ":"unlocked ")<<in.size()<<" pieces"<<'\n';return V{true};}
                             if(api=="Terrain.UnlockTerrain"){park_editor::locked.clear();return V{true};}
-                            if(api=="Terrain.CullTerrainPiecesInVolume"){const auto in=pieces_in(u64(0));for(const auto h:in)park_session::park.remove(h);if(!in.empty())rebuild();
+                            if(api=="Terrain.CullTerrainPiecesInVolume"){const auto in=pieces_in(u64(0));for(const auto h:in)park_session::park.remove(h);if(!in.empty())upload_park();
                                 std::cout<<"MISSION_TERRAIN culled "<<in.size()<<" pieces"<<'\n';return V{true};}
                             if(api=="Terrain.GetTintColour"){const auto h=static_cast<std::uint32_t>(num(0));
                                 if(const auto* pc=park_session::park.piece(h))return V{std::map<std::string,double>{{"r",pc->tint[0]},{"g",pc->tint[1]},{"b",pc->tint[2]},{"a",1.0}}};
@@ -10025,9 +10085,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(api=="ObjectDropper.IsOrientationSimilarToSelectedItem")return V{orient};
                                 if(api=="ObjectDropper.IsLocatorHeightSimilarToSelectedItem")return V{height};
                                 return V{orient&&close};}
-                            if(api=="WorldScripting.GetSharedVars"){ // the park's world-scripted DMOs (Connect the Pipes): its props in list order (PROVISIONAL)
-                                std::map<std::string,double> vars;for(const auto& ob:park_session::park.objects)if(ob.enabled)vars["dmoHandle"+std::to_string(vars.size()+1)]=ob.serial;
-                                if(vars.empty())return std::nullopt;return V{vars};}
                             return std::nullopt;});
                     }
                 }
@@ -11038,6 +11095,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const auto stem=options.map.stem().string();std::vector<dmo_marker::Prop> out;
             for(const auto& d:dropper_live::drops[stem]){
                 dmo_marker::Prop p;p.locator=d.locator;p.now=world_spawner::rows_of({d.name,d.at,d.yaw,d.rot});
+                if(!d.mission.empty()){p.locator=d.script_guid;p.initial=d.authored;} // ==== career story ==== a challenge's own prop has its place too
                 if(d.locator&&world_dmos::stem==stem)for(const auto& l:world_dmos::locators)if(l.id==d.locator){p.initial=l.initial;break;}
                 if(const auto o=dropper_live::objects.find(d.name);o!=dropper_live::objects.end())p.box={o->second->bounds_min,o->second->bounds_max};
                 out.push_back(p);}
@@ -11719,7 +11777,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 const auto stem=options.map.stem().string();const auto it=dropper_live::drops.find(stem);
                                 if(it!=dropper_live::drops.end())for(std::size_t k=0;k<it->second.size();++k){
                                     const auto& d=it->second[k];const auto o=dropper_live::objects.find(d.name);
-                                    if(o==dropper_live::objects.end()||o->second->grabs.empty())continue;
+                                    if(o==dropper_live::objects.end()||o->second->grabs.empty()||d.fixed)continue; // (static: 82C4BB08 skips it)
                                     const auto org=dropper_live::origin_for(*o->second,d.at,d.yaw);const float c=std::cos(d.yaw),sn=std::sin(d.yaw);
                                     gs_::Object object;object.id=0x10000u+static_cast<std::uint32_t>(k)+1u;
                                     object.provider=gs_::Dmo{0,-1,true}; // matching group -1: the wildcard of 82760508
@@ -15260,7 +15318,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // (HOST, object-dropper 2026-12-04: the model-space meshes are kept across copies; a model's decoded mesh never changes,
                         // and copying each one again on every place / freeze was part of the place frame's snapshot time)
                         if(world_dmos::stem==stem){static std::map<std::string,std::shared_ptr<const std::vector<skate3::Triangle>>> meshes;
-                            for(const auto& l:world_dmos::locators)if(!l.live&&!l.name.empty())if(const auto o=dropper_live::objects.find(l.name);o!=dropper_live::objects.end()){
+                            for(const auto& l:world_dmos::locators)if(!l.live&&!l.deleted&&!l.disabled&&!l.name.empty())if(const auto o=dropper_live::objects.find(l.name);o!=dropper_live::objects.end()){
                                 auto& m=meshes[l.name];
                                 if(!m){std::vector<skate3::Triangle> probe;const dropper_live::Drop zero{l.name,{},0.f,std::nullopt};dropper_live::prop_triangles(*o->second,zero,probe); // decodes the cache
                                     m=std::make_shared<const std::vector<skate3::Triangle>>(dropper_live::local_collision[o->second->name]);}
@@ -16416,7 +16474,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(menu_test_goto&&pe.fe_mode!=2){ // --menu-input goto=
                         const auto& at=park_editor::hand->cursor_position();const auto& ahead=park_editor::hand->camera().flat_forward;
                         const float dx=(*menu_test_goto)[0]-at[0],dy=(*menu_test_goto)[1]-at[1],dz=(*menu_test_goto)[2]-at[2];
-                        const auto goto_stick=[](float d){return std::fabs(d)<.02f?SHORT{}:static_cast<SHORT>(std::copysign(std::clamp(std::fabs(d)*.5f,.3f,1.f),d)*32767.f);};
+                        const auto goto_stick=[](float d){return std::fabs(d)<.02f?SHORT{}:static_cast<SHORT>(std::copysign(std::clamp(std::cbrt(std::fabs(d)/.6f),.25f,1.f),d)*32767.f);}; // (the editor cubes the stick)
                         editor_pad.sThumbLX=goto_stick(dz*ahead[0]-dx*ahead[2]);editor_pad.sThumbLY=goto_stick(dx*ahead[0]+dz*ahead[2]);
                         if(std::fabs(dy)>.05f)editor_pad.wButtons|=dy>0.f?XINPUT_GAMEPAD_DPAD_UP:XINPUT_GAMEPAD_DPAD_DOWN;
                         else if(!editor_pad.sThumbLX&&!editor_pad.sThumbLY){menu_test_goto.reset();
@@ -16732,6 +16790,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }
             if(park_editor::screenshot_view)viewer.set_gameplay_camera(*park_editor::screenshot_view); // ==== skate.Park ==== Save Park's shot (0x82516598)
             dropper_live::trace_frame=viewer.presented_frames(); // DMO_DRAW lines
+            if(park_session::live&&!(park_editor::hand&&park_editor::hand->active())&&park_session::poll_collision()&&park_editor::rebuild)park_editor::rebuild(true); // ==== career story ==== a challenge changed the park (upload_park)
             dropper_live::physics_tick(viewer,options.map.stem().string(),challenge_held?0.0:options.screenshot?1.0/60.0:frame_seconds); // ==== DMO physics ==== (Pause.PauseSimulation holds the props too)
             world_dmo_census(); // ==== world DMOs ==== (the first frame: the initial fill)
             dropper_live::fade_tick(viewer,options.map.stem().string(),viewer.camera().position); // ==== DMO ghost ==== (0x827C1188)

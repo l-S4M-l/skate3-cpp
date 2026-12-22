@@ -41,8 +41,9 @@ function-by-function read of those dumps: the shared notes `world-dmos-tu3.md` (
 | 82C50950 UpdateObjectPersistentData | each frame a moved object's transform goes into its persistence record (cap 512); the record is read back when the cell streams in again |
 | 82C4F408 RemoveLocatorsForStreamedLocatorChunk | cell stream-out: a locator without a live object is destroyed unless it has a persistence record |
 
-NF: the BodyState a spawned object's collision starts in (82C52A10 only allocates the component); the priority / safety numbers;
-the source of the world stream's `userdata` 0x80 (immediate cull on stream-out).
+The BodyState a spawned object's collision starts in is 4 (asleep), or 1 (fixed) when the locator has flag 0x08 mbStatic (82C4D440; only a
+challenge's own props: MISSION_DMOS.md 9). Flag 0x80 = enabled: a challenge switches the locators of a volume off and on (82C51540).
+NF: the priority / safety numbers; the source of the world stream's `userdata` 0x80 (immediate cull on stream-out).
 
 ## 3. The port
 
@@ -57,7 +58,7 @@ the source of the world stream's `userdata` 0x80 (immediate cull on stream-out).
 | the cull | the prop removed; its locator keeps the object's last transform | I (no cell streaming in the port: TU3's persistence record does the same when the cell streams in again) |
 | flag 4 (the dropper's delete) | a locator whose object left the live list without a cull: not respawned this session | R (flag); I (detected by absence) |
 | priority / overlap / eviction (826B9D58) | not ported | P |
-| the world copies (off-board / respawn BoardWorld) | built with every passive locator's object at its transform too, so a census change needs no re-sync (only the grab registry: `dropper_live::census_dirty`); a freeze elsewhere re-syncs as before | P (HOST copies) |
+| the world copies (off-board / respawn BoardWorld) | built with every passive locator's object at its transform too (not the deleted and the switched-off ones), so a census change needs no re-sync (only the grab registry: `dropper_live::census_dirty`); a freeze elsewhere re-syncs as before | P (HOST copies) |
 | saving | the profile save rewrites a record of a live object or of a culled one with a record (`world_spawner::persist`); new records for moved objects are not added | R (rewrite); P (no new records: priority / safety / world fields of a new record NF) |
 | skate.Park worlds | not loaded (their DMOs come from the park; TU3's RegDMOArena `& 4` path) | R |
 
