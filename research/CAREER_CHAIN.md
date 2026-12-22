@@ -417,13 +417,13 @@ catalogue could be lost (first point; also in DIY Skate Park, which is in the ma
   - TU3 has AnywherePhotoManager, HasUserPlacedPhotographer, GetDistanceToPhotographer, IsPhotographerTakingPictures.
   - No challenge stategraph handler places him; placement is native and not traced.
 - Photographer, port:
-  - The option is on while an Anywhere photo runs. LB + B places the photographer at the player, facing the player's heading
-    (INFERRED placement). The retail objective text says "Place the camera", and the callout says the camera placement can be updated at
-    any time, so placing again moves him.
+  - The option is on while an Anywhere photo runs. LB + B puts the camera down where the player stands, facing his heading. The retail
+    objective text says "Place the camera", and the callout says the camera placement can be updated at any time, so placing again moves
+    it.
   - The objective runtime routes `AnywherePhoto.*` and `Input.*` to the host: HasUserPlacedPhotographer, GetDistanceToPhotographer (player
-    body point; 1000 when not placed), IsLeft/RightBumperHeld from the pad.
-  - He is drawn as a movable sign-up character (living-world `move_signup`, `free` slot). The model is Atiba Jefferson with the retail
-    marquee_photographer idle (PROVISIONAL); the AnywherePhotoManager entity is not traced.
+    body point; -1 when not placed), IsLeft/RightBumperHeld from the pad.
+  - Traced 2026-12-22 (CAREER_STORY.md 52): nobody appears at the camera, the location indicator `anywhere_photo` marks it, and the photo at
+    the end is taken from there. The stand-in photographer (Atiba Jefferson) is gone.
 - Objectives as authored: photo_anyw_11_1 "Place the camera" (HasUserPlacedPhotographer). photo_anyw_11_2 "Do any trick" is a `multi_trick`
   this frame plus SequenceCompleted, with its hint keeping TooCloseToCamera for distance < 1 m.
 - Verified, hidden scratch run from a save with photo_univ_02 done (`--anywhere-test photo_anyw_11 500 560`, `force_complete` for the trick):

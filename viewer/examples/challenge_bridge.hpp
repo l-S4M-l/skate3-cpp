@@ -320,10 +320,16 @@ public:
         }
         // ==== career story ==== a highlight of a reel (Managers::play_reel): the replay of its recorded frames by its scene, at the
         // definition's LocationOverride (82BCE0D8; without a direction it looks along z). It joins the cutscene queue under the reel's
-        // group; the reel's wait ("reel:<id>") lasts until it has played.
+        // group; the reel's wait ("reel:<id>") lasts until it has played. An anywhere photo is taken by the camera the player has put
+        // down (AnywherePhotoManager), whatever the definition says.
         if (n == "HighlightReel.PlayScene") {
             Nis nis{-(1000 + integer(r, 0)), text(r, 1)};
             if (boolean(r, 2)) nis.place = {real(r, 3), real(r, 4), real(r, 5), real(r, 6), real(r, 7), real(r, 8)};
+            if (host_.photographer_option() && host_.photographer()) {
+                const auto& m = *host_.photographer();
+                nis.scene = "photo_anywhere_located";
+                nis.place = {m[12], m[13], m[14], m[8], m[9], m[10]};
+            }
             if (auto& at = nis.place; at && (*at)[3] == 0.f && (*at)[4] == 0.f && (*at)[5] == 0.f) (*at)[5] = 1.f;
             nis.frames = {integer(r, 9), integer(r, 10)};
             if (trace_) std::cout << "CHALLENGE_BRIDGE reel " << integer(r, 0) << " scene " << nis.scene << " frames " << integer(r, 9) << " to " << integer(r, 10) << std::endl;

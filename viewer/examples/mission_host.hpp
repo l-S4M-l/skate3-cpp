@@ -219,9 +219,9 @@ private:
     // ==== missions ==== follow the leader (deck viewer, challenge_ai_lines.hpp): Leader.GetDistanceToSkater /
     // GetDistanceToNearestAISkater inputs and a session-marker use, held until the next objective tick consumes them.
     std::optional<float> leader_distance_,nearest_ai_distance_;
-    // ==== Anywhere photos ==== the photographer the LB quick menu placed (matrix: X, Y, Z axes and position, column-major 16), the
+    // ==== Anywhere photos ==== the camera the LB quick menu put down (matrix: X, Y, Z axes and position, column-major 16), the
     // player's last point and the bumpers (Input.IsLeft/RightBumperHeld).
-    std::optional<std::array<float,16>> photographer_;std::uint64_t photographer_version_{};
+    std::optional<std::array<float,16>> photographer_;
     missions::Point last_point_{};bool left_bumper_{},right_bumper_{};
     bool marker_used_{};
     std::uint64_t accepts_{},completions_{};bool restarted_{};
@@ -461,23 +461,22 @@ public:
     void note_session_marker_used(){marker_used_=true;}
     // ==== Anywhere photos ==== (photo_anyw_*: Billboard / Ad photos). Retail: started from the Challenge Map where the player is; the LB
     // quick menu's B row reads ID_PHONELIST_PLACE_PHOTOGRAPHER while HUDComponents.GetPhoneListCanShowPhotographerOption is true
-    // (hudphonelist.apt, RECOVERED) and places the photographer (AnywherePhotoManager, native, not traced).
+    // (hudphonelist.apt, RECOVERED) and puts down the camera (AnywherePhotoManager): its place is the player's own (position +48, forward
+    // +32 of his transform), shown by the location indicator "anywhere_photo"; nobody appears there.
     static bool anywhere(const missions::Mission& m){return m.family=="anywhere_photos"||m.family=="anywhere_films";} // no location: started in place (the Anywhere photos, the teammates' team films)
     bool photographer_option()const{return runtime_&&runtime_->mission().family=="anywhere_photos";}
     const std::optional<std::array<float,16>>& photographer()const{return photographer_;}
-    std::uint64_t photographer_version()const{return photographer_version_;}
     void set_bumpers(bool left,bool right){left_bumper_=left;right_bumper_=right;}
-    // INFERRED placement: where the player stands, facing the player's heading (the skater then rides past in front of the lens).
     void place_photographer(const missions::Point& at,float heading){
         if(!photographer_option())return;
         const float c=std::cos(heading),s=std::sin(heading);
-        photographer_=std::array<float,16>{c,0.f,-s,0.f, 0.f,1.f,0.f,0.f, s,0.f,c,0.f, at[0],at[1],at[2],1.f};++photographer_version_;
-        std::cout<<"ANYWHERE_PHOTO photographer placed at "<<at[0]<<','<<at[1]<<','<<at[2]<<" heading "<<heading<<" ("<<runtime_->mission().id<<")"<<std::endl;}
+        photographer_=std::array<float,16>{c,0.f,-s,0.f, 0.f,1.f,0.f,0.f, s,0.f,c,0.f, at[0],at[1],at[2],1.f};
+        std::cout<<"ANYWHERE_PHOTO camera placed at "<<at[0]<<','<<at[1]<<','<<at[2]<<" heading "<<heading<<" ("<<runtime_->mission().id<<")"<<std::endl;}
     // A Challenge Map selection of an Anywhere challenge starts it where the player is (no location to travel to).
     bool start_anywhere(std::string_view id){
         const auto* m=catalog_.find(id);if(freeplay_||!m||!anywhere(*m)||(!content_browser_&&!career_available(id)))return false;
         entries_.leave();initial_=m;start_run(*m);
-        photographer_.reset();++photographer_version_;
+        photographer_.reset();
         std::cout<<"MISSION_ENTRY anywhere "<<m->id<<" ("<<m->title<<"): place the photographer (LB + B)"<<std::endl;return true;}
     bool is_anywhere(std::string_view id)const{const auto* m=catalog_.find(id);return m&&anywhere(*m);}
     void note_session_marker_set(){marker_set_=true;} // ==== career chain ==== ObjectiveSessionMarker.JustSetSessionMarker (cMsgSetMarker)
@@ -504,10 +503,10 @@ public:
         return std::any_of(view_.props.begin(),view_.props.end(),here)||std::any_of(view_.park_objects.begin(),view_.park_objects.end(),here);}
     std::optional<missions::NativeValue> native(std::string_view api,const std::vector<missions::NativeValue>& args){
         using V=missions::NativeValue;
-        // ==== Anywhere photos ==== (TU3 AnywherePhotoManager natives; HOST answers: the placed photographer and the pad)
+        // ==== Anywhere photos ==== TU3 AnywherePhotoManager; the distance (82568300) is -1 without a camera
         if(api=="AnywherePhoto.HasUserPlacedPhotographer")return V{photographer_.has_value()};
         if(api=="AnywherePhoto.GetDistanceToPhotographer"){
-            if(!photographer_)return V{1000.0};
+            if(!photographer_)return V{-1.0};
             const auto& m=*photographer_;const double dx=last_point_[0]-m[12],dy=last_point_[1]-m[13],dz=last_point_[2]-m[14];
             return V{std::sqrt(dx*dx+dy*dy+dz*dz)};}
         const auto text=[&](std::size_t i)->std::string{if(i>=args.size())return {};if(const auto* s=std::get_if<std::string>(&args[i]))return *s;
@@ -886,7 +885,7 @@ public:
             for(const auto& m:catalog_.missions)if(m.spot_trigger_volume_id&&iequals(m.district,active_district_)&&!retail_career_->discovered(m.id))
                 for(const auto& v:m.volumes)if(v.id==*m.spot_trigger_volume_id&&v.supported&&v.overlaps(point,point,0.3f,0.5f,1.74f)){retail_career_->discover(m.id);break;}
         entries_.update(point);last_point_=point;
-        if(photographer_&&!photographer_option()){photographer_.reset();++photographer_version_;} // the challenge ended: he leaves
+        if(photographer_&&!photographer_option())photographer_.reset(); // the challenge ended
         const auto* was=teleport_nearby_;teleport_nearby_=nullptr;
         if(!runtime_&&!modal())for(const auto& m:catalog_.missions){
             if(!m.teleport||!iequals(m.district,active_district_)||!(content_browser_||career_available(m.id)))continue;

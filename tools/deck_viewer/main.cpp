@@ -3283,18 +3283,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(model.empty()){++missing;absent.insert(c.entity);continue;}
                     Mat4 m{};for(int k=0;k<16;++k)m[k]=c.matrix[static_cast<std::size_t>(k)];
                     std::optional<Mat4> alternate;if(c.alternate){alternate=Mat4{};for(int k=0;k<16;++k)(*alternate)[k]=(*c.alternate)[static_cast<std::size_t>(k)];}
-                    lw_system->add_signup_character(c.challenge,c.entity,c.anim_set,c.on_start,model,m,c.model_category,false,alternate);++added;
+                    lw_system->add_signup_character(c.challenge,c.entity,c.anim_set,c.on_start,model,m,c.model_category,alternate);++added;
                     if(alternate)std::cout<<"SIGNUP_CHARACTER "<<c.entity<<" ("<<c.challenge<<"): spot "<<m[12]<<','<<m[13]<<','<<m[14]<<", alternate spot "<<(*alternate)[12]<<','<<(*alternate)[13]<<','<<(*alternate)[14]<<'\n';}
-                { // ==== Anywhere photos ==== the photographer the LB quick menu places (moved there by its challenge tag; hidden until then).
-                  // PROVISIONAL model: Atiba Jefferson with the retail marquee_photographer idle (the AnywherePhotoManager's own entity is not traced).
-                    std::filesystem::path model;
-                    if(npc_tables.retail){ // ==== career story ==== his livingworld_models recipe (attiba_jefferson_prop: with the camera), from marquee.big
-                        if(const auto built=marquee_recipe_model("attiba_jefferson_prop",options.game_big_dir))model=*built;}
-                    else
-                    for(const char* dir:{"private/npcs/pros_f/","private/npcs/pros/","private/npcs/leaders/"}){const auto p=viewer::host::resolve_demo_asset(std::string(dir)+"attiba_jefferson.s3skater");if(model.empty()&&skate3::io::exists(p))model=p;}
-                    if(model.empty())if(const auto built=marquee_recipe_model("attiba_jefferson",options.game_big_dir))model=*built; // ==== smaller exe ==== from marquee.big
-                    if(!model.empty()){Mat4 m{};m[0]=m[5]=m[10]=m[15]=1.f;m[13]=-10000.f;lw_system->add_signup_character("anywhere:photographer","attiba_jefferson","marquee_photographer",1,model,m,0,true);}
-                }
                 if(added||missing){std::cout<<"SIGNUP_CHARACTERS "<<district<<" ("<<npc_tables.source<<"): "<<added<<" placed";if(missing){std::cout<<", "<<missing<<(npc_tables.retail?" whose recipe did not build from marquee.big:":" without a converted model:");for(const auto& a:absent)std::cout<<' '<<a;}std::cout<<'\n';}
             }
             if(lw_census&&!lw_script_people.empty()){ // ==== career story ==== the world scripts' people: the kinds who live at that place
@@ -13990,7 +13980,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // VisualIndicators: chevrons) as the sign-up emblems above (400 m, nearest 22). Textures: the gate's ribbon_spline_colour
                     // (the finish's is red), the blue pair when it has none (the `default` key). HOST: Update's own distance cull is not ported.
                     else if(options.game_big_dir&&!park_session::live&&challenge_bridge&&challenge_bridge->running()&&trail_textures&&
-                            (!challenge_bridge->trigger_indicators().empty()||challenge_bridge->challenge_indicators_shown()||!challenge_bridge->world_scripts().indicators().empty())){
+                            (!challenge_bridge->trigger_indicators().empty()||challenge_bridge->challenge_indicators_shown()||!challenge_bridge->world_scripts().indicators().empty()||mission_host->photographer())){
                         static std::vector<std::uint8_t> gate_rx2;static bool gate_rx2_read=false;
                         if(!gate_rx2_read){gate_rx2_read=true;try{const assets::BigArchive load(*options.game_big_dir/"miscload.big");
                             if(const auto* en=load.find("data/content/world/models/visual_indicators_sk82.rx2"))gate_rx2=load.read(*en);}catch(const std::exception&){}}
@@ -14072,6 +14062,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // a world script's indicator goes along with its person (828A80F8 -> 828A5A90)
                         if(lw_system)for(const auto& [person,vi]:challenge_bridge->world_scripts().indicators())
                             if(const auto place=lw_system->scripted_place(person))ribbon_at(vi.ribbon,*place,vi.height,vi.colour);
+                        if(const auto& camera=mission_host->photographer())ribbon_at(0xA4603BEC53481746ull,*camera,0.f,0); // the location indicator "anywhere_photo" where the player has put the camera down
                         if(challenge_bridge->challenge_indicators_shown()){
                             std::vector<std::pair<float,const missions::Mission::SplineIndicator*>> nearby;
                             for(const auto& vi:md.spline_indicators){
@@ -16064,14 +16055,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             // ==== career story ==== by default read from the retail vaults (challenge_local_data Bool 16E7E79B28332502,
                             // mission_npcs.hpp); the converted list only with --mission-bundle
                             const std::set<std::string>& keep_others=mission_npc_tables(options.game_big_dir,mission_bundle_explicit).keep_others;
-                            { // ==== Anywhere photos ==== follow the placed photographer
-                                static std::uint64_t photographer_seen=~0ull;
-                                if(mission_host->photographer_version()!=photographer_seen){photographer_seen=mission_host->photographer_version();
-                                    if(const auto& p=mission_host->photographer()){Mat4 m{};for(int k=0;k<16;++k)m[k]=(*p)[k];lw_system->move_signup("anywhere:photographer",m);}}
-                            }
-                            lw_system->update_signups(dt,{f(d[4]),f(d[5]),f(d[6])},[&](const std::string& id){
-                                if(id=="anywhere:photographer")return mission_host->photographer().has_value();
-                                return mission_host->challenge_signup_shown(id);},running?running->id:std::string{},
+                            lw_system->update_signups(dt,{f(d[4]),f(d[5]),f(d[6])},[&](const std::string& id){return mission_host->challenge_signup_shown(id);},running?running->id:std::string{},
                                 [&](float x,float y,float z,float depth)->std::optional<float>{if(const auto hit=viewer.collision().debug_raycast({x,y,z},{0.f,-1.f,0.f},depth))return hit->point.y;return std::nullopt;},
                                 running&&keep_others.contains(running->id));}
 #endif

@@ -675,9 +675,8 @@ public:
     // (marquee, marquee_board, marquee_horn, marquee_photographer); `on_start`: 0 Remove, 1 Keep, 2 AlternateLocation.
     // `alternate`: an OnStart 2 character's AlternateLocation, where he stands while his own challenge runs.
     void add_signup_character(std::string challenge, std::string entity, std::string anim_set, int on_start, std::filesystem::path model, const Mat4& spawn,
-                              int model_category = 0, bool free = false, std::optional<Mat4> alternate = std::nullopt) {
+                              int model_category = 0, std::optional<Mat4> alternate = std::nullopt) {
         SignupSlot c;
-        c.free = free; // ==== Anywhere photos ==== shown by `available` alone (the running challenge's photographer)
         c.box = model_category == 1 ? 100.f : 90.f; // GenerateLivingWorldSpawnActivityBBox: + 10 m (821963E4) for model category 1
         c.challenge = std::move(challenge); c.entity = std::move(entity); c.anim_set = std::move(anim_set); c.on_start = on_start;
         c.model = std::move(model); c.spawn = spawn; c.alternate = alternate;
@@ -723,10 +722,6 @@ public:
     // "peds should disappear in cutscenes"); they keep walking underneath. HOST rule (TU3's NIS-time population state not traced).
     // Returns true when the state changed (pose again so it shows at once).
     bool set_pedestrians_hidden(bool hidden) { const bool changed = peds_hidden_ != hidden; peds_hidden_ = hidden; return changed; }
-    // ==== Anywhere photos ==== put a character (by its challenge tag) at a new spot; it re-spawns there on the next update.
-    void move_signup(const std::string& challenge, const Mat4& spawn) {
-        for (auto& c : signups_) if (c.challenge == challenge) { c.spawn = spawn; c.active = false; }
-    }
     std::size_t signup_characters_shown() const { std::size_t n = 0; for (const auto& c : signups_) n += c.active ? 1 : 0; return n; }
     // One update. `available`: the challenge is available in the career (cChallengeCharacterManager::ReevaluateActivityPrereqs 82553DD0 keeps
     // the characters of activities whose prerequisites are met); `running`: the challenge being played ("" when none).
@@ -744,7 +739,7 @@ public:
         for (auto& c : signups_) {
             // ==== career story ==== OnStart 2 (AlternateLocation): while his own challenge runs he stands at his alternate
             // locator (the photographer at his shooting spot, `<challenge>_photographer`); back at the sign-up otherwise.
-            const bool moved = !c.free && c.on_start == 2 && c.alternate && !running.empty() && running == c.challenge;
+            const bool moved = c.on_start == 2 && c.alternate && !running.empty() && running == c.challenge;
             const Mat4& place = moved ? *c.alternate : c.spawn;
             if (c.active && c.at_alternate != moved) c.active = false; // re-placed below
             const float dx = player[0] - place[12], dy = player[1] - place[13], dz = player[2] - place[14];
@@ -754,8 +749,8 @@ public:
             // IsAllowedToSpawnWithCurrentChallengeState 82556A68 removes only an OnStart 0 character while his own challenge runs;
             // OnStart 1 (Keep) and 2 (alternate location: the photographers) stay. HOST: an OnStart 2 character keeps his sign-up
             // spot (his alternate locator, e.g. photo_univ_05_photographer, is not read yet).
-            if (!c.free && want && !running.empty() && running == c.challenge && c.on_start == 0) want = false;
-            if (!c.free && want && !running.empty() && running != c.challenge && !others_allowed) want = false;
+            if (want && !running.empty() && running == c.challenge && c.on_start == 0) want = false;
+            if (want && !running.empty() && running != c.challenge && !others_allowed) want = false;
             if (want && !c.active) {
                 const auto idles = signup_idles(c.anim_set);
                 std::vector<std::string> have;
