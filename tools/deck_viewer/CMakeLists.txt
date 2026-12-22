@@ -427,6 +427,11 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ... and one of each kind left once on the way: quit and signed up for again, restarted, bailed out of, tried again at the end
+    foreach(path again restart bail retry)
+      add_test(NAME challenge_path_${path} COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --all --no-dlc --path ${path}
+               --only ftl_univ_02,photo_univ_08,film_univ_05,tut_sksc_02,hom_univ_03_sp,ots_univ_01,otl_univ_01,photo_anyw_11,street_univ_01,race_univ_01,1up_sksc_01 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    endforeach()
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()

@@ -21,12 +21,14 @@
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
 //
-//   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv] [--part K/N]
+//   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv] [--part K/N] [--only ID,ID] [--path quit|again|restart|bail|retry]
 //
 // Every challenge of the retail catalogue, each on a fresh host: sign up, accept, let the graph reach its running state,
 // complete the owned objectives one by one, answer the end dialog with Continue. One row per challenge (--tsv: tab
 // separated: id, family, district, vault, graph, outcome, end state, frames, script errors) and a summary; exit 1 when a
 // challenge with a sign-up does not end Owned / Killed. --part K/N: every Nth challenge from the Kth (N runs side by side).
+// --path: a second into its play, each challenge is left once by the pause menu's Quit (quit; again: and then signed up for anew) or
+// Restart, or by a bail; retry answers the first end dialog that offers it. All but quit should then end as the plain sweep does.
 //
 //   skate3_challenge_bridge_check <game data folder> --scripts [--no-dlc]
 //
@@ -209,7 +211,10 @@ int main(int argc, char** argv) try {
     if (id == "--all") {
         bool tsv = false;
         std::size_t part = 1, parts = 1, place = 0;
+        std::string path, only;
         for (int i = 3; i < argc; ++i) {
+            if (std::string(argv[i]) == "--path" && i + 1 < argc) path = argv[i + 1];
+            if (std::string(argv[i]) == "--only" && i + 1 < argc) only = ',' + std::string(argv[i + 1]) + ',';
             tsv = tsv || std::string(argv[i]) == "--tsv";
             if (std::string(argv[i]) == "--part" && i + 1 < argc)
                 if (std::istringstream spec(argv[i + 1]); !(spec >> part && spec.ignore() && spec >> parts) || part < 1 || part > parts) {
@@ -223,7 +228,7 @@ int main(int argc, char** argv) try {
         std::size_t total = 0, bad = 0;
         auto* const out = std::cout.rdbuf();
         for (const auto& m : catalog.missions) {
-            if (place++ % parts != part - 1) continue;
+            if (place++ % parts != part - 1 || (!only.empty() && only.find(',' + m.id + ',') == std::string::npos)) continue;
             std::ostringstream log; // the host / graph chatter of one challenge
             std::cout.rdbuf(log.rdbuf());
             std::string outcome = "no sign-up", state, graph, vault;
@@ -247,6 +252,8 @@ int main(int argc, char** argv) try {
                     viewer::host::GameplayTelemetry telemetry;
                     telemetry.on_ground = true;
                     std::optional<int> finished;
+                    bool detour = path.empty() || path == "retry", retry = path == "retry", retry_offered = false, second = path == "again";
+                    int judged = 0, bail_at = -1, accepted_at = 0;
                     int answer_at = -1, last_force = 0, heat_frames = 0;
                     std::vector<missions::Point> race_route;
                     std::size_t race_next = 0, timed_next = 0;
@@ -258,6 +265,17 @@ int main(int argc, char** argv) try {
                         used = frame;
                         telemetry.tick = static_cast<std::uint64_t>(frame);
                         host.set_leader_telemetry(leader_distance, leader_distance);
+                        static const std::set<std::string> play{"challenge_running", "run_challenge", "run_round", "run_heat", "perform_run"};
+                        if (auto* objectives = host.objective_runtime(); !detour && bridge.running() &&
+                            (play.contains(bridge.state()) || (objectives && objectives->group_count() && objectives->group_evaluation(0) && (!bridge.pinned(0) || bridge.hold().pinned))) && ++judged > 60) {
+                            detour = true;
+                            if (path == "restart") host.restart(m.id);
+                            else if (path == "bail") bail_at = frame;
+                            else bridge.quit();
+                        }
+                        telemetry.wiping_out = frame == bail_at;
+                        telemetry.bail.reset(); // a bail of one tick, as --wipeout below
+                        if (bail_at > 0 && (frame == bail_at || frame == bail_at + 1)) telemetry.bail.emplace().scoring = telemetry.wiping_out;
                         // Score challenges read the player's last landed sequence when their objective completes (an Own the Lot
                         // accumulation, a 1-Up run): a big one is on record while the sweep completes objectives.
                         if (bridge.running() && frame % 120 == 0 && !bridge.pinned(0) &&
@@ -280,7 +298,7 @@ int main(int argc, char** argv) try {
                         // the park editor has been open, is part of an objective), complete the next owned objective every half second.
                         // The owned group first; once it is complete and the challenge keeps running (Own the Spot goes on for Kill It),
                         // the Kill It groups after 10 s.
-                        if (auto* objectives = host.objective_runtime(); objectives && bridge.running() && (!bridge.pinned(0) || bridge.hold().pinned) && frame - last_force >= 30 && answer_at < 0)
+                        if (auto* objectives = host.objective_runtime(); detour && objectives && bridge.running() && (!bridge.pinned(0) || bridge.hold().pinned) && frame - last_force >= 30 && answer_at < 0)
                             for (std::size_t group = 0; group < objectives->group_count() && frame - last_force >= 30; ++group) {
                                 if (group > 0 && frame - last_force < 600) break;
                                 if (!objectives->group_evaluation(group)) continue;
@@ -320,15 +338,29 @@ int main(int argc, char** argv) try {
                             }
                             if (race_next < race_route.size()) at = race_route[race_next++];
                         }
-                        if (frame == answer_at) bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
+                        if (frame == answer_at) {
+                            const bool again = retry && retry_offered;
+                            bridge.end_choice(again ? viewer::host::ChallengeBridge::Choice::retry : viewer::host::ChallengeBridge::Choice::continue_);
+                            if (again) retry = false, answer_at = -1;
+                        }
                         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
                         bridge.advance(1.f / 60.f);
                         if (const auto move = bridge.take_player_move()) at = {move->at[12], move->at[13], move->at[14]};
                         while (bridge.take_central()) {}
                         bridge.take_speech_requests(); // every line is said at once
-                        if (bridge.take_end_dialog()) answer_at = frame + 30;
+                        if (const auto dialog = bridge.take_end_dialog()) {
+                            answer_at = frame + 30;
+                            retry_offered = std::any_of(dialog->options.begin(), dialog->options.end(), [](int option) { return option == 1 || option == 10 || option == 11; });
+                        }
                         finished = bridge.take_finished();
-                        if (!bridge.running() && !finished && frame > 2) break; // no retail graph
+                        if (finished == 0 && second) { // quit: signed up for again
+                            second = false;
+                            finished.reset();
+                            answer_at = -1, accepted_at = frame;
+                            if (direct) host.restart(m.id);
+                            else host.map_signup(m.id), host.accept_selected();
+                        }
+                        if (!bridge.running() && !finished && frame > accepted_at + 2) break; // no retail graph
                     }
                     outcome = finished ? (*finished == 2 ? "killed" : *finished == 1 ? "owned" : "abandoned") : bridge.running() ? "running" : "no graph";
                     state = bridge.state();
