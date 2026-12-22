@@ -627,6 +627,9 @@ public:
     // and the SpeedWobble+36 the turn conditioner reads (0 = no wobble), start_offset m/s added to the mode's activation term.
     // 1 / 0 = TU3.
     void set_speed_wobble_tuning(float strength, float start_offset);
+    // ==== play mode ==== Game Settings > Play Mode in place (no reload): the mode-keyed settings load() read again for `mode`
+    // (0 easy, 1 normal, 2 hardcore). The caller sets the speed wobble again.
+    void set_physics_mode(std::size_t mode);
     void set_gesture_selections(const std::array<std::uint32_t, 4>& up_down_left_right); // the record's D-pad gestures (+8220..+8232)
     std::uint32_t checkpoint_stance() const;
     std::uint32_t natural_checkpoint_stance() const; // ==== Party Play ==== the natural stance's leading foot (1 regular, 0 goofy)

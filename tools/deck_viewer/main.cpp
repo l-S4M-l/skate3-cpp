@@ -611,6 +611,7 @@ struct FreePlaySession { bool active=false; assets::FreeSkateOptionsModel settin
     bool unlock_component_loaded=false,unlock_component_writable=true,unlock_component_dirty=false;
 #endif
 };
+static std::string g_play_mode_chosen; // ==== play mode ==== a Play Mode changed in place: the next load's --physics-mode (the outer loop)
 static std::string g_exit_error; // ==== texture limits ==== the error a scene ended with (run_viewer's catch): the playtest's message box tells it
 struct MapTravelRequest { std::string id,district; std::filesystem::path map; bool signup=false; std::filesystem::path character; /* non-empty: reload this map with that skinned character (Free Play skater picker) */
                         std::string open_screen; /* with open_crossbar: that row's screen opened over it */ bool resume_career=false, scene=false, leave_scene=false, open_crossbar=false, scene_swap=false; int scene_row=1; /* scene: show the picker in the character-creator set; leave_scene: return to the saved map */  double scene_seconds=0.;
@@ -14643,15 +14644,31 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     next_map=request;carried_loader=std::move(menu);
                     std::cout<<"CALL_SKATER leaving the character-creator set ("<<what<<"); called skaters now: "<<(joined.empty()?"none":joined)<<'\n';break;
                 }
-                // ==== pause submenus ==== Game Settings > Play Mode: TU3 re-applies the player's attributes at once (0x8260DE60); the
-                // physics_mode is read when the district loads here, so the change applies by reloading in place once the menu closes.
+                // ==== pause submenus ==== Game Settings > Play Mode: TU3 re-applies the player's attributes at once (0x8260DE60), and so
+                // does the port once the menu closes (user 2026-12-18: "changing difficulty reloads the world"): the mode-keyed settings the
+                // load read are read again for the new mode, the world stays. Party Play keeps the reload: its physics are the party's
+                // (the reload keeps them and takes the new mode for the way back).
                 if(const int play_mode=menu->game_settings().difficulty;!menu->active()&&play_mode>=0&&play_mode<=2&&play_mode!=static_cast<int>(physics_mode)){
                     static constexpr std::array<const char*,3> modes{"easy","normal","hardcore"};
+                    if(party_play_arg.empty()){
+                        physics_mode=static_cast<std::size_t>(play_mode);g_play_mode_chosen=modes[physics_mode];
+                        if(graph){graph->set_physics_mode(physics_mode);graph->set_speed_wobble_tuning(speed_wobble_strength,speed_wobble_start);}
+                        if(game_owner&&graph){const auto& c=graph->collections();const char* key=gs::physics_mode_key(physics_mode);
+                            known_air_mode=ka::ModeSettings::load(c,key);
+                            if(trajectory)grind_lock_distance=tr::grind_lock_distance(c,key);
+                            if(ground_settings){const auto smooth=gr::Settings::load(c,key,"smooth");
+                                lab.set_force_point_y_offset(host_deck_force_offset?c.real("physicsdeck","default","DeckForceYOffset"):smooth.force_point_y_offset);
+                                if(surface_profiles)surface_profiles=sfc::Profiles::load(c,key);
+                                ground_settings=surface_profiles?surface_profiles->ground[processed_2540-1u]:smooth;
+                                surface_wheel_material={ground_settings->wheel_material[0],ground_settings->wheel_material[1],ground_settings->wheel_material[2]};}}
+                        std::cout<<"PLAY_MODE "<<modes[physics_mode]<<" (in place: the mode's settings read again, no reload)\n";
+                    }else{
                     const auto& d=lab.body();std::ostringstream at;at<<f(d[4])<<','<<f(d[5])<<','<<f(d[6]);
                     carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                     MapTravelRequest request{};request.physics_mode=modes[static_cast<std::size_t>(play_mode)];request.spawn_at=at.str();
                     next_map=request;carried_loader=std::move(menu);
                     std::cout<<"PLAY_MODE "<<request.physics_mode<<" (reloading the district with --physics-mode)\n";break;
+                    }
                 }
                 // ==== Create-A-Skater ==== Edit Skaters > Edit Skater (StateCAC): the window goes to the character-creator set with the player's
                 // skater; there the FE state (assets/create_skater.hpp) edits the record in PauseMenuHost::cas_session and the skater's parts are
@@ -17285,6 +17302,9 @@ static int deck_viewer_main(int argc,char** argv){
         if(music_system)music_system->fe_state(viewer::audio::FeMusicState::loading); // FrontEndTrigger(Loading): ALL_PAUSE until the next scene's first frame
         music_menu=nullptr;
         arrival=std::move(next);if(arguments.size()<3)return 1;
+        if(!g_play_mode_chosen.empty()){ // ==== play mode ==== changed in place: every later load keeps it
+            for(std::size_t i=3;i+1<arguments.size();){if(arguments[i]=="--physics-mode")arguments.erase(arguments.begin()+static_cast<std::ptrdiff_t>(i),arguments.begin()+static_cast<std::ptrdiff_t>(i)+2);else ++i;}
+            arguments.insert(arguments.end(),{"--physics-mode",g_play_mode_chosen});g_play_mode_chosen.clear();}
         arguments.erase(std::remove(arguments.begin()+3,arguments.end(),std::string("--spawn-teleport")),arguments.end()); // ==== teleport-respawn ==== once per walk-in arrival
         if(!arrival->party_play)for(std::size_t i=3;i+1<arguments.size();){if(arguments[i]=="--party-play")arguments.erase(arguments.begin()+i,arguments.begin()+i+2);else ++i;} // ==== Party Play ==== only a party arrival runs the rounds
         if(arrival->park){ // ==== skate.Park ==== another map (a park world): its own spawn, no mission bundle
