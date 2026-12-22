@@ -4,6 +4,7 @@
 #include "skate3/assets/crossbar_menu.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/game_data.hpp"
+#include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/loading_screen.hpp"
 #include "skate3/assets/pause_submenus.hpp"
 #include <chrono>
@@ -237,6 +238,21 @@ void test_frontend(const RetailFrontendFiles& frontend, const std::filesystem::p
     check(loading_rows.object && loading_rows.object->items.size() == 5, "loading callback did not honor its requested count");
     check(loading_rows.object->items[0].object->items[1].to_string() == reloaded.statistics().format(false, 7, 1),
           "loading movie received a different distance from the profile");
+
+    // Own the Spot's two DPOs (DPOUseSecondDPO): the retail movie shows the target (slot 0) over the personal best (slot 1)
+    DpoHudScreen dpo(load_movie(load_movie, "source/screens/hud2/dpo"));
+    DpoHudModel model;
+    model.title = "ID_COMMON_TARGET"; model.first = 600; model.second = 1000;
+    model.two = true; model.title2 = "ID_DPO_PERSONALBEST"; model.first2 = 600; model.second2 = 450;
+    dpo.set(model);
+    const auto clip = [&](const char* path) { auto* c = dpo.player()->root().find(path); check(c != nullptr, "retail DPO movie clip missing"); return c; };
+    check(clip("mDPO.mPrimary.mParams.denominator")->text() == u"1,000" && clip("mDPO.mSecondary.mParams.denominator")->text() == u"450",
+          "the DPO movie shows the wrong target or personal best");
+    check(clip("mDPO.mSecondary")->visible(), "the DPO movie hides the second DPO");
+    dpo.set(std::nullopt);
+    model.two = false;
+    dpo.set(model);
+    check(!clip("mDPO.mSecondary")->visible(), "the DPO movie shows a second DPO nobody asked for");
 }
 }
 

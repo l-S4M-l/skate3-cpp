@@ -377,13 +377,18 @@ public:
             return;
         }
         if (n == "HUD2.CreateGroup" || n == "HUD2.SetActiveGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
-        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); board_.clear(); return; }
+        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); dpo2_ = {}; board_.clear(); return; }
         // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
         // the objective box shows (graph_rows).
-        if (n == "HUD2.DPOSetTitle") { dpo_title_ = text(r, 1); return; }
+        // The slot is the last argument, both slots without one (RECOVERED 82852E78 / 82852D20); DPOUseSecondDPO 828530B8 shows slot 1.
+        const auto dpo_slot = [&](std::size_t at) { return r.args.size() > at ? integer(r, at) : -1; };
+        if (n == "HUD2.DPOUseSecondDPO") { dpo2_.two = boolean(r, 1); return; }
+        if (n == "HUD2.DPOSetTitle") { if (dpo_slot(2) != 1) dpo_title_ = text(r, 1); if (dpo_slot(2) != 0) dpo2_.title2 = text(r, 1); return; }
         if (n == "HUD2.DPOSetFormatType") { dpo_format_ = integer(r, 1); return; } // eDPOFormat: Ints 0, Points 1, Time 2, Distance 3, Players 4
         if (n == "HUD2.DPOSetStatus") { dpo_status_ = integer(r, 1); return; }     // eDPOStatus: None 0, Close 1, Failed 2, Success 3, Off 4
         if (n == "HUD2.DPOSetParams") {
+            if (dpo_slot(3) != 0) { dpo2_.first2 = real(r, 1); dpo2_.second2 = real(r, 2); } // a missing number is 0
+            if (dpo_slot(3) == 1) return;
             dpo_a_ = r.args.size() > 1 ? std::optional<float>(real(r, 1)) : std::nullopt;
             dpo_b_ = r.args.size() > 2 ? std::optional<float>(real(r, 2)) : std::nullopt;
             return;
@@ -830,6 +835,7 @@ private:
     std::string dpo_title_;
     std::optional<float> dpo_a_, dpo_b_;
     int dpo_format_ = 0, dpo_status_ = 0;
+    assets::DpoHudModel dpo2_; // ==== own the spot ==== the second DPO: its title2 / first2 / second2 and `two`
     struct BoardEntry { float value{}; int rank{}; };
     std::map<int, BoardEntry> board_;
     struct ResultsRow { bool set = false; int player = 0, place = 0, score = 0, extra = 0; float number = 0.f, time = -1.f; std::string status; };
@@ -1088,6 +1094,13 @@ public:
         model.status = dpo_status_;
         model.first = dpo_a_.value_or(-1.f);
         model.second = dpo_b_.value_or(-1.f);
+        if (dpo2_.two) {
+            model.two = true;
+            const auto words = localize ? localize(dpo2_.title2) : std::nullopt; // main.cpp localizes the first title only
+            model.title2 = words ? "#" + *words : dpo2_.title2;
+            model.first2 = dpo2_.first2;
+            model.second2 = dpo2_.second2;
+        }
         // ==== career story ==== the race's position DPO: the graph sets it once (DPOSetParams(1, NumCompetitors)) and the native
         // race manager keeps the place current from the racers' estimated times to finish (it sorts on them:
         // SortPlayerInfoOnEstimatedTimeToFinish; INFERRED that the DPO shows that rank). The player's place = 1 + the racers who
@@ -1155,6 +1168,7 @@ private:
                 if (!dpo_title_.empty()) rows.push_back(dpo_title_);
                 if (!value.empty()) rows.push_back(value);
             }
+            if (dpo2_.two) { rows.push_back(dpo2_.title2); rows.push_back(number(dpo2_.first2) + " / " + number(dpo2_.second2)); }
         }
         if (component_visible(kLeaderboardHud) && !board_.empty() && !leaderboard_movie) {
             std::vector<std::pair<int, int>> order; // rank, skater

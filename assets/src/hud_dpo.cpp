@@ -96,11 +96,21 @@ AptValue DpoHudScreen::invoke(const AptValue& object, std::string_view method, s
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.ScreenManager") return {};
     if (object.text == "_global.HUDComponents") {
-        if (method == "DPO_IsUsingTwoDPOs") return AptValue::of(false);
+        if (method == "DPO_IsUsingTwoDPOs") return AptValue::of(model_.two);
         if (method == "DPO_GetParams") {
-            const auto texts = dpo_hud_texts(model_);
-            return AptValue::of(AptScript::make_array({AptValue::of(texts.first), AptValue::of(texts.second),
-                                                       AptValue::of(model_.title.empty() ? std::string("#") : model_.title), AptValue::of(0), AptValue::of(model_.colour)}));
+            std::vector<AptValue> values;
+            const auto slot = [&](const DpoHudModel& m) {
+                const auto texts = dpo_hud_texts(m);
+                for (auto& v : {AptValue::of(texts.first), AptValue::of(texts.second), AptValue::of(m.title.empty() ? std::string("#") : m.title), AptValue::of(0), AptValue::of(m.colour)})
+                    values.push_back(v);
+            };
+            slot(model_);
+            if (model_.two) { // 8265D4BC: 10 values
+                auto other = model_;
+                other.title = model_.title2; other.first = model_.first2; other.second = model_.second2;
+                slot(other);
+            }
+            return AptValue::of(AptScript::make_array(std::move(values)));
         }
     }
     missing_.insert(object.text + "." + std::string(method));
