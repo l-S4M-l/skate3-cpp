@@ -138,6 +138,12 @@ const std::uint32_t blur_masked_frag_spv[] =
 const std::uint32_t fisheye_frag_spv[] =
 #include "fisheye.frag.spv.inc"
     ;
+const std::uint32_t hom_bones_vert_spv[] = // ==== Hall of Meat ====
+#include "hom_bones.vert.spv.inc"
+    ;
+const std::uint32_t hom_bones_frag_spv[] =
+#include "hom_bones.frag.spv.inc"
+    ;
 const std::uint32_t park_postfx_frag_spv[] =
 #include "park_postfx.frag.spv.inc"
     ;
@@ -776,6 +782,11 @@ struct VulkanRenderer::Impl {
     std::array<Buffer, frames_in_flight> gizmo_vertices{};
     VkPipeline overlay_pipeline = VK_NULL_HANDLE;           // ==== replay-camera-menu ==== FrameParams::scene_overlay
     std::array<Buffer, frames_in_flight> overlay_vertices{};
+    VkPipeline bone_pipeline = VK_NULL_HANDLE;              // ==== Hall of Meat ==== FrameParams::bones (ribbon_layout)
+    std::array<Buffer, frames_in_flight> bone_buffers{};    // the vertices, then the indices
+    VkImage bone_depth_image = VK_NULL_HANDLE;              // made by the first frame with bones, at the render size
+    VkDeviceMemory bone_depth_memory = VK_NULL_HANDLE;
+    VkImageView bone_depth_view = VK_NULL_HANDLE;
     std::array<Buffer, frames_in_flight> backdrop_vertices{}; // ==== skater photo ==== FrameParams::backdrop
     // TU3's spline_defaultVS (RibbonBatch::spline_block, ribbon_spline.vert): set 2 = the frame's SplineBlock storage buffer;
     // the same [program - 1][foreground] pipelines as above as triangle strips, and the strip version of the stencil-128 mark.
@@ -1213,6 +1224,7 @@ struct VulkanRenderer::Impl {
         destroy_image(depth_image, depth_memory, depth_view);
         for (std::size_t i = 0; i < park_post_images.size(); ++i) destroy_image(park_post_images[i], park_post_memory[i], park_post_views[i]);
         destroy_image(park_depth_image, park_depth_memory, park_depth_view);
+        destroy_image(bone_depth_image, bone_depth_memory, bone_depth_view);
         park_prev_valid = false;
         render_size = {};
     }
@@ -1466,7 +1478,8 @@ struct VulkanRenderer::Impl {
                              bool additive = false, VkCompareOp depth_compare = VK_COMPARE_OP_GREATER_OR_EQUAL,
                              VkColorComponentFlags colour_write = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                                                   VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-                             const VkPipelineColorBlendAttachmentState* blend_state = nullptr) { // exact blend (the spline ribbons)
+                             const VkPipelineColorBlendAttachmentState* blend_state = nullptr, // exact blend (the spline ribbons)
+                             bool single_sampled = false) { // a scene pipeline drawn after the resolve (Hall of Meat's bones)
         VkShaderModule v = module(vs), f = module(fs);
         VkPipelineShaderStageCreateInfo stages[2]{};
         stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, v, "main", nullptr};
@@ -1492,7 +1505,7 @@ struct VulkanRenderer::Impl {
         // Scene pipelines draw into the multisampled pass; the UI draws after the
         // resolve, single-sampled and without a depth attachment.
         VkPipelineMultisampleStateCreateInfo msaa{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-        msaa.rasterizationSamples = scene ? samples : VK_SAMPLE_COUNT_1_BIT;
+        msaa.rasterizationSamples = scene && !single_sampled ? samples : VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = VK_TRUE;
         depth.depthWriteEnable = depth_write ? VK_TRUE : VK_FALSE;
@@ -3210,7 +3223,7 @@ struct VulkanRenderer::Impl {
     // ==== loading frames ==== everything of the UI but its images: the pipelines, layouts, descriptor sets and samplers
     void destroy_ui_pipelines() {
         ui_descriptor_count = 0;
-        for (VkPipeline* p : {&ribbon_blend, &ribbon_add, &particle_pipeline, &gizmo_pipeline, &overlay_pipeline, &ribbon_mark_pipeline,
+        for (VkPipeline* p : {&ribbon_blend, &ribbon_add, &particle_pipeline, &gizmo_pipeline, &overlay_pipeline, &bone_pipeline, &ribbon_mark_pipeline,
                               &ribbon_spline_pipelines[0][0],
                               &ribbon_spline_pipelines[0][1], &ribbon_spline_pipelines[1][0], &ribbon_spline_pipelines[1][1]}) {
             if (*p) vkDestroyPipeline(device, *p, nullptr);
@@ -4643,6 +4656,19 @@ struct VulkanRenderer::Impl {
         overlay_pipeline = make_pipeline(ribbon_vert_spv, ribbon_frag_spv, ribbon_binding, ribbon_attributes, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
                                          false, false, ribbon_layout, true, true, VK_CULL_MODE_NONE, false, VK_NULL_HANDLE, false, false,
                                          VK_COMPARE_OP_ALWAYS);
+        // ==== Hall of Meat ==== the bones x-ray: TU3's defaulthom technique (opaque, depth tested and written, CW culled:
+        // research/CULLING.md), after the resolve
+        const VkVertexInputBindingDescription bone_binding{0, sizeof(BoneVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+        const VkVertexInputAttributeDescription bone_attributes[] = {
+            {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BoneVertex, position)},
+            {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BoneVertex, normal)},
+            {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(BoneVertex, uv)},
+            {3, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BoneVertex, colour)}};
+        bone_pipeline = make_pipeline(hom_bones_vert_spv, hom_bones_frag_spv, bone_binding, bone_attributes, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+                                      true, false, ribbon_layout, false, true, VK_CULL_MODE_BACK_BIT, false, VK_NULL_HANDLE, false, false,
+                                      VK_COMPARE_OP_GREATER_OR_EQUAL,
+                                      VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+                                      nullptr, true);
         // skate.Park location ribbons: the `spline` effect's techniques, pass 0 only (0x827AFBE8: SetTechnique then SetPass(0); RECOVERED,
         // research/park_editor/remaining.md 6.3). Rasterizers 830782DC / 830782E8: no culling. Depth-stencil 8307DDE4 / 8307DDF0
         // (LESSEQUAL -> reverse-Z GREATER_OR_EQUAL, no write; 8307DDF0's NOTEQUAL 0x80 is the push constant mask) and 8307DDB8 (ALWAYS,
@@ -5926,6 +5952,61 @@ struct VulkanRenderer::Impl {
             vkCmdDraw(cb, 3, 1, 0, 0);
             vkCmdEndRendering(cb);
         }
+        if (!p.bones.empty() && !p.bone_indices.empty() && bone_pipeline && ui_set && p.bone_texture + 1ull < ui_textures.size()) { // ==== Hall of Meat ====
+            Buffer& bb = bone_buffers[frame];
+            const VkDeviceSize vertex_bytes = p.bones.size_bytes(), need = vertex_bytes + p.bone_indices.size_bytes();
+            if (bb.size < need) {
+                destroy(bb);
+                bb = make_buffer(need + need / 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            }
+            void* mapped = nullptr;
+            check(vkMapMemory(device, bb.memory, 0, need, 0, &mapped), "vkMapMemory(bones)");
+            std::memcpy(mapped, p.bones.data(), static_cast<std::size_t>(vertex_bytes));
+            std::memcpy(static_cast<std::byte*>(mapped) + vertex_bytes, p.bone_indices.data(), p.bone_indices.size_bytes());
+            vkUnmapMemory(device, bb.memory);
+            if (!bone_depth_image)
+                make_image(render_size, depth_format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+                           bone_depth_image, bone_depth_memory, bone_depth_view);
+            image_barrier(cb, colour_image, VK_IMAGE_ASPECT_COLOR_BIT,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            constexpr auto depth_stages = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+            image_barrier(cb, bone_depth_image, VK_IMAGE_ASPECT_DEPTH_BIT, depth_stages, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                          VK_IMAGE_LAYOUT_UNDEFINED, depth_stages,
+                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+            VkRenderingAttachmentInfo bone_colour{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            bone_colour.imageView = colour_view;
+            bone_colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            bone_colour.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            bone_colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingAttachmentInfo bone_depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            bone_depth.imageView = bone_depth_view;
+            bone_depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+            bone_depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; // reverse-Z: 0 = the far plane
+            bone_depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            VkRenderingInfo bone_pass{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            bone_pass.renderArea = {{0, 0}, internal};
+            bone_pass.layerCount = 1;
+            bone_pass.colorAttachmentCount = 1;
+            bone_pass.pColorAttachments = &bone_colour;
+            bone_pass.pDepthAttachment = &bone_depth;
+            vkCmdBeginRendering(cb, &bone_pass);
+            vkCmdSetViewport(cb, 0, 1, &viewport);
+            vkCmdSetScissor(cb, 0, 1, &scissor);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bone_pipeline);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, ribbon_layout, 0, 1, &ui_set, 0, nullptr);
+            struct { float view_projection[16], eye[3]; std::uint32_t texture; } bone_push{};
+            std::memcpy(bone_push.view_projection, push.view_projection, sizeof bone_push.view_projection);
+            bone_push.eye[0] = p.camera_position.x; bone_push.eye[1] = p.camera_position.y; bone_push.eye[2] = p.camera_position.z;
+            bone_push.texture = p.bone_texture;
+            vkCmdPushConstants(cb, ribbon_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof bone_push, &bone_push);
+            vkCmdBindVertexBuffers(cb, 0, 1, &bb.buffer, &zero);
+            vkCmdBindIndexBuffer(cb, bb.buffer, vertex_bytes, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cb, static_cast<std::uint32_t>(p.bone_indices.size()), 1, 0, 0, 0);
+            vkCmdEndRendering(cb);
+        }
         if (fe_blur_on) {
             // Retail sub_827D3740: copy the scene, hBlur into [1], vBlur back into the scene target,
             // both passes multiplying by the tint. The UI then draws on top. Masked (PostFX 0x827F7270, +0xCDE): `hBlurMasked` from
@@ -6219,6 +6300,7 @@ struct VulkanRenderer::Impl {
                 destroy(ribbon_vertices[i]);
                 destroy(gizmo_vertices[i]);
                 destroy(overlay_vertices[i]); // ==== replay-camera-menu ====
+                destroy(bone_buffers[i]); // ==== Hall of Meat ====
                 destroy(backdrop_vertices[i]); // ==== skater photo ====
                 destroy(spline_blocks[i]);
                 destroy(label_vertices[i]);
@@ -6389,6 +6471,7 @@ bool VulkanRenderer::draw_offscreen(const FrameParams& p, Extent size, Capture& 
     q.park_items.outline = false;
     q.ice_postfx = false;
     q.scene_overlay = {};
+    q.bones = {};
     q.ui = {};
     capture.window = false;
     const bool drawn = impl_->draw(q, &capture, &size);

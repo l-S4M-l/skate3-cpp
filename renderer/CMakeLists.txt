@@ -29,7 +29,8 @@ set(SKATE3_SHADER_SOURCES
   shaders/blur.vert shaders/blur.frag shaders/bloom.frag shaders/present.frag
   shaders/park_mask.frag shaders/park_edge.frag shaders/blur_masked.frag shaders/fisheye.frag
   shaders/park_postfx.frag shaders/park_char_mark.frag
-  shaders/shadow_caster_alpha.vert shaders/shadow_caster_alpha.frag)
+  shaders/shadow_caster_alpha.vert shaders/shadow_caster_alpha.frag
+  shaders/hom_bones.vert shaders/hom_bones.frag)
 set(SKATE3_SHADER_OUT "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 set(SKATE3_SHADER_HEADERS)
 # Native shader equations (game-derived GLSL that map.frag / shadow_post.frag include; never committed).

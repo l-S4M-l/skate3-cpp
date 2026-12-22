@@ -4,10 +4,12 @@
 // 2500 at 12.5 -> 2150 at 12; drop height (+2580) 750 at 7 m, 1250 at 10.5 -> 1178 at 10 m; airtime (+2500) 750 at 1.5 s, 1250 at
 // 2 s -> 766 at 91 frames; moving duration (+2980) 5000 at 6 s.
 #include "hom_bail.hpp"
+#include "hom_visuals.hpp"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace {
 int failures = 0;
@@ -76,6 +78,58 @@ int main(int argc, char** argv) {
         check(tweaks.body_tweak_score() == tweaks.tweak_points(0), "a held tweak scores its points once");
         check(tweaks.current_tweak() >= 0, "the held tweak is current");
         check(tweaks.bonus() >= tweaks.tweak_points(0), "the bonus holds the tweak's points");
+    }
+    { // the bail's screen effect and bones x-ray (hom_visuals.hpp; research/HOM_BAIL_VISUALS.md)
+        auto v = viewer::hom::BailVisuals::load(argv[1]);
+        std::array<assets::BailDamageLevel, assets::kBailBoneCount> hurt;
+        hurt.fill(assets::BailDamageLevel::bruise);
+        const auto shown = [&] { int n = 0; for (const auto& b : v.bones()) n += b ? 1 : 0; return n; };
+        v.tick(true, 8500.f, 0.f, false, hurt);
+        check(std::fabs(v.effect() - 0.5f) < 1e-4f, "half way between 2,000 and 15,000 points: half the effect");
+        check(shown() == 0 && !v.sound(), "a bruise shows no bone");
+        v.tick(true, 0.f, 6.f, false, hurt);
+        check(v.effect() == 1.f, "a 6 s bail: the whole effect");
+        hurt[4] = assets::BailDamageLevel::break_part;  // the two halves of the left upper arm share a part: the later one's colour
+        hurt[5] = assets::BailDamageLevel::sprain;
+        hurt[23] = assets::BailDamageLevel::break_part; // the face: the skull
+        v.tick(true, 0.f, 6.f, true, hurt);
+        check(shown() == 2 && v.bones()[0] && v.bones()[4], "a hurt bone shows its part");
+        check(v.bones()[0] && (*v.bones()[0])[1] < 0.1f && v.bones()[4] && (*v.bones()[4])[1] > 0.7f, "a break is red, a sprain white");
+        check(v.sound() == viewer::hom::kBoneSound[23] && v.flash() == 1.f, "the last hurt bone's sound, the flash full while a break holds");
+        int ticks = 0;
+        for (; v.flash() > 0.f && ticks < 500; ++ticks) { v.tick(true, 0.f, 6.f, false, hurt); check(!v.sound(), "one bone sound a bail"); }
+        check(ticks >= 99 && ticks <= 101, "the flash fades over 50 console frames");
+        v.tick(false, 0.f, 6.f, false, hurt);
+        check(v.effect() == 0.f && shown() == 0 && !v.on(), "nothing after the bail");
+        v.tick(true, 0.f, 0.f, false, hurt);
+        check(v.sound().has_value(), "the next bail sounds again");
+    }
+    { // each bone's sound is a record of the database, found by the high half of its key
+        const auto db = assets::shared_attrib_database(argv[1]);
+        const auto fe = assets::attrib_hash64("fe");
+        for (const auto hash : viewer::hom::kBoneSound) {
+            const auto& all = db->collections();
+            const auto at = std::find_if(all.begin(), all.end(), [&](const auto& c) { return c.class_key == fe && static_cast<std::uint32_t>(c.key >> 32) == hash; });
+            check(at != all.end(), "a bone's sound record");
+            if (at != all.end()) std::printf("%s ", db->name(at->key).c_str());
+        }
+        std::printf("\n");
+    }
+    if (argc > 2) { // the bones' model from marquee.big
+        const auto bones = viewer::hom::load_skeleton(argv[2]);
+        const auto& model = *bones.model;
+        std::printf("hom bones: %zu vertices, %zu triangles, %zu joints, texture %ux%u\n", model.vertices.size(), model.indices.size() / 3, model.skin->joint_names.size(),
+                    bones.diffuse.width, bones.diffuse.height);
+        bool order = true, unit = true;
+        for (std::size_t i = 0; i < model.materials.size(); ++i) order &= model.materials[i].name == std::string("Retail_") + viewer::hom::kBoneParts[i];
+        for (const auto& v : model.vertices) {
+            float bz;
+            std::memcpy(&bz, v.tangent_frame, sizeof bz);
+            const float n[3]{v.normal[1] * bz - v.normal[2] * v.decal_uv[1], v.normal[2] * v.decal_uv[0] - v.normal[0] * bz, v.normal[0] * v.decal_uv[1] - v.normal[1] * v.decal_uv[0]};
+            unit &= std::fabs(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.f) < 0.05f;
+        }
+        check(order && model.materials.size() == viewer::hom::kBoneParts.size(), "one material per bone part, in order");
+        check(unit, "every bone vertex has a normal");
     }
     check(bonus.heavy_landing_damage(0.f) >= 0.f && bonus.toe_scale() > 0.f, "heavy landing curve and toe scale");
     if (failures == 0) std::puts("hom bail: all passed");

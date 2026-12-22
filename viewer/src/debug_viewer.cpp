@@ -809,6 +809,70 @@ struct DebugViewer::Impl {
     // ==== cheat codes ==== zombie mode's grade (set_zombie_look): post_fx / colour_matrix_zombiemode (near, far), when the database has it
     std::optional<std::array<ColourInputs, 2>> zombie_colour;
     bool zombie_look = false, zombie_look_logged = false;
+    // ==== Hall of Meat ==== (set_hom_bail) post_fx / colour_matrix_hall_of_meat (near, far) and hom_slomo_effect's f_Hom_Params /
+    // f_Hom_Vig_Params, when the database has them
+    std::optional<HomBail> hom_bail;
+    std::optional<std::array<ColourInputs, 2>> hom_colour;
+    std::array<std::array<float, 4>, 2> hom_uber{};
+    // the bones x-ray (set_hom_skeleton): the bones' model, each of its joints' index in the shown character, and this frame's triangles
+    std::shared_ptr<const assets::SkaterModel> hom_skeleton;
+    std::uint32_t hom_skeleton_texture = ~0u;
+    std::vector<std::string> hom_joints_of; // the character joints hom_joint_map was made for
+    std::vector<std::int32_t> hom_joint_map;
+    std::vector<assets::SkateVertex> hom_skinned;
+    std::vector<BoneVertex> hom_bone_vertices;
+    std::vector<std::uint32_t> hom_bone_indices;
+    void pose_hom_bones() {
+        hom_bone_vertices.clear();
+        hom_bone_indices.clear();
+        if (!hom_bail || !hom_skeleton || !character || !character->skin || character_poses.empty()) return;
+        const auto& bones = *hom_skeleton;
+        const auto& live = character->skin->joint_names;
+        const auto& poses = character_poses;
+        if (hom_joint_map.size() != bones.skin->joint_names.size() || hom_joints_of != live) {
+            hom_joints_of = live;
+            const auto find = [&](const std::string& name) {
+                const auto at = std::find_if(live.begin(), live.end(), [&](const std::string& n) { return _stricmp(n.c_str(), name.c_str()) == 0; });
+                return at == live.end() ? -1 : static_cast<std::int32_t>(at - live.begin());
+            };
+            hom_joint_map.assign(bones.skin->joint_names.size(), -1);
+            std::size_t missing = 0;
+            float bind_difference = 0.f; // the bones and the skater are parts of one rig: 0
+            for (std::size_t j = 0; j < hom_joint_map.size(); ++j) {
+                for (std::int32_t k = static_cast<std::int32_t>(j); k >= 0 && hom_joint_map[j] < 0; k = bones.skin->joint_parents[static_cast<std::size_t>(k)])
+                    hom_joint_map[j] = find(bones.skin->joint_names[static_cast<std::size_t>(k)]); // else its nearest ancestor's
+                if (hom_joint_map[j] < 0) { ++missing; hom_joint_map[j] = std::max(0, find("Hips")); }
+                else if (const auto at = static_cast<std::size_t>(hom_joint_map[j]); at < character->skin->inverse_bind.size() && live[at] == bones.skin->joint_names[j])
+                    for (std::size_t i = 0; i < 16; ++i) bind_difference = std::max(bind_difference, std::abs(character->skin->inverse_bind[at][i] - bones.skin->inverse_bind[j][i]));
+            }
+            std::cout << "HOM bones x-ray: " << hom_joint_map.size() << " joints, " << missing << " not on this skater, bind difference " << bind_difference << '\n';
+        }
+        std::vector<Mat4> joints(hom_joint_map.size());
+        for (std::size_t j = 0; j < joints.size(); ++j) {
+            const auto at = static_cast<std::size_t>(hom_joint_map[j]);
+            if (at >= poses.size()) return;
+            joints[j] = poses[at];
+        }
+        hom_skinned.resize(bones.vertices.size());
+        skin_character_vertices_into(bones, joints, hom_skinned);
+        const auto colour_of = [&](std::uint32_t material) -> const std::optional<std::array<float, 3>>* {
+            return material - 1 < hom_bail->bones.size() && hom_bail->bones[material - 1] ? &hom_bail->bones[material - 1] : nullptr;
+        };
+        for (std::size_t i = 0; i + 2 < bones.indices.size(); i += 3)
+            if (colour_of(bones.vertices[bones.indices[i]].material))
+                hom_bone_indices.insert(hom_bone_indices.end(), bones.indices.begin() + static_cast<std::ptrdiff_t>(i), bones.indices.begin() + static_cast<std::ptrdiff_t>(i + 3));
+        if (hom_bone_indices.empty()) return;
+        hom_bone_vertices.resize(hom_skinned.size());
+        for (std::size_t i = 0; i < hom_skinned.size(); ++i) {
+            const auto& v = hom_skinned[i];
+            float bz;
+            std::memcpy(&bz, v.tangent_frame, sizeof bz);
+            const Vec3 n = cross({v.normal[0], v.normal[1], v.normal[2]}, {v.decal_uv[0], v.decal_uv[1], bz}); // native frames: T x B
+            const auto* c = colour_of(v.material);
+            const auto rgb = c ? **c : std::array<float, 3>{};
+            hom_bone_vertices[i] = {{v.position[0], v.position[1], v.position[2]}, {n.x, n.y, n.z}, {v.uv[0], v.uv[1]}, {rgb[0], rgb[1], rgb[2]}};
+        }
+    }
     // ApplyFX_NEW 0x827F13D8 (the port's re-expression; see load_park_postfx): contrast c, midpoint m, saturation s, add b, modulate k.
     static void apply_fx(float c, float m, float s, std::array<float, 4> b, std::array<float, 4> k, std::array<float, 4>* rows) {
         const float sat[3][3] = {{0.3f + 0.7f * s, 0.6f * (1.f - s), 0.1f * (1.f - s)},
@@ -2294,6 +2358,7 @@ struct DebugViewer::Impl {
         auto& pp = params.park_postfx;
         pp = {};
         zombie_colour.reset();
+        hom_colour.reset();
         char fast_uber[4]{};
         if (GetEnvironmentVariableA("SKATE3_FAST_UBER", fast_uber, sizeof fast_uber) && fast_uber[0] && fast_uber[0] != '0') { // HOST A / B: set 21 everywhere
             std::cout << "PARK_POSTFX off: SKATE3_FAST_UBER (comparison)\n";
@@ -2334,6 +2399,20 @@ struct DebugViewer::Impl {
                     {read(zombie, 0xF7B10B6E4ABB612Cull, 1)[0], read(zombie, 0xAB5872D5385F99B2ull, 1)[0], read(zombie, 0xAB72F15930ED87F1ull, 1)[0],
                      read(zombie, 0x81713A2D07544613ull, 3), read(zombie, 0x671BA9AB8E163C3Bull, 3)}}};
             } catch (const std::exception&) { zombie_colour.reset(); }
+            // ==== Hall of Meat ==== (VisualFX_Animation 0x827F5450, RECOVERED: research/HOM_BAIL_VISUALS.md). Retail: multiply
+            // (1, 1, 1.2), contrast 1, no add. The saturation is not the collection's 0.5 but the slow motion's, which only ever moves
+            // off 1 in Air.MegaParkAirBugFix's game-time slow motion; that ends as the bail's camera begins, so it stays 1.
+            const auto* hom = db.find_collection("post_fx", "colour_matrix_hall_of_meat");
+            if (const auto* slomo = db.find_collection("post_fx", "hom_slomo_effect"); hom && slomo) try {
+                hom_colour = std::array<ColourInputs, 2>{{
+                    {read(hom, 0x297A6D21445AE451ull, 1)[0], read(hom, 0xF50A2257B30758CAull, 1)[0], 1.f,
+                     read(hom, 0x04394C39632A1F2Dull, 3), read(hom, 0x5F75DF46F653CE96ull, 3)},
+                    {read(hom, 0xF7B10B6E4ABB612Cull, 1)[0], read(hom, 0xAB5872D5385F99B2ull, 1)[0], 1.f,
+                     read(hom, 0x81713A2D07544613ull, 3), read(hom, 0x671BA9AB8E163C3Bull, 3)}}};
+                hom_uber[0] = {1.f, read(slomo, 0xC32276E6BCA1684Cull, 1)[0], read(slomo, 0xF5769EB3FD15A4AFull, 1)[0], read(slomo, 0xF89A4B81C61AC6CBull, 1)[0]};
+                const auto edge = read(slomo, 0xCACFCE165EDACE5Bull, 3);
+                hom_uber[1] = {edge[0], edge[1], edge[2], read(slomo, 0x455DC39701EFE688ull, 1)[0]};
+            } catch (const std::exception&) { hom_colour.reset(); }
             apply_fx(colour_defaults[0].c, colour_defaults[0].m, colour_defaults[0].s, colour_defaults[0].b, colour_defaults[0].k, &v[7]);
             std::array<float, 4> far_rows[3];
             apply_fx(colour_defaults[1].c, colour_defaults[1].m, colour_defaults[1].s, colour_defaults[1].b, colour_defaults[1].k, far_rows);
@@ -2634,6 +2713,10 @@ struct DebugViewer::Impl {
             params.ribbon_batches = merged_ribbon_batches;
         }
         params.park_gizmo = park_gizmo;
+        pose_hom_bones(); // ==== Hall of Meat ====
+        params.bones = hom_bone_vertices;
+        params.bone_indices = hom_bone_indices;
+        params.bone_texture = hom_skeleton_texture;
         params.ribbon_splines = ribbon_splines;
         params.park_labels = park_labels;
         params.screen_blur = screen_blur;
@@ -3045,7 +3128,27 @@ struct DebugViewer::Impl {
         // ==== cheat codes ==== zombie mode's picture (set_zombie_look): the Replay Editor's pass list with the zombie grade's rows,
         // near (7..9) and far (10..12), in place of the default grade's. Not over a skater photo or the Replay Editor's own look,
         // and not while the Kill It grade runs (VisualFX_Animation 0x827F5450 tests Kill It before the zombie bit).
-        if (zombie_look && !photo_frame && !photo_params && params.killed_it_mix <= 0.f) {
+        // ==== Hall of Meat ==== the bail's picture (set_hom_bail): the same pass list (post-effect set 0x193E) with the grade's rows blended
+        // in from the default ones by the effect, the edge pinch and the red edge flash. 0x193E replaces the zombie set.
+        const bool hom_picture = hom_bail && hom_colour && params.park_postfx.loaded && !photo_frame && params.killed_it_mix <= 0.f;
+        if (hom_picture) {
+            auto& q = photo_params ? *photo_params : photo_params.emplace(params); // a copy: `params` persists
+            q.ice_postfx = true;
+            for (std::size_t side = 0; side < 2; ++side) {
+                const auto& in = (*hom_colour)[side];
+                std::array<float, 4> rows[3];
+                apply_fx(in.c, in.m, in.s, in.b, in.k, rows);
+                for (std::size_t r = 0; r < 3; ++r)
+                    for (std::size_t i = 0; i < 4; ++i) {
+                        float& v = q.park_postfx.visualfx[7 + 3 * side + r][i];
+                        v += (rows[r][i] - v) * hom_bail->effect;
+                    }
+            }
+            q.park_postfx.uber[0] = hom_uber[0];
+            q.park_postfx.uber[0][3] += hom_bail->flash;
+            q.park_postfx.uber[1] = hom_uber[1];
+        }
+        if (zombie_look && !hom_picture && !photo_frame && !photo_params && params.killed_it_mix <= 0.f) {
             if (zombie_colour && params.park_postfx.loaded) {
                 auto& q = photo_params.emplace(params); // a copy: `params` persists
                 q.ice_postfx = true;
@@ -3491,6 +3594,13 @@ void DebugViewer::set_photo_frame(std::optional<PhotoFrame> photo) { impl_->phot
 void DebugViewer::set_replay_look(std::optional<ReplayLook> look) { impl_->replay_look = std::move(look); } // ==== replay-camera-menu ====
 void DebugViewer::set_cameraman(bool on) { impl_->cameraman = on; } // ==== cameraman ====
 void DebugViewer::set_zombie_look(bool on) { impl_->zombie_look = on; } // ==== cheat codes ====
+void DebugViewer::set_hom_bail(std::optional<HomBail> bail) { impl_->hom_bail = std::move(bail); } // ==== Hall of Meat ====
+void DebugViewer::set_hom_skeleton(std::shared_ptr<const assets::SkaterModel> model, std::uint32_t texture) {
+    if (model && (!model->skin || !model->native_frames)) throw std::invalid_argument("Hall of Meat bones without a native skin");
+    impl_->hom_skeleton = std::move(model);
+    impl_->hom_skeleton_texture = texture;
+    impl_->hom_joint_map.clear();
+}
 void DebugViewer::set_presentation_held(bool held) { impl_->presentation_held = held; }
 float DebugViewer::render_aspect() const { impl_->join_render();
     const auto e = impl_->renderer->render_extent();

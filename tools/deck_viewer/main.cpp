@@ -32,6 +32,7 @@
 #include "score_feed.hpp"
 #include "stats_feed.hpp"
 #include "hom_bail.hpp"
+#include "hom_visuals.hpp"
 #include "sim_rate.hpp" // ==== camera ==== TU3's game clock rate (the Low graph's slow motion)
 #include "retail_tu3.hpp"
 #include "skate3/anim/pose_math.hpp"
@@ -4506,6 +4507,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         else std::cout<<"PARTICLES texture "<<d->texture<<" ("<<d->name<<", type "<<t<<") is not in particletextures.rx2: not drawn (PROVISIONAL, TU3 draws its missing-texture asset)\n";}
                     std::cout<<"PARTICLES textures: "<<loaded<<" from miscboot.big particletextures.rx2\n";}
             }catch(const std::exception& e){std::cout<<"PARTICLES textures unavailable: "<<e.what()<<'\n';}
+            viewer.set_hom_skeleton(nullptr,~0u);
+            if(menu&&options.game_big_dir)try{ // ==== Hall of Meat ==== the bones of the x-ray (hom_visuals.hpp), read once
+                static std::optional<viewer::hom::Skeleton> hom_bones;
+                if(!hom_bones){const auto began=std::chrono::steady_clock::now();const auto big=marquee_big_path(options.game_big_dir);
+                    if(big.empty())throw std::runtime_error("no content/marquee.big");
+                    hom_bones=viewer::hom::load_skeleton(big);
+                    std::cout<<"HOM bones x-ray: "<<viewer::hom::kBoneParts.size()<<" parts, "<<hom_bones->model->vertices.size()<<" vertices, "<<hom_bones->model->indices.size()/3
+                             <<" triangles in "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count()<<" ms\n";}
+                viewer.set_hom_skeleton(hom_bones->model,menu->add_texture(assets::SkateTexture(hom_bones->diffuse)));
+            }catch(const std::exception& e){std::cout<<"HOM bones x-ray unavailable: "<<e.what()<<'\n';}
             if(options.game_big_dir&&lw_system)try{ // ==== peds ==== ChaseArrowMan's four arrows (825D6EC0: arrow_warn / arrow_chase / arrow_tired /
                 // arrow_giveup .Texture), the retail fedynamic.big's arrow_*.rx2, read in place
                 const assets::BigArchive fe(*options.game_big_dir/"fedynamic.big");
@@ -5130,6 +5141,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         if (options.game_big_dir) {
             try { hom_bonus = viewer::hom::BailBonus::load(*options.game_big_dir / "db.big"); }
             catch (const std::exception& error) { std::cerr << "HoM bail bonus unavailable: " << error.what() << '\n'; }
+        }
+        std::optional<viewer::hom::BailVisuals> hom_visuals; // its screen effect and bones x-ray (hom_visuals.hpp)
+        if (options.game_big_dir) {
+            try { hom_visuals = viewer::hom::BailVisuals::load(*options.game_big_dir / "db.big"); }
+            catch (const std::exception& error) { std::cerr << "HoM bail visuals unavailable: " << error.what() << '\n'; }
         }
         struct HomWipe { std::uint64_t tick = ~0ull; bool over = false, countdown = false, teleport = false; float response = 0.f; std::optional<bool> airborne; } hom_wipe;
         std::array<float,2> hom_gesture{}; // PhysOut Trick wipeout gesture X / Y of the latest tick (Processed2916 / 2920), the body tweaks' input
@@ -9064,17 +9080,24 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         hom_bonus->update(hf);
                         if(hom_bonus->wiping())if(const auto bail=stats_feed.bail_result())hom_bonus->bones(bail->levels);
                         // the external-input word's bit 4 (8275F430): 0 in the front end; 0xFFFFFFF7 with a main challenge whose
-                        // ChallengeHOMManager +0x2C is set (Party Play's Hall of Meat); else the Game Settings "Hall of Meat mode"
+                        // ChallengeHOMManager +0x2C is set (every Hall of Meat challenge, 0x82568EE0: career, Party Play); else the Game
+                        // Settings "Hall of Meat mode"
                         // (profile +0xB8): 0xFFFFF7F7 out of challenges (INFERRED here: no career challenge running), 0x1C0 otherwise
                         bool bit4=false;
                         if(!menu->active()){
 #if defined(SKATE3_HAS_MISSIONS)
                             if(party&&party->running())bit4=party->context().hom_visuals;else
 #endif
-                            bit4=menu->game_settings().hom_mode==1&&!(mission_host&&mission_host->active_mission());} // HOST: a career challenge = 0x1C0
+                            {const auto* running=mission_host?mission_host->active_mission():nullptr; // HOST: a career challenge = 0x1C0
+                             bit4=running?running->family=="hall_of_meats":menu->game_settings().hom_mode==1;}}
                         const bool slowmo=bit4&&hom_bonus->broken_bone_slowmo();
                         if(slowmo&&!hom_camera_slowmo)std::cout<<"HOM broken-bone slow motion (camera WipeOut.SlowMo, shake) at tick "<<lab.ticks()<<'\n';
                         hom_camera_slowmo=slowmo;
+                        if(hom_visuals){const auto bail=hom_bonus->wiping()?stats_feed.bail_result():std::nullopt;const bool was=hom_visuals->on();
+                            hom_visuals->tick(bit4&&bail,bail?static_cast<float>(bail->score+hom_bonus->bonus()):0.f,hom_bonus->seconds(),hom_bonus->broken_bone_slowmo(),
+                                              bail?bail->levels:decltype(bail->levels){});
+                            if(const auto cue=hom_visuals->sound())menu->queue_fe_sound(*cue);
+                            if(was!=hom_visuals->on())std::cout<<"HOM bail visuals "<<(was?"off":"on")<<" at tick "<<lab.ticks()<<'\n';}
                     }
                     { // TU3's trick display update 82666BC0: when the sequence multiplier changes it posts UpdateMultiplier to the
                       // movie and, on reaching exactly x2 or x3, plays fe multiplyer_2 (1A67C3E0'088AC43D) / multiplyer_3
@@ -15581,6 +15604,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(reset_since_snapshot)capture_previous();
             const float alpha=held||!interpolate_poses?1.f:static_cast<float>(std::clamp(accumulator/step,0.0,1.0));
             presentation_ticks+=static_cast<std::uint32_t>(steps);
+            // ==== Hall of Meat ==== the bail's picture and hurt bones (hom_visuals.hpp), never behind a menu
+            if(hom_visuals&&hom_visuals->on()&&menu&&!menu->active()){
+                viewer::DebugViewer::HomBail bail{hom_visuals->effect(),hom_visuals->flash(),{}};
+                // characters_marquee 0x10263E0D8F17DDA2 (R): the two costumes that never show bones
+                if(const auto recipe=session.active?session.recipe:character_model.stem().string();recipe!="steak"&&recipe!="dr_pepper")
+                    bail.bones.assign(hom_visuals->bones().begin(),hom_visuals->bones().end());
+                viewer.set_hom_bail(std::move(bail));
+            }else viewer.set_hom_bail(std::nullopt);
             viewer.set_presentation_clock(presentation_ticks,alpha); // TU3 WorldPresentation::Update 0x82791628 steps g_fAnimationTime by its change
             const auto deck_index=lab.full_board()?6u:0u;const auto& previous_deck=previous_board[deck_index];
             std::optional<FreeFlyCamera> frame_camera; // ==== replay editor ==== this frame's gameplay camera, recorded
