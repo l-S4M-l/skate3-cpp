@@ -51,7 +51,10 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::vector<HintObjective> hints;                // S3MIS020: hint callbacks (ECAEB8E619A68AF3)
     // S3MIS020: FailureObjectives (40D40861DD9A6CC6): inline handlers; `text` = the failure HAL id (slot 12), often empty.
     struct Failure { std::string name, source, text; };
-    std::vector<Failure> failures; };
+    std::vector<Failure> failures;
+    // RECOVERED: its evaluation triggers (tObjectiveTriggers D4965ED3BD43EC44, matched byte by byte in TU3 0x82C6FBB8) are the
+    // completed sequence alone (byte 1). Run-time catalogue only, not serialized.
+    bool on_sequence_complete{}; };
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
@@ -131,7 +134,7 @@ struct Mission {
     // field 9233A3E52805D3FC).
     std::vector<std::uint64_t> lot_activity_keys;
     std::uint64_t lot_parent_key{};
-    // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups),
+    // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups, Dominations),
     // not an ObjectivesOwned group: only the retail graph can run such a challenge.
     bool graph_group{};
     // ==== career story ==== an Own the Spot's OTSTriggerBoundary (C2A054ABF59E414C): the trigger volume whose first visit
