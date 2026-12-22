@@ -392,7 +392,28 @@ void Progression::bind() {
     });
     forward("SignUp", "SetAutoSignUp");
     forward("SkateFeed", "SendMessage");
-    forward("Teleport", "TeleportLocalToWorld");
+    // Teleport.TeleportLocalToWorld(location, world name, true) 0x82D5C948: the location is a name or a tLocationID (its first
+    // word points to the name).
+    runtime_.bind("Teleport", "TeleportLocalToWorld", [this](Call& call) {
+        auto request = make_request("Teleport.TeleportLocalToWorld", call);
+        if (const auto* location = call.pointer(1)) {
+            const auto element = runtime_.element(location);
+            if (const auto at = be32(element.bytes, 0); at && at < element.heap.size()) {
+                const auto text = element.heap.subspan(at);
+                request.args[0] = std::string(text.begin(), std::find(text.begin(), text.end(), std::uint8_t{0}));
+            }
+        }
+        host().request(request);
+        return 0;
+    });
+    // Attrib.ClassName.challenges and Attrib.RefSpec(class key, record name) 0x82649118, which TU3 adds for the progression graphs
+    // (0x827CF370). The Yes of "leave the school?" (tut_sksc_basic, public_school) looks the next challenge up with them; without
+    // them the graph stopped in an error, and with it every later one.
+    runtime_.bind_enum("Attrib", "ClassName", {{"challenges", U64{assets::attrib_hash64("challenges")}}});
+    runtime_.bind("Attrib", "RefSpec", [this](Call& call) {
+        const auto found = call.u64(1) == assets::attrib_hash64("challenges") ? find_challenge(db_, call.string(2)) : std::nullopt;
+        return found ? call.push_ref(found->definition) : call.push(std::monostate{});
+    });
 }
 
 } // namespace skate3::challenge

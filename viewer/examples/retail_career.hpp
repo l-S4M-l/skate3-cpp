@@ -272,6 +272,12 @@ public:
             std::cout << "CAREER popup " << (yes_no ? "yes / no: " : "Skate 101: ") << text(0) << " | " << text(1) << std::endl;
             return;
         }
+        if (r.name == "Teleport.TeleportLocalToWorld") { // the Yes of "leave the school?": as an Events type 8 teleport
+            event_movies_.push_back("tp:" + text(0) + "|" + text(1));
+            held_ = true; // (nothing else brings the Continue tail back after the popup)
+            std::cout << "CAREER teleport to " << text(0) << " in " << text(1) << " (Teleport.TeleportLocalToWorld)" << std::endl;
+            return;
+        }
         if (r.name == "SignUp.SetAutoSignUp") {
             auto_signup_ = text(0);
             std::cout << "CAREER auto sign-up " << *auto_signup_ << " (SignUp.SetAutoSignUp)" << std::endl;
