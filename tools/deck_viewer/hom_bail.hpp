@@ -12,8 +12,8 @@
 //    until the skeleton's wipeout is over; the response strength (Skeleton+580) adds up.
 // Curves: scoring_wipeouts/default PointNegGraphData8 at layout +2100 .. +2980, 80 bytes apart (the field hashes below).
 // Body tweaks (UpdateBodyTweaks 82DAD728 in 82DAECB8, the run-up 82DAD528) and the heavy landing curve (82DADB48: the feet's damage, which
-// main.cpp gives assets::BailDamage) since 2026-11-17 (research/PARTY_PLAY.md section 19). PROVISIONAL 0: the car / pedestrian / DMO
-// scorers (the port has no wipeout entity contacts), and with them the entity hits in tweak 2 (+2168).
+// main.cpp gives assets::BailDamage) since 2026-11-17 (research/PARTY_PLAY.md section 19). The car / pedestrian / DMO scorers 82DAF948 /
+// 82DAFBC0 / 82DAFFA0, and with them the entity hits in tweak 2 (+2168), since 2026-12-22 (their points: hom_entities.hpp).
 // INFERRED: the hips frame's columns (pose part 23's x / y / z axes) stand for TU3's Skeleton +96 / +48 / +80 (the summed rotation
 // measures each axis once either way); the COM velocity is the score input's damped one.
 
@@ -36,6 +36,10 @@ namespace skate3::viewer::hom {
 
 using V3 = std::array<float, 3>;
 
+// A person, car or movable object the skater's body touches (the external input's mCollidingWithSkater), with what it is worth.
+enum class Entity { pedestrian, vehicle, object };
+struct Touch { Entity kind = Entity::pedestrian; std::uint64_t id = 0; std::uint32_t points = 0; };
+
 struct Frame {
     scoring::FilteredState filtered = scoring::FilteredState::other;
     bool air_locked = false;            // PhysOut_Air +452 (use air reckoning)
@@ -48,6 +52,7 @@ struct Frame {
     std::array<V3, 3> hips{};           // the hips frame's axes (columns 0, 1, 2 of TU3's matrix)
     std::optional<bool> bones_airborne; // in a wipeout: no bone on the world with normal.y > 0.33 (nullopt: no contact data)
     std::array<float, 2> gesture{};     // PhysOut Trick wipeout gesture X / Y (Processed2916 / 2920, WipeoutGestureStickX / Y)
+    std::vector<Touch> touches;         // this tick's
 };
 
 // The five metric / bonus pairs hud2/homscoring shows (HOM_GetBonusData / HOM_GetBonusScores; the movie's SetupBailSpeedMetric /
@@ -134,11 +139,14 @@ public:
     std::uint32_t body_tweak_score() const { return body_tweak_score_; }
     int current_tweak() const { return tweak_valid_ ? current_tweak_ : -1; } // OutputBailData's current body tweak
 
-    // the bonus sum 82DADA30 (no entity scorers: PROVISIONAL 0)
+    float moving_seconds() const { return static_cast<float>(moving_frames_) * kDt; } // OutputBailData +1252
+    int hits(Entity kind) const { return static_cast<int>(victims_[static_cast<std::size_t>(kind)].size()); } // this bail's, each one once
+
+    // the bonus sum 82DADA30
     std::uint32_t bonus() const {
         const std::uint32_t duration = score(curve(2980, static_cast<float>(moving_frames_) * kDt));
         return run_up_score() + max_rotation_score_ + bail_speed_score_ + current_.height_score + current_.time_score + total_.height_score +
-               total_.time_score + score(curve(2180, response_sum_)) + duration;
+               total_.time_score + score(curve(2180, response_sum_)) + duration + entity_score_;
     }
     Metrics metrics() const {
         Metrics m;
@@ -206,6 +214,8 @@ private:
         apex_ = start_ = {};
         broken_hold_ = 0; previous_levels_.fill(assets::BailDamageLevel::none);
         for (auto* t : {&pitch_, &yaw_, &roll_}) t->reset(f.hips);
+        for (auto& v : victims_) v.clear();
+        entity_score_ = 0;
         tweak_max_time_ = tweak_time_ = tweak_rotation_ = {}; tweak_entity_score_ = 0; previous_tweak_ = -1; last_rotation_ = banked_;
         current_tweak_ = -1; tweak_valid_ = just_tweaked_ = false; tweak_frames_ = 0; body_tweak_score_ = current_tweak_score_ = num_tweaks_ = 0;
     }
@@ -287,7 +297,16 @@ private:
         current_ = Drop{};
         tweak_valid_ = just_tweaked_ = false; tweak_frames_ = 0; previous_tweak_ = current_tweak_; current_tweak_ = -1; last_rotation_ = banked_;
     }
-    // 82DAD528: the entity hits in tweak 2 (+2340; PROVISIONAL 0 without entity scorers), tweak 1's hold time (+2100), tweaks 3 and 0
+    // 82DAF948 / 82DAFBC0 / 82DAFFA0: each victim once a bail, at most 8 of a kind (82DAF820); 82DAF3D8: hits while in tweak 2 count for it (an
+    // object worth nothing is no hit there)
+    void hit(const Touch& t) {
+        auto& of_kind = victims_[static_cast<std::size_t>(t.kind)];
+        if (of_kind.size() >= 8 || std::find(of_kind.begin(), of_kind.end(), t.id) != of_kind.end()) return;
+        of_kind.push_back(t.id);
+        entity_score_ += t.points;
+        if ((current_tweak_ == 2 || previous_tweak_ == 2) && (t.kind != Entity::object || t.points != 0)) ++tweak_entity_score_;
+    }
+    // 82DAD528: the entity hits in tweak 2 (+2340), tweak 1's hold time (+2100), tweaks 3 and 0
     // in whole spins (+2740 / +2660) and the body tweak points
     std::uint32_t run_up_score() const {
         const auto spins = [](float a) { return std::floor((a + 90.f) * std::bit_cast<float>(0x3B360B61u)); };
@@ -300,6 +319,7 @@ private:
         airborne_ = f.bones_airborne.value_or(false);
         if (!was_airborne && airborne_) start_drop(f);
         else if (was_airborne && !airborne_) { air_drop(f); end_air(); }
+        for (const auto& t : f.touches) hit(t);
         if (airborne_) air_drop(f);
         bank_rotation(f, f.air_locked || f.skeleton_over);
         rotation_scores();
@@ -340,7 +360,8 @@ private:
     // +2100 last rotation, +2120 / +2136 / +2152 per tweak longest hold / total hold / rotation, +2168 tweak-2 entity hits, +2176 previous
     float last_rotation_ = 0.f;
     std::array<float, 4> tweak_max_time_{}, tweak_time_{}, tweak_rotation_{};
-    std::uint32_t tweak_entity_score_ = 0;
+    std::uint32_t tweak_entity_score_ = 0, entity_score_ = 0;
+    std::array<std::vector<std::uint64_t>, 3> victims_; // by Entity
     int previous_tweak_ = -1, current_tweak_ = -1;
     bool tweak_valid_ = false, just_tweaked_ = false;
     std::uint32_t tweak_frames_ = 0, body_tweak_score_ = 0, current_tweak_score_ = 0, num_tweaks_ = 0;

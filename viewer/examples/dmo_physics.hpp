@@ -181,6 +181,7 @@ struct Shape {
     rs::ContactMaterialWords material{};
     std::uint32_t group = 12; // collision group (14 below 5.5 kg)
     std::string characteristics;
+    std::uint64_t characteristics_key = 0; // ==== Hall of Meat ==== what a bail into it is worth (hom_entities.hpp)
     std::size_t mesh_bounds = 0;
 };
 inline V3 mul(const M3& m, const V3& v) { return {m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]}; }
@@ -252,6 +253,7 @@ inline std::optional<Shape> make_shape(const sa::DropperObject& o, const sa::Att
             res = characteristic(*db, *c, 0x5CCD5998E03C299Bull, res);
             const auto n = db->name(c->key);
             s.characteristics = n.empty() ? "?" : n;
+            s.characteristics_key = c->key;
         }
     s.material = {uw(mus), uw(mud), uw(res)};
     s.group = s.mass >= 5.5f ? 12u : 14u;
@@ -347,6 +349,7 @@ struct Body {
     sa::ParkRows spawn{};
     std::uint32_t ticks{};
     std::size_t contacts{}, triangles{};
+    bool skater_touched{}; // ==== Hall of Meat ==== the skater's body (not the board alone) met it on this step
     bool conjugate{}; // the kernel's quaternion -> basis convention (checked once at add)
     std::uint64_t wakes{};
     std::uint64_t moves{}; // the steps that moved the body (DynamicUpdate or a reset): the host puts its line-query triangles there
@@ -752,6 +755,7 @@ inline rs::DeckLab::PoolContacts generate(const skate3::CollisionWorld& world, s
         bodies[i].body[7] = base + static_cast<std::uint32_t>(i);
         inputs.push_back({bodies[i].body, base + static_cast<std::uint32_t>(i)});
         bodies[i].contacts = 0;
+        bodies[i].skater_touched = false;
     }
     static const long rows_trace = [] { char* e = nullptr; std::size_t len = 0; long v = 0; if (_dupenv_s(&e, &len, "SKATE3_DMO_ROWS") == 0 && e != nullptr) v = std::atol(e); std::free(e); return v; }(); // diagnostic: the first N rows
     static const long rows_from = [] { char* e = nullptr; std::size_t len = 0; long v = 0; if (_dupenv_s(&e, &len, "SKATE3_DMO_ROWS_FROM") == 0 && e != nullptr) v = std::atol(e); std::free(e); return v; }();
@@ -979,6 +983,7 @@ inline rs::DeckLab::PoolContacts generate(const skate3::CollisionWorld& world, s
                     }
                 }
                 if (wrote && frozen(b)) thaw_list[i] = true;
+                if (wrote && &volumes_of == &assemblies[1].first) b.skater_touched = true;
             }
         }
     }

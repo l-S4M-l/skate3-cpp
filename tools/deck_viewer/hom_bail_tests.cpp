@@ -4,6 +4,7 @@
 // 2500 at 12.5 -> 2150 at 12; drop height (+2580) 750 at 7 m, 1250 at 10.5 -> 1178 at 10 m; airtime (+2500) 750 at 1.5 s, 1250 at
 // 2 s -> 766 at 91 frames; moving duration (+2980) 5000 at 6 s.
 #include "hom_bail.hpp"
+#include "hom_entities.hpp"
 #include "hom_visuals.hpp"
 
 #include <cmath>
@@ -78,6 +79,32 @@ int main(int argc, char** argv) {
         check(tweaks.body_tweak_score() == tweaks.tweak_points(0), "a held tweak scores its points once");
         check(tweaks.current_tweak() >= 0, "the held tweak is current");
         check(tweaks.bonus() >= tweaks.tweak_points(0), "the bonus holds the tweak's points");
+    }
+    { // the people, cars and objects a bail hits (hom_entities.hpp)
+        const auto points = viewer::hom::EntityPoints::load(argv[1]);
+        std::printf("hom bail: %zu recipes with a scoring type; suv_01 %u, fourdoor_sedan_01 %u, a guard %u\n", points.known(), points.vehicle("suv_01"), points.vehicle("fourdoor_sedan_01"),
+                    points.pedestrian("male_securityguard_1"));
+        check(points.pedestrian("female_granny_2") == 1000 && points.pedestrian("male_securityguard_1") == 500 && points.vehicle("suv_01") == 2000 && points.vehicle("fourdoor_sedan_01") == 1500, "what people and cars are worth");
+        check(points.object(assets::attrib_hash64("default")) == 0 && points.object(1) == 1000, "what objects are worth");
+        auto b = viewer::hom::BailBonus::load(argv[1]);
+        viewer::hom::Frame t;
+        t.hips = f.hips;
+        t.filtered = scoring::FilteredState::wipeout;
+        b.update(t);
+        const auto before = b.bonus();
+        using E = viewer::hom::Entity;
+        t.touches = {{E::pedestrian, 1, 1000}, {E::vehicle, 1, 2000}, {E::object, 7, 0}};
+        for (int i = 0; i < 5; ++i) b.update(t);
+        check(b.hits(E::pedestrian) == 1 && b.hits(E::vehicle) == 1 && b.hits(E::object) == 1 && b.bonus() >= before + 3000 && b.bonus() < before + 3600,
+              "each victim counts once a bail");
+        for (std::uint64_t i = 0; i < 12; ++i) { t.touches = {{E::object, 100 + i, 0}}; b.update(t); }
+        check(b.hits(E::object) == 8, "eight of a kind at most");
+        t.filtered = scoring::FilteredState::ground;
+        for (int i = 0; i < 30; ++i) b.update(t);
+        t.filtered = scoring::FilteredState::wipeout;
+        t.touches.clear();
+        b.update(t);
+        check(b.hits(E::object) == 0 && b.hits(E::pedestrian) == 0, "the next bail starts without victims");
     }
     { // the bail's screen effect and bones x-ray (hom_visuals.hpp; research/HOM_BAIL_VISUALS.md)
         auto v = viewer::hom::BailVisuals::load(argv[1]);

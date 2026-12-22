@@ -32,6 +32,7 @@
 #include "score_feed.hpp"
 #include "stats_feed.hpp"
 #include "hom_bail.hpp"
+#include "hom_entities.hpp"
 #include "hom_visuals.hpp"
 #include "sim_rate.hpp" // ==== camera ==== TU3's game clock rate (the Low graph's slow motion)
 #include "retail_tu3.hpp"
@@ -5143,12 +5144,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             try { hom_bonus = viewer::hom::BailBonus::load(*options.game_big_dir / "db.big"); }
             catch (const std::exception& error) { std::cerr << "HoM bail bonus unavailable: " << error.what() << '\n'; }
         }
+        std::optional<viewer::hom::EntityPoints> hom_entities; // ==== Hall of Meat ==== what a person, car or object hit in a bail is worth
+        if (hom_bonus) {
+            try { hom_entities = viewer::hom::EntityPoints::load(*options.game_big_dir / "db.big"); }
+            catch (const std::exception& error) { std::cerr << "HoM entity points unavailable: " << error.what() << '\n'; }
+        }
         std::optional<viewer::hom::BailVisuals> hom_visuals; // its screen effect and bones x-ray (hom_visuals.hpp)
         if (options.game_big_dir) {
             try { hom_visuals = viewer::hom::BailVisuals::load(*options.game_big_dir / "db.big"); }
             catch (const std::exception& error) { std::cerr << "HoM bail visuals unavailable: " << error.what() << '\n'; }
         }
-        struct HomWipe { std::uint64_t tick = ~0ull; bool over = false, countdown = false, teleport = false; float response = 0.f; std::optional<bool> airborne; } hom_wipe;
+        struct HomWipe { std::uint64_t tick = ~0ull; bool over = false, countdown = false, teleport = false; float response = 0.f; std::optional<bool> airborne; std::optional<float> push_off; } hom_wipe;
         std::array<float,2> hom_gesture{}; // PhysOut Trick wipeout gesture X / Y of the latest tick (Processed2916 / 2920), the body tweaks' input
         bool hom_camera_slowmo=false; // the camera subject's IsBrokenBoneSlowMo (Skate 2 port publication.rs: output +200 > 0 and bit 4)
         gs::ScoreFeed score_feed; // TU3 ScoreModule port (research/SCORING_1TO1.md); replaces trick_feed's provisional scoring
@@ -9078,6 +9084,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.ticks()){ // the wipeout fill runs later in the tick: the latest one
                             hf.skeleton_over=hom_wipe.over;hf.response_strength=hom_wipe.response;hf.countdown=hom_wipe.countdown;hf.teleport_requested=hom_wipe.teleport;
                             hf.bones_airborne=hom_wipe.airborne;}
+#if defined(SKATE3_HAS_SKATER_DRIVES)
+                        if(hom_entities){ // ==== Hall of Meat ==== mCollidingWithSkater: the skater's own body on a person, a car or a movable object
+                            const auto& touches=lab.external_touches();
+                            for(std::size_t k=0;lw_system&&k<touches.size()&&k<lw_shape_owners.size();++k)if(touches[k].skater){const auto& owner=lw_shape_owners[k];
+                                if(owner.kind==0)hf.touches.push_back({viewer::hom::Entity::pedestrian,owner.index,hom_entities->pedestrian(lw_system->recipe_of(false,owner.index))});
+                                else if(owner.kind==2)hf.touches.push_back({viewer::hom::Entity::vehicle,owner.index,hom_entities->vehicle(lw_system->recipe_of(true,owner.index))});}
+                            for(const auto& body:dmo_physics::bodies)if(body.skater_touched)
+                                hf.touches.push_back({viewer::hom::Entity::object,body.key,hom_entities->object(body.shape.characteristics_key)});
+                        }
+#endif
                         hom_bonus->update(hf);
                         if(hom_bonus->wiping())if(const auto bail=stats_feed.bail_result())hom_bonus->bones(bail->levels);
                         // the external-input word's bit 4 (8275F430): 0 in the front end; 0xFFFFFFF7 with a main challenge whose
@@ -9659,6 +9675,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     }
                     telemetry.in_air=t.in_air;telemetry.riding_fakie=camera_fakie;
                     if(wipeout)telemetry.wipeout_over=telemetry.wiping_out&&wipeout->state.over; // PhysOut WipeoutOver (Skeleton+599)
+                    if(hom_bonus&&hom_bonus->wiping())if(const auto bail=stats_feed.bail_result()){ // ==== Hall of Meat ==== OutputBailData 82DADC48
+                        auto& out=telemetry.bail;
+                        out.score=static_cast<int>(bail->score+hom_bonus->bonus());out.seconds=hom_bonus->moving_seconds();out.tweak=hom_bonus->current_tweak();
+                        for(std::size_t i=0;i<out.bones.size()&&i<bail->levels.size();++i)out.bones[i]=static_cast<int>(bail->levels[i]);
+                        out.pedestrians=hom_bonus->hits(viewer::hom::Entity::pedestrian);out.vehicles=hom_bonus->hits(viewer::hom::Entity::vehicle);
+                        out.dmos=hom_bonus->hits(viewer::hom::Entity::object);
+                        if(hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.ticks()&&hom_wipe.push_off){out.pushed_off=true;out.push_off_score=*hom_wipe.push_off;}}
                     telemetry.off_board=t.off_board;telemetry.on_ground=t.on_ground;telemetry.grinding=t.grinding;telemetry.manualing=t.manualing;telemetry.nose_manual=t.nose_manual;
                     telemetry.manual_length=t.manual_length;telemetry.manual_time=t.manual_time;telemetry.grind_length=t.grind_length;telemetry.current_spin_degrees=t.current_spin_degrees;
                     telemetry.grind_finished_length=t.grind_finished_length;telemetry.sequence_points=t.sequence_points;
@@ -10323,6 +10346,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                       // contact; INFERRED: a contact this tick = a force above 0)
                         hom_wipe.tick=lab.ticks();hom_wipe.over=w.over_599;hom_wipe.response=w.response_strength_580;
                         hom_wipe.countdown=w.teleport_countdown_68;hom_wipe.teleport=w.request_teleport_69;
+                        hom_wipe.push_off=w.response_change_588; // written on the tick a push-off response ends (Skeleton +605 / +588)
                         bool airborne=true;
                         for(std::size_t i=0;i<25;++i){const std::size_t part=i==23?1u:i==24?23u:i+1u;const auto& c=o.feedback.bones[part];const bool sub=i>=23;
                             if((sub?c.specific_force:c.force)>0.f&&(sub?c.specific_normal:c.normal)[1]>std::bit_cast<float>(0x3EA8F5C3u))airborne=false;}

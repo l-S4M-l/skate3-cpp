@@ -1259,6 +1259,9 @@ public:
     // Vehicle::OnEntityCollision 82C3C150: a skater contact faster than the characteristics' threshold (0.1) zeroes two of the
     // vehicle's floats and sets a flag (INFERRED: it is hit and stops); the vehicle never pushes the skater itself. Here
     // the car stops and starts again by its ordinary acceleration.
+    std::string recipe_of(bool vehicle, std::size_t slot) const { // ==== Hall of Meat ==== who a bail hit (hom_entities.hpp)
+        return vehicle ? (slot < cars_.size() ? cars_[slot].recipe : std::string()) : (slot < peds_.size() ? peds_[slot].recipe : std::string());
+    }
     void vehicle_touched(std::size_t car) {
         if (car >= cars_.size() || !cars_[car].active) return;
         if (cars_[car].speed > 0.f) ++vehicle_hits_;
