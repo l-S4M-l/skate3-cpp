@@ -288,8 +288,8 @@ int main(int argc, char** argv) {
             const auto [strings, histogram] = assets::RetailFrontendFiles(data / "big").language("english");
             const auto english = assets::AptLocalization::parse(strings, histogram); // the names the HUD shows
             std::map<std::string, std::size_t> absent; // names without an ai_characters record: retail loads nobody for them
-            for (const auto* list : {&npcs.competitors, &npcs.online_competitors})
-                for (const auto& c : *list) {
+            for (const auto* those : {&npcs.competitors, &npcs.online_competitors})
+                for (const auto& c : *those) {
                     if (!c.in_retail) {
                         ++absent[c.list + " " + c.ai_record];
                         continue;
@@ -423,8 +423,8 @@ int main(int argc, char** argv) {
                         if (category == "marquee")
                             for (std::size_t j = 0; j < skater.model.skin->joint_names.size(); ++j) {
                                 const auto& bind = skater.model.skin->inverse_bind[j];
-                                const auto& first = skeleton.try_emplace(lower(skater.model.skin->joint_names[j]), bind).first->second;
-                                const float off = std::hypot(bind[12] - first[12], bind[13] - first[13], bind[14] - first[14]);
+                                const auto& common_bind = skeleton.try_emplace(lower(skater.model.skin->joint_names[j]), bind).first->second;
+                                const float off = std::hypot(bind[12] - common_bind[12], bind[13] - common_bind[13], bind[14] - common_bind[14]);
                                 if (off > bones_off) bones_off = off, bone = skater.model.skin->joint_names[j];
                             }
                         build_ms += took;
