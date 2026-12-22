@@ -2245,6 +2245,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool host_feet_deck=false; // ==== hippy ==== --host-feet-deck: Processed2480 bits 10 / 9 (feet in the deck box, 82BF22A0) stay 0
         bool host_surfaces=false,surfaces_trace=false; // ==== surfaces ==== --host-surfaces: physics_surfaces smooth, no surface vote / special-surface publication
         bool host_respawn=false; // ==== respawn ==== --host-respawn: no checkpoint history (702's reply is the viewer's reset spot, the board dropped like T)
+        bool host_marker_teleport_now=false; // ==== pop parity ==== --host-marker-teleport-now: Go To Marker's reply on the hold's own tick (before 2026-12-13)
         bool host_no_partial_request=false; // ==== nate pop ==== --host-no-partial-request: no partial-ragdoll request from the held board (the old HOST behaviour)
         std::uint64_t nate_new_from=0;        // ==== nate pop ==== --nate-new-from N (HOST diagnostic): the two reckoning changes below only from tick N on
         bool host_processed_up=false;         // ==== nate pop ==== --host-processed-up: the board physics reads this tick's reckoning up (no one-tick delay)
@@ -2481,6 +2482,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--host-surfaces"){host_surfaces=true;continue;} // ==== surfaces ==== diagnostic: the old HOST smooth surface
             if(arg=="--surfaces-trace"){surfaces_trace=true;continue;} // ==== surfaces ==== per-tick vote / Processed2540 trace
             if(arg=="--host-respawn"){host_respawn=true;continue;} // ==== respawn ==== diagnostic: no checkpoint history (the old HOST reply)
+            if(arg=="--host-marker-teleport-now"){host_marker_teleport_now=true;continue;} // ==== pop parity ==== diagnostic: the old Go To Marker latency
             if(arg=="--host-no-partial-request"){host_no_partial_request=true;continue;} // ==== nate pop ==== diagnostic: the body never softens when the held board touches down
             if(arg=="--host-landing-root"){host_landing_root=true;continue;}             // ==== nate pop ==== diagnostic: the landing tick's root before the landing's Enter (the body dips for one tick)
             if(arg=="--host-offboard-camera"){host_offboard_camera=true;continue;} // ==== camera ==== diagnostic: the old HOST camera subject
@@ -5976,6 +5978,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // velocity, off board = the effective skeleton root 82BE3650; GetFootForwardWithFakie 82592B68).
         struct MarkerReturn{rsp::Matrix transform=rf::kIdentity;std::uint32_t stance{};bool on_board=true;};
         std::optional<MarkerReturn> marker_return;
+        // ==== pop parity ==== lab.ticks() when a Go To Marker hold fired: TU3 posts Flow::StateMessage_TeleportToPosition, which
+        // reaches Actor::Teleport (SkaterManager::OnCommand 82597A70 case 5, via SendTeleportMsg's sim message 0x8FCDC5E2) one tick
+        // later, so the reply is set on the marker step after the next physics tick. MEASURED: 13 of 13 returns in a real-game
+        // recording reach 702 14 ticks after LB + D-pad up, the port 13 before (research/SESSION_MARKER.md "Return latency").
+        std::optional<std::uint64_t> marker_teleport_fired_at;
         std::optional<MarkerReturn> marker_riding_82591E30,marker_offboard_82591E30; // nullopt without the respawn owner (HOST return)
         bool marker_script_down_held=false; // the scripted pad's D-pad down edge (--script-input replays)
         const auto drop_at=[&](const rsp::Matrix& deck){
@@ -11491,7 +11498,24 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // 500 off board) -> TeleportPlayerNow 82DB8998 (flat deck + 0.1 m, wipeout cooldown 0.4 s, 100); off board Processed2496
         // = 500 -> Player1332 = 3 -> State77 PhysicsRequestsDismount -> 500. That is the respawn reply's route. RECOVERED
         // (research/SESSION_MARKER.md). Second: true when it ran the HOST return (no respawn owner: the T reset at the mark).
+        // SkaterManager::OnCommand 82597A70 case 5: AdjustSpawnPosition's ray, the stance, Actor::Teleport -> Teleporting 702.
+        const auto send_marker_teleport=[&]{
+            auto t=marker_return->transform;
+            const rf::V4 start{t[3][0],t[3][1]+0.75f,t[3][2],0.f},end{start[0],start[1]-500.f,start[2],0.f};
+            if(trajectory_world)if(const auto hit=trajectory_world->thin_line_hit(start,end))t[3]={hit->position[0],hit->position[1]+0.15f,hit->position[2],t[3][3]};
+            graph->request_checkpoint_stance(marker_return->stance);
+            respawn->reply=rsp::Candidate{t,marker_return->stance,!marker_return->on_board,0.f};
+            teleport_reply_pending=true;
+            manual_on_board=marker_return->on_board; // ==== skate3-phys ==== request_manual
+            std::cout<<"MARKER tick "<<lab.ticks()<<" teleport to "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<(marker_return->on_board?" on board":" off board")
+                     <<" stance "<<marker_return->stance<<" (Actor::Teleport -> Teleporting 702)\n";
+        };
         const auto marker_step=[&](bool set,bool use)->std::pair<viewer::marker::SessionMarker::Result,bool>{
+            // ==== pop parity ==== a hold that fired before the last physics tick: its TeleportToPosition message arrives now
+            if(marker_teleport_fired_at&&*marker_teleport_fired_at!=lab.ticks()){
+                marker_teleport_fired_at.reset();
+                if(marker_return&&respawn&&wipeout&&graph&&lab.skater())send_marker_teleport();
+            }
 #if defined(SKATE3_HAS_CHALLENGE)
             bool spawn_mark=false; // ==== career story ==== the challenge start as the marker (AI.RepositionAI repositionMarker)
             if(challenge_bridge){ // ==== career story ==== the running challenge's marker overrides and requests (ChallengeBridge)
@@ -11552,15 +11576,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"MISSION_LEADER respawned at StartLocation (ResetAILinesOnPlayerUseSessionMarker: SpawnAIAtLocation, StartPath after the 1.0 s RestartAIPath timer)"<<'\n';}}
 #endif
             if(marker_return&&respawn&&wipeout&&graph&&lab.skater()){
-                auto t=marker_return->transform;
-                const rf::V4 start{t[3][0],t[3][1]+0.75f,t[3][2],0.f},end{start[0],start[1]-500.f,start[2],0.f};
-                if(trajectory_world)if(const auto hit=trajectory_world->thin_line_hit(start,end))t[3]={hit->position[0],hit->position[1]+0.15f,hit->position[2],t[3][3]};
-                graph->request_checkpoint_stance(marker_return->stance);
-                respawn->reply=rsp::Candidate{t,marker_return->stance,!marker_return->on_board,0.f};
-                teleport_reply_pending=true;
-                manual_on_board=marker_return->on_board; // ==== skate3-phys ==== request_manual
-                std::cout<<"MARKER tick "<<lab.ticks()<<" teleport to "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<(marker_return->on_board?" on board":" off board")
-                         <<" stance "<<marker_return->stance<<" (Actor::Teleport -> Teleporting 702)\n";
+                if(host_marker_teleport_now)send_marker_teleport();
+                else marker_teleport_fired_at=lab.ticks(); // ==== pop parity ==== Actor::Teleport after the next physics tick (the declaration)
                 return {r,false};
             }
             const auto& m=*session_marker.mark(); // HOST: the T reset with the board put back at the marked transform
