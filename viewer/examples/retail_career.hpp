@@ -114,7 +114,7 @@ public:
     std::optional<std::string> pending_auto_signup() const { return auto_signup_; }
     void consume_auto_signup() { auto_signup_.reset(); }
     // ---- The story's presentations, one after the other. TU3's order after a completion (827CF570, 827CD298, 827C5B68): when the
-    // graphs are idle, what they executed (Events.ExecuteEvents), then the reward screens, then what they
+    // graphs are idle, what they executed (Events.ExecuteEvents, Teleport.TeleportLocalToWorld), then the reward screens, then what they
     // deferred (Events.DeferEvents), then the auto sign-up. What is deferred without a completion waits for the next one.
     bool tail_pending() const { return rewards_due_ || !events_.empty(); }
     bool rewards_due() const { return rewards_due_; } // a completion's reward screens have not been shown yet
@@ -292,6 +292,11 @@ public:
         if (r.name == "Unlockables.Unlock") { // (category, item name, category name)
             new_unlocks_.push_back({static_cast<std::uint32_t>(number(0)), text(1)});
             std::cout << "CAREER_UNLOCK " << text(2) << ' ' << text(1) << std::endl;
+            return;
+        }
+        if (r.name == "Teleport.TeleportLocalToWorld") { // (locator, world, on board): "Yes" to leaving Skate School
+            events_.push_back("tp:" + text(0) + "|" + text(1));
+            std::cout << "CAREER_EVENT teleport to " << text(0) << " in " << text(1) << " (Teleport.TeleportLocalToWorld)" << std::endl;
             return;
         }
         if (r.name == "Events.ExecuteEvents" || r.name == "Events.DeferEvents") { // ([id,] "graph/state", then {type, arg1, arg2} per event)

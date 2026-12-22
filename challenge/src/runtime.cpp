@@ -301,6 +301,15 @@ void Runtime::push_attribute(const assets::ChallengeDb::Ref& owner, const assets
 
 Runtime::Element Runtime::element(const void* pointer) const { return impl_->values.element(pointer); }
 
+std::string Runtime::location_name(const void* pointer) const { // its first word is the name's offset
+    const auto found = element(pointer);
+    if (found.bytes.size() < 4) return {};
+    const std::size_t at = std::size_t{found.bytes[0]} << 24 | std::size_t{found.bytes[1]} << 16 | std::size_t{found.bytes[2]} << 8 | found.bytes[3];
+    if (!at || at >= found.heap.size()) return {};
+    const auto from = found.heap.begin() + static_cast<std::ptrdiff_t>(at);
+    return {from, std::find(from, found.heap.end(), std::uint8_t{0})};
+}
+
 // ------------------------------------------------------------------------------------------------------------ graphs
 Template* Runtime::get_template(const assets::ChallengeDb::Ref& graph) {
     if (!graph) return nullptr;
@@ -649,6 +658,18 @@ void Runtime::bind_core() {
         timers_[id] = timer;
         return id;
     };
+    // Attrib.RefSpec(Attrib.ClassName.challenges, name): a challenge's record by its name ("Yes" to leaving Skate School; the only
+    // class a retail script names).
+    const auto challenges = assets::attrib_hash64("challenges");
+    bind_enum("Attrib", "ClassName", {{"challenges", U64{challenges}}});
+    bind("Attrib", "RefSpec", [this, challenges](Call& call) {
+        const auto key = assets::attrib_hash64(call.string(2));
+        assets::ChallengeDb::Ref found;
+        for (const auto& bank : challenge_banks(db_))
+            if ((found = db_.find(bank, challenges, key))) break;
+        impl_->values.push_ref(call.lua(), challenges, key, found);
+        return 1;
+    });
     bind("ChallengeTimer", "AddCountdownTimer", [add_timer](Call& call) { return call.push(add_timer(true, call.number(1), nullptr)); });
     bind("ChallengeTimer", "AddHUDCountdownTimer", [add_timer](Call& call) { return call.push(add_timer(true, call.number(1), call.activity())); });
     bind("ChallengeTimer", "AddCountupTimer", [add_timer](Call& call) { return call.push(add_timer(false, 0.f, call.activity())); });

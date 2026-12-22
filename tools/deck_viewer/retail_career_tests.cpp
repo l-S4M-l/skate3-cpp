@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The career host (viewer/examples/retail_career.hpp) on the retail progression graphs, without the renderer: the order the
-// story's scenes and the reward screens come in.
+// story's scenes and the reward screens come in, and leaving Skate School.
 //
 //   skate3_retail_career_tests <game data folder>
 #include "retail_career.hpp"
@@ -73,6 +73,25 @@ int main(int argc, char** argv) try {
     story->complete("photo_anyw_11", false);
     answer(*story, false);
     check(story->rewards_due() && story->take_event_teleport().has_value() && story->take_event_movie() == "nis:billboard_1", "the billboard comes before the reward screens");
+
+    // ---- "Yes" to leaving Skate School goes to the first opening challenge that is not done, "No" stays
+    const auto school = [&](RetailCareer& career, bool yes) {
+        int asked = answer(career, yes);
+        for (const char* id : {"tut_sksc_01", "tut_sksc_02", "tut_sksc_06", "tut_sksc_03", "tut_sksc_04"}) {
+            career.complete(id, false);
+            asked += answer(career, yes);
+            career.shown_rewards_done();
+        }
+        check(asked == 1, "the last basic lesson asks whether to leave Skate School");
+    };
+    auto leaving = career_of();
+    leaving->begin(std::nullopt);
+    school(*leaving, true);
+    check(leaving->take_event_teleport().has_value() && leaving->pending_auto_signup() == "ftl_univ_02", "Yes leaves for the first story challenge");
+    auto staying = career_of();
+    staying->begin(std::nullopt);
+    school(*staying, false);
+    check(!staying->take_event_teleport(), "No stays in Skate School");
 
     std::puts("retail career tests passed");
     return 0;

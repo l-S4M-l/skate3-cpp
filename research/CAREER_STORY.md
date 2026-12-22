@@ -1750,3 +1750,7 @@ What is deferred without a completion (a graph that runs at load) waits for the 
 * Until this the port played step 3 before step 2.
 * Port: `RetailCareer` keeps two lists (executed / deferred); `tail_pending`, `rewards_due`, `shown_rewards_done`. The main loop's tail takes
   one step per pass and holds the screen black between two steps. HOST: one second of black before it goes on after a world load.
+* **"Yes" to leaving Skate School** (`tut_sksc_basic`, after the last basic lesson: 01, 02, 06, 03, 04) is `Teleport.TeleportLocalToWorld(location,
+  world, true)` 82D5C948 plus `SignUp.SetAutoSignUp`, both of the record `Attrib.RefSpec(Attrib.ClassName.challenges, name)`: the first of
+  the six opening challenges whose flag is false; with none left the start in University. The port had no `Attrib`: the script failed and
+  its graph never ended, so no later unlock, reward scene or sign-up of the story ran again in that session.

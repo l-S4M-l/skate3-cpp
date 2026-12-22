@@ -392,7 +392,13 @@ void Progression::bind() {
     });
     forward("SignUp", "SetAutoSignUp");
     forward("SkateFeed", "SendMessage");
-    forward("Teleport", "TeleportLocalToWorld");
+    // Teleport.TeleportLocalToWorld(location, world, on board) 82D5C948: the location is a name or a challenge's tLocationID.
+    runtime_.bind("Teleport", "TeleportLocalToWorld", [this](Call& call) {
+        auto request = make_request("Teleport.TeleportLocalToWorld", call);
+        if (const auto* location = call.pointer(1)) request.args[0] = runtime_.location_name(location);
+        host().request(request);
+        return 0;
+    });
 }
 
 } // namespace skate3::challenge

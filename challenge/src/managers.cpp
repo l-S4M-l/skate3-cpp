@@ -112,17 +112,9 @@ Request Managers::make_request(std::string_view name, Call& call) const {
 Request Managers::place_request(std::string_view name, Call& call) const {
     auto request = make_request(name, call);
     if (request.args.size() < 2) return request;
-    const auto* pointer = std::get_if<LightPointer>(&request.args[1]); // a tLocationID: its first word is the name's offset
+    const auto* pointer = std::get_if<LightPointer>(&request.args[1]); // a tLocationID
     if (!pointer) return request;
-    std::string location;
-    if (const auto element = runtime_.element(pointer->pointer); element.bytes.size() >= 4) {
-        const std::size_t at = std::size_t{element.bytes[0]} << 24 | std::size_t{element.bytes[1]} << 16 | std::size_t{element.bytes[2]} << 8 | element.bytes[3];
-        if (at && at < element.heap.size()) {
-            const auto from = element.heap.begin() + static_cast<std::ptrdiff_t>(at);
-            location.assign(from, std::find(from, element.heap.end(), std::uint8_t{0}));
-        }
-    }
-    request.args[1] = std::move(location);
+    request.args[1] = runtime_.location_name(pointer->pointer);
     return request;
 }
 

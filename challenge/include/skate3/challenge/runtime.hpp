@@ -196,6 +196,7 @@ public:
     // inside the struct); empty when the pointer is not inside a loaded vault.
     struct Element { std::span<const std::uint8_t> bytes, heap; };
     Element element(const void* pointer) const;
+    std::string location_name(const void* pointer) const; // the name in a tLocationID element ("" when there is none)
 
     struct Impl;
     // internal: called by the Lua trampolines
