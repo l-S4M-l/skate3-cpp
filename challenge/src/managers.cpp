@@ -433,15 +433,12 @@ void Managers::adopt(Activity& activity, missions::ObjectiveRuntime* external) {
     for (const auto& group : groups_)
         if (group->activity == &activity) group->runtime = nullptr; // the old runtime is going away
     runtimes_.erase(&activity);
-    if (external) adopted_[&activity] = external;
-    else adopted_.erase(&activity);
-    if (!external) return;
-    external->close_groups();
-    for (const auto& group : groups_) // a restarted challenge's: the graph resets them (tutorials) or makes new ones
-        if (group->activity == &activity) {
-            attach(*group);
-            if (group->runtime) group->runtime->set_group_evaluation(group->runtime_group, group->evaluate);
-        }
+    if (!external) {
+        adopted_.erase(&activity);
+        return;
+    }
+    adopted_[&activity] = external;
+    external->close_groups(); // until the graph makes its groups
 }
 
 void Managers::sync() {

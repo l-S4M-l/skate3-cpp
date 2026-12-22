@@ -1577,7 +1577,6 @@ public:
         const auto* mission = host_.active_mission();
         if (!mission) return;
         if (running_ && activity_ && id_ == mission->id) {
-            adopt();
             runtime_.restart_main();
             new_attempt();
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;

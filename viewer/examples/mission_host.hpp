@@ -1014,7 +1014,7 @@ public:
     void start_run(const missions::Mission& m){
         restarted_=retail_graph_&&runtime_&&runtime_->mission().id==m.id;
         new_attempt();requests_.clear();testers_.clear();tester_guids_.clear();
-        runtime_=std::make_unique<missions::ObjectiveRuntime>(m);
+        if(!restarted_)runtime_=std::make_unique<missions::ObjectiveRuntime>(m); // (a restart: the graph resets its goals)
         kill_it_replay_=career_completed(m.id)&&!m.killed_it_groups.empty();
         ++accepts_;completed_title_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();
     }
