@@ -110,7 +110,7 @@ target_compile_definitions(skate3_discord_presence_tests PRIVATE UNICODE _UNICOD
 add_test(NAME discord_presence COMMAND skate3_discord_presence_tests)
 # ==== iso playtest ==== the pack on the end of skate 3.exe and its unpacking (playtest_layout.hpp); --where diagnoses a start.
 add_executable(skate3_playtest_layout_tests playtest_layout_tests.cpp)
-target_link_libraries(skate3_playtest_layout_tests PRIVATE skate3_assets)
+target_link_libraries(skate3_playtest_layout_tests PRIVATE skate3_assets skate3_xex)
 target_compile_definitions(skate3_playtest_layout_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 add_test(NAME playtest_layout COMMAND skate3_playtest_layout_tests)
 add_executable(skate3_grind_audio_probe grind_audio_probe.cpp)

@@ -2846,7 +2846,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                  << " and " << retail_update.string() << "); the menus, scoring and music need them\n";
             }
             if (!bytes.empty()) {
-                auto definitions = assets::StatsDefinitions::from_tu3(bytes);
+                // The first table read: an executable that is not Skate 3 + TU3 (a modified default.xex, say) fails here. Say which
+                // files made it instead of only "Stats: truncated TU3 image" (a tester's build 584196, 2026-12-08).
+                assets::StatsDefinitions definitions;
+                try {
+                    definitions = assets::StatsDefinitions::from_tu3(bytes);
+                } catch (const std::exception& e) {
+                    throw std::runtime_error(std::string(e.what()) + "\n\nThe executable made from " +
+                        (menu_options.exe_image.empty() ? retail_xex.string() + " and " + retail_update.string() : menu_options.exe_image.string()) +
+                        " is not Skate 3 with Title Update 3. Use an unmodified Skate 3 disc image and Title Update 3 "
+                        "(TU_12K2276_000000C000000.00000000000O3).");
+                }
                 viewer::host::PauseMenuHost::profile_save().configure_statistics(std::move(definitions));
                 session.retail_executable = std::make_shared<const std::vector<std::uint8_t>>(std::move(bytes));
                 std::cout << "TU3 " << source << " mapped for frontend and scoring\n";

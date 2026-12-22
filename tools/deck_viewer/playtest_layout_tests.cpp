@@ -146,13 +146,51 @@ int main(int argc, char** argv) {
         check(refused, "a pack path that leaves the folder is refused");
 
         // ==== xex reader ==== the title update next to the ISO: a bare default.xexp (any case) is taken, other files are not.
+        // Only Title Update 3: the delta patch header's target version (xex::kSkate3Tu3); another Skate 3 update maps another
+        // executable ("Stats: truncated TU3 image", 2026-12-08). A header-only XEX2 delta patch: flags, data offset, security
+        // info offset, one optional header (0x5FF, the delta descriptor: target version at +4, source at +8).
+        const auto patch_header = [](std::uint32_t source, std::uint32_t target) {
+            std::string h(0x300, '\0');
+            const auto put = [&](std::size_t at, std::uint32_t v) {
+                for (int i = 0; i < 4; ++i) h[at + i] = static_cast<char>(v >> (24 - 8 * i));
+            };
+            h.replace(0, 4, "XEX2");
+            put(0x4, 0x40);    // delta patch
+            put(0x8, 0x300);   // data offset: the header is all of it
+            put(0x10, 0x100);  // security info (0x184 bytes)
+            put(0x14, 1);      // one optional header
+            put(0x18, 0x5FF);  // the delta patch descriptor ...
+            put(0x1C, 0x30);   // ... at 0x30 (0x58 bytes)
+            put(0x30 + 0x4, target);
+            put(0x30 + 0x8, source);
+            return h;
+        };
         std::vector<std::string> notes;
-        write(tmp / "tu" / "Default.XEXP", "XEX? a patch");
+        write(tmp / "tu" / "Default.XEXP", patch_header(0x00000003, 0x00000303));
+        write(tmp / "tu2" / "default.xexp", patch_header(0x00000003, 0x00000203));
         write(tmp / "tu" / "readme.txt", "not a title update");
+        write(tmp / "junk" / "default.xexp", "XEX? a patch");
         check(pl::title_update_xexp(tmp / "tu" / "Default.XEXP", notes) == tmp / "tu" / "Default.XEXP" && notes.size() == 1,
-              "a bare default.xexp is the title update");
+              "a bare TU3 default.xexp is the title update");
         check(pl::title_update_xexp(tmp / "tu" / "readme.txt", notes).empty() && notes.size() == 1, "another file is not");
         check(pl::title_update_xexp(tmp / "none" / "default.xexp", notes).empty() && notes.size() == 1, "a missing default.xexp is not");
+        check(pl::title_update_xexp(tmp / "tu2" / "default.xexp", notes).empty() && notes.size() == 2 &&
+                  pl::tu3_skip_reason(notes.back()) == "it makes game version 0.0.2.3, Title Update 3 makes 0.0.3.3",
+              "another title update is not, and the note says which version it makes");
+        check(pl::title_update_xexp(tmp / "junk" / "default.xexp", notes).empty() && notes.size() == 3 &&
+                  pl::tu3_skip_reason(notes.back()) == "not an XEX2 delta patch",
+              "a default.xexp that is not a delta patch is not");
+        check(skate3::xex::version_string(0x20445100u) == "2.0.17489.0", "xex2 version words are 4.4.16.8 bits");
+        // Your own TU3 package (dev setup's "Title Update" folder), read through the mounted package like a playtest start.
+        if (const auto files = skate3::game_files::root()) {
+            const auto package = *files / "Title Update" / "TU_12K2276_000000C000000.00000000000O3";
+            if (fs::is_regular_file(package)) {
+                std::vector<std::string> own;
+                check(pl::title_update_xexp(package, own) == package / "default.xexp" && own.size() == 1 &&
+                          pl::tu3_skip_reason(own.back()).empty(),
+                      "your TU3 package is the title update");
+            } else std::cout << "SKIP your TU3 package: none at " << package.string() << "\n";
+        }
     } catch (const std::exception& e) {
         check(false, std::string("exception: ") + e.what());
     }
