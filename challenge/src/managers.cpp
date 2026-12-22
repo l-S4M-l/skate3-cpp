@@ -338,11 +338,12 @@ void Managers::sync_groups() {
                 runtime_.post(Message{hash32("cMsgDidNotGetEnoughPoints"), {{"ObjectiveGroup", LightPointer{group.get()}}, {"PlayerID", static_cast<float>(group->player < 0 ? 0 : group->player)}}});
                 continue;
             }
-            // An activation event or a hint the objective started (tChallengePresentationEvent {type, arg1, arg2}): the host's.
+            // An activation / completion / failure event or a hint the objective started (tChallengePresentationEvent {type, arg1,
+            // arg2}; `first` opens its group): the host's.
             Request request;
             request.name = "Objectives.PresentationEvent";
             request.activity = group->activity;
-            request.args = {event.objective, event.source, static_cast<float>(event.event.type), event.event.arg1, event.event.arg2};
+            request.args = {event.objective, event.source, static_cast<float>(event.event.type), event.event.arg1, event.event.arg2, event.first};
             host().request(request);
         }
         mirror(*group);
@@ -533,20 +534,17 @@ void Managers::bind_objectives() {
         }
         return 0;
     });
-    // sub_82C6F4D0: the objective's data only (its status is NOT set to Disabled), then the flow again.
+    // (group, index, counters, status) 82C6F4D0 -> 82C73EB8: what the objective gathered; with `status` (82C613A8 defaults both to
+    // true) it is also live again, whatever it was; then the flow again. RECOVERED.
     runtime_.bind("Objectives", "ResetObjective", [this](Call& call) {
         if (auto* g = group(call.pointer(1))) {
             const int index = call.integer(2, 0);
             if (index >= 0 && index < static_cast<int>(g->objectives.size())) {
                 auto& objective = g->objectives[static_cast<std::size_t>(index)];
                 objective.accumulated = 0.f;
-                // INFERRED from the 1-Up graph (it resets the objective after every objectivecomplete and adds up several
-                // sequences per run): a completed objective is live again.
-                if (objective.state == ObjectiveState::complete) {
-                    objective.state = ObjectiveState::active;
-                    if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::active);
-                }
+                const bool status = call.boolean(4, true);
+                if (status && objective.state == ObjectiveState::complete) objective.state = ObjectiveState::active;
+                if (g->runtime && objective.mission_index >= 0) g->runtime->reset_objective(static_cast<std::size_t>(objective.mission_index), status, g->runtime_group);
                 activate(*g);
             }
         }

@@ -24,6 +24,10 @@ TrickDisplayScreen::TrickDisplayScreen(std::shared_ptr<const AptMovieContext> mo
 }
 TrickDisplayScreen::~TrickDisplayScreen()=default;
 void TrickDisplayScreen::call(std::string_view method){player_->call_method(screen_,method,{});player_->flush_actions();}
+void TrickDisplayScreen::set_minimal(bool on){
+    for(const int part:{20,22,24}){const AptValue args[]={AptValue::of(part+!on)};player_->call_method(screen_,"SetState",args);}
+    player_->flush_actions();
+}
 void TrickDisplayScreen::publish(TrickDisplayInput next,TrickDisplayEvents events){
     const auto previous=std::move(input_);input_=std::move(next);
     if(previous.available!=input_.available){const AptValue args[]={AptValue::of(input_.available)};player_->call_method(screen_,"ScreenShow",args);player_->flush_actions();}

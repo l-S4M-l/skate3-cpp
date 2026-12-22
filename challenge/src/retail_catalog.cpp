@@ -189,7 +189,10 @@ struct Keys {
         display_in_hud = 0x014F34B886D669A4ull,                          // = attrib_hash64("DisplayInHUD") (accessor 0x8264A850)
         hints_first = 0xB053106604767956ull,                             // DoFullCompletionTest 0x82C752A8
         activation_events = 0xE73C9CF0F75A6FCDull,                       // accessor 0x82C5F9E8
+        completion_events = 0xD404BA3319E2C389ull,                       // SetObjectiveStatus 0x82C73FC8, status 8 (objective +3964)
+        failure_events = 0x607EC72F932997C1ull,                          // one group for the whole FailureObjectives list (objective +3968)
         hint_objectives = 0xECAEB8E619A68AF3ull,                         // cChallengeObjective ctor 0x82C726E8
+        referenced_failures = 0xB69AF085F7A6D275ull,                     // the same ctor, 0x82C72C54: failures with events of their own
         hint_events = 0xBD96B775B855E129ull, failure_objectives = 0x40D40861DD9A6CC6ull, // Num_FailureObjectives 0x82C5FB90
         signup_extent = 0x8022BA64CB8E431Dull,                           // 82D54110 -> GenerateLocationActivityBBox
         camera_enabled = 0xA972EAEFC6C106B6ull, camera_location = 0xB4F74CB7A94FC13Bull, camera_direction = 0xD94A3802549310F3ull,
@@ -1818,6 +1821,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         if (const auto shown = number_of(model.field(r, Keys::display_in_hud, scope)); shown.kind == Number::boolean) o.display_in_hud = shown.is_true();
         o.hints_first = number_of(model.field(r, Keys::hints_first, scope)).is_true();
         o.activation_events = events(model.field(r, Keys::activation_events, scope));
+        o.completion_events = events(model.field(r, Keys::completion_events, scope));
+        o.failure_events = events(model.field(r, Keys::failure_events, scope));
         std::size_t unresolved = 0;
         for (const auto key : ref_keys(model.field(r, Keys::hint_objectives, scope))) {
             const auto f = failures.find(key);
@@ -1832,6 +1837,14 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             o.hints.push_back(std::move(hint));
         }
         if (unresolved) warn(m.id + ": Hint objective unresolved " + o.name);
+        for (const auto key : ref_keys(model.field(r, Keys::referenced_failures, scope))) // evaluated before the inline list (82C75490)
+            if (const auto f = failures.find(key); f != failures.end()) {
+                const auto definition = model.field(f->second, Keys::objective_def, scope);
+                missions::Objective::Failure failure{model.row_name(f->second), objective_source(definition), {}, events(model.field(f->second, Keys::hint_events, scope))};
+                if (definition && definition.value->type == k.t_objective_def && definition.value->raw.size() >= 20)
+                    failure.text = heap_string(definition.value->heap, be32(definition.value->raw, 12));
+                o.failures.push_back(std::move(failure));
+            } else warn(m.id + ": failure objective unresolved " + o.name);
         // FailureObjectives: inline script handlers; slot 12 is the failure text GetObjectiveFailureHALText returns
         if (const auto f = model.field(r, Keys::failure_objectives, scope); f && f.value->array) {
             std::size_t n = 0;

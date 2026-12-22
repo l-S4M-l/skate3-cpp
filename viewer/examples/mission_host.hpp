@@ -7,6 +7,7 @@
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/viewer/debug_viewer.hpp"
 #include "world_directory.hpp"
+#include "presentation_state.hpp"
 #include <windows.h>
 #include <Xinput.h>
 #include <iostream>
@@ -39,6 +40,13 @@ struct GameplayTelemetry {
     float manual_length = 0, manual_time = 0, grind_length = 0, current_spin_degrees = 0;
     std::optional<float> grind_finished_length, sequence_points;
     bool air_finished = false; float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0;
+    // ==== tutorials ==== (RECOVERED meanings: research/CAREER_STORY.md "Tutorial natives")
+    float speed = 0;                   // SkateboardMotion+164: the board's speed, m/s
+    bool pushing = false;              // Processed2468 bit 25: a push foot plants
+    float pump_acceleration = 0;       // Pumping+48 while the player pumps (> 0.05), else 0
+    bool player_pump = false;          // Pumping+81
+    float time_to_grind = (std::numeric_limits<float>::max)(); // Air+180 - Air+176 while a grind is ahead
+    int board_adjust = 0;              // Processed2492: 1 left, 2 right, 3 up, 4 down
 };
 // ==== career chain ==== what the park / DMO natives read, refreshed by the viewer every tick (HOST adapters over the port's own
 // park editor, live props and grind owner; the native calls themselves are the retail scripts').
@@ -92,10 +100,15 @@ class MissionHost {
     // speech line (event 3: speaker + line id; speech playback is not ported), and the scripts' host requests.
     std::optional<std::string> callout_;
     std::vector<std::string> callout_buttons_; // events 56 (clear) / 57 (add a park-editor action) -> button names
-    // A started presentation group plays its events in order; Wait (4, arg1 = seconds) holds the rest of that group
-    // (cChallengePresentationDirector::StartPresentation 0x82DBACA0 runs a group's event list; RECOVERED event names, timing INFERRED).
-    struct PresentationGroup { std::string objective, source; std::vector<missions::PresentationEvent> events; std::size_t next{}; float wait{}; };
-    std::vector<PresentationGroup> presentations_;
+    // ==== presentation director ==== cChallengePresentationDirector (RECOVERED): the front group plays, the rest wait their turn
+    std::deque<PresentationGroup> presentations_;
+    PresentationState presentation_;
+    bool presentation_open_{},speech_playing_{},speech_heard_{};
+    float paused_seconds_{};
+    GameplayTelemetry paused_telemetry_; // the last tick's facts, for the objectives evaluated while event 45 stops the game
+    std::function<bool(const missions::PresentationEvent&)> presentation_host_; // the events the ChallengeBridge owns
+    std::function<bool()> presentation_busy_;                                    // a cutscene is queued or playing: the director waits
+    void stop_presentation(){callout_.reset();presentations_.clear();presentation_open_=false;presentation_.clear();}
     std::string last_speech_;
     // ==== career story ==== presentation events of type 3 (a character's name + a mission speech id): taken by the game's speech
     std::vector<std::pair<std::string,int>> presentation_speech_;std::set<std::string> speech_logged_;
@@ -108,6 +121,10 @@ private:
     bool objectives_view_{};
     bool evaluation_=true;
     MissionWorldView view_;
+    std::array<float,4> pad_{}; // left / right trigger, right stick x / y
+    float pump_{};              // the acceleration of the pump under way
+    int push_timer_{};
+    std::optional<std::array<std::uint64_t,2>> grind_seen_; // the spline GUIDs of the last grind (the view drops them when it ends)
     std::vector<std::size_t> testers_; std::vector<std::string> tester_guids_; // DMOs.AddDMOVolumeTester handles -> prop index
     static constexpr std::size_t park_tester_base=1u<<20;                          // tester targets at and above: the park's DMOs
     std::string completed_central_message_, completed_audio_hook_;
@@ -428,7 +445,19 @@ public:
     bool photographer_option()const{return runtime_&&runtime_->mission().family=="anywhere_photos";}
     const std::optional<std::array<float,16>>& photographer()const{return photographer_;}
     std::uint64_t photographer_version()const{return photographer_version_;}
+    // 8: where the presentation moves the player (once), a locator of the challenge's own.
+    std::optional<std::array<float,16>> take_presentation_teleport(){
+        const auto name=std::exchange(presentation_.teleport,std::nullopt);
+        if(!name||!runtime_)return std::nullopt;
+        std::string key=*name;for(auto& c:key)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const auto& slots=runtime_->mission().locator_slots;const auto found=slots.find(key);
+        const bool known=found!=slots.end()&&!found->second.empty();
+        std::cout<<"MISSION_PRESENTATION teleport "<<*name<<(known?"":": no such locator")<<'\n';
+        return known?std::optional(found->second.front()):std::nullopt;
+    }
     void set_bumpers(bool left,bool right){left_bumper_=left;right_bumper_=right;}
+    // The pad's triggers (0..1) and right stick (-1..1, up and right positive), as cInputMap hands them out (actions 70 / 71, 67 / 68).
+    void set_pad(float left_trigger,float right_trigger,float right_x,float right_y){pad_={left_trigger,right_trigger,right_x,right_y};}
     // INFERRED placement: where the player stands, facing the player's heading (the skater then rides past in front of the lens).
     void place_photographer(const missions::Point& at,float heading){
         if(!photographer_option())return;
@@ -449,7 +478,7 @@ public:
     void note_session_marker_set(){marker_set_=true;} // ==== career chain ==== ObjectiveSessionMarker.JustSetSessionMarker (cMsgSetMarker)
     // ==== career chain ==== the host's answers to the park / DMO natives (DMOs.*, ObjectDropper.*, Terrain.*, Grind.IsGrindingGUID).
     void set_native_host(std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> host){native_host_=std::move(host);}
-    void set_world_view(MissionWorldView v){view_=std::move(v);}
+    void set_world_view(MissionWorldView v){view_=std::move(v);if(view_.grind_guids)grind_seen_=view_.grind_guids;}
     const MissionWorldView& world_view()const{return view_;}
     // The park / DMO natives answered from the world view (Frame::host when the viewer sets no other host). HOST adapters; the
     // GUID -> prop join, the entity typing of props and the dropper mode reads are PROVISIONAL (research/CAREER_CHAIN.md).
@@ -468,6 +497,11 @@ public:
             return V{std::sqrt(dx*dx+dy*dy+dz*dz)};}
         if(api=="Input.IsLeftBumperHeld")return V{left_bumper_};
         if(api=="Input.IsRightBumperHeld")return V{right_bumper_};
+        if(api=="Input.GetRawRightStickXValue")return V{static_cast<double>(pad_[2])}; // 82C63700 / 82C637B8
+        if(api=="Input.GetRawRightStickYValue")return V{static_cast<double>(pad_[3])};
+        if(api=="Input.IsLeftTriggerHeld"||api=="Input.IsRightTriggerHeld"){ // (threshold): value >= threshold (82C63310 / 82C63430)
+            const auto* least=args.empty()?nullptr:std::get_if<double>(&args[0]);
+            return V{pad_[api=="Input.IsLeftTriggerHeld"?0:1]>=static_cast<float>(least?*least:0.)};}
         const auto text=[&](std::size_t i)->std::string{if(i>=args.size())return {};if(const auto* s=std::get_if<std::string>(&args[i]))return *s;
             if(const auto* d=std::get_if<double>(&args[i])){std::ostringstream o;o<<std::setprecision(17)<<*d;return o.str();}return {};};
         const auto number=[&](std::size_t i)->double{if(i>=args.size())return 0.;if(const auto* d=std::get_if<double>(&args[i]))return *d;if(const auto* s=std::get_if<std::string>(&args[i]))try{return std::stod(*s);}catch(...){}return 0.;};
@@ -736,7 +770,7 @@ public:
         const auto& m=runtime_->mission();
         std::cout<<"MISSION_QUIT "<<m.id<<" (global/abandonchallenge; quit speech "<<(m.audio_player_quit.empty()?std::string("-"):m.audio_player_quit)<<" not played)"<<std::endl;
         runtime_.reset();entries_.leave();results_.clear();completed_groups_.clear();latched_.clear();follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;
-        sequence_active_=false;callout_.reset();presentations_.clear();return true;}
+        sequence_active_=false;stop_presentation();return true;}
     // ==== missions ==== SignUp.SetAutoSignUp (completion scripts, RECOVERED): the challenge whose sign-up opens after the
     // end screen's Continue. Kept pending until the viewer can route to its sign-up and open the poster (user retail
     // captures 2026-11-03: Get Your Trick On after PCU Tour, This Is How We Do It after Get Your Trick On).
@@ -752,7 +786,7 @@ public:
     // The open sign-up poster's challenge starts (the A press; also a world-switch arrival).
     bool accept_selected(){
         if(!modal()||!entries_.selected())return false;
-        owned_pending_tick_.reset();callout_.reset();presentations_.clear();testers_.clear();tester_guids_.clear();
+        owned_pending_tick_.reset();stop_presentation();testers_.clear();tester_guids_.clear();
         // ==== career story ==== an Own the Lot sign-up starts the lot's next activity (the lot's own graph is empty; INFERRED from
         // the end screen's More Activities, which re-opens the lot's sign-up: research/CAREER_STORY.md).
         const auto* chosen=entries_.selected();
@@ -771,7 +805,7 @@ public:
     // mChallengeInfo, mState_UpdateObjectives, ID_COMMON_BACK). The game stays paused while it is open.
     bool objectives_view_open()const{return objectives_view_;}
     void open_objectives_view(){if(runtime_){objectives_view_=true;std::cout<<"MISSION_PAUSE Challenge Objectives "<<runtime_->mission().id<<std::endl;}}
-    void reset(){dropper_filter_=0;dropper_enabled_.reset();dropper_ui_=dropper_cursor_=true;endpoint_event_=false;result_in_=false;if(runtime_)runtime_->reset();owned_pending_tick_.reset();callout_.reset();presentations_.clear();requests_.clear();testers_.clear();tester_guids_.clear();results_.clear();error_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();completed_groups_.clear();latched_.clear();completed_names_.clear();acc_={};follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;}
+    void reset(){dropper_filter_=0;dropper_enabled_.reset();dropper_ui_=dropper_cursor_=true;endpoint_event_=false;result_in_=false;if(runtime_)runtime_->reset();owned_pending_tick_.reset();stop_presentation();requests_.clear();testers_.clear();tester_guids_.clear();results_.clear();error_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();completed_groups_.clear();latched_.clear();completed_names_.clear();acc_={};follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;}
     bool input(WORD buttons,bool key_accept,bool key_decline,bool paused,std::string_view scripted={},bool suppress_actions=false){
         if(freeplay_)return false;
         const auto pressed=[&](WORD bit){return (buttons&bit)&&!(previous_buttons_&bit);};
@@ -916,8 +950,12 @@ public:
                 }
                 frame.trick_groups=std::move(current);frame.trick_groups_this_frame=std::move(this_frame);
                 fill_natives(*telemetry,frame);
+                if(!presentation_.paused){ // one-tick events are not repeated while the game stands still
+                    paused_telemetry_=*telemetry;auto& t=paused_telemetry_;
+                    t.sequence_completed=t.went_off_board=t.air_finished=t.pushing=false;t.begun_tricks.clear();t.begun_trick_groups.clear();
+                    t.completed_trick_groups.clear();t.completed_tricks.clear();t.grind_finished_length.reset();t.sequence_points.reset();if(t.wipeout_over)t.wipeout_over=false;}
             }
-            if(evaluation_)try{results_=runtime_->update(frame);error_.clear();}catch(const std::exception& e){error_=e.what();}
+            if(evaluation_&&(!presentation_.paused||presentation_.evaluate_while_paused))try{results_=runtime_->update(frame);error_.clear();}catch(const std::exception& e){error_=e.what();}
             if(retail_graph_){ // ==== career story ==== the retail state graph takes the objective events and decides the outcome
                 for(auto& r:runtime_->take_requests())requests_.push_back(std::move(r));
                 play_presentation(1.f/60.f);
@@ -977,6 +1015,16 @@ public:
         value("Manual.ManualDistance",t.manual_length);value("Manual.ManualTime",t.manual_time);
         value("Manual.NoseManualTime",t.nose_manual?t.manual_time:0.f);value("Manual.TailManualTime",t.nose_manual?0.f:t.manual_time);
         flag("ObjectiveLocomotion.IsOffBoard",t.off_board);flag("ObjectiveLocomotion.IsOnBoard",!t.off_board);flag("ObjectiveLocomotion.IsOnGround",t.on_ground);
+        value("ObjectiveLocomotion.GetSpeed",t.speed);flag("ObjectiveLocomotion.IsLastPumpUserControlled",t.player_pump);
+        value("ObjectiveAir.GetTimeToGrind",t.time_to_grind);value("ObjectiveAir.BoardAdjust",t.board_adjust);
+        missions::Frame::Actions done;
+        // The push message 82DF1994..1A84: at most one per 60 ticks.
+        if(push_timer_>0)--push_timer_;
+        if(push_timer_==0&&t.pushing){done.pushed=true;push_timer_=60;}
+        if(t.pump_acceleration!=pump_)done.pump=t.pump_acceleration>0.f?(pump_>0.f?pump_:t.pump_acceleration):0.f; // the message of its start, 0 at its end
+        pump_=done.pump.value_or(pump_);
+        if(t.grind_finished_length&&!t.wiping_out&&grind_seen_)done.grinds.assign(grind_seen_->begin(),grind_seen_->end()); // 82C74538: not when bailed
+        frame.actions=std::move(done);
         frame.memberships["Tricks.DidSpecificTrick"]=std::set<std::string>(completed_names_.begin(),completed_names_.end());
         frame.memberships["Tricks.DidSpecificTrickThisFrame"]=std::set<std::string>(t.completed_tricks.begin(),t.completed_tricks.end());
     }
@@ -988,7 +1036,7 @@ public:
         if(!runtime_)return;
         const auto& m=runtime_->mission();last_failed_id_=m.id;failed_message_=message.empty()?m.central_failed:message;failed_audio_hook_=m.audio_player_failed;++failures_;
         std::cout<<"MISSION_FAILED "<<m.id<<" ("<<reason<<")"<<std::endl;
-        runtime_.reset();entries_.leave();results_.clear();completed_groups_.clear();latched_.clear();follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;callout_.reset();presentations_.clear();}
+        runtime_.reset();entries_.leave();results_.clear();completed_groups_.clear();latched_.clear();follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;stop_presentation();}
     // A running challenge that authors retail FailureObjectives (the FTL distance handlers: PCU Tour >= 100 m, Shingo >= 50 m).
     bool has_failure_objectives()const{
         if(!runtime_)return false;const auto& m=runtime_->mission();
@@ -997,7 +1045,7 @@ public:
         if(!runtime_)return;
         const auto& m=runtime_->mission();last_failed_id_=m.id;failed_message_=m.central_failed;failed_audio_hook_=m.audio_player_failed;++failures_;
         std::cout<<"MISSION_FAILED "<<m.id<<" ("<<reason<<")"<<'\n';
-        runtime_.reset();entries_.leave();results_.clear();completed_groups_.clear();latched_.clear();follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;callout_.reset();presentations_.clear();}
+        runtime_.reset();entries_.leave();results_.clear();completed_groups_.clear();latched_.clear();follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;sequence_active_=false;stop_presentation();}
     // ==== career chain ==== the objectives' presentation events (activation events, hint callbacks): 20 ShowTutorialCalloutHUD shows the
     // HAL text (arg2) in hud2/hudtutorial, 21 HideTutorialCalloutHUD hides it, 3 SpeechNoWait names a speaker / line (playback not
     // ported). Other event types (Wait 4, values above the recovered enum's Count 38) are logged and otherwise not run.
@@ -1009,7 +1057,7 @@ public:
             if(e.event.type==missions::kObjectiveFailedEvent){ // EvaluateFailureObjectives -> objectivefailed (0x2DB67C46)
                 const auto& m=runtime_->mission();
                 if(m.family=="tutorial"){ // tutorials e4473d6f: Objectives.ResetObjective(group, ObjectiveIndex, true, false)
-                    for(std::size_t i=0;i<m.objectives.size();++i)if(m.objectives[i].name==e.objective){runtime_->reset_objective(i);break;}
+                    for(std::size_t i=0;i<m.objectives.size();++i)if(m.objectives[i].name==e.objective){runtime_->reset_objective(i,false);break;}
                     std::cout<<"MISSION_OBJECTIVE failed "<<m.id<<" "<<e.objective<<" ("<<e.source<<"): reset (tutorials objectivefailed)"<<std::endl;continue;}
                 // objectives_shared 94c965c0: FailAllObjectiveStatus, the failure HAL text as a modified central message (the challenge's
                 // CentralMessageHALIDChallengeFailed when the handler has none), the result selector, cleanup.
@@ -1017,9 +1065,7 @@ public:
                                +" m, nearest AI "+(nearest_ai_distance_?std::to_string(*nearest_ai_distance_):std::string("-"))+" m)",e.event.arg2);
                 return;
             }
-            if(presentations_.empty()||presentations_.back().objective!=e.objective||presentations_.back().source!=e.source||presentations_.back().next!=0||presentations_.back().wait>0.f)
-                presentations_.push_back({e.objective,e.source,{},0,0.f});
-            presentations_.back().events.push_back(std::move(e.event));
+            push_presentation(e.objective,e.source,std::move(e.event),e.first);
         }
         play_presentation(0.f);
     }
@@ -1027,9 +1073,15 @@ public:
     // HideTutorialCalloutHUD hides it, 3 SpeechNoWait names a speaker / line (playback not ported), 4 Wait holds the group for arg1
     // seconds. Other types (values above the recovered enum's Count 38 among them) are logged and otherwise not run.
     void play_presentation(float dt){
-        for(auto& g:presentations_){
-            if(g.wait>0.f){g.wait-=dt;if(g.wait>0.f)continue;}
+        while(!presentations_.empty()){ // 82DBADE8: the front group's events until one is not finished, then the next group
+            auto& g=presentations_.front();
+            if(g.wait>0.f){
+                speech_heard_=speech_heard_||speech_playing_;
+                g.wait=g.speech&&speech_heard_&&!speech_playing_?0.f:g.wait-std::exchange(dt,0.f);
+                if(g.wait>0.f)return;
+                g.speech=false;}
             while(g.next<g.events.size()){
+                if(presentation_busy_&&presentation_busy_())return;
                 const auto& ev=g.events[g.next++];
                 // ==== career story ==== the object dropper's director commands (RECOVERED enum, init 82F905D0; diy-park-report.md): 55
                 // ClearObjectDropperInputFilters, 56 AddAll..., 57 RemoveObjectDropperInputFilter(name) work on E+536 (main.cpp applies
@@ -1044,19 +1096,23 @@ public:
                 if(ev.type==53u||ev.type==54u){dropper_ui_=ev.type==53u;std::cout<<"MISSION_DROPPER UI "<<(dropper_ui_?"shown":"hidden")<<" ("<<g.objective<<' '<<g.source<<")\n";continue;}
                 if(ev.type==60u||ev.type==61u){dropper_enabled_=ev.type==61u;std::cout<<"MISSION_DROPPER "<<(*dropper_enabled_?"enabled":"disabled")<<" ("<<g.objective<<' '<<g.source<<")\n";continue;}
                 if(ev.type==69u){dropper_cursor_=false;std::cout<<"MISSION_DROPPER cursor hidden ("<<g.objective<<' '<<g.source<<")\n";continue;}
+                if(presentation_.run(ev)){std::cout<<"MISSION_PRESENTATION event "<<ev.type<<(ev.arg1.empty()?"":" "+ev.arg1)<<" ("<<g.objective<<' '<<g.source<<")\n";continue;}
+                if(presentation_host_&&presentation_host_(ev))continue;
                 if(ev.type==20u){if(g.source=="activate"||!callout_)callout_buttons_.clear();callout_=ev.arg2.empty()?ev.arg1:ev.arg2;std::cout<<"MISSION_CALLOUT show "<<*callout_<<" ("<<g.objective<<" "<<g.source<<")\n";}
                 else if(ev.type==21u){if(callout_)std::cout<<"MISSION_CALLOUT hide ("<<g.objective<<" "<<g.source<<")\n";callout_.reset();callout_buttons_.clear();}
-                else if(ev.type==3u){last_speech_=ev.arg1+" "+ev.arg2;presentation_speech_.push_back({ev.arg1,std::atoi(ev.arg2.c_str())}); // -> the game's speech (main.cpp)
-                    if(speech_logged_.insert(last_speech_).second)std::cout<<"MISSION_SPEECH "<<ev.arg1<<" line "<<ev.arg2<<" ("<<g.objective<<" "<<g.source<<")\n";}
-                else if(ev.type==4u){float seconds=0.f;try{seconds=std::stof(ev.arg1);}catch(...){}if(seconds>0.f){g.wait=seconds;break;}}
+                else if(ev.type==2u||ev.type==3u){last_speech_=ev.arg1+" "+ev.arg2;presentation_speech_.push_back({ev.arg1,std::atoi(ev.arg2.c_str())}); // -> the game's speech (main.cpp)
+                    if(speech_logged_.insert(last_speech_).second)std::cout<<"MISSION_SPEECH "<<ev.arg1<<" line "<<ev.arg2<<" ("<<g.objective<<" "<<g.source<<")\n";
+                    // 2 Speech: the group goes on when the line ends, or after 10 s (8257C514, 821963E4; a line that is never heard takes them)
+                    if(ev.type==2u){g.wait=10.f;g.speech=true;speech_heard_=speech_playing_=false;return;}}
+                else if(ev.type==4u){float seconds=0.f;try{seconds=std::stof(ev.arg1);}catch(...){}if(seconds>0.f){g.wait=seconds;return;}}
                 // ==== career story ==== 66: show a visual indicator (arg1 its style, e.g. race_final; arg2 its name). Shingo's Turn
                 // runs it on the first objective's activation, and retail shows the finish arrow from the start of the challenge
                 // (the user's retail clip, 2026-11-16). The port's one mission indicator is the endpoint arrow: shown from here on.
                 else if(ev.type==66u){endpoint_event_=true;std::cout<<"MISSION_ENDPOINT shown by presentation event 66 "<<ev.arg1<<' '<<ev.arg2<<" ("<<g.objective<<' '<<g.source<<")\n";}
                 else std::cout<<"MISSION_PRESENTATION event "<<ev.type<<(ev.arg1.empty()?"":" "+ev.arg1)<<(ev.arg2.empty()?"":" "+ev.arg2)<<" ("<<g.objective<<" "<<g.source<<"; not run)\n";
             }
+            presentations_.pop_front();
         }
-        std::erase_if(presentations_,[](const PresentationGroup& g){return g.next>=g.events.size()&&g.wait<=0.f;});
     }
     // ==== career story ==== (research/CAREER_STORY.md) With the retail challenge state graph running (the deck viewer's
     // ChallengeBridge), this host still evaluates the objective predicates on the game's telemetry and presents, but the graph
@@ -1070,10 +1126,27 @@ public:
     bool retail_graph()const{return retail_graph_;}
     missions::ObjectiveRuntime* objective_runtime(){return runtime_.get();}
     // An activation event or hint the objective runtime started, handed back by the graph's managers.
-    void push_presentation(const std::string& objective,const std::string& source,missions::PresentationEvent event){
-        if(presentations_.empty()||presentations_.back().objective!=objective||presentations_.back().source!=source||presentations_.back().next!=0||presentations_.back().wait>0.f)
-            presentations_.push_back({objective,source,{},0,0.f});
-        presentations_.back().events.push_back(std::move(event));
+    // StartPresentation 82DBACA0 (RECOVERED): a group is ignored while it plays with nothing behind it, while it is the last one
+    // waiting, or when eight wait already. `first` opens the group; its other events follow in the same tick.
+    void push_presentation(const std::string& objective,const std::string& source,missions::PresentationEvent event,bool first){
+        if(first){
+            presentation_open_=(presentations_.empty()||presentations_.back().objective!=objective||presentations_.back().source!=source)&&presentations_.size()<9;
+            if(presentation_open_)presentations_.push_back({objective,source});
+        }
+        if(presentation_open_&&!presentations_.empty())presentations_.back().events.push_back(std::move(event));
+    }
+    bool presentation_running(std::string_view objective)const{
+        return runtime_&&std::any_of(presentations_.begin(),presentations_.end(),[&](const PresentationGroup& g){return g.objective==objective;});}
+    void set_presentation_host(std::function<bool(const missions::PresentationEvent&)> run,std::function<bool()> busy){presentation_host_=std::move(run);presentation_busy_=std::move(busy);}
+    PresentationState& presentation(){return presentation_;}
+    void set_speech_playing(bool on){speech_playing_=on;} // a mission voice line is being heard (event 2 waits for its end)
+    // Event 45 stops the game's own ticks: the director goes on, and with event 43 the objectives too (tut_sksc_10 waits there for a
+    // trigger to be held). `dt`: real seconds; the player and the facts stay those of the last tick.
+    void paused_step(float dt){
+        if(!presentation_.paused||!runtime_){paused_seconds_=0.f;return;}
+        for(paused_seconds_=(std::min)(paused_seconds_+dt,0.1f);paused_seconds_>=1.f/60.f&&presentation_.paused&&runtime_;paused_seconds_-=1.f/60.f){
+            const auto tick=last_tick_;last_tick_=telemetry_tick_=(std::numeric_limits<std::uint64_t>::max)();
+            step(last_point_,tick,&paused_telemetry_);telemetry_tick_=paused_telemetry_.tick;}
     }
     std::optional<float> leader_distance()const{return leader_distance_;}
     bool take_leader_arrival(){return std::exchange(leader_arrival_,false);}
@@ -1100,7 +1173,7 @@ public:
     void graph_failed(const std::string& message){
         if(!runtime_)return;
         const auto& m=runtime_->mission();last_failed_id_=m.id;failed_message_=message.empty()?m.central_failed:message;failed_audio_hook_=m.audio_player_failed;++failures_;
-        callout_.reset();presentations_.clear();result_in_=true;
+        stop_presentation();result_in_=true;
         std::cout<<"MISSION_FAILED "<<m.id<<" [retail state graph]"<<std::endl;
     }
     // The graph won (HUD2.Show OwnedItHUD / KilledItHUD): the result presentation starts; the challenge stays running until
@@ -1108,7 +1181,7 @@ public:
     void graph_won(bool killed_it){
         if(!runtime_)return;
         const auto& m=runtime_->mission();
-        callout_.reset();presentations_.clear();result_in_=true;
+        stop_presentation();result_in_=true;
         completed_central_message_=m.central_complete;completed_audio_hook_=m.audio_player_succeed;
         last_completed_killed_it_=killed_it;last_completed_id_=m.id;++presented_wins_;
         std::cout<<"MISSION_RESULT "<<m.id<<(killed_it?" Killed It":" Owned It")<<" [retail state graph]"<<std::endl;
@@ -1134,7 +1207,7 @@ public:
     void graph_completed(bool killed_it){
         if(!runtime_)return;
         const auto& m=runtime_->mission();
-        callout_.reset();presentations_.clear();
+        stop_presentation();
         const std::string id=m.id,title=m.title;
         completed_central_message_=m.central_complete;
         completed_audio_hook_=m.audio_player_succeed;
@@ -1152,7 +1225,7 @@ public:
         if(!runtime_)return;
         std::cout<<"MISSION_ABANDONED "<<runtime_->mission().id<<" [retail state graph]"<<std::endl;
         runtime_.reset();entries_.leave();results_.clear();completed_groups_.clear();latched_.clear();follow_remaining_.reset();leader_end_volume_reached_=false;endpoint_event_=false;result_in_=false;
-        sequence_active_=false;callout_.reset();presentations_.clear();
+        sequence_active_=false;stop_presentation();
     }
 private:
     bool retail_graph_{},leader_arrival_{},graph_distance_meter_{},wipeout_over_seen_{};
@@ -1188,7 +1261,7 @@ public:
             }
         }
         owned_pending_tick_.reset();
-        callout_.reset();presentations_.clear();
+        stop_presentation();
         const std::string id=m.id,title=m.title;
         completed_central_message_=m.central_complete;
         completed_audio_hook_=m.audio_player_succeed;

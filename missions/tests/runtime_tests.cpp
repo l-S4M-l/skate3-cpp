@@ -125,13 +125,43 @@ int main(int argc, char** argv){try{
         f.host=nullptr;ObjectiveRuntime missing(m);missing.update(f);require(missing.status(0)==ObjectiveStatus::active,"missing host native guessed");
         ObjectiveRuntime forced(m);require(forced.force_next()&&forced.status(1)==ObjectiveStatus::active&&forced.force_next()&&forced.group_complete()&&!forced.force_next(),"force_next broken");
     }
+    { // ==== tutorials ==== completion / failure event groups, and what each objective counts for itself while it is active
+        Mission m;m.id="own";m.district="DIST_Test";m.flow_type=1;m.flow_count=1;
+        m.objectives.push_back({"a","a","","return Tricks.DidSpecificTrickGroup('flip')","own"});
+        m.objectives.back().completion_events={{48,"",""},{65,"tutorial_off",""}};
+        m.objectives.push_back({"b","b","","return Tricks.DidSpecificTrickGroup('flip') and ObjectiveLocomotion.GetNumPushes()>=2","own"});
+        m.objectives.back().activation_events={{20,"","ID_B"}};
+        m.objectives.push_back({"c","c","","return Grind.DidSpecificGrind(583299573712647) and ObjectiveLocomotion.GetPumpingAcceleration()==0.5 and ObjectiveAir.IsDoingSpecificBoardAdjust(3)","own"});
+        m.objectives.back().failures.push_back({"c_failure_0","return Wipeout.IsWipingOut()",""});
+        m.objectives.back().failure_events={{21,"",""}};
+        m.owned_objectives={0,1,2};
+        ObjectiveRuntime r(m);auto f=known();f.sequence_trick_groups.reset();f.trick_groups=std::set<std::string>{"flip"};f.trick_groups_this_frame=std::set<std::string>{};f.wiping_out=false;
+        f.actions.emplace();f.values["ObjectiveAir.BoardAdjust"]=3;
+        r.update(f);require(r.status(0)==ObjectiveStatus::active,"a trick from before the objective counted");
+        f.trick_groups_this_frame=std::set<std::string>{"flip"};f.actions->pushed=true;r.update(f);
+        auto ev=r.take_events();require(ev.size()==3&&ev[0].source=="complete"&&ev[0].first&&!ev[1].first&&ev[1].event.arg1=="tutorial_off"&&ev[2].source=="activate"&&ev[2].first,"completion events lost");
+        f.trick_groups_this_frame->clear();r.update(f);r.update(f);require(r.status(1)==ObjectiveStatus::active,"the next objective saw the last one's trick");
+        f.trick_groups_this_frame->insert("flip");r.update(f);require(r.status(1)==ObjectiveStatus::complete,"own tricks / pushes not counted");r.take_events();
+        f.actions->pump=0.5f;f.actions->grinds={1,583299573712647};auto g=f;g.wiping_out=true;r.update(f);
+        require(r.group_complete(),"grind GUID / pump / board adjust not answered");
+        r.reset_objective(2);f.actions->pump.reset();f.actions->grinds.clear();r.update(f);require(r.status(2)==ObjectiveStatus::active,"a reset kept the counts");
+        g.actions.emplace();r.update(g);ev=r.take_events();
+        require(r.status(2)==ObjectiveStatus::active&&ev.size()==2&&ev[0].source=="failed"&&ev[0].event.type==21&&ev[1].event.type==kObjectiveFailedEvent,"failure events lost");
+        f.actions.reset();ObjectiveRuntime blind(m);blind.force_next();f.trick_groups_this_frame=std::set<std::string>{"flip"};
+        const auto blind_results=blind.update(f);require(blind_results.back().objective==m.objectives[1].name&&!blind_results.back().error.empty(),"missing push telemetry guessed"); // the live one comes last
+    }
     { // FailureObjectives (EvaluateFailureObjectives 0x82C75490): the first true handler fails the objective; reset_objective revives it
         Mission m;m.id="fail";m.district="DIST_Test";m.objectives.push_back({"a","a","","return false","fail"});
         m.objectives.back().failures.push_back({"a_failure_0","return Leader.GetDistanceToNearestAISkater() >= 50","ID_FAIL"});m.owned_objectives={0};
         ObjectiveRuntime r(m);auto f=known();f.distance_to_nearest_ai_skater=10.f;r.update(f);require(r.status(0)==ObjectiveStatus::active,"failure fired early");
         f.distance_to_nearest_ai_skater=60.f;r.update(f);auto ev=r.take_events();
-        require(r.status(0)==ObjectiveStatus::failed&&ev.size()==1&&ev[0].event.type==kObjectiveFailedEvent&&ev[0].event.arg2=="ID_FAIL","failure objective not run");
+        require(r.status(0)==ObjectiveStatus::active&&ev.size()==1&&ev[0].event.type==kObjectiveFailedEvent&&ev[0].event.arg2=="ID_FAIL","failure objective not run"); // 82C6E730 posts, the graph sets the status
+        r.set_group_status(0,0,ObjectiveStatus::failed);r.reset_objective(0,false);require(r.status(0)==ObjectiveStatus::failed,"a counters-only reset changed the status");
         r.reset_objective(0);require(r.status(0)==ObjectiveStatus::active,"reset_objective did not revive");
+        // referenced failures (B69AF085F7A6D275): before the inline ones, each with its own events, `vars` kept by the reset that follows
+        m.objectives[0].failures.insert(m.objectives[0].failures.begin(),{"tip","InitVars(vars,'shown',false) if not vars.shown then vars.shown=true return true end return false","",std::vector<PresentationEvent>{{20,"","ID_TIP"}}});
+        ObjectiveRuntime tip(m);tip.update(f);ev=tip.take_events();require(ev.size()==2&&ev[0].source=="tip"&&ev[0].event.arg2=="ID_TIP"&&ev[1].event.arg2.empty(),"referenced failure not run first");
+        tip.reset_objective(0,false);f.distance_to_nearest_ai_skater=10.f;tip.update(f);require(tip.take_events().empty()&&tip.status(0)==ObjectiveStatus::active,"the tip fired twice");
         Mission t;t.id="tester";t.district="DIST_Test";t.objectives.push_back({"t","t","","return DMOs.InvalidTesterID()==-1","t"});t.owned_objectives={0};
         ObjectiveRuntime tr(t);tr.update(known());require(tr.group_complete(),"DMOs.InvalidTesterID() not callable");
     }

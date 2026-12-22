@@ -48,9 +48,12 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::optional<bool> display_in_hud;             // S3MIS020: challenge_objective DisplayInHUD when authored
     bool hints_first{};                               // S3MIS020: attrib B053106604767956 (DoFullCompletionTest 0x82C752A8 order)
     std::vector<PresentationEvent> activation_events; // S3MIS020: ActivationEvents (E73C9CF0F75A6FCD), started when the objective activates
+    std::vector<PresentationEvent> completion_events; // CompletionEvents (D404BA3319E2C389): SetObjectiveStatus 82C73FC8, status 8 (RECOVERED)
+    std::vector<PresentationEvent> failure_events;    // 607EC72F932997C1: any inline failure (objective +264) starts this one group (82C75490; RECOVERED)
     std::vector<HintObjective> hints;                // S3MIS020: hint callbacks (ECAEB8E619A68AF3)
     // S3MIS020: FailureObjectives (40D40861DD9A6CC6): inline handlers; `text` = the failure HAL id (slot 12), often empty.
-    struct Failure { std::string name, source, text; };
+    // Before them the referenced ones (B69AF085F7A6D275, objective +408), each with `events` of its own (RECOVERED 82C75490, ctor 82C72C54).
+    struct Failure { std::string name, source, text; std::optional<std::vector<PresentationEvent>> events; };
     std::vector<Failure> failures; };
 struct Mission {
     std::string id, title, description, family, district;
@@ -215,6 +218,10 @@ struct Frame {
     std::map<std::string, double> values;
     std::set<std::string> booleans;
     std::map<std::string, std::set<std::string>> memberships;
+    // This tick's messages that each objective counts for itself while it is active and forgets on a reset (cChallengeObjective +1216
+    // pushes, +1220 the last pump's acceleration, 0 when it ends, +2832 the spline GUIDs of landed grinds; Reset 82C73EB8; RECOVERED).
+    struct Actions { bool pushed{}; std::optional<float> pump; std::vector<std::uint64_t> grinds; };
+    std::optional<Actions> actions;
     // ObjectiveSessionMarker.JustSetSessionMarker: the player set a session marker this tick (cMsgSetMarker).
     std::optional<bool> set_session_marker;
     // Host natives with arguments, by "Module.Function" (DMOs / Dmo / ObjectDropper / Terrain / WorldScripting /
@@ -230,7 +237,8 @@ struct PredicateResult {
 // cChallengeObjective status (eObjectiveStatus, RECOVERED values; HUD mapping in MISSION_SYSTEM_AUDIT 2026-11-10).
 enum class ObjectiveStatus : std::uint32_t { disabled = 1, enabled = 2, active = 4, complete = 8, failed = 16 };
 // A presentation event a running objective started: its activation events, or a hint whose callback returned true.
-struct RuntimeEvent { std::string objective, source; PresentationEvent event; };
+// `first`: the event opens a group (one StartPresentation call); the events after it, up to the next `first`, belong to the same group.
+struct RuntimeEvent { std::string objective, source; PresentationEvent event; bool first{}; };
 // RuntimeEvent::event.type of an objective failure (HOST marker, outside the presentation enum): arg2 = the failure HAL text.
 inline constexpr std::uint32_t kObjectiveFailedEvent = 0xFFFFFFFFu;
 // ==== career story ==== a finished sequence was banked but the group's point requirement is not met (TU3
@@ -267,9 +275,9 @@ public:
     // HOST test hook (TU3's debug Lua binding Objectives.ForceObjectiveComplete 0x82C61838 / cChallengeObjectiveGroup::ForceComplete
     // 0x82C6F8C0): completes the first evaluable objective of the group, then re-runs the flow. False when none is left.
     bool force_next(bool killed_it = false);
-    // tutorials challenge_running/objectivefailed (e4473d6f): Objectives.ResetObjective(group, index, true, false) - the failed objective
-    // is made live again (its vars are kept: INFERRED meaning of the flags).
-    void reset_objective(std::size_t objective);
+    // Objectives.ResetObjective 82C6F4D0 -> 82C73EB8 (RECOVERED): what the objective gathered (volumes, tricks, pushes ...); `status`
+    // (the native's 4th argument) also makes it live again. Its script variables stay.
+    void reset_objective(std::size_t objective, bool status = true, std::size_t group = 0);
     // ==== career story ==== group-level access for the retail challenge state graphs (challenge::Managers): group 0 is the
     // Owned group, 1.. are the Kill It groups in the mission's order (a group without objectives is skipped). `objective`
     // indexes Mission::objectives.

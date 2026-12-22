@@ -8903,6 +8903,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // conditioner 82DEFF38) / +64 (Processed2676, 82DB7A0C) / +68 (Processed2672, 82DB7A20); research/CAMERA.md "Manual sharp turns".
         std::array<float,4> camera_graph_steering{};
         bool audio_braking{},audio_special{},audio_trick_active{},audio_push_contact{};
+        float mission_pump{};bool mission_player_pump{};int mission_board_adjust{}; // ==== tutorials ==== for GameplayTelemetry
         float audio_deck_impact{};
         bool audio_is_dark{}; // Processed2484 IsDark 0x00200000 (graph attribute kIsDark)
         float audio_jump_strength{}; // Processed 2624 (the animation's jump strength) -> PhysOut_Ground +0x12C (82DB74E4): the hippy jump strength's input
@@ -8996,6 +8997,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // State55 is a planted push (+1 strength), not every contact
                 // event (which includes the foot lifting with -1 strength).
                 audio_push_contact=(audio_contact_flags&(1u<<25))!=0;
+                mission_pump=out.pump_acceleration>0.05f&&(out.ground.flags_2476&2u)!=0u?out.pump_acceleration:0.f; // 82DF1768: +268 > 0.05 while PlayerControlledPump
+                mission_player_pump=out.pump_intentional;mission_board_adjust=out.board_adjust;
                 if(out.audible_footstep_strength)audio_footstep_strength=*out.audible_footstep_strength;
                 if (!out.score_trick_name.empty()) audio_scorable_name=out.score_trick_name;
                 if (!audio_trick_active) audio_scorable_name.clear();
@@ -9664,6 +9667,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     telemetry.grind_finished_length=t.grind_finished_length;telemetry.sequence_points=t.sequence_points;
                     telemetry.air_finished=t.air_finished;telemetry.air_spin_degrees=t.air_spin_degrees;telemetry.air_height=t.air_height;telemetry.air_body_flips=t.air_body_flips;
                 }
+                { // ==== tutorials ==== (research/CAREER_STORY.md "Tutorial natives")
+                    telemetry.speed=std::hypot(f(b[8]),f(b[9]),f(b[10]));telemetry.pushing=audio_push_contact; // 82C0322C: |board velocity|
+                    telemetry.pump_acceleration=mission_pump;telemetry.player_pump=mission_player_pump;telemetry.board_adjust=mission_board_adjust;
+                    if(publication.air_443)telemetry.time_to_grind=publication.air_184;
+                }
                 { // ==== mission DMOs ==== the active challenge's placed retail props (tDMOData of its missions.big group; private/missions/mission-dmos.tsv
                   // from tools/mission_data/export_mission_dmos.py; research/MISSION_DMOS.md). PROVISIONAL scope: present while the challenge is active.
                     // ==== career story ==== by default the rows are read from the group's Sim stream in content/missions.big (or the DLC pack
@@ -9767,6 +9775,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             challenge_speech_clock+=static_cast<double>(lab.timestep()); // (this block runs once per physics tick)
                             challenge_speech->update(challenge_speech_clock,menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
                             if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
+                        mission_host->set_speech_playing(spch_line||challenge_speech);
                     }
                     { // ==== career story ==== the challenge's hulls: its own groups from the accept to its end (TU3 loads them in
                       // wait_for_assetload), a contest round's props between the graph's Load / UnloadAdditionalChallengeHull
@@ -9907,6 +9916,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(!challenge_bridge->spawned(id))continue;
                             if(!lw_system->rider_active(id)&&rider_lines&&!rider_lines->routes.empty()&&!rider_failed.contains(id)){
                                 std::optional<std::array<float,16>> slot;if(static_cast<std::size_t>(id)<active->start_slots.size())slot=active->start_slots[static_cast<std::size_t>(id)];
+                                const auto chain=!follow?rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()]:slot?lw::other_skater_route(*rider_lines,*slot):std::vector<std::size_t>{};
+                                std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
                                 std::filesystem::path own_model; // ==== career story ==== the competitor's own character (AI slot id = Competitors index + 1)
                                 if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
                                    models!=mission_opponent_models.end())if(const auto entry=challenge_bridge->competitor_index(id);entry&&static_cast<std::size_t>(*entry)<models->second.size())own_model=models->second[static_cast<std::size_t>(*entry)];
@@ -9916,8 +9927,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     if(roster<teammate_models.size())own_model=teammate_models[roster];}
                                 if(!lw_system->start_rider(id,std::move(route),slot,own_model)){rider_failed.insert(id);
                                     std::cout<<"CHALLENGE_RIDER "<<id<<": no free AI skater to ride (the living world's AI skaters are not loaded)"<<std::endl;}
-                                const auto chain=!follow?rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()]:slot?lw::other_skater_route(*rider_lines,*slot):std::vector<std::size_t>{};
-                                std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
                             }
                             // ==== career story ==== AI.RepositionAI(id, location, position): the rider at that slot of the challenge's
                             // locator, on the recorded chain that begins nearest to it (HOST: TU3's AI picks among the round's
@@ -11375,6 +11384,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         skate3::viewer::SimRate sim_rate; // ==== camera ==== Simulation +0x7C / +0x80 and the timer rate (sim_rate.hpp)
         const bool sim_rate_log=[]{char* e=nullptr;std::size_t n=0;const bool on=_dupenv_s(&e,&n,"SKATE3_SIM_RATE_LOG")==0&&e!=nullptr;std::free(e);return on;}();int sim_rate_logged_hz=60;
         const auto control_tick = [&](float push,float steer,bool brake=false) {const skate3::viewer::frame_profile::Scope profile_control(skate3::viewer::frame_profile::control_tick);
+#if defined(SKATE3_HAS_MISSIONS)
+            if(mission_host){ // ==== presentation director ==== (viewer/examples/presentation_state.hpp)
+                auto& p=mission_host->presentation();
+                if(p.sim_hz>0.f)sim_rate.post({1.f/p.sim_hz,1}); // GameplayManager::Update 8256E4F0
+                if(graph)graph->set_input_restrictions(p.input_restrictions);
+                if(p.fix_in_air&&rf::state_value(state)==200u)flags_2468|=8u; // 82592468: Actor+1904 bit 23, taken in state 200, gone with it
+                else{if((flags_2468&8u)!=0u)p.fix_in_air=false;flags_2468&=~8u;}}
+#endif
             { // ==== camera ==== Update1's dispatch of the posted cMsgSetSimRate (OnRequestSetSimRate 82857EC8); online speed = the network game's 1/60
                 sim_rate.dispatch(online_speed);
                 if(sim_rate.timer_hz()!=sim_rate_logged_hz&&(sim_rate_log||sim_rate.timer_hz()==60||sim_rate_logged_hz==60))
@@ -15084,7 +15101,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
                 if(mission_host&&anywhere_start_at&&viewer.presented_frames()==*anywhere_start_at&&!mission_host->start_anywhere(anywhere_test))
                     std::cout<<"ANYWHERE_PHOTO test: "<<anywhere_test<<" not startable (locked or not an Anywhere photo)"<<'\n';
-                if(mission_host){const WORD pb=found_slot>=0?pad_state.Gamepad.wButtons:0;mission_host->set_bumpers((pb&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0,(pb&XINPUT_GAMEPAD_RIGHT_SHOULDER)!=0);}
+                if(mission_host){const WORD pb=found_slot>=0?pad_state.Gamepad.wButtons:0;mission_host->set_bumpers((pb&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0,(pb&XINPUT_GAMEPAD_RIGHT_SHOULDER)!=0);
+                    // ==== presentation director ==== what the challenge's events switched on, and the pad the tutorials read
+                    if(found_slot>=0){const auto& g=pad_state.Gamepad;const auto stick=[](SHORT v){return std::clamp(static_cast<float>(v)/32767.f,-1.f,1.f);};
+                        mission_host->set_pad(static_cast<float>(g.bLeftTrigger)/255.f,static_cast<float>(g.bRightTrigger)/255.f,stick(g.sThumbRX),stick(g.sThumbRY));}
+                    else mission_host->set_pad(0.f,0.f,0.f,0.f);
+                    auto& p=mission_host->presentation();
+                    if(const auto m=mission_host->take_presentation_teleport())(void)location_teleport(*m,false); // 8257A754: onBoard 0
+                    for(const auto& sound:std::exchange(p.sounds,{}))menu->queue_fe_record(sound);
+                    for(const auto meter:std::exchange(p.meters,{})){auto& gs=menu->game_settings(); // 82579FD0: one on, the others off; the port has no pump meter
+                        if(meter==37u||meter==39u||meter==41u){gs.trick_analyzer=meter==37u;gs.manual_meter=meter==41u;}
+                        else if(meter==38u)gs.trick_analyzer=false;else if(meter==42u)gs.manual_meter=false;}
+                    static bool minimal_scoring=false;
+                    if(p.minimal_scoring!=minimal_scoring&&menu->trick_display_screen()){minimal_scoring=p.minimal_scoring;menu->trick_display_screen()->set_minimal(minimal_scoring);}
+                    if(!menu->active())mission_host->paused_step(static_cast<float>(frame_seconds));}
                 if(mission_host&&!menu->mission_map_model().teleport_request.empty()&&mission_host->is_anywhere(menu->mission_map_model().teleport_request)){
                     // ==== Anywhere photos ==== no location: the challenge starts where the player is
                     const auto request=std::exchange(menu->mission_map_model().teleport_request,{});
@@ -15139,6 +15169,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== career story ==== AI.PinAI(LocalPlayerID) of the running challenge's retail graph (the countdown, the result): no player input
                 challenge_pinned=false;
 #if defined(SKATE3_HAS_CHALLENGE)
+                {static bool dropper_was_open=false;const bool open=menu->object_dropper_open(); // leaving it unpins (cMsgPinPlayer(0)): the only thing that lifts the tut_skpk tutorials' event 6
+                    if(dropper_was_open&&!open&&challenge_bridge)challenge_bridge->unpin_player();dropper_was_open=open;}
                 challenge_pinned=challenge_bridge&&challenge_bridge->running()&&challenge_bridge->pinned(0);
                 // (a story movie, the reward pages and the teammate screen take the pad too: TU3 pins the player for them, cMsgPinPlayer{1})
                 if(story_movie||story_nis||(menu&&(menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active())))challenge_pinned=true;
@@ -15205,6 +15237,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             const bool spawner_world_ticks=editor_world; // FE 55 and FE 53
             const bool held = paused || (menu_open && !poster_settling && !spawner_world_ticks) || scene_picker || debug_cam.has_value() || boot_seq.has_value() // the debug camera freezes the game; ==== startup sequence ==== the boot holds it
                               || map_tutorial_wait // ==== career story ==== FrontEndState_MapTutorial over the game
+#if defined(SKATE3_HAS_MISSIONS)
+                              || (mission_host && mission_host->presentation().paused) // ==== presentation director ==== event 45
+#endif
                               || (menu && menu->presentation_locked()); // ==== challenge result ==== LockForPresentation: PauseMan::Push(6) under the result card
             pad_sim_held=held; // ==== pad poll rate ==== the next frame reads on the tick (not held) or on the timer clock (held)
             // ==== pause ==== the world sounds go quiet while the game is held (the MixMap Pause object's gate, AudioEngine::set_world_open);

@@ -394,6 +394,8 @@ struct TickOutput {
     // Diagnostics of the ported feedback producers (riding_reference.hpp).
     std::array<float, 8> conditioned_turn{}; // PhysOutAnimation 32..60
     float lateral_tilt{}, target_lean{}, pump_acceleration{};
+    bool pump_intentional{};  // Pumping+81: the player pumps (PlayerControlledPump)
+    int board_adjust{};       // Processed2492 (ProcessAnimAttributes 82BDADB0..AE30): 1 left, 2 right, 3 up, 4 down
     bool bumped{};
     std::array<float, 3> reckoning_up{}, reckoning_ground_normal{};
     // ==== nate pop ==== this graph tick ran a ground reckoning update, so reckoning_up is THIS tick's (TU3's Processed544
@@ -511,6 +513,8 @@ public:
     // MG intents Brake + ForceBrake -> Brake.Stationary B_STAND_* -> MotionGraphIncludes/forcebrake.xml R_STAND_IDLE2_N_0_CYC, the
     // stand with a foot down). TU3 raises it for a pinned player (cMsgPinPlayer: AI.PinAI, ForceLocalPlayerStop; INFERRED link).
     void set_force_brake(bool on);
+    // ==== presentation director ==== Actor+1908: the intents a challenge's EnableInputRestriction events (51) switch off.
+    void set_input_restrictions(std::uint32_t mask);
     // ==== score parity ==== the landing grade the scoring module reads (out.landing_*; research/SCORE_PARITY_CLIPS.md
     // "Round 3"). true (default): graded on the first ground tick AFTER the touchdown tick, with that tick's deck velocity,
     // deck forward and contact normal and the touchdown tick's air spin, which matches the retail recording's touchdowns

@@ -208,6 +208,7 @@ struct Profile {
 
 struct GraphSkater::Impl {
     bool force_brake = false; // ==== Party Play ==== set_force_brake
+    std::uint32_t input_restrictions = 0; // set_input_restrictions
     std::optional<input::IntentMap> intent_override; // ==== career story ==== an AI controller's Action-graph intents for the next tick (set_intent_override)
     std::shared_ptr<const StockCollections> collections;
     std::shared_ptr<const StockAnimation> source;
@@ -592,6 +593,7 @@ const StockCollections& GraphSkater::collections() const { return *impl_->collec
 // ==== hands ====
 bool GraphSkater::has_hands() const { return impl_->hands.has_value(); }
 void GraphSkater::set_force_brake(bool on) { impl_->force_brake = on; }
+void GraphSkater::set_input_restrictions(std::uint32_t mask) { impl_->input_restrictions = mask; }
 void GraphSkater::set_landing_grade_next_tick(bool on) { impl_->landing_grade_next_tick = on; } // ==== score parity ====
 const std::vector<std::string>& GraphSkater::hand_bone_names(std::size_t side) const {
     return (side == 0 ? impl_->hands->left() : impl_->hands->right()).bone_names;
@@ -1321,7 +1323,7 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     context.magnitude_held = {I.profile.magnitude_threshold, 0.f};
     context.state_502 = false; // REF PlayerControls: bumper arbitration states never set
     context.state_104 = false;
-    context.actor_flags = 0;   // REF PlayerControls actor_flags (free skate)
+    context.actor_flags = I.input_restrictions; // Actor+1908 (0 in free skate)
     // PhysOut+52 byte 58 (Ground Fill auto push) and PhysOut_Animation+156 (AnimOut 0x2882, the mirrored stance: right foot)
     context.preferences = {publication && publication->auto_push_58, mirrored};
     // REF ConditionerCapabilityContext (no FE, HoM or challenge): 0x1C0.
@@ -1776,6 +1778,7 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     static const AttributeName kSpin = named("Spin"), kBrake = named("Brake"), kRawTurn = named("RawTurn"),
                                kManualBrake = named("ManualBrake"), kNoInput = named("NoInput"), kGrabWorld = named("GrabWorld"),
                                kPlayingLanding = named("PlayingLanding"), kBrakeContact = named("brake_contact");
+    static const std::array<AttributeName, 4> kBoardAdjust{named("BoardAdjustLeft"), named("BoardAdjustRight"), named("BoardAdjustUp"), named("BoardAdjustDown")};
     // extended_attributes.rs flag handlers the state selection / PostInput latches
     // read (kind-0 attributes only, like dispatch_attribute). Wipeout, off-board,
     // plant, hippy-jump and boneless flags stay 0: their states have no viewer owner.
@@ -1983,6 +1986,9 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
             else if (a.name == kChristAir) out.attribute_flags_2472 |= 0x40u;
             else if (a.name == kFootJump) out.attribute_flags_2480 |= 0x2000u;
         }
+        if (a.kind != 3 && !out.board_adjust)
+            for (int k = 0; k < 4; ++k)
+                if (a.name == kBoardAdjust[k]) out.board_adjust = k + 1;
         const float scalar = std::bit_cast<float>(a.payload[0].value_or(0u));
         if (a.name == kTurn) I.processed.turn = -scalar;
         else if (a.name == kHardTurn) I.processed.hard_turn = -scalar; // scalar_attributes.rs HardTurn
@@ -2093,6 +2099,7 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     out.lateral_tilt = I.frames.lateral_tilt[0];
     out.target_lean = I.frames.target_lean_angle;
     out.pump_acceleration = I.pumping.pump_acceleration;
+    out.pump_intentional = I.pumping.intentional_pumping != 0;
     out.bumped = bumped;
     const V4 published_up = ground_reckoning_redone ? reckoning.up : up; // ==== nate pop ==== the redone update's up vector
     out.reckoning_up = {published_up[0], published_up[1], published_up[2]};

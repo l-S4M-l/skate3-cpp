@@ -69,8 +69,21 @@ public:
         };
         seen_accepts_ = host_.accepts();
         host_.set_accept_hook([this] { watch_accepts(); }); // the graph starts before the host evaluates the accepted challenge
+        // ==== presentation director ==== the events whose state the graph's natives share (host_ runs the others)
+        host_.set_presentation_host([this](const missions::PresentationEvent& ev) {
+            switch (ev.type) {
+            case 5: if (presents_nis && !ev.arg1.empty()) nis_queue_.push_back({-2, ev.arg1}); return true;  // EnterNIS: the group waits for it
+            case 29: return true;                                                                          // PreloadNIS: nothing to load ahead
+            case 6: pinned_.insert(0); return true;                                                        // PinLocalPlayer: cMsgPinPlayer 0x7949DAC1, until 7 or the dropper is left
+            case 7: pinned_.erase(0); return true;
+            case 11: case 12: marker_set_blocked_ = ev.type == 12; return true;                            // Enable / DisableSetSessionMarker
+            case 13: case 14: marker_use_blocked_ = ev.type == 14; return true;                            // Enable / DisableUseSessionMarker
+            case 23: centrals_.push_back({ev.arg1, 0, 0, false, {}}); return true;                          // ShowCentralMessage
+            default: return false;
+            }
+        }, [this] { return presents_nis && !nis_queue_.empty(); });
     }
-    ~ChallengeBridge() override { host_.set_accept_hook({}); }
+    ~ChallengeBridge() override { host_.set_accept_hook({}); host_.set_presentation_host({}, {}); }
 
     // The career's stored completion of a challenge (0 none, 1 Owned, 2 Killed), for Progression.GetChallengeCompletionType.
     std::function<int(std::string_view)> completion_type;
@@ -167,6 +180,7 @@ public:
 
     // ---- what the game reads --------------------------------------------------------------------------------------------
     bool pinned(int player) const { return pinned_.contains(player); }           // AI.PinAI / UnpinAI (0 = the player)
+    void unpin_player() { pinned_.erase(0); }                                    // cMsgPinPlayer(0): the object dropper posts it when it is left
     bool spawned(int player) const { return spawned_.contains(player); }         // AI.SpawnAIAtLocation / UnspawnAI
     bool path_started(int player) const { return started_.contains(player); }    // AI.StartPath
     bool simulation_paused() const { return running_ && sim_paused_; }           // Pause.PauseSimulation
@@ -317,22 +331,31 @@ public:
                 }
             return;
         }
-        // the group's wait ("presentation:<id>") lasts until its cutscenes are done. The other events are not presented here.
-        if (n == "ChallengePresentation.StartPresentation" && presents_nis) {
+        // the group's wait ("presentation:<id>") lasts until its cutscenes and its other events, which the host's director plays, are done.
+        // shortcut: the director waits for the cutscenes, so an event authored before one runs after it.
+        if (n == "ChallengePresentation.StartPresentation") {
             const int group = integer(r, 0);
+            bool first = true;
             for (std::size_t i = 1; i < r.args.size(); ++i)
                 if (const auto* pointer = std::get_if<challenge::LightPointer>(&r.args[i])) {
                     const auto element = runtime_.element(pointer->pointer);
                     if (element.bytes.size() < 8) continue;
                     const auto word = [&](std::size_t at) { return std::uint32_t(element.bytes[at]) << 24 | std::uint32_t(element.bytes[at + 1]) << 16 | std::uint32_t(element.bytes[at + 2]) << 8 | element.bytes[at + 3]; };
                     if (trace_) std::cout << "CHALLENGE_BRIDGE presentation group " << group << " event type " << word(0) << std::endl;
-                    if (word(0) != 5) continue;
-                    const auto at = word(4);
-                    if (!at || at >= element.heap.size()) continue;
-                    const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
-                    const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
-                    const std::string scene(begin, std::find(begin, end, '\0'));
-                    if (!scene.empty()) nis_queue_.push_back({group, scene});
+                    const auto argument = [&](std::size_t slot) -> std::string {
+                        if (slot + 4 > element.bytes.size()) return {};
+                        const auto at = word(slot);
+                        if (!at || at >= element.heap.size()) return {};
+                        const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
+                        const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
+                        return {begin, std::find(begin, end, '\0')};
+                    };
+                    if (word(0) != 5) {
+                        host_.push_presentation("graph:" + std::to_string(group), "graph", {word(0), argument(4), argument(8)}, std::exchange(first, false));
+                        continue;
+                    }
+                    const std::string scene = argument(4);
+                    if (!scene.empty() && presents_nis) nis_queue_.push_back({group, scene});
                 }
             return note(n);
         }
@@ -625,7 +648,7 @@ public:
         if (n == "Pause.DisablePauseMenuAndBackpack") { pause_menu_ = false; return; }
         if (n == "Pause.EnablePauseMenuAndBackpack") { pause_menu_ = true; return; }
         if (n == "Objectives.PresentationEvent") { // (objective, source, type, arg1, arg2): an activation event or a hint
-            host_.push_presentation(text(r, 0), text(r, 1), missions::PresentationEvent{static_cast<std::uint32_t>(integer(r, 2)), text(r, 3), text(r, 4)});
+            host_.push_presentation(text(r, 0), text(r, 1), missions::PresentationEvent{static_cast<std::uint32_t>(integer(r, 2)), text(r, 3), text(r, 4)}, boolean(r, 5));
             return;
         }
         note(n);
@@ -757,6 +780,7 @@ public:
     std::function<int(const std::string& scene)> photo_shots;
     bool take_nis_kill() { return std::exchange(nis_kill_, false); }
     bool finished(std::string_view what) override {
+        if (what.starts_with("presentation:") && host_.presentation_running("graph:" + std::string(what.substr(13)))) return false;
         if (presents_nis) { // a wait ends when no cutscene of it is queued or playing
             const auto waits = [&](int group) { return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.first == group; }); };
             if (what == "nis") return !waits(-1);

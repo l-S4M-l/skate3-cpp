@@ -23,6 +23,7 @@ public:
     explicit TrickDisplayScreen(std::shared_ptr<const AptMovieContext>);
     ~TrickDisplayScreen() override;
     void publish(TrickDisplayInput,TrickDisplayEvents={});
+    void set_minimal(bool on); // MinimalScoringHUD 82666E50: SetState 20, 22, 24 hide its three parts, 21, 23, 25 show them
     void update(double seconds);
     void render(std::vector<render::UiVertex>&,std::vector<render::UiBatch>&)const;
     AptPlayer* player()const{return player_.get();}
