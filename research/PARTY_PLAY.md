@@ -189,7 +189,7 @@ Earlier runs (development):
   DPO bar and Hall of Meat's bail score.
 - The LeaderboardHUD component's own update (which SetState it sends when) was not found; the host's order is INFERRED from the
   movie script (section 6).
-- Hall of Meat bonus points (82DADA30): ported in section 17, without the body tweaks, entity hits and heavy landing (PROVISIONAL 0). The `scoring_wipeouts` bonus
+- Hall of Meat bonus points (82DADA30): ported in section 17 (the entity hits: HOM_BAIL_VISUALS.md "Hall of Meat missions"). The `scoring_wipeouts` bonus
   graphs are in research/SCORING_RETAIL_DATA_S3.md 2.3 but their layout offsets (749 / 757 / 549 / 557) are not mapped to
   field hashes.
 - Party Play needs the "play" DLC pack (the screens); the 1-Up end after `Online.LeaveGame` offers the party options (INFERRED).
@@ -781,7 +781,7 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   slot's time and rotation (the combined rotation since +2100), and reaching its hold frames adds its points once. The run-up
   82DAD528 = curve(+2340, tweak-2 entity hits) + curve(+2100, tweak 1's time) + curve(+2740 / +2660, whole spins of tweaks 3 / 0)
   + the points. Ported from the Skate 2 port's wipeout_skate3.rs into hom_bail.hpp; test `hom_bail_bonus` holds tweak 0 for its 15
-  frames (500). PROVISIONAL 0: the entity hits (no wipeout entity scorers in the port).
+  frames (500). The entity hits: HOM_BAIL_VISUALS.md "Hall of Meat missions".
 - **Heavy landing (R).** Wipeout request 6 (the bad landing, its value the speed into the ground; the Fill's special wipeout info:
   kind 1 / 2 when the left / right foot was planting, else 0 both feet) -> 82DAEDC8 keeps the feet's speeds 3 ticks -> 82DADB48 on
   entering the wipeout: bone 15 (left foot) curve(+2420, speed) x the damage scale (+3068), bone 14 (left toe) that x the toe scale
