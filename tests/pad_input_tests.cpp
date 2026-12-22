@@ -422,6 +422,7 @@ void profile_tests() {
     CHECK(per_game.title_id == "BLES00760" && per_game.file.filename() == "Default.yml");
     CHECK(resolve_profile(root, "Skate").profile == "Skate");
     CHECK(resolve_profile(root, "Missing").title_id == "BLES00760");
+    write(root / "global" / fs::path(u8"\u043b\u0438\u043d\u0438\u044f \u30ad\u30c3\u30af \u0e01.yml"), ds4); // a name no code page holds: left out
     CHECK((list_profiles(root) == std::vector<std::string>{"Default", "Skate"}));
     // Saving writes the file and the active entry, keeping other entries.
     InputConfig cfg = load("ds4_full.yml");

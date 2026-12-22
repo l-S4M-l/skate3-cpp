@@ -173,6 +173,15 @@ int main(int argc, char** argv) {
         check(pl::title_update_xexp(tmp / "tu" / "Default.XEXP", notes) == tmp / "tu" / "Default.XEXP" && notes.size() == 1,
               "a bare TU3 default.xexp is the title update");
         check(pl::title_update_xexp(tmp / "tu" / "readme.txt", notes).empty() && notes.size() == 1, "another file is not");
+        const fs::path abroad(u8"\u043b\u0438\u043d\u0438\u044f \u30ad\u30c3\u30af \u0e01.\u043b\u30ad\u0e01"); // a name no code page holds
+        write(tmp / "tu" / abroad, "a readme");
+        check(pl::title_update_xexp(tmp / "tu" / abroad, notes).empty() && notes.size() == 1 && pl::find_iso(tmp / "tu").empty(),
+              "nor is one named in other alphabets, without an error");
+        pl::Layout elsewhere;
+        elsewhere.gamedata = tmp / abroad / "gamedata";
+        std::string why;
+        try { pl::prepare(elsewhere); } catch (const std::exception& e) { why = e.what(); }
+        check(why.find("Move the game to another folder") != std::string::npos, "a game folder named in other alphabets: says to move the game");
         check(pl::title_update_xexp(tmp / "none" / "default.xexp", notes).empty() && notes.size() == 1, "a missing default.xexp is not");
         check(pl::title_update_xexp(tmp / "tu2" / "default.xexp", notes).empty() && notes.size() == 2 &&
                   pl::tu3_skip_reason(notes.back()) == "it makes game version 0.0.2.3, Title Update 3 makes 0.0.3.3",

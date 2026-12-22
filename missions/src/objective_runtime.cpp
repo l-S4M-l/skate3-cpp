@@ -567,6 +567,15 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         }
     }
     im.track_sequence(frame);
+    // OnSequenceComplete 82C6DB50 puts the mode-5 objectives back to Enabled: after their evaluation, or without one when the line
+    // was bailed.
+    const auto sequence_over=[&]{
+        for(auto i:im.group)if(im.definition.objectives[i].trigger_activation_mode==5u){
+            if(im.status[i]==ObjectiveStatus::active)im.status[i]=ObjectiveStatus::enabled;
+            im.entered_since[i].clear();im.history[i].tricks.clear();
+        }
+    };
+    if(!sequence)sequence_over();
     // The objectives evaluated this tick: the Active ones. Snapshot first: one activated by a completion this tick is evaluated
     // from the next tick.
     const auto is_live=[&](std::size_t i){return im.status[i]==ObjectiveStatus::active;};
@@ -633,8 +642,9 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         if(im.apply_flow_changes()){stopped=true;break;}
         if(!is_live(i))continue;
         if(done&&im.authored){
-            // INFERRED host score admission. TU3 82C6DB50 -> 82C6F2B8 evaluates points per objective
-            // on a finished sequence. Only bank a landed score when this group's predicate qualifies.
+            // TU3 82C6DB50 -> 82C6F2B8 asks each objective's points script on a finished sequence. RECOVERED for Own the Spot, whose
+            // points scripts are all IsSequenceNewlyCompletePoints (82C652A0); INFERRED for the other score challenges.
+            // Only bank a landed score when this group's predicate qualifies.
             if(!banked_this_tick&&frame.sequence_completed.value_or(false)&&finished_score!=frame.values.end()){
                 im.points+=finished_score->second;
                 banked_this_tick=true;
@@ -678,11 +688,7 @@ std::vector<PredicateResult> ObjectiveGroupRuntime::update(const Frame& frame){
         im.was_wipeout_over=now;
     }
     for(auto i:live)if(!ran.contains(i)){PredicateResult r;r.objective=im.definition.objectives[i].name;results.push_back(std::move(r));}
-    if(!im.was_in_sequence) // OnSequenceComplete 82C6DB50 puts the mode-5 objectives back to Enabled, also after a bailed line
-        for(auto i:im.group)if(im.definition.objectives[i].trigger_activation_mode==5u){
-            if(im.status[i]==ObjectiveStatus::active)im.status[i]=ObjectiveStatus::enabled;
-            im.entered_since[i].clear();im.history[i].tricks.clear();
-        }
+    if(frame.sequence_completed.value_or(false))sequence_over();
     im.previous=std::move(inside);return results;
 }
 } // namespace
@@ -791,7 +797,7 @@ std::vector<PredicateResult> ObjectiveRuntime::update(const Frame& frame){
     for(float coordinate:frame.position)if(!std::isfinite(coordinate))throw std::invalid_argument("Nonfinite mission position telemetry");
     std::vector<PredicateResult> results;
     // RECOVERED 82C71E28 / 82C71E80: OnSequenceBegin / OnSequenceComplete are skipped while evaluation is off (group +68), so a line
-    // begun then never activates a mode-5 objective.
+    // begun then never activates a mode-5 objective (Own the Spot: outside the area, during a bail, just after a low line).
     if(impl_->owned.evaluate)results=impl_->owned.update(frame);else impl_->owned.track_sequence(frame);
     for(const auto& group:impl_->killed_it){
         if(!group->evaluate){group->track_sequence(frame);continue;}

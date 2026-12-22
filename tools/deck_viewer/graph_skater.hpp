@@ -383,6 +383,11 @@ struct TickOutput {
     // frame (Reckoning752) used by this tick's reckoning.
     std::array<float, 4> wheel_normal{0.f, 1.f, 0.f, 0.f};
     std::array<std::array<float, 4>, 4> reckoning_ground{};
+    // What the selected state's Update reads of the Reckoning (752 frame, 1216 normal, 1152 up: manual, heading, drag, pump, and
+    // Processed416 / 2656). Ground and Slide run their reckoning after those, so on such a tick these are the previous
+    // tick's; Revert runs it first and reads reckoning_ground (research/PHYSICS_PARITY.md).
+    std::array<std::array<float, 4>, 4> update_ground{};
+    std::array<float, 4> update_ground_normal{0.f, 1.f, 0.f, 0.f}, update_up{0.f, 1.f, 0.f, 0.f};
     bool body_flipping{}; // Air 441 (air reckoning flip_active)
     bool body_flip_side{}; // Air 445 = reckoning +0x63D, BeginBodyFlip 82D8EAB0's side latched at the flip start
                            // (Processed2468 bit 7, CalculateBodyFlipSpeed 82D36038); published by 82DB70CC
@@ -622,6 +627,22 @@ public:
     // ground state; `exit_call` = the pending KnownAir Exit resets (applied here, as TU3's Exit). Returns the frames for
     // the caller's TickOutput copy (system / up / heading; `applied` false when this graph tick kept no ground input).
     KnownAirReckoningFrames apply_ground_entry_reckoning(const KnownAirReckoning* exit_call, bool* applied = nullptr);
+    // A selection that leaves a ground state for 200 / 201: TU3 runs only the selected state's reckoning, so the ground update
+    // this graph tick ran for the state it started in does not exist there. Takes it back (research/PHYSICS_PARITY.md).
+    KnownAirReckoningFrames undo_ground_reckoning();
+    // PhysicsAir Update 82D346C0: trajectory, UpdateAirStates (82D349A0), then the skeleton update. Called after the trajectory
+    // step, so this tick's root reads this tick's reckoning; the next graph tick does not repeat it.
+    KnownAirReckoningFrames apply_physics_air_reckoning(const KnownAirReckoning* exit_call, const std::optional<std::array<float, 4>>& suggested_normal,
+                                                        float state_timer, float dt);
+    // Pumping 82D8F228, run by the selected state's Update (Ground 82D37EA8, Revert 82D436A0: Ground before its reckoning, Revert after), and reset by
+    // Ground Enter / Exit (82D378DC / 82D37B58). Fills this tick's pump values in `out`; the next graph tick reads the crouch. From the
+    // first call the graph tick no longer runs it itself. animated_board_z: Skeleton15984, the last tick's root x animation board Z.
+    void update_pumping(TickOutput& out, const std::array<float, 4>& deck_position, const std::array<float, 4>& deck_z,
+                        const std::array<float, 4>& animated_board_z, bool revert, float dt);
+    void reset_pumping();
+    // The truck steering (82C040F0) again for the state selected after the graph tick: TU3's selected state runs it in its Update, the
+    // graph tick ran it for the state the tick started in. ground / slide steer, any other phase relaxes the trucks to straight.
+    void steer_selected_state(TickOutput& out, PhysicalPhase phase);
     void set_truck_tightness(float tightness);      // Processed2760: the record's truck tightness (+8196)
     // ==== speed wobble ==== HOST tuning (config.ini [dev], research/SPEED_WOBBLE.md): strength x the mode's amplitude multiplier
     // and the SpeedWobble+36 the turn conditioner reads (0 = no wobble), start_offset m/s added to the mode's activation term.
@@ -642,6 +663,9 @@ private:
     static void run_known_air_reckoning(Impl& I, const KnownAirReckoning& call, bool flipped, float body_spin_2640,
                                         float physical_body_spin_2812, const std::array<float, 4>& com_to_deck, float dt); // ==== nate pop ====
     static void run_known_air_resets(Impl& I, const KnownAirReckoning& call); // ==== nate pop ====
+    static void run_physics_air_reckoning(Impl& I, const std::optional<std::array<float, 4>>& suggested_normal, float state_timer, bool flipped,
+                                          float body_spin_2640, float physical_body_spin_2812, const std::array<float, 4>& com_to_deck, float dt);
+    static KnownAirReckoningFrames reckoning_frames(const Impl& I);
     explicit GraphSkater(std::unique_ptr<Impl>);
     std::unique_ptr<Impl> impl_;
 };

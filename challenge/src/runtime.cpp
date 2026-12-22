@@ -714,6 +714,10 @@ int Call::push(std::string_view value) { lua_pushlstring(state_, value.data(), v
 int Call::push(U64 value) { LuaValues::push_u64(state_, value.value); return 1; }
 int Call::push(LightPointer value) { lua_pushlightuserdata(state_, const_cast<void*>(value.pointer)); return 1; }
 int Call::push_self(Activity& activity) { runtime_.impl_push_self(activity); return 1; }
+int Call::push_ref(const assets::ChallengeDb::Ref& target) {
+    runtime_.impl_->values.push_ref(state_, target.collection->class_key, target.collection->key, target);
+    return 1;
+}
 int Call::push(const Value& value) {
     return std::visit([this](const auto& v) { return push(v); }, value);
 }

@@ -1026,6 +1026,10 @@ struct DebugViewer::Impl {
                 casters.minimum = {std::min(casters.minimum.x, v[0]), std::min(casters.minimum.y, v[1]), std::min(casters.minimum.z, v[2])};
                 casters.maximum = {std::max(casters.maximum.x, v[0]), std::max(casters.maximum.y, v[1]), std::max(casters.maximum.z, v[2])};
             }
+            if (end > first) {
+                const Vec3 middle = (casters.minimum + casters.maximum) * 0.5f;
+                params.skater_middle = {middle.x, middle.y, middle.z, 1.f};
+            }
             // 827FFFB0: a park world (S+0 = 1, outside Create-A-Skater) reads rendering/csm_park_edit, whose near-set fields are
             // cascade_shadowmap's (inherited); research/SHADOWS.md 9.
             const auto& settings = park_shadow_world() ? retail_shadows->park_cascades : retail_shadows->cascades;
@@ -2849,6 +2853,7 @@ struct DebugViewer::Impl {
         params.board_vertex_changes_known = false;
         params.actor_instances = {};
         params.board_stream_includes_actor = false;
+        params.skater_middle = {};
         params.shadows.enabled = false;
         params.deck_occlusion.enabled = false;
         if (rigid_board) {

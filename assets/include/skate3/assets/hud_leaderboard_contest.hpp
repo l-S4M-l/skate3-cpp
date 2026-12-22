@@ -30,6 +30,7 @@ struct LeaderboardHudModel {
         int rank = 0;       // 1 = first
         int value = 0;      // the integer score (letters for the 1-Up / S.K.A.T.E. layouts)
         float number = 0.f; // the float score / time / distance of the float layouts
+        bool finished = false; // a race: `number` is the finish time, else the time behind the leader (row byte +59)
         std::string name;
         bool highlight = false; // the local player
         int slot = 0;
@@ -56,7 +57,7 @@ struct LeaderboardHudModel {
 };
 
 // The value text of a row (Leaderboard_GetLeaderboardDataBlock [2]).
-std::string leaderboard_hud_value(int menu_type, int value, float number);
+std::string leaderboard_hud_value(int menu_type, int value, float number, int rank = 0, bool finished = false);
 
 class LeaderboardHudScreen final : public AptHost {
 public:

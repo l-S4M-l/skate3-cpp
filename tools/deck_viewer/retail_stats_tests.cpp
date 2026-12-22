@@ -5,6 +5,7 @@
 #include "skate3/assets/end_challenge.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/game_data.hpp"
+#include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/loading_screen.hpp"
 #include "skate3/assets/pause_submenus.hpp"
 #include <chrono>
@@ -260,6 +261,20 @@ void test_frontend(const RetailFrontendFiles& frontend, const std::filesystem::p
     }
     std::cout << "photo picker dark area by layout: " << dark[0] << ' ' << dark[1] << ' ' << dark[2] << '\n';
     check(dark[1] > dark[0] && dark[1] > dark[2], "the photo picker's single page layout does not darken the sides");
+    // Own the Spot's two DPOs (DPOUseSecondDPO): the retail movie shows the target (slot 0) over the personal best (slot 1)
+    DpoHudScreen dpo(load_movie(load_movie, "source/screens/hud2/dpo"));
+    DpoHudModel model;
+    model.title = "ID_COMMON_TARGET"; model.first = 600; model.second = 1000;
+    model.other.emplace(); model.other->title = "ID_DPO_PERSONALBEST"; model.other->format = model.format; model.other->first = 600; model.other->second = 450;
+    dpo.set(model);
+    const auto clip = [&](const char* path) { auto* c = dpo.player()->root().find(path); check(c != nullptr, "retail DPO movie clip missing"); return c; };
+    check(clip("mDPO.mPrimary.mParams.denominator")->text() == u"1,000" && clip("mDPO.mSecondary.mParams.denominator")->text() == u"450",
+          "the DPO movie shows the wrong target or personal best");
+    check(clip("mDPO.mSecondary")->visible(), "the DPO movie hides the second DPO");
+    dpo.set(std::nullopt);
+    model.other.reset();
+    dpo.set(model);
+    check(!clip("mDPO.mSecondary")->visible(), "the DPO movie shows a second DPO nobody asked for");
 }
 }
 

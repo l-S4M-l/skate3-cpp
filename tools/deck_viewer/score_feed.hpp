@@ -78,7 +78,16 @@ struct MissionTelemetry {
     std::optional<float> grind_finished_length;           // a grind ended this tick (PhysOut mFinishedGrindLength)
     bool air_finished = false;                             // air reward banked this tick (mAirFinished)
     float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
+    float air_distance = 0; bool air_wiped = false;        // ==== contests ==== the same air: horizontal metres (+9804), cMsgAirCompleted.Wipedout (+9862 == 0)
     std::optional<float> sequence_points;                  // banked points of a sequence that finished this tick
+    // The sequence that ended this tick as the challenge scripts read it (cMsgSequenceComplete 82DF0F7C, Trick.GetNumTrickType,
+    // Trick.GetCompletedSequenceGrindDistance), also when a bail / runout ended it (`sequence_wiped`); `sequence_completed` is only a
+    // landed one. shortcut: `sequence_marker` (TU3: collector state 5) stays false while the teleport resets scoring before the
+    // sequence ends (INFERRED, see input()); it needs the setter of TU3's reset bit (input +2788, 0x02000000).
+    bool sequence_ended = false, sequence_wiped = false, sequence_marker = false;
+    int sequence_tricks = 0;
+    std::array<std::int8_t, scoring::kTrickTypeCount> sequence_types{};
+    float sequence_grind = 0;
 };
 
 class ScoreFeed {
@@ -126,7 +135,9 @@ public:
     // manual links two tricks into one line. True outside a challenge.
     bool manuals_are_connectors = true;
     bool big_tricks_shown = true; // HUD2.ShowTrickDisplayContext 0x82852A20 (the "trickdisplay" HUD's +140): off in a film of unique tricks
+    std::array<bool, scoring::kTrickTypeCount> trick_types = scoring::FrameInput{}.trick_type_enabled; // ==== contests ==== the types that score (all outside a challenge)
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
+    const viewer::RetailScoring& retail() const { return *retail_; } // (loaded() only)
     // ==== Party Play ==== a scorable's scoring_trick HAL name (TrickName_HAL, ABDHUDData's trick name: the movie localizes it), else
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
     std::string trick_hal(int scorable) const {
@@ -147,6 +158,7 @@ public:
     // The scoring module input of one tick (public for tests and the replay tools).
     scoring::FrameInput input(const TickOutput& out, const ScoreFrame& f) {
         scoring::FrameInput in;
+        in.trick_type_enabled = trick_types;
         in.manuals_are_connectors = manuals_are_connectors; // ==== manuals connect ==== the running challenge's rule
         in.reward_delay_extra = reward_delay_extra; // ==== score parity ==== the viewer's later landing grade
         in.multiplier_active = multiplier_active;   // ==== score parity ==== score_multiplier = off
@@ -267,11 +279,21 @@ public:
             was_in_air_ = in_air;
         }
         for (const auto& e : module_->events()) {
-            if (e.type == scoring::EventType::sequence_finished && !e.tap && !teleport) { telemetry_.sequence_completed = true; telemetry_.sequence_points = e.value; }
+            if (e.type == scoring::EventType::sequence_finished) {
+                telemetry_.sequence_ended = true;
+                telemetry_.sequence_wiped = e.tap;
+                telemetry_.sequence_marker = teleport;
+                telemetry_.sequence_completed = !e.tap && !teleport;
+                if (telemetry_.sequence_completed) telemetry_.sequence_points = static_cast<float>(s.finished_sequence_points); // the whole number EndSequence stored (82DA6538: fctidz, ScoringOut +108)
+                telemetry_.sequence_tricks = s.finished.sequence_total;
+                telemetry_.sequence_types = s.finished.sequence_types;
+                telemetry_.sequence_grind = s.finished.sequence_grind;
+            }
             if (e.type == scoring::EventType::air_rewarded) {
                 telemetry_.air_finished = true;
                 telemetry_.air_spin_degrees = std::fabs(180.f * static_cast<float>(s.finished.air_spin_180));
                 telemetry_.air_height = s.finished.air_height; telemetry_.air_body_flips = s.finished.air_body_flips;
+                telemetry_.air_distance = s.finished.air_horizontal; telemetry_.air_wiped = !e.landed_ok;
             }
             if (e.type == scoring::EventType::metrics_finished && static_cast<scoring::MetricKind>(static_cast<int>(e.value)) == scoring::MetricKind::grind)
                 telemetry_.grind_finished_length = s.finished.grind_length;

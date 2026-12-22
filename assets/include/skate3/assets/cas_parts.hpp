@@ -82,7 +82,8 @@ struct CasPartGeometry {
 // hair_uv2: a Hair part must carry TEXCOORD_1 (the CAS hair's secondary UVs, glb_to_skater); a marquee character's "Hair" slot may
 // be anything (the Deerman's head has none: it gets zero secondary UVs like every other slot without the stream).
 // normals_only: a mesh with normals but no tangent frame (Hall of Meat's bones) gets one made from them, for normals alone (T x B = the
-// normal, no use for a normal map); unset: such a mesh is an error.
+// normal, no use for a normal map), one without normals (a pedestrian_low mesh: ai_skater_06's inner shirt) gets those from its
+// triangles first; unset: such a mesh is an error.
 CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::string_view slot, bool hair_uv2 = true, bool normals_only = false);
 
 // The record's morph values (Record::morphs by cac_morph_params name, fat / thin from Body Shape) and the weight a target gets

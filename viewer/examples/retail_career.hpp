@@ -50,6 +50,7 @@ public:
     challenge::Progression& progression() { return progression_; }
     const CareerNames& names() const { return names_; }
     bool begun() const { return begun_; }
+    bool restored = false; // the progression was filled from the save (career_profile.hpp load_career) before begin
 
     // The career of this session: the saved one (challenge status and actions of SKATER.P) or, without one, a new career.
     // Then TU3's load step: every persistent action that has not fired is activated (starting_action on a new career, each
@@ -68,7 +69,7 @@ public:
         progression_.game_load();
         progression_.activate_unlocked_challenges();
         settle();
-        std::cout << "CAREER " << (saved ? "loaded" : "new career") << ": " << progression_.active_challenges.size() << " active challenges, " << completed_count() << " completed, "
+        std::cout << "CAREER " << (saved || restored ? "loaded" : "new career") << ": " << progression_.active_challenges.size() << " active challenges, " << completed_count() << " completed, "
                   << progression_.active_actions.size() << " pending actions; fired at load:";
         for (auto i = fired_before; i < progression_.fired_log.size(); ++i) std::cout << ' ' << progression_.fired_log[i];
         std::cout << std::endl;
@@ -244,6 +245,8 @@ public:
         h.discovery_allowed = [this] { return discovery_allowed(); };
         h.discovered = [this](std::string_view id) { return discovered(id); };
         h.discover = [this](std::string_view id) { discover(id); };
+        h.started = [this](std::string_view id) { progression_.challenge_started(id); };
+        h.fresh = [this](std::string_view id) { return progression_.new_challenges.contains(assets::attrib_hash64(id)); };
         return h;
     }
 
@@ -270,6 +273,12 @@ public:
             popups_.push_back(Popup{yes_no, text(0), text(1)});
             ++(yes_no ? pending_yes_no_ : pending_101_);
             std::cout << "CAREER popup " << (yes_no ? "yes / no: " : "Skate 101: ") << text(0) << " | " << text(1) << std::endl;
+            return;
+        }
+        if (r.name == "Teleport.TeleportLocalToWorld") { // the Yes of "leave the school?": as an Events type 8 teleport
+            event_movies_.push_back("tp:" + text(0) + "|" + text(1));
+            held_ = true; // (nothing else brings the Continue tail back after the popup)
+            std::cout << "CAREER teleport to " << text(0) << " in " << text(1) << " (Teleport.TeleportLocalToWorld)" << std::endl;
             return;
         }
         if (r.name == "SignUp.SetAutoSignUp") {

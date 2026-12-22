@@ -44,6 +44,9 @@ public:
     bool activate_action(std::string_view name);
     void deactivate_action(std::string_view name);              // sub_82C1DCE0
     void evaluate_actions();                                     // sub_82C1C178: every active action
+    // A counter changed: the active actions with a trigger of one of these kinds are evaluated (sub_82C1C498: cash, kinds 4 / 5;
+    // sub_82C1C2A0: board sales, kind 0).
+    void evaluate_counters(std::initializer_list<std::uint32_t> kinds);
     // A challenge's status changed (sub_82C1C698): the active actions with a kind-2 trigger on it, or a kind-1 trigger on a
     // group that contains it, are evaluated.
     void challenge_changed(std::uint64_t challenge_key);
@@ -57,6 +60,15 @@ public:
     // Observatory::RewardData counters: [0..3] summed for trigger kind 0, [4] for kind 5, [5] for kind 4.
     std::array<std::uint64_t, 6> rewards{};
     std::set<std::uint64_t> active_challenges;                   // ChallengeStatus.ActivateChallenge (record keys)
+    // ChallengeStatusData +96, the save's third id list: offered and never started (added with the active list, 0x82C1D7D0; taken
+    // off when it is started, 0x827CD038). The Challenge Map marks these rows "new" and lists them first (0x826481B8, 0x82647B80).
+    std::set<std::uint64_t> new_challenges;
+    void challenge_started(std::string_view id);                 // 0x827CD038: this challenge and, for a lot's activity, its lot
+    // What the completed challenges pay in total, by their tiers ([0] first-completion and [1] Killed board sales, [4] cash).
+    std::array<std::uint64_t, 6> earned();
+    // The progression graphs' `globalvars` (one table for the career; Observatory::SharedVarsData, saved): its booleans.
+    std::vector<std::pair<std::string, bool>> shared_vars();
+    void set_shared_var(std::string_view name, bool value);
     std::vector<std::uint64_t> active_actions;                   // Observatory::ActionData, first list (record keys)
     std::vector<std::uint64_t> flagged_actions;                  // second list: fired actions whose field EC7A860A5187B15D is set
     std::vector<std::string> fired_log;                          // names of the actions that fired, in order (for tests / the log)
@@ -149,6 +161,8 @@ private:
     void say(std::string_view text) const;
     assets::ChallengeDb::Ref record(std::string_view class_name, std::uint64_t key) const;
     bool evaluate(std::uint64_t action_key);                    // sub_82C1CA48: true when it fired
+    void evaluate_where(const std::function<bool(std::uint32_t kind, std::uint64_t target)>& watches); // ... of the active actions with such a trigger
+    bool activate_challenge(std::uint64_t key);                 // 0x82C1D7D0: true when it was added
     void start(const assets::ChallengeDb::Ref& graph);
     void bind();
     void forward(std::string_view module, std::string_view name);
@@ -162,8 +176,8 @@ public:
     // converted private/mission-data/character-unlocks.tsv, tools/mission_data/export_challenge_rewards.py).
     std::vector<std::string> first_completion_unlocks(const std::string& id, std::uint32_t category) const;
     // ==== career story ==== what a challenge pays in board sales: its BlockOwned and BlockKilled (the amounts pay() adds),
-    // for the poster's reward lines (Mission.GetBoardSalesReward).
-    struct RewardPreview { std::uint32_t owned = 0, killed = 0; };
+    // for the poster's reward lines (Mission.GetBoardSalesReward); and in cash.
+    struct RewardPreview { std::uint32_t owned = 0, killed = 0, owned_cash = 0, killed_cash = 0; };
     RewardPreview reward_preview(const std::string& id) const;
 private:
     void record_tier(std::uint64_t key, int tier);                      // 0x82C1D878

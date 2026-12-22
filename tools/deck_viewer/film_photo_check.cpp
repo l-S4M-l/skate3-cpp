@@ -230,6 +230,7 @@ public:
             if (std::find(game_.tricks.begin(), game_.tricks.end(), argument) == game_.tricks.end()) throw std::runtime_error("no such trick: " + argument);
             t_.in_sequence = true;
             t_.begun_tricks = {argument};
+            ++line_tricks_;
             t_.begun_trick_groups = groups;
             (verb == "grind" ? t_.grinding : verb == "manual" ? t_.manualing : t_.in_air) = true;
             t_.on_ground = verb == "manual";
@@ -267,16 +268,22 @@ public:
             tick();
         } else if (verb == "land") {
             t_.in_sequence = false;
-            t_.sequence_completed = true;
+            t_.sequence_ended = t_.sequence_completed = true;
+            t_.sequence_tricks = line_tricks_;
             t_.sequence_points = static_cast<float>(std::atof(argument.c_str()));
             tick();
-            t_.sequence_completed = false;
+            t_.sequence_ended = t_.sequence_completed = false;
+            t_.sequence_tricks = line_tricks_ = 0;
             t_.sequence_points.reset();
             tick(2);
         } else if (verb == "bail") {
+            t_.sequence_ended = t_.sequence_wiped = t_.in_sequence; // a bail ends the line too, without a landing
             t_.in_sequence = false;
             t_.wiping_out = true;
-            tick(30);
+            tick();
+            t_.sequence_ended = t_.sequence_wiped = false;
+            line_tricks_ = 0;
+            tick(29);
             t_.wiping_out = false;
             tick(100); // the graph resets the objectives 1.5 s after a bail
         } else throw std::runtime_error("unknown step: " + text);
@@ -302,7 +309,7 @@ private:
     viewer::host::ChallengeBridge bridge_;
     viewer::host::GameplayTelemetry t_;
     missions::Point at_{}, start_{};
-    int frame_ = 0, answer_at_ = 0;
+    int frame_ = 0, answer_at_ = 0, line_tricks_ = 0;
     std::optional<int> finished_;
 };
 std::string outcome(const Player& player) { return !player.finished() ? "running" : *player.finished() == 2 ? "killed" : *player.finished() == 1 ? "owned" : "abandoned"; }

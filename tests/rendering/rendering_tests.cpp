@@ -631,6 +631,30 @@ void test_glass_materials() {
     vp[11] = -1.f;
     require(sort_blend_triangles(triangles, vp) == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8},
             "Reversed view reverses transparency order");
+    // a skater at 2 m: the triangle at 1 m is in front of him, unless a corner reaches past him
+    vp[11] = 1.f;
+    std::size_t behind = 0;
+    (void)sort_blend_triangles(triangles, vp, &behind);
+    require(behind == 9, "No skater known: every blended triangle counts as behind him");
+    require(sort_blend_triangles(triangles, vp, &behind, 2.f) == std::vector<std::uint32_t>{3, 4, 5, 6, 7, 8, 0, 1, 2} && behind == 6,
+            "Blended triangles wholly nearer than the skater come last");
+    triangles[0].reach = 1.5f;
+    (void)sort_blend_triangles(triangles, vp, &behind, 2.f);
+    require(behind == 9, "A triangle that reaches past the skater counts as behind him");
+    triangles[0].reach = 0.f;
+    triangles[1].reach = 5.f; // a long pane past the skater between two small ones in front of him
+    triangles[2].centre.z = 1.5f;
+    triangles[1].centre.z = 1.2f;
+    require(sort_blend_triangles(triangles, vp, &behind, 2.f) == std::vector<std::uint32_t>{3, 4, 5, 6, 7, 8, 0, 1, 2} && behind == 3,
+            "The ones in front stay far to near after the rest");
+    VisualMapData corner;
+    corner.vertices.resize(3);
+    corner.vertices[1].position[0] = 3.f;
+    corner.vertices[2].position[1] = 3.f;
+    corner.blend_indices = {0, 1, 2};
+    corner.map_blend_count = 3;
+    const auto built = build_blend_triangles(corner);
+    require(built.size() == 1 && std::abs(built[0].reach - std::sqrt(5.f)) < 1.e-4f, "A blended triangle's reach is its farthest corner");
 }
 void test_shrub_and_water_materials() {
     using namespace skate3::assets;

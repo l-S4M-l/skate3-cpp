@@ -324,7 +324,20 @@ CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::s
         if (uvs.width != 2) throw std::runtime_error("mesh has no TEXCOORD0");
         if (uvs2.width && uvs2.width != 2) throw std::runtime_error("malformed secondary UV stream");
         if (!uvs2.width && slot == "Hair" && hair_uv2) throw std::runtime_error("Retail_Hair requires TEXCOORD_1"); // secondary_uvs
-        if (normals_only && normals.width == 3 && !tangents.width && !binormals.width) {
+        if (normals_only && !tangents.width && !binormals.width) {
+            if (normals.width != 3) { // no normals either (material type pedestrian_low: position, UV and skin): from its triangles
+                normals = {3, std::vector<std::array<double, 4>>(count)};
+                const auto& ix = out.model.indices;
+                for (std::size_t t = 0; t + 2 < ix.size(); t += 3) {
+                    const auto &a = positions.v[ix[t]], &b = positions.v[ix[t + 1]], &c = positions.v[ix[t + 2]];
+                    const double u[3]{b[0] - a[0], b[1] - a[1], b[2] - a[2]}, w[3]{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+                    for (unsigned k = 0; k < 3; ++k)
+                        for (unsigned j = 0; j < 3; ++j) normals.v[ix[t + j]][k] += u[(k + 1) % 3] * w[(k + 2) % 3] - u[(k + 2) % 3] * w[(k + 1) % 3];
+                }
+                for (auto& n : normals.v)
+                    if (const double l = std::hypot(n[0], n[1], n[2]); l > 0) for (unsigned k = 0; k < 3; ++k) n[k] /= l;
+                    else n = {0, 1, 0, 0};
+            }
             tangents = binormals = {3, std::vector<std::array<double, 4>>(count)};
             for (std::uint32_t i = 0; i < count; ++i) {
                 const auto& n = normals.v[i];
