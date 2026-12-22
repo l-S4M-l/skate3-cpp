@@ -23,6 +23,7 @@
 #include "skate3/assets/hud_leaderboard.hpp"
 #include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/end_challenge.hpp"
+#include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/hud_timer.hpp"
 #include <array>
 #include <cstring>
