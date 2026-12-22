@@ -302,6 +302,8 @@ int main(int argc, char** argv) try {
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
     const auto volume_named = [&](const std::string& part) -> const missions::Volume* {
+        for (const auto& volume : mission->volumes) // the exact name first: volume_1 is not volume_10
+            if (volume.supported && volume.name == part) return &volume;
         for (const auto& volume : mission->volumes)
             if (volume.supported && volume.name.find(part) != std::string::npos) return &volume;
         return nullptr;
@@ -407,7 +409,10 @@ int main(int argc, char** argv) try {
                 for (std::size_t group = 0; group < objectives->group_count(); ++group) {
                     std::size_t done = 0;
                     for (const auto index : objectives->group_objectives(group)) done += objectives->group_status(group, index) == missions::ObjectiveStatus::complete;
-                    std::cout << " group " << group << ' ' << done << '/' << objectives->group_objectives(group).size() << " (" << objectives->group_points(group) << " points)";
+                    std::cout << " group " << group << ' ' << done << '/' << objectives->group_objectives(group).size() << " (" << objectives->group_points(group) << " points";
+                    for (const auto index : objectives->group_objectives(group))
+                        if (objectives->group_status(group, index) != missions::ObjectiveStatus::complete) std::cout << ", open " << mission->objectives[index].name;
+                    std::cout << ')';
                 }
                 std::cout << std::endl;
             }

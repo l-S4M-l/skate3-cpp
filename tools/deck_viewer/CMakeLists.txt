@@ -424,6 +424,14 @@ if(TARGET skate3_missions)
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== Hall of Meat ==== missions won and not won by the bails themselves (--bail: the values the objectives read), nothing forced
+    add_test(NAME challenge_bridge_hom_indu_07_short COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_07 --bail 500:score=49999 --frames 1500 --expect running WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_hom_indu_07_owned COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_07 --bail 500:score=50000 --choice 1300:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_hom_indu_07_killed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_07 --bail 500:score=90000 --choice 1300:continue --frames 1500 --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # the objective completes only after the bail, and two of the world script's commuters must be down
+    add_test(NAME challenge_bridge_hom_indu_02_killed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_02 --bail 500:people=2 --goto 510:hom_indu_02_spotvolume_02 --choice 1300:continue --frames 1500 --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ten objectives over four bails: nothing is lost between them
+    add_test(NAME challenge_bridge_hom_dwtn_03_owned COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_dwtn_03_sp --goto 495:hom_dwtn_03_volume_2 --bail 500:score=70000,bones=25,seconds=6 --bail 600:score=70000,bones=25,seconds=6 --bail 700:score=70000,bones=25,seconds=6 --bail 800:score=70000,bones=25,seconds=6 --choice 1700:continue --frames 1900 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe
       add_test(NAME retail_npcs_characters COMMAND skate3_retail_npcs_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()
