@@ -27,12 +27,13 @@ public:
     void set_set_trick(Trick t);              // ABDHUDRefreshSetTrick -> state 5
     void set_copy_trick(Trick t);             // ABDHUDRefreshCopyTrick -> state 6
     void set_list_visible(bool on);           // ABDHUDSetListVisible -> state 7 / 8
+    void set_gestures_visible(bool on);       // SetABDGestureVisible 0x828525D8 -> state 100 / 101 (Update 0x826675E0)
 protected:
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
     void send(int state);                     // only while shown: OnShow's state 1 reads everything again
     std::vector<Trick> list_;
     Trick set_, copy_;
-    bool list_visible_ = true, shown_ = false;
+    bool list_visible_ = true, gestures_visible_ = true, shown_ = false;
 };
 }

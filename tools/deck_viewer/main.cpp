@@ -13817,6 +13817,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(challenge_bridge){challenge_bridge->dpo_movie=true;if(challenge_bridge->running())model=challenge_bridge->dpo_model();}
                     if(model&&!model->title.empty()&&!model->title.starts_with('#'))if(const auto text=menu->localize(model->title)){
                         std::string utf8="#";for(const char16_t c:*text){
+                // ==== film and photo ==== ... and a film of unique tricks' list of the tricks done (HUD2 component 14, hud2/hudabd)
+                score_feed.big_tricks_shown=!challenge_bridge||challenge_bridge->big_tricks_shown();
+                if(menu)if(auto* column=menu->hud_abd_screen()){
+                    static bool film_column=false;static std::vector<std::string> film_rows; // (Party Play drives the same movie: only what this showed is hidden)
+                    const auto* done=challenge_bridge&&!menu->end_challenge_active()?challenge_bridge->film_tricks():nullptr;
+                    if(done){
+                        if(!film_column||*done!=film_rows){film_rows=*done;std::vector<assets::HudAbdScreen::Trick> rows;
+                            for(const auto& trick:film_rows)rows.push_back({score_feed.trick_hal(trick)});column->set_list(std::move(rows));}
+                        column->set_gestures_visible(challenge_bridge->film_gestures());
+                        if(!film_column){film_column=true;column->show(true);}
+                    }else if(film_column){film_column=false;film_rows.clear();column->show(false);column->set_gestures_visible(true);}}
                             if(c<0x80)utf8.push_back(static_cast<char>(c));
                             else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
                             else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}

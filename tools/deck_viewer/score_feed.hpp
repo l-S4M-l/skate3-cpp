@@ -125,14 +125,17 @@ public:
     // ==== manuals connect ==== ChallengeManager.SetManualsAreConnectors / the running challenge's rule (TU3 8256C840): whether a
     // manual links two tricks into one line. True outside a challenge.
     bool manuals_are_connectors = true;
+    bool big_tricks_shown = true; // HUD2.ShowTrickDisplayContext 0x82852A20 (the "trickdisplay" HUD's +140): off in a film of unique tricks
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
     // ==== Party Play ==== a scorable's scoring_trick HAL name (TrickName_HAL, ABDHUDData's trick name: the movie localizes it), else
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
     std::string trick_hal(int scorable) const {
         const auto* info = retail_ ? retail_->catalog.info(scorable) : nullptr;
-        if (!info) return {};
-        if (const auto* t = retail_->tricks.find(info->name); t && !t->label.empty()) return t->label;
-        return "##" + trick_label(info->name);
+        return info ? trick_hal(info->name) : std::string();
+    }
+    std::string trick_hal(const std::string& collection) const {
+        if (const auto* t = retail_ ? retail_->tricks.find(collection) : nullptr; t && !t->label.empty()) return t->label;
+        return "##" + trick_label(collection);
     }
     std::string trick_collection(int scorable) const { const auto* info = retail_ ? retail_->catalog.info(scorable) : nullptr; return info ? info->name : std::string(); }
     const std::string& last_log() const { return log_; }
@@ -462,6 +465,7 @@ private:
     // level (huge 1, big 0) adds or refreshes its entry with this tick's value. TU3 also requires the "trickdisplay" HUD
     // instance's +140 byte; INFERRED always set while the trick display runs.
     void big_trick_update() {
+        if (!big_tricks_shown) return;
         for (int i = 0; i < 15; ++i) {
             const auto& t = thresholds_[static_cast<std::size_t>(i)];
             const int level = t.reached[1] ? 1 : t.reached[0] ? 0 : -1;

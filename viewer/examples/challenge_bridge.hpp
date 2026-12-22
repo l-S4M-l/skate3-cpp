@@ -184,6 +184,11 @@ public:
         const auto it = components_.find(component);
         return it != components_.end() && it->second;
     }
+    // The scoring_trick names a running film of unique tricks has listed; nullptr while its column is not up. `film_gestures`: the
+    // column's set / copy gestures (off for a film). `big_tricks_shown`: BigTrickUpdate's gate (0x82773418, "trickdisplay" +140).
+    const std::vector<std::string>* film_tricks() const { return running() && component_visible(kAbdHud) ? &film_tricks_ : nullptr; }
+    bool film_gestures() const { return film_gestures_; }
+    bool big_tricks_shown() const { return !running() || big_tricks_shown_; }
     std::optional<float> timer_seconds() const { return seconds_of(hud_timer_); }         // HUD2.StartTimer
     std::optional<float> countdown_seconds() const { return seconds_of(hud_countdown_); } // HUD2.StartCountdown
     std::optional<Central> take_central() {
@@ -474,6 +479,14 @@ public:
         if (n == "SessionMarker.EnableUseSessionMarker") { marker_use_blocked_ = false; return; }
         if (n == "SessionMarker.SetSessionMarker") { marker_set_request_ = true; return; }
         if (n == "SessionMarker.ClearSessionMarker") { marker_clear_request_ = true; return; }
+        // ==== film and photo ==== a film of unique tricks lists the ones done in the game's trick column (HUD2 component 14, ABDHUDData)
+        if (n == "HUD2.ABDHUDRefreshFilmTrickList" || n == "HUD2.ABDHUDClearList") {
+            film_tricks_.clear();
+            if (n == "HUD2.ABDHUDRefreshFilmTrickList") for (std::size_t i = 1; i < r.args.size(); ++i) film_tricks_.push_back(text(r, i));
+            return;
+        }
+        if (n == "HUD2.SetABDGestureVisible") { film_gestures_ = boolean(r, 1); return; }
+        if (n == "HUD2.ShowTrickDisplayContext") { big_tricks_shown_ = boolean(r, 0); return; }
         if (n == "HUD2.StartTimer") { hud_timer_ = integer(r, 1); components_[kTimerHud] = true; return; }
         if (n == "HUD2.StartCountdown") { hud_countdown_ = integer(r, 1); components_[kCountdownHud] = true; return; }
         if (n == "HUD2.ShowCentralMessage" || n == "HUD2.ShowCustomCentralMessage") {
@@ -707,7 +720,7 @@ public:
             const int type = completion_type ? completion_type(text(r, 0)) : 0;
             return challenge::Value{static_cast<float>(type == 1 ? 0 : type == 2 ? 1 : 2)};
         }
-        if (r.name == "Challenge.IsReplayingChallenge" || r.name == "Objectives.IsTrackedUniqueTrickGroup" || r.name == "ChallengeAsset.IsChallengeAssetLoadComplete")
+        if (r.name == "Challenge.IsReplayingChallenge" || r.name == "ChallengeAsset.IsChallengeAssetLoadComplete")
             return std::nullopt; // the natives' own answers with nothing there (false / false / true)
         if (unanswered_.insert(r.name).second) std::cout << "CHALLENGE_HOST not answered: " << r.name << std::endl;
         return std::nullopt;
@@ -776,7 +789,9 @@ public:
 
 private:
     static constexpr float kStep = 1.f / 60.f;
-    static constexpr int kDpoHud = 15, kLeaderboardHud = 10;
+    static constexpr int kDpoHud = 15, kLeaderboardHud = 10, kAbdHud = 14;
+    std::vector<std::string> film_tricks_;
+    bool film_gestures_ = true, big_tricks_shown_ = true;
     static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
 
     const assets::ChallengeDb& db_;
@@ -1508,6 +1523,8 @@ private:
         if (!activity_) return;
         id_ = id;
         running_ = true;
+        film_tricks_.clear();
+        film_gestures_ = big_tricks_shown_ = true;
         // ==== manuals connect ==== RECOVERED (TU3 8256C840, the activity's start): a challenge whose global data sets the Bool
         // Hash_0661A17AA0E5C774 (no name string in the data) puts it in every player's row byte +0x74, the scoring's
         // manuals_are_connectors; one that does not leaves it (true). Own the Spot sets false: a landed trick banks after its

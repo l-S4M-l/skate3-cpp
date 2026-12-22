@@ -16,11 +16,13 @@ void HudAbdScreen::show(bool on) {
     if (!is_open()) return;
     set_state(on ? 1 : 2); // OnShow: Show(true) + UpdateAll (list, set, copy); OnHide: Show(false)
     if (on) set_state(list_visible_ ? 7 : 8); // the list holder's visibility as the data has it (INFERRED: UpdateAll leaves it)
+    if (on && !gestures_visible_) set_state(101);
 }
 void HudAbdScreen::set_list(std::vector<Trick> rows) { list_ = std::move(rows); send(4); }
 void HudAbdScreen::set_set_trick(Trick t) { set_ = std::move(t); send(5); }
 void HudAbdScreen::set_copy_trick(Trick t) { copy_ = std::move(t); send(6); }
 void HudAbdScreen::set_list_visible(bool on) { list_visible_ = on; send(on ? 7 : 8); }
+void HudAbdScreen::set_gestures_visible(bool on) { if (on != gestures_visible_) { gestures_visible_ = on; send(on ? 100 : 101); } }
 std::optional<AptValue> HudAbdScreen::native(std::string_view object, std::string_view method, std::span<const AptValue>) {
     if (object != "HUDComponents") return std::nullopt;
     const auto trick = [](const Trick& t) { return array({AptValue::of(t.hal), AptValue::of(t.gesture), AptValue::of(t.spin)}); };
