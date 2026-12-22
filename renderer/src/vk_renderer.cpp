@@ -673,6 +673,9 @@ struct VulkanRenderer::Impl {
     std::array<void*, frames_in_flight> stream_staging_mapped{};
     struct PoolBlock { VkDeviceMemory memory = VK_NULL_HANDLE; VkDeviceSize size = 0; std::uint32_t type = 0; std::map<VkDeviceSize, VkDeviceSize> free; };
     std::vector<PoolBlock> stream_pool;
+    // map textures: sub-allocated too (University has 4,169 and drivers cap a program near 4096 allocations; one
+    // vkAllocateMemory per texture ran an Intel Arc out of host memory); an emptied block is freed
+    std::vector<PoolBlock> map_texture_pool;
     VkPipelineLayout map_layout = VK_NULL_HANDLE;
     VkPipelineCache map_pipeline_cache=VK_NULL_HANDLE;
     std::size_t map_texture_capacity=0,map_cube_capacity=0;
@@ -3350,12 +3353,12 @@ struct VulkanRenderer::Impl {
             if(cache_textures&&t.original_pixels&&t.allocation_bytes<=retained_texture_limit){
                 while(!retained_textures.empty()&&retained_texture_bytes+t.allocation_bytes>retained_texture_limit){
                     auto old=retained_textures.begin();retained_texture_bytes-=old->second.allocation_bytes;
-                    destroy_image(old->second.image,old->second.memory,old->second.view);retained_textures.erase(old);
+                    destroy_map_image(old->second);retained_textures.erase(old);
                 }
                 const auto& pixels=*t.original_pixels;
                 retained_texture_bytes+=t.allocation_bytes;
                 retained_textures.emplace(TextureCacheKey{pixels.name,pixels.width,pixels.height},std::move(t));t={};
-            }else destroy_image(t.image,t.memory,t.view);
+            }else destroy_map_image(t);
             if(progress&&std::chrono::steady_clock::now()-last>=std::chrono::milliseconds(8)) {
                 progress();last=std::chrono::steady_clock::now();
             }
@@ -3543,6 +3546,7 @@ struct VulkanRenderer::Impl {
         std::size_t reused_images=0, originals=0, original_fallbacks=0;
         auto cache_progress=std::chrono::steady_clock::now();
         const bool cacheable=!cube&&!ui&&!custom_target;
+        const bool pooled=cacheable; // the map's own textures: freed only by destroy_map_image
         std::array<std::uint8_t, 24> white;
         white.fill(255);
         auto& target = custom_target ? *custom_target : cube ? cube_textures : (ui ? ui_textures : textures);
@@ -3614,8 +3618,9 @@ struct VulkanRenderer::Impl {
                     VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
                     alloc.allocationSize = req.size;
                     alloc.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-                    check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(original texture)");
-                    check(vkBindImageMemory(device, t.image, t.memory, 0), "vkBindImageMemory(original texture)");
+                    if (pooled) pool_allocate(map_texture_pool, req, t);
+                    else check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(original texture)");
+                    check(vkBindImageMemory(device, t.image, t.memory, t.pool_offset), "vkBindImageMemory(original texture)");
                     gpu_bytes += req.size;
                     t.allocation_bytes = req.size;
                     create_original_view(t, u, cube);
@@ -3643,8 +3648,9 @@ struct VulkanRenderer::Impl {
                 VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
                 alloc.allocationSize = req.size;
                 alloc.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-                check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(texture)");
-                check(vkBindImageMemory(device, t.image, t.memory, 0), "vkBindImageMemory(texture)");
+                if (pooled) pool_allocate(map_texture_pool, req, t);
+                else check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(texture)");
+                check(vkBindImageMemory(device, t.image, t.memory, t.pool_offset), "vkBindImageMemory(texture)");
                 gpu_bytes += req.size;
                 t.allocation_bytes=req.size;
                 VkImageViewCreateInfo v{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -3711,10 +3717,11 @@ struct VulkanRenderer::Impl {
     }
 
     // ---- world texture streaming: images sub-allocated from big device-local blocks (no vkAllocateMemory per streamed texture)
-    bool pool_allocate(const VkMemoryRequirements& req, Texture& t) {
+    bool pool_allocate(const VkMemoryRequirements& req, Texture& t) { return pool_allocate(stream_pool, req, t); }
+    bool pool_allocate(std::vector<PoolBlock>& pool, const VkMemoryRequirements& req, Texture& t) {
         const std::uint32_t type = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         const auto take = [&](std::int32_t b) {
-            auto& block = stream_pool[static_cast<std::size_t>(b)];
+            auto& block = pool[static_cast<std::size_t>(b)];
             for (auto it = block.free.begin(); it != block.free.end(); ++it) {
                 const VkDeviceSize start = (it->first + req.alignment - 1) / req.alignment * req.alignment;
                 if (start + req.size > it->first + it->second) continue;
@@ -3727,8 +3734,8 @@ struct VulkanRenderer::Impl {
             }
             return false;
         };
-        for (std::size_t b = 0; b < stream_pool.size(); ++b)
-            if (stream_pool[b].type == type && stream_pool[b].memory && take(static_cast<std::int32_t>(b))) return true;
+        for (std::size_t b = 0; b < pool.size(); ++b)
+            if (pool[b].type == type && pool[b].memory && take(static_cast<std::int32_t>(b))) return true;
         PoolBlock block;
         block.size = std::max<VkDeviceSize>(64ull << 20, (req.size + 0xFFFF) & ~VkDeviceSize{0xFFFF});
         block.type = type;
@@ -3737,21 +3744,38 @@ struct VulkanRenderer::Impl {
         alloc.memoryTypeIndex = type;
         check(vkAllocateMemory(device, &alloc, nullptr, &block.memory), "vkAllocateMemory(stream pool)");
         block.free.emplace(0, block.size);
-        stream_pool.push_back(std::move(block));
-        std::cout << "STREAM_TEX pool block " << stream_pool.size() << " mb=" << (stream_pool.back().size >> 20) << '\n';
-        return take(static_cast<std::int32_t>(stream_pool.size() - 1));
+        pool.push_back(std::move(block));
+        std::cout << (&pool == &map_texture_pool ? "MAP_TEX" : "STREAM_TEX") << " pool block " << pool.size() << " mb=" << (pool.back().size >> 20) << '\n';
+        return take(static_cast<std::int32_t>(pool.size() - 1));
     }
     void destroy_stream_image(Texture& t) {
         if (t.view) vkDestroyImageView(device, t.view, nullptr);
         if (t.image) vkDestroyImage(device, t.image, nullptr);
         if (t.pool_block >= 0) {
-            auto& f = stream_pool[static_cast<std::size_t>(t.pool_block)].free;
-            auto it = f.emplace(t.pool_offset, t.pool_size).first;
-            if (it != f.begin()) { auto prev = std::prev(it); if (prev->first + prev->second == it->first) { prev->second += it->second; f.erase(it); it = prev; } }
-            if (auto nx = std::next(it); nx != f.end() && it->first + it->second == nx->first) { it->second += nx->second; f.erase(nx); }
+            pool_release(stream_pool, t);
             stream_bytes -= t.pool_size;
         } else if (t.memory) vkFreeMemory(device, t.memory, nullptr);
         t = {};
+    }
+    void pool_release(std::vector<PoolBlock>& pool, const Texture& t) {
+        auto& block = pool[static_cast<std::size_t>(t.pool_block)];
+        auto& f = block.free;
+        auto it = f.emplace(t.pool_offset, t.pool_size).first;
+        if (it != f.begin()) { auto prev = std::prev(it); if (prev->first + prev->second == it->first) { prev->second += it->second; f.erase(it); it = prev; } }
+        if (auto nx = std::next(it); nx != f.end() && it->first + it->second == nx->first) { it->second += nx->second; f.erase(nx); }
+        if (&pool == &map_texture_pool && f.size() == 1 && f.begin()->first == 0 && f.begin()->second == block.size) { // emptied: back to the driver
+            vkFreeMemory(device, block.memory, nullptr);
+            block.memory = VK_NULL_HANDLE;
+            f.clear();
+        }
+    }
+    // A map texture (textures / retained_textures): its memory may be a map_texture_pool range. The device is idle.
+    void destroy_map_image(Texture& t) {
+        if (t.pool_block < 0) { destroy_image(t.image, t.memory, t.view); return; }
+        if (t.view) vkDestroyImageView(device, t.view, nullptr);
+        if (t.image) vkDestroyImage(device, t.image, nullptr);
+        pool_release(map_texture_pool, t);
+        t.view = VK_NULL_HANDLE, t.image = VK_NULL_HANDLE, t.memory = VK_NULL_HANDLE, t.pool_block = -1;
     }
     // Creates the image of one queued stream texture and stages it at `staging` + `used`, recording the copy into `cb`.
     void stage_stream_texture(std::uint32_t id, VkCommandBuffer cb, Buffer& staging, void* mapped, VkDeviceSize& used, const OriginalUpload& u) {
@@ -6171,7 +6195,7 @@ struct VulkanRenderer::Impl {
             if(prepared_map.layout)vkDestroyPipelineLayout(device,prepared_map.layout,nullptr);
             if(prepared_map.set_layout)vkDestroyDescriptorSetLayout(device,prepared_map.set_layout,nullptr);
             destroy_visual_map();
-            for(auto& [key,texture]:retained_textures)destroy_image(texture.image,texture.memory,texture.view);
+            for(auto& [key,texture]:retained_textures)destroy_map_image(texture);
             retained_textures.clear();retained_texture_bytes=0;
             for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
                 if (stream_staging_mapped[i]) vkUnmapMemory(device, stream_staging[i].memory);
@@ -6179,6 +6203,8 @@ struct VulkanRenderer::Impl {
             }
             for (auto& b : stream_pool) if (b.memory) vkFreeMemory(device, b.memory, nullptr);
             stream_pool.clear();
+            for (auto& b : map_texture_pool) if (b.memory) vkFreeMemory(device, b.memory, nullptr);
+            map_texture_pool.clear();
             for(auto& [key,pipelines]:retained_map_pipelines)destroy_retained_map_pipelines(pipelines);
             retained_map_pipelines.clear();
             if(map_frame_pool)vkDestroyDescriptorPool(device,map_frame_pool,nullptr); // ==== texture limits ==== map_layout's set 1
