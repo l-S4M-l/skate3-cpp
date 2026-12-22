@@ -2953,7 +2953,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<bool> mission_leader_regular;
         std::map<std::string,std::pair<std::filesystem::path,std::optional<bool>>> mission_leader_models; // lower-case follow challenge id -> its leader's model, stance
         std::vector<std::filesystem::path> lw_other_leaders;
-        const std::string npc_district="DIST_"+options.map.stem().string();
+        const std::string npc_district=worlds.district_of(options.map); // (the world's stream: a DLC world's has no DIST_, e.g. DLC_DW_MegaCompund)
         bool lw_signups_here=false; // this district has sign-up characters to stand (the living world then runs for them alone)
         if(npc_tables.retail){
             if(mission_leader_model!=std::filesystem::path("private/npcs/leaders/giovanni_reda.s3skater")){ // --mission-leader-model
@@ -3229,7 +3229,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // mission_npcs.hpp) and each character is his livingworld_models recipe built from content/marquee.big (marquee_skater.hpp: the
                 // `_prop` recipes hold the photographers' camera and Seb's horn); the converted table / models only with --mission-bundle.
                 std::size_t added=0,missing=0;std::set<std::string> absent;
-                std::string district="DIST_"+options.map.stem().string();
+                std::string district=worlds.district_of(options.map);
                 std::map<std::string,std::filesystem::path> signup_models; // recipe (retail) / entity (converted) -> model, "" when there is none
                 const auto signup_model=[&](const viewer::host::MissionNpcTables::Character& c)->std::filesystem::path{
                     const auto key=npc_tables.retail?c.recipe:c.entity+'\n'+c.model;
@@ -13870,7 +13870,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             try{const assets::BigArchive load(*options.game_big_dir/"miscload.big");
                                 if(const auto* en=load.find("data/content/world/models/visual_indicators_sk82.rx2"))vi_rx2=load.read(*en);}catch(const std::exception&){}
                             std::cout<<"SIGNUP_INDICATORS "<<emblems.size()<<" retail sign-up indicators ("<<emblem_tables.source<<"), visual_indicators_sk82.rx2 "<<(vi_rx2.empty()?"missing":"read")<<'\n';}
-                        const std::string district="DIST_"+options.map.stem().string();
+                        const std::string district=worlds.district_of(options.map);
                         std::vector<std::pair<float,const SignupEmblem*>> visible;
                         for(const auto& e:emblems){
                             if(!viewer::host::MissionHost::iequals(e.district,district)||!mission_host->challenge_signup_shown(e.id))continue;
@@ -14908,7 +14908,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
                 if(const auto party_request=menu->take_party_play_request()){ // ==== Party Play ==== A on a location: reload in its district at its start
                     std::filesystem::path map=options.map;
-                    const auto here="DIST_"+options.map.stem().string();
+                    const auto here=worlds.district_of(options.map);
                     if(!std::equal(here.begin(),here.end(),party_request->world.begin(),party_request->world.end(),[](char a,char b){return std::tolower(static_cast<unsigned char>(a))==std::tolower(static_cast<unsigned char>(b));})){
                         // the district's converted map next to this one (as skate.Park's travel), else the Challenge Map's district maps
                         map=worlds.map(party_request->world); // ==== worlds ====
