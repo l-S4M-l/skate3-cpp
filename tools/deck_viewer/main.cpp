@@ -9772,6 +9772,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             challenge_speech->update(challenge_speech_clock,menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
                             if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
                     }
+                    // ==== contests ==== the challenge's DMO operations on the open world's own props, before its own props come (world_dmos.hpp)
+                    // shortcut: props the player dropped himself stay (TU3 hides those too); park them when the drop list can hold hidden ones
+                    if(challenge_bridge)for(const auto& request:challenge_bridge->take_dmo_requests()){
+                        const auto stem=options.map.stem().string();if(world_dmos::stem!=stem)continue;
+                        auto& live=dropper_live::drops[stem];std::set<std::uint64_t> gone;
+                        if(request.undo)world_dmos::undo_operations(world_dmos::locators);
+                        for(const auto& [type,volume]:request.operations)
+                            for(const auto id:world_dmos::run_operation(world_dmos::locators,type,[&v=*volume](const std::array<float,3>& p){return v.overlaps(p,p,.1f,0.f,0.f);},[&](const world_dmos::Locator& l){
+                                for(const auto& p:live)if(p.locator==l.id)return world_spawner::rows_of({p.name,p.at,p.yaw,p.rot,p.body,p.locator});
+                                return l.rows;}))gone.insert(id);
+                        std::erase_if(live,[&](const dropper_live::Drop& d){return d.locator&&gone.contains(d.locator);});
+                        if(!gone.empty())dropper_live::rebuild(viewer,stem,nullptr,true);
+                        std::cout<<"WORLD_DMOS challenge operations "<<(request.undo?"undone":std::to_string(request.operations.size())+" run")<<": "<<gone.size()<<" live prop(s) removed, "
+                                 <<std::count_if(world_dmos::locators.begin(),world_dmos::locators.end(),[](const auto& l){return l.disabled;})<<" locator(s) cleared away"<<std::endl;}
                     { // ==== career story ==== the challenge's hulls: its own groups from the accept to its end (TU3 loads them in
                       // wait_for_assetload), a contest round's props between the graph's Load / UnloadAdditionalChallengeHull
                         if(challenge_bridge)for(auto& [group,load]:challenge_bridge->take_hull_requests()){

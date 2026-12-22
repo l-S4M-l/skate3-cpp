@@ -55,10 +55,14 @@ public:
     struct EndDialog { bool won{}, killed{}; std::vector<int> options; std::string title;
                        int photos{-1}; }; // >= 0: FrontEnd.OpenPhotoSelection(n), the photo picker with n shots
     enum class Choice { continue_, retry, quit };
+    // ==== contests ==== what cChallengeDMOManager does to the open world's props (world_dmos.hpp run_operation), in order: the
+    // challenge's authored operations (`undo` false), or their undoing when it is over (`undo` true, no operations).
+    struct DmoRequest { bool undo{}; std::vector<std::pair<int, const missions::Volume*>> operations; };
 
     ChallengeBridge(const assets::ChallengeDb& db, const missions::Catalog& catalog, MissionHost& host, bool trace = false)
         : db_(db), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), trace_(trace) {
         managers_.set_catalog(&catalog);
+        catalog_ = &catalog;
         host_.set_graph_flow(true);
         runtime_.trace = trace;
         runtime_.log = [this](std::string_view text) { std::cout << "CHALLENGE_GRAPH [" << runtime_.frame() << "] " << text << std::endl; };
@@ -241,6 +245,7 @@ public:
             if (const int type = integer(r, 0); type >= 0 && type < scoring::kTrickTypeCount) trick_types_[static_cast<std::size_t>(type)] = true;
             return;
         }
+        if (n == "DMO.RunDMOOperations") { run_dmo_operations(); return; } // 8283B7D0: contest_shared, at each round's set-up
         if (n == "AI.PinAI") {
             pinned_.insert(integer(r, 0));
             if (pro_run_ && pro_run_->id == integer(r, 0)) pro_run_.reset(); // end_run pins the skater whose turn it was
@@ -855,6 +860,9 @@ private:
     std::string contest_lines_id_;
     bool contest_respawn_at_start_{};
     std::optional<std::mt19937> random_;
+    const missions::Catalog* catalog_{};
+    std::vector<DmoRequest> dmo_requests_;
+    bool dmo_active_ = false;
     std::array<bool, scoring::kTrickTypeCount> trick_types_ = scoring::FrameInput{}.trick_type_enabled; // all
     std::vector<std::uint64_t> contest_spots_;
     std::string contest_state_;
@@ -964,6 +972,7 @@ public:
         const auto it = contest_rides_.find(id);
         return it == contest_rides_.end() ? nullptr : it->second;
     }
+    std::vector<DmoRequest> take_dmo_requests() { return std::exchange(dmo_requests_, {}); }
     // The first spot volume of the running round (null: it has none, everywhere inside its boundary counts).
     const missions::Volume* contest_spot() const {
         if (const auto* mission = host_.active_mission(); mission && !contest_spots_.empty())
@@ -1298,6 +1307,30 @@ private:
                 out.indicators.push_back({item.size(), item.size() >= 4 ? word(0) >> 32 : 0, word(16), word(32), word(40)});
             }
         return out;
+    }
+    // ==== contests ==== RunDMOOperations 8255EBE0 (RECOVERED): the challenge's global data holds an array of 24-byte tDMOResetInfo
+    // (field 915C7BF8B06D5A58: type +0 = 0 Reset, 1 Clear, 2 Save; trigger volume GUID +16, any loaded challenge group's volume).
+    // It runs when the challenge is accepted (OnChallengeAccept 8255FA18) and at each DMO.RunDMOOperations; a restart runs it again
+    // when the local data's Bool 53688086474E81EB says so (8255E9E0). CompleteChallenge 8255E968 undoes it.
+    void run_dmo_operations() {
+        const auto* list = activity_ && activity_->records.global_data ? db_.field(activity_->records.global_data, std::uint64_t{0x915C7BF8B06D5A58ull}) : nullptr;
+        if (!list || !list->array) return;
+        DmoRequest request;
+        for (const auto& item : list->array->items) {
+            if (item.size() < 24) continue;
+            std::uint64_t guid = 0;
+            for (std::size_t k = 16; k < 24; ++k) guid = guid << 8 | item[k];
+            const missions::Volume* found = nullptr;
+            for (const auto& mission : catalog_->missions)
+                for (const auto& volume : mission.volumes)
+                    if (!found && volume.id == guid && volume.supported) found = &volume;
+            if (found) request.operations.emplace_back(item[3], found);
+            else std::cout << "CHALLENGE_BRIDGE " << id_ << ": the volume 0x" << std::hex << guid << std::dec << " of DMO operation " << int(item[3]) << " is not in the catalogue" << std::endl;
+        }
+        if (trace_) std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] DMO operations: " << request.operations.size() << " of " << list->array->items.size() << std::endl;
+        if (request.operations.empty()) return;
+        dmo_requests_.push_back(std::move(request));
+        dmo_active_ = true;
     }
     // ==== contests ==== a contestant's start slot (AI.RepositionAI), nullopt when the challenge's group has no such locator
     std::optional<std::array<float, 16>> contest_slot(int id) const {
@@ -1659,6 +1692,8 @@ private:
             placed_ = true;
             runtime_.restart_main();
             new_attempt();
+            if (const auto* redo = activity_->records.local_data ? db_.field(activity_->records.local_data, std::uint64_t{0x53688086474E81EBull}) : nullptr; redo && !redo->array && !redo->raw.empty() && redo->raw.front())
+                run_dmo_operations();
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
             return;
         }
@@ -1717,6 +1752,7 @@ private:
                 if (volume.supported && volume.id) player_volumes_.push_back(volume.id);
         host_.set_retail_graph(true);
         adopt();
+        run_dmo_operations();
         std::cout << "CHALLENGE_HOST " << id << ": retail state graph " << activity_->graph.name << " started" << std::endl;
     }
 
@@ -1738,6 +1774,7 @@ private:
 
     void stop() {
         trick_types_.fill(true); // ==== contests ==== the activity's end: every type scores again (82D5B5C8)
+        if (std::exchange(dmo_active_, false)) dmo_requests_.push_back({true, {}});
         running_ = false;
         manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
         adopted_ = nullptr;
