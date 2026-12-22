@@ -145,6 +145,16 @@ int change_state(lua_State* L) { // sub_82D05F10: one argument, converted with t
     if (name && graph) runtime->impl_request_state(*graph, std::string_view(name, length));
     return 0;
 }
+// The progression Lua's one `globalvars` table for every graph (sub_82D04980), made on first use.
+void push_globalvars(lua_State* L) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
+    if (!lua_isnil(L, -1)) return;
+    lua_pop(L, 1);
+    lua_newtable(L);
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
+}
+
 int script_print(lua_State* L) { // TU3 replaces print with a no-op (sub_82D9E0A0); the port can show it while tracing
     auto* runtime = static_cast<Runtime*>(lua_touserdata(L, lua_upvalueindex(1)));
     if (!runtime->trace || !runtime->log) return 0;
@@ -234,6 +244,24 @@ Runtime::Runtime(const assets::ChallengeDb& db) : db_(db), impl_(std::make_uniqu
 Runtime::~Runtime() = default;
 
 lua_State* Runtime::lua() const { return impl_->lua.state(); }
+
+std::map<std::string, bool> Runtime::global_flags() const {
+    std::map<std::string, bool> out;
+    auto* L = lua();
+    push_globalvars(L);
+    for (lua_pushnil(L); lua_next(L, -2) != 0; lua_pop(L, 1))
+        if (lua_type(L, -2) == LUA_TSTRING && lua_isboolean(L, -1)) out[lua_tostring(L, -2)] = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return out;
+}
+
+void Runtime::set_global_flag(const std::string& name, bool value) {
+    auto* L = lua();
+    push_globalvars(L);
+    lua_pushboolean(L, value);
+    lua_setfield(L, -2, name.c_str());
+    lua_pop(L, 1);
+}
 
 void Runtime::report(std::string_view text) const {
     if (log) log(text);
@@ -440,17 +468,8 @@ void Runtime::deliver(Graph& graph, const Message& message) { // sub_82D05D38
     const int vars_index = lua_gettop(L);
     lua_newtable(L); // sharedvars: a fresh empty table on every delivery (off_82326110 slot 1)
     const int shared_index = lua_gettop(L);
-    if (persistent_globalvars) { // the progression Lua: one table for every graph (sub_82D04980)
-        lua_getfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
-        if (lua_isnil(L, -1)) {
-            lua_pop(L, 1);
-            lua_newtable(L);
-            lua_pushvalue(L, -1);
-            lua_setfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
-        }
-    } else {
-        lua_newtable(L); // globalvars: a fresh empty table too for challenge graphs
-    }
+    if (persistent_globalvars) push_globalvars(L);
+    else lua_newtable(L); // globalvars: a fresh empty table too for challenge graphs
     const int global_index = lua_gettop(L);
 
     // ChangeState is re-bound before every delivery with the graph as its upvalue.

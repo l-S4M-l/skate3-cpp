@@ -27,6 +27,7 @@ public:
     Progression& operator=(const Progression&) = delete;
 
     Runtime& runtime() { return runtime_; }
+    const Runtime& runtime() const { return runtime_; }
     std::function<void(std::string_view)> log;
 
     // ---- the evaluator --------------------------------------------------------------------------------------------

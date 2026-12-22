@@ -107,7 +107,7 @@ void on_shared_vars(const SaveSharedVars& v) {
     std::size_t set = 0;
     const auto flags = v.flags();
     for (const auto& f : flags) set += f.second ? 1 : 0;
-    log("shared_vars", std::to_string(set) + " of " + std::to_string(flags.size()) + " progression flags set (no stategraphs: not applied)");
+    log("shared_vars", std::to_string(set) + " of " + std::to_string(flags.size()) + " progression flags set");
 }
 void on_team_data(const SaveTeamData& t) {
     int active = 0;

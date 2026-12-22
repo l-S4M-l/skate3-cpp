@@ -14,8 +14,10 @@
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/progression.hpp"
 #include <filesystem>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -55,10 +57,19 @@ public:
     // The career of this session: the saved one (challenge status and actions of SKATER.P) or, without one, a new career.
     // Then TU3's load step: every persistent action that has not fired is activated (starting_action on a new career, each
     // pack's own starting action), the actions are evaluated, and the challenges the packs' unlock files name become active.
-    void begin(const std::optional<Snapshot>& saved) {
+    // `flags`: the story's own flags of the save (story_flags). A save of a port build that did not keep them yet gets the ones a
+    // script reads (tut_sksc_basic: where "Yes" leaves Skate School to) from what is completed (HOST).
+    void begin(const std::optional<Snapshot>& saved, std::map<std::string, bool> flags = {}) {
         if (begun_) return;
         begun_ = true;
         if (saved) {
+            if (!flags.contains("CompletedBasicSchool")) {
+                for (const auto& [flag, challenge] : std::initializer_list<std::pair<const char*, const char*>>{{"CompletedFirstFTL", "ftl_univ_02"}, {"CompletedFirstPhoto", "photo_univ_08"},
+                         {"CompletedFirstFilm", "film_univ_05"}, {"CompletedSecondFTL", "ftl_univ_03"}, {"CompletedMovingTutorial", "film_univ_09"}, {"CompletedDIYTutorial", "film_skpk_univ_01"}})
+                    flags[flag] = saved->completed.contains(challenge);
+                flags["CompletedBasicSchool"] = saved->fired.contains("skateschool_complete_basic");
+            }
+            for (const auto& [name, value] : flags) progression_.runtime().set_global_flag(name, value);
             for (const auto& name : saved->completed) progression_.challenge_status[progression_.key_of(name)] = 0; // the tier is the save's own (record_offline_result)
             for (const auto& name : saved->available)
                 if (!saved->completed.contains(name)) progression_.active_challenges.insert(progression_.key_of(name));
@@ -85,6 +96,9 @@ public:
             if (i > 2 && !progression_.busy()) break;
         }
     }
+
+    // The progression scripts' `globalvars` (CompletedFirstFTL ...), which TU3 saves with the career.
+    std::map<std::string, bool> story_flags() const { return progression_.runtime().global_flags(); }
 
     bool completed(std::string_view id) const { return progression_.status(assets::attrib_hash64(id)) != challenge::Progression::kNotCompleted; }
     // What the host may start: an active challenge, or a completed one (replayed from the Challenge Map).

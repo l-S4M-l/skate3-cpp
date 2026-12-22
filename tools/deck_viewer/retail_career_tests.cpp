@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The career host (viewer/examples/retail_career.hpp) on the retail progression graphs, without the renderer: the order the
-// story's scenes and the reward screens come in, and leaving Skate School.
+// story's scenes and the reward screens come in, leaving Skate School, and the story's own flags in a save.
 //
 //   skate3_retail_career_tests <game data folder>
 #include "retail_career.hpp"
@@ -45,6 +45,7 @@ int main(int argc, char** argv) try {
     story->begin(std::nullopt);
     answer(*story, false);
     check(!story->tail_pending(), "a new career starts with nothing to show");
+    check(story->story_flags().contains("CompletedFirstFTL") && !story->story_flags().at("CompletedFirstFTL"), "a new career's flags are there and off");
     for (const char* id : {"ftl_univ_02", "photo_univ_08", "film_univ_05"}) {
         story->complete(id, false);
         answer(*story, false);
@@ -57,6 +58,10 @@ int main(int argc, char** argv) try {
     check(!story->take_event_movie(), "(the teleport is next)");
     check(story->take_event_teleport().has_value() && !story->tail_pending(), "and the player is put at the next start");
     check(story->pending_auto_signup() == "ftl_univ_03", "with its sign-up");
+    check(story->story_flags().at("CompletedFirstFTL") && story->story_flags().at("CompletedFirstFilm") && !story->story_flags().at("CompletedSecondFTL"), "the finished ones have their flags");
+
+    const auto saved = story->snapshot();
+    const auto flags = story->story_flags();
 
     // ---- executed scenes come before them: a billboard is unveiled when its photo is done
     const auto skip_scenes = [&] {
@@ -92,6 +97,17 @@ int main(int argc, char** argv) try {
     staying->begin(std::nullopt);
     school(*staying, false);
     check(!staying->take_event_teleport(), "No stays in Skate School");
+
+    // ---- the story's flags come back with the save
+    auto loaded = career_of();
+    loaded->begin(saved, flags);
+    check(loaded->story_flags() == flags, "a loaded career has its flags");
+    school(*loaded, true);
+    check(loaded->take_event_teleport().has_value() && loaded->pending_auto_signup() == "ftl_univ_03", "Yes leaves for the next story challenge");
+    check(loaded->story_flags().at("CompletedBasicSchool"), "and the basic lessons are marked done");
+    auto older = career_of(); // a save without the flags: from the completed challenges
+    older->begin(saved);
+    check(older->story_flags().at("CompletedFirstFTL") && older->story_flags().at("CompletedFirstPhoto") && !older->story_flags().at("CompletedSecondFTL"), "an older save's flags come from what is completed");
 
     std::puts("retail career tests passed");
     return 0;

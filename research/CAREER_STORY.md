@@ -1754,3 +1754,6 @@ What is deferred without a completion (a graph that runs at load) waits for the 
   world, true)` 82D5C948 plus `SignUp.SetAutoSignUp`, both of the record `Attrib.RefSpec(Attrib.ClassName.challenges, name)`: the first of
   the six opening challenges whose flag is false; with none left the start in University. The port had no `Attrib`: the script failed and
   its graph never ended, so no later unlock, reward scene or sign-up of the story ran again in that session.
+* **The story's flags** are the one Lua table every progression graph gets as `globalvars` (save component 0x51B2EBB6, SAVE_CAREER.md 3.6).
+  They are loaded before the first graph runs and saved when a graph changed them. A port save from before that has none: the ones a
+  script reads are derived from the completed challenges.

@@ -377,6 +377,37 @@ static void career_story_save_discovery(skate3::viewer::host::RetailCareer& care
         std::cout<<"CAREER_DISCOVERY written: "<<career.discovered_keys().size()<<" discovered spot(s)"<<std::endl;
     }catch(const std::exception& error){std::cerr<<"CAREER_DISCOVERY not written: "<<error.what()<<std::endl;}
 }
+// ==== career story ==== the progression scripts' own flags (CompletedFirstFTL ...) <-> the save's
+// cObservatoryStategraphEvaluator::Data (0x51B2EBB6 v1).
+static std::map<std::string,bool> career_story_load_flags(){
+    using namespace skate3::assets;
+    try{
+        if(const auto* leaf=skate3::viewer::host::PauseMenuHost::profile_save().leaf(save_tag::career_group,kSaveSharedVarsTag)){
+            const auto flags=decode_save_shared_vars(*leaf).flags();
+            std::cout<<"CAREER_FLAGS loaded: "<<flags.size()<<std::endl;
+            return {flags.begin(),flags.end()};}
+    }catch(const std::exception& error){std::cerr<<"CAREER_FLAGS not read: "<<error.what()<<std::endl;}
+    return {};
+}
+static void career_story_save_flags(skate3::viewer::host::RetailCareer& career){
+    using namespace skate3::assets;
+    static std::size_t seen=static_cast<std::size_t>(-1); // only a fired action's graph changes them
+    auto& progression=career.progression();
+    if(progression.busy()||seen==progression.fired_log.size())return;
+    seen=progression.fired_log.size();
+    auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
+    if(profile.path().empty())return;
+    try{
+        auto& leaf=profile.ensure_component(save_tag::career_group,kSaveSharedVarsTag,1);
+        auto section=leaf.tuples.empty()?SaveSharedVars{}:decode_save_shared_vars(leaf);
+        bool changed=false;
+        for(const auto& [name,value]:career.story_flags())if(section.flag(name)!=value){section.set_flag(name,value);changed=true;}
+        if(!changed)return;
+        encode_save_shared_vars(section,leaf);
+        profile.mark_dirty();profile.write();
+        std::cout<<"CAREER_FLAGS written: "<<section.flags().size()<<std::endl;
+    }catch(const std::exception& error){std::cerr<<"CAREER_FLAGS not written: "<<error.what()<<std::endl;}
+}
 static void career_story_save_team(skate3::viewer::host::RetailCareer& career){
     using namespace skate3::assets;
     static std::array<std::uint8_t,64> saved_bits{};static int saved_members=-1;static std::uint32_t saved_milestones=0,saved_pending=0;static std::size_t saved_shown=0;
@@ -3638,7 +3669,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 career_story_save_team(*retail_career);  // (takes the loaded state as the baseline: what the load step or a test hook changes is written)
                 career_story_load_discovery(*retail_career);
                 career_story_save_discovery(*retail_career); // (baseline)
-                retail_career->begin(session.career_progress); // once: the save's career, or a new one (starting_action)
+                retail_career->begin(session.career_progress,career_story_load_flags()); // once: the save's career, or a new one (starting_action)
                 // the Killed It tier of the save's completions (ChallengeStatusData tier-1 list): a replay then knows it is already Killed
                 career_story_killed_tiers(*retail_career);
                 for(std::size_t at=0;at<career_activate.size();){ // --career-activate: a test's way to a challenge the save has not reached
@@ -13483,6 +13514,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             [yes_no](int choice){if(retail_career)retail_career->popup_closed(yes_no,choice==1);},popup->title.empty()?std::string("ID_COMMON_WARNING_TITLE"):popup->title);}
                     career_story_save_team(*retail_career);
                     career_story_save_discovery(*retail_career);
+                    career_story_save_flags(*retail_career);
                     for(const auto& u:retail_career->take_unlocks()){ // UnlockablesBackEndCore::Unlock(category, FNV-1(name), false) 82503C30
                         const auto hash=assets::native_unlock_name_hash(u.name);
                         const bool fresh=session.saved_unlocks.unlock(u.category,hash);
