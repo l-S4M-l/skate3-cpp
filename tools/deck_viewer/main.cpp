@@ -2719,9 +2719,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         if (!options.game_big_dir) options.game_big_dir = located_big_dir;
         // ==== worlds ==== every world and its map (viewer/examples/world_directory.hpp): the folder next to this map, every map folder
         // this run loaded from before (FreePlaySession::map_dirs); a world without a map file there plays its retail world stream.
-        const auto map_dir=std::filesystem::absolute(options.map.parent_path()).lexically_normal();
+        const auto map_dir=std::filesystem::absolute(options.map.has_parent_path()?options.map.parent_path():std::filesystem::path(".")).lexically_normal();
         if(std::find(session.map_dirs.begin(),session.map_dirs.end(),map_dir)==session.map_dirs.end())session.map_dirs.push_back(map_dir);
-        std::vector<std::filesystem::path> map_dirs{options.map.parent_path()};
+        std::vector<std::filesystem::path> map_dirs{map_dir};
         map_dirs.insert(map_dirs.end(),session.map_dirs.begin(),session.map_dirs.end());
         // The installed game's maps folder beside its assets (--anim-assets <install>/assets): a run that starts on a DLC map still finds the base worlds.
         if(const auto installed=anim_assets.parent_path()/"maps";skate3::io::is_directory(installed))map_dirs.push_back(installed);
