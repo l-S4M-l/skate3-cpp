@@ -1291,7 +1291,6 @@ inline graph_skater::OffboardPublication publish(Owner& o, Context& c, rf::Physi
     out.state_77 = false; // REF: only the teleport's next state 500 (Processed2496) requests it: main.cpp's ==== respawn ==== block publishes it
     const auto& contact = o.controller.state.contact;
     if (contact.active) out.biped_correction = contact.direction; // OffBoard 288 iff 333
-    out.drive_frame_0_x = o.drive_frames[0][0];
     return out;
 }
 

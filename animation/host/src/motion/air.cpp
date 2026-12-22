@@ -233,7 +233,7 @@ void SpinState::update(MotionAnimation& animation, std::uint32_t category, std::
     switch (next) {
     case 0:
     case 4:
-        for (const char* name : {spin_front, spin_back}) animation.channels.end_with(name, bits(0x3e4ccccdu), false);
+        for (const char* name : {spin_front, spin_back}) animation.channels.end_with(name, bits(0x3e4ccccdu), true); // 82BABDC0: held on its last frame
         break;
     case 1:
         front = 0.f;
@@ -256,11 +256,11 @@ void SpinState::update(MotionAnimation& animation, std::uint32_t category, std::
             channel.use_attributes = false;
             if (spin > bits(0x3e99999au)) {
                 if (!animation.channels.has(spin_front) && !near) animation.new_channel(spin_front, spin_front, channel);
-                animation.channels.end_with(spin_back, bits(0x3e19999au), false);
+                animation.channels.end_with(spin_back, bits(0x3e19999au), true);
             }
             if (spin < bits(0xbe99999au)) {
                 if (!animation.channels.has(spin_back) && !near) animation.new_channel(spin_back, spin_back, channel);
-                animation.channels.end_with(spin_front, bits(0x3e19999au), false);
+                animation.channels.end_with(spin_front, bits(0x3e19999au), true);
             }
         }
         if (animation.channels.has(spin_front)) {
