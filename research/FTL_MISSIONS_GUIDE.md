@@ -124,8 +124,8 @@ player is moved to its sign-up location (user Xenia captures: Get Your Trick On,
 | tut_sksc_basic (Skate School exit prompt) | prompt_skateschool_exit/hudyes | ea49d844 | conditional on Completed* flags: resumes the University chain | complete |
 | ftl_univ_02 PCU Tour | initial/stateenter | 5f246000 | photo_univ_08 Get Your Trick On | complete |
 | photo_univ_08 | initial/stateenter | fe66e52b | film_univ_05 This Is How We Do It | complete |
-| film_univ_05 | initial/stateenter | c2936948 | ftl_univ_03 Shingo's Turn | trigger_baton_pass (NIS, not ported) |
-| ftl_univ_03 | initial/stateenter | d97716a9 | film_univ_09 Movin' On Up (+ PCU training park teleports) | trigger_reda_leave (not ported) |
+| film_univ_05 | initial/stateenter | c2936948 | ftl_univ_03 Shingo's Turn | trigger_baton_pass (NIS + teleport) |
+| ftl_univ_03 | initial/stateenter | d97716a9 | film_univ_09 Movin' On Up (+ PCU training park teleports) | trigger_reda_leave (NIS + teleport) |
 | film_univ_09 | initial/stateenter | 1b627df0 | film_skpk_univ_01 DIY Skate Park | complete |
 | milestone_1 / press_milestone_1 | initial/stateenter | bb5401ad / 6c0274cf | photo_anyw_11 Billboard Photo 1 | - |
 | public_school (exit prompt) | prompt_school_exit/hudyes | 032f8d8b | conditional (photo_univ_05, hom_univ_04_sp, hom_univ_02_sp, otl_univ_01) | complete |
@@ -150,3 +150,13 @@ Reference and tools: `research/MISSION_DMOS.md`.
 Player bail: the leader keeps riding (AllowPlayerBail true; no AI reset). Session marker: the leader respawns at StartLocation and restarts
 his route after 1.0 s. The leader's own bail needs a physics source. Reference: `research/FTL_BAIL_AND_RESPAWN.md` (supersedes the
 PROVISIONAL "start of current link" reset in sec. 3 / 6).
+
+## Corrections (2026-12-22)
+
+* "Falling behind: no distance fail" above is wrong: each mission authors a distance failure (research/FTL_BAIL_AND_RESPAWN.md 7.1).
+* `trigger_baton_pass` and `trigger_reda_leave` are ported (research/CAREER_STORY.md 21). skate3_progression_run shows both being deferred:
+  cutscene `02_Reda_Passes_Baton` + teleport `film_univ_05_end_locator_01`; `03_Reda_Leaves_Shingo` + teleport
+  `tele_chan_to_start_prog_dest_locator_01`. The "not ported" lines in FTL_SIGNUP_MANIFESTO.md and
+  MISSION_SYSTEM_AUDIT.md are older.
+* Only `ftl_indu_02` has a second AI skater: its graph spawns AI 2 (the Deerman) at start slot 2 and FollowTheLeader.SetActorIDs(1) keeps the
+  Lizard King as leader. Four of its six paths carry a skater mask of their own (+0x48, 0x82456970): one way back and three ways up, a loop.

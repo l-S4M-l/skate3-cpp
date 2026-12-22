@@ -96,3 +96,10 @@ bytecode, the follow failure objectives (speech only), the native FTL manager up
 `HUDComponentsCmdTranslator::sMethod_DistanceMeter_GetData 8265C978` and its data producer, `ModuleHUD2::SetupDistanceHUDData 82850320`
 (it is given FTLMaxFollowDistance), and any message the HUD distance component posts when the distance reaches its maximum.
 Work stopped here at the user's request (no more follow-mission work).
+
+### 7.1 Correction (2026-12-22): the source of the loss is known
+
+RECOVERED: the loss is the objective's own FailureObjectives list (attribute `40D40861DD9A6CC6`, EvaluateFailureObjectives 0x82C75490; log
+L-68). It has no delay and no exception for a bail. ftl_univ_01, ftl_univ_03, ftl_indu_01: nearest AI >= 50 m; ftl_univ_02: >= 100 m;
+ftl_dwtn_01: >= 40 m; ftl_indu_02: GetDistanceToSkater(1) >= 50 m, the Lizard King and not the Deerman; ftl_ind_01 (a cut test record
+without competitors): >= 500 m. "The follow failure objectives (speech only)" in the text above was the hint list `ECAEB8E619A68AF3`.

@@ -312,3 +312,29 @@ The FailureObjectives list (attrib 40D40861DD9A6CC6) carries the FTL distance fa
 Chris Haslam >= 40 m (research/CAREER_CHAIN.md 10). The host runs them (objectivefailed -> challenge failed) once the countdown ends;
 the PROVISIONAL 1 s out-of-range failure stays only for challenges without them. Accepting off board now teleports (it launched the
 skater at 58 m/s before).
+
+### L-69 (2026-12-22) All follow missions checked against their data; the Deerman; hand-overs (user asked for every mission system)
+| Mission | Competitors | Loss (FailureObjectives, RECOVERED) | FTLMaxFollowDistance | Intro cutscene |
+|---|---|---|---|---|
+| ftl_univ_01 | dyrdek_ftl | nearest AI >= 50 m | 50 | 07_ProChallenge_Dyrdek |
+| ftl_univ_02 | reda_ftl | nearest AI >= 100 m | 100 | none |
+| ftl_univ_03 | reda_ftl | nearest AI >= 50 m | 50 | none (one twin path, L-16) |
+| ftl_indu_01 | carroll_ftl | nearest AI >= 50 m | inherited | 03_ProChallenge_Carroll |
+| ftl_indu_02 | lizardking_ftl + deerman_ftl | GetDistanceToSkater(1) >= 50 m | 50 | none |
+| ftl_dwtn_01 | xgames_chris_haslam | nearest AI >= 40 m | 40 | 09_ProChallenge_Haslam |
+| ftl_ind_01 | none (cut test record) | nearest AI >= 500 m | inherited | none |
+
+* All: every 60 ticks the leader speaks by distance (309 from 15 m, 308 from 3 m, 310 nearer), the end arrow comes with event 66 and goes
+  with 67 on completion, the win is EnteredVolume(<id>_spotvolume_01) and there are no Kill It objectives, so the only win is Owned.
+* The leader's warnings use his own voice name (Dyrdek, Caroll, LizKing, Haslam): only Reda, SkateCoach and CameraMan were known before.
+* ftl_indu_02's second skater rides now (challenge_ai_lines.hpp `other_skater_route`): paths with a skater mask of their own (+0x48,
+  0x82456970), start slot 2. RECOVERED for later: FindNewPath 0x8246C7F8 takes the nearest NODE within 4 m of up to 16 paths, PickBestPath
+  0x8246C1C8 the lowest cost 0x8246C230 = turn in radians x 572.96 (refused from 0.8727 = 50 degrees) + random 0..400 + difficulty gap x 250
+  + 100. The port still chains whole paths; its order for the Deerman is HOST.
+* Not run by the port: the two warm-up `PreloadNIS` events (nothing to load ahead) and the follow HUD natives beyond the distance.
+* `trigger_baton_pass` / `trigger_reda_leave`: ported before (CAREER_STORY.md 21), the older "not ported" notes are stale.
+* Headless (skate3_challenge_bridge_check, nothing forced): the six real missions end Owned when the leader has arrived and the player enters
+  the end volume, and end failed on the tick the distance reaches the authored number, not 1 m before it. `ftl_ind_01` can only be lost: its
+  end volume's GUID resolves to nothing in the user's files (cut record). The warning volume, the barrier bail and its teleport of
+  ftl_indu_02 fire from their hints.
+* Not verified in the game: how the Deerman looks, and the leaders' voices.

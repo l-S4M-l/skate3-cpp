@@ -10,8 +10,8 @@ Built from the user's own `../data` and `default.xex` + TU3 image (`research/pri
 |---|---|---|---|
 | `ftl_univ_02` PCU Tour | dist_university | {0,1} | activate `photo_univ_08`, auto sign-up `photo_univ_08` |
 | `photo_univ_08` Get Your Trick On | dist_university | {0,1} | activate `film_univ_05`, auto sign-up |
-| `film_univ_05` This Is How We Do It | dist_university | {0,1} | activate `ftl_univ_03`, auto sign-up (then `trigger_baton_pass` NIS: not ported) |
-| `ftl_univ_03` Shingo's Turn | dist_university | {0,1} | activate `film_univ_09` + the two prog-park teleports, auto sign-up `film_univ_09` (then `trigger_reda_leave` -> `trigger_startpark_intro`: no operations) |
+| `film_univ_05` This Is How We Do It | dist_university | {0,1} | activate `ftl_univ_03`, auto sign-up (then `trigger_baton_pass` NIS + teleport: ported, CAREER_STORY.md 21) |
+| `ftl_univ_03` Shingo's Turn | dist_university | {0,1} | activate `film_univ_09` + the two prog-park teleports, auto sign-up `film_univ_09` (then `trigger_reda_leave` -> `trigger_startpark_intro`: cutscenes + teleport, ported, CAREER_STORY.md 21) |
 | `film_univ_09` Movin' On Up | dist_startpark_progression | {1,1} | activate `film_skpk_univ_01`, auto sign-up |
 | `film_skpk_univ_01` DIY Skate Park | dist_startpark_progression | {1,1} | `tut_skpk_univ_01_stategraph`: rewards `thrasher_single_photo`, `tutorial_single`; activate `photo_univ_05`, `tut_skpk_01`; `meet_photographers` swaps the prog-park teleports for the training-park ones. No auto sign-up. |
 | `tut_skpk_01..05` Fun-in-a-box, Connect the Pipes, Hubba Builder, Cat-walking, Make your Mark | dist_startpark_tutorialsignup | {1,1} | each: reward `tutorial_single`, activate the next |

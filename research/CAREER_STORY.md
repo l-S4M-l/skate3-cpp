@@ -1693,3 +1693,51 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   centre is inside or it overlaps the volume (Volume::overlaps_box, 15-axis SAT). ObjectDropper.Is*SimilarToSelectedItem: dot > 0.999
   on rows 0 / 1, |dy| < 0.15, distance under arg 3 (default 0.1). With these the DIY ramp (lowered with Elevate onto the outlined pad)
   passes hint 5 and places.
+
+## 49. Presentation director (2026-12-22)
+
+* RECOVERED `cChallengePresentationDirector`: StartPresentation 0x82DBACA0, runner 0x82DBADE8, finish 0x82DBAF84..82DBB040. ONE group
+  plays at a time, its events in order, each until its provider says it is finished; the others wait. A new group is ignored when it is
+  the running one with nothing behind it, when it is the last one waiting, or when eight wait already. The port ran every group at once.
+* RECOVERED sources: status 4 -> ActivationEvents `E73C9CF0F75A6FCD` (objective +3960), status 8 -> CompletionEvents `D404BA3319E2C389`
+  (+3964), both in SetObjectiveStatus 0x82C73FC8; hints 0x82C755B8 (+3816). Failures, EvaluateFailureObjectives 0x82C75490: first the
+  referenced list `B69AF085F7A6D275` (objective +408, constructor 0x82C72C54, each with its own events `BD96B775B855E129`, +3672), then the
+  inline list `40D40861DD9A6CC6` (+264) with ONE group for all of them, `607EC72F932997C1` (+3968). The port did not read the completion
+  events, the shared failure group or the referenced list (tut_sksc_08 / 11 / 12, film_indu_06, hom_univ_01_sp_0,
+  otl_dwtn_02_gap_01_1, otl_indu_03_list_01_11).
+* RECOVERED: a failure changes no status. 0x82C6E730 posts `objectivefailed` {group, objective, failure index}; the challenge's graph fails
+  or resets the objective. The tutorials graph (e4473d6f) calls ResetObjective(group, index, true, false): 0x82C6F4D0 -> 0x82C73EB8 clears
+  what the objective gathered and leaves its variables and status; a true 4th argument (the default, 0x82C613A8) runs 0x82C75740 = live again.
+* RECOVERED events now run (viewer/examples/presentation_state.hpp): 2 Speech holds its group to the line's end or 10 s (0x8257C514,
+  821963E4), 4 Wait, 8 teleport (0x8257A628 -> TeleportPlayer 0x82D54C90, posID 0; onBoard 0 is a candidate from the annotated signature
+  of 0x82863F98), 35 / 36 FixSkaterInAir (0x82592468: Actor +1904 bit 23, taken only in state 200), 37..42 meters (0x82579FD0),
+  43 / 44 evaluate while paused, 45 / 46 pause, 47 / 48 simulation rate (GameplayManager::Update 0x8256E4F0), 49 / 50 minimal scoring HUD
+  (0x82666E50, SetState 20 22 24 / 21 23 25), 51 / 52 input restriction mask (Actor +1908, 0x82592510), 65 frontend sound.
+* RECOVERED: 6 / 7 post cMsgPinPlayer 0x7949DAC1 (Pin provider 0x8257C938: byte 1 only for event 6). The pin outlives its group; only
+  removing the presentation (0x82DBA8F8 -> provider +20 0x8257C8B8, at the challenge's clean-up) undoes it. tut_sksc_07 lifts it with
+  event 7 when the player sets his session marker; tut_skpk_01..05 author no event 7: leaving the object dropper posts
+  cMsgPinPlayer(0) (0x825C5EA0), so the port unpins there.
+* INFERRED: a hint or failure that stays true starts its group once, not every tick.
+* Not done: 0 / 1 fades, 15 / 16 minimap (the port has none), 32 ClearDMOsWithinVolume (0x8255F3A0; which objects it clears and whether
+  they come back is not recovered; tut_skpk_01 / 05), 39 / 40 pump meter (none), 58 / 59 world script commands, and the speaker
+  "Unknown" (39), which is the challenge's AudioCharacterOverride (0x8257C450..4B8, films only).
+
+## 50. Tutorial natives (2026-12-22)
+
+What the tutorials' scripts ask that the port did not answer (a nil call: the step could never complete). All RECOVERED unless said.
+
+| Native | TU3 | Meaning |
+|---|---|---|
+| ObjectiveLocomotion.GetNumPushes | +1216; message 0x82DF1994..1A84 | pushes while the objective is active; at most one message per 60 ticks (Processed2468 bit 25) |
+| ObjectiveLocomotion.GetPumpingAcceleration | +1220; 0x82DF1768 | acceleration (> 0.05, with PlayerControlledPump) at the pump's start, 0 at its end |
+| ObjectiveLocomotion.IsLastPumpUserControlled | PhysOut[+32]+324 | Pumping +81, the intentional pump |
+| ObjectiveLocomotion.GetSpeed | SkateboardMotion +164, 0x82C0322C | length of the board's velocity |
+| ObjectiveAir.GetTimeToGrind | 0x82C65E70 | Air +184 while Air +443 (a grind ahead), else FLT_MAX |
+| ObjectiveAir.IsDoingSpecificBoardAdjust | 0x82C65FD0, 0x82BDADB0..AE30 | Processed2492: 1 left, 2 right, 3 up, 4 down |
+| Grind.DidSpecificGrind | 0x82C65A68, 0x82C74538..4654 | both spline GUIDs of a grind finished without a bail, compared as floats |
+| Input.GetRawRightStickX / YValue, IsLeft / RightTriggerHeld | 0x82C63700, 637B8, 63310, 63430 | the pad |
+| Tricks.DidSpecificTrickGroup / DidSpecificTrick | 0x82C668F0, 0x82C74A20 | the objective's OWN last 32 tricks (+3104), not every trick since the start |
+
+**Three tutorials never end, in retail too:** `tut_skpk_dwtn_01` and `tut_skpk_indu_01` are empty stub records (no objectives, title or
+location; nothing refers to them) and `tutorial` is the family's parent record. TU3 posts `allobjectivecomplete` only from
+OnObjectiveCompleted 0x82C6F7D8, so a group without objectives never ends.
