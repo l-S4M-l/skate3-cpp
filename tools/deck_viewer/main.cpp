@@ -7162,7 +7162,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     obo::request_collision(*offboard,c,7);}
 #endif
                 if(plants)plants->footplant.full_reset(); // ==== plants ==== set_footplant_flag_240(false), reset_footplants
-                known_air_call=gs::KnownAirReckoning{};known_air_call.reset_flip=true;known_air_call_pending=true;
+                // Preserve the PhysicsAir Exit spin reset (82D346B4/B8) across 200 -> 201.
+                if(!known_air_call_pending)known_air_call=gs::KnownAirReckoning{};
+                known_air_call.reset_flip=true;known_air_call_pending=true;
                 if(out)ka::enter(known_air,known_frame(*out),*known_air_settings,known_air_mode,ka::SelectionView::of(trajectory->selector()),
                                  f(lab.body()[5]),skater_com(*out)[0]);
                 // 82D353A0..3450: the selector's grind lock (9653) starts the GrindAirAdjust 82D34FE8 with the acquired
@@ -8105,8 +8107,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                &&!is_offboard(state)) // ==== offboard: the Biped / possession owners drive the board ====
                 world_pose=hook_from_animation(out,state==PS::GroundAnimation||state==PS::PhysicsAirSecondary); // 82BDDA10: GroundAnimation / GrindTrick (82D33904 r5 = 1) fast, PhysicsAir slow
             if(state==PS::KnownAir){ // 82D35C58: InitTrajectoryInfo on a changed selection, trajectory follow, time in state
+                const bool spin_reset=known_air_call_pending&&known_air_call.clear_spin;
                 const ka::ReckoningFields fields{{out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f},out.reckoning_heading,
-                                                 out.air_spin_angle,out.air_spin_speed}; // Reckoning 1152 / 1200 / 1568 / 1572
+                                                 spin_reset?0.f:out.air_spin_angle,spin_reset?0.f:out.air_spin_speed}; // Reckoning 1152 / 1200 / 1568 / 1572
 #if defined(SKATE3_HAS_SKATER_DRIVES)
                 if(plants&&lab.skater()&&trajectory->selector().selection()){ // ==== plants ==== update_footplant 82D36728 (first in Update)
                     const auto& d=lab.body();const float sign=(flags_2468&0x0010'0000u)!=0u?-1.f:1.f;
