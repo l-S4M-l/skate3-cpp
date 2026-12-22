@@ -4530,6 +4530,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::unique_ptr<viewer::audio::AemsTreatmentAudio> treatment_audio;
         std::unique_ptr<viewer::audio::AemsSeamsAudio> seams_audio; // Class_Seams (sidewalk cracks)
         float treatment_air_time=0.f; // the bridge's +236 (time in the air phase)
+        // RECOVERED (KnownAir's Fill, skate-core air/known/output.rs: Air +200 = the state's max y 188 - start y 184): the jump's
+        // height so far, Class_Treatment's w9 (the pre-landing whoosh). INFERRED: it keeps its value outside KnownAir, as a
+        // PhysOut field no other Fill writes does.
+        float treatment_jump_height=0.f;
         float music_speed_kmh=0.f;bool music_bailed=false; // the player speed / bail the music zone gate reads (P+0x6C, P+0x98)
         std::uint32_t music_combo_flags=0;int music_combo_score=0; // ==== music ==== the combo multiplier word and the line's score (the DJ controller)
         std::unique_ptr<viewer::audio::WheelsAudio> wheels_audio;
@@ -8813,6 +8817,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 publication.air_144=physics_air.landing_normal();
             } else if(state==PS::KnownAir){
                 publication.air_184=ka::time_until_collision_184(known_air,flags_2468);
+                treatment_jump_height=known_air.max_y_188-known_air.start_y_184;
                 publication.air_437=true;
                 publication.air_32=publication.air_144=known_air.landing_normal_64;
                 published_ttl.push_back({lab.ticks(),publication.air_184});
@@ -10758,6 +10763,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     viewer::audio::TreatmentFrame tf;
                     tf.air_time=treatment_air_time;
                     tf.until_landing=game_owner?publication.air_184:0.f;
+                    tf.jump_height=game_owner?treatment_jump_height:0.f; // Air +200 (it went as 0: no jump was ever high for the treatment)
                     tf.teleport=marker_progress>0.f;tf.teleport_amount=marker_progress;
                     treatment_audio->update(tf,{board_audio->mix_level(tk,2),board_audio->mix_raw(tk,0),board_audio->mix_pitch(tk,1)});
                 }

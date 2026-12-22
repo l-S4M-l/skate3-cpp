@@ -10,7 +10,7 @@
 //  * update: w0 level(2), w3 raw(0), w4 pitch(1) 0..8192, w10 time scale x 500 (0..1000), w14 = !global 224 (1 in free
 //    skate), w7 = air time x 1000, w8 = time until landing x 1000 (0..10000), w9 = jump height x 166.67 (0..1000),
 //    w11 = 0 (B+16 writer not ported), w12 = teleport effect present, w13 = its amount x 10000 (kept when absent).
-//  HOST: jump height (Air +200) is not published by the port: w9 = 0. The hall_of_meat_slo_mo companion is never
+//  w9: the jump height is KnownAir's Air +200 (max y - start y; it went as 0 until 2026-12-06). The hall_of_meat_slo_mo companion is never
 //  posted in free skate (Hall of Meat mode only) and is not ported.
 #pragma once
 
