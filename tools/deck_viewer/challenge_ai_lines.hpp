@@ -16,6 +16,7 @@
 #include "living_world.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/cas_sources.hpp"
 
 #include <cstring>
 #include <fstream>
@@ -30,10 +31,18 @@ struct ChallengeLines {
     std::string entry;                 // the archive entry
     AiPaths lines;                     // every path of the record, in record order
     std::vector<std::uint16_t> serials; // AIPathID serial (bytes 14..15) of each path
+    std::vector<int> levels;            // path +0x50: AI.eSkillLevel (8246C364), -1 = any; only 1up_sksc_01 and contests use more than 0
     std::vector<std::size_t> route;    // the chain, head first (indices into lines.paths)
     // ==== career story ==== every chain (one per un-fed head), longest first: each opponent of a race takes one (which path TU3
     // gives which racer is not recovered: AI.FilterPaths / the PathManager skater mask).
     std::vector<std::vector<std::size_t>> routes;
+    // ==== contests ==== each path's name as a round's `Paths` list spells it (AI.FilterPaths 8284A4C8 parses each string into an
+    // AIPathID, 824570F0): "ch_<challenge>[_<name>]_<serial>", from id bytes 7..13 and 14..15. RECOVERED.
+    std::vector<std::string> names;
+    // Where a path offers others (CheckForBranch 8246BEE0): at node `node`, the paths `to` at their node. RECOVERED.
+    struct Branch { std::size_t node = 0; std::vector<std::pair<std::size_t, std::size_t>> to; };
+    std::vector<std::vector<Branch>> branches;
+    std::vector<std::uint32_t> flags; // path +0x44
 };
 
 namespace challenge_lines_detail {
@@ -56,12 +65,21 @@ inline std::array<float, 4> quat(const std::vector<std::uint8_t>& b, std::size_t
 // nullopt when the archive has no AI lines for this challenge (most challenge types have none).
 inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem::path& big_dir, std::string_view challenge) {
     using namespace challenge_lines_detail;
-    const assets::BigArchive archive(big_dir / "miscload.big");
     ChallengeLines out;
     out.entry = "data/content/aipaths/AIPATH_Challenge_ch_" + std::string(challenge) + ".rx2";
-    const auto* entry = archive.find(out.entry);
-    if (!entry) return std::nullopt;
-    const auto arena = archive.read(*entry);
+    std::vector<std::uint8_t> arena;
+    const auto read = [&](const std::filesystem::path& big) {
+        const assets::BigArchive archive(big);
+        if (const auto* entry = archive.find(out.entry)) arena = archive.read(*entry);
+    };
+    read(big_dir / "miscload.big");
+    // ==== contests ==== a DLC park's lines are in its own pack (dway_park: vert_dwmc_01, demo_dwmc_01 / 02; maloof_money_cup: street_mmcn_01)
+    if (arena.empty())
+        for (const auto& pack : assets::find_dlc_bigs()) {
+            try { read(pack); } catch (const std::exception&) {} // (a pack that does not read has no lines for us)
+            if (!arena.empty()) break;
+        }
+    if (arena.empty()) return std::nullopt;
     const std::uint32_t count = be32(arena, 0x20), directory = be32(arena, 0x30);
     std::size_t record = 0, record_size = 0;
     for (std::uint32_t i = 0; i < count; ++i)
@@ -74,6 +92,7 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
         auto& p = out.lines.paths[pi];
         for (unsigned k = 0; k < 3; ++k) { p.aabb_min[k] = bef(arena, pb + 4 * k); p.aabb_max[k] = bef(arena, pb + 16 + 4 * k); }
         out.serials.push_back(static_cast<std::uint16_t>((arena.at(pb + 32 + 14) << 8) | arena.at(pb + 32 + 15)));
+        out.levels.push_back(static_cast<int>(be32(arena, pb + 0x50)));
         const std::size_t nodes = pb + be32(arena, pb + 0x30);
         const std::uint32_t node_count = be32(arena, pb + 0x34);
         float t = 0.f;
@@ -92,6 +111,31 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
             t += static_cast<float>(n.frames) / 60.f;
             p.nodes.push_back(n);
             p.time.push_back(t);
+        }
+        std::string name(reinterpret_cast<const char*>(arena.data()) + pb + 32 + 7, 7);
+        name.resize(std::min(name.find('\0'), name.size()));
+        out.names.push_back("ch_" + std::string(challenge) + (name.empty() ? "_" : "_" + name + "_") + std::to_string(out.serials.back()));
+        out.flags.push_back(be32(arena, pb + 0x44));
+    }
+    // ==== contests ==== the branch tables: 12-byte elements (pointer to the 24-byte destinations, their count, the node), a
+    // destination = the 16-byte AIPathID and the node to join at; one that is not in this file is left out
+    out.branches.resize(path_count);
+    for (std::uint32_t pi = 0; pi < path_count; ++pi) {
+        const std::size_t pb = paths + 96u * pi, table = pb + be32(arena, pb + 0x3C);
+        for (std::uint32_t b = 0, count_b = be32(arena, pb + 0x40); b < count_b; ++b) {
+            const std::size_t at = table + 12u * b, to = at + be32(arena, at);
+            ChallengeLines::Branch branch;
+            branch.node = be32(arena, at + 8);
+            for (std::uint32_t d = 0, count_d = be32(arena, at + 4); d < count_d; ++d) {
+                const std::size_t dest = to + 24u * d;
+                for (std::uint32_t k = 0; k < path_count; ++k)
+                    if (be32(arena, dest) == be32(arena, paths + 96u * k + 32) && be32(arena, dest + 4) == be32(arena, paths + 96u * k + 36) &&
+                        be32(arena, dest + 8) == be32(arena, paths + 96u * k + 40) && be32(arena, dest + 12) == be32(arena, paths + 96u * k + 44)) {
+                        branch.to.emplace_back(k, be32(arena, dest + 16));
+                        break;
+                    }
+            }
+            if (!branch.to.empty()) out.branches[pi].push_back(std::move(branch));
         }
     }
     // The chain: a link's first node lies on another path's last node. TU3's FindNewPath (8246C7F8) searches the paths within the

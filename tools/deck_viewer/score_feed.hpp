@@ -126,6 +126,7 @@ public:
     // manual links two tricks into one line. True outside a challenge.
     bool manuals_are_connectors = true;
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
+    const viewer::RetailScoring& retail() const { return *retail_; } // (loaded() only)
     // ==== Party Play ==== a scorable's scoring_trick HAL name (TrickName_HAL, ABDHUDData's trick name: the movie localizes it), else
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
     std::string trick_hal(int scorable) const {

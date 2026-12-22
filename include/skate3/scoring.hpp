@@ -180,6 +180,7 @@ struct FrameInput {
     bool reset = false;                    // reset bit 0x2000000 -> ScoreModule::Reset
     bool multiplier_active = true;
     bool reset_sequence = false;
+    float points_scale = 1.f;              // ExternalInput +0xAE0: a skater row's +96 (AI.SetScoreBiasMultiplier); 1 for the player
     // ExternalInput +0xAE4 bit 30, from the per-player row byte +116 (Lua ChallengeManager.SetManualsAreConnectors,
     // cSequenceConnectorManager spot volumes). The players' reset sets it TRUE (Skate 2 PlayersData.Reset 0x82561E68 via
     // the Skate 2 port; the TU3 reset writer is not located: INFERRED), so outside a challenge manuals connect combos.

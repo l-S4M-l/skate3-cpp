@@ -373,7 +373,7 @@ struct ModuleImpl {
     }
     // Scorable::Init 82DA45C8 via Nursary::StartScorable 82DAC698 / 82DAC620.
     void start_scorable(std::string_view name, int id, float scalar, Scorable& s, std::uint32_t start_tick, float extra_min_time) {
-        const float point_scalar = (penalty(id) * kOne) * scalar; // ExternalInput+0xAE0 is only ever 1.0
+        const float point_scalar = (penalty(id) * in.points_scale) * scalar; // 82DAC678: ExternalInput +0xAE0
         s = Scorable{};
         s.switched = in.switched; s.fakie = in.fakie;
         s.point_scalar = point_scalar; s.score = 0.f; s.start_tick = start_tick;

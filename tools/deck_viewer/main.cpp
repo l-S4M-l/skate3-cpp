@@ -78,6 +78,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "magazine_cover.hpp"     // ==== career story ==== the magazine / billboard picture of a cover photo challenge
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
 #include "indicator_spline.hpp"
+#include "challenge_pro_turn.hpp" // ==== missions ==== a 1-Up opponent's line and its score
 #include "follow_trail.hpp" // ==== missions ==== the follow trail ribbon
 #include "skate3/assets/rx2_ui_textures.hpp"
 #include "skate3/assets/big_archive.hpp"
@@ -5160,6 +5161,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 else std::cout<<"SCORING unavailable: "<<score_feed.why()<<"\n";}
             catch(const std::exception& e){std::cout<<"SCORING unavailable: "<<e.what()<<"\n";}
         }
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== missions ==== a 1-Up opponent's turns: the recorded line he takes and what TU3's scorer gives it (challenge_pro_turn.hpp)
+        std::optional<lw::ProTurns> pro_turns;
+        if(challenge_bridge&&score_feed.loaded()){pro_turns.emplace(*options.game_big_dir,score_feed.retail(),std::random_device{}());
+            challenge_bridge->pro_landings=[&](const missions::Mission& m,const auto& from,int level,float bias){return pro_turns->landings(m,from.id,from.locator,from.position,level,bias);};}
+#endif
         std::shared_ptr<skate3::viewer::physical_leader::Leader> physical_leader; // ==== career story ==== (attach_grinds below)
         if(graph_enabled){
             std::string why;
@@ -9957,6 +9964,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     std::size_t roster=static_cast<std::size_t>(*mate);
                                     if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
                                     if(roster<teammate_models.size())own_model=teammate_models[roster];}
+                                    if(pro_turns&&active->family.find("1ups")!=std::string::npos)if(const auto& turn=pro_turns->place(active->id,id,spot,challenge_bridge->ai_level(id));!turn.empty())route=turn; // ==== missions ==== the lines his score is taken from
                                     lw_system->start_rider(id,std::move(route),spot,own_model);
                                     std::cout<<"CHALLENGE_RIDER "<<id<<" placed at "<<place->second.locator<<" slot "<<place->second.position<<" ("<<spot[12]<<','<<spot[13]<<','<<spot[14]
                                              <<"), chain "<<best<<" begins "<<std::sqrt(best_d)<<" m away"<<std::endl;

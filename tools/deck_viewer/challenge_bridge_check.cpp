@@ -16,11 +16,13 @@
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
 //        [--wipeout FRAME]                    the player bails (one tick)
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
+//        [--tu3 IMAGE]                        the TU3 image (tu3-mapped.bin): a 1-Up opponent's recorded line is scored as in the
+//                                             game; without it he scores nothing
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
 //
-//   skate3_challenge_bridge_check <game data folder> --all [--family TEXT] [--frames N] [--no-dlc] [--tsv]
+//   skate3_challenge_bridge_check <game data folder> --all [--family TEXT] [--frames N] [--no-dlc] [--tsv] [--tu3 IMAGE]
 //
 // Every challenge of the retail catalogue (--family: only the families whose name contains TEXT), each on a fresh host: sign up, accept, let the graph reach its running state,
 // complete the owned objectives one by one, answer the end dialog with Continue. A S.K.A.T.E. or 1-Up without an opponent is a
@@ -28,6 +30,7 @@
 // separated: id, family, district, vault, graph, outcome, end state, frames, script errors) and a summary; exit 1 when a
 // challenge with a sign-up does not end Owned / Killed.
 #include "../../viewer/examples/challenge_bridge.hpp"
+#include "challenge_pro_turn.hpp"
 #include "skate3/missions/challenge_natives.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/challenge/graph_data.hpp"
@@ -68,6 +71,7 @@ int main(int argc, char** argv) try {
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
     std::string expect;
+    std::filesystem::path tu3;
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -84,6 +88,7 @@ int main(int argc, char** argv) try {
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
         else if (arg == "--expect") expect = next();
+        else if (arg == "--tu3") tu3 = next();
         else if (arg == "--force") {
             const auto spec = next();
             const auto colon = spec.find(':');
@@ -123,6 +128,13 @@ int main(int argc, char** argv) try {
     catalog_options.game_data = data;
     catalog_options.dlc_bigs = packs;
     const auto catalog = challenge::build_retail_catalog(db, catalog_options);
+    viewer::RetailScoring rules;
+    if (!tu3.empty()) viewer::load_retail_scoring(data / "big" / "db.big", tu3, rules);
+    viewer::living_world::ProTurns pro_turns(data / "big", rules, 0x5EED5u);
+    const auto connect_pros = [&](viewer::host::ChallengeBridge& bridge) { // as main.cpp does
+        if (rules.ready())
+            bridge.pro_landings = [&](const missions::Mission& m, const auto& from, int level, float bias) { return pro_turns.landings(m, from.id, from.locator, from.position, level, bias); };
+    };
     if (id == "--all") {
         bool tsv = false;
         std::string family;
@@ -157,6 +169,7 @@ int main(int argc, char** argv) try {
                 }
                 viewer::host::MissionHost host(catalog, std::filesystem::path{}, m.id, m.district, true, false);
                 viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+                connect_pros(bridge);
                 // The sign-up poster when the host has one for it; else started as the Challenge Map / an end-screen Retry starts it.
                 bool accepted = false, direct = false;
                 if (!event) try {
@@ -282,6 +295,7 @@ int main(int argc, char** argv) try {
     // Content-browser admission: any challenge can be signed up for, whatever the career has unlocked.
     viewer::host::MissionHost host(catalog, std::filesystem::path{}, id, mission->district, true, false);
     viewer::host::ChallengeBridge bridge(db, catalog, host, trace);
+    connect_pros(bridge);
     // The sign-up poster when the host has one for it; else started as the Challenge Map / a Retry starts it.
     bool accepted = false;
     try {

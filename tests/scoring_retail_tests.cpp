@@ -209,6 +209,13 @@ int main(int argc, char** argv) {
         const auto a = r.values(EventType::air_rewarded);
         CHECK(a.size() == 1 && a[0] == 110.f);
     }
+    { // ExternalInput +0xAE0 (AI.SetScoreBiasMultiplier, 82DAC678): a 1-Up opponent's tricks are worth that much more
+        Run r(rs); r.ticks(5, ground());
+        FrameInput f = air("kickflip"); f.points_scale = 1.5f; r.ticks(40, f);
+        r.ticks(30, ground());
+        const auto a = r.values(EventType::air_rewarded);
+        CHECK(a.size() == 1 && a[0] == 150.f);
+    }
     { // clean kickflip landed straight into a tailmanual (2 wheels down), then rolled out.
       // ExternalInput +0xAE4 bit 30 manuals_are_connectors (default true outside challenges): IsActivitySequenceWorthy
       // 82DAB2A8 keeps the combo on the manual, one sequence banks the air x AirToManualBonusScale x clean plus the manual.

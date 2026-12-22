@@ -1370,7 +1370,9 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         const bool underscored = groups.contains(under) || spatial.mission_locators_by_group.contains(under);
         return !plain && underscored ? under : id;
     }();
-    const std::string asset_group = asset_group_of(location_name(model.field(g, k.location, scope))).value_or(own_group);
+    // (a Location can also BE the group's name: 1up_bbpk_01's `_1up_bbx_01`, which holds its start and wait locators)
+    const std::string location_group = lower(location_name(model.field(g, k.location, scope)));
+    const std::string asset_group = asset_group_of(location_group).value_or(spatial.mission_locators_by_group.contains(location_group) ? location_group : own_group);
     // the challenge's own trigger volumes: the volumes of the mission group named like the challenge
     std::vector<const Trigger*> volumes;
     {

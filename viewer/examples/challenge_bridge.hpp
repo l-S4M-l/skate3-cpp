@@ -361,7 +361,7 @@ public:
                     }
                 for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 started_.erase(id);
-                if (!name.empty()) ai_teleports_.push_back({id, std::move(name), integer(r, 2)});
+                if (!name.empty()) ai_teleports_.push_back(ai_places_[id] = {id, std::move(name), integer(r, 2)});
                 else note(n);
                 return;
             }
@@ -844,6 +844,10 @@ private:
 public:
     struct AiTeleport { int id{}; std::string locator; int position{}; }; // AI.RepositionAI of an AI skater
     std::vector<AiTeleport> take_ai_teleports() { return std::exchange(ai_teleports_, {}); }
+    // ==== missions ==== the sequences a 1-Up opponent lands from the place the graph gave him, his scores times `bias`: seconds from
+    // the start of his turn, points
+    std::function<std::vector<std::pair<float, float>>(const missions::Mission&, const AiTeleport& from, int level, float bias)> pro_landings;
+    int ai_level(int id) const { const auto it = ai_level_.find(id); return it == ai_level_.end() ? -1 : it->second; } // AI.SetPreferredAIPathSkillLevel
     // The contest round whose indicators are up (1-based; 0 none): the graph adds them in setup_round and removes them when
     // the round is cleaned up, so the coming round counts from its set-up and the results screen shows none.
     // ==== career story ==== VisualIndicators the graph keeps in its groups (RECOVERED natives: AddIndicator 0x82D500A8 group,
@@ -921,6 +925,7 @@ public:
     std::vector<MissionSpeech> take_speech_requests() { return std::exchange(speech_requests_, {}); }
 private:
     std::vector<AiTeleport> ai_teleports_;
+    std::map<int, AiTeleport> ai_places_; // each AI skater's latest
     std::vector<MissionSpeech> speech_requests_;
     std::set<int> reels_played_;                              // the highlight reels whose scenes the game has played
     std::map<int, int> teams_;                                // ==== career story ==== skater id -> team 0 | 1 (Online.SetTeam)
@@ -1354,41 +1359,19 @@ private:
         }
         rider_landed_.clear();
     }
-    // ==== 1-Up ==== the pro's run. TU3 plays a recorded pro path (AI.StartPath; the path set by skill level) whose tricks score
-    // through the trick system like the player's, times the score bias. The port has no recorded pro lines yet, so the run is
-    // a SCORE MODEL (INFERRED, a stand-in): three landed sequences across the run's TimeLimit whose total follows the
-    // challenge's own AIPathScoreThreshold* fields (the player's run score above which the graph raises the pro to that level)
-    // and the bias the graph set. Each landing completes the pro's objective group (cMsgObjectiveComplete), and
+    // ==== 1-Up ==== the pro's run (RECOVERED: AI.StartPath plays a recorded path whose tricks go through the scorer like the
+    // player's, times the score bias; research/CAREER_STORY.md section 13a). The host rides that line and scores it
+    // (pro_landings, challenge_pro_turn.hpp). Each landing completes the pro's objective group (cMsgObjectiveComplete), and
     // Trick.GetCompletedSequenceScore(id) answers with that sequence's score: exactly what the graph reads for the player.
     void start_pro_run(int id) {
-        const auto field = [&](const char* name, float fallback) {
-            if (!activity_) return fallback;
-            for (const auto* records : {&activity_->records.local_data, &activity_->records.global_data})
-                if (*records)
-                    if (const auto* value = db_.field(*records, assets::attrib_hash64(name)); value && !value->array && value->raw.size() >= 4)
-                        return name == std::string_view("TimeLimit") ? value->as_float() : static_cast<float>(value->as_u32());
-            return fallback;
-        };
-        const auto positive = [&](const char* name, float fallback) { const float v = field(name, fallback); return v > 0.f ? v : fallback; };
-        const float medium = positive("AIPathScoreThresholdMedium", 750.f), hard = positive("AIPathScoreThresholdHard", 750.f);
-        const float very_hard = positive("AIPathScoreThresholdVeryHard", 1300.f), extreme = positive("AIPathScoreThresholdExtreme", 1300.f);
-        const int level = ai_level_.contains(id) ? ai_level_[id] : 2;
-        const float base = level <= 0 ? 0.55f * medium : level == 1 ? 0.9f * medium : level == 2 ? 0.5f * (hard + very_hard) : level == 3 ? 1.1f * very_hard : 1.25f * extreme;
-        const float bias = ai_bias_.contains(id) ? ai_bias_[id] : 1.f;
-        const auto random = [&] { pro_seed_ = pro_seed_ * 1664525u + 1013904223u; return static_cast<float>(pro_seed_ >> 8) / 16777216.f; }; // 0..1
-        const float total = base * bias * (0.92f + 0.16f * random());
-        const float limit = positive("TimeLimit", 20.f);
         ProRun run;
         run.id = id;
-        const float share[3] = {0.28f + 0.06f * random(), 0.30f + 0.06f * random(), 0.f};
-        const float at[3] = {0.24f, 0.52f, 0.80f};
-        for (int i = 0; i < 3; ++i) {
-            const float part = i < 2 ? share[i] : 1.f - share[0] - share[1];
-            run.landings.push_back({runtime_.frame() + static_cast<std::uint64_t>((at[i] + 0.04f * random()) * limit * 60.f), std::round(total * part)});
-        }
+        if (const auto* mission = host_.active_mission(); mission && pro_landings && ai_places_.contains(id))
+            for (const auto& [seconds, points] : pro_landings(*mission, ai_places_[id], ai_level(id), ai_bias_.contains(id) ? ai_bias_[id] : 1.f))
+                run.landings.push_back({runtime_.frame() + static_cast<std::uint64_t>(seconds * 60.f), points});
+        std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] 1-Up opponent " << id << " run: level " << ai_level(id) << ", "
+                  << (run.landings.empty() ? "no recorded line to score" : std::to_string(run.landings.size()) + " sequence(s) on his recorded line") << std::endl;
         pro_run_ = std::move(run);
-        std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] 1-Up opponent " << id << " run: level " << level << " bias " << bias << " target " << std::round(total)
-                  << " (score model: no recorded pro lines yet)" << std::endl;
     }
     void tick_pro_run() {
         if (!pro_run_ || pro_run_->next >= pro_run_->landings.size() || runtime_.frame() < pro_run_->landings[pro_run_->next].first) return;

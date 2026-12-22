@@ -348,19 +348,43 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   predicate counts only on the tick a sequence is landed without a wipeout (INFERRED).
 * `Objectives.ResetObjective` on a completed objective makes it live again (INFERRED from the 1-Up and Domination graphs,
   which reset the objective after every `objectivecomplete` and add several sequences up).
-* The pro's run is a SCORE MODEL, a stand-in (INFERRED; TU3 plays a recorded pro path whose tricks score through the trick
-  system, times `AI.SetScoreBiasMultiplier`): three landed sequences across the run whose total is
-  base(level) x bias x (0.92 .. 1.08), base from the challenge's own `AIPathScoreThresholdMedium / Hard / VeryHard / Extreme`
-  (Easy 0.55 M, Medium 0.9 M, Hard (H + V) / 2, VeryHard 1.1 V, Extreme 1.25 X). The graph itself raises the level from the
-  player's last run score. Each landing completes the pro's group and `Trick.GetCompletedSequenceScore(id)` answers it.
-  Headless: `skate3_challenge_bridge_check <data> 1up_dwtn_01 --frames 30000 --sequence-every 500:1400 --choice 29000:continue`
-  ends Owned (the pro takes three letters).
+* The pro's run was a score model (three invented landings around the record's thresholds) until section 13a.
 * `ObjectiveTrigger.EnteredVolume / IsInVolume (guid, "<district>|<name>")`: the label is the editor's; TU3 looks the id up
   (0x82C65438). Some DLC records carry another district's label, so only the id decides now.
 * Progression `Events` type 8 {locator, world} (the story's teleports: after the baton pass, to the DIY park, back from the
   park flyby, to a billboard ...): applied when the end screen is left and no auto sign-up follows (the sign-up arrival
   places the player otherwise): Actor::Teleport in the same world, a world load into another (as the walk-in teleports).
   The other event types (NIS 5, FMV 64, achievement 28, map tutorial 68) still finish at once.
+
+## 13a. The 1-Up pro's turn: his line, his score (2026-12-22)
+
+Rules of the graph `1up` (R): 3 letters
+(1 with speed rounds), 20 s turns, the pro first (`ProGoesFirst`), later rounds opened by the last round's leader; a turn's score is the
+sum of its landed sequences (`CumulativeScoring`), a sequence still open when the time ends does not count, a bail ends the turn 3 s later
+and keeps the points; strictly more than the round's best leads, else a letter and out of the round; 3 letters end it. `highlight_reel`
+sets Owned when the player is first; a lost game leaves the result nil (Abandoned). There is no Killed It for a 1-Up. The port had these.
+
+- **What the pro does (R).** AI.StartPath lets his PathController ride the challenge's recorded paths (AIPATH_Challenge_ch_<id>.rx2) as a racer's
+  does: FindNewPath, the branch tables and the rating of `RACES.md` (`race_routes.hpp`). A 1-Up adds the rating's last term
+  (0x8246C350): 100 + 250 for each level between the path's skill level (+0x50) and the wanted one (AI.SetPreferredAIPathSkillLevel
+  0x8284A5C0 -> controller +164; nothing when equal or either is -1). Only `1up_sksc_01` has lines of levels 0 to 2, the other four have
+  level 0 alone. Every line has path flags 0-2 set, so that +1000 changes nothing.
+- **What he scores (R).** The same ScoreModule as the player. AI.SetScoreBiasMultiplier 0x8284A658 writes his skater row +96, which
+  0x8275F430 (0x8275F6CC) copies to the physics external input +0xAE0 (default 1.0, 0x8275D3D8); StartScorable (0x82DAC678) multiplies each trick's
+  points by it. The graph sets the bias from the player's last run: x1.05 at the start, x1.15 / 1.10 / 1.05 / 1.0 / 0.95 above the
+  record's `AIPathScoreThreshold*`.
+- **Port.** `tools/deck_viewer/challenge_pro_turn.hpp` (`ProTurns`): `place` plans his lines when the graph puts him at a start, `landings` runs the
+  port's ScoreModule over the recorded samples with `FrameInput::points_scale` = the bias; the bridge lands them on his objective group at
+  their own times. The viewer's rider rides the same lines.
+- **`1up_bbpk_01`'s group (R, record).** Its Location is not a challenge locator but the group's own name, `_1up_bbx_01`, so the catalogue found none of
+  its start and wait places; `retail_catalog.cpp` now takes such a Location as the group.
+- **INFERRED.** TU3 scores the simulated skater, the port the recording: no clean / sketchy landing factor, no gap points, no bail. The
+  rating's distance to the player (RACES.md) is left out here too.
+- **Measured** (`skate3_challenge_bridge_check <data> <id> --tu3 <tu3-mapped.bin>`, one seed): the pro's three turns against a player who lands nothing
+  are 1129 / 1283 / 1654 (`1up_dwtn_01`), 747 / 1993 / 1278 (`1up_dwtn_05`), 741 / 499 / 762 (`1up_univ_01`), 1259 / 781 / 778 (`1up_sksc_01`) and
+  1272 / 1242 / 1414 (`1up_bbpk_01`); that player is out with 3 letters (Abandoned), one who lands 2000 every 5 s ends Owned. ctest
+  `challenge_bridge_1up_loss` / `challenge_bridge_1up_win`.
+
 
 ## 14. Contest AI scores, the score rows, the player's scoring feed (2026-11-14 night)
 

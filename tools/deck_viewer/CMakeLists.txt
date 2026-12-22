@@ -412,7 +412,7 @@ if(TARGET skate3_missions)
   # ==== career story ==== the game side of a challenge without the renderer: the deck viewer's MissionHost + ChallengeBridge
   # (viewer/examples/challenge_bridge.hpp: the retail state graph against the game's own objective runtime) with a scripted player
   add_executable(skate3_challenge_bridge_check challenge_bridge_check.cpp)
-  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
+  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer skate3_anim_host skate3_core Xinput9_1_0)
   target_compile_definitions(skate3_challenge_bridge_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(skate3_challenge_bridge_check PRIVATE /bigobj)
@@ -640,6 +640,10 @@ if(NOT SKATE3_SCORING_TU3_IMAGE)
 endif()
 if(EXISTS "${SKATE3_SCORING_DB}" AND (_scoring_image_built OR EXISTS "${SKATE3_SCORING_TU3_IMAGE}"))
   add_test(NAME scoring_retail_vault COMMAND skate3_scoring_retail_tests "${SKATE3_SCORING_DB}" "${SKATE3_SCORING_TU3_IMAGE}")
+  if(TARGET skate3_challenge_bridge_check AND SKATE3_GAME_DATA_DIR) # ==== missions ==== a pro 1-Up lost without a score and won, his line scored
+    add_test(NAME challenge_bridge_1up_loss COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" 1up_bbpk_01 --tu3 "${SKATE3_SCORING_TU3_IMAGE}" --frames 30000 --choice 29000:continue --expect abandoned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    add_test(NAME challenge_bridge_1up_win COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" 1up_dwtn_01 --tu3 "${SKATE3_SCORING_TU3_IMAGE}" --frames 30000 --sequence-every 300:2000 --choice 29000:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+  endif()
 endif()
 # ==== vari fix ==== the PhysOut -> scoring adapter (score_feed.hpp): the scorer reads the previous animation tick's packet, as
 # TU3's physics tick does; goofy fakie-out-of-a-manual dark catches against the console numbers (1,182 / 1,148).
