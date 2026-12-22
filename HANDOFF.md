@@ -1,3 +1,48 @@
+RETAIL FIXES FROM THE COMMUNITY EDITION (2026-12-22, local branch `retail-fixes-s3ce` from main 44416c8; user: "start a new core chat for
+  the skate cpp wich is the retail game with no mods and also port anything into that wich is a fix for retail game things", "i mean
+  including physics"). NOT merged into main, NOT pushed: ask the user first.
+- Source: S3CE main f1d59327, every non-merge commit since 2026-12-05 plus the older "NOT ported" ones. One commit here per fix; each
+  message names the S3CE commit and its evidence. Only the retail part of a mixed commit was taken.
+- PHYSICS / ANIMATION: Go To Marker reaches Teleporting a tick later (9392beb7); trucks follow the previous tick's targets, the player and
+  the AI leaders (462b6d8c); first GestureSpeed of a tick stays (2189a3a9); take-off heading (cd9794e4); a teleport drops a pending hand
+  plant (0ef164ce); slow-walk step onto the board (302b9765, MOUNT_STANCE.md); stumble direction, bails out of a stumble no longer launch
+  (88fb60b8, BAILS.md 9); PhysicsAir Exit spin reset (34281ee8).
+- SOUND: music, ambience, emitters and reverb regions play from the retail files (2cde12de, AUDIO_CORE_PORT.md). Before, all of them were
+  silent unless the converted private/game-audio folder was there. Footplant step / jump cloth (5d9dadbb), dark catch landing (e1dd3d7a),
+  pre-landing height (3b90cc45), no stuck sounds after a map switch (5a591231), no crack hits standing still (dcd10920).
+- HALL OF MEAT: the bail's blue tint, red edges after a break, bones x-ray and bone cracks, on in every Hall of Meat challenge
+  (4494e79b, 194ba134, HOM_BAIL_VISUALS.md).
+- MENUS / MODES: Edit Skater (de045e7b, 0663af9a, af17cb1e, ba616891, 9e553c93), session marker kept over same-map reloads (9fcdcaf2),
+  Play Mode without a reload (ade00b69), Challenge Map reopen (11f0af95, c5a26eb8), skate.Park softlock and pause (6653b55f, 29dfae37),
+  object dropper / HUD (0805b52c, 2ccbd2da, 7d04380e), now-playing "..." (36ddc0bf), Party Play gestures, glyphs and four battles whose
+  world ships nowhere (8b1b38f2, 8f5ca0d9, c87f31bd), Hawaii Five-Up spots (a8cff83b), race result hundredths (7dddf45b).
+- REPLAY EDITOR: the ride's recorded sound at 1x (9123cdd4), the world's detail around the replay's camera (9d41101b).
+- PICTURE / STABILITY: character shader from shaders_final.big (a8587b25), decal2environment (86471510), texture limits per card
+  (2bd3921c), 64 MB texture blocks (3ff2aa4d), picker GPU loss (548afa12), Vulkan start message (e6a694b8), cloth after a teleport
+  (7a0e4837), no fast-forward after slow frames (b690f52f), clean closing (93bf8c53), controllers (eb350d61, 54fe25a4), TU3 only
+  (c5260c1b), DLC world of a challenge (1e680936), a map by bare file name, which VIEW_SKATER.cmd passes and crashed on (ad99839e).
+- LEFT OUT, by reason. Extras: mods, online, Skate 1 / 2 / Skate It, Graphics Overhaul, weather, launcher, demos, TAS, PB. Against or
+  without TU3 evidence: d3dbac58's kept landing quality (TU3 resets it every tick) and landing hand grab, 312c94f2, ca75a912 / 260a0670 (retail
+  has the slow motion), b4cb9434, ebf65aa0 (TU3 clears the footage), 2a6d609b's one-frame keys, 0162f94e, 40f353a3 / 02763387 (popups that
+  answer during their intro), eb5ccaf7's menus that let go during their outro, a07fdfc3 (output level). Nothing for it here: 410c50b1 /
+  d62f3e4d / da8ba46f's online race rules (the career race already has them), 620c6b47 (only Skate 2's world is that big), 7def6d7b, 29979f26.
+- FOR THE USER TO DECIDE (S3CE has them by the user's wish or without proof): f58fae99 cloth at 60 Hz; 1426ec33 no object dropper in Party
+  Play rounds; 2087d671 / a72e2125 University sign letters (the real game's are black, S3CE's white); 9580bbeb Party Play without the
+  multiplier; Black Box 1-Up in Party Play (TU3 lists it once unlocked, this port never); 62ac480c the board kept on a gender switch.
+- BUILD / TESTS: 4821714e, Release, all targets, `build/game` (preset game, SKATE3_DEPS_DIR = the S3CE checkout's .deps): exit 0.
+  `ctest --preset game -E world_query_candidate -j 14`: 199 / 199 (44416c8 had 198 / 198; new: replay_sound_tests).
+- HIDDEN RUNS (University, scratch profile, exe and working folder outside the repo; all SHUTDOWN clean; 0 messages in the
+  runs with --validation: Hall of Meat, map switch, the last two; the physics runs on 8f5ca0d9, the Hall of Meat / replay / map runs on 80dd533c, the last two on 4821714e): offboard_step_mount regular and
+  goofy ride away, `--host-mount-reckoning` (the old order) bails at tick 350 for regular; wipeout_bad_landing 200 -> 300 -> 702 -> 500;
+  trick_tour 10 landings; a 69 ft drop in Hall of Meat mode shows the tint, red edges and the broken ankles; a replay's wav repeats the
+  ride's sound 17.69 s later (onset correlation 0.60, next best 0.12); a University -> DownTown map switch; Edit Skater and back; 900 frames
+  with the living world, music, ambience and emitters from the retail files.
+- NOT CHECKED: nothing was played by hand or compared with the real game this session. Not run in the game: Party Play, races, skate.Park,
+  Challenge Map, object dropper, session marker over a reload, controllers, a low-end graphics card, a slow PC.
+- FOLLOW-UP (older than this work): a hidden run from the build folder finds the old `G:/Skate 3 recomp/private/skater-skinned.s3skater`
+  (resolve_demo_asset climbs 8 folders), skips the default skater and stops with "Living world actors need the skinned character". Copy
+  the exe elsewhere, or drop that converted-file check in launch_player_skater.
+
 RELEASE v0.1.3 ON GITHUB (2026-12-20; user: "make a build of skate cpp put it in its releases, v0.1.3 ... use skate.3.exe and have it
   have the skate 3 icon like we do for S3CE skate exe"; first release of l-S4M-l/skate3-cpp, which had no releases or tags before).
 - https://github.com/l-S4M-l/skate3-cpp/releases/tag/v0.1.3 : tag v0.1.3 (annotated) on main d75f4db9 (the retail-direct merge),
