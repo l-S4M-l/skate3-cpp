@@ -1,3 +1,14 @@
+PHYSICS PARITY WITH THE REAL GAME (2026-12-22, from the Community Edition 98b6dd1e, 0b367a57, d168d94f, 56d66c0d; branch `physics-parity`,
+  worktree ..\.CLAUDE WORKSPACES\skate3-cpp-physics-parity; user: "Yes, cpp too"). Merged into cpp main, not pushed, in no playtest or release.
+- What and the numbers: research/PHYSICS_PARITY.md. Trucks driven by last tick's targets, the first of two flicks' GestureSpeed kept, the last
+  ground heading at take-off (the CE's truck-drive-lag branch, which the rest builds on); then the landing velocity, take-off reckoning and
+  spin, pump / crouch, manual ground frame, reverts, arm layer hold, run-out clip.
+- Left out: CE-only lines beside them (Realistic Mod gravity, demos, TAS, online, cheats, trick packs and their tests).
+- Checked: ten recorded lines replayed free in hidden runs against TU3: ticks in another state 301 -> 4, every air equal to the CE's. ctest 227 / 227
+  (-E world_query_candidate). `anim_input_rust_parity` compared with the Rust port, which overwrites GestureSpeed: the test now puts TU3's rule
+  into the reference, and all 235,836 lines are equal again (the CE has no reference files and skips that test; its copy is not changed).
+- Not checked: feel by hand, the career, the replay editor with recordings from before.
+
 RELEASE v0.1.3 ON GITHUB (2026-12-20; user: "make a build of skate cpp put it in its releases, v0.1.3 ... use skate.3.exe and have it
   have the skate 3 icon like we do for S3CE skate exe"; first release of l-S4M-l/skate3-cpp, which had no releases or tags before).
 - https://github.com/l-S4M-l/skate3-cpp/releases/tag/v0.1.3 : tag v0.1.3 (annotated) on main d75f4db9 (the retail-direct merge),

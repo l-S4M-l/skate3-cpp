@@ -50,6 +50,10 @@ Not bugs:
 
 "main before" is the truck-lag build of 2026-12-19, whose fixes are in CE main.
 
+In skate 3 cpp (2026-12-22, ported from the Community Edition with its three `truck-drive-lag` fixes): the same ten lines went from 301 ticks in
+another state (N1 62 Hz 8 ms 135, 0 ms 162, N4 2, N3 1, loop2 1) to 4 (N1 3, loop2 1), every air as in the CE column. The tables in this file
+are the Community Edition's runs; "main" in them is CE main.
+
 ## Driifty's N1 at his own speed (60.94 Hz), pad read 0 .. 14 ms into the tick: the third pop
 
 | Pad phase | TU3 | main before | now |
