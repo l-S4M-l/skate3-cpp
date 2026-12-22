@@ -276,7 +276,7 @@ int main(int argc, char** argv) try {
                         } else timed_frames = 0, timed_next = 0;
                         // A contest scores the player's landed sequences: one every 5 s of a round, worth more than any model contestant.
                         if (contest && bridge.running() && bridge.state() == "run_round" && !bridge.pinned(0) && frame % 300 == 0) bridge.test_sequence(60000.f);
-                        telemetry.sequence_completed = false;
+                        telemetry.sequence_completed = telemetry.sequence_ended = false;
                         telemetry.sequence_points.reset();
                         if (spot && bridge.running() && !bridge.pinned(0) && answer_at < 0) {
                             // In from beyond its long end for each line: a spot whose objective is always live (ots_indu_02..05, mode 0) forgets
@@ -295,7 +295,7 @@ int main(int argc, char** argv) try {
                             if (skated % 180 == 60) telemetry.in_sequence = true;
                             if (skated % 180 == 90) {
                                 telemetry.in_sequence = false;
-                                telemetry.sequence_completed = true;
+                                telemetry.sequence_completed = telemetry.sequence_ended = true;
                                 telemetry.sequence_points = static_cast<float>(skated < 180 ? m.owned_point_requirement - 1 : m.killed_it_groups.front().point_requirement);
                             }
                         }
@@ -464,7 +464,13 @@ int main(int argc, char** argv) try {
                 telemetry.completed_tricks = {"grab", "grind"};
                 telemetry.completed_trick_groups = {{"grab"}, {"grind"}};
             }
-            telemetry.sequence_completed = beat == 240 && *contest_score > 0.f; // (a bailed sequence is not reported)
+            telemetry.sequence_ended = beat == 240;
+            telemetry.sequence_wiped = telemetry.sequence_ended && *contest_score <= 0.f;
+            telemetry.sequence_completed = telemetry.sequence_ended && !telemetry.sequence_wiped;
+            telemetry.sequence_tricks = telemetry.sequence_ended ? 3 : 0;
+            telemetry.sequence_types.fill(0);
+            if (telemetry.sequence_ended) telemetry.sequence_types[1] = telemetry.sequence_types[4] = telemetry.sequence_types[5] = 1; // an air, a grab and a grind
+            telemetry.sequence_grind = telemetry.sequence_completed ? *contest_score / 1000.f : 0.f;
             telemetry.sequence_points = telemetry.sequence_completed ? contest_score : std::nullopt;
             if (frame == contest_answer) bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
         }

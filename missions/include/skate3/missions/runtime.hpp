@@ -69,6 +69,8 @@ struct Mission {
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).
     std::optional<std::array<float,16>> start;
+    std::string signup_district; // where `start` is when that is not the challenge's own world (the Stadium contest: in University), else empty
+    const std::string& start_district() const { return signup_district.empty() ? district : signup_district; }
     std::optional<std::array<float,16>> challenge_start;
     // S3MIS015: second authored mission-start spawn slot (FTL AI leader).
     std::optional<std::array<float,16>> leader_start;

@@ -145,6 +145,30 @@ int main(int argc, char** argv) {
         CHECK(rolling == 300.f); // full points, as the real game at a damped ~4.0-4.1 with the raw under 4
         CHECK(slow == 60.f);     // x AirFromStationaryBonusScale 0.2
     }
+    { // What the challenge scripts get of an ended sequence (cMsgSequenceComplete 82DF0F7C): a landed, a bailed and a teleported one
+        struct End { int count = 0; bool wiped = false, marker = false, completed = false; int tricks = 0, flips = 0; };
+        const auto end = [&](int category, std::uint32_t physical) {
+            ScoreFeed feed;
+            feed.load(db, image, nullptr);
+            Rider r(feed);
+            r.trick(nullptr); r.ground(30);
+            r.trick("KICKFLIP"); r.ground(6); r.air(30);
+            r.trick(nullptr);
+            r.out.filtered_category = category; r.frame.physical_state = physical; r.frame.wheels_in_contact = category == 1 ? 4 : 0;
+            End e;
+            for (int i = 0; i < 90; ++i) {
+                r.tick();
+                const auto& t = feed.telemetry();
+                if (t.sequence_ended) e = {e.count + 1, t.sequence_wiped, t.sequence_marker, t.sequence_completed, t.sequence_tricks, t.sequence_types[static_cast<int>(scoring::TrickType::flip)]};
+            }
+            std::printf("sequence end in category %d: %d, wiped %d, marker %d, completed %d, tricks %d, flips %d\n", category, e.count, e.wiped, e.marker, e.completed, e.tricks, e.flips);
+            return e;
+        };
+        const auto landed = end(1, 100), bailed = end(4, 300), teleported = end(5, 702);
+        CHECK(landed.count == 1 && landed.completed && !landed.wiped && !landed.marker && landed.tricks == 1 && landed.flips == 1);
+        CHECK(bailed.count == 1 && !bailed.completed && bailed.wiped && !bailed.marker && bailed.tricks == 0 && bailed.flips == 0); // (the trick the bail cut off never ended)
+        CHECK(teleported.count == 0); // the teleport resets scoring first (INFERRED, score_feed.hpp input())
+    }
     std::printf(failures ? "score feed: %d failure(s)\n" : "score feed: all passed\n", failures);
     return failures ? 1 : 0;
 }

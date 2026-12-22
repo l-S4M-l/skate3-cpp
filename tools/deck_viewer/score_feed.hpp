@@ -80,6 +80,14 @@ struct MissionTelemetry {
     float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
     float air_distance = 0; bool air_wiped = false;        // ==== contests ==== the same air: horizontal metres (+9804), cMsgAirCompleted.Wipedout (+9862 == 0)
     std::optional<float> sequence_points;                  // banked points of a sequence that finished this tick
+    // The sequence that ended this tick as the challenge scripts read it (cMsgSequenceComplete 82DF0F7C, Trick.GetNumTrickType,
+    // Trick.GetCompletedSequenceGrindDistance), also when a bail / runout ended it (`sequence_wiped`); `sequence_completed` is only a
+    // landed one. shortcut: `sequence_marker` (TU3: collector state 5) stays false while the teleport resets scoring before the
+    // sequence ends (INFERRED, see input()); it needs the setter of TU3's reset bit (input +2788, 0x02000000).
+    bool sequence_ended = false, sequence_wiped = false, sequence_marker = false;
+    int sequence_tricks = 0;
+    std::array<std::int8_t, scoring::kTrickTypeCount> sequence_types{};
+    float sequence_grind = 0;
 };
 
 class ScoreFeed {
@@ -268,8 +276,16 @@ public:
             was_in_air_ = in_air;
         }
         for (const auto& e : module_->events()) {
-            // cMsgSequenceComplete carries the whole number EndSequence stored (82DA6538: fctidz, ScoringOut +108), not the float.
-            if (e.type == scoring::EventType::sequence_finished && !e.tap && !teleport) { telemetry_.sequence_completed = true; telemetry_.sequence_points = static_cast<float>(s.finished_sequence_points); }
+            if (e.type == scoring::EventType::sequence_finished) {
+                telemetry_.sequence_ended = true;
+                telemetry_.sequence_wiped = e.tap;
+                telemetry_.sequence_marker = teleport;
+                telemetry_.sequence_completed = !e.tap && !teleport;
+                if (telemetry_.sequence_completed) telemetry_.sequence_points = static_cast<float>(s.finished_sequence_points); // the whole number EndSequence stored (82DA6538: fctidz, ScoringOut +108)
+                telemetry_.sequence_tricks = s.finished.sequence_total;
+                telemetry_.sequence_types = s.finished.sequence_types;
+                telemetry_.sequence_grind = s.finished.sequence_grind;
+            }
             if (e.type == scoring::EventType::air_rewarded) {
                 telemetry_.air_finished = true;
                 telemetry_.air_spin_degrees = std::fabs(180.f * static_cast<float>(s.finished.air_spin_180));

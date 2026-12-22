@@ -217,7 +217,7 @@ public:
         const float frame = static_cast<float>(runtime_.frame());
         const bool spot = activity_ && activity_->graph.name == "contest_shared" && !contest_spots_.empty();
         if (spot) runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerEnterCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", 0.f}}});
-        sequence_grinds_ = sequence_airs_ = 1;
+        sequence_types_.fill(1);
         runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", 0.f}}});
         runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
                                          {{"PlayerID", 0.f}, {"SequenceScore", score}, {"StartVisualGameTick", frame}, {"StartTick", frame}, {"TotalTrickCount", 3.f},
@@ -712,23 +712,13 @@ public:
         }
         if (r.name == "Trick.GetCompletedSequenceGrindDistance") return challenge::Value{last_sequence_grind_};
         if (r.name == "Random.Value" && random_) return challenge::Value{static_cast<float>((*random_)())};
-        // Trick.GetNumTrickType(id, Trick.eTrickType): how many tricks of that type the skater's sequence holds (the contest's
-        // grind / grab rounds zero a sequence without one). A model contestant's sequence is of the round's type. The player:
-        // the sequence's trick groups by name (grab, flip, grind ...); when no group name matches, a grind for the grind types
-        // and any air for the others (lenient HOST fallback).
+        // Trick.GetNumTrickType(id, Trick.eTrickType) 8283C938: how many tricks of that type the skater's last ended sequence holds
+        // (the contest's grind / grab rounds zero a sequence without one). A model contestant's sequence is of the round's type.
         if (r.name == "Trick.GetNumTrickType") {
             const int skater = integer(r, 0), type = integer(r, 1);
             if (const auto own = ai_types_.find(skater); own != ai_types_.end()) return challenge::Value{type > 0 && type < scoring::kTrickTypeCount ? static_cast<float>(own->second[static_cast<std::size_t>(type)]) : 0.f};
             if (skater > 0) return challenge::Value{contest_ai_.contains(skater) ? 1.f : 0.f};
-            // Trick.eTrickType -> a word of the scoring module's trick group names
-            static const char* const words[] = {"", "air", "flip", "fingerflip", "grab", "grind", "handplant", "nocomply", "manual", "slide", "hippy", "revert", "boneless", "footplant"};
-            int named = 0;
-            if (type > 0 && type < static_cast<int>(std::size(words)))
-                for (const auto& [group, count] : sequence_groups_)
-                    if (group.find(words[type]) != std::string::npos) named += count;
-            if (named > 0) return challenge::Value{static_cast<float>(named)};
-            if (type == 5 || type == 9) return challenge::Value{static_cast<float>(sequence_grinds_)}; // Grind, Slide
-            return challenge::Value{static_cast<float>(sequence_airs_)};
+            return challenge::Value{type >= 0 && type < static_cast<int>(sequence_types_.size()) ? static_cast<float>(sequence_types_[static_cast<std::size_t>(type)]) : 0.f};
         }
         // The last completed air of a skater (metres).
         if (r.name == "Trick.GetCompletedAirHeight") {
@@ -880,7 +870,7 @@ private:
     int camera_skater_{};
     std::set<int> rider_landed_, contest_ridden_; // riders that landed a line this tick / in this round
     std::set<std::uint64_t> reset_volumes_; // volumes the graph reset (Trigger.ResetTriggerVolumeState): the player standing inside enters
-    float last_sequence_score_{}, last_sequence_grind_{}, sequence_grind_{}, last_grind_{};
+    float last_sequence_score_{}, last_sequence_grind_{}, last_grind_{};
     struct ProRun { int id{}; std::vector<std::pair<std::uint64_t, float>> landings; std::size_t next{}; }; // frame, sequence score
     std::optional<ProRun> pro_run_;
     std::map<int, int> ai_level_;
@@ -906,9 +896,9 @@ private:
     std::array<bool, scoring::kTrickTypeCount> trick_types_ = scoring::FrameInput{}.trick_type_enabled; // all
     std::vector<std::uint64_t> contest_spots_;
     std::string contest_state_;
-    int contest_round_{}, contest_run_type_{}, sequence_grinds_{}, sequence_airs_{};
+    int contest_round_{}, contest_run_type_{};
+    std::array<std::int8_t, 14> sequence_types_{}; // the last ended sequence's tricks by Trick.eTrickType (Scoring2 +0x1676)
     float last_air_height_{}, last_air_distance_{};
-    std::map<std::string, int> sequence_groups_; // lower-case trick group name -> tricks of the running / last sequence
     std::deque<std::pair<int, std::string>> nis_queue_; // (presentation group id, or -1 for NIS.EnterNISUsingDefinition; scene name)
     std::map<std::string, std::array<float, 6>> nis_overrides_;
     bool nis_playing_ = false, nis_kill_ = false;
@@ -1916,20 +1906,14 @@ private:
                                              {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", feed.grind_length}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
         // Trick.GetCompletedSequenceScore / grind distance: the totals of the sequence that just ended (the Own the Lot
         // accumulation and simultaneous-trick graphs read them while handling the objective message of the same tick).
-        if (feed.sequence_begin) { sequence_grind_ = 0.f; sequence_grinds_ = sequence_airs_ = 0; sequence_groups_.clear(); }
-        if (feed.grind_completed) ++sequence_grinds_;
-        if (feed.air_completed) { ++sequence_airs_; last_air_height_ = feed.air_height; last_air_distance_ = feed.air_distance; }
-        for (auto group : feed.trick_groups) {
-            for (auto& c : group) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            ++sequence_groups_[group];
-        }
-        if (feed.grind_completed) { sequence_grind_ += feed.grind_length; last_grind_ = feed.grind_length; }
-        if (feed.sequence_complete) { last_sequence_score_ = feed.sequence_wiped ? 0.f : feed.sequence_score; last_sequence_grind_ = sequence_grind_; }
+        if (feed.air_completed) { last_air_height_ = feed.air_height; last_air_distance_ = feed.air_distance; }
+        if (feed.grind_completed) last_grind_ = feed.grind_length;
+        if (feed.sequence_complete) { last_sequence_score_ = feed.sequence_score; last_sequence_grind_ = feed.sequence_grind; sequence_types_ = feed.sequence_types; }
         if (feed.sequence_complete)
             runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
                                              {{"PlayerID", 0.f}, {"SequenceScore", feed.sequence_score}, {"StartVisualGameTick", sim_frame}, {"StartTick", sim_frame},
-                                              {"TotalTrickCount", static_cast<float>(feed.sequence_tricks)}, {"StoredTrickCount", static_cast<float>(feed.sequence_tricks)},
-                                              {"Wipedout", feed.sequence_wiped}, {"UsedSessionMarker", false}, {"StartSimGameTick", sim_frame}}});
+                                              {"TotalTrickCount", static_cast<float>(feed.sequence_tricks)}, {"StoredTrickCount", static_cast<float>(std::min(feed.sequence_tricks, 4))}, // (the last four are kept, 82DA48B8)
+                                              {"Wipedout", feed.sequence_wiped}, {"UsedSessionMarker", feed.sequence_marker}, {"StartSimGameTick", sim_frame}}});
         if (feed.wipeout_over) runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", 0.f}}});
         if (feed.set_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgSetMarker"), {{"PlayerID", 0.f}}});
         if (feed.use_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgUseMarker"), {{"PlayerID", 0.f}}});

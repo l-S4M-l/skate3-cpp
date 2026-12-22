@@ -1693,6 +1693,12 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             if (l->district == info.world_stream) located.push_back(l);
         if (located.size() == 1) m.start = to_floats(located[0]->matrix);
         else if (!located.empty()) warn(m.id + ": Ambiguous start locator; no position selected.");
+        else if (info.location_matches.size() == 1 && !info.location_matches[0]->district.empty()) {
+            // vert_skp5_01: its World is the Stadium, its Location vert_skp5_01_sign_up_univ_01 stands in University. TU3 places the
+            // sign-up by the locator's name alone (0x82D54110).
+            m.start = to_floats(info.location_matches[0]->matrix);
+            m.signup_district = info.location_matches[0]->district;
+        }
     }
     for (const auto* t : volumes) {
         missions::Volume v;
@@ -2159,8 +2165,10 @@ void build_progression(Builder& b, const std::unordered_map<std::uint64_t, std::
             group_names[model.row_name(row)] = std::move(names);
         }
     }
-    // Calls whose effect the port does not run (presentation, brand tiers, achievements, teammates, skate feed): a handler using
-    // them is still packed for its career operations. ChallengeStatus.ActivateChallengeGroup(name) is packed as an
+    // Calls the packed operations (missions::CareerProgression, the fallback without a retail career) leave out; a handler using them
+    // is still packed for its other operations. The retail career runs the graphs themselves (challenge::Progression) and acts on all
+    // of them but GrantAchievement (Xbox LIVE), SendMessage (the online feed) and Hide / UnhideScreen (a black hold around the
+    // billboard cutscenes): research/CAREER_STORY.md 50. ChallengeStatus.ActivateChallengeGroup(name) is packed as an
     // ActivateChallenge of every member of that progression_group (INFERRED from the group data).
     static const std::set<std::string_view> not_ported{"TeamBrand.UnlockTier", "Achievement.GrantAchievement", "SkateFeed.SendMessage", "Notifications101.Show101",
                                                        "Unlock.MilestoneEarned", "Unlock.UnlockTeammate", "Progression.HideScreen", "Progression.UnhideScreen",

@@ -1723,3 +1723,43 @@ RECOVERED from the graph `ownthespot_shared_mlui`, the 25 records and TU3; "was"
 * Open: TU3 drops a volume entered while the flag is off; the port reports it when the flag comes on again. Only ots_indu_02..05 (mode 0,
   always Active) could tell. `ots_ind_01` is an unplaced leftover without volumes.
 * Check: `skate3_challenge_bridge_check <data> --all --only ots_` (ctest challenge_bridge_own_the_spots).
+
+## 50. The whole career walked without the game (2026-12-22): what stopped the story, what the save lost, what was never paid
+
+`skate3_career_walk <data>` (tools/deck_viewer/career_walk.cpp, ctests career_walk_*) plays one career from the first action to the
+last through RetailCareer + MissionHost: only what the career offers is started, every challenge is won, nothing is forced.
+`--yes`, `--killed`, `--no-dlc`, `--order reverse|N`, `--reload N` (save + load every N challenges and quit at every popup, compared
+with a career that never was), `--rewards` (every challenge's payments against its records).
+
+* THE STORY STOPPED for good after "leave Skate School?" was answered Yes (14 challenges played, 244 never offered).
+  tut_sksc_basic_stategraph/prompt_skateschool_exit/hudyes (Lua E78B9B3C8291D9E7; public_school's 032f8d8b the same way) looks the next
+  challenge up with Attrib.RefSpec(Attrib.ClassName.challenges, id). TU3 adds the global `Attrib` for the progression Lua only
+  (0x827CF370: RefSpec = 0x82649118, ClassName.challenges = hash64 of the class name); the port did not have it, the handler
+  stopped in an error, the graph never reached `complete`, and the queue (one graph at a time) waited for it for ever. RECOVERED, fixed.
+  The same handler then calls Teleport.TeleportLocalToWorld(Location, World.Name, true) (0x82D5C948) and SignUp.SetAutoSignUp: Yes
+  takes the player out of the school to the next challenge's poster. The port only logged it; it is now applied as an Events type 8
+  teleport (RetailCareer).
+* The Monster contest (vert_skp5_01), activated by milestone_final, could not be signed up for: its World is dist_megapark, its
+  Location vert_skp5_01_sign_up_univ_01 stands in University, and the port wanted both in one world. TU3 places the sign-up by the
+  locator's name (0x82D54110). Now Mission::signup_district says where the poster is, and accepting it loads the Stadium (the
+  World switch of 2026-11-19; the loading presentation is INFERRED). It was the only challenge of that kind. With it
+  stadium_contest_complete and monster_achievement_complete can fire: the last two actions of the story.
+* 59 challenges are never offered, by retail's own data: no progression graph or used group names them (the dominations but
+  dom_univ_01, the 1-Ups but the first of each district, *_ind_01, tut_school_01, hom_pool_b / hom_pool_c members ...). They are the
+  online / free-skate and test entries. Walked: 199 challenges played, 205 actions fired. Never fired: branding_level_10_complete
+  (its trigger is kind 5, a cash balance of 250000; the whole career pays 23750 for Owned) and 73 records nothing in the career
+  activates (the press, public, gpmm and dwgh demo careers and the empty parent records).
+* Board sales were too low, so milestones came late. What an Own the Lot pays for itself (0x827CDDD8 on the lot, after its last
+  activity) and everything a DLC challenge pays never reached the save, and the save's totals then replaced the live ones. Owned
+  walk: 2124750 boards instead of 1388750 (base game alone 1669750 instead of 1378750); 50000 of them are the Monster contest's.
+* Order of evaluation (RECOVERED): ActivateAction 0x82C1BF50 puts the action at the list's HEAD; a payment evaluates the cash
+  actions (0x82C1C498: kinds 4, 5) before the board sales are added, then the board-sales actions (0x82C1C2A0: kind 0).
+* `new` (ChallengeStatusData +96): 0x82C1D7D0 adds an offered challenge, 0x827CD038 takes it off when it is started (and its lot).
+  The Challenge Map's row icon is "new" for it (0x826481B8). NOT DONE: the row order 0x82647B80 (type order, new ones first, title).
+* Rewards, all 678 challenges with records: abandoned pays nothing; Owned pays block 0x047ED7FFBB024AB8 once; Owned -> Killed pays
+  block 0x67699C4B88712759 once; Killed at once pays both; a replay pays nothing and an Owned replay leaves Killed. 0 wrong.
+* Progression natives: UnlockTier, UnlockTeammate, MilestoneEarned, Show101, ShowYesNoPopup, AllowDiscovery, career photos and now
+  Attrib.RefSpec / TeleportLocalToWorld act. Without effect: Achievement.GrantAchievement (Xbox LIVE), SkateFeed.SendMessage (the
+  online feed), Progression.HideScreen / UnhideScreen (0x82838628: the fader held black around the billboard cutscenes),
+  Discovery.SetDiscoveryStatus (only dwgh_starting_stategraph, which nothing starts). The brand tiers are kept and saved; the
+  world's billboards by tier are not drawn.
