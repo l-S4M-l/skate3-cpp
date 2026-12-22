@@ -1744,6 +1744,8 @@ Reset.FailAllObjectives 82C64030 -> 82C6F540 (otl_dwtn_03_tag_03), Grind.DidSpec
 Tricks.GetNumTricksDoneInTrickGroup 82C669F0 (otl_indu_02_list_01), ObjectiveContextual.DidAchievement 82C6C780 (otl_indu_02_gap_04).
 DidAchievement: 82C74738 makes AirOnto = landed on less taken off from, AirOff the reverse, AirOver = passed over less both (enum 82C6A828).
 PROVISIONAL: the port knows only the challenge's own placed props (by catalogue name and footprint), not the entity types of map objects.
+Enough for its one user: otl_indu_02_gap_04's group in missions.big places a DumpsterMedium (model 2c701707000f00fb, catalogue name
+`bg_DMO_GLBL_DumpsterMedium`) at 128.2,3.8,-19.3, between volumes 03 and 04, and the game hands that prop to the native.
 
 Trigger volumes (RECOVERED): AddVolume 82DD7668 files a volume under its authored bounds, the narrow test 82DD8360 -> 82DD8498 uses the oriented
 box; a volume needs both and a difference between them is never rejected. The catalogue dropped a box more than 0.25 m off its bounds, a
