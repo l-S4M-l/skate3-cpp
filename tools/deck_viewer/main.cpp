@@ -9896,17 +9896,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // HOST: which path TU3 gives which racer is not recovered (the chains in length order, round robin); the riders are
                     // the living world's ambient cast (they need AI skaters loaded: --living-world).
                     for(const int landed:lw_system->take_rider_landings())if(challenge_bridge&&challenge_bridge->running())challenge_bridge->rider_landed(landed); // ==== career story ==== the score model lands with the rider
-                    if(challenge_bridge&&challenge_bridge->running()&&active&&!follow){
+                    // (a follow challenge's slot 1 is the leader above; ftl_indu_02 spawns the Deerman as slot 2, on paths of his own)
+                    if(challenge_bridge&&challenge_bridge->running()&&active&&(!follow||active->start_slots.size()>2)){
                         if(rider_accepts!=mission_host->accepts()){rider_accepts=mission_host->accepts();
                             lw_system->stop_riders();challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();
                             if(options.game_big_dir)try{rider_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception&){}
                             if(rider_lines)std::cout<<"CHALLENGE_RIDER "<<active->id<<": "<<rider_lines->routes.size()<<" AI path chain(s), "<<active->start_slots.size()<<" start slot(s)"<<std::endl;}
                         for(auto& teleport:challenge_bridge->take_ai_teleports())rider_places[teleport.id]=std::move(teleport);
-                        for(int id=1;id<=5;++id){
+                        for(int id=follow?2:1;id<=5;++id){
                             if(!challenge_bridge->spawned(id))continue;
                             if(!lw_system->rider_active(id)&&rider_lines&&!rider_lines->routes.empty()&&!rider_failed.contains(id)){
-                                const auto& chain=rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()];
-                                std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
                                 std::optional<std::array<float,16>> slot;if(static_cast<std::size_t>(id)<active->start_slots.size())slot=active->start_slots[static_cast<std::size_t>(id)];
                                 std::filesystem::path own_model; // ==== career story ==== the competitor's own character (AI slot id = Competitors index + 1)
                                 if(const auto models=mission_opponent_models.find(viewer::host::MissionNpcTables::lower(active->id));
@@ -9917,6 +9916,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     if(roster<teammate_models.size())own_model=teammate_models[roster];}
                                 if(!lw_system->start_rider(id,std::move(route),slot,own_model)){rider_failed.insert(id);
                                     std::cout<<"CHALLENGE_RIDER "<<id<<": no free AI skater to ride (the living world's AI skaters are not loaded)"<<std::endl;}
+                                const auto chain=!follow?rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()]:slot?lw::other_skater_route(*rider_lines,*slot):std::vector<std::size_t>{};
+                                std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
                             }
                             // ==== career story ==== AI.RepositionAI(id, location, position): the rider at that slot of the challenge's
                             // locator, on the recorded chain that begins nearest to it (HOST: TU3's AI picks among the round's
@@ -9970,7 +9971,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // ==== career story ==== the player's time to finish, in the riders' measure (HOST: retail's race manager estimates
                         // it from the racer's gate progress, not traced): the recorded seconds left on the longest AI chain from the
                         // node nearest the player (the riders' rider_seconds_left is the same measure on their own chains).
-                        if(rider_lines&&!rider_lines->routes.empty()){
+                        if(!follow&&rider_lines&&!rider_lines->routes.empty()){
                             const auto& chain=rider_lines->routes.front();
                             float best=std::numeric_limits<float>::max(),left=0.f;
                             for(std::size_t k=0;k<chain.size();++k){

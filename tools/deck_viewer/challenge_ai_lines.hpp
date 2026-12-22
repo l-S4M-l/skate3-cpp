@@ -20,6 +20,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -30,6 +31,7 @@ struct ChallengeLines {
     std::string entry;                 // the archive entry
     AiPaths lines;                     // every path of the record, in record order
     std::vector<std::uint16_t> serials; // AIPathID serial (bytes 14..15) of each path
+    std::vector<std::uint64_t> masks;   // the skater profiles that may use each path (+0x48, tested by TU3 82456970)
     std::vector<std::size_t> route;    // the chain, head first (indices into lines.paths)
     // ==== career story ==== every chain (one per un-fed head), longest first: each opponent of a race takes one (which path TU3
     // gives which racer is not recovered: AI.FilterPaths / the PathManager skater mask).
@@ -74,6 +76,7 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
         auto& p = out.lines.paths[pi];
         for (unsigned k = 0; k < 3; ++k) { p.aabb_min[k] = bef(arena, pb + 4 * k); p.aabb_max[k] = bef(arena, pb + 16 + 4 * k); }
         out.serials.push_back(static_cast<std::uint16_t>((arena.at(pb + 32 + 14) << 8) | arena.at(pb + 32 + 15)));
+        out.masks.push_back((std::uint64_t{be32(arena, pb + 0x48)} << 32) | be32(arena, pb + 0x4C));
         const std::size_t nodes = pb + be32(arena, pb + 0x30);
         const std::uint32_t node_count = be32(arena, pb + 0x34);
         float t = 0.f;
@@ -147,6 +150,37 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
     std::stable_sort(chains.begin(), chains.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     for (auto& chain : chains) out.routes.push_back(std::move(chain.second));
     return out;
+}
+
+// The line of the challenge's other skater (ftl_indu_02's Deerman, whose paths carry a mask of his own): from the path that begins
+// nearest to his start slot on to the least ridden path in reach, for `seconds`, since such a file's paths are a loop (one way back,
+// three ways up). Empty when every path is the leader's. HOST order: TU3's PickBestPath 8246C1C8 takes the lowest of 573 x the turn in
+// radians + a random 0..400 (its terms for other skaters and the player hang on a manager flag, +608), and refuses a turn over
+// 50 degrees. How he turns round at the end of these paths (they end facing away from the next one) is not recovered.
+inline std::vector<std::size_t> other_skater_route(const ChallengeLines& c, const std::array<float, 16>& slot, float seconds = 600.f) {
+    std::vector<std::size_t> route;
+    if (c.route.empty()) return route;
+    std::array<float, 3> at{slot[12], slot[13], slot[14]};
+    float reach = std::numeric_limits<float>::max(), ridden = 0.f;
+    std::vector<int> uses(c.lines.paths.size());
+    while (ridden < seconds) {
+        std::optional<std::size_t> next;
+        float best = reach;
+        for (std::size_t i = 0; i < uses.size(); ++i) {
+            const auto& p = c.lines.paths[i];
+            if ((c.masks[i] & c.masks[c.route.front()]) != 0 || p.nodes.size() < 2 || p.seconds() <= 0.f || (!route.empty() && route.back() == i)) continue;
+            const auto& h = p.nodes.front().position;
+            const float dx = h[0] - at[0], dy = h[1] - at[1], dz = h[2] - at[2], d = dx * dx + dy * dy + dz * dz;
+            if (d < reach && (!next || uses[i] < uses[*next] || (uses[i] == uses[*next] && d < best))) { next = i; best = d; }
+        }
+        if (!next) break;
+        route.push_back(*next);
+        ++uses[*next];
+        ridden += c.lines.paths[*next].seconds();
+        at = c.lines.paths[*next].nodes.back().position;
+        reach = 16.f; // FindNewPath's 4 m
+    }
+    return route;
 }
 
 // The TU3 scorable table (332 x 24 bytes at 0x820862A8: u32 id, +12 category, +16 class, +20 name pointer), RECOVERED

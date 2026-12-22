@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <string_view>
 
 int main(int argc, char** argv) {
     if (argc < 2 || !std::filesystem::exists(std::filesystem::path(argv[1]) / "miscload.big")) {
@@ -22,6 +23,13 @@ int main(int argc, char** argv) {
         for (const auto i : lines->route) seconds += lines->lines.paths[i].seconds();
         std::printf("%s: %zu paths, route %zu paths, %.1f s\n", c.id, lines->lines.paths.size(), lines->route.size(), seconds);
         if (lines->lines.paths.size() != c.paths || lines->route.size() != c.route) { std::printf("FAIL %s: expected %zu / %zu\n", c.id, c.paths, c.route); ++failures; }
+        // The second skater (ftl_indu_02's Deerman): his own loop, up one of three ways and back by path 1, never the leader's paths.
+        std::array<float, 16> slot{};
+        slot[12] = 182.9f, slot[13] = 3.9f, slot[14] = 40.4f;
+        const auto other = skate3::viewer::living_world::other_skater_route(*lines, slot);
+        bool loop = std::string_view(c.id) == "ftl_indu_02" ? other.size() > 60 && other[0] != 1 && other[1] == 1 && other[2] != 1 && other[2] != other[0] && other[3] == 1 : other.empty();
+        for (const auto i : other) loop = loop && i < 4;
+        if (!loop) { std::printf("FAIL %s: other skater's route (%zu paths)\n", c.id, other.size()); ++failures; }
     }
     return failures ? 1 : 0;
 }
