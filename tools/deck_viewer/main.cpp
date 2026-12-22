@@ -9963,22 +9963,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 }else std::cout<<"CHALLENGE_RIDER "<<id<<": locator "<<place->second.locator<<" is not in the challenge's group"<<std::endl;
                                 rider_places.erase(place);}
                             lw_system->pin_rider(id,challenge_bridge->pinned(id)||!challenge_bridge->path_started(id));
-                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]},lw_system->rider_seconds_left(id));
-                        }
-                        // ==== career story ==== the player's time to finish, in the riders' measure (HOST: retail's race manager estimates
-                        // it from the racer's gate progress, not traced): the recorded seconds left on the longest AI chain from the
-                        // node nearest the player (the riders' rider_seconds_left is the same measure on their own chains).
-                        if(rider_lines&&!rider_lines->routes.empty()){
-                            const auto& chain=rider_lines->routes.front();
-                            float best=std::numeric_limits<float>::max(),left=0.f;
-                            for(std::size_t k=0;k<chain.size();++k){
-                                const auto& path=rider_lines->lines.paths[chain[k]];
-                                float after=0.f;for(std::size_t j=k+1;j<chain.size();++j)after+=rider_lines->lines.paths[chain[j]].seconds();
-                                for(std::size_t i=0;i<path.nodes.size()&&i<path.time.size();++i){
-                                    const auto& q=path.nodes[i].position;
-                                    const float dx=q[0]-player_at[0],dy=q[1]-player_at[1],dz=q[2]-player_at[2],d=dx*dx+dy*dy+dz*dz;
-                                    if(d<best){best=d;left=path.seconds()-path.time[i]+after;}}}
-                            challenge_bridge->set_player_eta(left);
+                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]});
                         }
                     }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();rider_lines.reset();rider_accepts=~0ull;}
 #endif
@@ -13815,12 +13800,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(menu)if(auto* dpo=menu->contest_dpo_screen()){
                     std::optional<assets::DpoHudModel> model;
                     if(challenge_bridge){challenge_bridge->dpo_movie=true;if(challenge_bridge->running())model=challenge_bridge->dpo_model();}
-                    if(model&&!model->title.empty()&&!model->title.starts_with('#'))if(const auto text=menu->localize(model->title)){
+                    for(assets::DpoBox* box:{static_cast<assets::DpoBox*>(model?&*model:nullptr),model&&model->other?&*model->other:nullptr})
+                    if(box&&!box->title.empty()&&!box->title.starts_with('#'))if(const auto text=menu->localize(box->title)){
                         std::string utf8="#";for(const char16_t c:*text){
                             if(c<0x80)utf8.push_back(static_cast<char>(c));
                             else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
                             else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}
-                        model->title=std::move(utf8);}
+                        box->title=std::move(utf8);}
                     dpo->set(std::move(model));}
 #endif
                 if(const auto left=mission_host->follow_remaining();left&&!timer_logged){timer_logged=true;std::cout<<"MISSION_TIMER countdown started at presented frame "<<viewer.presented_frames()<<" (hud2/hudtimer "<<(menu&&menu->hud_timer_screen()?menu->hud_timer_screen()->describe():std::string("not loaded"))<<")"<<'\n';}

@@ -3,17 +3,23 @@
 #include "skate3/assets/hud_leaderboard_contest.hpp"
 
 #include "skate3/assets/apt_script.hpp"
-#include "skate3/assets/hud_timer.hpp"
+#include "skate3/assets/hud_party.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <limits>
 #include <stdexcept>
 
 namespace skate3::assets {
 
-std::string leaderboard_hud_value(int menu_type, int value, float number) {
+std::string leaderboard_hud_value(int menu_type, int value, float number, int rank, bool finished) {
     char text[48];
-    if (menu_type == 4) return "#" + timer_hud_text(number);                       // RankNameTime: BuildTimeFormatString
+    if (menu_type == 4) { // RankNameTime (0x8265E158, 0x8265DDF8): the finish time, or the time behind the leader with a '+'
+        if (!finished && rank == 1) return "#--";
+        if (std::abs(number) <= std::numeric_limits<float>::epsilon()) return "ID_RACE_LEADER";
+        return (finished ? "#" : "#+") + HudHomScoringScreen::time_text(number);
+    }
     if (menu_type == 6 || menu_type == 9 || menu_type == 10) {                       // float score / distance: "%.1f"
         std::snprintf(text, sizeof text, "#%.1f", static_cast<double>(number));
         return text;
@@ -55,7 +61,7 @@ void LeaderboardHudScreen::set(std::optional<LeaderboardHudModel> model) {
         const auto& a = model->rows[i];
         const auto& b = model_.rows[i];
         dirty = a.rank != b.rank || a.name != b.name || a.highlight != b.highlight || a.slot != b.slot || a.team != b.team;
-        scores = scores || a.value != b.value || a.number != b.number;
+        scores = scores || a.value != b.value || a.number != b.number || a.finished != b.finished;
     }
     for (int t = 0; t < 2; ++t) scores = scores || model->team[t].value != model_.team[t].value || model->team[t].number != model_.team[t].number;
     model_ = std::move(*model);
@@ -126,7 +132,7 @@ AptValue LeaderboardHudScreen::invoke(const AptValue& object, std::string_view m
                 const int index = model_.teams && row.team >= 0 ? next[row.team & 1]++ : static_cast<int>(k);
                 data.push_back(AptValue::of(row.rank));
                 data.push_back(AptValue::of(row.value));
-                data.push_back(AptValue::of(leaderboard_hud_value(model_.menu_type, row.value, row.number)));
+                data.push_back(AptValue::of(leaderboard_hud_value(model_.menu_type, row.value, row.number, row.rank, row.finished)));
                 data.push_back(AptValue::of(row.highlight));
                 data.push_back(AptValue::of(false));                 // turn (party play)
                 data.push_back(AptValue::of(model_.teams && row.team >= 0 ? row.team + 1 : 0)); // team + 1 (0 none)
@@ -135,7 +141,7 @@ AptValue LeaderboardHudScreen::invoke(const AptValue& object, std::string_view m
             }
             for (const auto& team : model_.team) { // score string (layout 6: "%.1f"), rank, highlight
                 data.push_back(AptValue::of(model_.menu_type == 6 ? [&] { char text[48]; std::snprintf(text, sizeof text, "#%.1f", static_cast<double>(team.number)); return std::string(text); }()
-                                                                  : leaderboard_hud_value(model_.menu_type, team.value, team.number)));
+                                                                  : leaderboard_hud_value(0, team.value, 0.f))); // 0x8265E2E8: every other layout the integer
                 data.push_back(AptValue::of(team.rank));
                 data.push_back(AptValue::of(team.highlight));
             }

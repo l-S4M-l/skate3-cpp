@@ -3,7 +3,7 @@
 #include "skate3/assets/hud_dpo.hpp"
 
 #include "skate3/assets/apt_script.hpp"
-#include "skate3/assets/hud_timer.hpp"
+#include "skate3/assets/hud_party.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,11 +23,11 @@ std::string distance(float metres) { // ID_COMMON_DISTANCE "{0:distance.1}": the
 }
 } // namespace
 
-std::pair<std::string, std::string> dpo_hud_texts(const DpoHudModel& m) {
+std::pair<std::string, std::string> dpo_hud_texts(const DpoBox& m) {
     const float a = std::max(0.f, m.first), b = std::max(0.f, m.second);
     switch (m.format) {
     case 1: return {grouped(static_cast<int>(a)), "#" + grouped(static_cast<int>(b)) + " pts"};      // Points: ID_DPO_STR_POINTS
-    case 2: return {timer_hud_text(a), "#" + timer_hud_text(b)};                                       // Time
+    case 2: return {HudHomScoringScreen::time_text(a), "#" + HudHomScoringScreen::time_text(b)};       // Time: truncated, with hundredths (0x8266B084)
     case 3: return {distance(a), "#" + distance(b)};                                                   // Distance
     case 4: return {grouped(static_cast<int>(a)), "#" + std::to_string(static_cast<int>(b)) + " Finished"}; // Players: ID_DPO_STR_FINISHED
     default: return {grouped(static_cast<int>(a)), "#" + grouped(static_cast<int>(b))};               // Ints: ID_COMMON_NUMBER
@@ -96,11 +96,17 @@ AptValue DpoHudScreen::invoke(const AptValue& object, std::string_view method, s
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.ScreenManager") return {};
     if (object.text == "_global.HUDComponents") {
-        if (method == "DPO_IsUsingTwoDPOs") return AptValue::of(false);
+        if (method == "DPO_IsUsingTwoDPOs") return AptValue::of(model_.other.has_value());
         if (method == "DPO_GetParams") {
-            const auto texts = dpo_hud_texts(model_);
-            return AptValue::of(AptScript::make_array({AptValue::of(texts.first), AptValue::of(texts.second),
-                                                       AptValue::of(model_.title.empty() ? std::string("#") : model_.title), AptValue::of(0), AptValue::of(model_.colour)}));
+            std::vector<AptValue> data;
+            const auto add = [&](const DpoBox& box) {
+                const auto texts = dpo_hud_texts(box);
+                data.insert(data.end(), {AptValue::of(texts.first), AptValue::of(texts.second), AptValue::of(box.title.empty() ? std::string("#") : box.title),
+                                         AptValue::of(0), AptValue::of(box.colour)});
+            };
+            add(model_);
+            if (model_.other) add(*model_.other);
+            return AptValue::of(AptScript::make_array(std::move(data)));
         }
     }
     missing_.insert(object.text + "." + std::string(method));

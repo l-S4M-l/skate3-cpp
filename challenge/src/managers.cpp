@@ -1181,13 +1181,14 @@ void Managers::bind_modes() {
         });
     };
     // ---- Race (cChallengeRaceManager): the per-racer records the scripts keep; standings come from the game.
-    // AddPlayerToRace(id, flag, leg = -1) 0x82856330: the leg is 1-based in Lua; an existing id is overwritten.
+    // AddPlayerToRace(id, flag, team = -1) 0x82856330: the team is 1-based in Lua (the record's +32, read by the team points of
+    // the tick 0x82560170); an existing id is overwritten.
     runtime_.bind("Race", "AddPlayerToRace", [this](Call& call) {
         Racer racer;
         racer.id = call.integer(1);
         racer.flag = call.boolean(2);
-        const int leg = call.integer(3, -1);
-        racer.start_leg = leg == -1 ? -1 : leg - 1;
+        const int team = call.integer(3, -1);
+        racer.team = team == -1 ? -1 : team - 1;
         racers_[racer.id] = racer;
         host().request(make_request("Race.AddPlayerToRace", call));
         return 0;
@@ -1223,7 +1224,7 @@ void Managers::bind_modes() {
         return 0;
     });
     // StartRaceStats(startLocation, heat RefSpec, flag, key) 0x82856708: cChallengeRaceManager::StartRace builds the legs and
-    // gates of the heat. The race-active byte is set when the race starts (setter not traced: INFERRED here).
+    // gates of the heat and sets the race-active byte (+1628, RECOVERED).
     runtime_.bind("Race", "StartRaceStats", [this](Call& call) {
         race_active_ = true;
         host().request(make_request("Race.StartRaceStats", call));
@@ -1235,7 +1236,7 @@ void Managers::bind_modes() {
         return 0;
     });
     runtime_.bind("Race", "IsInRace", [this](Call& call) { return call.push(race_active_); });
-    // The standing and the estimated time are computed by the race manager's tick (not traced): the game answers. Without it:
+    // The standing and the estimated time are computed by the race manager's tick (0x82560170: the host's RaceProgress). Without it:
     // PROVISIONAL standing from the records (finished first by time, then leg, then gate; 1-based), 0 for the estimate.
     runtime_.bind("Race", "GetRank", [this](Call& call) {
         if (const auto answer = host().query(make_request("Race.GetRank", call))) return call.push(*answer);
