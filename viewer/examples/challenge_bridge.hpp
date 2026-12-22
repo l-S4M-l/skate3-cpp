@@ -1795,6 +1795,7 @@ private:
             reported_ = type;
             std::cout << "CHALLENGE_HOST " << id_ << ": Challenge.CompleteChallenge " << (type == 2 ? "Killed" : type == 1 ? "Owned" : "Abandoned") << std::endl;
             stop();
+            runtime_.update(); // the pending reset: left to the next start, it would take a new run of this challenge with it
         }
     }
     std::uint64_t state_logged_{};
