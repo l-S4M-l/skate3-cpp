@@ -3005,7 +3005,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // are these pros (Competitors -> ai_characters -> characters_marquee recipe), so their models are loaded with the scene
         // like the other leaders and start_rider takes the competitor's own slot. HOST limit: models cannot be added after the
         // scene is made, so the launched challenge's first, then the district's challenges still to play (every one on the
-        // process's first scene), up to kOpponentModels characters; a competitor past that rides as a random skater as before.
+        // process's first scene), up to kOpponentModels characters; a competitor past that rides as a random skater (logged).
+        // 20: the most one district names is 19 (University, Industrial; retail_npcs_check "opponents of"), about 17 MB of model and
+        // maps each. TU3 has six slots and loads the running challenge's characters only.
         std::map<std::string,std::filesystem::path> mission_opponent_models; // ai_characters name (ChallengeBridge::ai_character) -> his model
         // ==== career story ==== the player's teammates ride a team challenge as themselves: teammate t is CAC slot t of the
         // profile (TeamData member t - 1), his model built from that record as Call Skater builds it (call_skater_model). They
@@ -3016,7 +3018,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         static bool team_picking=false;static std::vector<int> team_picks,team_choice;static std::string team_pick_id,team_choice_id;
         static WORD team_pick_buttons=0;static std::uint32_t team_pick_key=0;static int team_menu_index=0;
         if(npc_tables.retail&&!scene_picker&&options.game_big_dir){
-            constexpr std::size_t kOpponentModels=9;std::set<std::string> recipes,left_out;
+            constexpr std::size_t kOpponentModels=20;std::set<std::string> recipes,left_out;
             const auto to_play=[&](const std::string& id){
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(retail_career)return retail_career->available(id)&&!retail_career->completed(id);
