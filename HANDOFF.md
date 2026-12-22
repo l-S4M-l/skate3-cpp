@@ -1,5 +1,5 @@
 PHYSICS PARITY WITH THE REAL GAME (2026-12-22, from the Community Edition 98b6dd1e, 0b367a57, d168d94f, 56d66c0d; branch `physics-parity`,
-  worktree ..\.CLAUDE WORKSPACES\skate3-cpp-physics-parity; user: "Yes, cpp too"). Merged into cpp main, not pushed, in no playtest or release.
+  branch and worktree deleted after the merge; user: "Yes, cpp too"). Merged into cpp main, not pushed, in no playtest or release.
 - What and the numbers: research/PHYSICS_PARITY.md. Trucks driven by last tick's targets, the first of two flicks' GestureSpeed kept, the last
   ground heading at take-off (the CE's truck-drive-lag branch, which the rest builds on); then the landing velocity, take-off reckoning and
   spin, pump / crouch, manual ground frame, reverts, arm layer hold, run-out clip.
