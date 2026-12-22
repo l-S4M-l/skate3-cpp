@@ -1839,6 +1839,7 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
     if (m.score_packet.grab) out.score_grab = m.score_packet.grab->first;
     if (m.score_packet.handplant) out.score_handplant = m.score_packet.handplant->first;
     out.score_flags = m.score_packet.flags;
+    out.gesturing = m.gesture_publication.has_value();
     // ==== scoring ==== (score_feed.hpp)
     if (out.score_grab) out.score_grab_name = attribute_text(*out.score_grab);
     if (out.score_handplant) out.score_handplant_name = attribute_text(*out.score_handplant);

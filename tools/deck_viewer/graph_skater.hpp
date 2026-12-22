@@ -355,6 +355,7 @@ struct TickOutput {
     // request (Reckoning flip_requested_speed) for the air wipeout check.
     std::uint32_t wipeout_flags_2468{}, wipeout_flags_2472{}, wipeout_flags_2484{};
     std::array<float, 2> wipeout_control_2824{}, wipeout_gesture_2916{};
+    bool gesturing{}; // ==== Hall of Meat ==== a D-pad hand gesture plays (CharacterGesture 82BAA320's publication, PhysOut scoring +188 != 37)
     float flip_requested_speed{};
     // ==== end wipeout ====
     // ==== slide/revert (kind-0 attributes) ====

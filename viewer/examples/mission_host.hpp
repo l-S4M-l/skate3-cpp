@@ -35,6 +35,7 @@ struct GameplayTelemetry {
     std::set<std::string> begun_tricks, begun_trick_groups;
     std::optional<bool> wipeout_over;
     missions::BailOutput bail;         // ==== Hall of Meat ==== the running bail (read only while wiping_out)
+    bool gesturing=false;              // PhysOut scoring +188 != 37 (Gesture.IsGesturing 82C69260)
     std::vector<std::set<std::string>> completed_trick_groups; // groups of each trick completed this tick
     std::vector<std::string> completed_tricks;                 // their scoring_trick collection names
     bool off_board = false, on_ground = false, in_air = false, riding_fakie = false, grinding = false, manualing = false, nose_manual = false;
@@ -431,6 +432,8 @@ public:
     const std::optional<std::array<float,16>>& photographer()const{return photographer_;}
     std::uint64_t photographer_version()const{return photographer_version_;}
     void set_bumpers(bool left,bool right){left_bumper_=left;right_bumper_=right;}
+    // ==== Hall of Meat ==== the raw pad for the Input natives 82C63310..82C63C5C: left / right trigger 0..1, left stick X / Y, right stick X / Y -1..1
+    void set_pad(const std::array<float,6>& pad){pad_=pad;}
     // INFERRED placement: where the player stands, facing the player's heading (the skater then rides past in front of the lens).
     void place_photographer(const missions::Point& at,float heading){
         if(!photographer_option())return;
@@ -469,6 +472,17 @@ public:
             const auto& m=*photographer_;const double dx=last_point_[0]-m[12],dy=last_point_[1]-m[13],dz=last_point_[2]-m[14];
             return V{std::sqrt(dx*dx+dy*dy+dz*dz)};}
         if(api.starts_with("ObjectiveHOM."))return missions::bail_native(bail_,api.substr(13),args); // ==== Hall of Meat ====
+        if(api=="Gesture.IsGesturing")return V{gesturing_};
+        if(api.starts_with("Input.")){const auto held=[&](float v)->V{const auto* t=args.empty()?nullptr:std::get_if<double>(&args[0]);return V{v>=(t?static_cast<float>(*t):0.f)};};
+            const auto name=api.substr(6);
+            if(name=="IsLeftTriggerHeld")return held(pad_[0]);
+            if(name=="IsRightTriggerHeld")return held(pad_[1]);
+            if(name=="IsLeftStickHeld")return held(std::hypot(pad_[2],pad_[3])); // INFERRED: how far the stick is pushed
+            if(name=="IsRightStickHeld")return held(std::hypot(pad_[4],pad_[5]));
+            if(name=="GetRawLeftStickXValue")return V{static_cast<double>(pad_[2])};
+            if(name=="GetRawLeftStickYValue")return V{static_cast<double>(pad_[3])};
+            if(name=="GetRawRightStickXValue")return V{static_cast<double>(pad_[4])};
+            if(name=="GetRawRightStickYValue")return V{static_cast<double>(pad_[5])};}
         if(api=="Input.IsLeftBumperHeld")return V{left_bumper_};
         if(api=="Input.IsRightBumperHeld")return V{right_bumper_};
         const auto text=[&](std::size_t i)->std::string{if(i>=args.size())return {};if(const auto* s=std::get_if<std::string>(&args[i]))return *s;
@@ -902,6 +916,7 @@ public:
                 if(telemetry->grind_finished_length){graph_feed_.grind_completed=true;graph_feed_.grind_length=*telemetry->grind_finished_length;}
                 if(telemetry->wipeout_over.value_or(false)&&!wipeout_over_seen_)graph_feed_.wipeout_over=true;
                 // ==== Hall of Meat ==== nothing is written after the tick the wipeout ended on (bail_output.hpp)
+                gesturing_=telemetry->gesturing;
                 bail_=telemetry->wiping_out&&!wipeout_over_seen_?telemetry->bail:missions::BailOutput{};
                 if(graph_feed_.wipeout_over)last_bail_score_=bail_.score;
                 wipeout_over_seen_=telemetry->wipeout_over.value_or(false);
@@ -1162,7 +1177,7 @@ public:
         sequence_active_=false;callout_.reset();presentations_.clear();
     }
 private:
-    missions::BailOutput bail_;int last_bail_score_{}; // ==== Hall of Meat ====
+    missions::BailOutput bail_;int last_bail_score_{};bool gesturing_{};std::array<float,6> pad_{}; // ==== Hall of Meat ====
     bool retail_graph_{},leader_arrival_{},graph_distance_meter_{},wipeout_over_seen_{};
     GraphFeed graph_feed_;
     std::optional<RetailCareer> retail_career_;

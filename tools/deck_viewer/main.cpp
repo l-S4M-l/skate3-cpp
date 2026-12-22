@@ -5155,6 +5155,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             catch (const std::exception& error) { std::cerr << "HoM bail visuals unavailable: " << error.what() << '\n'; }
         }
         struct HomWipe { std::uint64_t tick = ~0ull; bool over = false, countdown = false, teleport = false; float response = 0.f; std::optional<bool> airborne; std::optional<float> push_off; } hom_wipe;
+        bool hand_gesture=false; // ==== Hall of Meat ==== the latest tick's TickOutput::gesturing
         std::array<float,2> hom_gesture{}; // PhysOut Trick wipeout gesture X / Y of the latest tick (Processed2916 / 2920), the body tweaks' input
         bool hom_camera_slowmo=false; // the camera subject's IsBrokenBoneSlowMo (Skate 2 port publication.rs: output +200 > 0 and bit 4)
         gs::ScoreFeed score_feed; // TU3 ScoreModule port (research/SCORING_1TO1.md); replaces trick_feed's provisional scoring
@@ -7963,7 +7964,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 wp.deck_velocity_400=deck_v4(8);wp.speed_2652=rf::length(wp.deck_velocity_400);wp.ground_normal_464=out.wheel_normal;
                 wp.up_544={out.reckoning_up[0],out.reckoning_up[1],out.reckoning_up[2],0.f};
                 const auto com=skater_com(out);wp.com_position_592=com[0];wp.com_velocity_608=com[1];
-                wp.wipeout_control_2824=out.wipeout_control_2824;wp.wipeout_gesture_2916=out.wipeout_gesture_2916;hom_gesture=out.wipeout_gesture_2916;
+                wp.wipeout_control_2824=out.wipeout_control_2824;wp.wipeout_gesture_2916=out.wipeout_gesture_2916;hom_gesture=out.wipeout_gesture_2916;hand_gesture=out.gesturing;
                 wp.jump_fix_frames=static_cast<std::int32_t>(post.jump_fix_frames_1308);
                 auto& wv=wipeout_view;wv.valid=true;
                 wv.reckoning_up=wp.up_544;wv.ground_normal_1216={out.reckoning_ground_normal[0],out.reckoning_ground_normal[1],out.reckoning_ground_normal[2],0.f};
@@ -9675,6 +9676,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     }
                     telemetry.in_air=t.in_air;telemetry.riding_fakie=camera_fakie;
                     if(wipeout)telemetry.wipeout_over=telemetry.wiping_out&&wipeout->state.over; // PhysOut WipeoutOver (Skeleton+599)
+                    telemetry.gesturing=hand_gesture;
                     if(hom_bonus&&hom_bonus->wiping())if(const auto bail=stats_feed.bail_result()){ // ==== Hall of Meat ==== OutputBailData 82DADC48
                         auto& out=telemetry.bail;
                         out.score=static_cast<int>(bail->score+hom_bonus->bonus());out.seconds=hom_bonus->moving_seconds();out.tweak=hom_bonus->current_tweak();
@@ -15105,7 +15107,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
                 if(mission_host&&anywhere_start_at&&viewer.presented_frames()==*anywhere_start_at&&!mission_host->start_anywhere(anywhere_test))
                     std::cout<<"ANYWHERE_PHOTO test: "<<anywhere_test<<" not startable (locked or not an Anywhere photo)"<<'\n';
-                if(mission_host){const WORD pb=found_slot>=0?pad_state.Gamepad.wButtons:0;mission_host->set_bumpers((pb&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0,(pb&XINPUT_GAMEPAD_RIGHT_SHOULDER)!=0);}
+                if(mission_host){const WORD pb=found_slot>=0?pad_state.Gamepad.wButtons:0;mission_host->set_bumpers((pb&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0,(pb&XINPUT_GAMEPAD_RIGHT_SHOULDER)!=0);
+                    const auto axis=[](SHORT v){return std::max(-1.f,static_cast<float>(v)/32767.f);};const auto& g=pad_state.Gamepad; // ==== Hall of Meat ==== the Input natives
+                    mission_host->set_pad(found_slot<0?std::array<float,6>{}:std::array<float,6>{g.bLeftTrigger/255.f,g.bRightTrigger/255.f,axis(g.sThumbLX),axis(g.sThumbLY),axis(g.sThumbRX),axis(g.sThumbRY)});}
                 if(mission_host&&!menu->mission_map_model().teleport_request.empty()&&mission_host->is_anywhere(menu->mission_map_model().teleport_request)){
                     // ==== Anywhere photos ==== no location: the challenge starts where the player is
                     const auto request=std::exchange(menu->mission_map_model().teleport_request,{});
