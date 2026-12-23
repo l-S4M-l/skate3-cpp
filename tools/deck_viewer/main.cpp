@@ -9801,12 +9801,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 for(std::size_t i=0;i<bail.bones.size();++i)bail.bones[i]=static_cast<int>(damage->levels[i]);}
                         }
                     }
-                    e.sequence_completed=t.sequence_completed;e.sequence_lost=t.sequence_lost;e.sequence_points=t.sequence_points.value_or(0.f);e.sequence_tricks=t.sequence_tricks;
+                    e.sequence_completed=t.sequence_completed;e.sequence_lost=t.sequence_lost;e.sequence_points=t.sequence_points.value_or(0.f);e.sequence_tricks=t.sequence_tricks;e.sequence_types=t.sequence_types;
                     e.points_awarded=static_cast<float>(t.points_awarded);e.went_off_board=t.went_off_board;e.pushes=audio_push_contact?1:0;e.pump=t.pump;
                     for(const auto& trick:t.tricks_completed)e.tricks.push_back({trick,score_feed.trick_groups().of(trick)});
                     for(const auto& trick:t.tricks_begun){e.begun_tricks.insert(trick);const auto groups=score_feed.trick_groups().of(trick);e.begun_trick_groups.insert(groups.begin(),groups.end());}
                     e.grind_length=t.grind_finished_length;
-                    e.air_finished=t.air_finished;e.air_landed=t.air_landed;e.air_spin_degrees=t.air_spin_degrees;e.air_height=t.air_height;e.air_body_flips=t.air_body_flips;
+                    e.air_finished=t.air_finished;e.air_landed=t.air_landed;e.air_spin_degrees=t.air_spin_degrees;e.air_height=t.air_height;e.air_distance=t.air_distance;e.air_body_flips=t.air_body_flips;
                 }
                 { // ==== mission DMOs ==== the active challenge's placed retail props (tDMOData of its missions.big group; private/missions/mission-dmos.tsv
                   // from tools/mission_data/export_mission_dmos.py; research/MISSION_DMOS.md). PROVISIONAL scope: present while the challenge is active.

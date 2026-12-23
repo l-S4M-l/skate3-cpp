@@ -51,11 +51,12 @@ struct GameplayTelemetry {
         bool went_off_board = false;
         float sequence_points = 0, points_awarded = 0;          // the ended sequence's score; how much the score grew
         int sequence_tricks = 0, pushes = 0;
+        std::array<std::int8_t,14> sequence_types{};            // the ended sequence's tricks per Trick.eTrickType
         std::set<std::string> begun_tricks, begun_trick_groups;
         std::vector<missions::Frame::Trick> tricks;             // finished tricks, no taps
         std::optional<float> grind_length, pump;                // a grind ended; a pump by the player began (its acceleration) or ended (0)
         std::optional<float> push_off;                          // a push-off in a bail finished: its strength, 0..1
-        bool air_finished = false, air_landed = false; float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0;
+        bool air_finished = false, air_landed = false; float air_spin_degrees = 0, air_height = 0, air_distance = 0; int air_body_flips = 0;
     } events;
 };
 // ==== career chain ==== what the park / DMO natives read, refreshed by the viewer every tick (HOST adapters over the port's own
@@ -115,7 +116,7 @@ class MissionHost {
     std::string requested_id_;
     bool wiping_=false;float out_of_range_seconds_=0.f;
     bool sequence_active_=false;
-    bool feed_in_air_=false;std::optional<missions::Point> feed_air_start_;
+    bool feed_in_air_=false;
     bool kill_it_replay_{};
     std::set<std::string> latched_;   // owned objectives whose predicate has returned true
     std::optional<GameplayTelemetry> telemetry_; // the last scoring tick
@@ -953,14 +954,10 @@ public:
         const auto& e=t.events;auto& feed=graph_feed_;
         const bool was_in_sequence=std::exchange(sequence_active_,t.in_sequence);
         if(t.in_sequence&&!was_in_sequence)feed.sequence_begin=true;
-        if(e.sequence_completed||e.sequence_lost){feed.sequence_complete=true;feed.sequence_wiped=e.sequence_lost;feed.sequence_score=e.sequence_points;feed.sequence_tricks=e.sequence_tricks;}
-        if(t.in_air&&!feed_in_air_){feed_air_start_=last_point_;flown_over_.clear();}
+        if(e.sequence_completed||e.sequence_lost){feed.sequence_complete=true;feed.sequence_wiped=e.sequence_lost;feed.sequence_score=e.sequence_points;feed.sequence_tricks=e.sequence_tricks;feed.sequence_types=e.sequence_types;}
+        if(t.in_air&&!feed_in_air_)flown_over_.clear();
         feed_in_air_=t.in_air;
-        if(e.air_finished){feed.air_completed=true;feed.air_wiped=!e.air_landed;feed.air_height=e.air_height;
-            // the air's horizontal distance: from where the skater left the ground to where the air ended (HOST measure)
-            if(feed_air_start_)feed.air_distance=std::hypot(last_point_[0]-(*feed_air_start_)[0],last_point_[2]-(*feed_air_start_)[2]);
-            feed_air_start_.reset();}
-        for(const auto& trick:e.tricks)feed.trick_groups.insert(feed.trick_groups.end(),trick.groups.begin(),trick.groups.end());
+        if(e.air_finished){feed.air_completed=true;feed.air_wiped=!e.air_landed;feed.air_height=e.air_height;feed.air_distance=e.air_distance;}
         if(e.grind_length){feed.grind_completed=true;feed.grind_length=*e.grind_length;}
         if(t.bail&&!t.bail->scoring){feed.wipeout_over=true;feed.bail_score=t.bail->score;}
         wiping_=t.wiping_out;
@@ -1106,7 +1103,7 @@ public:
     // The player's scoring events since the last call (see step()).
     struct GraphFeed{bool sequence_begin{},sequence_complete{},sequence_wiped{},air_completed{},air_wiped{},grind_completed{},wipeout_over{},use_marker{},set_marker{};
         float sequence_score{},grind_length{},air_height{},air_distance{},bail_score{};int sequence_tricks{};
-        std::vector<std::string> trick_groups;}; // the trick groups of the tricks completed since the last take (grab, flip, grind ...)
+        std::array<std::int8_t,14> sequence_types{};}; // per Trick.eTrickType
     GraphFeed take_graph_feed(){return std::exchange(graph_feed_,{});}
     void set_graph_distance_meter(bool visible){graph_distance_meter_=visible;} // HUD2.Show(group, DistanceMeter, on) of the retail graph
     bool wiping()const{return wiping_;}

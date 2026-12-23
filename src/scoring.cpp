@@ -449,6 +449,7 @@ struct ModuleImpl {
         }
         banked = adjusted; seq = 0.f; air = 0.f; pending = 0.f;
         m.state_.finished_sequence_points = static_cast<std::int32_t>(fctidz_low(adjusted));
+        m.state_.finished.trick_types = type_hist;
         seq_hist.fill(0); type_hist.fill(0);
     }
 

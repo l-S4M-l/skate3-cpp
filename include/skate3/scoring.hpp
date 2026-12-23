@@ -250,6 +250,7 @@ struct FinishedMetrics {
     std::array<float, 4> gaps{}; // grass, stairs, small drop, large drop: accumulated distance
     float manual_length = 0, grind_length = 0, powerslide_length = 0, handplant_height = 0, handplant_time = 0;
     int sequence_size = 0;       // tricks minus taps in the finished sequence
+    std::array<std::int8_t, kTrickTypeCount> trick_types{}; // its tricks per TrickType (Scoring2 +0x1676)
     int air_spin_180 = 0, air_body_flips = 0;
 };
 

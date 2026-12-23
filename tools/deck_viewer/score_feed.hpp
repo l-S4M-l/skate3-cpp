@@ -73,6 +73,7 @@ struct MissionTelemetry {
     bool in_sequence = false, sequence_completed = false, wiping_out = false, went_off_board = false;
     bool sequence_lost = false;                            // a sequence ended in a bail (cMsgSequenceComplete's Wipedout)
     int sequence_tricks = 0, points_awarded = 0;           // the ended sequence's tricks without taps; how much the score grew this tick
+    std::array<std::int8_t, scoring::kTrickTypeCount> sequence_types{}; // the ended sequence's tricks per scoring::TrickType
     std::vector<std::string> tricks_begun;
     std::vector<std::string> tricks_completed; // scoring_trick collections of this tick's valid, non-tap ended tricks
     bool off_board = false, on_ground = false, in_air = false, grinding = false, manualing = false, nose_manual = false;
@@ -81,7 +82,7 @@ struct MissionTelemetry {
     float manual_length = 0, manual_time = 0, current_spin_degrees = 0;
     std::optional<float> grind_finished_length;           // a grind ended this tick (PhysOut mFinishedGrindLength)
     bool air_finished = false, air_landed = false;         // air reward banked this tick (mAirFinished); not taken by a bail
-    float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
+    float air_spin_degrees = 0, air_height = 0, air_distance = 0; int air_body_flips = 0; // AirPeriodData of the finished air
     std::optional<float> sequence_points;                  // banked points of a sequence landed this tick
 };
 
@@ -279,12 +280,14 @@ public:
                 (e.tap ? telemetry_.sequence_lost : telemetry_.sequence_completed) = true;
                 if (!e.tap) telemetry_.sequence_points = e.value;
                 telemetry_.sequence_tricks = s.finished.sequence_size;
+                telemetry_.sequence_types = s.finished.trick_types;
             }
             if (e.type == scoring::EventType::air_rewarded) {
                 telemetry_.air_finished = true;
                 telemetry_.air_landed = e.landed_ok && !teleport;
                 telemetry_.air_spin_degrees = std::fabs(180.f * static_cast<float>(s.finished.air_spin_180));
                 telemetry_.air_height = s.finished.air_height; telemetry_.air_body_flips = s.finished.air_body_flips;
+                telemetry_.air_distance = s.finished.air_horizontal;
             }
             if (e.type == scoring::EventType::metrics_finished && static_cast<scoring::MetricKind>(static_cast<int>(e.value)) == scoring::MetricKind::grind)
                 telemetry_.grind_finished_length = s.finished.grind_length;

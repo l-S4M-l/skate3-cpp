@@ -1896,3 +1896,11 @@ loaded with the district: `Mission::scenes`). HOST: the scenes' characters stay 
 a replay and a celebration (TU3: under every cutscene); after an answer it runs again only when the scene is black.
 NOT ported: the player's step back to the last safe place at the start of a story scene (`TeleportToLastBreadCrumb` 8285EF78, types 18 and 26),
 the clips' twist joints.
+
+## 54. The challenge HUD: messages, score boxes, the race's standings (2026-12-23, story audit)
+
+All RECOVERED from TU3 and the movies' own bytecode, unless marked.
+
+**What a contest round counts.** `Trick.GetNumTrickType(skater, eTrickType)` 8283C938 reads Scoring2 +0x1676, where `ScoreHolder::EndSequence` 82DA6538
+leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
+without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.
