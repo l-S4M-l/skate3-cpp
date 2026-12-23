@@ -5,8 +5,10 @@
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/hud_central.hpp"
+#include "skate3/assets/hud_countdown.hpp"
 #include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/hud_leaderboard_contest.hpp"
+#include "skate3/assets/hud_timer.hpp"
 #include "skate3/assets/nis_overlay.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
@@ -24,6 +26,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace skate3::assets;
@@ -424,6 +427,26 @@ void test_challenge_hud() {
         board.set(model);
         require(!up(board, "mLeaderboardHUD.player_0.mTurn") && !up(board, "mLeaderboardHUD.player_1.mTurn") && up(board, "mLeaderboardHUD.player_2.mTurn"), "whose turn it is");
         require(board.missing().empty(), "the standings' natives are answered");
+    }
+    {
+        HudTimerScreen clock(load("hudtimer")); // a contest round, a 1-Up run, the last ten seconds of a follow challenge
+        const auto time = [&] { return label(clock, "mcTextTimer.mcTimer.mTimeStrs.labelText"); };
+        clock.set_time(10.5f);
+        require(time() == u"11" && clock.sounds.empty() && clock.player()->root().visible(), "a clock");
+        clock.set_time(9.9f), clock.set_time(9.5f);
+        require(time() == u"10" && clock.sounds == std::vector<std::string>{"FE_SOUND_TIMER_END"}, "each of the last ten seconds ticks once");
+        clock.set_time(0.f);
+        require(time() == u"00", "a clock that is over");
+        clock.set_time(std::nullopt);
+        require(!clock.player()->root().visible(), "no clock");
+        HudCountdownScreen countdown(load("hudcountdown"));
+        const auto cues = [&] { return std::exchange(countdown.sounds, {}); };
+        require(countdown.follow(4, 180 / 60.f) && cues() == std::vector<std::string>{"FE_SOUND_CHALLENGE_COUNT_3"}, "3");
+        require(!countdown.follow(4, 2.5f) && countdown.follow(4, 2.f) && countdown.follow(4, 1.f), "2, 1");
+        cues();
+        require(countdown.follow(4, std::nullopt) && cues() == std::vector<std::string>{"FE_SOUND_CHALLENGE_COUNT_GO"}, "GO when the timer is over");
+        require(!countdown.follow(4, std::nullopt) && !countdown.follow(5, 0.f) && !countdown.follow(5, std::nullopt), "a countdown of no seconds shows nothing");
+        require(countdown.follow(6, 1.f) && countdown.missing().empty(), "the next countdown");
     }
     {
         HudCentralScreen central(load("hudcentral"));

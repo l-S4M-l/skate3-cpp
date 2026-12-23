@@ -2,8 +2,10 @@
 // Original hud2/hudcountdown APT script API (see hud_countdown.hpp). The movie draws everything.
 #include "skate3/assets/hud_countdown.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/hud_timer.hpp"
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 namespace skate3::assets {
 HudCountdownScreen::HudCountdownScreen(std::shared_ptr<const AptMovieContext> movie) : movie_(std::move(movie)) {
     if (!movie_) throw std::runtime_error("Original hudcountdown movie missing");
@@ -23,6 +25,14 @@ void HudCountdownScreen::show(int count) {
     // The ScreenManager shows a loaded screen's clip (as HudTimerScreen); then SetState 2 = ShowCountdown.
     if (!shown_) { player_->root().set_visible(true); shown_ = true; }
     state(2);
+}
+bool HudCountdownScreen::follow(std::optional<int> timer, std::optional<float> left) {
+    const bool started = std::exchange(timer_, timer) != timer;
+    const int seconds = timer ? timer_hud_seconds(left.value_or(0.f)) : 0;
+    const int before = std::exchange(left_, seconds);
+    if (!timer || (started ? seconds == 0 : before == 0 || seconds == before)) return false;
+    show(seconds);
+    return true;
 }
 void HudCountdownScreen::hide() {
     if (!shown_) return;

@@ -305,16 +305,10 @@ void HudDistanceScreen::state(int n) {
 void HudDistanceScreen::set_model(HudDistanceModel model) {
     const bool was_visible = model_.visible;
     model_ = std::move(model);
-    const bool visible = model_.visible && (model_.meters.has_value() || model_.countdown.has_value());
+    const bool visible = model_.visible && model_.meters.has_value();
     if (!visible) {
         if (initialized_) state(2);
         initialized_ = false;
-        return;
-    }
-    if (model_.countdown) { // the end countdown: the number itself, red, refreshed whenever it changes
-        const auto number = std::to_string(*model_.countdown);
-        if (!initialized_) { text_ = number; red_ = true; state(1); state(3); initialized_ = true; return; }
-        if (text_ != number || !red_) { since_refresh_ = 0.; text_ = number; red_ = true; state(3); }
         return;
     }
     const float feet = *model_.meters * 3.0f; // INFERRED from retail 100 m -> 300.0 ft objective display.

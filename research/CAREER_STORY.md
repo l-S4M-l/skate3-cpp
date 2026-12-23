@@ -1228,9 +1228,8 @@ over 4.5 m, the alpha pass under the additive band is weak, the band is 0.6 of t
 
 ### The end
 
-- Retail shows the end countdown as a plain number of seconds, red, where the distance readout was ("10", "9" ...).
-  The port showed hud2/hudtimer's `0:09.58`. Now `HudDistanceModel::countdown` puts the whole seconds in the distance
-  readout (INFERRED the same movie; the native that feeds it was not traced).
+- Retail shows the end countdown as whole seconds, big and red ("10", "09" ...). It is hud2/hudtimer (`HUD2.StartTimer`;
+  section 54, "The clock"); the port's text there read `0:09.58`, which was the port's own mistake.
 - The finish ARROW: retail shows the large down arrow at the end from the start of the challenge. The graph runs
   presentation event 66 (`race_final`, the indicator `ftl_univ_03_vi_01`) on the first objective's activation; the port
   logged it as "not run" and showed its endpoint arrow only once the leader had arrived. Event 66 now shows it
@@ -1926,6 +1925,17 @@ place and the first moves up 70. The movie localizes the titles itself, and hide
 Own the Spot: 0 = Target (the Owned score while the best one is below it, then the Killed one, then the best one itself), 1 = Personal Best. A race:
 0 = Killed It Time, 1 = Position (teams only).
 
+**The clock** (component 0, `HUD2.StartTimer(name, timer)` 82850540; movie `hud2/hudtimer`; `TimerHUD::UpdateTime` 82663940, every 5th update). The
+whole seconds left, rounded up; a timer that is gone reads 00 until the graph puts the clock away (`cChallengeTimerManager::GetTime` 82D57DE0 gives -1).
+Below 10 s it is red and every new second flashes and ticks (82663AB0: fe `timer_end`); there is no sound of its own at zero. In the story: a contest's
+round, a 1-Up's run, an Own the Lot game, the Hall of Meats with a time limit, the last 30 s of a heat, the last 10 s of a Follow the Leader, "Deactivating
+Spot in". (The user's retail clip of ftl_univ_03, 2026-11-16: "10", then "09", big and red, each fading.)
+
+**The 3-2-1-GO** (component 4, `HUD2.StartCountdown(name, timer)` 82850468; movie `hud2/hudcountdown`; 82664AB0, 82664990). The same whole seconds; each new one
+is a ShowCountdown with its sound, 0 = GO, and after that the timer is not followed any more. A countdown that starts at 0 shows nothing (PrefilmTime 0:
+films, photos, lessons, Follow the Leader; the same clip shows none). 3 s: contests, 1-Ups, story Hall of Meats, Own the Lot; 1 s: the anywhere films
+and photos. Races have none (Include321 false).
+
 **The race manager** (`cChallengeRaceManager`, `Race.StartRaceStats(start, heat, show the Killed It time, indicator group)` 82856708 -> 8255FDF0). A leg is
 the point it starts at, then the centres of its `SplitTimeTriggers`; the next one starts where it ends. Every tick (82560170):
 
@@ -1951,6 +1961,6 @@ without one of its kind nothing, and after a few says "Wrong Trick Type!". `Tric
 **Spot Found.** The first time the player is inside an Own the Spot's `OTSTriggerBoundary` (8255BD38) the next update (8255BC28) shows ID_EVENT_SPOT_FOUND
 as the green banner with the default sound, 100 lower while the sign-up prompt is up.
 
-**Port.** `HudCentralScreen` (show, show_modified, show_team), `DpoHudScreen`, `LeaderboardHudScreen`; `Managers::update_race`; `ChallengeBridge::show_race`,
+**Port.** `HudTimerScreen`, `HudCountdownScreen::follow`, `HudCentralScreen` (show, show_modified, show_team), `DpoHudScreen`, `LeaderboardHudScreen`; `Managers::update_race`; `ChallengeBridge::show_race`,
 `set_dpo`, `leaderboard_model`; `FinishedMetrics::trick_types`. HOST: a racer who is not in the world stands at the last split gone through; the leader's trail
 looks like the Follow the Leader's (TU3: its own record `trail_skatewith`).

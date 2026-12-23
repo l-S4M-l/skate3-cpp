@@ -12,12 +12,15 @@ namespace skate3::assets {
 // reads HUDComponents.Countdown_GetCountdownTime ("#3" / "#2" / "#1" -> mcNumber.gotoAndStop(n), "#0" -> the GO frame by
 // FELanguage.GetLanguage), plays "intro" and FE_SOUND_CHALLENGE_COUNT_3 / _2 / _1 / _GO (STAD_* when
 // Countdown_IsInStadium). Countdown_GetCountdownTime 0x8265D910 formats "#%d" of the countdown HUD instance's +56.
-// INFERRED: that value is the whole seconds left of the countdown timer, ShowCountdown on each change.
+// RECOVERED (CountdownHUD::StartCountdown 82664AB0, Update 82664990): that value is the whole seconds left of the ChallengeTimer,
+// rounded up; each new one calls ShowCountdown, 0 ends it, and a countdown that starts at 0 shows nothing.
 class HudCountdownScreen final : public AptHost {
 public:
     explicit HudCountdownScreen(std::shared_ptr<const AptMovieContext>);
     ~HudCountdownScreen() override;
     void show(int count);  // ShowCountdown with this number (0 = GO)
+    // The countdown on this ChallengeTimer (none: nothing new is shown) and its seconds left (none: the timer is gone). True: a new number.
+    bool follow(std::optional<int> timer, std::optional<float> left);
     void hide();           // HideCountdown
     bool showing() const { return shown_; }
     void update(double seconds);
@@ -32,7 +35,8 @@ private:
     std::shared_ptr<const AptMovieContext> movie_;
     std::unique_ptr<AptPlayer> player_;
     AptValue screen_;
-    int count_ = 0;
+    int count_ = 0, left_ = 0;
+    std::optional<int> timer_;
     bool shown_{};
     double clock_{};
     std::set<std::string> missing_;

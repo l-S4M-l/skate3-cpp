@@ -229,8 +229,9 @@ public:
     }
     // ChallengeHOMManager +0x2C (82569450): a bail shows its score and a broken bone slows the camera. HOM.EnableHOMVisuals.
     bool hom_visuals() const { return running_ && hom_visuals_; }
-    std::optional<float> timer_seconds() const { return seconds_of(hud_timer_); }         // HUD2.StartTimer
-    std::optional<float> countdown_seconds() const { return seconds_of(hud_countdown_); } // HUD2.StartCountdown
+    // The 3-2-1-GO (HUD2.StartCountdown): its ChallengeTimer and the seconds left there.
+    std::optional<int> countdown() const { return running_ && component_visible(kCountdownHud) ? hud_countdown_ : std::nullopt; }
+    std::optional<float> countdown_seconds() const { return seconds_of(hud_countdown_); }
     std::optional<Central> take_central() {
         if (centrals_.empty()) return std::nullopt;
         auto out = std::move(centrals_.front());
@@ -1903,7 +1904,8 @@ private:
             state_logged_ = activity_->graph.current;
             std::cout << "CHALLENGE_GRAPH [" << runtime_.frame() << "] " << id_ << " state " << activity_->graph.state_name() << std::endl;
         }
-        host_.set_graph_timer(component_visible(kTimerHud) ? timer_seconds() : std::nullopt);
+        // (a clock whose timer is over stands at 00 until the graph puts it away: GetTime 82D57DE0 gives -1)
+        host_.set_graph_timer(hud_timer_ && component_visible(kTimerHud) ? std::optional(seconds_of(hud_timer_).value_or(0.f)) : std::nullopt);
         {
             auto rows = graph_rows();
             if (trace_ && rows != shown_rows_) {

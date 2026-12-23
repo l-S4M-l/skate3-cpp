@@ -240,7 +240,7 @@ private:
     bool leader_end_volume_reached_{};
     bool endpoint_event_{}; // presentation event 66 ran (the finish indicator is shown)
     bool result_in_{};      // ==== career story ==== the graph showed its result (won / lost): the challenge's indicators are gone
-    std::uint64_t failures_{}, timer_ends_{};
+    std::uint64_t failures_{};
     std::string last_failed_id_,failed_message_;
     static std::string format_objective(std::string value,std::optional<float> distance_meters){
         constexpr std::string_view token="{0:distance.1}";
@@ -448,7 +448,6 @@ public:
         follow_remaining_=10.f; // AddHUDCountdownTimer(10.0) in h_7D651E5976F7947C
         std::cout<<"MISSION_FOLLOW leader in FTLEndVolume: distance meter hidden, 10 s remaining timer started"<<'\n';}
     std::uint64_t failures()const{return failures_;} // challenge failed count (the failed central message edge)
-    std::uint64_t timer_ends()const{return timer_ends_;} // challenge countdown timers that reached zero (fe timer_end)
     const std::string& last_failed_id()const{return last_failed_id_;}
     const std::string& failed_message()const{return failed_message_;}
     std::uint64_t completions()const{return completions_;} // MISSION_COMPLETE count (the central message edge)
@@ -669,8 +668,6 @@ public:
         const auto* mission=active_mission();
         if(mission&&mission->follow_max_distance_meters&&leader_distance_&&*leader_distance_>=0.f&&!follow_remaining_&&(!retail_graph_||graph_distance_meter_)){ // hidden once the leader is in FTLEndVolume
             model.visible=true;model.meters=leader_distance_;model.max_meters=mission->follow_max_distance_meters;
-        }else if(mission&&mission->follow_max_distance_meters&&follow_remaining_){ // the end countdown takes the readout's place (whole seconds, red)
-            model.visible=true;model.countdown=static_cast<int>(std::ceil((std::max)(0.f,*follow_remaining_)));
         }
         return model;
     }
@@ -913,9 +910,7 @@ public:
             check_completion();
             if(runtime_&&follow_remaining_){ // one 60 Hz objective tick of the remaining timer
                 *follow_remaining_-=1.f/60.f;
-                if(*follow_remaining_<=0.f){
-                    ++timer_ends_; // TimerHUD::UpdateTime 82663940: GlobalFEPlaySound fe timer_end (0xA2855FF0) when the countdown reaches zero
-                    fail_follow("FollowTheLeaderRemainingTimer expired: eChallengeFlow.Lose");}
+                if(*follow_remaining_<=0.f)fail_follow("FollowTheLeaderRemainingTimer expired: eChallengeFlow.Lose");
             }
             // Out of range (PROVISIONAL, user playtest 2026-11-03: retail fails a follower beyond FTLMaxFollowDistance).
             // No native loss path is recovered yet. A bail must not fail on its own (user report), so the check pauses
@@ -1111,11 +1106,8 @@ public:
     void set_graph_distance_meter(bool visible){graph_distance_meter_=visible;} // HUD2.Show(group, DistanceMeter, on) of the retail graph
     bool wiping()const{return wiping_;}
     std::uint64_t objective_tick()const{return last_tick_;}
-    // The graph's HUD timer (HUD2.StartTimer on a ChallengeTimer): what hud2/hudtimer shows; reaching zero plays fe timer_end.
-    void set_graph_timer(std::optional<float> seconds){
-        if(follow_remaining_&&*follow_remaining_>0.f&&seconds&&*seconds<=0.f)++timer_ends_;
-        follow_remaining_=seconds&&*seconds>0.f?seconds:std::nullopt;
-    }
+    // The graph's HUD timer (HUD2.StartTimer on a ChallengeTimer): what hud2/hudtimer shows.
+    void set_graph_timer(std::optional<float> seconds){follow_remaining_=seconds;}
     // The result presentations (the central message / Owned It / Killed It edge the viewer shows, then the end screen): equal to
     // completions() on the host path; with the retail graph a win is PRESENTED when the graph shows its result and COMPLETED
     // (career, rewards) when the end screen's Continue reached the graph's `complete` state.

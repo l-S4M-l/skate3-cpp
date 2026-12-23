@@ -5430,7 +5430,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(challenge_bridge&&challenge_bridge->running())return challenge_bridge->hom_visuals();
 #endif
             return menu->game_settings().hom_mode==1&&!(mission_host&&mission_host->active_mission());};
-        int party_central_serial=0;bool party_modified=false;double party_central_hide=0.0;int party_countdown_shown=-1;double party_countdown_hide=0.0;
+        int party_central_serial=0;bool party_modified=false;double party_central_hide=0.0;
         int party_nis_overlay=0; // the NIS overlay id last seen (2 = SpotFound_BottomLeft: challenge/spotfound)
         std::int32_t party_last_score_tick=-1;
         std::set<std::string> party_shots_taken;std::vector<std::pair<std::uint64_t,std::filesystem::path>> party_shots_due; // SKATE3_PARTY_SHOTS
@@ -12605,15 +12605,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(on!=dpo->showing()){dpo->show(on);if(on)party_shot("dpo",40);std::cout<<"PARTY_PLAY DPO "<<(on?"shown":"hidden")<<" \""<<party_dpo_text_a<<"\" / \""<<party_dpo_text_b<<"\" "<<p.title<<"\n";}
                         static std::set<std::string> dpo_missing;for(const auto& m:dpo->missing())if(dpo_missing.insert(m).second)std::cout<<"PARTY_PLAY DPO native not answered: "<<m<<'\n';}
                     if(const auto* hom=menu->hud_homscoring_screen();hom&&hom->showing())party_shot("homscoring",45);
-                    // HUD2.StartCountdown: the 3-2-1-GO (hud2/hudcountdown) follows the countdown timer's whole seconds (INFERRED)
-                    if(auto* cd=menu->hud_countdown_screen()){
-                        std::optional<double> left;
-                        if(ctx.hud.countdown.on)left=party->runtime().timer_seconds_left(ctx.hud.countdown.value);
-                        if(left){const int n=std::max(0,static_cast<int>(std::ceil(*left-1e-6)));
-                            if(n!=party_countdown_shown){party_countdown_shown=n;cd->show(n);party_shot("countdown",20);party_countdown_hide=n==0?hud_clock+1.0:0.0;}}
-                        else if(party_countdown_shown>0){party_countdown_shown=0;cd->show(0);party_countdown_hide=hud_clock+1.0;} // GO
-                        if(ctx.hud.countdown.on&&!left)ctx.hud.countdown.on=false; // its timer expired or was removed
-                        if(party_countdown_hide>0.0&&hud_clock>=party_countdown_hide){cd->hide();party_countdown_hide=0.0;party_countdown_shown=-1;}
+                    if(auto* cd=menu->hud_countdown_screen();cd&&ctx.hud.countdown.on){ // HUD2.StartCountdown: the 3-2-1-GO
+                        const auto left=party->runtime().timer_seconds_left(ctx.hud.countdown.value);
+                        if(cd->follow(ctx.hud.countdown.value,left?std::optional(static_cast<float>(*left)):std::nullopt))party_shot("countdown",20);
+                        ctx.hud.countdown.on=left.has_value(); // (its timer expired or was removed)
                     }
                     menu->set_party_fade(party->effect_fade(),party->loading_fade()); // the challenge effect fade, the FE loading fader
                     menu->set_party_nis(party->nis_playing()); // the in-game HUD is off while an NIS plays (its banner stays)
@@ -13781,10 +13776,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         stamp->requests.clear();}
                     for(const auto& m:central->missing())if(central_missing.insert(m).second)std::cout<<"HUD_CENTRAL native not answered: "<<m<<'\n';}
                 for(const auto& [frame,path]:mission_shots)if(viewer.presented_frames()==frame){viewer.request_screenshot(path);std::cout<<"MISSION_SHOT frame "<<frame<<" trail points "<<ftl_trail.size()<<" -> "<<path.string()<<'\n';}
-                // ==== missions ==== FollowTheLeaderRemainingTimer. Retail shows it as a plain number of seconds where the distance
-                // readout was (the user's retail clip, 2026-11-16), not on hud2/hudtimer's 0:09.58 clock: MissionHost::distance_hud_model.
-                if(menu&&menu->hud_timer_screen())menu->hud_timer_screen()->set_time(std::nullopt);
+                // ==== missions ==== the challenge's clock: a round's or a run's time, the follow challenge's last ten seconds
+                if(menu&&menu->hud_timer_screen())menu->hud_timer_screen()->set_time(mission_host->follow_remaining());
 #if defined(SKATE3_HAS_CHALLENGE)
+                if(menu)if(auto* cd=menu->hud_countdown_screen()){ // ==== career story ==== the 3-2-1-GO before a round or a run
+                    const auto timer=challenge_bridge?challenge_bridge->countdown():std::nullopt;
+                    if(!timer)cd->hide();
+                    cd->follow(timer,timer?challenge_bridge->countdown_seconds():std::nullopt);}
                 // ==== career story ==== the Leaderboard HUD (HUD2 component 10): the game's hud2/leaderboardhud movie shows the
                 // standings the graph keeps (contests, races, 1-Ups) instead of text rows in the objective box
                 if(menu)if(auto* standings=menu->contest_leaderboard_screen()){
@@ -14518,8 +14516,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         }
                         if(exit_in>0.f&&(exit_in-=static_cast<float>(frame_seconds))<=0.f){music_system->challenge_trigger(C::exit);exit_in=-1.f;}
                         }
-                        static std::uint64_t seen_timer_end=0;
-                        if(mission_host&&mission_host->timer_ends()!=seen_timer_end){seen_timer_end=mission_host->timer_ends();menu->queue_fe_sound(0xA2855FF0u);} // fe timer_end
                         if(mission_host){seen_complete=mission_host->completions();seen_failed=mission_host->failures();}
                         was_active=active;
                     }

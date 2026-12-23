@@ -630,8 +630,8 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   card. Two fixes: the movie's root frame action hides the root (ScreenManager owns visibility, screenmanager.apt 0x678),
   so the host keeps it visible while shown; and RECOVERED from TimerHUD::UpdateTime (82663A2C..82663A7C: the rounded
   old / new times are compared with vcmpeqfp) state 4 (flash + big) is sent on every whole-second change below 10 s - the
-  movie's flash is a 60-frame fade that stops at alpha 0, so the digits pulse once per second. The per-second tick sound
-  (event 0xA2855FF0ABBBE111, 82663AA8) is not ported.
+  movie's flash is a 60-frame fade that stops at alpha 0, so the digits pulse once per second, each with its tick (fe
+  `timer_end`, 82663AB0).
 - Reda start (RECOVERED locators, checked): PCU Tour's challenge-local EB0009 has a player spawn matrix in slot 0
   `(312.697113,74.117058,-441.032776)` and Reda's in slot 1 `(310.058167,74.117058,-439.290405)`, 2.891 m / 9.487 ft
   apart. Both locators are retained in S3MIS015 and read by the viewer. The first route node is separate; the living-world
