@@ -314,7 +314,7 @@ public:
         else if(throwdown&&end_throwdown_&&!tables.empty()){screen=end_throwdown_.get();end_throwdown_->set_tables(std::move(tables));end_throwdown_->set_throwdown(throwdown);}
         else if(won&&end_table_&&!tables.empty()&&tables.front().rows.size()>=2){screen=end_table_.get();end_table_->set_tables(std::move(tables));}
         if(!screen)return false;
-        if(hud_central&&hud_central->showing())hud_central->hide(); // EndChallengeOptions::OnEnter 825F0CE8 clears the central HUD (SetState 5)
+        if(hud_central)hud_central->hide_all(); // EndChallengeOptions::OnEnter 825F0CE8 clears the central HUD (SetState 5)
         screen->setup(std::move(slots),won,killed_it);screen->open();return true;}
     assets::EndChallengeScreen* open_end_screen()const{
         if(end_challenge_&&end_challenge_->is_open())return end_challenge_.get();
@@ -1887,7 +1887,9 @@ private:
         // `snapshot` flash with the viewfinder frame (photo-viewfinder-report.md)
         if(const auto photo=load_movie("source/screens/hudComponents/phototreatment"))try{photo_treatment_=std::make_unique<assets::KilledItScreen>(photo,"phototreatment");}catch(const std::exception& e){std::cout<<"PHOTO_TREATMENT unavailable: "<<e.what()<<"\n";}
         if(const auto tutorial=load_movie("source/screens/tutorial_videos/map_tutorial"))try{map_tutorial_=std::make_unique<assets::KilledItScreen>(tutorial,"map_tutorial");}catch(const std::exception& e){std::cout<<"MAP_TUTORIAL unavailable: "<<e.what()<<"\n";}
-        if(const auto central=load_movie("source/screens/hud2/hudcentral"))try{hud_central=std::make_unique<assets::HudCentralScreen>(central);}catch(const std::exception& e){std::cout<<"HUD_CENTRAL unavailable: "<<e.what()<<"\n";}
+        if(const auto central=load_movie("source/screens/hud2/hudcentral"))try{hud_central=std::make_unique<assets::HudCentralScreen>(central);
+                hud_central->textures=[this](std::string_view name){return fe_image(name);};
+                hud_central->team_logo=[this](int team,const std::string& name){return team_logo(team,name);};}catch(const std::exception& e){std::cout<<"HUD_CENTRAL unavailable: "<<e.what()<<"\n";}
         if(const auto tutorial=load_movie("source/screens/hud2/hudtutorial"))try{hud_tutorial_=std::make_unique<assets::HudTutorialScreen>(tutorial);hud_tutorial_->textures=[this](std::string_view path)->const assets::AptTextureBinding*{const auto it=fe_images.find(path);return it==fe_images.end()?nullptr:&it->second;};}catch(const std::exception& e){std::cout<<"HUD_TUTORIAL unavailable: "<<e.what()<<"\n";}
         if(const auto objective=load_movie("source/screens/hud2/hudobjective2")){
             try{hud_objective=std::make_unique<assets::HudObjectiveScreen>(objective);}catch(const std::exception& e){std::cout<<"HUD_OBJECTIVE unavailable: "<<e.what()<<"\n";}

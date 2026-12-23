@@ -1901,6 +1901,23 @@ the clips' twist joints.
 
 All RECOVERED from TU3 and the movies' own bytecode, unless marked.
 
+**Central messages** (component 82663F38..826643C0, update 82664550; movie `hud2/hudcentral`). Three kinds, each with its own place in the movie
+and its own clock, so a plain and a modified one can be on screen together:
+
+| Native | Arguments | Movie state | Goes after | Sound |
+|---|---|---|---|---|
+| `ShowCentralMessage` 82850618, `ShowCustomCentralMessage` 82850968 | key, colour, s1..s4 (custom: one comma list), audio hook | 4 | 180 updates (5) | the hook's |
+| `ShowModifiedCentralMessage` 82850770, `ShowModifiedCustomCentralMessage` 82850A38 | key, colour, s1..s4 (custom: a list), stay up | 10 | 180 updates (11), or never when it is to stay | none |
+| `ShowTeamCentralMessage` 82850AF0, `ShowCustomTeamCentralMessage` 82850C58 | key, team (0 red, 1 blue), eTeamMessageType, s1..s4 (custom: a list), audio hook | Normal 13, Assignment 15, Winning 16 | 120 updates (14, only for 13; the others leave by their timeline) | none: the movie passes kAUDIOHOOK_NONE |
+
+- eMessageColour Green (2) is not a colour: the movie shows its big glowing banner (`ShowCelebratory`) in place of the line, `+208..` = its offset.
+- Hooks: Default FE_SOUND_CENTRAL_MESSAGE_DEFAULT, Fail FE_SOUND_CHALLENGE_FAILED, Owned FE_SOUND_OWNED_DOM_MESSAGE; Success asks for
+  FE_SOUND_CHALLENGE_SUCCESS, which has no `fe` record: silent in TU3 too.
+- `ClearModifiedCentralMessage` 828508E0: state 88, and the stay-up flag goes.
+- `ShowChallengeFailedMessage` 82850E28 sends state 7 and, 120 updates later, 8. The movie has neither: a lost race shows no red line in TU3.
+- While a front-end screen is on top (82663E40) new messages are dropped and shown ones removed. The port only removes the shown ones, when the
+  end screen opens (its screens close later than TU3's).
+
 **What a contest round counts.** `Trick.GetNumTrickType(skater, eTrickType)` 8283C938 reads Scoring2 +0x1676, where `ScoreHolder::EndSequence` 82DA6538
 leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
 without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.

@@ -5431,7 +5431,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(challenge_bridge&&challenge_bridge->running())return challenge_bridge->hom_visuals();
 #endif
             return menu->game_settings().hom_mode==1&&!(mission_host&&mission_host->active_mission());};
-        int party_central_serial=0;double party_central_hide=0.0;int party_countdown_shown=-1;double party_countdown_hide=0.0;
+        int party_central_serial=0;bool party_modified=false;double party_central_hide=0.0;int party_countdown_shown=-1;double party_countdown_hide=0.0;
         int party_nis_overlay=0; // the NIS overlay id last seen (2 = SpotFound_BottomLeft: challenge/spotfound)
         std::int32_t party_last_score_tick=-1;
         std::set<std::string> party_shots_taken;std::vector<std::pair<std::uint64_t,std::filesystem::path>> party_shots_due; // SKATE3_PARTY_SHOTS
@@ -12533,12 +12533,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         party_central_serial=ctx.hud.central.serial;const auto& m=ctx.hud.central;
                         const std::string text=m.id.starts_with("ID_")?menu->localize_utf8(m.id):m.id;
                         std::vector<std::string> args(m.args.begin(),m.args.end());
-                        static constexpr const char* hooks[]={"kAUDIOHOOK_NONE","kAUDIOHOOK_FAIL","kAUDIOHOOK_SUCCESS","kAUDIOHOOK_OWNED"};
+                        static constexpr const char* hooks[]={"kAUDIOHOOK_DEFAULT","kAUDIOHOOK_FAIL","kAUDIOHOOK_SUCCESS","kAUDIOHOOK_OWNED"};
                         const auto line=assets::fe_format(text,args);
-                        central->show({"#"+line,m.type==1?1:0,hooks[std::clamp(m.audio,0,3)]},false);party_central_hide=hud_clock+3.0;party_shot("central",40);
+                        if(m.kind==missions::ChallengeHud::Central::Kind::Modified){if(ctx.hud.modified_visible)central->show_modified({"#"+line,m.type},m.audio!=0);}
+                        else{central->show({"#"+line,m.type,hooks[std::clamp(m.audio,0,3)]},false);party_central_hide=hud_clock+3.0;}
+                        party_shot("central",40);
                         std::cout<<"PARTY_PLAY central \""<<line<<"\"\n";
                     }
                     if(auto* central=menu->hud_central_screen();central&&central->showing()&&party_central_hide>0.0&&hud_clock>=party_central_hide){central->hide();party_central_hide=0.0;}
+                    if(std::exchange(party_modified,ctx.hud.modified_visible)&&!party_modified)if(auto* central=menu->hud_central_screen())central->clear_modified();
                     // the challenge timer (HUD2.StartTimer follows a ChallengeTimer; TimerHUD component 0)
                     if(auto* timer=menu->hud_timer_screen()){
                         std::optional<float> left;
@@ -13697,28 +13700,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         place_player(move->at,move->on_board);
                         std::cout<<"CHALLENGE_HOST the player goes to "<<move->at[12]<<','<<move->at[13]<<','<<move->at[14]<<(move->on_board?" (on board)":" (off board)")<<" at tick "<<lab.ticks()<<std::endl;
                     }else if(challenge_bridge->player_moving()&&!teleport_reply_pending&&state!=PS::Teleporting)challenge_bridge->player_arrived();
-                    while(const auto message=challenge_bridge->take_central()){ // HUD2.Show*CentralMessage (eMessageColour Red 1; eMessageAudioHook Fail 1, Success 2, Owned 3)
-                        if(menu&&menu->hud_central_screen()&&!message->key.empty()){
-                            // A text with {0}, {1:points} ... placeholders (ShowCustomCentralMessage and the argument forms): the game's
-                            // own string with the graph's values put in, shown as a literal.
-                            std::string shown=message->key;
-                            if(!message->args.empty())if(const auto text=menu->localize(message->key)){
-                                std::string utf8;for(const char16_t c:*text){
-                                    if(c<0x80)utf8.push_back(static_cast<char>(c));
-                                    else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
-                                    else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}
-                                std::string filled;bool replaced=false;
-                                for(std::size_t at=0;at<utf8.size();){
-                                    const auto close=utf8[at]=='{'?utf8.find('}',at):std::string::npos;
-                                    if(close!=std::string::npos&&at+1<close&&std::isdigit(static_cast<unsigned char>(utf8[at+1]))){
-                                        const std::size_t index=static_cast<std::size_t>(std::atoi(utf8.c_str()+at+1));
-                                        if(index<message->args.size())filled+=message->args[index];
-                                        replaced=true;at=close+1;continue;}
-                                    filled.push_back(utf8[at++]);}
-                                if(replaced)shown="#"+filled;}
-                            menu->hud_central_screen()->show({shown,message->colour==1?1:0,message->audio==1?"kAUDIOHOOK_FAIL":message->audio>=2?"kAUDIOHOOK_SUCCESS":"kAUDIOHOOK_NONE"},false);
-                            central_hide_at=hud_clock+3.0;}
-                        std::cout<<"HUD_CENTRAL "<<message->key<<" (retail state graph"<<(message->modified?", modified":"")<<")"<<std::endl;}
+                    while(const auto message=challenge_bridge->take_central()){ // HUD2.Show*CentralMessage (eMessageColour, eMessageAudioHook)
+                        if(auto* central=menu?menu->hud_central_screen():nullptr){
+                            static constexpr const char* hooks[]={"kAUDIOHOOK_DEFAULT","kAUDIOHOOK_FAIL","kAUDIOHOOK_SUCCESS","kAUDIOHOOK_OWNED"};
+                            // (a text with {0}, {1:points} ... placeholders: the game's own string with the graph's values put in, a literal)
+                            const assets::HudCentralMessage line{message->args.empty()?message->key:"#"+assets::fe_format(menu->localize_utf8(message->key),message->args),
+                                message->colour,hooks[std::clamp(message->audio,0,3)]};
+                            if(message->team>=0)central->show_team(line,message->team,challenge_bridge->team_names()[static_cast<std::size_t>(message->colour)]);
+                            else if(message->modified&&message->key.empty())central->clear_modified();
+                            else if(message->modified)central->show_modified(line,message->stay);
+                            else if(!message->key.empty()){central->show(line,false);central_hide_at=hud_clock+3.0;}}
+                        std::cout<<"HUD_CENTRAL "<<message->key<<" (retail state graph"<<(message->modified?message->key.empty()?", modified message cleared":", modified":message->team>=0?", team banner":"")<<")"<<std::endl;}
                     for(const auto& [frame,score]:challenge_test_sequences)if(frame==viewer.presented_frames()&&challenge_bridge->running()){ // (test hook)
                         challenge_bridge->test_sequence(score);std::cout<<"CHALLENGE_TEST sequence "<<score<<" at presented frame "<<frame<<std::endl;}
                     if(const auto dialog=challenge_bridge->take_end_dialog()){ // FrontEnd.OpenContinueRetryDialog(won, killed) with the graph's own slots

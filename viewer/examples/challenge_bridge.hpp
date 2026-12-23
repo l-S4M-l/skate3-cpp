@@ -48,7 +48,9 @@ public:
     // Fail 1, Success 2, Owned 3).
     // `args`: the values for the text's {0..} placeholders (ShowCentralMessage / ShowModifiedCentralMessage pass them one by
     // one, ShowCustomCentralMessage as one comma list).
-    struct Central { std::string key; int colour{}; int audio{}; bool modified{}; std::vector<std::string> args; };
+    struct Central { std::string key; int colour{}; int audio{}; bool modified{}; std::vector<std::string> args;
+                     bool stay{};    // a modified one: until it is cleared (which is a modified one without a key)
+                     int team{-1}; }; // >= 0: a team's banner of this HUD2.eTeamMessageType; `colour` is the team, 0 red, 1 blue
     // FrontEnd.OpenContinueRetryDialog(won, killed) with the slots FrontEnd.SetEndChallengeOption stored (eSk8BEEndMissionOptions).
     struct EndDialog { bool won{}, killed{}; std::vector<int> options; std::string title;
                        int photos{-1}; }; // >= 0: FrontEnd.OpenPhotoSelection(n), the photo picker with n shots
@@ -534,63 +536,40 @@ public:
         if (n == "HUD2.StartTimer") { hud_timer_ = integer(r, 1); components_[kTimerHud] = true; return; }
         if (n == "HUD2.StartCountdown") { hud_countdown_ = integer(r, 1); components_[kCountdownHud] = true; return; }
         if (n == "HUD2.ShowCentralMessage" || n == "HUD2.ShowCustomCentralMessage") {
-            Central message{text(r, 0), integer(r, 1), integer(r, n == "HUD2.ShowCentralMessage" ? 6 : 3), false, {}};
-            if (n == "HUD2.ShowCentralMessage") {
-                for (std::size_t i = 2; i < 6 && i < r.args.size(); ++i) message.args.push_back(shown(r, i));
-                while (!message.args.empty() && message.args.back().empty()) message.args.pop_back();
-                // the contest's round number message is the round the next run_round plays
-                if (message.key == "ID_CONTEST_CENTRALMESSAGE_ROUNDNUMBER" && !message.args.empty() && std::atoi(message.args.front().c_str()) > 0)
-                    contest_round_ = std::atoi(message.args.front().c_str()) - 1;
-            } else {
-                std::string list = shown(r, 2), item;
-                for (const char c : list) { if (c == ',') { message.args.push_back(item); item.clear(); } else item.push_back(c); }
-                if (!list.empty()) message.args.push_back(item);
+            const bool custom = n == "HUD2.ShowCustomCentralMessage";
+            Central message{text(r, 0), integer(r, 1), integer(r, custom ? 3 : 6), false, custom ? comma_list(shown(r, 2)) : message_args(r, 2)};
+            // the contest's round number message is the round the next run_round plays
+            if (message.key == "ID_CONTEST_CENTRALMESSAGE_ROUNDNUMBER" && !message.args.empty() && std::atoi(message.args.front().c_str()) > 0)
+                contest_round_ = std::atoi(message.args.front().c_str()) - 1;
+            centrals_.push_back(std::move(message));
+            return;
+        }
+        // RECOVERED (0x82850AF0 / 0x82850C58): (key, team, HUD2.eTeamMessageType, s1..s4 | a comma list, audio hook), the banner of the
+        // red (0) or the blue (1) team. The team contests pass the local team's name as s1 ("You are on {0:s}"); it is nil when the
+        // graph's Teams table has no name yet, then the name the host knows for that team stands in (INFERRED).
+        if (n == "HUD2.ShowTeamCentralMessage" || n == "HUD2.ShowCustomTeamCentralMessage") {
+            const bool custom = n == "HUD2.ShowCustomTeamCentralMessage";
+            Central message{text(r, 0), integer(r, 1) == 0 ? 0 : 1, integer(r, custom ? 4 : 7), false, custom ? comma_list(shown(r, 3)) : message_args(r, 3)};
+            message.team = integer(r, 2);
+            for (auto& arg : message.args) if (arg.starts_with('#')) arg.erase(0, 1); // (a '#' literal name)
+            if (message.args.empty()) {
+                const auto& name = team_names_[static_cast<std::size_t>(message.colour)];
+                message.args.push_back(!name.empty() ? name : message.colour == 0 && !team_name.empty() ? team_name : " "); // (never the raw {0:s})
             }
             centrals_.push_back(std::move(message));
             return;
         }
-        // HUD2.ShowTeamCentralMessage(key, colour, team, ...): the team contests' round banner (the team colour is not shown).
-        // RECOVERED (0x82850AF0): (key, colour, teamType, s1..s4, audioHook): FormatString(key, s1..s4). The team contests pass
-        // the local team's name as s1 ("You are on {0:s}"); it is nil when the graph's Teams table has no name yet, then the
-        // name the host knows for that team stands in (arg 2 = local team - 1: 0 the player's team, 1 the other; INFERRED).
-        if (n == "HUD2.ShowTeamCentralMessage") {
-            Central message{text(r, 0), integer(r, 1), 0, false, {}};
-            for (std::size_t i = 3; i < 7 && i < r.args.size(); ++i) {
-                auto arg = shown(r, i);
-                if (!arg.empty() && arg.front() == '#') arg.erase(0, 1); // (a '#' literal name)
-                message.args.push_back(std::move(arg));
-            }
-            while (!message.args.empty() && message.args.back().empty()) message.args.pop_back();
-            const int team = integer(r, 1);
-            if (message.args.empty() && team >= 0 && team <= 1) {
-                const std::string fallback = !team_names_[static_cast<std::size_t>(team)].empty() ? team_names_[static_cast<std::size_t>(team)] : team == 0 ? team_name : std::string();
-                if (!fallback.empty()) message.args.push_back(fallback);
-            }
-            if (message.args.empty()) message.args.push_back(" "); // (never the raw {0:s})
+        if (n == "HUD2.ShowModifiedCentralMessage" || n == "HUD2.ShowModifiedCustomCentralMessage") {
+            const bool custom = n == "HUD2.ShowModifiedCustomCentralMessage";
+            Central message{text(r, 0), integer(r, 1), 0, true, custom ? comma_list(shown(r, 2)) : message_args(r, 2)};
+            message.stay = !custom && boolean(r, 6);
+            if (message.key.empty()) return;
+            last_modified_ = message.key;
             centrals_.push_back(std::move(message));
             return;
         }
-        // RECOVERED (0x82850C58): HUD2.ShowCustomTeamCentralMessage(key, colour, teamType, params, audioHook): as the team message
-        // with the comma-separated params string of ShowCustomCentralMessage (1 retail graph). Not handled before: never shown.
-        if (n == "HUD2.ShowCustomTeamCentralMessage") {
-            Central message{text(r, 0), integer(r, 1), integer(r, 4), false, {}};
-            std::string list = shown(r, 3), item;
-            for (const char c : list) { if (c == ',') { message.args.push_back(item); item.clear(); } else item.push_back(c); }
-            if (!list.empty()) message.args.push_back(item);
-            if (message.args.empty()) message.args.push_back(" ");
-            centrals_.push_back(std::move(message));
-            return;
-        }
-        if (n == "HUD2.ShowModifiedCentralMessage") {
-            Central message{text(r, 0), integer(r, 1), 0, true, {}};
-            for (std::size_t i = 2; i < 6 && i < r.args.size(); ++i) message.args.push_back(shown(r, i));
-            while (!message.args.empty() && message.args.back().empty()) message.args.pop_back();
-            centrals_.push_back(std::move(message));
-            last_modified_ = text(r, 0);
-            return;
-        }
-        if (n == "HUD2.ShowChallengeFailedMessage") { centrals_.push_back({text(r, 0), 1, 1, false}); return; }
-        if (n == "HUD2.ClearModifiedCentralMessage") { last_modified_.clear(); return; }
+        if (n == "HUD2.ClearModifiedCentralMessage") { last_modified_.clear(); centrals_.push_back({{}, 0, 0, true, {}}); return; }
+        if (n == "HUD2.ShowChallengeFailedMessage") return; // (0x82850E28 sends the movie SetState 7, a state it does not have: nothing to see in TU3)
         if (n == "FrontEnd.OpenContinueRetryDialog") return open_results(boolean(r, 0), boolean(r, 1));
         if (n == "FrontEnd.OpenPhotoSelection") { // (count): the photo challenges' result screen (pick a shot; Continue / Retry as stored)
             // The picker (challenge/photoselect) carries the graph's slots: A = slot 0 (Continue), B = slot 1 (Retry).
@@ -1244,6 +1223,19 @@ private:
         return rows;
     }
     // An argument as the text a message shows: a string as it is, a number without a fraction when it has none.
+    static std::vector<std::string> message_args(const challenge::Request& r, std::size_t first) { // a central message's s1..s4
+        std::vector<std::string> args;
+        for (std::size_t i = first; i < first + 4 && i < r.args.size(); ++i) args.push_back(shown(r, i));
+        while (!args.empty() && args.back().empty()) args.pop_back();
+        return args;
+    }
+    static std::vector<std::string> comma_list(const std::string& list) {
+        std::vector<std::string> args;
+        std::string item;
+        for (const char c : list) { if (c == ',') { args.push_back(item); item.clear(); } else item.push_back(c); }
+        if (!list.empty()) args.push_back(item);
+        return args;
+    }
     static std::string shown(const challenge::Request& r, std::size_t index) {
         if (index >= r.args.size()) return {};
         if (const auto* t = std::get_if<std::string>(&r.args[index])) return *t;

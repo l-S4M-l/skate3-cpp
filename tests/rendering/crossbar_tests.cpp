@@ -4,6 +4,7 @@
 #include "skate3/assets/crossbar_menu.hpp"
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/hud_central.hpp"
 #include "skate3/assets/nis_overlay.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
@@ -366,6 +367,75 @@ void test_cutscene_overlays() {
     require(shown == 28 && nis_overlay_spot_found(2) && !nis_overlay(2) && !nis_overlay(kNisOverlayResults) && !nis_overlay(22), "the overlays with a movie of their own");
 }
 
+// The boxes and messages a challenge's graph puts up, in the game's own movies.
+void test_challenge_hud() {
+    const std::filesystem::path ui = SKATE3_RETAIL_UI_DIR;
+    const auto authored = ui / "authored";
+    if (!std::filesystem::exists(authored / "source/screens/hud2/dpo.apt") || !std::filesystem::exists(ui / "english-global.bin")) {
+        std::cout << "SKIP challenge HUD (extracted front end not present)\n";
+        return;
+    }
+    const auto loc = AptLocalization::parse(read(ui / "english-global.bin"), read(ui / "english-histogram.bin"));
+    std::vector<SkateTexture> textures;
+    std::map<std::string, AptFontBinding> fonts;
+    std::map<std::string, std::shared_ptr<AptMovieContext>> cache;
+    const auto load = [&](const char* name) { return movie(authored, std::string("source/screens/hud2/") + name, textures, fonts, &loc, cache); };
+    const auto label = [](const auto& screen, const std::string& path) { const auto* field = screen.player()->root().find(path); return field ? field->text() : std::u16string(u"?"); };
+    const auto up = [](const auto& screen, const std::string& path) { const auto* clip = screen.player()->root().find(path); return clip && clip->visible(); };
+    const auto run = [](auto& screen, double seconds) { for (double t = 0; t < seconds; t += 1. / 60.) screen.update(1. / 60.); };
+    {
+        HudCentralScreen central(load("hudcentral"));
+        const AptTextureBinding picture{999, 64, 64};
+        std::vector<std::string> pictures;
+        central.textures = [&](std::string_view name) { pictures.emplace_back(name); return &picture; };
+        central.team_logo = [](int team, const std::string& name) { return "logo " + std::to_string(team) + ' ' + name; };
+        const auto drawn = [&] {
+            std::vector<skate3::render::UiVertex> v;
+            std::vector<skate3::render::UiBatch> b;
+            central.render(v, b);
+            return std::any_of(v.begin(), v.end(), [](const auto& vertex) { return vertex.colour[3] > .01f; });
+        };
+        const std::string line = ".mcText2.mcTextStringWhite.labelText", plain = "mcMessageText", modified = "mcModifiedMessage", banner = "mCelebratory";
+        central.show({"ID_CONTEST_WRONG_TYPE", 0, "kAUDIOHOOK_DEFAULT"}, false);
+        central.show_modified({"#Too far", 1}, false);
+        run(central, .5);
+        require(up(central, plain) && label(central, plain + line) == u"Wrong Trick Type!" && up(central, modified) && label(central, modified + line) == u"Too far" &&
+                    central.sounds == std::vector<std::string>{"FE_SOUND_CENTRAL_MESSAGE_DEFAULT"},
+                "a plain and a modified message at once, with the plain one's sound");
+        central.hide();
+        run(central, 1.);
+        require(!up(central, plain) && up(central, modified), "the modified message stays 3 s");
+        run(central, 3.);
+        require(!up(central, modified), "and goes by itself");
+        central.show_modified({"#Your turn", 0}, true);
+        run(central, 5.);
+        require(up(central, modified), "a modified message that is to stay");
+        central.clear_modified();
+        run(central, 1.);
+        require(!up(central, modified), "until it is cleared");
+        central.show({"ID_LEADERBOARD_NEW_PERSONAL_BEST", 2, "kAUDIOHOOK_OWNED"}, false);
+        run(central, .5);
+        require(up(central, banner) && !up(central, plain) && label(central, banner + ".mTextMain.labelText") == u"New Personal Best" && central.sounds.back() == "FE_SOUND_OWNED_DOM_MESSAGE", "green: the celebratory banner");
+        central.hide_all();
+        run(central, 1.);
+        require(!up(central, banner), "a front-end screen clears it");
+        for (int kind = 0; kind < 3; ++kind)
+            for (int team = 0; team < 2; ++team) {
+                const std::string clip = kind == 0 ? "mTeamMessage" : kind == 1 ? "mTeamAssignment" : "mTeamWinning", mine = team == 0 ? ".mRed" : ".mBlue";
+                central.sounds.clear();
+                central.show_team({"#You are on Ours", team}, kind, "Ours");
+                run(central, 1.);
+                require(drawn() && up(central, clip + mine) && !up(central, clip + (team == 0 ? ".mBlue" : ".mRed")) && label(central, clip + mine + ".mMessage.labelText") == u"You are on Ours" &&
+                            central.sounds.empty() && pictures.back() == "logo " + std::to_string(team) + " Ours",
+                        (clip + mine + " is the team's banner").c_str());
+                run(central, 4.);
+                require(!drawn(), (clip + mine + " goes by itself").c_str());
+            }
+        for (const auto& m : central.missing()) std::cout << "  hudcentral native not answered: " << m << '\n';
+        require(central.missing().empty(), "the messages' natives are answered");
+    }
+}
+
 void test_challenge_map_flow() {
     const std::filesystem::path ui = SKATE3_RETAIL_UI_DIR, image = SKATE3_TU3_IMAGE;
     const auto authored = ui / "authored";
@@ -487,5 +557,6 @@ unsigned run_crossbar_tests() {
     test_save_icon();
     test_challenge_map_flow();
     test_cutscene_overlays();
+    test_challenge_hud();
     return checks;
 }

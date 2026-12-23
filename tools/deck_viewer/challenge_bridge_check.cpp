@@ -584,7 +584,7 @@ int main(int argc, char** argv) try {
         }
         while (const auto central = bridge.take_central()) {
             ++centrals;
-            std::cout << "CHALLENGE_BRIDGE [" << frame << "] central message " << central->key << " colour " << central->colour << " audio " << central->audio << (central->modified ? " (modified)" : "") << '\n';
+            std::cout << "CHALLENGE_BRIDGE [" << frame << "] central message " << central->key << " colour " << central->colour << " audio " << central->audio << (central->modified ? central->key.empty() ? " (modified, cleared)" : " (modified)" : central->team >= 0 ? " (team banner)" : "") << '\n';
         }
         for (const auto& line : bridge.take_speech_requests()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] character " << line.character << " says line " << line.id << '\n';
         if (const auto dialog = bridge.take_end_dialog()) {

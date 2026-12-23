@@ -34,14 +34,46 @@ void HudCentralScreen::hide() {
     state(5);
     showing_ = false;
 }
+void HudCentralScreen::show_modified(HudCentralMessage message, bool stay) {
+    modified_ = std::move(message);
+    modified_left_ = 3.;
+    stay_ = stay;
+    state(1);
+    state(10);
+}
+void HudCentralScreen::clear_modified() {
+    modified_left_ = 0.;
+    stay_ = false;
+    state(88);
+}
+void HudCentralScreen::show_team(HudCentralMessage message, int kind, std::string team_name) {
+    team_ = std::move(message);
+    team_name_ = std::move(team_name);
+    team_left_ = 2.;
+    state(1);
+    state(kind == 0 ? 13 : kind == 1 ? 15 : 16);
+}
+void HudCentralScreen::age(double seconds) {
+    if (modified_left_ > 0. && !stay_ && (modified_left_ -= seconds) <= 0.) state(11);
+    if (team_left_ > 0. && (team_left_ -= seconds) <= 0.) state(14);
+}
+void HudCentralScreen::hide_all() {
+    hide();
+    age(3.);
+}
 void HudCentralScreen::update(double seconds) {
     const auto step = std::max(1u, player_->milliseconds_per_frame()) / 1000.;
     clock_ += std::max(0., seconds);
+    age(std::max(0., seconds));
     for (int n = 0; clock_ >= step && n < 16; ++n) { clock_ -= step; player_->advance(); }
+}
+const AptTextureBinding* HudCentralScreen::image_texture(std::string_view name) const {
+    const auto it = images_.find(name);
+    return it == images_.end() ? nullptr : it->second;
 }
 void HudCentralScreen::render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const { player_->render(v, b); }
 AptValue HudCentralScreen::global(std::string_view name) {
-    for (const char* object : {"ScreenManager", "HUDComponents", "Audio", "Mission", "FELanguage"}) if (name == object) return AptValue::path("_global." + std::string(name));
+    for (const char* object : {"ScreenManager", "HUDComponents", "Audio", "Mission", "FELanguage", "Game"}) if (name == object) return AptValue::path("_global." + std::string(name));
     if (name == "Screen_EdgeOffset") return AptValue::of(apt_hud_edge_offset());
     if (name.starts_with("FE_SOUND_")) return AptValue::of(std::string(name)); // the cue name, as challenge_map.cpp (INFERRED)
     return {};
@@ -59,15 +91,28 @@ AptValue HudCentralScreen::invoke(const AptValue& object, std::string_view metho
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.HUDComponents") {
-        if (method == "Central_GetMessageData" || method == "Central_GetModifiedMessageData")
-            return AptValue::of(AptScript::make_array({AptValue::of(message_.text), AptValue::of(message_.colour)}));
+        const auto data = [](const HudCentralMessage& m) { return AptValue::of(AptScript::make_array({AptValue::of(m.text), AptValue::of(m.colour), AptValue::of(0), AptValue::of(0)})); };
+        if (method == "Central_GetMessageData") return data(message_);
+        if (method == "Central_GetModifiedMessageData") return data(modified_);
+        if (method == "Central_GetTeamMessageData") return data(team_);
         if (method == "Central_GetAudioHook") { // the movie's own constant, so the comparison in ShowMessage matches
             const auto cls = player_->global_member("hudcentral");
             if (cls.object) if (const auto i = cls.object->props.find(message_.audio_hook); i != cls.object->props.end()) return i->second;
             return {};
         }
     }
-    if (object.text == "_global.Audio" && method == "PlaySound") { if (!args.empty()) sounds.push_back(args[0].to_string()); return {}; }
+    if (object.text == "_global.Audio") { if (method == "PlaySound" && !args.empty()) sounds.push_back(args[0].to_string()); return {}; } // (PlayGenCentralMsge: nothing in TU3 either)
+    if (object.text == "_global.Mission" && method == "GetTeamInfo") return {}; // (ShowTeamMessage takes it and never reads it)
+    if (object.text == "_global.Game") { // controls/image_renderer: a team's logo in one of the movie's image slots
+        const auto slot = [&](std::size_t i) { return i < args.size() ? AptScript::number_to_string(args[i].to_number()) : std::string(); };
+        if (method == "ImageRenderer_ReserveNextFreeIndex") return AptValue::of(next_image_++);
+        if (method == "ImageRenderer_Unload") { images_.erase(slot(0)); return {}; }
+        if (method == "ImageRenderer_LoadTeamLogo" && args.size() > 1) {
+            const auto name = team_logo ? team_logo(static_cast<int>(args[0].number), team_name_) : std::string();
+            images_[slot(1)] = textures && !name.empty() ? textures(name) : nullptr;
+            return {};
+        }
+    }
     missing_.insert(object.text + "." + std::string(method));
     return {};
 }

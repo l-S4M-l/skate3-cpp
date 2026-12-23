@@ -3,17 +3,21 @@
 #include "skate3/assets/apt_renderer.hpp"
 #include "skate3/assets/pause_submenus.hpp"
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
 
 namespace skate3::assets {
-// The original hud2/hudcentral movie (central messages: challenge complete / failed, celebratory banners). The host
-// publishes a message; this class answers the movie's HUDComponents.Central_* calls and drives SetState. States and
-// the message data layout are read from the movie bytecode (private/hud-data/actions/..._hudcentral.txt, research/FTL_LEADER.md):
-// SetState(4) ShowMessage(mcMessageText, Central_GetMessageData(), "center", true, Central_GetAudioHook());
-// SetState(17) ShowCelebratory(Central_GetMessageData(), Central_GetAudioHook()); SetState(5) hides both.
-// Message data: [0] text (an ID_ key or "#" literal), [1] colour (0 off-white, 1 red, 2 = celebratory banner).
+// The original hud2/hudcentral movie (central messages: a script's lines, the celebratory banner, the team banners). The host
+// publishes a message; this class answers the movie's HUDComponents.Central_* calls and drives SetState. States and the message
+// data layout are read from the movie bytecode (private/hud-data/actions/..._hudcentral.txt, research/FTL_LEADER.md), who sends
+// them and for how long from TU3's component (82663F38..826643C0, update 82664550; research/CAREER_STORY.md section 54):
+// SetState(4) ShowMessage(mcMessageText, Central_GetMessageData(), "center", true, Central_GetAudioHook()), 5 hides it.
+// SetState(10) ShowMessage(mcModifiedMessage, Central_GetModifiedMessageData(), ..., kAUDIOHOOK_NONE), 11 and 88 hide it.
+// SetState(13 / 15 / 16) ShowTeamMessage / ShowTeamCelebratory(Central_GetTeamMessageData(), ..., kAUDIOHOOK_NONE): silent; 14 hides 13's.
+// Message data: [0] text (an ID_ key or "#" literal), [1] colour (0 off-white, 1 red, 2 = the celebratory banner; a team message:
+// 0 the red team, 1 the blue one), [2] / [3] the banner's offset right and down.
 struct HudCentralMessage {
     std::string text;            // localisation key, or "#literal"
     int colour = 0;
@@ -26,21 +30,35 @@ public:
     void show(HudCentralMessage, bool celebratory); // SetState(17) when celebratory, else SetState(4)
     void hide();                                     // SetState(5)
     bool showing() const { return showing_; }
+    // HUD2.ShowModifiedCentralMessage: a second line in its own place, gone after 3 s, or when it is cleared if it is to `stay`
+    void show_modified(HudCentralMessage, bool stay);
+    void clear_modified();
+    // HUD2.ShowTeamCentralMessage: a banner in the team's colour with its logo, for 2 s; `kind` HUD2.eTeamMessageType
+    void show_team(HudCentralMessage, int kind, std::string team_name);
+    void hide_all();                                 // a front-end screen comes up over the HUD
+    std::function<std::string(int team, const std::string& name)> team_logo; // the picture of a team's logo, for `textures`
+    std::function<const AptTextureBinding*(std::string_view)> textures;
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     AptPlayer* player() const { return player_.get(); }
     const std::set<std::string>& missing() const { return missing_; }
     std::vector<std::string> sounds;                 // Audio.PlaySound names the movie asked for, drained by the host
+    const AptTextureBinding* image_texture(std::string_view) const override;
     AptValue global(std::string_view) override;
     AptValue get(const AptValue&, std::string_view) override;
     AptValue invoke(const AptValue&, std::string_view, std::span<const AptValue>) override;
 private:
     void state(int);
+    void age(double seconds);
     std::shared_ptr<const AptMovieContext> movie_;
     std::unique_ptr<AptPlayer> player_;
     AptValue screen_;
-    HudCentralMessage message_;
-    bool showing_{};
+    HudCentralMessage message_, modified_, team_;
+    std::string team_name_;
+    double modified_left_{}, team_left_{};           // seconds; 0: not shown
+    bool showing_{}, stay_{};
+    int next_image_{};
+    std::map<std::string, const AptTextureBinding*, std::less<>> images_; // the logo in each of the movie's image slots
     double clock_{};
     std::set<std::string> missing_;
 };
