@@ -13301,6 +13301,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if((rt&&!rt_held)||action=="photo_next")in=assets::FeInput::tab_next;
                             else if((lt&&!lt_held)||action=="photo_previous")in=assets::FeInput::tab_previous;}
                         rt_held=rt;lt_held=lt;}
+                    { // ==== career story ==== the question before a Retry: No / Yes with the D-pad or the left stick past half way (as Party Play's)
+                        static int stick_held=0;
+                        const int stick=pad_state.Gamepad.sThumbLY>16383?1:pad_state.Gamepad.sThumbLY<-16384?-1:0;
+                        if(!in&&menu->end_popup_active()){
+                            if(edge(XINPUT_GAMEPAD_DPAD_UP)||(stick>0&&stick_held<=0)||action=="up")in=assets::FeInput::up;
+                            else if(edge(XINPUT_GAMEPAD_DPAD_DOWN)||(stick<0&&stick_held>=0)||action=="down")in=assets::FeInput::down;}
+                        stick_held=stick;}
+                    if(!menu->end_popup_active()&&(edge(XINPUT_GAMEPAD_Y)||action=="photo_edit"))menu->edit_magazine_photo();
                     if(menu->photo_index()&&!menu->magazine_open()&&!menu->magazine_waiting()){ // ==== career story ==== the picker's picture effects on the held scene (the hints the movie shows):
                         // D-pad up / down brightness, LB / RB saturation, D-pad left / right contrast (the Replay Editor's contrast value,
                         // 0 = as shot: INFERRED neutral). HOST step sizes (INFERRED); depth of field (X) is NOT done.
@@ -13347,7 +13355,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             for(auto& photo_angle:photo_turn)photo_angle=std::clamp(photo_angle,-30.f*degree,30.f*degree);
                             photo_lens=std::clamp(photo_lens,-10.f*degree,10.f*degree);}}
                     end_screen_buttons=end_pad;
-                    if(in){end_screen_input_consumed=true;if(const auto choice=menu->end_challenge_input(*in)){
+                    std::optional<assets::EndMissionOption> choice;
+                    if(in){end_screen_input_consumed=true;
+                        // ==== career story ==== a Retry of a won result asks first (EndChallengeOptions::OptionSelect 825F13F8; the magazine page
+                        // 8264EA88: popup 0xD9); No leaves the result up
+                        if(menu->end_popup_active()){if(menu->end_popup_input(*in).value_or(false)){menu->close_end_screens();choice=assets::EndMissionOption::Retry;}}
+                        else if(end_screen_lost||menu->end_option_for(*in)!=assets::EndMissionOption::Retry||!menu->open_end_popup("ID_REMATCH_CONFIRM_MESSAGE"))choice=menu->end_challenge_input(*in);}
+                    if(choice){
                         std::cout<<"MISSION_END_SCREEN choice "<<assets::end_mission_option_text(*choice)<<'\n';
                         bool graph_end=false; // ==== career story ==== the answer goes to the retail state graph (hudcontinue / hudretry)
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -13369,7 +13383,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(story_nis&&story_nis->challenge&&!story_nis->held&&story_nis->ending<0.)story_nis->ending=1.; // the results a celebration opened: their answer ends it (EndChallengeOptions::OnLeave 825F1020)
 #endif
                         end_screen_lost=false;
-                        end_screen_opened=false;central_completions=mission_host->presented_wins();central_failures=mission_host->failures();}}
+                        end_screen_opened=false;central_completions=mission_host->presented_wins();central_failures=mission_host->failures();}
                 }else end_screen_buttons=pad_state.Gamepad.wButtons;
                 if(continue_tail){
 #if defined(SKATE3_HAS_CHALLENGE)

@@ -376,7 +376,7 @@ public:
     // FrontEndState_MagazinePromo for a cover challenge). `state` = the page (the movie's SetState 0..6), -1 = the challenge
     // is no cover: the picker's A is the choice at once. With a page: A in the picker holds the choice, the host takes the
     // photo (take_magazine_capture -> a frame without UI -> the "photo:career" image), then show_magazine() swaps the
-    // picker for the page; the page's A / B are the picker's option slots 0 / 1.
+    // picker for the page; the page's A / B are the picker's option slots 0 / 1, its Y goes back to the picker (edit_magazine_photo).
     void set_magazine_page(int state){magazine_state_=state;}
     bool magazine_open()const{return end_magazine_&&end_magazine_->is_open();}
     bool magazine_waiting()const{return magazine_wait_;}
@@ -391,6 +391,10 @@ public:
         end_magazine_->setup(photo_slots_,photo_won_,false);end_magazine_->open();
         queue_fe_sound(0x93A305B8u); // the page appears (FrontEndState_MagazinePromo update 8264E778, phase 2 -> 3)
         std::cout<<"MISSION_END_SCREEN magazine page "<<magazine_state_<<std::endl;}
+    void edit_magazine_photo(){ // the page's Y (8264EA88 -> 8264E9E8): the picker again, as it was left
+        if(!end_magazine_||!end_magazine_->ready()||!end_photo_)return;
+        end_magazine_->close();end_photo_->open();queue_fe_sound(0xC23E714Fu);
+        std::cout<<"MISSION_END_SCREEN the photo again"<<std::endl;}
     // ==== career chain ==== the rewards overlay (screens/unlock/unlockoverlay, FERewardSummary) after the result screen's Continue.
     bool open_reward_summary(const assets::RewardSummaryModel& model){if(!reward_summary_)return false;reward_summary_->setup(model);reward_summary_->open();return true;}
     bool reward_summary_active()const{return reward_summary_&&reward_summary_->is_open();}
@@ -503,10 +507,9 @@ public:
     std::optional<assets::EndMissionOption> end_challenge_input(assets::FeInput input){
         auto* screen=open_end_screen();if(!screen)return std::nullopt;
         if(magazine_wait_)return std::nullopt; // the photo is being taken: the picker takes nothing more
-        if(screen==end_magazine_.get()){ // FrontEndState_MagazinePromo input 8264EA88: A 0xEA167A71, B 0x4CC8B818
-            if(input==assets::FeInput::select)queue_fe_sound(0xEA167A71u);else if(input==assets::FeInput::back)queue_fe_sound(0x4CC8B818u);}
+        if(screen==end_magazine_.get()&&input==assets::FeInput::select)queue_fe_sound(0xEA167A71u); // FrontEndState_MagazinePromo input 8264EA88
         if(screen->input(input)){
-            if(screen==end_photo_.get()&&end_photo_->photo_confirmed()&&magazine_state_>=0&&end_magazine_&&career_photo_slot_){
+            if(screen==end_photo_.get()&&magazine_state_>=0&&end_magazine_&&career_photo_slot_){
                 (void)screen->take_choice();magazine_wait_=true;magazine_capture_=true;return std::nullopt;} // the page first
             screen->close();return screen->take_choice();}
         return std::nullopt;}
@@ -527,6 +530,7 @@ public:
         end_popup_->chosen=[this](int i){end_popup_answer_=i==1;};
         end_popup_->cancelled=[this]{end_popup_answer_=false;};
         if(end_popup_->is_open())end_popup_->close();
+        if(magazine_open())queue_fe_sound(0x4CC8B818u); // (the magazine page's B, 8264EA88)
         end_popup_->open();std::cout<<"END_POPUP "<<end_popup_->description_id<<'\n';return true;}
     bool end_popup_active()const{return end_popup_&&end_popup_->is_open()&&!end_popup_answer_;}
     // A pad input for the popup; the answer (true = Yes) once it closes.

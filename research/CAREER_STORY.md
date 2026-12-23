@@ -1101,7 +1101,8 @@ What TU3 does (RECOVERED unless marked):
   anchor ((x, y) = top left of the line), the size (w = h = text height) and the pivot ((x, y)) are INFERRED; in the
   runs the names land inside the caption bands of the page art, tilted like the bands.
 - The movie loads the picture with `MagazinePromo.GetPhotoMemcardAsset()` and shows button help Y Edit / B Retry /
-  A Continue. Offline input: A and Y finish, B opens a confirm popup (217) and then retries.
+  A Continue. Offline input (8264EA88): A finishes, Y goes back to the picker, B opens a confirm popup (217) and then retries.
+  The picker itself (input 82617458) has no B: a photo is retried from its page only.
 
 The cover list, read from db.big (`skate3_magazine_check <data dir>`): 29 challenges.
 
@@ -1131,8 +1132,7 @@ The port:
   then swaps it for the page (`set_magazine_page`, `take_magazine_capture`, `show_magazine`); the picture is the FE
   image `photo:career`. The held photo scene stays behind the page. The port renders widescreen: pages 4 and 6.
 - Sounds: page shown 0x93A305B8, A 0xEA167A71, B 0x4CC8B818 (the state's own).
-- Differences left: B retries at once (no confirm popup 217); Y (Edit) does nothing; the saved career photo
-  (a JPEG of the composite in the profile) is not written.
+- Differences left: the saved career photo (a JPEG of the composite in the profile) is not written.
 
 Checked:
 
@@ -1863,6 +1863,9 @@ blur and without the presentation lock (the graph takes that with the answer). F
 round until the player answers. `FrontEndState_EndChallengeOptions::OnLeave` 825F1020 then ends the scene by force (`SkipNIS(true)`), 1 s to
 black while it still plays, and the answer goes to the graph. A celebration without the overlay (`Online_Celeb_03` in street_indu_03)
 ends by itself, and with it the contest. No contest and no race shows the OWNED crest: `HUD2.Show(OwnedItHUD)` is in the objectives graphs only.
+
+**A Retry of a won result asks first**: popup 0xD9 (WARNING / ID_REMATCH_CONFIRM_MESSAGE / No, Yes), `OptionSelect` 825F13F8 and the magazine
+page's B (section 37). A lost one does not.
 
 **Stands** (`ICEUserChannelFreeze::FireEvent` 8267F168). Tokens 1 and 3: the scene stands for the frames / 30 s (`dom_intro`, `dom_intro_01`,
 `Goofy_vs_Regular`: 1 s at 3.22 s and 6.07 s, `highlight_generic_killed`); 2: until it is ended; 4 / 5 the photos; 7: back to that time, each
