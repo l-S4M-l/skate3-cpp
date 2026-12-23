@@ -445,6 +445,8 @@ void test_challenge_hud() {
         require(!countdown.follow(4, 2.5f) && countdown.follow(4, 2.f) && countdown.follow(4, 1.f), "2, 1");
         cues();
         require(countdown.follow(4, std::nullopt) && cues() == std::vector<std::string>{"FE_SOUND_CHALLENGE_COUNT_GO"}, "GO when the timer is over");
+        const auto* number = countdown.player()->root().find("mcCountdownText.mcNumber");
+        require(number && number->current_frame() == 30, "the picture says GO in English");
         require(!countdown.follow(4, std::nullopt) && !countdown.follow(5, 0.f) && !countdown.follow(5, std::nullopt), "a countdown of no seconds shows nothing");
         require(countdown.follow(6, 1.f) && countdown.missing().empty(), "the next countdown");
     }

@@ -23,6 +23,7 @@ public:
     bool follow(std::optional<int> timer, std::optional<float> left);
     void hide();           // HideCountdown
     bool showing() const { return shown_; }
+    AptPlayer* player() const { return player_.get(); }
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     std::vector<std::string> sounds; // Audio.PlaySound cues for the host

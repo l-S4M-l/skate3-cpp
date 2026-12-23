@@ -1934,7 +1934,8 @@ Spot in". (The user's retail clip of ftl_univ_03, 2026-11-16: "10", then "09", b
 **The 3-2-1-GO** (component 4, `HUD2.StartCountdown(name, timer)` 82850468; movie `hud2/hudcountdown`; 82664AB0, 82664990). The same whole seconds; each new one
 is a ShowCountdown with its sound, 0 = GO, and after that the timer is not followed any more. A countdown that starts at 0 shows nothing (PrefilmTime 0:
 films, photos, lessons, Follow the Leader; the same clip shows none). 3 s: contests, 1-Ups, story Hall of Meats, Own the Lot; 1 s: the anywhere films
-and photos. Races have none (Include321 false).
+and photos. Races have none (Include321 false). GO is one picture per language: at 0 the movie goes to the frame labelled `FELanguage.GetLanguage()`
+("English", "French", ...: 825AA7F0, capital first letter). The port's lower-case name found no frame, so the "1" stayed (fixed 2026-12-23).
 
 **The race manager** (`cChallengeRaceManager`, `Race.StartRaceStats(start, heat, show the Killed It time, indicator group)` 82856708 -> 8255FDF0). A leg is
 the point it starts at, then the centres of its `SplitTimeTriggers`; the next one starts where it ends. Every tick (82560170):
