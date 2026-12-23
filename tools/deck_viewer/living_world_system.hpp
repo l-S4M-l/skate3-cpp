@@ -608,6 +608,17 @@ public:
         std::cout << "CHALLENGE_RIDER " << rider << " " << a->model.stem().string() << " on " << a->rider_route.size() << " path(s)" << std::endl;
         return true;
     }
+    // ==== career story ==== challenge rider `rider` plays in a cutscene (TU3 SceneCharacterManager::InstanceCharacter 8282C9A0 borrows the
+    // skater's own presentation entity): the model instances of his body and his board, posed by the scene until return_riders(). One
+    // who is not out riding is lent as `model`, his own character.
+    std::optional<std::array<std::size_t, 2>> lend_rider(int rider, const std::filesystem::path& model) {
+        AiSlot* a = rider_slot(rider);
+        if (!a) for (auto& slot : ais_) if (slot.spare_leader && slot.rider == 0 && !slot.lent && slot.model == model) { a = &slot; break; }
+        if (!a || a->lent || !a->actor.attachment) return std::nullopt;
+        a->lent = true;
+        return std::array{a->actor.instance, a->actor.attachment->instance};
+    }
+    void return_riders(std::optional<std::size_t> body = std::nullopt) { for (auto& a : ais_) if (!body || a.actor.instance == *body) a.lent = false; }
     bool rider_active(int rider) const { const auto* a = rider_slot(rider); return a && a->active; }
     void pin_rider(int rider, bool pinned) { if (auto* a = rider_slot(rider); a && a->active) a->pinned = pinned; }
     std::optional<std::array<float, 3>> rider_position(int rider) const {
@@ -683,6 +694,14 @@ public:
         signups_.push_back(std::move(c));
     }
     std::size_t signup_characters() const { return signups_.size(); }
+    // Who a photo challenge's picture leaves out (827F9D40): the photographers, and in a sequence photo every skater but the player.
+    bool out_of_photo(std::size_t instance, bool sequence) const {
+        for (const auto& c : signups_)
+            if (c.actor.instance == instance) return c.entity == "attiba_jefferson" || c.entity == "michael_burnette";
+        return sequence && std::any_of(ais_.begin(), ais_.end(), [&](const AiSlot& a) {
+            return a.actor.instance == instance || (a.actor.attachment && a.actor.attachment->instance == instance);
+        });
+    }
     // ==== career story ==== the people a challenge's world script puts somewhere (RECOVERED: Pedestrian.Spawn 828A57B8, the behaviour
     // WorldScripting 826A8B88; research/PRESENTATION_DIRECTOR.md 5): ordinary pedestrians who stand where they were put instead of
     // wandering. HOST: each needs a slot loaded with the district. Call add_scripted_pedestrian before models() / bind().
@@ -718,10 +737,10 @@ public:
             if (const auto& p = peds_[i]; p.scripted && p.active && p.by_player && (p.mode == Mode::fall || p.mode == Mode::down)) out.push_back(static_cast<std::uint32_t>(i) + 1);
         return out;
     }
-    // ==== career story ==== the ambient pedestrians are not drawn while a story cutscene plays (user's retail call 2026-11-20:
-    // "peds should disappear in cutscenes"); they keep walking underneath. HOST rule (TU3's NIS-time population state not traced).
-    // Returns true when the state changed (pose again so it shows at once).
-    bool set_pedestrians_hidden(bool hidden) { const bool changed = peds_hidden_ != hidden; peds_hidden_ = hidden; return changed; }
+    // ==== career story ==== a cutscene shows its own cast alone: pedestrians, cars, sign-up characters and skaters are not drawn (TU3
+    // RenderMan::UpdateVisibleTypes 827FFE30; user's retail call 2026-11-20: "peds should disappear in cutscenes"). They keep moving
+    // underneath. Returns true when the state changed (pose again so it shows at once).
+    bool set_population_hidden(bool hidden) { const bool changed = population_hidden_ != hidden; population_hidden_ = hidden; return changed; }
     std::size_t signup_characters_shown() const { std::size_t n = 0; for (const auto& c : signups_) n += c.active ? 1 : 0; return n; }
     // One update. `available`: the challenge is available in the career (cChallengeCharacterManager::ReevaluateActivityPrereqs 82553DD0 keeps
     // the characters of activities whose prerequisites are met); `running`: the challenge being played ("" when none).
@@ -1072,7 +1091,7 @@ public:
         };
         std::vector<bool> prop_posed(tazers_.size(), false);
         for (const auto& p : peds_) {
-            const float o = p.active && !peds_hidden_ ? opacity(p.look, p.actor.world) : 0.f;
+            const float o = p.active && !population_hidden_ ? opacity(p.look, p.actor.world) : 0.f;
             note("pedestrian", p.recipe, p.shown, o, p.actor.world, p.active, p.gone);
             // SceneRenderView::UpdateEntityLOD 827E1D60 / PresentationEntity::UpdateLOD 8277E8C8 (research/RENDER_CULL_LOD.md 1.4):
             // the squared camera distance against renderview's character distances, then down to the first LOD with parts
@@ -1108,14 +1127,14 @@ public:
         }
         for (std::size_t k = 0; k < tazers_.size(); ++k) if (!prop_posed[k]) viewer.set_extra_actor_poses(tazers_[k].instance, std::vector<Mat4>{});
         for (const auto& c : cars_) {
-            const float o = c.active ? opacity(c.look, c.vehicle.world) : 0.f;
+            const float o = c.active && !population_hidden_ ? opacity(c.look, c.vehicle.world) : 0.f;
             note("vehicle", c.recipe, c.shown, o, c.vehicle.world, c.active, c.gone);
             viewer.set_extra_actor_poses(c.vehicle.instance, o > 0.f ? c.vehicle.palette() : std::vector<Mat4>{});
             viewer.set_extra_actor_look(c.vehicle.instance, c.look.red, c.look.blue, o);
         }
         for (const auto& c : signups_) {
             note("signup", c.entity, c.shown, c.active ? std::max(c.fade, 1e-3f) : 0.f, c.actor.world, c.active, "challenge unavailable / out of range");
-            viewer.set_extra_actor_poses(c.actor.instance, c.active && ped_bank_ ? c.actor.palette(*ped_bank_) : std::vector<Mat4>{});
+            viewer.set_extra_actor_poses(c.actor.instance, c.active && ped_bank_ && !population_hidden_ ? c.actor.palette(*ped_bank_) : std::vector<Mat4>{});
             viewer.set_extra_actor_look(c.actor.instance, {1.f, 0.f, 0.f}, {0.f, 0.f, 1.f}, c.active ? c.fade : 0.f);
         }
         // ==== cheat codes ==== miniskaters on the AI skaters: the pose pass 0x8278E270 on each one's local pose (scale lanes x the
@@ -1141,6 +1160,13 @@ public:
             }
         };
         for (const auto& a : ais_) {
+            if (population_hidden_) { // (a skater in the cutscene's cast is posed by the scene)
+                if (const auto slot = static_cast<std::size_t>(&a - ais_.data()); slot < ai_blend_.size()) ai_blend_[slot].valid = false;
+                if (a.lent) continue;
+                viewer.set_extra_actor_poses(a.actor.instance, std::vector<Mat4>{});
+                if (a.actor.attachment) viewer.set_extra_actor_poses(a.actor.attachment->instance, std::vector<Mat4>{});
+                continue;
+            }
             std::vector<Mat4> body, board;
             // ==== career story ==== the follow leader: his deck is drawn at the line's recorded orientation, so his feet are
             // put on THAT deck (npc_feet.hpp: retail's AI is a physical skater whose foot IK does this). leader_feet=off
@@ -1544,7 +1570,7 @@ private:
         return {};
     }
     std::vector<SignupSlot> signups_;
-    bool peds_hidden_ = false;
+    bool population_hidden_ = false;
     // ==== cheat codes ==== a livingworld_entity_takedown record and a livingworld_entities_chase row (load_chase_data)
     struct Takedown {
         std::string name, other;
@@ -1748,6 +1774,7 @@ private:
         int rider_tricks = 0; // a rider's tricks since his last landing (rider_landings_)
         std::size_t rider_link = 0;
         bool pinned = false;        // AI.PinAI after entering the authored FTL end volume
+        bool lent = false;          // in the cast of the cutscene on screen (lend_rider)
         // Actor opacity +0x74C: 0 from the Actor constructor 82590DC0, +dT a frame to 1 (UpdateSkaterOpacity 82594488).
         float fade = 1.f;
         std::string gone;
@@ -2702,7 +2729,7 @@ public:
     // collision body box with a 1.5 m margin on each axis; HOST box 0.6 x 1.8 x 0.6 m over the feet). The first one in reach.
     struct ShoveCandidate { std::size_t ped = 0; std::array<float, 3> position{}, velocity{}; };
     std::optional<ShoveCandidate> shove_target(const std::array<float, 3>& point) const {
-        if (peds_hidden_) return std::nullopt;
+        if (population_hidden_) return std::nullopt;
         std::size_t seen = 0;
         for (std::size_t i = 0; i < peds_.size() && seen < 6; ++i) {
             const auto& p = peds_[i];
@@ -2750,7 +2777,7 @@ public:
             auto& p = peds_[i];
             if (p.audio_state == p.audio_heard) continue;
             p.audio_heard = p.audio_state;
-            if (!p.active || peds_hidden_ || p.remove_in >= 0.f) continue;
+            if (!p.active || population_hidden_ || p.remove_in >= 0.f) continue;
             const auto at = head_of(p);
             const float dx = at[0] - listener[0], dy = at[1] - listener[1], dz = at[2] - listener[2];
             if (dx * dx + dy * dy + dz * dz > range * range) continue;
@@ -2763,7 +2790,7 @@ public:
         }
     }
     std::optional<std::array<float, 3>> ped_head(std::size_t ped) const {
-        if (ped >= peds_.size() || !peds_[ped].active || peds_hidden_) return std::nullopt;
+        if (ped >= peds_.size() || !peds_[ped].active || population_hidden_) return std::nullopt;
         return head_of(peds_[ped]);
     }
     // The voice of each pedestrian recipe: livingworld_models (its recipe text Hash_62F7C585686F3371, its eSk8Characters number
@@ -2806,7 +2833,7 @@ public:
     void chase_arrows(std::vector<ChaseArrow>& out) const {
         out.clear();
         for (const auto& p : peds_) {
-            if (!p.active || p.arrow == kArrowNone || p.remove_in >= 0.f || peds_hidden_) continue;
+            if (!p.active || p.arrow == kArrowNone || p.remove_in >= 0.f || population_hidden_) continue;
             out.push_back({{p.actor.world[12], p.actor.world[13] + 0.72f, p.actor.world[14]}, p.arrow});
             if (out.size() == 10) break;
         }

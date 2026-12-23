@@ -11,6 +11,7 @@
 #include "skate3/assets/pause_submenus.hpp"
 #include "skate3/assets/trick_guide.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -85,6 +86,18 @@ int main(int argc, char** argv) {
     for (const auto& [scene, shots, copies] : {std::tuple{"photo_generic_mid", 8u, 0u}, std::tuple{"photo_generic_seq_wide", 0u, 8u}}) {
         const auto take = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash(scene));
         if (take.empty() || take[0].photo_marks.size() != shots || take[0].copy_marks.size() != copies) fail(std::string(scene) + ": flashes");
+    }
+    // a contest's opening stands for a second under each team's card, in all of its takes; a celebration opens the results and loops
+    {
+        const auto shows = [](const trick_guide::CameraTrack& take, int id) { return std::ranges::any_of(take.overlays, [&](const auto& o) { return o.second == id; }); };
+        const auto opening = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("dom_intro"));
+        if (opening.size() != 4) fail("dom_intro: " + std::to_string(opening.size()) + " takes");
+        for (const auto& take : opening)
+            if (take.stands.size() != 2 || take.jump || !near(take.stands[0][0], 3.22, 0.01) || !near(take.stands[1][0], 6.07, 0.01) || !near(take.stands[0][1], 1., 1e-6) ||
+                !near(take.stands[1][1], 1., 1e-6) || !shows(take, 20) || !shows(take, 21)) fail("dom_intro: stands and team cards");
+        const auto won = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("Win_Med_2_SurprisedWin"));
+        if (won.empty() || !won[0].stands.empty() || !won[0].jump || !near((*won[0].jump)[0], 26.79, 0.01) || !near((*won[0].jump)[1], 410. / 30., 1e-6) || !shows(won[0], 17))
+            fail("Win_Med_2_SurprisedWin: results and loop");
     }
 
     // the clips' entries

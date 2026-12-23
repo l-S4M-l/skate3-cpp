@@ -228,6 +228,10 @@ public:
         return out;
     }
     std::optional<EndDialog> take_end_dialog() { return std::exchange(end_dialog_, std::nullopt); }
+    // ==== career story ==== a win celebration's overlay OpenResultsScreen (FrontEndState_NIS::SetState 825EFFD8, id 17): the results the
+    // graph has stored open over the scene, as won. Their answer ends the scene (EndChallengeOptions::OnLeave 825F1020).
+    void open_scene_results() { if (running_) open_results(true, false); }
+    const std::array<std::string, 2>& team_names() const { return team_names_; } // the player's team, the other one
     // Personal bests the graph stored since the last call (ChallengeStatus.SetHighScore).
     std::vector<std::pair<std::string, float>> take_high_scores() { return std::exchange(high_scores_, {}); }
     // The challenge ended through the graph's `complete` state since the last call: 1 Owned, 2 Killed, 0 Abandoned
@@ -281,11 +285,15 @@ public:
         if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); place_ai(r, integer(r, 0)); return; } // (his id is the slot)
         if (n == "NIS.EnterNISUsingDefinition" && presents_nis) {
             Nis nis{-1, text(r, 0)};
+            nis.players = nis_players_;
+            nis.skippable = boolean(r, 3);
             if (r.args.size() >= 11) nis.place = {real(r, 5), real(r, 6), real(r, 7), real(r, 8), real(r, 9), real(r, 10)};
             nis_queue_.push_back(std::move(nis));
             return;
         }
         if (n == "NIS.KillNIS" && presents_nis) return stop_scenes();
+        if (n == "NIS.ResetNISPlayerIndexes") { nis_players_.clear(); return; }
+        if (n == "NIS.SubmitNISPlayerIndex") { nis_players_.push_back(integer(r, 0)); return; }
         // ==== career story ==== a challenge voice line (Managers: every ChallengeSpeech native ends here): character, id, param
         // ==== career story ==== Trigger.ResetTriggerVolumeState(volume): the volume forgets who is inside, so a skater who
         // already stands in it enters it again on the next test (contest_shared run_round calls it for every spot volume: a
@@ -583,35 +591,7 @@ public:
         }
         if (n == "HUD2.ShowChallengeFailedMessage") { centrals_.push_back({text(r, 0), 1, 1, false}); return; }
         if (n == "HUD2.ClearModifiedCentralMessage") { last_modified_.clear(); return; }
-        if (n == "FrontEnd.OpenContinueRetryDialog") {
-            EndDialog dialog;
-            dialog.won = boolean(r, 0);
-            dialog.killed = boolean(r, 1);
-            dialog.options = managers_.results().end_options;
-            dialog.title = managers_.results().title;
-            // A contest's round results (first slot Next 13) are not the challenge's result: no win / loss presentation yet.
-            // ==== career story ==== a team contest's round dialog has Continue (0) first: it is the round's while the
-            // script has not set Results_SetIsFinalResults(true).
-            const bool team_round = !teams_.empty() && results_round_active_ && !results_is_final_;
-            const bool intermediate = team_round || (!dialog.options.empty() && dialog.options.front() == 13);
-            if (!intermediate && dialog.won && !won_presented_) { // a family without the Owned It / Killed It HUD
-                won_presented_ = true;
-                killed_presented_ = dialog.killed;
-                host_.graph_won(dialog.killed);
-            }
-            if (!intermediate && !dialog.won && !lost_reported_) {
-                lost_reported_ = true;
-                host_.graph_failed(last_modified_);
-            }
-            // HOST: the round results table is not ported, and the script opens this dialog with `true` after every round. The
-            // banner of the stand-in end screen then says whether the player leads the round (the leaderboard HUD's ranks).
-            if (intermediate && board_.contains(0)) {
-                const int mine = board_.at(0).rank;
-                dialog.won = std::none_of(board_.begin(), board_.end(), [&](const auto& entry) { return entry.first != 0 && entry.second.rank < mine; });
-            }
-            end_dialog_ = std::move(dialog);
-            return;
-        }
+        if (n == "FrontEnd.OpenContinueRetryDialog") return open_results(boolean(r, 0), boolean(r, 1));
         if (n == "FrontEnd.OpenPhotoSelection") { // (count): the photo challenges' result screen (pick a shot; Continue / Retry as stored)
             // The picker (challenge/photoselect) carries the graph's slots: A = slot 0 (Continue), B = slot 1 (Retry).
             EndDialog dialog;
@@ -704,6 +684,7 @@ public:
         // ==== career story ==== team challenges: the save's team name; a skater's team (1 | 2); a string id's text as the
         // scripts expect it from Localize.ConvertText(key) with no format arguments ('#' + the text: they strip the '#')
         if (r.name == "Progression.GetTeamName" && !team_name.empty()) return challenge::Value{team_name};
+        if (r.name == "AI.GetIfSkaterIsRegularStance" && integer(r, 0) == 0 && regular_stance) return challenge::Value{*regular_stance}; // 8284B910
         if (r.name == "Online.GetTeam")
             if (const auto it = teams_.find(integer(r, 0)); it != teams_.end()) return challenge::Value{static_cast<float>(it->second + 1)};
         if (r.name == "Localize.ConvertText" && r.args.size() == 1 && localize)
@@ -780,8 +761,9 @@ public:
     int contest_run_type() const { return contest_run_type_; }
     bool presents_nis = false;
     // Who waits for it (a presentation event's ticket 1.., -1 the graph, a reel's -(1000 + id)), the scene, its LocationOverride (position
-    // x y z, direction x y z) when it has one, and the recorded frames, first and last, when it is a replay.
-    struct Nis { int who{}; std::string scene; std::optional<std::array<float, 6>> place{}; std::optional<std::array<int, 2>> frames{}; };
+    // x y z, direction x y z) when it has one, and the recorded frames, first and last, when it is a replay. `players`: the skaters the
+    // graph submitted for it (0 the player, -1 nobody): the scene's k-th cast entry, when it is a `dynamic` one, is the k-th of them.
+    struct Nis { int who{}; std::string scene; std::optional<std::array<float, 6>> place{}; std::optional<std::array<int, 2>> frames{}; std::vector<int> players{}; bool skippable = true; };
     // The game's recording: the number of its last frame (60 a second). Without it (the headless tools) the challenge's own frame.
     std::function<int()> last_recorded_frame;
     // The recorded frames a replay of the challenge still shows: every highlight's and those of the scenes in line.
@@ -901,6 +883,7 @@ private:
     float last_air_height_{}, last_air_distance_{};
     std::map<std::string, int> sequence_groups_; // lower-case trick group name -> tricks of the running / last sequence
     std::deque<Nis> nis_queue_; // the first one is on show while `nis_playing_`
+    std::vector<int> nis_players_; // NIS.SubmitNISPlayerIndex: the skaters for the next cutscene, in order
     int nis_ticket_ = 0;
     Hold hold_;
     std::vector<std::string> ui_sounds_;
@@ -1205,6 +1188,7 @@ public:
     // order (TeamData member records), and the game's string table for Localize.ConvertText (key -> text, UTF-8)
     std::string team_name;
     std::vector<std::string> teammate_names;
+    std::optional<bool> regular_stance; // the player's own stance (Goofy vs Regular picks the sides by it)
     std::function<std::optional<std::string>(const std::string& key)> localize;
     std::optional<assets::LeaderboardHudModel> leaderboard_model() const {
         if (!component_visible(kLeaderboardHud) || board_.empty()) return std::nullopt;
@@ -1618,6 +1602,34 @@ private:
         }
     }
 
+    void open_results(bool won, bool killed) { // the result screen, with the slots and tables the graph has stored
+        EndDialog dialog;
+        dialog.won = won;
+        dialog.killed = killed;
+        dialog.options = managers_.results().end_options;
+        dialog.title = managers_.results().title;
+        // A contest's round results (first slot Next 13) are not the challenge's result: no win / loss presentation yet.
+        // ==== career story ==== a team contest's round dialog has Continue (0) first: it is the round's while the
+        // script has not set Results_SetIsFinalResults(true).
+        const bool team_round = !teams_.empty() && results_round_active_ && !results_is_final_;
+        const bool intermediate = team_round || (!dialog.options.empty() && dialog.options.front() == 13);
+        if (!intermediate && dialog.won && !won_presented_) { // a family without the Owned It / Killed It HUD
+            won_presented_ = true;
+            killed_presented_ = dialog.killed;
+            host_.graph_won(dialog.killed);
+        }
+        if (!intermediate && !dialog.won && !lost_reported_) {
+            lost_reported_ = true;
+            host_.graph_failed(last_modified_);
+        }
+        // HOST: the round results table is not ported, and the script opens this dialog with `true` after every round. The
+        // banner of the stand-in end screen then says whether the player leads the round (the leaderboard HUD's ranks).
+        if (intermediate && board_.contains(0)) {
+            const int mine = board_.at(0).rank;
+            dialog.won = std::none_of(board_.begin(), board_.end(), [&](const auto& entry) { return entry.first != 0 && entry.second.rank < mine; });
+        }
+        end_dialog_ = std::move(dialog);
+    }
     void redo_props() { // RestartChallenge 8255E9E0
         if (const auto* mission = catalog_.find(id_); mission && mission->redo_props_on_restart) prop_operations_ = true;
     }

@@ -1616,15 +1616,31 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     // objective's. A round's indicators carry `objective` = kRoundIndicator + the round's number (1-based).
     std::vector<std::pair<std::vector<Indicator>, std::uint32_t>> indicator_lists;
     for (std::size_t index = 0; index < objectives.size(); ++index) indicator_lists.push_back({indicators(objectives[index]), static_cast<std::uint32_t>(index)});
-    if (const auto rounds = local_field(attrib_hash64("ContestRounds")); rounds && rounds.value->array) {
-        // (the round records are followed as the game's database does it, as the run-time bridge reads them)
-        const assets::ChallengeDb::Ref from{model.rows[static_cast<std::size_t>(rounds.owner)].db, &model.col(rounds.owner), model.vault_of(rounds.owner)};
+    // (the records an array field lists, followed as the game's database does it, as the run-time bridge reads them)
+    const auto listed = [&](const char* name) {
+        const auto f = local_field(attrib_hash64(name));
+        if (!f || !f.value->array) return std::vector<assets::ChallengeDb::Ref>{};
+        return model.cdb->follow_all({model.rows[static_cast<std::size_t>(f.owner)].db, &model.col(f.owner), model.vault_of(f.owner)}, *f.value);
+    };
+    {
         std::uint32_t number = 0;
-        for (const auto& record : model.cdb->follow_all(from, *rounds.value)) {
+        for (const auto& record : listed("ContestRounds")) {
             ++number;
             if (!record) { warn(m.id + ": contest round " + std::to_string(number) + " record not found; its indicators are not shown"); continue; }
             indicator_lists.push_back({indicators_in(model.cdb->field(record, k.visual_indicators)), missions::Mission::kRoundIndicator + number});
         }
+    }
+    // ==== career story ==== the cutscenes with characters: the introduction's presentation events (type 5: a pro's own challenge) and
+    // the winner's celebration, a contest's OutroNIS or, for a race, its heat's NISOutroDefinition (race_shared/outro_nis)
+    {
+        const auto add = [&](const std::string& scene) {
+            if (!scene.empty() && std::find(m.scenes.begin(), m.scenes.end(), scene) == m.scenes.end()) m.scenes.push_back(scene);
+        };
+        const auto named = [](const AttribValue* v) { return v && !v->array && v->raw.size() >= 4 ? heap_string(v->heap, be32(v->raw, 0)) : std::string(); };
+        for (const auto& event : events(local_field(attrib_hash64("IntroPresentationEvents")))) if (event.type == 5) add(event.arg1);
+        const auto heats = listed("RaceHeats");
+        for (const auto& heat : heats) if (heat) add(named(model.cdb->field(heat, "NISOutroDefinition")));
+        if (const auto outro = local_field(attrib_hash64("OutroNIS")); outro && heats.empty()) add(named(outro.value));
     }
     // ==== career story ==== the challenge's own VisualIndicators (a race's chevrons along its line: race_shared setup_heat adds
     // self.VisualIndicators[i] to its group, the graph's `self` field being the local data's, else the global data's)

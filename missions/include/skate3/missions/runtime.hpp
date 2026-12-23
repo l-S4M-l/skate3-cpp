@@ -153,6 +153,9 @@ struct Mission {
         std::vector<std::pair<std::uint64_t, std::array<float,16>>> splines;  // self.Model.Spline: a spline's id and the place where it starts
     };
     std::vector<WorldScript> world_scripts;
+    // The cutscenes with characters it can start, by scene name (run-time catalogue only): the ones of its introduction (a pro's own
+    // challenge) and the celebration of its win. The district loads their characters.
+    std::vector<std::string> scenes;
     std::uint32_t flow_type{0}, flow_count{1};
     // ==== career story ==== Own the Lot (run-time catalogue only, not serialized): a lot's OnlineFreeSkateActivities (the keys of
     // its activities' `challenges` records, the hash of their ids, in the lot's order) and an activity's parent lot (global

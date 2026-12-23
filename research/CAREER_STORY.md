@@ -615,16 +615,14 @@ Trace: session notes `tu3-celebration-scenes.md`.
   every actor are carried into the world by that frame. `dynamic` cast entry k is the k-th submitted character (standings
   order: entry 0 is the winner); entries past the submitted count are not shown; the entry's own name is unused. The crowd
   is 19-20 `livingworld` entries with their own offsets, orientations and start times. Black fade, skippable at once,
-  the end sends `cMsgNISChallengeNotify {1}` and the graph completes the contest without a dialog.
+  the end sends `cMsgNISChallengeNotify {1}` and the graph completes the contest without a dialog. (Corrected in section 53: the
+  graphs start it unskippable and the scene itself opens the results; without that overlay the end does complete the contest.)
 * In the game: `NIS.EnterNISUsingDefinition` hands the override to the game (`ChallengeBridge::nis_override`), `main.cpp`
   builds the frame (`career_story_scene_matrix`), carries a SPACE 3 take by it, and the PLAYER plays the winner's clip
   (the scene's first `dynamic` entry; the clip files' bind pose record is `SK83_TPOSE`). Seen (hidden run celeb1,
   `--play-movie nis:Sk3_Win_Med_3_Stoked`, which plays a celebration where the skater stands): the camera frames the
   winner's celebration; all 103 skin joints bound.
-* NOT YET: the other standings' skaters (TU3 spawns the contest opponents as visible AI skaters, the port scores them
-  as models; their names are `ai_characters` records, 24 distinct pros), the crowd, the entries' own offsets, the
-  immediate skip of scene type 27. `Win_Med_3_Stoked` / `Win_Med_2_Surprised` (race_indu_01 / 02) are not in the scene
-  directory at all (RECOVERED) and finish at once, as in retail data.
+* The other standings' skaters, the crowd and the races' celebrations (each heat's `NISOutroDefinition`): section 53.
 
 ## 25. The contest standings box and results table are the game's movies (2026-11-15)
 
@@ -655,8 +653,8 @@ Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's d
   player's row carries the profile name (the Team Management screen's player name).
 * WHOLE CONTEST in the game (hidden run contest1, `street_univ_01`, scripted scores and accepts): round intro fly-through,
   two rounds each ending on the results table, the win, the celebration `Sk3_Win_Med_3_Stoked` at the definition's
-  LocationOverride with the player as the winner, completion with the reward (board sales 10,000). HOST deviation seen:
-  after the celebration the host still opens its small Continue / Retry screen (TU3 completes without a dialog).
+  LocationOverride with the player as the winner, completion with the reward (board sales 10,000). (The results over the
+  celebration: section 53.)
 * INFERRED / HOST: the number grouping (commas), the no-variant text, `NumberToDistance` without a unit, the DPO distance
   text. NOT YET: the 1-Up result screen (24), the team result screen (35), Highlight Reel; paging from the round table to
   the final standings was not confirmed by eye.
@@ -1827,6 +1825,71 @@ holds pinned samples back when the recording goes on past them, main.cpp plays t
 this the picture was the last seconds before the reel whatever was pinned, reels in a given order were over at once, the reel after a
 Retry was stopped at its first frame (the graph's KillNIS for the end screen stayed pending), and the camera of the film, lot and Hall of
 Meat replays looked past the skater (eye and look were both carried by the eye's space).
-NOT ported: the thirty `FREEZE_CMD` marks of other scenes (a win celebration jumps back near its end and so plays on until it is skipped;
-`dom_intro` stands for a second), the random take of the 112 definitions with the flag at +5, the take's speed flag (+4, photo_indu_06),
-depth of field. HOST: the copies of a sequence wear what the skater wore when the district was loaded.
+NOT ported: the definition's speed flag (+4, photo_indu_06), depth of field. HOST: the copies of a sequence wear what the skater wore when
+the district was loaded.
+
+## 53. Cutscenes: who is in the picture, what is written over it, a won contest's results (2026-12-22, story audit)
+
+RECOVERED unless marked.
+
+**The overlays.** User channel 7 of a camera take (element 109, `CameraTrack::overlays`: start parameter, id). When the id changes and the
+scene is not standing, `ICEUserChannelOverlays::UpdateFrameBegin` 82675B68 sends cMsgNISFEEvent 4EB59F71, and `FrontEndState_NIS::SetState`
+825EFFD8 closes the screen that is up and opens the id's one, from the table its constructor 825EF748 fills. `OnLeave` 825EFEE0 closes the
+last one under the black.
+
+| id | screen | used by |
+|---|---|---|
+| 0 | nothing (closes) | |
+| 2-5 | `challenge/spotfound` (25), state 4 / 0 / 6 / 2 to open, 5 / 1 / 7 / 3 to close | id 2: every `ots_*_intro`, 5.5 s to its end |
+| 6-10 | none (-1) | |
+| 11, 47 | `hudComponents/phototreatment` (39), state 1 / 2 | the photos (section 46) |
+| 12, 14-16 | the Killed It screen, when one is set | |
+| 13 | `nis/filmoverlay` (124) | the films' replays |
+| 17 | the results: `PushState(4)` | the win celebrations, 0.2 to 0.7 s in |
+| 18 / 19 | `nis/gvrreg` (95) / `nis/gvrgoofy` (96) | `Goofy_vs_Regular` |
+| 20 / 21 | `nis/teamred` (119) / `nis/teamblue` (120) | `dom_intro`, `dom_intro_01`, 3.1 s and 5.8 s |
+| 22-24 | `nis/players_choice`, `nis/owned`, `nis/team_celebrate` (121-123) | nothing that is played |
+| 25-29 | `nis/billboard1` ... `5` (125-129) | `billboard_1` ... `5` |
+| 30-46, 48 | `nis/pros_titling` (130), state id - 29, Deerman 18 | the pro challenges' intros: the name card |
+
+All `nis/` movies take SetState(1) to come in and -1 to leave. A team card shows `Mission.GetTeamInfo(team)` 825BD218: the name and the motto
+of the team records at `dword_830670AC` + 456 x team (team 0 the player's), each behind a '#'. Nothing in the story writes a motto. The logo:
+`challenge_local_data` E10D67CDC096505D, two `challenge_team_logos` (825A5B20 / 82561D50); without the field, a random one of
+`logo_team_red_1..8` / `logo_team_blue_1..8`. The name card moves up when the subtitles are on (`Audio.HasSubtitles` 825A2D78).
+
+**The results over a celebration.** The contest's and the race's end states fill the results tables and options, then start the celebration
+with the standings' ids, unskippable (their fourth argument). The scene opens the results itself (overlay 17: won, opened by the NIS), without
+blur and without the presentation lock (the graph takes that with the answer). Freeze token 7 sends the take back before its end, so it goes
+round until the player answers. `FrontEndState_EndChallengeOptions::OnLeave` 825F1020 then ends the scene by force (`SkipNIS(true)`), 1 s to
+black while it still plays, and the answer goes to the graph. A celebration without the overlay (`Online_Celeb_03` in street_indu_03)
+ends by itself, and with it the contest. No contest and no race shows the OWNED crest: `HUD2.Show(OwnedItHUD)` is in the objectives graphs only.
+
+**Stands** (`ICEUserChannelFreeze::FireEvent` 8267F168). Tokens 1 and 3: the scene stands for the frames / 30 s (`dom_intro`, `dom_intro_01`,
+`Goofy_vs_Regular`: 1 s at 3.22 s and 6.07 s, `highlight_generic_killed`); 2: until it is ended; 4 / 5 the photos; 7: back to that time, each
+time it is reached (the celebrations, 11 to 27 s in).
+
+**The take.** Always the first: `RunBasicNISDefinition` 8285EE18 never reads the definition's RandomCameraTrack (+5, set in 112), and
+`ScenePlayer::SelectTrack` 82827A60 takes the scene's own number, 0 in all 503.
+
+**The pro challenges' intros.** 17 scenes of type 15 (`NN_ProChallenge_<pro>`), started by the first event (type 5, NIS) of the challenge's
+`IntroPresentationEvents`, not by its graph; A skips them after 2 s.
+
+**The cast** (`AddEntities` 82823F88). `dynamic` entry k (k counts the whole list) is the k-th id the graph submitted, as that skater looks;
+nobody when it is -1 or missing. `current_player` is the live skater. Everybody else is loaded for the scene. An entry stands at
+ComputeTransform(offset, orientation without its y) in the scene's frame, its clip starts at the entry's own second, and one with the flag at
++176 is put on the ground (`SceneLocationSnapper` 82830178, from 1 m above). A scene's own ground bit (+5, 1) only waits for the ground around it.
+
+**Who is drawn** (`RenderMan::UpdateVisibleTypes` 827FFE30). In a fly-through or a photo's intro (types 2 and 5) no skaters, pedestrians or
+cars; in a scene with characters (`IsSceneWithCharacters` 82823510: every other type but 0, 6, 13 and the replays) no movable props either,
+unless its bit 4 is set (828235F0). In both only the scene's own cast is there, so not the player when he has no part. The glowing markers are
+off in all but the fly-throughs (82823480). A photo's picture leaves out its two photographers, and a sequence photo everybody but the player
+(827F9D40).
+
+**Goofy vs Regular** (street_indu_03) puts the player on the side of his natural stance (`AI.GetIfSkaterIsRegularStance` 8284B910).
+
+**Port.** `assets/nis_overlay.*` (the table and the `nis/` movies), `PauseMenuHost::set_nis_overlay`, the scene loop of main.cpp (`StoryNis`),
+`ChallengeBridge::open_scene_results`, `cast_scene` (the challenge's riders are lent to the scene by `lw::System::lend_rider`; the others are
+loaded with the district: `Mission::scenes`). HOST: the scenes' characters stay loaded for the whole district; the world stands only under
+a replay and a celebration (TU3: under every cutscene); after an answer it runs again only when the scene is black.
+NOT ported: the player's step back to the last safe place at the start of a story scene (`TeleportToLastBreadCrumb` 8285EF78, types 18 and 26),
+the clips' twist joints.

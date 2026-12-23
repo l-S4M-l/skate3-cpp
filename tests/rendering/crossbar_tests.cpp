@@ -4,6 +4,7 @@
 #include "skate3/assets/crossbar_menu.hpp"
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/nis_overlay.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
 #include <functional>
@@ -319,6 +320,52 @@ void test_save_icon() {
     }
 }
 
+// What a cutscene puts on screen (nis_overlay.hpp): every movie opens with what its scene gives it, asks for nothing that is not
+// answered, and leaves again.
+void test_cutscene_overlays() {
+    const auto authored = std::filesystem::path(SKATE3_RETAIL_UI_DIR) / "authored";
+    if (!std::filesystem::exists(authored / "source/screens/nis/pros_titling.apt")) {
+        std::cout << "SKIP cutscene overlays (extracted front end not present)\n";
+        return;
+    }
+    std::vector<SkateTexture> textures;
+    std::map<std::string, AptFontBinding> fonts;
+    std::map<std::string, std::shared_ptr<AptMovieContext>> cache;
+    const AptTextureBinding picture{999, 64, 64};
+    int shown = 0;
+    for (int id = 0; id < 49; ++id) {
+        const auto overlay = nis_overlay(id);
+        if (!overlay) continue;
+        ++shown;
+        const auto context = movie(authored, "source/screens/" + std::string(overlay->movie), textures, fonts, nullptr, cache);
+        require(context != nullptr, "cutscene overlay movie loads");
+        NisOverlayScreen screen(context, std::string(overlay->movie));
+        std::vector<std::string> pictures;
+        screen.textures = [&](std::string_view name) { pictures.emplace_back(name); return &picture; };
+        screen.team_logo = [](int team, const std::string& name) { return "logo " + std::to_string(team) + ' ' + name; };
+        screen.state = overlay->state;
+        screen.teams = {"Ours", "Theirs"};
+        const auto run = [&](double seconds) { for (double t = 0; t < seconds; t += 1. / 60.) screen.update(1. / 60.); };
+        const auto label = [&](const char* path) { const auto* field = screen.player()->root().find(path); return field ? field->text() : std::u16string(); };
+        screen.open();
+        std::vector<skate3::render::UiVertex> v;
+        std::vector<skate3::render::UiBatch> b;
+        for (int i = 0; i < 60; ++i) { // (a billboard's neon lights up and is gone again after 0.4 s)
+            screen.update(1. / 60.);
+            if (v.empty()) screen.render(v, b);
+        }
+        for (const auto& m : screen.missing()) std::cout << "  overlay " << id << " native not answered: " << m << '\n';
+        require(screen.is_open() && screen.missing().empty() && !v.empty(), ("cutscene overlay " + std::to_string(id) + " is on screen").c_str());
+        if (id == 36) require(label("mProSkater.labelText") == u"ID_COMMON_ROB_DYRDEK" && pictures == std::vector<std::string>{"fe\\source\\images\\sponsor_logos\\dc"}, "the pro's name card");
+        if (id == 20) require(label("mTeamName.mName.nameText") == u"Ours" && pictures == std::vector<std::string>{"logo 0 Ours"}, "the player's team card");
+        if (id == 21) require(label("mTeamName.mName.nameText") == u"Theirs" && pictures == std::vector<std::string>{"logo 1 Theirs"}, "the other team's card");
+        screen.close();
+        run(1.5);
+        require(!screen.is_open(), "a cutscene overlay leaves");
+    }
+    require(shown == 28 && nis_overlay_spot_found(2) && !nis_overlay(2) && !nis_overlay(kNisOverlayResults) && !nis_overlay(22), "the overlays with a movie of their own");
+}
+
 void test_challenge_map_flow() {
     const std::filesystem::path ui = SKATE3_RETAIL_UI_DIR, image = SKATE3_TU3_IMAGE;
     const auto authored = ui / "authored";
@@ -439,5 +486,6 @@ unsigned run_crossbar_tests() {
     test_retail_flow();
     test_save_icon();
     test_challenge_map_flow();
+    test_cutscene_overlays();
     return checks;
 }

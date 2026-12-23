@@ -45,7 +45,7 @@ constexpr Element kElements[148] = {
 // The elements read here (RegisterElements: tag, default, min, max).
 enum : int { EYE_X = 0, LOOK_X = 3, DUTCH = 6, TANGENT_EYE = 7, TANGENT_LOOK = 8, LENS_LENGTH = 9, TIME_SCALE = 25, CUBIC_EYE = 87,
              CUBIC_LOOK = 88, SPACE_EYE = 89, SPACE_LOOK = 90, AVATAR_EYE = 91, AVATAR_LOOK = 92, AVATAR_ORBIT = 93, AVOID_STATIC = 95,
-             OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143 };
+             OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143, FREEZE_FRAMES = 144 };
 constexpr int kChannels = 37, kHeader = 20 + 4 * kChannels; // ICETakeData: Next, Prev, Group, f32 Length, Allocated, 37 x {u16, u16}
 constexpr int kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34;
 constexpr unsigned kTrickGuideLoop = 9; // FREEZE_CMD token 9 (0x83025C20 + 36 -> "TrickGuideLoop")
@@ -344,8 +344,15 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             track.overlays.push_back({i == 0 ? 0.0 : r.params[kOverlayChannel][i - 1] / 65535.0, static_cast<int>(r.raw(OVERLAY_ID, i))});
                         for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) // ICEUserChannelFreeze: the command fires entering interval i
                             if (r.raw(FREEZE_CMD, i) == kTrickGuideLoop) { track.loop_param = i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0; break; }
-                        for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) // ==== cutscenes ==== PhotoShot (4) and PhotoShot_FixedFrame (5) marks
-                            if (const auto command = r.raw(FREEZE_CMD, i); command == 4 || command == 5) (command == 4 ? track.photo_marks : track.copy_marks).push_back(i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0 * track.length);
+                        for (unsigned i = 0; i < r.ni[kFreezeChannel]; ++i) { // ==== cutscenes ==== ICEUserChannelFreeze::FireEvent 8267F168
+                            const double at = i == 0 ? 0.0 : r.params[kFreezeChannel][i - 1] / 65535.0 * track.length, seconds = r.raw(FREEZE_FRAMES, i) / 30.0;
+                            switch (r.raw(FREEZE_CMD, i)) {
+                            case 1: case 3: if (seconds > 0.0) track.stands.push_back({at, seconds}); break;
+                            case 4: track.photo_marks.push_back(at); break;
+                            case 5: track.copy_marks.push_back(at); break;
+                            case 7: track.jump = {at, seconds}; break;
+                            }
+                        }
                         for (const int channel : {kSpeechChannel, kPostChannel}) // ==== cutscenes ==== the scene's speech events
                             for (unsigned i = 0; i < r.ni[channel]; ++i) {
                                 const bool post = channel == kPostChannel;

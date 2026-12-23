@@ -331,8 +331,8 @@ mark the spot once the turn runs.
     with the eSk8HUDNISState id (ICEUserChannelOverlays::UpdateFrameBegin 0x82675B68); id 2 SpotFound_BottomLeft comes at 5.533 s;
     FrontEndManager::ReceiveNISFEEventMsg 0x825DDA88 -> FrontEndState_NIS 0x825EFFD8 / 0x825F0028 sends the screen state 4.
     `HudSpotFoundScreen` hosts challenge/spotfound (fedata.big): Mission.GetIsPartyPlayMission true, GetTitle = the challenge's
-    localized title, SetState 4 at id 2, **I** SetState 5 (its BottomLeft outro) as the BLACK_FADE starts; **I** that the NIS
-    state table opens spotfound for id 2 (the table did not decompile; the movie's labels and natives fit).
+    localized title, SetState 4 at id 2, SetState 5 (its BottomLeft outro) when the NIS leaves, **I** here as the BLACK_FADE
+    starts. The NIS state's table opens spotfound for the ids 2-5 (R, CAREER_STORY.md section 53).
   - Not done here (done in section 13: the round fisheye / dark circular vignette, the bloom threshold flashes at the cuts), the
     take's audio (channel 33: id 9133 = audio/post.big 99_9133_ots_carve), the
     camera's dutch roll (the trick guide ignores it too). Hall of Meat's takes are camera only (no grade, no banner).

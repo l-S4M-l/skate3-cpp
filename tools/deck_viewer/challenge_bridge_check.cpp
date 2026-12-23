@@ -235,6 +235,7 @@ int main(int argc, char** argv) try {
                 std::cout << m.id << '\t' << (o.type == 0 ? "Reset" : o.type == 1 ? "Clear" : o.type == 2 ? "Save" : "?") << '\t' << o.volume.name << (o.volume.supported ? "" : " (not a box)")
                           << (m.redo_props_on_restart ? "\tagain on a restart" : "") << '\n';
             for (const auto& s : m.world_scripts) std::cout << m.id << "\tscript " << s.id << '\t' << s.commands.size() << " commands, " << s.splines.size() << " splines\n";
+            for (const auto& s : m.scenes) std::cout << m.id << "\tscene " << s << '\n';
         }
         const auto* lesson = catalog.find("tut_skpk_02");
         if (!lesson) return 1;
@@ -270,7 +271,10 @@ int main(int argc, char** argv) try {
             queue = stand && stand->matrix == people[i];
         }
         std::cout << "WORLD_SCRIPTS Commuter Calamity's people: " << (queue ? "ok" : "WRONG") << std::endl;
-        return ok && queue ? 0 : 1;
+        const auto plays = [&](const char* challenge, std::vector<std::string> names) { const auto* m = catalog.find(challenge); return m && m->scenes == names; };
+        const bool scenes = plays("ftl_univ_01", {"07_ProChallenge_Dyrdek"}) && plays("street_univ_01", {"Sk3_Win_Med_3_Stoked"}) && plays("race_indu_01", {"Win_Med_2_SurprisedWin"}) && plays("ots_univ_01", {"ots_univ_01_intro"}) && plays("photo_anyw_11", {});
+        std::cout << "CUTSCENES with characters: " << (scenes ? "ok" : "WRONG") << std::endl;
+        return ok && queue && scenes ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

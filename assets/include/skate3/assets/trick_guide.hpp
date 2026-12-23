@@ -79,6 +79,10 @@ struct CameraTrack {
     // Token 5 (PhotoShot_FixedFrame): the moments a "sequence" photo leaves a copy of the skater standing (photo_generic_seq_*: 8). Not
     // counted, so the picker of such a photo has no shots to choose from.
     std::vector<double> copy_marks;
+    // Tokens 1 (Timeout) and 3 (Owned): where the scene stands still, seconds into the take, and for how long (element 144, frames of a
+    // 30th). Token 7 (Jump): reaching the first, the scene goes back to the second (a celebration, which loops until it is answered).
+    std::vector<std::array<double, 2>> stands;
+    std::optional<std::array<double, 2>> jump;
 };
 // The camera tracks of `scene` in data/scene/ice_000.bin (index = trickbook_camera_tracks number). Empty when unreadable.
 std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_big, std::uint32_t scene = kViewScene,

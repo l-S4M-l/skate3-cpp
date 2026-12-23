@@ -24,6 +24,7 @@
 #include "skate3/assets/hud_timer.hpp"
 #include "skate3/assets/hud_countdown.hpp"
 #include "skate3/assets/hud_spotfound.hpp"
+#include "skate3/assets/nis_overlay.hpp"
 #include "skate3/assets/hud_leaderboard.hpp"
 #include "skate3/assets/hud_abd.hpp"
 #include "skate3/assets/hud_party.hpp"
@@ -71,6 +72,7 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <random>
 #include <set>
 #include <memory>
 #include <optional>
@@ -717,6 +719,18 @@ public:
     // ==== career story ==== the running challenge's own black (Managers::fade), a second layer under the cutscenes' fade
     void set_challenge_fade(float alpha){challenge_fade_=alpha;}
     bool cutscene()const{return cutscene_;}
+    // What the running scene has on screen (assets/nis_overlay.hpp; 0: nothing). The old one closes as the new one opens.
+    void set_nis_overlay(int id,const std::string& title={},const std::array<std::string,2>& teams={}){
+        if(id==nis_overlay_)return;
+        const auto screen=[&](int of)->assets::NisOverlayScreen*{
+            const auto known=assets::nis_overlay(of);const auto at=known?nis_overlays_.find(known->movie):nis_overlays_.end();
+            return at==nis_overlays_.end()?nullptr:at->second.get();};
+        if(hud_spotfound_&&assets::nis_overlay_spot_found(nis_overlay_))hud_spotfound_->hide();
+        if(auto* old=screen(nis_overlay_))old->close();
+        nis_overlay_=id;
+        if(hud_spotfound_&&assets::nis_overlay_spot_found(id))hud_spotfound_->show(title,false);
+        if(auto* opened=screen(id)){opened->state=assets::nis_overlay(id)->state;opened->subtitles=settings_.subtitles;opened->teams=teams;opened->open();}
+    }
     std::optional<std::uint32_t> photo_backdrop_slot()const{return photo_backdrop_slot_;} // ==== skater photo ==== same size
     // ==== pause submenus ==== the profile settings block (Game Settings, Music Player, On Screen Help); main.cpp carries it
     // across reloads and applies Play Mode as --physics-mode.
@@ -1346,7 +1360,8 @@ public:
           // before OpenContinueRetryDialog): PauseMan::Push(6) pauses the game (main.cpp holds its ticks on presentation_locked()) and FE blur
           // flag B blurs the frozen frame without darkening it (sub_825D8E68). Not for photo challenges. UnlockFromPresentation (827CFC58)
           // comes with a retry or with the challenge's exit after the reward / teammate screens (827CD298 ...): HOST, while those screens are open.
-            const bool lock=(end_challenge_active()&&!(end_photo_&&end_photo_->is_open()))||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active();
+            // Nor over a celebration, which opens its results itself: there the graph locks with the answer.
+            const bool lock=(end_challenge_active()&&!cutscene_&&!(end_photo_&&end_photo_->is_open()))||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active();
             if(lock!=presentation_lock_){presentation_lock_=lock;pause_fe->hold_lit_blur(lock);std::cout<<"PRESENTATION "<<(lock?"locked (game paused, lit blur)":"unlocked")<<'\n';}
         }
         if(party_start_){ // ==== Party Play ==== the ready screen (partyplay/partyplay_start, FE state 32)
@@ -1382,7 +1397,13 @@ public:
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
         // (the sign-up prompt stays under the reward screens: not drawn while one is open)
         if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&!teammate_unlock_active())entry_screen->render(pause_vertices,pause_batches);}
-        if(cutscene_){pause_vertices.clear();pause_batches.clear();} // ==== cutscenes ==== nothing of the HUD above
+        if(cutscene_){ // ==== cutscenes ==== nothing of the HUD above but what the scene itself has put up: a spot's title, its results
+            pause_vertices.clear();pause_batches.clear();
+            if(!pause_fe->active()&&!loading_outro){
+                if(hud_spotfound_)hud_spotfound_->render(pause_vertices,pause_batches);
+                if(const auto* screen=open_end_screen())screen->render(pause_vertices,pause_batches);
+                if(end_popup_&&end_popup_->is_open())end_popup_->render(pause_vertices,pause_batches);}}
+        for(const auto& [movie,screen]:nis_overlays_)if(screen->is_open()){screen->update(dt);if(!pause_fe->active()&&!loading_outro)screen->render(pause_vertices,pause_batches);} // (closing, also after the scene)
         // ==== career story ==== the photo scene's snapshot (FrontEndState_NIS's PhotoTreatment screen: part of the scene, over it)
         if(photo_treatment_&&!loading_outro){photo_treatment_->update(dt);photo_treatment_->render(pause_vertices,pause_batches);}
         if(map_tutorial_on_&&map_tutorial_){ // ==== career story ==== the map tutorial over the game (FE state 71)
@@ -1961,6 +1982,12 @@ private:
             catch(const std::exception& e){std::cerr<<"HUD Countdown unavailable: "<<e.what()<<std::endl;}
         if(const auto banner=load_movie("source/screens/challenge/spotfound"))try{hud_spotfound_=std::make_unique<assets::HudSpotFoundScreen>(banner);} // ==== Party Play ====
             catch(const std::exception& e){std::cerr<<"HUD SpotFound unavailable: "<<e.what()<<std::endl;}
+        for(const auto movie:assets::kNisOverlayMovies)if(const auto context=load_movie("source/screens/"+std::string(movie)))try{ // ==== cutscenes ====
+                auto screen=std::make_unique<assets::NisOverlayScreen>(context,std::string(movie));configure_screen(*screen);
+                screen->textures=[this](std::string_view name)->const assets::AptTextureBinding*{if(const auto* logo=sponsor_logo(name))return logo;return fe_image(name);};
+                screen->team_logo=[this](int team,const std::string& name){return team_logo(team,name);};
+                nis_overlays_.emplace(movie,std::move(screen));}
+            catch(const std::exception& e){std::cerr<<"Cutscene overlay "<<movie<<" unavailable: "<<e.what()<<std::endl;}
         if(const auto dpo=load_movie("source/screens/hud2/dpo"))try{contest_dpo_=std::make_unique<assets::DpoHudScreen>(dpo); // ==== career story ====
                 contest_dpo_->leaderboard_height=[this]{return contest_leaderboard_?contest_leaderboard_->height():0.f;};}
             catch(const std::exception& error){std::cout<<"HUD dpo movie unavailable: "<<error.what()<<'\n';}
@@ -1989,30 +2016,7 @@ private:
         }
         if(const auto context=load_movie("source/screens/hudComponents/endchallenge_teams")){ // ==== career story ==== the team result
             try{end_teams_=std::make_unique<assets::EndChallengeScreen>(context,"EndChallengeTeams");configure_screen(*end_teams_);
-                // ==== career story ==== the result screen's logos: team 0 = the player's own (TeamData logo = attrib_hash64 of a
-                // challenge_team_logos name; the images are the ones the team screens registered). The OPPOSING team: no data
-                // field or native names its logo, but the game has exactly seven opposing team names (D_TEAMNAME_BAKER,
-                // BLACKBOX, CLICHE, DELUXE, GIRL, HESH, PLANB) and exactly seven brand logo files of those names
-                // (logo_object_team_brand_logo_<x>): the logo of the team's name (INFERRED from that one-to-one match).
-                end_teams_->team_logo=[this](int team,const std::string& shown)->std::string{
-                    if(team!=0){
-                        std::string brand;
-                        for(std::size_t i=0;i<shown.size();++i){const auto c=static_cast<unsigned char>(shown[i]);
-                            if(std::isalnum(c))brand.push_back(static_cast<char>(std::tolower(c)));
-                            else if(c==0xC3&&i+1<shown.size()&&(static_cast<unsigned char>(shown[i+1])==0xA9||static_cast<unsigned char>(shown[i+1])==0x89)){brand.push_back('e');++i;}} // e acute (Cliche)
-                        return fe_images.contains("teamlogo:brand_"+brand)?"teamlogo:brand_"+brand:std::string{};}
-                    try{auto& profile=profile_save();
-                        const auto* leaf=profile.leaf(assets::save_tag::career_group,assets::kSaveTeamDataTag);
-                        if(!leaf)return {};
-                        const auto logo=assets::decode_save_team_data(*leaf).logo;
-                        for(const auto& [name,asset]:retail_logos_)if(assets::attrib_hash64(name)==logo)return fe_images.contains("teamlogo:"+asset)?"teamlogo:"+asset:std::string{};
-                        skate3::io::ifstream list(retail_logos_.empty()?resolve_demo_asset("private/menu/teamlogos.txt"):std::filesystem::path{});
-                        for(std::string line;retail_logos_.empty()&&std::getline(list,line);){
-                            std::istringstream in(line);std::string tag,name,asset;
-                            if(!(in>>tag>>name>>asset)||tag!="logo"||assets::attrib_hash64(name)!=logo)continue;
-                            return fe_images.contains("teamlogo:"+asset)?"teamlogo:"+asset:std::string{};}}
-                    catch(const std::exception&){}
-                    return {};};}
+                end_teams_->team_logo=[this](int team,const std::string& shown){return team_logo(team,shown);};}
             catch(const std::exception& error){std::cout<<"MISSION_END_SCREEN team result movie unavailable: "<<error.what()<<'\n';}}
         if(const auto context=load_movie("source/screens/challenge/photoselect")){ // ==== career story ==== the photo picker
             try{end_photo_=std::make_unique<assets::EndChallengeScreen>(context,"PhotoSelect");configure_screen(*end_photo_);}
@@ -2278,8 +2282,7 @@ private:
                         const auto plain=create_skater_->textures;
                         create_skater_->textures=[this,plain](std::string_view name)->const assets::AptTextureBinding*{
                             if(name.size()>7&&(name.starts_with("fe\\cas\\")||name.starts_with("fe/cas/")))return cas_thumbnail(name.substr(7));
-                            static constexpr std::string_view logos="fe\\source\\images\\sponsor_logos\\";
-                            if(name.starts_with(logos))return cas_pooled_image(cas_logo_dir_,cas_logo_bindings_,cas_logo_names_,cas_logo_used_,name.substr(logos.size()));
+                            if(const auto* logo=sponsor_logo(name))return logo;
                             return plain?plain(name):nullptr;};
                     }
                 }catch(const std::exception& e){std::cerr<<"CAS thumbnails unavailable: "<<e.what()<<'\n';}
@@ -2711,6 +2714,10 @@ private:
     std::array<std::uint64_t,40> cas_thumb_used_{};
     std::uint64_t cas_thumb_clock_=0;
     std::vector<std::pair<std::uint32_t,assets::SkateTexture>> cas_thumb_uploads_;
+    // "fe\source\images\sponsor_logos\<brand>": Create-A-Skater's rows and a pro's name card
+    const assets::AptTextureBinding* sponsor_logo(std::string_view name){
+        static constexpr std::string_view logos="fe\\source\\images\\sponsor_logos\\";
+        return name.starts_with(logos)?cas_pooled_image(cas_logo_dir_,cas_logo_bindings_,cas_logo_names_,cas_logo_used_,name.substr(logos.size())):nullptr;}
     // the least recently used slot of a pool takes a new image (same size as the pool's probe)
     template<std::size_t N> const assets::AptTextureBinding* cas_pooled_image(const std::filesystem::path& dir,std::array<assets::AptTextureBinding,N>& slots,
                                                                              std::array<std::string,N>& names,std::array<std::uint64_t,N>& used,std::string_view name){
@@ -2957,6 +2964,8 @@ private:
     std::unique_ptr<assets::HudTimerScreen> hud_timer_;
     std::unique_ptr<assets::HudCountdownScreen> hud_countdown_;
     std::unique_ptr<assets::HudSpotFoundScreen> hud_spotfound_; // ==== Party Play ==== challenge/spotfound
+    std::map<std::string,std::unique_ptr<assets::NisOverlayScreen>,std::less<>> nis_overlays_; // ==== cutscenes ==== by movie
+    int nis_overlay_=0;
     std::unique_ptr<assets::HudLeaderboardScreen> hud_leaderboard_;
     std::unique_ptr<assets::HudAbdScreen> hud_abd_;              // ==== Party Play ==== hud2/hudabd
     std::unique_ptr<assets::HudThrowMesScreen> hud_throwmes_;    // ==== Party Play ==== hud2/hudthrowmes
@@ -2973,6 +2982,34 @@ private:
     assets::GameSettings settings_;
     bool trace_screens_=false,goofy_=false;
     assets::ExtrasScreen* extras_=nullptr;
+    // ==== career story ==== a team's logo (Game.ImageRenderer_LoadTeamLogo 825A5B20) on the result screen and the cutscenes' team cards.
+    // Team 0: the player's own (TeamData logo = attrib_hash64 of a challenge_team_logos name; the images are the ones the team screens
+    // registered). The other one is named by the challenge (challenge_local_data E10D67CDC096505D), and in all of them it is the brand
+    // logo of the team's name: looked up by that here. A challenge that names no teams (a 1-Up) shows one of the eight red or blue ones.
+    std::string team_logo(int team,const std::string& shown){
+        if(shown.empty()){
+            static std::mt19937 draw(std::random_device{}());
+            const auto wanted=(team==0?"logo_team_red_":"logo_team_blue_")+std::to_string(draw()%8+1);
+            for(const auto& [name,asset]:retail_logos_)if(name==wanted)return "teamlogo:"+asset;
+            return {};}
+        if(team!=0){
+            std::string brand;
+            for(std::size_t i=0;i<shown.size();++i){const auto c=static_cast<unsigned char>(shown[i]);
+                if(std::isalnum(c))brand.push_back(static_cast<char>(std::tolower(c)));
+                else if(c==0xC3&&i+1<shown.size()&&(static_cast<unsigned char>(shown[i+1])==0xA9||static_cast<unsigned char>(shown[i+1])==0x89)){brand.push_back('e');++i;}} // e acute (Cliche)
+            return fe_images.contains("teamlogo:brand_"+brand)?"teamlogo:brand_"+brand:std::string{};}
+        try{auto& profile=profile_save();
+            const auto* leaf=profile.leaf(assets::save_tag::career_group,assets::kSaveTeamDataTag);
+            if(!leaf)return {};
+            const auto logo=assets::decode_save_team_data(*leaf).logo;
+            for(const auto& [name,asset]:retail_logos_)if(assets::attrib_hash64(name)==logo)return fe_images.contains("teamlogo:"+asset)?"teamlogo:"+asset:std::string{};
+            skate3::io::ifstream list(retail_logos_.empty()?resolve_demo_asset("private/menu/teamlogos.txt"):std::filesystem::path{});
+            for(std::string line;retail_logos_.empty()&&std::getline(list,line);){
+                std::istringstream in(line);std::string tag,name,asset;
+                if(!(in>>tag>>name>>asset)||tag!="logo"||assets::attrib_hash64(name)!=logo)continue;
+                return fe_images.contains("teamlogo:"+asset)?"teamlogo:"+asset:std::string{};}}
+        catch(const std::exception&){}
+        return {};}
     // An FE image by the name a movie asks for, else by that name in lower case (the archive-read pictures' keys, e.g. skatepark).
     const assets::AptTextureBinding* fe_image(std::string_view name)const{
         if(const auto i=fe_images.find(name);i!=fe_images.end())return &i->second;
