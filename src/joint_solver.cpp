@@ -28,7 +28,7 @@ struct Op {
     V max(const V& a, const V& b) const { V r; for (unsigned i = 0; i < 4; ++i) r[i] = o.vector_max(a[i], b[i]); return r; }
 };
 // HOST performance (vmx_reference_fast.hpp, research/PERFORMANCE.md): the reference backend's lane operations, four lanes at a time
-// with SSE / FMA3; a vector with a NaN operand takes Op's per-lane backend calls. Bit-identical to Op over reference_joint_candidate().
+// with SSE (and FMA3 where the CPU has it); a vector with a NaN operand takes Op's per-lane backend calls. Bit-identical to Op over reference_joint_candidate().
 struct SimdOp {
     Op slow;
     static __m128i w(const V& v) { return fast::load(v); }
@@ -50,12 +50,12 @@ struct SimdOp {
     V madd(const V& a, const V& b, const V& c) const {
         const __m128i x = w(a), y = w(b), z = w(c);
         if (fast::any_nan(x) || fast::any_nan(y) || fast::any_nan(z)) return slow.madd(a, b, c);
-        return fast::store(fast::flush4(fast::pi(_mm_fmadd_ps(fast::ps(fast::flush4(x)), fast::ps(fast::flush4(y)), fast::ps(fast::flush4(z))))));
+        return fast::store(fast::flush4(fast::pi(fast::fmadd(fast::ps(fast::flush4(x)), fast::ps(fast::flush4(y)), fast::ps(fast::flush4(z))))));
     }
     V nmsub(const V& a, const V& b, const V& c) const { // -fma(a, b, -c)
         const __m128i x = w(a), y = w(b), z = w(c);
         if (fast::any_nan(x) || fast::any_nan(y) || fast::any_nan(z)) return slow.nmsub(a, b, c);
-        const __m128 t = _mm_fmadd_ps(fast::ps(fast::flush4(x)), fast::ps(fast::flush4(y)), fast::ps(_mm_xor_si128(fast::flush4(z), fast::sign4())));
+        const __m128 t = fast::fmadd(fast::ps(fast::flush4(x)), fast::ps(fast::flush4(y)), fast::ps(_mm_xor_si128(fast::flush4(z), fast::sign4())));
         return fast::store(fast::flush4(_mm_xor_si128(fast::pi(t), fast::sign4())));
     }
     V min(const V& a, const V& b) const { // (a < b) ? a : b as compare + blend (see kernel::Row::min)
@@ -222,9 +222,9 @@ struct Row {
     // and -round(a*b - c) is -0 where round(-a*b + c) is +0 on an exact cancellation.
     static __m128 negate(__m128 x) { return fast::ps(_mm_xor_si128(fast::pi(x), fast::sign4())); }
     __m128 sub(__m128 a, __m128 b) { return add(a, negate(b)); } // add(a, -b)
-    __m128 madd(__m128 a, __m128 b, __m128 c) { const __m128 r = flush(_mm_fmadd_ps(a, b, c)); note(r); return r; }
+    __m128 madd(__m128 a, __m128 b, __m128 c) { const __m128 r = flush(fast::fmadd(a, b, c)); note(r); return r; }
     __m128 nmsub(__m128 a, __m128 b, __m128 c) { // -fma(a, b, -c)
-        const __m128 r = flush(negate(_mm_fmadd_ps(a, b, negate(c))));
+        const __m128 r = flush(negate(fast::fmadd(a, b, negate(c))));
         note(r);
         return r;
     }
