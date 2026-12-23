@@ -1,13 +1,13 @@
 # Bails (wipeouts) in Skate 3 TU3 and the native port
 
-Status 2026-10-31, updated 2026-11-11 (the ragdoll layer, section 8; the section-7 leads closed). Sources: the TU3 XEX
+Status 2026-10-31, updated 2026-11-11 (the ragdoll layer, section 8; the section-7 leads closed) and 2026-12-22 (section 9:
+stumbles and bails out of them, measured against TU3 recordings). Sources: the TU3 XEX
 (partial-symbol IDA copies under
 `research/private/tu3/symbols/bails/`, `research/private/tu3/feature_dis.py` listings), the owned stock graphs
 (`private/stock/data/state/MotionGraphIncludes/wipeout.xml`, `ActionGraphIncludes/onboardgeneral.xml`,
 `private/mission-data/raw/assets/big/miscload.big/data/script/camera/cameragraph_low.xml`) and db.big
 (`skate3_physics_attrib_dump` / `skate3_camera_dump`). The Rust reference was not used as evidence. Labels: RECOVERED
-(read in the TU3 code or data), INFERRED, OPEN. Not verified against the real game in play, and no TU3 trace of a bail
-was recorded (the user asked for code-only work). The base-XEX / TU3 identity warning in PROJECT_MEMORY.md still applies.
+(read in the TU3 code or data), INFERRED, OPEN. Sections 1-8 were not verified against the real game in play; section 9 was. The base-XEX / TU3 identity warning in PROJECT_MEMORY.md still applies.
 
 Warning: `names.tsv` / IDA labels for the graph and camera condition classes (8231xxxx, 82329xxx) are shifted by one
 class. Every class below was resolved through its registration string, then the factory, then the vtable.
@@ -113,7 +113,7 @@ ground control does not read it, and control_air returns at once with contact. R
   the body only as drive targets through the weights above. RECOVERED.
 - Runout: the graph plays Dismount.Ground.Runout (SS_RUNOUT_GROUND) or Dismount.Air.Jumpout and the physics goes to
   the 500s by the graph attributes; a runout while landing, grabbing or push-tricking is a normal graph wipeout. The
-  port runs this (a current-build case runs out into BipedGround and stays on foot).
+  port runs this (a current-build case runs out into BipedGround and stays on foot). The clip's start angle: section 9.1.
 
 ## 4. How a bail ends
 
@@ -194,9 +194,8 @@ Evidence: the agent report `research/private/bail-physics-2026-11-11/agent-repor
    port's camera subject in a bail (`camera_native::effective_skeleton_root(roots.animation_to_world, flags_2476)`) is that
    matrix from the same stage (`wipeout_owner.hpp update_skeleton`, `wipeout.hpp update_roots`): equal on every tick.
    INFERRED: the first tick of 300 (Update after Enter in the same tick).
-5. (Not touched here: the session `v10-bounce-pop` owns the runout-time off-board launch.) The runout-time off-board
-   launch / selector pre-submit (Update5 82DB7298..72E8 -> 82D2DB98, 82D7BA78 with current = 1, 82D6CA58) is not run;
-   BipedAir's Enter fallback supplies the first off-board trajectory. OPEN.
+5. The runout-time off-board launch (Update5 82DB7298..72E8 -> 82D2DB98, 82D7BA78 with current = 1, 82D6CA58) and its
+   publication 82DB6E18 run since 2026-12-22 (`offboard_owner.hpp` `launch_runout` / `publish_selector`).
 6. **The air-frames > 300 teleport** (RECOVERED, FIXED). CalcSuggestedState 82D8ADE8 counts frames in category 200
    while Processed2468 bit 3 is clear (selector+44, 82D8AFA0..AFC4); above 300 (82D8B034) it sets selector+57 and returns
    the current state. ProcessOutput (82DB7104..7128) publishes State69, the next ProcessInput turns it into Processed2472
@@ -352,8 +351,67 @@ knees up). Nothing was tuned to the footage: every value comes from the code and
 
 ### 8.5 Still open
 
-- No TU3 bail trace exists, so the ragdoll's motion is compared with TU3 only through its inputs and code, not its
-  output. The board / skater island split by a DMO contact (solver report: rows of two islands could run on different
+- The ragdoll's motion was compared with TU3 bail recordings only for its start and its energy (section 9), not pose by
+  pose. The board / skater island split by a DMO contact (solver report: rows of two islands could run on different
   job threads) is not modelled.
 - The Subject+688 term of the shake enable and the HoM-mode slow motion (section 7.2) are not ported; both are off by
   default.
+
+## 9. Stumbles, and bails out of a stumble (2026-12-22)
+
+The user: dark catch landings trip "wrong", and "sometimes in bails your far more likely to shoot off instead of just bailing
+normally". Compared with the owner's own TU3 copy running hidden with the trace mod (`tools/recomp_trace_mod`): the same pad
+line played in both games. Everything below is RECOVERED (TU3 code) and MEASURED (TU3 recordings) unless it says otherwise.
+
+### 9.1 A stumble's direction was measured against the wrong axis (FIXED)
+
+- AddRunoutAttribs 82BBA4A8 picks the run-out clip by `BipedStartAngle`, the angle from the skater's own forward to the travel
+  direction. Its forward is PhysOut Skeleton+0 = the Z row of the effective root (FillPhysOut 82BE20E0..20F8; 0.000 deg off over
+  6041 recorded ticks). The port passed the board's sideways axis in ANIMATION space, so the angle followed the compass
+  direction the player happened to ride in.
+- Dark catches landed in eight directions (clip start angle; the clip then turns the skater by that much):
+
+  | | before | now | TU3 |
+  |---|---|---|---|
+  | straight landings at 5-8 m/s, any compass direction | -90, -84, -5, 5, 85, 177, 179 deg | 3-5 deg | 3-5 deg |
+  | landings riding backwards at 0.4-1.9 m/s | not run | 177 deg | 177 deg (the travel was 178 deg from the forward) |
+
+- A clip far from the travel direction turns the body sideways; past pi/2 the 82D32AA0 check makes it a full bail (request 31).
+  That was the "bails even at low speed" of 2026-12-12, which Community Edition had a HOST exception for (never in this repo).
+
+### 9.2 A bail out of a stumble kept the step-up speed (FIXED)
+
+- On foot, TU3 steps up a ledge by turning the whole running speed up at the ledge's top (82D84D38 / 82D85360: 35 deg for a tall
+  rise at 6 m/s and more, 50 deg at 2 m/s and less, steeper as the ledge gets close). The mass centre then rises at up to 9 m/s for a few ticks. Both
+  games do this, tick for tick the same analyzer outline, candidates and flags at a 0.57 m wall, so it stays.
+- BipedGround Fill 82D32F10..F30 publishes PhysOut +36's vector 144 = the walking velocity without its part along the body's up,
+  and byte 164 = 1. ProcessInput 82DB4A00..4A28 turns them into Processed944 / 2488 bit 21. WipeoutGround Enter 82D3B748..B768
+  is the only reader: 82BE75B0 moves every body part's velocity halfway to it and to within 2 m/s of it. So TU3 throws the
+  step-up speed away when a stumble turns into a bail. The port computed both fields and never used them.
+- TU3, three bails out of a stumble at that wall (mass centre's upward speed in / one tick later): 8.73 / 1.97, 4.88 / 2.00,
+  7.64 / 1.85 m/s. The same wall in the port, flight = how far the body travels before it is picked up:
+
+  | bail out of a stumble at a 0.57 m wall | up, one tick in | rise | flight |
+  |---|---|---|---|
+  | port before both fixes | 6.1 m/s | 1.89 m | 8.5 m |
+  | port with 9.1 alone (two bails) | 6.9 m/s | 2.3-2.5 m | 7.1-9.4 m |
+  | port now (two bails) | 1.9-2.2 m/s | 0.18-0.36 m | 3.1-3.6 m |
+  | TU3 (three bails) | 1.9-2.0 m/s | 0.19-0.23 m | 3.3-3.9 m |
+
+- Eight random pad scripts, one of plain bails and the trick matrix's dark slide / grind / bank cases (65 bails before, 64 now): old and
+  new are the same tick for tick until the first on-foot tick, so bails while riding, landings, grinds and dark slides (21 before,
+  20 now) did not change. No bail in them launches.
+
+### 9.3 What TU3 itself does (kept)
+
+- Real bails do not launch: in 21 recorded TU3 bails the body never rose more than 0.26 m, and its energy grew by at most
+  0.33 J/kg after the start.
+- A stumble that runs into a ledge hops up it (0.8-1.8 m, up to 6.4 m/s) and can bail there. This is the game's own step-up.
+- A jump-out (100 -> 501) leaves at 3 m/s upward or more (launch mode 0: max(v, 3), at most v + 3).
+
+### 9.4 Still open
+
+- Not measured in TU3: bails out of grinds, plants and movable objects, a stumble straight into a ledge above 9 m/s, and a
+  stumble out of the rolled-off-a-slope air state (200), where the port sets a body tilted 25 deg upright in one tick (seen once;
+  Enter 82D30808 matches the listing).
+- The Rust port has 9.1's wrong axis too.

@@ -218,7 +218,7 @@ void bake_positions(std::span<SkateVertex> out, const CasPartGeometry& part, con
 
 } // namespace
 
-CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::string_view slot, bool hair_uv2) {
+CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::string_view slot, bool hair_uv2, bool normals_only) {
     const Be be{rx2};
     static constexpr std::uint8_t kMagic[12]{0x89, 'R', 'W', '4', 'x', 'b', '2', 0, '\r', '\n', 0x1a, '\n'};
     if (rx2.size() < 0x60 || std::memcmp(rx2.data(), kMagic, sizeof kMagic) != 0) throw fail(slot, "not an RW4 .rx2 file");
@@ -324,6 +324,30 @@ CasPartGeometry read_cas_part_geometry(std::span<const std::uint8_t> rx2, std::s
         if (uvs.width != 2) throw std::runtime_error("mesh has no TEXCOORD0");
         if (uvs2.width && uvs2.width != 2) throw std::runtime_error("malformed secondary UV stream");
         if (!uvs2.width && slot == "Hair" && hair_uv2) throw std::runtime_error("Retail_Hair requires TEXCOORD_1"); // secondary_uvs
+        if (normals_only && !tangents.width && !binormals.width) {
+            if (normals.width != 3) { // no normals either (material type pedestrian_low: position, UV and skin): from its triangles
+                normals = {3, std::vector<std::array<double, 4>>(count)};
+                const auto& ix = out.model.indices;
+                for (std::size_t t = 0; t + 2 < ix.size(); t += 3) {
+                    const auto &a = positions.v[ix[t]], &b = positions.v[ix[t + 1]], &c = positions.v[ix[t + 2]];
+                    const double u[3]{b[0] - a[0], b[1] - a[1], b[2] - a[2]}, w[3]{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+                    for (unsigned k = 0; k < 3; ++k)
+                        for (unsigned j = 0; j < 3; ++j) normals.v[ix[t + j]][k] += u[(k + 1) % 3] * w[(k + 2) % 3] - u[(k + 2) % 3] * w[(k + 1) % 3];
+                }
+                for (auto& n : normals.v)
+                    if (const double l = std::hypot(n[0], n[1], n[2]); l > 0) for (unsigned k = 0; k < 3; ++k) n[k] /= l;
+                    else n = {0, 1, 0, 0};
+            }
+            tangents = binormals = {3, std::vector<std::array<double, 4>>(count)};
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const auto& n = normals.v[i];
+                auto& t = tangents.v[i];
+                t = std::abs(n[1]) < 0.9 ? std::array<double, 4>{n[2], 0, -n[0], 0} : std::array<double, 4>{0, -n[2], n[1], 0}; // y x n, or x x n
+                const double l = std::hypot(t[0], t[1], t[2]);
+                for (unsigned k = 0; k < 3; ++k) t[k] = l > 0 ? t[k] / l : 0;
+                binormals.v[i] = {n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0], 0}; // n x t
+            }
+        }
         if (tangents.width != 3 || binormals.width != 3) throw std::runtime_error("Missing authored frame Retail_" + out.slot);
         if (weights.width != 4 || joints.width != 4 || palette.empty() || joints.v.size() < count)
             throw std::runtime_error("Missing authored RX2 skin Retail_" + out.slot);

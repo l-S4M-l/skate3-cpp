@@ -1,3 +1,23 @@
+THIS PC'S MAIN AND DRIFTY'S GITHUB MAIN JOINED (2026-12-23, branch `drifty-merge-cpp-dec23`: main ad957a32 + GitHub main fa8f2937, 105 commits
+  since 9acdb021; merged into main here, not pushed, in no playtest or release; user: "Merge them")
+- Drifty's side is the two entries "MISSION SYSTEMS, THEIR POINTS, PROS / NPCS" and "RETAIL FIXES FROM THE COMMUNITY EDITION" below; this
+  PC's is the slide's ground frame (c9405e71) and the stance after the debug camera / park editor (eb2d865a). Only this file clashed.
+- The seven Community Edition fixes this repo still lacked came with it: object dropper without the board (0805b52c), its HUD over a grabbed
+  prop (2ccbd2da), a hand plant dropped by a teleport (0ef164ce), the slow walk's step onto the board (302b9765), Hawaii Five-Up (a8cff83b),
+  the session marker kept over Edit Skater (9fcdcaf2), sound in the replay editor (9123cdd4).
+- BUILD / TESTS: Release, all targets, no warnings; ctest 253 / 253 (-E world_query_candidate; 2 only skip here, 10 skip a part).
+  `skate3_challenge_bridge_check <game data> --all --tsv`: exit 0 for all 555. The ones that never end are those listed below as half done:
+  18 dominations, 12 Own the Lot survivals, 11 S.K.A.T.E. outside Party Play.
+- PHYSICS, this build against the Community Edition's main (a87e6f30's code, --mods off): 16 scripts of tools/deck_viewer/scripts, University,
+  Easy, --pos-trace 1: the board's place, speed, direction and the state are the same in all 9180 ticks. Main before the join fell off (300) in
+  offboard_step_mount and was 4 cm out in hippy_jump. The recipe: one SKATER.P in both scratch profiles (else each game reads its own
+  private/cas/record.txt: posture and truck tightness differ) and SKATE3_TEST_STYLE=0.
+- HIDDEN RUNS (no errors, SHUTDOWN clean), against main before the join: University, Downtown, Industrial, the parked car, the stadium and a trick
+  line look the same; GiVeR Fest's slab (Industrial, environment.decal2) is concrete now, it was white. --validation 0 messages on University,
+  Downtown and StartPark's dropper. Both stances after the debug camera and the park editor. race_univ_01: three pros, clock, standings. Edit
+  Skater opened mid-fall and on foot, and left again: back on the same spot. The replay editor opens.
+- NOT checked: with a controller, sound by ear, Party Play with several people, any mission played through by hand.
+
 THE DEBUG CAMERA AND THE PARK EDITOR PUT YOU DOWN IN YOUR OWN STANCE (2026-12-23, from the Community Edition b1dd3faa; branch
   `debug-cam-stance` from f0e13de5, merged into cpp main, not pushed, in no playtest or release; user: "spawning from debug cam puts you in goofy most
   times btw", then "Yes, cpp too")
@@ -10,6 +30,97 @@ THE DEBUG CAMERA AND THE PARK EDITOR PUT YOU DOWN IN YOUR OWN STANCE (2026-12-23
   each put-down (A: B_PUSH_INTO regular, B_MONGO_PUSH_INTO goofy): the debug camera from the board and on foot, StartPark's editor left with B,
   then Go To Marker. The code before: the regular skater goofy after all three; now everybody stands his own way.
 - NOT checked: with a controller.
+
+MISSION SYSTEMS, THEIR POINTS, PROS / NPCS (2026-12-22, five of twelve parts on main; user: "SWARM WITH AS MANY AGENTS AS NESSESARY TO
+  FULLY BUILD EACH IN GAME MISSION SYSTEM AND THERE RESPECTIVE POINTS SYSTEM PROS NPC CHARICTER MODELS AND ANIMATIONS", then "stop swarming
+  pls push what i got to main for sam to mess with"). Pushed together with the retail fixes below.
+- DONE, reviewed, tested headless:
+  races (research/RACES.md: TU3's race manager, opponents' paths to the finish, teleporters ask first, the goto);
+  Own the Spot (CAREER_STORY.md 49: which line counts, target + personal best, Spot Found; battles in the sweep);
+  contests (CONTESTS.md: opponents score their recorded lines, trick types per round, props cleared and put back, street_dwtn_01's group);
+  pros / NPC models (CHALLENGE_SIGNUP_CHARACTERS.md 8: all 122 shipped characters build, DLC packs, retail's order, teams, names);
+  career (CAREER_STORY.md 50, SAVE_CAREER.md: Yes at "leave Skate School?" stopped the story for good; now 199 challenges play to its end,
+  save + load after each loses nothing, board sales as retail pays them. An old save's totals are raised to what it completed: HOST).
+- SEEN IN THE GAME (hidden runs, University; the player only stood still): race_univ_01 with three pros home in 71.6 / 71.7 / 72.5 s, its
+  gates, names, gaps and Killed It box; ots_univ_02's two score boxes and goal; street_univ_01's opponents' scores. NOT run in the game:
+  the other missions, the career, saves, teleporters, any win or loss. Nobody has played any of it by hand.
+- BUILD / TESTS: Release, all targets, exit 0; ctest -E world_query_candidate: 255 tests, 248 passed, 18 of them only skips (below).
+  Failed for October's converted files in a copied private/ only: camera_rig_vs_rust, cas_material_tests, mission_map_catalog,
+  freeskate_options_authored_ui, marquee_skater_tests, retail_npcs_characters (passes without that private/). long_paths_runtime_opens
+  failed for two test tools; fixed since, with the bridge, race, career and Party Play tests run again.
+- NOT DONE, and NOT ON MAIN: seven parts stopped half-way, on local branches `mission/<name>` of the PC they were made on, unreviewed.
+  What each has: domination (won and lost headless, spots per player), hall-of-meat (missions score the real bail, people to hit stand
+  at their spots), film-photo (when TU3 judges, trick groups, the picker's thirds), own-the-lot (survival runs, 15 trigger volumes work again:
+  ots_indu_02, ots_univ_01 and vert_indu_01 wait for them), skate-1up (the copied trick's half turns, the pro's turn), follow-tutorial
+  (the leaders' own warnings, tutorial conditions), npc-anim (the AI's recorded tricks as graph intents; WIP). Without them on main,
+  by the sweep and those branches' own notes (not tried in the game): Dominations and Own the Lot survival never end, a S.K.A.T.E.
+  challenge started outside Party Play waits for a leader for ever, and Hall of Meat missions do not read the real bail.
+- HOW TO CHECK: `skate3_challenge_bridge_check <game data> --all --tsv` plays all 555 challenges without the game (options in its header:
+  --goto, --rider, --contest, --only); `skate3_career_walk <game data>` plays the whole career; in the game, hidden: `retail
+  University.skate --physical-skater --living-world --mission-inspect race_univ_01 --career-activate race_univ_01 --mission-entry-input
+  "240:up,420:accept,600:accept" --challenge-trace --hidden --mute-audio --no-controller --no-startup-sequence --profile-dir <scratch>
+  --frames 3000 --mission-shot-at 1000 a.png`.
+- KNOWN GAPS: race_dwtn_03_ol has no AI path file; contests without a usable recorded line keep the score model (street_dwtn_04,
+  street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); win celebrations show only the player; pros always draw their finest
+  model (up to 20 load per district, about 190 MB more at worst, estimated); Challenge Map row order (0x82647B80); brand-tier billboards.
+  Opponents' difficulty was never compared with the real game.
+- TRAP: a worktree below %LOCALAPPDATA% / %TEMP% builds stale code. MSBuild's file tracker ignores files there, so a header edit rebuilds
+  nothing and the build still says exit 0. Build outside AppData.
+
+RETAIL FIXES FROM THE COMMUNITY EDITION (2026-12-22, local branch `retail-fixes-s3ce` from main 44416c8; user: "start a new core chat for
+  the skate cpp wich is the retail game with no mods and also port anything into that wich is a fix for retail game things", "i mean
+  including physics"). Pushed to main with the mission systems above.
+- Source: S3CE main f1d59327, every non-merge commit since 2026-12-05 plus the older "NOT ported" ones. One commit here per fix; each
+  message names the S3CE commit and its evidence. Only the retail part of a mixed commit was taken.
+- PHYSICS / ANIMATION: Go To Marker reaches Teleporting a tick later (9392beb7); trucks follow the previous tick's targets, the player and
+  the AI leaders (462b6d8c); first GestureSpeed of a tick stays (2189a3a9); take-off heading (cd9794e4); a teleport drops a pending hand
+  plant (0ef164ce); slow-walk step onto the board (302b9765, MOUNT_STANCE.md); stumble direction, bails out of a stumble no longer launch
+  (88fb60b8, BAILS.md 9); PhysicsAir Exit spin reset (34281ee8).
+- SOUND: music, ambience, emitters and reverb regions play from the retail files (2cde12de, AUDIO_CORE_PORT.md). Before, all of them were
+  silent unless the converted private/game-audio folder was there. Footplant step / jump cloth (5d9dadbb), dark catch landing (e1dd3d7a),
+  pre-landing height (3b90cc45), no stuck sounds after a map switch (5a591231), no crack hits standing still (dcd10920).
+- HALL OF MEAT: the bail's blue tint, red edges after a break, bones x-ray and bone cracks, on in every Hall of Meat challenge
+  (4494e79b, 194ba134, HOM_BAIL_VISUALS.md).
+- MENUS / MODES: Edit Skater (de045e7b, 0663af9a, af17cb1e, ba616891, 9e553c93), session marker kept over same-map reloads (9fcdcaf2),
+  Play Mode without a reload (ade00b69), Challenge Map reopen (11f0af95, c5a26eb8), skate.Park softlock and pause (6653b55f, 29dfae37),
+  object dropper / HUD (0805b52c, 2ccbd2da, 7d04380e), now-playing "..." (36ddc0bf), Party Play gestures, glyphs and four battles whose
+  world ships nowhere (8b1b38f2, 8f5ca0d9, c87f31bd), Hawaii Five-Up spots (a8cff83b), race result hundredths (7dddf45b).
+- REPLAY EDITOR: the ride's recorded sound at 1x (9123cdd4), the world's detail around the replay's camera (9d41101b).
+- PICTURE / STABILITY: character shader from shaders_final.big (a8587b25), decal2environment (86471510), texture limits per card
+  (2bd3921c), 64 MB texture blocks (3ff2aa4d), picker GPU loss (548afa12), Vulkan start message (e6a694b8), cloth after a teleport
+  (7a0e4837), no fast-forward after slow frames (b690f52f), clean closing (93bf8c53), controllers (eb350d61, 54fe25a4), TU3 only
+  (c5260c1b), DLC world of a challenge (1e680936), a map by bare file name, which VIEW_SKATER.cmd passes and crashed on (ad99839e).
+- LEFT OUT, by reason. Extras: mods, online, Skate 1 / 2 / Skate It, Graphics Overhaul, weather, launcher, demos, TAS, PB. Against or
+  without TU3 evidence: d3dbac58's kept landing quality (TU3 resets it every tick) and landing hand grab, 312c94f2, ca75a912 / 260a0670 (retail
+  has the slow motion), b4cb9434, ebf65aa0 (TU3 clears the footage), 2a6d609b's one-frame keys, 0162f94e, 40f353a3 / 02763387 (popups that
+  answer during their intro), eb5ccaf7's menus that let go during their outro, a07fdfc3 (output level). Nothing for it here: 410c50b1 /
+  d62f3e4d / da8ba46f's online race rules (the career race already has them), 620c6b47 (only Skate 2's world is that big), 7def6d7b, 29979f26.
+- FOR THE USER TO DECIDE (S3CE has them by the user's wish or without proof): f58fae99 cloth at 60 Hz; 1426ec33 no object dropper in Party
+  Play rounds; 2087d671 / a72e2125 University sign letters (the real game's are black, S3CE's white); 9580bbeb Party Play without the
+  multiplier; Black Box 1-Up in Party Play (TU3 lists it once unlocked, this port never); 62ac480c the board kept on a gender switch.
+- BUILD / TESTS: 4821714e, Release, all targets, `build/game` (preset game, SKATE3_DEPS_DIR = the S3CE checkout's .deps): exit 0.
+  `ctest --preset game -E world_query_candidate -j 14`: 199 / 199, BUT 23 of those passes only printed a skip line (their recordings are
+  not on this PC) and 16 skipped a part. Run again on 797da8ec with every test input this PC has (a copy of the old private/, work/retail-ui
+  and research/private): 230 tests, 224 pass (18 of them only skips), 6 fail, none traced to this branch: camera_rig_vs_rust,
+  cas_material_tests, mission_map_catalog, freeskate_options_authored_ui and marquee_skater_tests read October's converted files, which
+  are out of date or incomplete; anim_input_rust_parity needs GitHub main's f10a1022 (the first-GestureSpeed rule).
+- CANNOT RUN here: the `*_vs_rust` physics traces (research/private/<name>-ref-stage), speed-wobble/tu3-wobble-stretches.txt and
+  private/cas/test-reference are on no connected drive (the old `M:` drive held them), and no program that made them is in the repo.
+- HIDDEN RUNS (University, scratch profile, exe and working folder outside the repo; all SHUTDOWN clean; 0 messages in the
+  runs with --validation: Hall of Meat, map switch, the last two; the physics runs on 8f5ca0d9, the Hall of Meat / replay / map runs on 80dd533c, the last two on 4821714e): offboard_step_mount regular and
+  goofy ride away, `--host-mount-reckoning` (the old order) bails at tick 350 for regular; wipeout_bad_landing 200 -> 300 -> 702 -> 500;
+  trick_tour 10 landings; a 69 ft drop in Hall of Meat mode shows the tint, red edges and the broken ankles; a replay's wav repeats the
+  ride's sound 17.69 s later (onset correlation 0.60, next best 0.12); a University -> DownTown map switch; Edit Skater and back; 900 frames
+  with the living world, music, ambience and emitters from the retail files.
+- NOT CHECKED: nothing was played by hand or compared with the real game this session. Not run in the game: Party Play, races, skate.Park,
+  Challenge Map, object dropper, session marker over a reload, controllers, a low-end graphics card, a slow PC.
+- FOLLOW-UP (older than this work): a hidden run from the build folder finds the old `G:/Skate 3 recomp/private/skater-skinned.s3skater`
+  (resolve_demo_asset climbs 8 folders), skips the default skater and stops with "Living world actors need the skinned character". Copy
+  the exe elsewhere, or drop that converted-file check in launch_player_skater.
+- FOLLOW-UP (older than this work, S3CE has it too): with no prepared game files above the current folder and no SKATE3_FILES, the dev exe dies
+  silently (0xC0000409) instead of saying "put them in 'skate 3 files' and run SETUP.cmd": game_files.hpp executable_dir() calls
+  _get_wpgmptr, which aborts in a program with a narrow main (a six-line test program does the same). VIEW_SKATER.cmd is fine when the files
+  are set up: the same exe started from the repo folder without the variable ran clean.
 
 SLIDES AND POP SET-UPS READ THIS TICK'S GROUND AGAIN (2026-12-22, from the Community Edition 9c9720a9; branch `slide-ground-frame` from
   9acdb021, merged into cpp main, not pushed, in no playtest or release; user: "and yes put in cpp")
@@ -46,7 +157,7 @@ BUG FIXES FROM THE COMMUNITY EDITION'S REVIEW (2026-12-22, branch `ce-review-fix
   12 on this. Sync and GPU-assisted validation there and at the parked car give the same messages on both: no illegal access; the sync mode
   reports PRESENT_AFTER_WRITE on the swapchain and 2 WRITE_AFTER_WRITE, both already in dc0d46d6. Taken for the old rare loss (grep "VkResult -4").
 - Not checked: by hand; a board left more than 30 m behind (the spot no longer depends on the board); a real PC whose code page lacks the letters; the keyboard profile's Enter in the game (read only).
-- Not brought over from the CE (older fixes cpp still lacks, the user's call): the object dropper with the board not in hand and its opening
+- Not brought over from the CE by this branch (most came with `retail-fixes-s3ce`, the entry above): the object dropper with the board not in hand and its opening
   sound (fcc07fd8), the object HUD while grabbing a prop (0118fe87), Go To Marker after a hand plant (a4879572), slow-walk mount in fakie
   (d1dba833), Party Play Hawaii Five-Up's black screen (21a65b3e), the marker lost after Edit Skater (b85a7fdb), replay sound (62053f05).
 

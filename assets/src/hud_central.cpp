@@ -76,16 +76,38 @@ ChyronScreen::ChyronScreen(std::shared_ptr<const AptMovieContext> movie) : movie
     player_->flush_actions();
 }
 ChyronScreen::~ChyronScreen() = default;
+namespace {
+// The chyron class's long-string shortening (RECOVERED, main/chyron.apt: Display 15C8 passes the artist line through
+// FixUpString 1640 and the title and album lines through FixUpSmallString 16F6). Each puts the string in a hidden measuring
+// field of mcChyron (testlength / testlengthsmall) with autoSize "left", and while that field is at least as wide as the line
+// (mcChyron.artist / mcChyron.song _width) drops the last character and adds "...". The strings are "#" literals: the "#" stays
+// in front (the retail loop would eat it only if even "#..." did not fit; here the loop stops when the words run out).
+std::u16string fix_up_string(AptInstance& mc, std::string_view measure, std::string_view line, const std::u16string& value) {
+    auto* test = mc.child(measure);
+    const auto* target = mc.child(line);
+    if (!test || !target) return value;
+    const bool literal = !value.empty() && value.front() == u'#';
+    std::u16string words = literal ? value.substr(1) : value, shown = words;
+    const auto measure_now = [&] { test->set_text(u"#" + shown); test->set_auto_size("left"); return test->width(); };
+    while (!words.empty() && measure_now() >= target->width()) {
+        words.pop_back();
+        shown = words + u"...";
+    }
+    test->set_text(u""); // the measuring field is never seen in the game
+    test->set_visible(false);
+    return literal ? u"#" + shown : shown;
+}
+} // namespace
 // HOST glue: in the port's player the movie's chyron class never gets its instance (mThis / mScreen stay undefined), so
 // _global.Chyron_Display reaches nothing. The host does what that class does on the movie's own timeline and art:
-// texts into mcChyron.song / artist / album, the root shown and sent to "intro" (unless already showing), "shown"
-// held for 5000 ms, then "outro". The class's long-string shortening (FixUpString / testlength) is not reproduced.
+// texts into mcChyron.song / artist / album (shortened as the class's FixUpString / FixUpSmallString do), the root shown and
+// sent to "intro" (unless already showing), "shown" held for 5000 ms, then "outro".
 void ChyronScreen::display(const std::u16string& title, const std::u16string& artist, const std::u16string& album) {
     auto& root = player_->root();
     if (auto* mc = root.find("mcChyron")) {
-        if (auto* t = mc->child("song")) t->set_text(title);
-        if (auto* t = mc->child("artist")) t->set_text(artist);
-        if (auto* t = mc->child("album")) t->set_text(album);
+        if (auto* t = mc->child("song")) t->set_text(fix_up_string(*mc, "testlengthsmall", "song", title));
+        if (auto* t = mc->child("artist")) t->set_text(fix_up_string(*mc, "testlength", "artist", artist));
+        if (auto* t = mc->child("album")) t->set_text(fix_up_string(*mc, "testlengthsmall", "song", album));
     }
     root.set_visible(visible_);
     if (state_ != State::showing) { root.goto_label("intro", true); state_ = State::intro; }

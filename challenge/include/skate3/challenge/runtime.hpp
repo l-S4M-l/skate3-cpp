@@ -80,6 +80,7 @@ public:
     int push(LightPointer value);
     int push(const Value& value);
     int push_self(Activity& activity);               // the `self` object of an activity (its records as one table)
+    int push_ref(const assets::ChallengeDb::Ref& target); // a RefSpec userdata: its collection's attributes by name
 
 private:
     lua_State* state_;

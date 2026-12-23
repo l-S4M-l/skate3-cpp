@@ -47,6 +47,7 @@ struct WorldTextureStream::Impl {
     Stats st;
 
     std::optional<std::array<float, 2>> focus;
+    std::optional<std::array<float, 2>> second_focus;
     bool dirty = false;
     std::vector<std::uint32_t> wanted;      // the focus's list after the cut (nearest first)
     std::vector<Request> loads, unloads;    // ordered by stream order (AddLoadRequest / AddUnloadRequest)
@@ -130,25 +131,33 @@ struct WorldTextureStream::Impl {
         dirty = false;
         std::vector<std::uint32_t> next;
         std::string focus_cell;
-        if (focus) {
-            if (const auto c = cell_at((*focus)[0], (*focus)[1])) {
-                focus_cell = cells[*c].c.name;
-                next = cells[*c].neighbours;
-                const auto d2 = [&](std::uint32_t i) {
-                    const float dx = cells[i].centre[0] - (*focus)[0], dz = cells[i].centre[1] - (*focus)[1];
-                    return dx * dx + dz * dz;
-                };
-                std::stable_sort(next.begin(), next.end(), [&](std::uint32_t a, std::uint32_t b) { return d2(a) < d2(b); });
-                if (next.size() > kTexNearest) next.resize(kTexNearest);
-                // sub_8247DCF0: diff by id; new -> load (cancels a pending unload), dropped -> unload (cancels a pending load)
-                for (const std::uint32_t i : next) {
-                    const auto pending = std::find_if(loads.begin(), loads.end(), [&](const Request& q) { return q.cell == i; });
-                    if (pending != loads.end()) { pending->distance = d2(i); continue; }
-                    const auto un = std::find_if(unloads.begin(), unloads.end(), [&](const Request& q) { return q.cell == i; });
-                    if (un != unloads.end()) { unloads.erase(un); continue; }
-                    if (cells[i].state == Cell::unloaded) add_request(loads, {i, d2(i), cells[i].stream_order});
-                }
-            }
+        const auto d2 = [&](std::uint32_t i, const std::array<float, 2>& point) {
+            const float dx = cells[i].centre[0] - point[0], dz = cells[i].centre[1] - point[1];
+            return dx * dx + dz * dz;
+        };
+        const auto add_focus = [&](const std::array<float, 2>& point, bool primary) {
+            const auto c = cell_at(point[0], point[1]);
+            if (!c) return;
+            if (primary) focus_cell = cells[*c].c.name;
+            auto nearby = cells[*c].neighbours;
+            std::stable_sort(nearby.begin(), nearby.end(), [&](std::uint32_t a, std::uint32_t b) {
+                return d2(a, point) < d2(b, point);
+            });
+            if (nearby.size() > kTexNearest) nearby.resize(kTexNearest);
+            for (const auto i : nearby)
+                if (std::find(next.begin(), next.end(), i) == next.end()) next.push_back(i);
+        };
+        if (focus) add_focus(*focus, true);
+        if (focus && second_focus && second_focus != focus) add_focus(*second_focus, false);
+        // sub_8247DCF0: diff by id and cancel an opposite request when a cell becomes wanted again.
+        for (const std::uint32_t i : next) {
+            float distance = d2(i, *focus);
+            if (second_focus) distance = std::min(distance, d2(i, *second_focus));
+            const auto pending = std::find_if(loads.begin(), loads.end(), [&](const Request& q) { return q.cell == i; });
+            if (pending != loads.end()) { pending->distance = distance; continue; }
+            const auto un = std::find_if(unloads.begin(), unloads.end(), [&](const Request& q) { return q.cell == i; });
+            if (un != unloads.end()) { unloads.erase(un); continue; }
+            if (cells[i].state == Cell::unloaded) add_request(loads, {i, distance, cells[i].stream_order});
         }
         st.focus_cell = focus_cell;
         for (const std::uint32_t i : wanted) {
@@ -314,10 +323,12 @@ std::shared_ptr<const GpuTexture> WorldTextureStream::resident(std::string_view 
     return it == impl_->resident.end() ? nullptr : it->second;
 }
 
-void WorldTextureStream::set_focus(float x, float z) {
+void WorldTextureStream::set_focus(float x, float z, std::optional<std::array<float, 2>> second_focus) {
     Impl& m = *impl_;
-    if (m.focus && (*m.focus)[0] == x && (*m.focus)[1] == z) return; // MoveStreamFocus: dirty on any change
-    m.focus = std::array<float, 2>{x, z};
+    const std::array<float, 2> focus{x, z};
+    if (m.focus == focus && m.second_focus == second_focus) return;
+    m.focus = focus;
+    m.second_focus = second_focus;
     m.dirty = true;
 }
 

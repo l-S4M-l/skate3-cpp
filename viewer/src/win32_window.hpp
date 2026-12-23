@@ -66,6 +66,7 @@ private:
     bool text_keys_enabled_ = false;
     std::uint32_t width_{}, height_{};
     bool open_ = true, resized_ = false, minimized_ = false, right_button_ = false, borderless_ = false;
+    bool closed_by_program_ = false; // ==== closing ==== close() posted the WM_CLOSE (not the player)
     std::array<std::uint8_t, 64> saved_placement_{}; // WINDOWPLACEMENT before going borderless
     std::array<bool, 256> down_{}, pressed_{};
     std::wstring text_input_;

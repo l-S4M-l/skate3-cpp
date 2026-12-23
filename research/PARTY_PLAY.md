@@ -118,11 +118,19 @@ Viewer host (party_play_host.hpp), **P** where noted:
 ## 3. Modes
 
 ### Spot Battle (spot_battle, type 53)
-Players take timed turns (`self.TimeLimit`) at the spot; **R** `challenge_running/sequencecomplete`: a line landed without a bail
-inside the scoring boundary (`vars.InScoringBoundary`, or `ForceEnableScoring`) is the player's score when it beats it (the turn's
-sum when `UseCumulativePoints`), with `HUD2.LeaderboardHUDSetInt` and a re-rank; `vars.NumRounds` from
-`GameMode.SpotBattleHOMNumRounds` (**P** 2, the native's answer in the port); end: leaderboard state -> results + Rematch / Exit
-Party Play / Change Settings.
+Rules, **R** from the graph `spot_battle` and the 43 records (checked 2026-12-22, no difference left in the port):
+- `self.NumRounds` rounds (3 in every record); a random player starts, each plays once a round in turn order.
+- A turn is `self.NumSequencesToEndTurn` lines (1; ots_dwtn_05_ol 10, ots_univ_02_ol 2) or `self.TimeLimit` seconds (15 to 65), then
+  2 s; the last turn's line ends it at once.
+- A line counts when it is the active player's, lands without a bail and was in a `SpotVolumes` volume (or left it with the line
+  begun). The score is the best line. The 24 Session Spots (`CumulativeScoring` true) add a turn's lines and keep the best turn.
+- A tie keeps the earlier holder; rank 1 wins. End: leaderboard state -> results + Rematch / Exit Party Play / Change Settings.
+- `Objectives.Count` is 0 in all 43 records: the graph's bonus objectives never run.
+- The line's score is a whole number: `cMsgSequenceComplete` 781C092D (fields 822F0CB0) carries ScoringOut +108, which EndSequence
+  82DA6538 stores with fctidz (82DA659C / 82DA65B8). The port sent the float until 2026-12-22: 82.5 beat 82.
+- Why the challenge sweep saw every battle stop in `countdown`: `countdown/skaterteleportcomplete` starts a 0.5 s timer that places
+  everyone again. This host does not report that repeat (**INFERRED**: what ends the loop in TU3 was not found; cMsgSkaterTeleportComplete
+  1900A023 is sent by 82DF18B0). The career bridge reports each teleport, so it loops; the game never runs a battle there.
 
 ### S.K.A.T.E. (skate, type 4)
 Leader sets a trick inside `SpotVolumes` within the time limit (fail: out of bounds, repeated trick, bail, time); the follower must
@@ -374,6 +382,13 @@ mark the spot once the turn runs.
   (MotionGraphIncludes/forcebrake.xml: R_STAND_IDLE2_N_0_CYC, mongo R_STAND_IDLE_MONGO_0_CYC), and the ForceBrake intent keeps
   gestures from starting (CharacterGesture). I: the pin command raises that AG intent. The port: `GraphSkater::set_force_brake`
   adds the ForceBrake action intent each tick while the party pin is on (the pad stays neutral too).
+- **Gestures while held (2026-12-07, Community Edition; user: "i mean when its doing the 3 2 1"; ported 2026-12-22).**
+  R: ForceBrake does not stop a D-pad gesture starting in play: CharacterGesture's start test is `!(ForceBrake && !bypass)` and the
+  bypass (Actor +44 virtual 24) is true outside FE states 55 / 27 (animation/host motion/gesture.cpp, graph_skater.cpp's
+  `force_brake_bypass`). The port's hold made the whole pad neutral, so no gesture could start during the 3-2-1. main.cpp's hold now
+  keeps the D-pad's four buttons (the pin still stops the skater: no sticks, triggers, face buttons); not during a cutscene (the
+  game is paused) or while the pause menu or Party Play's end options / results are up (they take the D-pad). INFERRED: the rest
+  of the pad stays neutral as before.
 - **Waiting players.** The capture's waiting player stands the same way. R: ActionGraph `NoInputBrake` (TimeSinceLastInput > 10 s,
   noinputbrake.xml: MG intent Brake) takes an idle skater to the stationary brake stand. The ghosts play R_STAND_IDLE2_N_0_CYC
   (I: the B_STAND tree's leaf).
@@ -427,8 +442,8 @@ mark the spot once the turn runs.
   waiting players were drawn only (no collision).
 - **TU3 (R, traced 2026-11-15 on the IDB copy; side-session note party-play-skater-hit.md).** Every party skater is simulated.
   There is no skater-on-skater rule beyond the ordinary skeleton feedback: no skater OnEntityCollision (only Vehicle 82C3C150,
-  DynamicObject 82C54618, Pedestrian 82E38FB8), no message, no impulse (Processed2488 bit 21 / 944 is the COM velocity seeded at
-  a bail, the 1792 block is the AI skaters' trajectory input). SkeletonCollision 82BD4A30: a contact with another skater's riding
+  DynamicObject 82C54618, Pedestrian 82E38FB8), no message, no impulse (Processed2488 bit 21 / 944 is the on-foot walking velocity
+  a bail starts from, BAILS.md 9.2, the 1792 block is the AI skaters' trajectory input). SkeletonCollision 82BD4A30: a contact with another skater's riding
   skeleton (group 5) is |relative velocity . normal| x physics_collision SkaterSkeletonScalar (0.5) and makes the ground
   thresholds x SkaterSkaterThresholdScalar (1.5, check_ground 82D8F9E0); a wiping-out skater's ragdoll (groups 6 / 7) is the
   generic case, unscaled against the plain Wipeout_GroundSkeletonMaxContact 8.5. The native group table pairs skeletons (5-5)
@@ -641,6 +656,9 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   0x5221C726 (5); 1-Up letters 1 / 2 / 3: the local player's 0xCB9624A4 / 0x59708C04 / 0xBB725A63, the other's 0x806E8F25 / 0xA64002B7
   / 0x29E6ED21. Update ignores the visibility and no graph shows the component: the movie shows itself (any state but -2). skate gives
   `SkatersList[j].letters`, 1up end_run `(NumLetters, false, CurrentCompetitorIndex == LocalPlayerIndex)`. Port: `HudThrowMesScreen`.
+- **Two DPOs (R, 2026-12-22).** The data is two 412-byte slots; DPOUseSecondDPO 828530B8 sets byte +840 and then DPO_GetParams returns ten
+  values, slot 0's five and slot 1's. DPOSetParams 82852D20, DPOSetTitle 82852E78 and DPOSetFormatType 82852B80 take the slot last,
+  both slots without it. Own the Spot shows the target in slot 0 and the personal best in slot 1.
 - **DPOHUD (15, hud2/dpo) (R).** A "numerator / denominator" bar with a title and an icon. OnShow 0x82667758 states 1 (SetupDPO) and 3,
   OnHide state 2, Update 0x82667880 only while shown: 3 when dirty. DPO_GetParams (sub_8265D420; IDA's sMethod_DPO_GetParams 0x8265D540 is
   DPO_IsUsingTwoDPOs) = [text A, text B, title, icon, highlight]. The texts (0x8266AF68, each rebuilt only when its value changes; the
@@ -665,8 +683,8 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   without Lua; skate's setup_skate / 1up / spot_battle turn it off, skate's complete on. Its reader 0x8275F430 builds the physics
   external-input word: 0xFFFFFFF7 with a main challenge and the flag (0x4 broken-bone slow motion, 0x200 the homscoring HUD, 0x800 HoM
   stats), else 0x1C0, or 0xFFFFF7F7 out of challenges with the Game Settings "Hall of Meat mode" on. Port: `ChallengeContext::hom_visuals`
-  gates the homscoring HUD. Not done: the broken-bone slow motion (main.cpp's camera keeps `broken_bone_slowmo` off) and free skate's
-  Hall of Meat mode option.
+  gates the homscoring HUD, the broken-bone slow motion (section 17) and, since 2026-12-21, the bail's screen effect and bones x-ray
+  (HOM_BAIL_VISUALS.md).
 - **Checked** (hidden, `--validation`, 0 messages; scratch runs_hud15 / runs_hud16): 1-Up (1up_univ_01) the bar above the leaderboard
   "Set a Score 0 / 0 pts", then "Player 1 115 / 0 pts" during the run (the leaderboard's height moves it up, as SetupDPO does); Hall of
   Meat (hom_univ_01) "THRASHER Hall of Meat 1,450" at the bottom left through each bail, hidden at the recovery (the score through

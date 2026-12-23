@@ -123,6 +123,9 @@ struct ParkPostFxParams {
     float far_plane = 10000.f; // HOST: TU3's far plane (camera layout +0x74) NOT FOUND; only the depth encoding uses it
 };
 
+// ==== Hall of Meat ==== one skinned world-space vertex of the bones x-ray (FrameParams::bones)
+struct BoneVertex { float position[3], normal[3], uv[2], colour[3]; };
+
 struct FrameParams {
     Mat4 view_projection{};
     Vec3 camera_position{};
@@ -268,6 +271,12 @@ struct FrameParams {
     // after 0x8277F838 and before RenderTarget::End and the post effects: Draw_QuadList full screen, blend 0x83068094 = SRC_ALPHA /
     // ONE_MINUS_SRC_ALPHA, no depth test and no depth write (so the post passes keep the scene depth). The white texture 0xFFFFFFFF.
     std::span<const RibbonVertex> scene_overlay;
+    // ==== Hall of Meat ==== the bones x-ray (TU3 0x827873B0, called by RenderMan 0x827FF7D0 after PostFX::End and before the front end):
+    // an indexed triangle list over the finished picture on a depth buffer of its own, cleared first, so the bones show through the
+    // skater and the world and hide only each other. bone_texture: their diffuse in upload_ui_textures' table.
+    std::span<const BoneVertex> bones;
+    std::span<const std::uint32_t> bone_indices;
+    std::uint32_t bone_texture = ~0u;
     // ==== skater photo ==== (research/CAS_SKATER_PHOTO.md) world-space triangles with UI textures drawn FIRST in the scene pass
     // (before the map and the characters) with the park gizmo's pipeline: the photo's background behind the skater.
     // Needs upload_ui_textures.

@@ -76,6 +76,21 @@ public:
                 const std::filesystem::path& db_big, std::span<const std::uint8_t> tu3_image, Localize localize)
         : library_(decoded_root), localize_(std::move(localize)), rng_(static_cast<std::uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count())) {
         ipod_ = MpfProject::parse(read(music_dir / "ipod.mpf"));
+        // ==== retail direct ==== a set without its converted WAVs plays from the player's own <Set>_Stream.mus (music_stream.hpp
+        // MusicSegmentLibrary::add_retail_set; research/AUDIO_CORE_PORT.md "Retail files only")
+        const auto retail_set = [&](const char* set, const char* mus, const std::filesystem::path& mpf) {
+            if (library_.has_set(set) || !skate3::io::is_regular_file(music_dir / mus) || !skate3::io::is_regular_file(mpf)) return;
+            try {
+                const auto project = MpfProject::parse(read(mpf));
+                std::vector<std::uint32_t> offsets;
+                for (const auto& s : project.samples()) offsets.push_back(s.sns_offset);
+                if (library_.add_retail_set(set, music_dir / mus, offsets))
+                    std::cout << "MUSIC " << set << " from the retail " << mus << " (" << offsets.size() << " segments, decoded as they play)\n";
+            } catch (const std::exception& e) { std::cout << "MUSIC " << set << " not from " << mus << ": " << e.what() << '\n'; }
+        };
+        retail_set("ipod", "Ipod_Stream.mus", music_dir / "ipod.mpf");
+        retail_set("world", "World_Stream.mus", music_dir / "world.mpf");
+        retail_set("game", "Game_Stream.mus", music_dir / "game.mpf");
         if (skate3::io::is_regular_file(music_dir / "world.mpf") && library_.has_set("world")) {
             try { world_ = MpfProject::parse(read(music_dir / "world.mpf")); }
             catch (const std::exception& e) { std::cout << "MUSIC world.mpf unavailable (no DJ zones): " << e.what() << '\n'; world_ = {}; }

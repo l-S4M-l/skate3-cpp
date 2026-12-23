@@ -80,6 +80,23 @@ the console, 1.7 MB) or a bare `gamedata\default.xexp`; a title-update package i
 tools/playtest_files.txt. No title update = a message box at start. The playtest exe links skate3_retail_tu3 (the static C++
 runtime is fine: no DLL).
 
+## Only Title Update 3 (2026-12-08)
+
+A tester's build 584196 stopped at start with "Stats: truncated TU3 image": the image mapped, but its stats tables pointed
+outside it. Any Skate 3 title update passes the image key check (it is the disc executable's key), so another update maps
+another executable whose tables are elsewhere. The title update's delta descriptor says which executable it makes
+(`xex::patch_versions`, header only): TU3 is **0.0.0.3 -> 0.0.3.3** (`xex::kSkate3Tu3`, xex_reader checks it against your
+TU3). Now:
+
+- `playtest_layout.hpp title_update_xexp` skips a title update that does not make 0.0.3.3 (note "title update X skipped:
+  it makes game version ..."), in gamedata and in DLC\; the game says why and asks for Title Update 3 again.
+- `load_tu3_image` refuses it with the same reason (dev setups, `--title-update`).
+- A failure in the first table read (`StatsDefinitions::from_tu3`, e.g. a modified default.xex) now names the files the
+  executable was made from and asks for an unmodified disc image + TU3.
+
+Not covered: the launcher's own Game Files check (`launcher/backend/game_files.py is_title_update`) still takes any Skate 3
+title-update package; the game's prompt catches it at start.
+
 ## Not done here
 
 - `private/menu/freeplay-roster.txt` (`tools/cas/export_freeplay_roster.py`, the native new-profile seed flags) is still a

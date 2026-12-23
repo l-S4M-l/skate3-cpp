@@ -44,6 +44,7 @@
 #include "skate3/assets/zlib_inflate.hpp"
 #include "skate3/game_files.hpp"
 #include "skate3/io/long_path.hpp"
+#include "skate3/xex/xex_image.hpp"
 #include "skate3/io/plain_name.hpp"
 
 #include <algorithm>
@@ -312,14 +313,46 @@ inline fs::path find_iso(const fs::path& gamedata) {
     return {};
 }
 
+// ==== xex reader ==== Only Title Update 3: another Skate 3 title update passes the image key check but maps another
+// executable, and the game then fails on its first table ("Stats: truncated TU3 image", a tester's build 584196, 2026-12-08).
+// Its delta patch header says which executable version it makes (xex::kSkate3Tu3).
+inline bool is_skate3_tu3(const fs::path& xexp, const std::string& name, std::vector<std::string>& notes) {
+    try {
+        skate3::io::ifstream in(xexp, std::ios::binary);
+        if (!in) {
+            notes.push_back("title update " + name + " skipped: cannot be read");
+            return false;
+        }
+        const auto versions = skate3::xex::patch_versions(skate3::io::read_rest(in));
+        if (!versions) {
+            notes.push_back("title update " + name + " skipped: not an XEX2 delta patch");
+            return false;
+        }
+        if (versions->target != skate3::xex::kSkate3Tu3.target) {
+            notes.push_back("title update " + name + " skipped: it makes game version " + skate3::xex::version_string(versions->target) +
+                            ", Title Update 3 makes " + skate3::xex::version_string(skate3::xex::kSkate3Tu3.target));
+            return false;
+        }
+        return true;
+    } catch (const std::exception& e) {
+        notes.push_back("title update " + name + " skipped: " + e.what());
+        return false;
+    }
+}
+// The reason in an is_skate3_tu3 note ("title update X skipped: <reason>"), "" for any other note.
+inline std::string tu3_skip_reason(const std::string& note) {
+    const auto at = note.find(" skipped: ");
+    return note.starts_with("title update ") && at != std::string::npos ? note.substr(at + 10) : std::string();
+}
+
 // ==== xex reader ==== `p` as the Skate 3 title update: a bare default.xexp -> p; a Skate 3 title-update package (mounted
-// here) -> <p>\default.xexp. "" for anything else.
+// here) -> <p>\default.xexp. "" for anything else, and for a title update that is not Title Update 3 (with a note).
 inline fs::path title_update_xexp(const fs::path& p, std::vector<std::string>& notes) {
     auto name = skate3::io::name_text(p.filename());
     for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     std::error_code ec;
     if (name == "default.xexp") {
-        if (!skate3::io::is_regular_file(p, ec)) return {};
+        if (!skate3::io::is_regular_file(p, ec) || !is_skate3_tu3(p, skate3::io::name_text(p.filename()), notes)) return {};
         notes.push_back("title update " + skate3::io::name_text(p.filename()));
         return p;
     }
@@ -327,6 +360,7 @@ inline fs::path title_update_xexp(const fs::path& p, std::vector<std::string>& n
     try {
         const auto m = skate3::assets::mount_container(p);
         if (m.content_type != 0xB0000 || m.title_id != 0x454108E6 || !skate3::io::is_regular_file(p / "default.xexp", ec)) return {};
+        if (!is_skate3_tu3(p / "default.xexp", m.display_name + " (" + skate3::io::name_text(p.filename()) + ")", notes)) return {};
         notes.push_back("title update " + m.display_name + " (" + skate3::io::name_text(p.filename()) + ")");
         return p / "default.xexp";
     } catch (const std::exception& e) {
@@ -505,25 +539,36 @@ inline void prepare(Layout& l, bool hidden = true) {
     }
     find_title_update(l);
     // ==== game files prompt ==== no title update next to the ISO or in DLC\: asked for (on every start until there is one).
-    const auto title_update_in_dlc = [&] {
+    const auto title_update_in_dlc = [&](std::vector<std::string>& notes) {
         std::error_code e;
         if (skate3::io::is_directory(l.dlc, e))
             for (skate3::io::directory_iterator it(l.dlc, e), end; !e && it != end; it.increment(e))
-                if (it->is_regular_file() && skate3::assets::identify_container(skate3::io::plain_path(it->path())) == skate3::assets::ContainerKind::package)
-                    try {
-                        if (skate3::assets::mount_container(skate3::io::plain_path(it->path())).content_type == 0xB0000) return true;
-                    } catch (const std::exception&) {}
+                if (it->is_regular_file() && !title_update_xexp(skate3::io::plain_path(it->path()), notes).empty()) return true;
         return false;
     };
-    while (l.title_update.empty() && !title_update_in_dlc()) {
+    constexpr const char* kChooseTu3 = "\n\nChoose your Title Update 3 (TU_12K2276_000000C000000.00000000000O3, or a default.xexp).";
+    // A title update that is there but is not TU3: say why before asking for the right one.
+    std::vector<std::string> dlc_notes;
+    if (l.title_update.empty() && !title_update_in_dlc(dlc_notes) && !hidden) {
+        dlc_notes.insert(dlc_notes.begin(), l.notes.begin(), l.notes.end());
+        for (const auto& note : dlc_notes)
+            if (const auto reason = tu3_skip_reason(note); !reason.empty()) {
+                message_box("Your " + note.substr(0, note.find(" skipped: ")) + " is not Skate 3's Title Update 3: " + reason + "." +
+                            kChooseTu3, true);
+                break;
+            }
+    }
+    std::vector<std::string> unused;
+    while (l.title_update.empty() && !title_update_in_dlc(unused)) {
         const auto picked = ask_for_files(Ask::title_update, hidden);
         if (picked.empty()) break; // the message below
         std::vector<std::string> notes;
         if (title_update_xexp(skate3::io::plain_path(picked.front()), notes).empty()) {
-            l.notes.push_back("chosen title update " + skate3::io::name_text(picked.front()) + " is not the Skate 3 title update");
+            l.notes.push_back("chosen title update " + skate3::io::name_text(picked.front()) + " is not Skate 3's Title Update 3");
             if (hidden) break; // a test's answer would come back the same
-            message_box(skate3::io::name_text(picked.front().filename()) + " is not the Skate 3 title update.\n\nChoose your Title Update 3 "
-                        "(TU_12K2276_000000C000000.00000000000O3, or a default.xexp).", true);
+            const auto reason = notes.empty() ? std::string() : tu3_skip_reason(notes.back());
+            message_box(skate3::io::name_text(picked.front().filename()) + " is not Skate 3's Title Update 3" + (reason.empty() ? std::string() : ": " + reason) +
+                        "." + kChooseTu3, true);
             continue;
         }
         l.notes.push_back("title update chosen: " + skate3::io::name_text(picked.front()) + " (" + bring_in(picked.front(), l.gamedata) + " into gamedata)");
@@ -593,10 +638,14 @@ inline void redirect_output(const Layout& l) {
     if (type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE) return; // a test run that captures the output itself
     FILE* out = nullptr;
     if (_wfreopen_s(&out, skate3::io::long_path(l.log).c_str(), L"w", stdout) != 0 || !out) return;
-    _dup2(_fileno(stdout), _fileno(stderr));
+    if (_fileno(stderr) >= 0) _dup2(_fileno(stdout), _fileno(stderr));
     std::setvbuf(stdout, nullptr, _IOLBF, 1 << 16);
     std::cout.clear();
     std::cerr.clear();
+    // The game is a windowed program (/SUBSYSTEM:WINDOWS): its stderr has no descriptor, so the _dup2 above did nothing and every
+    // std::cerr line (the run's "ERROR: ..." among them) was lost; a tester's log ended with no reason (2026-12-03). std::cerr writes
+    // through std::cout's buffer now: into the log, in order with the rest.
+    std::cerr.rdbuf(std::cout.rdbuf());
 #endif
 }
 

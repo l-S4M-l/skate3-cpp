@@ -135,6 +135,19 @@ host-visible buffer 11 %; CPU skinning (player + actors) 18 %; `cull_clusters` 8
   frames and the last frame draw on the host thread as before; `presented` counts at launch and is taken back if the draw
   reports no present. `SKATE3_RENDER_THREAD=0` = the old single-thread draw.
 - Golden run identical; `--validation` ride 1500 frames: 0 messages. Interleaved A/B: +6 to +15 %.
+- Only the host thread joins (2026-12-07, the Swap Skater hover's device lost; user: "hovering over a saved skater in swap skater
+  after saving another crashes the game", `vkQueueSubmit(upload) failed (VkResult -4)`). `load_character_swap` joined, and it runs on
+  the pickers' worker threads (Free Play / Swap Skater / Call Skater reads, Party Play's, an online player's look): the worker took
+  the draw in flight (`in_flight()` cleared), the host's next frame found nothing to join and went on (posed vertices, the draw's
+  inputs, the next draw queued) while the render thread still drew; `RenderWorker::run` then set `busy` false with that next job
+  still to run, so every later join returned at once, `replace_character`'s upload included: two threads on the queue, device lost.
+  Needs a host faster than the render thread (uncapped, vsync on, a visible window: the user's config), so hidden paced runs
+  never showed it. Fix: no join in `load_character_swap` (load_bundles reads files alone), `join_render` ignores (and logs
+  `RENDER_THREAD a join from another thread is ignored`) a call off the thread that launches the draws, and the worker stays busy
+  while a job is queued. Old since the render thread (786d1120, 2026-11-19), not the join-freeze change.
+- Check (HOST diagnostic `SKATE3_RENDER_THREAD_DELAY_MS=N`: each draw waits N ms first): Swap Skater, 24 hovers 90 frames apart,
+  delay 20, `SKATE3_HIDDEN_UNCAPPED=1`, `max_fps 0`. Old code: the worker took the in-flight draw on every hover, 20+ draws were
+  launched over a running one, `vkWaitForFences failed (VkResult -4)`, exit 1. Fixed: two runs, 24 previews each, no stolen join, no draw over a running one, exit 0.
 
 ### 4.7 Windows power throttling (EcoQoS)
 

@@ -58,8 +58,10 @@ Fixes to the shared Apt runtime found by these movies:
 - Left / right (ReceiveInput 0x8260C258): sliders +-0.1 clamped, < 0.05 -> 0; toggles; Play Mode cycles 0 Easy, 1 Normal,
   2 Hardcore both ways; then SetScreenState(50). The Play Mode row swallows A / up / down.
 - Values: GameSettings (pause_submenus.hpp), offsets of the ProfileBackEnd settings block (+0x80..+0xC8, defaults 0x824FFAB0).
-- Applied in the port: **Play Mode** = `--physics-mode` (the district reloads in place, at the skater's position, once the pause
-  menu closes, because physics_mode is read at load; TU3 re-applies the player's attributes at once, 0x8260DE60); **HUD** hides
+- Applied in the port: **Play Mode** (TU3 re-applies the player's attributes at once, 0x8260DE60): once the pause menu closes the
+  settings keyed by physics_mode are read again for the new mode and the world stays (`GraphSkater::set_physics_mode` and main.cpp
+  `PLAY_MODE ... in place`; ported 2026-12-22 from the Community Edition, before that the district reloaded). Party Play still
+  reloads. A mission's AI leader keeps the mode of the load; **HUD** hides
   the trick display and the On Screen Help overlays in free skate (StartInGame 0x825D99C8 applies it only there); **music
   volume / mode** are shared with the Music Player. Stored only (their consumers are not ported or not traced): SFX / dialog
   volume, camera angle, offboard axes, subtitles, minimap, cameraman, vibration, auto sign-in, Hall of Meat mode, «Feed flags.

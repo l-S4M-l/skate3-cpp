@@ -1,6 +1,7 @@
 #include "win32_window.hpp"
 #include <windows.h>
 #include <windowsx.h>
+#include "skate3/render/game_closing.hpp"
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -217,7 +218,7 @@ void Win32Window::set_client_size(int width, int height) {
 }
 void Win32Window::minimize() { ShowWindow(static_cast<HWND>(hwnd_), SW_MINIMIZE); }
 void Win32Window::restore() { ShowWindow(static_cast<HWND>(hwnd_), SW_RESTORE); }
-void Win32Window::close() { PostMessageW(static_cast<HWND>(hwnd_), WM_CLOSE, 0, 0); }
+void Win32Window::close() { closed_by_program_ = true; PostMessageW(static_cast<HWND>(hwnd_), WM_CLOSE, 0, 0); }
 void Win32Window::toggle_borderless() {
     static_assert(sizeof(WINDOWPLACEMENT) <= sizeof(saved_placement_));
     if (parent_window_) return; // an embedded child follows its host window
@@ -248,6 +249,13 @@ long long Win32Window::handle(void* window, unsigned message, unsigned long long
     switch (message) {
     case WM_CLOSE:
         open_ = false;
+        // ==== closing ==== (render/game_closing.hpp) the player's close ends the game: the window goes at once and the game saves
+        // and shuts down behind it, so a slow teardown never shows a window that stopped answering (user 2026-12-01: "the game
+        // when closing just freezes"); the watchdog ends anything that still holds the process. The game's own close (close():
+        // the end of a --frames run, a finished Cosmetic Builder run, a rendered demo) keeps its window until the run ends and arms
+        // no watchdog (a video may still be finishing).
+        if (!closed_by_program_) ShowWindow(hwnd, SW_HIDE);
+        render::game_closing_requested(!closed_by_program_);
         return 0;
     case WM_SIZE:
         minimized_ = wparam == SIZE_MINIMIZED;

@@ -19,10 +19,11 @@ layout(location = 4) in vec2 in_decal_uv;
 layout(location = 5) in vec3 in_normal;
 layout(location = 6) in vec4 in_tangent; // int8 frame: xyz tangent, w handedness (0 when absent)
 layout(location = 12) in float in_binormal_z; // S3SKTR05 aliases the final four vertex bytes as float
+layout(location = 13) in uvec2 in_decal_bits; // decal_uv's raw bits (vk_renderer.cpp): an environment.decal2 vertex's packed halves
 
-// The frame block (map.frag ShadowFrame, binding 10): only g_fAnimationTime, its `water_time` member (GraphicsMan+0x443D0, device
+// The frame block (map.frag ShadowFrame, set 1 binding 0): only g_fAnimationTime, its `water_time` member (GraphicsMan+0x443D0, device
 // parameter 0xE5A76988, written by Sk8::WorldPresentation::Update 0x82791628; vk_renderer.cpp ShadowUniform asserts the offset).
-layout(set = 0, binding = 10, std140) uniform ShadowFrame { layout(offset = 336) vec4 water_time; } s3_frame;
+layout(set = 1, binding = 0, std140) uniform ShadowFrame { layout(offset = 336) vec4 water_time; } s3_frame;
 
 layout(push_constant) uniform Push {
     mat4 view_projection;
@@ -50,6 +51,9 @@ layout(location = 10) out vec3 native_b;
 layout(location = 11) out vec2 native_uv2;
 // treeanimate_defaultVS o2.xy (the i_noise uv, in TU3's uv space); only for visual_material_flags::tree_animate (research/TREE_ANIMATION.md).
 layout(location = 12) out vec2 tree_noise_uv;
+// decal2environment_defaultVS o5.zw (the i_decal2 coordinate, flipped like decal_uv); only for visual_material_flags::decal2_uv
+// (research/WORLD_MATERIALS_DECAL2.md), else 0.
+layout(location = 13) out vec2 decal2_uv;
 
 void main() {
     gl_Position = pc.view_projection * vec4(in_position, 1.0);
@@ -57,6 +61,13 @@ void main() {
     lightmap_uv = abs(in_lightmap_uv); // sign bits carry frame data (pipeline convention)
     native_uv2 = in_lightmap_uv;       // character UV1: preserve signed authored coordinates
     decal_uv = in_decal_uv;            // third UV set (decal role)
+    decal2_uv = vec2(0);
+    // visual_material_flags::decal2_uv (bit 22 without colorize, bit 9: an actor's look slot shares the byte): the district loader
+    // kept both decal coordinates as their stored halves, u low / v high; flipped here as the loader flips every other v
+    if((materials[3u*in_material+1u].w&(4194304u|512u))==4194304u){
+        const vec2 d=unpackHalf2x16(in_decal_bits.x),d2=unpackHalf2x16(in_decal_bits.y);
+        decal_uv=vec2(d.x,1.0-d.y);decal2_uv=vec2(d2.x,1.0-d2.y);
+    }
     material = in_material;
     world_position = in_position;      // map geometry is authored in world space
     world_normal = in_normal;

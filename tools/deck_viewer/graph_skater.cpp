@@ -228,6 +228,7 @@ struct GraphSkater::Impl {
     float score_landing_spin = 0.f;
     Profile profile;
     research::TrickHeightSettings jump_settings;
+    std::optional<std::array<bool, 5>> height_override_by_mode; // ==== play mode ==== the deck's physics_mode +76 byte per mode (set_physics_mode)
     // ProcessAnimAttributes JumpAttributeState (Skeleton16496/16511).
     std::optional<float> height_override;
     // HOST trackers (see README): filtered state, contact normals, takeoff plane.
@@ -477,7 +478,9 @@ std::unique_ptr<GraphSkater> GraphSkater::load(const Paths& paths, const researc
         // viewer only launches when the profile carries them).
         if (deck.jump) {
             if (deck.jump->anim_motion_jumping) impl->jump_settings = research::trick_height_settings(*deck.jump->anim_motion_jumping);
-            impl->jump_settings.allow_height_override = ((deck.jump->modes[paths.physics_mode][76 / 4] >> 24) & 0xFFu) != 0;
+            impl->height_override_by_mode.emplace();
+            for (std::size_t m = 0; m < 5; ++m) (*impl->height_override_by_mode)[m] = ((deck.jump->modes[m][76 / 4] >> 24) & 0xFFu) != 0;
+            impl->jump_settings.allow_height_override = (*impl->height_override_by_mode)[paths.physics_mode];
         }
         step("rest");
         std::cout << "GRAPH_SKATER load_ms" << steps.str() << '\n';
@@ -584,6 +587,18 @@ void GraphSkater::set_speed_wobble_tuning(float strength, float start_offset) { 
     impl_->wobble_strength = strength;
     impl_->ground_settings.wobble_amplitude = impl_->wobble_stock_amplitude * strength;
     impl_->ground_settings.wobble_activation = impl_->wobble_stock_activation + start_offset;
+}
+void GraphSkater::set_physics_mode(std::size_t mode) { // ==== play mode ==== (load's mode-keyed lines, again)
+    auto& I = *impl_;
+    const auto& c = *I.collections;
+    const char* key = physics_mode_key(mode);
+    I.physics_mode = mode;
+    I.ground_settings = ref::ground::Settings::load(c, key, "smooth");
+    I.wobble_stock_activation = I.ground_settings.wobble_activation;
+    I.wobble_stock_amplitude = I.ground_settings.wobble_amplitude;
+    I.pumping_mode = ref::PumpingMode::load(c, key);
+    I.push_limits = ref::PushLimits::load(c, key);
+    if (I.height_override_by_mode) I.jump_settings.allow_height_override = (*I.height_override_by_mode)[mode];
 }
 void GraphSkater::set_gesture_selections(const std::array<std::uint32_t, 4>& up_down_left_right) { impl_->gesture_selections = up_down_left_right; }
 std::uint32_t GraphSkater::checkpoint_stance() const { return impl_->skater ? impl_->skater->checkpoint_stance() : 0u; } // a stopped graph has no skater
@@ -1524,8 +1539,8 @@ TickOutput GraphSkater::tick(const research::DeckLab& lab, PhysicalPhase phase, 
         offboard.angle_36,            // REF yaw: OffBoard 36 (bone 11 against the possession frame)
         offboard.angle_40};           // REF pitch: Fill writes 0.0
     m.runout_physical = motion::offboard::RunoutObservation{
-        offboard.trajectory_valid_331, // REF OffBoard 331 (BipedAir Fill; reset 0) ==== offboard ====
-        offboard.vector_64,            // REF OffBoard 64 (the shared Biped velocity 512, every state) ==== offboard ====
+        offboard.trajectory_valid_331, // REF OffBoard 331 (82DB6E18: the off-board selector's launch) ==== offboard ====
+        offboard.vector_128,           // REF OffBoard 128 (its trajectory's velocity) ==== offboard ====
         com_velocity,         // REF Reckoning16 = Skeleton+16176 (HOST deck velocity without a skater)
         up,                   // REF Reckoning96 = reckoning up
         root_z,               // REF PhysOutSkeleton 0: the effective skeleton root Z, the way the skater faces (82BBA60C..620)

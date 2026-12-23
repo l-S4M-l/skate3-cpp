@@ -101,7 +101,7 @@ void Progression::activate_unlocked_challenges() { // sub_827CFE50
     for (const auto& id : challenge_ids(db_)) {
         if (!is_unlocked(10, id, true)) continue;
         const auto key = key_of(id);
-        if (status(key) != kNotCompleted || !active_challenges.insert(key).second) continue;
+        if (!activate_challenge(key)) continue;
         Request request;
         request.name = "ChallengeStatus.ActivateChallenge";
         request.args = {id};
@@ -189,13 +189,38 @@ Progression::RewardPreview Progression::reward_preview(const std::string& id) co
     RewardPreview out;
     const auto records = find_challenge(db_, id);
     if (!records || !records->global_data) return out;
-    const auto sales = [&](std::uint64_t field) -> std::uint32_t {
+    const auto block = [&](std::uint64_t field, std::uint32_t& sales, std::uint32_t& cash) {
         const auto* value = db_.field(records->global_data, field);
-        return value && !value->array && value->raw.size() >= 16 ? be32(value->raw, 4) : 0u;
+        if (!value || value->array || value->raw.size() < 16) return;
+        cash = be32(value->raw, 0);
+        sales = be32(value->raw, 4);
     };
-    out.owned = sales(kBlockOwned);
-    out.killed = sales(kBlockKilled);
+    block(kBlockOwned, out.owned, out.owned_cash);
+    block(kBlockKilled, out.killed, out.killed_cash);
     return out;
+}
+
+std::array<std::uint64_t, 6> Progression::earned() {
+    index_lots(); // (the challenges' names)
+    std::array<std::uint64_t, 6> out{};
+    for (const auto& [key, level] : challenge_status) {
+        if (level == kNotCompleted) continue;
+        const auto pays = reward_preview(name_of(key));
+        out[0] += pays.owned;
+        out[4] += pays.owned_cash;
+        if (level != 1) continue;
+        out[1] += pays.killed;
+        out[4] += pays.killed_cash;
+    }
+    out[5] = out[4];
+    return out;
+}
+
+void Progression::challenge_started(std::string_view id) { // 0x827CD038
+    index_lots();
+    const auto key = key_of(id);
+    new_challenges.erase(key);
+    if (const auto parent = lot_parent_.find(key); parent != lot_parent_.end()) new_challenges.erase(parent->second);
 }
 
 std::vector<std::string> Progression::first_completion_unlocks(const std::string& id, std::uint32_t category) const {
@@ -252,12 +277,14 @@ Progression::Payment Progression::pay(const std::string& id, std::uint64_t key, 
     tracker.sales_killed += sales_killed;
     out.cash = cash_owned + cash_killed;
     out.board_sales = sales_owned + sales_killed;
-    // AwardCash 0x827CED48: the balance and the lifetime total; then the first-completion / killed board sales.
+    // 0x827CE0E4..0x827CE16C. AwardCash 0x827CED48: the balance and the lifetime total, then the cash actions; the board sales
+    // follow, then theirs.
     rewards[4] += out.cash;
     rewards[5] += out.cash;
+    evaluate_counters({4, 5}); // 0x82C1C498
     rewards[0] += sales_owned;
     rewards[1] += sales_killed;
-    if (out.cash || out.board_sales) evaluate_actions(); // 0x82C1C498 / 0x82C1C2A0: the cash and board-sales actions
+    evaluate_counters({0}); // 0x82C1C2A0
     return out;
 }
 

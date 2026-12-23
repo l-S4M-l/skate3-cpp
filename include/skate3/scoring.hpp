@@ -250,6 +250,12 @@ struct FinishedMetrics {
     std::array<float, 4> gaps{}; // grass, stairs, small drop, large drop: accumulated distance
     float manual_length = 0, grind_length = 0, powerslide_length = 0, handplant_height = 0, handplant_time = 0;
     int sequence_size = 0;       // tricks minus taps in the finished sequence
+    // What the challenge scripts read of the finished sequence: every trick, taps included (Scoring2 +0x54, Sequence::End
+    // 82DA48B8), the tricks by type (+0x1676, EndSequence 82DA65E8: Trick.GetNumTrickType) and the metres ground in all its
+    // grinds (+0xDC, 82DA6604: Trick.GetCompletedSequenceGrindDistance).
+    int sequence_total = 0;
+    std::array<std::int8_t, kTrickTypeCount> sequence_types{};
+    float sequence_grind = 0;
     int air_spin_180 = 0, air_body_flips = 0;
 };
 
