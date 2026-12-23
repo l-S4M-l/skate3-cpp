@@ -32,6 +32,8 @@ struct LeaderboardHudModel {
         float number = 0.f; // the float score / time / distance of the float layouts
         std::string name;
         bool highlight = false; // the local player
+        bool timed = false;     // RankNameTime: `number` is a time at the finish, else the seconds behind the first one
+        bool turn = false;      // the arrow: whose turn it is (1-Up)
         int slot = 0;
         int team = -1;      // 0 / 1 in a team contest (Online.SetTeam(id, 1 | 2) minus one), else -1
         bool operator==(const Row&) const = default;
@@ -55,7 +57,8 @@ struct LeaderboardHudModel {
     std::vector<Row> rows; // by player slot
 };
 
-// The value text of a row (Leaderboard_GetLeaderboardDataBlock [2]).
+// The value text of a row (Leaderboard_GetLeaderboardDataBlock [2]), and of a team or a table that has the numbers alone.
+std::string leaderboard_hud_value(int menu_type, const LeaderboardHudModel::Row&);
 std::string leaderboard_hud_value(int menu_type, int value, float number);
 
 class LeaderboardHudScreen final : public AptHost {
@@ -69,6 +72,7 @@ public:
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     const std::set<std::string>& missing() const { return missing_; }
+    AptPlayer* player() const { return player_.get(); }
     AptValue global(std::string_view) override;
     AptValue get(const AptValue&, std::string_view) override;
     AptValue invoke(const AptValue&, std::string_view, std::span<const AptValue>) override;

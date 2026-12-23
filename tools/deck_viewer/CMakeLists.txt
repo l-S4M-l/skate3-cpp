@@ -440,6 +440,9 @@ if(TARGET skate3_missions)
     # ... an Own the Spot's two score boxes: the score to reach over the best one so far
     add_test(NAME challenge_bridge_ots_univ_01 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ots_univ_01 --trace --frames 60 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(challenge_bridge_ots_univ_01 PROPERTIES PASS_REGULAR_EXPRESSION "score rows: \\[ID_COMMON_TARGET\\] \\[0 / 700\\] \\[ID_DPO_PERSONALBEST\\] \\[0 / 0\\]")
+    # ... a race's standings: the player at the first gate, somebody at the second one 38.29 m on, at nine metres a second
+    add_test(NAME challenge_bridge_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --trace --frames 240 --goto 200:racegate_01 --rider 200:1:racegate_02 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_race_dwtn_02 PROPERTIES PASS_REGULAR_EXPRESSION "\\[Reynolds: #--\\] \\[Player: #\\+04\\.25\\]")
     # ... and a challenge's world script: what it spawns, and what it leaves for the goals
     add_test(NAME challenge_world_scripts COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --props --no-dlc WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe

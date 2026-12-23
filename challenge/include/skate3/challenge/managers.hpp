@@ -11,6 +11,7 @@
 #include "skate3/missions/runtime.hpp"
 #include <array>
 #include <deque>
+#include <functional>
 #include <span>
 #include <map>
 #include <memory>
@@ -132,17 +133,23 @@ public:
     const Results& results() const { return results_; }
     std::vector<std::array<int, 2>> pinned_frames() const; // the recorded frames the highlights still need, first and last of each
     bool pinned(int player) const { return player >= 0 && player < 7 && pinned_[player]; }
-    // cChallengeRaceManager's per-racer record (tPlayerRaceInfo), as the Race natives write it.
+    // cChallengeRaceManager's per-racer record (tPlayerRaceInfo): the Race natives write it, the race's tick the last line.
     struct Racer {
         int id{};
         bool flag{};          // AddPlayerToRace's bool (the scripts pass "is human")
-        int start_leg{-1};    // 0-based; -1 = none
-        float estimated{}, finish_time{-1.f};
-        int timer{-1}, leg{}, gate{};
+        int team{-1};         // 0-based; -1 = none
+        float finish_time{-1.f};
+        int timer{-1}, leg{}, gate{}; // (`gate`: how many of the leg's split triggers are behind)
         bool finished{}, disconnected{};
+        float estimated{}, gap{}; // seconds to the finish; seconds behind the first one
+        int rank{};               // 1 = first
     };
     const std::map<int, Racer>& racers() const { return racers_; }
     bool race_active() const { return race_active_; }
+    std::optional<float> race_killed_time() const { return race_killed_time_; } // the heat's KilledItTime, when the race shows it
+    float race_time(const Racer& racer) const;                                  // the time at the finish, else the racer's timer's
+    // Where a racer is, for the estimates; unset or nullopt (not in the world): at the last split gone through (HOST).
+    std::function<std::optional<missions::Point>(int)> racer_position;
     // ChallengeStatus.Get / SetHighScore (by challenge name; 0 when absent) and Discovery.Get / SetDiscoveryStatus: the
     // host loads them from the save and stores them back.
     std::map<std::string, float, std::less<>> high_scores;
@@ -160,6 +167,9 @@ private:
     std::map<int, std::string> team_names_;
     std::map<int, Racer> racers_;
     bool race_active_{};
+    std::vector<std::vector<missions::Point>> race_legs_; // each leg: where it starts, then the centres of its split triggers
+    std::optional<float> race_killed_time_;
+    void update_race();
     std::uint32_t random_state_{0x12345678u};
     // ==== career story ==== a tNISPlaybackDefinition read out of a record (64 bytes: +0 the scene name, +6
     // UseLocationOverride, +0x10 position, +0x20 direction): the objective's HighlightDefinition (field 928F9D693922D585,

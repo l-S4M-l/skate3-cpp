@@ -526,7 +526,7 @@ int main(int argc, char** argv) try {
         const auto moves = rider_moves.equal_range(frame);
         for (auto it = moves.first; it != moves.second; ++it)
             if (const auto* volume = volume_named(it->second.second)) {
-                bridge.set_rider(it->second.first, volume->center, 1.f);
+                bridge.set_rider(it->second.first, volume->center);
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << it->second.first << " moved into " << volume->name << std::endl;
             }
         if (quits.contains(frame)) bridge.quit();

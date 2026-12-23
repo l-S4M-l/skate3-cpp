@@ -6,6 +6,7 @@
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/hud_central.hpp"
 #include "skate3/assets/hud_dpo.hpp"
+#include "skate3/assets/hud_leaderboard_contest.hpp"
 #include "skate3/assets/nis_overlay.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
@@ -400,6 +401,29 @@ void test_challenge_hud() {
         dpo.set(model);
         require(label(dpo, "mDPO.mPrimary.mParams.numerator") == u"12.25" && label(dpo, "mDPO.mPrimary.mParams.denominator") == u"52.75", "a race's times");
         require(dpo.missing().empty(), "the score box's natives are answered");
+    }
+    {
+        LeaderboardHudScreen board(load("leaderboardhud"));
+        LeaderboardHudModel model;
+        model.menu_type = 4; // RankNameTime
+        const auto row = [&](int slot, int rank, float number, bool timed) {
+            LeaderboardHudModel::Row r;
+            r.slot = slot, r.rank = rank, r.number = number, r.timed = timed, r.name = "Racer " + std::to_string(slot);
+            model.rows.push_back(r);
+        };
+        row(0, 2, 1.5f, false), row(1, 1, 0.f, false), row(2, 3, 4.f, false);
+        board.set(model);
+        run(board, .5);
+        const auto time = [&](int k) { return label(board, "mLeaderboardHUD.player_" + std::to_string(k) + ".score_txt"); };
+        require(label(board, "mLeaderboardHUD.player_0.name_txt") == u"Racer 1" && time(0) == u"--" && time(1) == u"+01.50" && time(2) == u"+04.00", "a race's gaps");
+        model.rows[1].number = 61.25f, model.rows[1].timed = true;
+        board.set(model);
+        require(time(0) == u"1:01.25" && time(1) == u"+01.50", "a race's finish time");
+        model.menu_type = 1; // 1-Up: the arrow at the skater whose turn it is
+        model.rows[2].turn = true;
+        board.set(model);
+        require(!up(board, "mLeaderboardHUD.player_0.mTurn") && !up(board, "mLeaderboardHUD.player_1.mTurn") && up(board, "mLeaderboardHUD.player_2.mTurn"), "whose turn it is");
+        require(board.missing().empty(), "the standings' natives are answered");
     }
     {
         HudCentralScreen central(load("hudcentral"));

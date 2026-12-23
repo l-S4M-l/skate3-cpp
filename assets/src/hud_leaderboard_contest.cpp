@@ -3,17 +3,24 @@
 #include "skate3/assets/hud_leaderboard_contest.hpp"
 
 #include "skate3/assets/apt_script.hpp"
-#include "skate3/assets/hud_timer.hpp"
+#include "skate3/assets/hud_party.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
 
 namespace skate3::assets {
 
+std::string leaderboard_hud_value(int menu_type, const LeaderboardHudModel::Row& row) {
+    if (menu_type != 4) return leaderboard_hud_value(menu_type, row.value, row.number);
+    if (!row.timed && row.rank == 1) return "#--"; // RankNameTime (8265DFD8, 8265DDF8): the first one, nobody has a gap yet, a time, a gap
+    if (std::abs(row.number) <= 1.1920929e-7f) return "ID_RACE_LEADER";
+    return (row.timed ? "#" : "#+") + HudHomScoringScreen::time_text(row.number);
+}
+
 std::string leaderboard_hud_value(int menu_type, int value, float number) {
     char text[48];
-    if (menu_type == 4) return "#" + timer_hud_text(number);                       // RankNameTime: BuildTimeFormatString
     if (menu_type == 6 || menu_type == 9 || menu_type == 10) {                       // float score / distance: "%.1f"
         std::snprintf(text, sizeof text, "#%.1f", static_cast<double>(number));
         return text;
@@ -54,7 +61,7 @@ void LeaderboardHudScreen::set(std::optional<LeaderboardHudModel> model) {
     for (std::size_t i = 0; !dirty && i < model->rows.size(); ++i) {
         const auto& a = model->rows[i];
         const auto& b = model_.rows[i];
-        dirty = a.rank != b.rank || a.name != b.name || a.highlight != b.highlight || a.slot != b.slot || a.team != b.team;
+        dirty = a.rank != b.rank || a.name != b.name || a.highlight != b.highlight || a.timed != b.timed || a.turn != b.turn || a.slot != b.slot || a.team != b.team;
         scores = scores || a.value != b.value || a.number != b.number;
     }
     for (int t = 0; t < 2; ++t) scores = scores || model->team[t].value != model_.team[t].value || model->team[t].number != model_.team[t].number;
@@ -126,9 +133,9 @@ AptValue LeaderboardHudScreen::invoke(const AptValue& object, std::string_view m
                 const int index = model_.teams && row.team >= 0 ? next[row.team & 1]++ : static_cast<int>(k);
                 data.push_back(AptValue::of(row.rank));
                 data.push_back(AptValue::of(row.value));
-                data.push_back(AptValue::of(leaderboard_hud_value(model_.menu_type, row.value, row.number)));
+                data.push_back(AptValue::of(leaderboard_hud_value(model_.menu_type, row)));
                 data.push_back(AptValue::of(row.highlight));
-                data.push_back(AptValue::of(false));                 // turn (party play)
+                data.push_back(AptValue::of(row.turn));
                 data.push_back(AptValue::of(model_.teams && row.team >= 0 ? row.team + 1 : 0)); // team + 1 (0 none)
                 data.push_back(AptValue::of(index));                 // display row clip: index in its column
                 data.push_back(AptValue::of(row.slot));

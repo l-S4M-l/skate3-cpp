@@ -9959,7 +9959,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     mission_host->set_objective_evaluation(!follow||(lp&&leader_start_countdown<=0.f));
                     lw_system->set_leader_follower(me,wiping);
                     if(lp){leader_trail.push_back(*lp);if(leader_trail.size()>3600)leader_trail.pop_front();}
-                    if(lp&&leader_indicator)ftl_trail.add_point(*lp);else if(ftl_trail.size())ftl_trail.reset(); // DynamicIndicator::AddPoint on the follow target
+                    { // DynamicIndicator::AddPoint on the follow target: the leader, or whoever is first in a race (the player too)
+                        std::optional<std::array<float,3>> target;if(leader_indicator)target=lp;
+#if defined(SKATE3_HAS_CHALLENGE)
+                        static std::optional<int> marked;const auto first=challenge_bridge?challenge_bridge->race_leader():std::nullopt;
+                        if(first!=marked){marked=first;ftl_trail.reset();}
+                        if(first)target=*first==0?std::optional(me):lw_system->rider_position(*first);
+#endif
+                        if(target)ftl_trail.add_point(*target);else if(ftl_trail.size())ftl_trail.reset();}
                     if(lp&&lab.ticks()%120==0)std::cout<<"MISSION_LEADER tick "<<lab.ticks()<<" at "<<(*lp)[0]<<','<<(*lp)[1]<<','<<(*lp)[2]<<" link "<<lw_system->leader_link()<<(lw_system->leader_finished()?" (route end)":"")<<" distance to skater "<<*to_leader<<" rate "<<lw_system->leader_rate()<<" exact pops "<<lw_system->leader_exact_pops()<<'\n';
                     if(const auto fi=mission_host->follow_indicator();fi!=leader_indicator){leader_indicator=fi;std::cout<<"MISSION_LEADER follow indicator "<<(fi?"requested "+std::to_string(*fi):std::string("removed"))<<" (ribbon_indicator follow / ribbon_spline followarrow; renderer not ported)"<<'\n';}
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -10016,22 +10023,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                          <<", chain "<<best<<" begins "<<std::sqrt(best_d)<<" m away"<<std::endl;
                                 rider_places.erase(place);}
                             lw_system->pin_rider(id,challenge_bridge->pinned(id)||!challenge_bridge->path_started(id));
-                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]},lw_system->rider_seconds_left(id));
-                        }
-                        // ==== career story ==== the player's time to finish, in the riders' measure (HOST: retail's race manager estimates
-                        // it from the racer's gate progress, not traced): the recorded seconds left on the longest AI chain from the
-                        // node nearest the player (the riders' rider_seconds_left is the same measure on their own chains).
-                        if(rider_lines&&!rider_lines->routes.empty()){
-                            const auto& chain=rider_lines->routes.front();
-                            float best=std::numeric_limits<float>::max(),left=0.f;
-                            for(std::size_t k=0;k<chain.size();++k){
-                                const auto& path=rider_lines->lines.paths[chain[k]];
-                                float after=0.f;for(std::size_t j=k+1;j<chain.size();++j)after+=rider_lines->lines.paths[chain[j]].seconds();
-                                for(std::size_t i=0;i<path.nodes.size()&&i<path.time.size();++i){
-                                    const auto& q=path.nodes[i].position;
-                                    const float dx=q[0]-player_at[0],dy=q[1]-player_at[1],dz=q[2]-player_at[2],d=dx*dx+dy*dy+dz*dz;
-                                    if(d<best){best=d;left=path.seconds()-path.time[i]+after;}}}
-                            challenge_bridge->set_player_eta(left);
+                            if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]});
                         }
                     }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();rider_lines.reset();rider_accepts=~0ull;}
 #endif

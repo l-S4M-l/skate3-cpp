@@ -24,6 +24,7 @@
 #include "skate3/assets/hud_leaderboard.hpp"
 #include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/end_challenge.hpp"
+#include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/hud_timer.hpp"
 #include <array>
 #include <cstring>
@@ -59,6 +60,11 @@ public:
     ChallengeBridge(const assets::ChallengeDb& db, const missions::Catalog& catalog, MissionHost& host, bool trace = false)
         : db_(db), catalog_(catalog), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), world_scripts_(runtime_, db), trace_(trace) {
         managers_.set_catalog(&catalog);
+        managers_.racer_position = [this](int id) -> std::optional<missions::Point> {
+            if (id == 0) return host_.last_point();
+            const auto rider = riders_.find(id);
+            return rider == riders_.end() ? std::nullopt : std::optional(rider->second);
+        };
         host_.set_graph_flow(true);
         runtime_.trace = trace;
         runtime_.log = [this](std::string_view text) { std::cout << "CHALLENGE_GRAPH [" << runtime_.frame() << "] " << text << std::endl; };
@@ -157,16 +163,18 @@ public:
         runtime_.post(challenge::Message{challenge::hash32("cMsgAbandonChallenge"), {}});
         return true;
     }
-    // A challenge AI skater (slot 1..: the leader, race opponents): where it is this tick and how long it still needs to
-    // the end of its path. Its trigger-volume crossings are posted like the player's (TU3 tests every skater), and
-    // Race.GetEstimatedTimeToFinish answers from `seconds_to_finish`.
-    void set_rider(int player, missions::Point position, float seconds_to_finish) {
-        if (player > 0) riders_[player] = {position, seconds_to_finish};
+    // A challenge AI skater (slot 1..: the leader, race opponents): where it is this tick. Its trigger-volume crossings are
+    // posted like the player's (TU3 tests every skater), and the race ranks it by this.
+    void set_rider(int player, missions::Point position) {
+        if (player > 0) riders_[player] = position;
     }
-    void clear_riders() { riders_.clear(); player_eta_.reset(); }
-    // ==== career story ==== the player's estimated time to finish (Race.GetEstimatedTimeToFinish(0)): the race graph ranks every
-    // racer by it every 1.5 s (RacePassTimerUpdate; the position HUD). Unset it answered 1 s, so the player was always first.
-    void set_player_eta(std::optional<float> seconds) { player_eta_ = seconds; }
+    void clear_riders() { riders_.clear(); }
+    // The racer in the lead while a race is on (0 the player), the one with the follow trail (82560170 -> 82D4F470).
+    std::optional<int> race_leader() const {
+        if (running_ && managers_.race_active())
+            for (const auto& [id, racer] : managers_.racers()) if (racer.rank == 1) return id;
+        return std::nullopt;
+    }
 
     // ---- what the game reads --------------------------------------------------------------------------------------------
     bool pinned(int player) const { return pinned_.contains(player); }           // AI.PinAI / UnpinAI (0 = the player)
@@ -437,15 +445,24 @@ public:
         if (n == "HOM.EnableHOMVisuals") { hom_visuals_ = boolean(r, 0); return; }
         if (n == "HUD2.SetTrickAnalyzerEnabled") { meters_.push_back(boolean(r, 0) ? 37u : 38u); return; } // a tutorial's end puts both away
         if (n == "HUD2.SetManualMeterEnabled") { meters_.push_back(boolean(r, 0) ? 41u : 42u); return; }
-        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_ = {}; board_.clear(); return; }
+        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_ = {}; reset_board(); return; }
         // The DPO HUD (two boxes with a title and two numbers) and the leaderboard HUD (a value and a rank per skater).
         if (n.starts_with("HUD2.DPO")) return set_dpo(r);
-        if (n == "HUD2.LeaderboardHUDReset") { board_.clear(); return; }
-        // LeaderboardHUDInit(group, menuType, numPlayers, teams = false); LeaderboardHUDSetVariantString(group, key)
+        if (n == "HUD2.LeaderboardHUDReset") return reset_board();
+        // LeaderboardHUDInit(group, menuType, numPlayers, teams = false) 82851018: what the rows and the teams have stays, and the variant too
         if (n == "HUD2.LeaderboardHUDInit") {
-            board_.clear(); board_variant_.clear(); board_type_ = integer(r, 1); board_players_ = integer(r, 2);
+            board_type_ = integer(r, 1); board_players_ = integer(r, 2);
             board_teams_ = r.args.size() > 3 && boolean(r, 3); // ==== career story ==== a team challenge's two team rows
-            team_rows_ = {};
+            return;
+        }
+        if (n == "HUD2.LeaderboardSetTurn") { // (name, skater, on = true, nobody else = true) 828513C8: the arrow at a 1-Up's row
+            if (r.args.size() < 4 || boolean(r, 3)) for (auto& [other, entry] : board_) entry.turn = false;
+            board_[integer(r, 1)].turn = r.args.size() < 3 || boolean(r, 2);
+            return;
+        }
+        if (n == "HUD2.LeaderboardHUDSetShowPlayers") { board_show_players_ = r.args.size() < 2 || boolean(r, 1); return; } // a team race: the teams alone
+        if (n.starts_with("Race.")) { // (Managers keeps the race)
+            if (n == "Race.StartRaceStats") race_ticks_ = 0;
             return;
         }
         // ==== career story ==== team challenges (session notes team-contests-report.md): Online.SetTeam(id, 1 | 2) puts a skater
@@ -465,7 +482,7 @@ public:
             auto& row = team_rows_[static_cast<std::size_t>(team - 1)];
             if (n == "HUD2.LeaderboardHUDSetTeamScore") row.value = real(r, 2);
             else if (n == "HUD2.LeaderboardHUDSetTeamRank") row.rank = integer(r, 2);
-            else row.highlight = boolean(r, 2);
+            else row.highlight = r.args.size() < 3 || boolean(r, 2);
             return;
         }
         if (n == "HUD2.LeaderboardHUDSetVariantString") { board_variant_ = text(r, 1); return; }
@@ -473,8 +490,9 @@ public:
         // (user play 2026-11-15: "on street contests the challenge type doesn't show up"). RECOVERED TU3 0x828519E8: the string id
         // is table[type] (normal: 0x83025D30), the jam table's ids being the same with "_JAM" (session notes tu3-natives-ui.md).
         if (n == "HUD2.LeaderboardHUDSetVariantType") {
-            static constexpr std::array<const char*, 13> kTypes{"SEQUENCE", "SEQUENCE_GRAB", "SEQUENCE_GRIND", "SEQUENCE_FLIP", "SEQUENCE_FOOTPLANT",
-                "SEQUENCE_HANDPLANT", "SEQUENCE_HIPPYJUMP", "GRIND_LENGTH", "SPEED", "AIR_DISTANCE", "AIR_GRAB_TIME", "AIR_HEIGHT", "AIR_SPIN"};
+            static constexpr std::array<const char*, 17> kTypes{"SEQUENCE", "SEQUENCE_GRAB", "SEQUENCE_GRIND", "SEQUENCE_FLIP", "SEQUENCE_FOOTPLANT",
+                "SEQUENCE_HANDPLANT", "SEQUENCE_HIPPYJUMP", "GRIND_LENGTH", "SPEED", "AIR_DISTANCE", "AIR_GRAB_TIME", "AIR_HEIGHT", "AIR_SPIN",
+                "AIR_TIME", "AIR_LINE", "AIR_ONLY", "GRIND_ONLY"};
             const int type = integer(r, 1);
             board_variant_.clear();
             if (type >= 0 && type < static_cast<int>(kTypes.size()))
@@ -661,14 +679,6 @@ public:
             if (const auto it = teams_.find(integer(r, 0)); it != teams_.end()) return challenge::Value{static_cast<float>(it->second + 1)};
         if (r.name == "Localize.ConvertText" && r.args.size() == 1 && localize)
             if (const auto words = localize(text(r, 0))) return challenge::Value{"#" + *words};
-        // Race.GetEstimatedTimeToFinish(id): seconds the racer still needs; strictly positive for an unfinished racer (the race
-        // graph sorts unfinished AIs behind the player by countup + this).
-        if (r.name == "Race.GetEstimatedTimeToFinish") {
-            const int racer = integer(r, 0);
-            if (racer == 0 && player_eta_) return challenge::Value{std::max(0.1f, *player_eta_)};
-            const auto it = riders_.find(racer);
-            return challenge::Value{it == riders_.end() ? 1.f : std::max(0.1f, it->second.second)};
-        }
         // Progression.GetChallengeCompletionType(self): the stored completion of the running challenge (Challenge.EActivityCompletionType:
         // 0 not completed, 1 Owned, 2 Killed); a replay of an Owned challenge then targets its Kill It objectives.
         if (r.name == "Progression.GetChallengeCompletionType") return challenge::Value{static_cast<float>(completion_type ? completion_type(id_) : 0)};
@@ -854,7 +864,7 @@ private:
     GameplayTelemetry::Pad pad_; // as it is now, also while the simulation stands
     bool nis_playing_ = false, nis_kill_ = false;
     assets::DpoHudModel dpo_;
-    struct BoardEntry { float value{}; int rank{}; };
+    struct BoardEntry { float value{}; int rank{}; bool timed{}, turn{}; }; // (`timed`: the value of a race is a finish time, not a gap)
     std::map<int, BoardEntry> board_;
     struct ResultsRow { bool set = false; int player = 0, place = 0, score = 0, extra = 0; float number = 0.f, time = -1.f; std::string status; };
     struct ResultsBlock { int players = 0, menu_type = 5, self_rank = 0; std::string title; std::vector<std::string> columns; std::array<ResultsRow, 12> rows;
@@ -863,6 +873,8 @@ private:
     ResultsBlock results_final_, results_round_;
     bool results_round_active_ = false;
     int board_type_ = 14, board_players_ = 0; // HUD2.eLeaderboardHUDMenuType (14 = undefined), LeaderboardHUDInit's player count
+    bool board_show_players_ = true;
+    int race_ticks_ = 0; // since the race's rows were last written
     std::string board_variant_;
     std::vector<std::pair<std::string, bool>> hull_requests_; // (group, load) in call order
     bool prop_operations_ = false;
@@ -957,7 +969,6 @@ private:
     struct TeamRow { float value = 0.f; int rank = 1; bool highlight = false; };
     std::array<TeamRow, 2> team_rows_;
     std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
-    std::optional<float> player_eta_;                         // set_player_eta
     bool marker_set_blocked_ = false, marker_use_blocked_ = false, marker_set_request_ = false, marker_clear_request_ = false; // SessionMarker.*
     bool marker_spawn_request_ = false, marker_return_request_ = false, marker_on_arrival_ = false, player_moving_ = false;
     std::optional<PlayerMove> player_move_;
@@ -966,7 +977,7 @@ private:
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
     bool board_teams_ = false;
     std::vector<std::string> shown_rows_;
-    std::map<int, std::pair<missions::Point, float>> riders_; // challenge AI skaters: position, seconds to the end of the path
+    std::map<int, missions::Point> riders_;                    // challenge AI skaters
     std::map<int, missions::Point> last_points_;               // each skater's point at the last trigger test
     std::vector<std::uint64_t> player_volumes_;
     std::set<std::string> not_acted_, unanswered_, skipped_, driven_;
@@ -1108,7 +1119,7 @@ public:
                     out.place = row.place; out.name = "#" + skater_name(row.player); out.number = row.number;
                     out.score = row.score < 0 ? std::string("#DNF") : assets::leaderboard_hud_value(0, row.score, 0.f);
                     out.status = row.status;
-                    if (row.time >= 0.f) out.time = "#" + assets::timer_hud_text(row.time);
+                    if (row.time >= 0.f) out.time = "#" + assets::HudHomScoringScreen::time_text(row.time);
                     table.rows.push_back(std::move(out));
                 }
             std::stable_sort(table.rows.begin(), table.rows.end(), [](const auto& a, const auto& b) { return a.place < b.place; });
@@ -1137,9 +1148,11 @@ public:
     std::optional<bool> regular_stance; // the player's own stance (Goofy vs Regular picks the sides by it)
     std::function<std::optional<std::string>(const std::string& key)> localize;
     std::optional<assets::LeaderboardHudModel> leaderboard_model() const {
-        if (!component_visible(kLeaderboardHud) || board_.empty()) return std::nullopt;
+        const int players = (std::max)(board_players_, board_.empty() ? 0 : board_.rbegin()->first + 1);
+        if (!component_visible(kLeaderboardHud) || players == 0) return std::nullopt;
         assets::LeaderboardHudModel model;
         model.menu_type = board_type_;
+        model.show_players = board_show_players_;
         model.variant = board_variant_; // a string id: the game localizes it
         model.teams = board_teams_ && !teams_.empty();
         if (model.teams)
@@ -1151,13 +1164,14 @@ public:
                 team.highlight = team_rows_[t].highlight;
                 team.name = !team_names_[t].empty() ? team_names_[t] : t == 0 ? team_name : std::string();
             }
-        const int players = std::max(board_players_, board_.rbegin()->first + 1);
         for (int id = 0; id < players && id < 8; ++id) { // MAX_PLAYERS_AVAILABLE = 8
             assets::LeaderboardHudModel::Row row;
             const auto it = board_.find(id);
             row.rank = it != board_.end() && it->second.rank > 0 ? it->second.rank : id + 1; // TU3 default rank: slot + 1
             row.number = it != board_.end() ? it->second.value : 0.f;
             row.value = static_cast<int>(row.number);
+            row.timed = it != board_.end() && it->second.timed;
+            row.turn = it != board_.end() && it->second.turn;
             row.name = skater_name(id);
             row.highlight = id == 0; // LeaderboardHUDInit: the local player's row
             row.slot = id;
@@ -1188,15 +1202,18 @@ private:
                     if (!value.empty()) rows.push_back(value);
                 }
             }
-        if (component_visible(kLeaderboardHud) && !board_.empty() && !leaderboard_movie) {
-            std::vector<std::pair<int, int>> order; // rank, skater
-            for (const auto& [skater, entry] : board_) order.push_back({entry.rank, skater});
-            std::sort(order.begin(), order.end());
+        if (const auto board = leaderboard_movie ? std::nullopt : leaderboard_model()) {
+            if (board->teams)
+                for (const auto& team : board->team) rows.push_back(std::to_string(team.rank) + " " + team.name + (team.highlight ? " *" : "") + ": " + number(team.number));
+            auto order = board->rows;
+            std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.rank < b.rank; });
             const bool letters = activity_ && activity_->graph.name == "1up"; // the value is the number of letters
-            for (const auto& [rank, skater] : order) {
-                const float value = board_.at(skater).value;
-                rows.push_back(skater_name(skater) + ": " + (letters ? std::string("1UP").substr(0, static_cast<std::size_t>(std::clamp(value, 0.f, 3.f))) + std::string(3 - static_cast<std::size_t>(std::clamp(value, 0.f, 3.f)), '-') : number(value)));
-            }
+            if (board->show_players)
+                for (const auto& row : order) {
+                    const auto lit = static_cast<std::size_t>(std::clamp(row.number, 0.f, 3.f));
+                    rows.push_back(row.name + ": " + (letters ? std::string("1UP").substr(0, lit) + std::string(3 - lit, '-')
+                                                      : board->menu_type == 4 ? assets::leaderboard_hud_value(4, row) : number(row.number)));
+                }
         }
         return rows;
     }
@@ -1239,6 +1256,51 @@ private:
             else if (what == "SetTeamColour") { box.team = value == 0 || value == 1 ? value : 2; box.highlight = box.team == 2 ? 1 : 4 + box.team; } // 828531F0
             else if (what == "SetHighlight") box.highlight = box.team == 2 ? (value < 0 ? 1 : value) : (value == 2 ? 6 : 4) + box.team;             // 8266AE68
             else if (what == "SetStatus" && i == 0) dpo_.status = integer(r, 1);
+        }
+    }
+    void reset_board() { // 8266A5D0
+        board_.clear();
+        team_rows_ = {};
+        board_variant_.clear();
+        board_type_ = 14;
+        board_players_ = 0;
+        board_teams_ = false;
+        board_show_players_ = true;
+    }
+    // ==== career story ==== what the race manager writes into the standings and the score boxes itself (RECOVERED, TU3 82560468)
+    void show_race() {
+        if (!managers_.race_active()) return;
+        const auto& racers = managers_.racers();
+        const auto killed = managers_.race_killed_time();
+        const auto me = racers.find(0);
+        const int count = static_cast<int>(racers.size());
+        if (board_teams_) { // a place is worth the more, the fewer are before it
+            std::array<int, 2> score{};
+            int first = 0;
+            for (const auto& [id, racer] : racers) {
+                if (racer.team != 0 && racer.team != 1) continue;
+                if (racer.rank == 1) first = racer.team;
+                if (racer.rank < count && (racer.finished || !racer.disconnected)) score[static_cast<std::size_t>(racer.team)] += count + (count <= 4 ? 1 : 0) - racer.rank;
+            }
+            if (score[0] != score[1]) first = score[1] > score[0] ? 1 : 0;
+            for (int team = 0; team < 2; ++team) team_rows_[static_cast<std::size_t>(team)].rank = team == first ? 1 : 2;
+            if (me != racers.end()) {
+                auto& box = dpo_.boxes[killed ? 1 : 0];
+                box.first = static_cast<float>(me->second.rank);
+                box.second = static_cast<float>(count);
+            }
+        } else {
+            if (race_ticks_ >= 30) {
+                race_ticks_ = 0;
+                for (const auto& [id, racer] : racers) board_[id] = {racer.finished ? racer.finish_time : racer.gap, racer.rank, racer.finished, false};
+            }
+            ++race_ticks_;
+        }
+        if (killed && me != racers.end()) {
+            const float time = managers_.race_time(me->second), left = *killed - time;
+            dpo_.boxes[0].first = time;
+            dpo_.boxes[0].second = (std::max)(0.f, left);
+            dpo_.status = left < 0.f ? 4 : me->second.finished ? 3 : left < 10.f ? 1 : 0;
         }
     }
     static float real(const challenge::Request& r, std::size_t index, float fallback = 0.f) {
@@ -1682,7 +1744,8 @@ private:
         pinned_.clear();
         spawned_.clear();
         started_.clear();
-        teams_.clear(); team_rows_ = {}; team_names_ = {}; board_teams_ = false; results_is_final_ = false;
+        teams_.clear(); team_names_ = {}; results_is_final_ = false;
+        reset_board();
         dpo_ = {};
         components_.clear();
         hud_timer_.reset();
@@ -1826,11 +1889,12 @@ private:
                     }
             };
             test(0, host_.last_point());
-            for (const auto& [player, rider] : riders_) test(player, rider.first);
+            for (const auto& [player, rider] : riders_) test(player, rider);
         }
         // ---- one frame of the challenge system ----
         managers_.sync();
         managers_.update();
+        show_race();
         tick_pro_run();
         tick_contest_ai();
         runtime_.update();

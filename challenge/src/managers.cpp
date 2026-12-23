@@ -7,6 +7,7 @@ extern "C" {
 }
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 namespace skate3::challenge {
 namespace {
@@ -174,6 +175,64 @@ void Managers::update() {
         const int player = spawns_pending_.front();
         spawns_pending_.erase(spawns_pending_.begin());
         runtime_.post(Message{hash32("cMsgSkaterCreated"), {{"PlayerID", static_cast<float>(player)}}});
+    }
+    update_race();
+}
+
+// ----------------------------------------------------------------------------------------- the race
+float Managers::race_time(const Racer& racer) const {
+    if (racer.finished) return racer.finish_time;
+    const auto timer = runtime_.timers().find(racer.timer);
+    return timer == runtime_.timers().end() ? 0.f : static_cast<float>(timer->second.frames) * 0.016666668f;
+}
+
+// The metres to the end of the race (82560790) for somebody at `at` who has gone through `gate` splits of `leg`.
+static float race_metres_left(const std::vector<std::vector<missions::Point>>& legs, const missions::Point& at, std::size_t leg, std::size_t gate) {
+    const auto distance = [](const missions::Point& a, const missions::Point& b) { return std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); };
+    const auto length = [&](const std::vector<missions::Point>& points, std::size_t from) {
+        float sum = 0.f;
+        for (std::size_t k = from; k + 1 < points.size(); ++k) sum += distance(points[k], points[k + 1]);
+        return sum;
+    };
+    const auto& points = legs[leg];
+    const auto ahead = [&](std::size_t next) { // (82560A88) how far point `next` is in front of the racer, along the way from the one before it
+        if (next >= points.size()) return 0.f;
+        const auto &a = points[next - 1], &b = points[next];
+        const float way = distance(a, b);
+        return way > 0.f ? ((b[0] - at[0]) * (b[0] - a[0]) + (b[1] - at[1]) * (b[1] - a[1]) + (b[2] - at[2]) * (b[2] - a[2])) / way : 0.f;
+    };
+    std::size_t next = gate + 1;
+    float first = ahead(next);
+    while (first < 0.f) first = ahead(++next); // past it, though not through it
+    float sum = std::abs(first) + length(points, next);
+    for (std::size_t later = leg + 1; later < legs.size(); ++later) sum += length(legs[later], 0);
+    return sum;
+}
+
+// cChallengeRaceManager's tick (RECOVERED, TU3 82560170): every racer's time to the finish at 9 m/s, from it the order and the gaps.
+void Managers::update_race() {
+    if (!race_active_ || racers_.empty()) return;
+    std::vector<Racer*> order;
+    for (auto& [id, racer] : racers_) {
+        order.push_back(&racer);
+        if (racer.disconnected) continue;
+        racer.estimated = 0.f;
+        const auto leg = static_cast<std::size_t>((std::max)(0, racer.leg)), gate = static_cast<std::size_t>((std::max)(0, racer.gate));
+        if (racer.finished || leg >= race_legs_.size()) continue;
+        auto at = racer_position ? racer_position(id) : std::nullopt;
+        if (!at) at = race_legs_[leg][(std::min)(gate, race_legs_[leg].size() - 1)];
+        racer.estimated = race_metres_left(race_legs_, *at, leg, gate) * 0.11111111f;
+    }
+    std::stable_sort(order.begin(), order.end(), [](const Racer* a, const Racer* b) { // 8255FB38
+        if (a->disconnected != b->disconnected) return b->disconnected;
+        if (a->finished != b->finished) return a->finished;
+        return a->finished ? a->rank < b->rank : a->estimated < b->estimated;
+    });
+    const auto& first = *order.front();
+    int rank = 0;
+    for (auto* racer : order) {
+        racer->rank = ++rank;
+        racer->gap = racer->estimated - first.estimated + (first.finished ? race_time(*racer) - first.finish_time : 0.f);
     }
 }
 
@@ -1254,14 +1313,14 @@ void Managers::bind_modes() {
             return call.push(answer ? *answer : fallback);
         });
     };
-    // ---- Race (cChallengeRaceManager): the per-racer records the scripts keep; standings come from the game.
-    // AddPlayerToRace(id, flag, leg = -1) 0x82856330: the leg is 1-based in Lua; an existing id is overwritten.
+    // ---- Race (cChallengeRaceManager): the per-racer records the scripts keep; update_race ranks them.
+    // AddPlayerToRace(id, flag, team = -1) 0x82856330: the team is 1-based in Lua; an existing id is overwritten.
     runtime_.bind("Race", "AddPlayerToRace", [this](Call& call) {
         Racer racer;
         racer.id = call.integer(1);
         racer.flag = call.boolean(2);
-        const int leg = call.integer(3, -1);
-        racer.start_leg = leg == -1 ? -1 : leg - 1;
+        const int team = call.integer(3, -1);
+        racer.team = team == -1 ? -1 : team - 1;
         racers_[racer.id] = racer;
         host().request(make_request("Race.AddPlayerToRace", call));
         return 0;
@@ -1292,14 +1351,36 @@ void Managers::bind_modes() {
     });
     runtime_.bind("Race", "ResetRaceStats", [this](Call& call) { // sub_8255FD40: the racers and the stat block go
         racers_.clear();
+        race_legs_.clear();
         race_active_ = false;
         host().request(make_request("Race.ResetRaceStats", call));
         return 0;
     });
-    // StartRaceStats(startLocation, heat RefSpec, flag, key) 0x82856708: cChallengeRaceManager::StartRace builds the legs and
-    // gates of the heat. The race-active byte is set when the race starts (setter not traced: INFERRED here).
+    // StartRaceStats(startLocation, heat RefSpec, showKilledIt, indicator group) 0x82856708 -> StartRace 8255FDF0, AddGates 82560BC8: a leg
+    // begins where the one before it ends, the first one at the start location.
     runtime_.bind("Race", "StartRaceStats", [this](Call& call) {
         race_active_ = true;
+        race_legs_.clear();
+        race_killed_time_.reset();
+        const auto heat = call.refspec(2);
+        const auto* activity = call.activity();
+        if (const auto* mission = catalog_ && activity ? catalog_->find(activity->id) : nullptr; mission && heat) {
+            missions::Point at{};
+            if (const auto* start = catalog_->locator(*mission, runtime_.location_name(call.pointer(1)))) at = {start->matrix[12], start->matrix[13], start->matrix[14]};
+            Ref owner;
+            if (const auto* legs = runtime_.db().field(heat, assets::attrib_hash64("Legs"), &owner); legs && legs->array)
+                for (const auto& leg : runtime_.db().follow_all(owner, *legs)) {
+                    auto& points = race_legs_.emplace_back(1, at);
+                    if (const auto* triggers = leg ? runtime_.db().field(leg, "SplitTimeTriggers") : nullptr; triggers && triggers->array)
+                        for (const auto raw : triggers->array->items) { // (a tTriggerID: the volume's id at +8)
+                            const std::uint64_t id = std::uint64_t{be32(raw, 8)} << 32 | be32(raw, 12);
+                            const auto volume = std::find_if(mission->volumes.begin(), mission->volumes.end(), [&](const auto& v) { return v.id == id; });
+                            points.push_back(volume != mission->volumes.end() ? volume->center : points.back());
+                        }
+                    at = points.back();
+                }
+            if (const auto* time = runtime_.db().field(heat, "KilledItTime"); time && call.boolean(3)) race_killed_time_ = time->as_float();
+        }
         host().request(make_request("Race.StartRaceStats", call));
         return 0;
     });
@@ -1309,24 +1390,14 @@ void Managers::bind_modes() {
         return 0;
     });
     runtime_.bind("Race", "IsInRace", [this](Call& call) { return call.push(race_active_); });
-    // The standing and the estimated time are computed by the race manager's tick (not traced): the game answers. Without it:
-    // PROVISIONAL standing from the records (finished first by time, then leg, then gate; 1-based), 0 for the estimate.
     runtime_.bind("Race", "GetRank", [this](Call& call) {
-        if (const auto answer = host().query(make_request("Race.GetRank", call))) return call.push(*answer);
         const auto it = racers_.find(call.integer(1));
-        if (it == racers_.end()) return call.push(-1);
-        const auto ahead = [](const Racer& a, const Racer& b) {
-            if (a.finished != b.finished) return a.finished;
-            if (a.finished) return a.finish_time < b.finish_time;
-            if (a.leg != b.leg) return a.leg > b.leg;
-            return a.gate > b.gate;
-        };
-        int rank = 1;
-        for (const auto& [id, other] : racers_)
-            if (id != it->first && ahead(other, it->second)) ++rank;
-        return call.push(rank);
+        return call.push(it == racers_.end() ? -1 : it->second.rank);
     });
-    ask("Race", "GetEstimatedTimeToFinish", 0.f);
+    runtime_.bind("Race", "GetEstimatedTimeToFinish", [this](Call& call) {
+        const auto it = racers_.find(call.integer(1));
+        return call.push(it == racers_.end() ? 0.f : it->second.estimated);
+    });
 
     // ---- Random 0x828479F0 / 0x82847AB8: trunc(lo + RandValue * (hi - lo) * 2.3283064e-10), an integer in 1..n / lo..hi.
     // RandValue is the simulation's generator (Sk8::Random, an add-with-carry generator whose seed is the game's): the game

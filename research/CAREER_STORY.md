@@ -1926,6 +1926,24 @@ place and the first moves up 70. The movie localizes the titles itself, and hide
 Own the Spot: 0 = Target (the Owned score while the best one is below it, then the Killed one, then the best one itself), 1 = Personal Best. A race:
 0 = Killed It Time, 1 = Position (teams only).
 
+**The race manager** (`cChallengeRaceManager`, `Race.StartRaceStats(start, heat, show the Killed It time, indicator group)` 82856708 -> 8255FDF0). A leg is
+the point it starts at, then the centres of its `SplitTimeTriggers`; the next one starts where it ends. Every tick (82560170):
+
+- metres left (82560790 / 82560A88) = how far the next split is in front of the racer along the way to it, + the ways between the rest. A split the
+  racer is past without having gone through it is left out.
+- the estimate = metres / 9 (0.11111111 s a metre), 0 when finished. Order (8255FB38): finished (as they came in), then by estimate, the
+  disconnected last. Gap = estimate - the first one's, + own timer - the first one's finish time when that one is in.
+- `Race.GetRank` / `GetEstimatedTimeToFinish` answer from it; the graph builds its results with them.
+- its HUD (82560468): without teams every row's rank and value every 30 ticks, the finish time or the gap; with teams only the two teams' ranks, by the sum
+  of (racers + (racers <= 4 ? 1 : 0) - rank) over the team's racers but the last one, a tie going to the team of the first racer. Box 1 (0 without a Killed It time):
+  own rank, racers. Box 0: time so far, time left; status Off when it is over, Success when in on time, Close below 10 s.
+- the first racer carries a trail like the leader's in Follow the Leader (82D4F470).
+
+**The standings** (component 10; movie `hud2/leaderboardhud`). `LeaderboardHUDInit` 82851018 keeps what the rows have; `LeaderboardHUDReset` 8266A5D0 clears all.
+A RankNameTime row's text (8265DFD8 / 8265DDF8): in = its time; first = "--"; a gap of nothing = ID_RACE_LEADER ("-:--"); else "+" the gap, with hundredths.
+`LeaderboardSetTurn` 828513C8 (name, skater, on, nobody else: INFERRED default true) = the arrow at a 1-Up's row. The round's line has 17 types (0x83025D30, the
+jam ones 0x83025D78).
+
 **What a contest round counts.** `Trick.GetNumTrickType(skater, eTrickType)` 8283C938 reads Scoring2 +0x1676, where `ScoreHolder::EndSequence` 82DA6538
 leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
 without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.
