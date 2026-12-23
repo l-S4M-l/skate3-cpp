@@ -12225,9 +12225,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             viewer::marker::Mark t=rf::kIdentity;t[0]={cs,0.f,-sn,0.f};t[2]={sn,0.f,cs,0.f};t[3]={c.position.x,c.position.y,c.position.z,1.f}; // Ri, Up, At (the view's heading)
                             const rf::V4 start{t[3][0],t[3][1]+0.75f,t[3][2],0.f},end{start[0],start[1]-500.f,start[2],0.f};
                             if(trajectory_world)if(const auto hit=trajectory_world->thin_line_hit(start,end))t[3]={hit->position[0],hit->position[1]+0.15f,hit->position[2],t[3][3]};
-                            graph->request_checkpoint_stance(0);
-                            respawn->reply=rsp::Candidate{t,0u,false,0.f};teleport_reply_pending=true;manual_on_board=true;
-                            std::cout<<"DEBUG_CAMERA spawn on board at "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<" heading "<<c.yaw*57.29578f<<" (cMsgSpawnPlayerAtPosition path)\n";
+                            const auto foot=graph->natural_checkpoint_stance(); // HOST: his own (user 2026-12-23). TU3 passes 0, goofy for every skater
+                            graph->request_checkpoint_stance(foot);
+                            respawn->reply=rsp::Candidate{t,foot,false,0.f};teleport_reply_pending=true;manual_on_board=true;
+                            std::cout<<"DEBUG_CAMERA spawn on board at "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<" heading "<<c.yaw*57.29578f<<" stance "<<foot<<" (cMsgSpawnPlayerAtPosition path)\n";
                         }else std::cout<<"DEBUG_CAMERA spawn: no game owner systems\n";
                         debug_cam.reset();camera_force_reset=true;
                     }
@@ -16170,17 +16171,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     viewer.set_park_labels({});      // and the ribbon labels (0x82869488, drawn inside the same gate)
                     viewer::marker::Mark m=rf::kIdentity;for(unsigned c=0;c<4;++c)m[c]={marker[4*c],marker[4*c+1],marker[4*c+2],c==3?1.f:0.f};
                     (void)session_marker.tick(true,false,m,true); // cMsgSetSessionMarker (force: VerifyPosition skipped)
-                    marker_return=MarkerReturn{m,0u,true};
+                    const auto foot=graph?graph->natural_checkpoint_stance():0u; // the new Actor's own stance: nothing asks him for another
+                    marker_return=MarkerReturn{m,foot,true};
                     // E.OnLeave 825C8278 (entry_exit.md 3.6, RECOVERED): cMsgSpawnPlayerAtPosition 0x04AE9407 with E+624 -> PlayerUI 82899730 ->
                     // SkaterManager::OnCommand 82597A70 case 3: AdjustSpawnPosition 82598428 (0.75 m up, 500 m down, hit + 0.15 m), SpawnPlayer
-                    // 82598748: a new skater ON BOARD, state 100, FootForward 0 (the Actor ctor clears +0x754). HOST: through the respawn reply.
+                    // 82598748: a new skater ON BOARD, state 100, no SpawnFootForwardStance (his natural stance). HOST: through the respawn reply.
                     if(respawn&&wipeout&&graph&&lab.skater()){
                         viewer::marker::Mark t=m;
                         const rf::V4 start{t[3][0],t[3][1]+0.75f,t[3][2],0.f},end{start[0],start[1]-500.f,start[2],0.f};
                         if(trajectory_world)if(const auto hit=trajectory_world->thin_line_hit(start,end))t[3]={hit->position[0],hit->position[1]+0.15f,hit->position[2],t[3][3]};
-                        graph->request_checkpoint_stance(0);
-                        respawn->reply=rsp::Candidate{t,0u,false,0.f};teleport_reply_pending=true;manual_on_board=true;
-                        std::cout<<"PARK_EDITOR spawn on board at "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<" (cMsgSpawnPlayerAtPosition, FootForward 0)\n";
+                        graph->request_checkpoint_stance(foot);
+                        respawn->reply=rsp::Candidate{t,foot,false,0.f};teleport_reply_pending=true;manual_on_board=true;
+                        std::cout<<"PARK_EDITOR spawn on board at "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<" stance "<<foot<<" (cMsgSpawnPlayerAtPosition)\n";
                     }else std::cout<<"PARK_EDITOR respawn: no game owner systems\n";
 #if defined(SKATE3_HAS_MISSIONS)
                     if(mission_host){std::vector<viewer::host::MissionHost::ParkTeleport> t;for(const auto& s:park_session::teleport_slots())if(s.start_set&&s.end_set)t.push_back({s.start,s.end});mission_host->set_park_teleports(std::move(t));}

@@ -1,3 +1,16 @@
+THE DEBUG CAMERA AND THE PARK EDITOR PUT YOU DOWN IN YOUR OWN STANCE (2026-12-23, from the Community Edition b1dd3faa; branch
+  `debug-cam-stance` from f0e13de5, merged into cpp main, not pushed, in no playtest or release; user: "spawning from debug cam puts you in goofy most
+  times btw", then "Yes, cpp too")
+- B / Esc in the F2 debug camera asked for foot 0, and foot 0 is goofy (1 = regular, `natural_checkpoint_stance`): a regular skater came out
+  goofy every time, a goofy one right. TU3's leftover Manual Cam passes the same 0 (827A0984), so it had been ported as it was. Now it asks
+  for the skater's own stance, as the Challenge Map, Party Play and a challenge's start do.
+- Leaving the skate.Park editor had the same 0, for the skater and for the session marker it leaves there. TU3 makes a NEW skater at that
+  point and asks for no stance (park_editor/entry_exit.md 3.6: the "FootForward 0" is only the new Actor's field), so his own there too.
+- Checked: build without warnings, ctest 227 / 227 (-E world_query_candidate). Hidden runs, a regular and a goofy skater, read from the push after
+  each put-down (A: B_PUSH_INTO regular, B_MONGO_PUSH_INTO goofy): the debug camera from the board and on foot, StartPark's editor left with B,
+  then Go To Marker. The code before: the regular skater goofy after all three; now everybody stands his own way.
+- NOT checked: with a controller.
+
 SLIDES AND POP SET-UPS READ THIS TICK'S GROUND AGAIN (2026-12-22, from the Community Edition 9c9720a9; branch `slide-ground-frame` from
   9acdb021, merged into cpp main, not pushed, in no playtest or release; user: "and yes put in cpp")
 - `physics-parity` (762067f4) gave Slide and GroundAnimation the previous tick's ground, as for normal riding. TU3's Slide 82D3A890 and
