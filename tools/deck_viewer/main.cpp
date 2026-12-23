@@ -3240,11 +3240,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(const auto* c=db.find_collection("ai_skater","default")){
                         const auto f=[&](std::uint64_t key)->float{const auto* v=c->own(key);if(!v||v->raw.size()<4)throw std::runtime_error("ai_skater field missing");
                             const std::uint32_t u=(std::uint32_t(v->raw[0])<<24)|(std::uint32_t(v->raw[1])<<16)|(std::uint32_t(v->raw[2])<<8)|v->raw[3];return std::bit_cast<float>(u);};
-                        skate3::viewer::npc_intents::AiSkaterAttributes attrs; // the same fields the leader reads at its challenge start
+                        skate3::viewer::npc_intents::AiSkaterAttributes attrs; // what the leader's and the challenge riders' controller rules use too
                         attrs.turn_normalisation_deg=f(0xFED24A60BD8606F7ull);attrs.speed_gain=f(0x156A65932386B08Aull);
                         attrs.rubber_scale=f(0xDCD5DE4BE3FC0942ull);attrs.rubber_min=f(0x0FCC7FAFFA888C9Aull);attrs.rubber_max=f(0x50442DAE22B63160ull);attrs.rubber_wipeout=f(0x3DA612F5835FD79Cull);
                         attrs.push_steer_gate_deg=f(0x86923C104D12B528ull);attrs.brake_steer_gate_deg=f(0x8AC7C8337D661E2Eull);attrs.brake_strength_range=f(0x7E7024BDA5C28868ull);
                         attrs.follow_bail_seconds=f(0xD77CC010017FCCD0ull);attrs.race_bail_seconds=f(0x0C7F6466F4191E92ull);attrs.ambient_bail_seconds=f(0xECEC585830D72610ull);
+                        attrs.race_min=f(0xBD0BCA0E610B41D4ull);attrs.race_max=f(0xA1A03879827FD781ull);attrs.race_wipeout=f(0x34737E412CF8F7CEull);
                         lw_system->set_leader_attributes(attrs);}
                 }catch(const std::exception& e){std::cout<<"LIVING_WORLD AI skater attributes (db.big ai_skater / default) unavailable: "<<e.what()<<'\n';}
             }
@@ -4022,7 +4023,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         if(mission_host&&session.career_progress)mission_host->restore_career(*session.career_progress);
         // ==== missions ==== follow the leader: the accepted challenge's retail AI lines, the leader's recent positions (the
         // --mission-follow-diag trail), the bail edge and the follow-indicator request last reported.
-        std::optional<lw::ChallengeLines> rider_lines;std::uint64_t rider_accepts=~0ull;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
+        std::optional<lw::ChallengeLines> rider_lines;std::uint64_t rider_accepts=~0ull;int rider_filter=-1;std::set<int> rider_failed; // ==== career story ==== challenge AI riders (race / contest opponents)
         std::uint64_t leader_accepts=0,leader_follow_next=0;float leader_start_countdown=0.f;std::optional<lw::ChallengeLines> leader_lines;std::deque<std::array<float,3>> leader_trail;
         const auto place_leader=[&](const std::optional<std::array<float,16>>& at){ // at the head of his line
             std::vector<const lw::AiPath*> route;for(const auto i:leader_lines->route)route.push_back(&leader_lines->lines.paths[i]);
@@ -9896,14 +9897,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                             const std::uint32_t u=(std::uint32_t(v->raw[0])<<24)|(std::uint32_t(v->raw[1])<<16)|(std::uint32_t(v->raw[2])<<8)|v->raw[3];return std::bit_cast<float>(u);};
                                         const lw::System::RubberBand band{f(0xDCD5DE4BE3FC0942ull),f(0x0FCC7FAFFA888C9Aull),f(0x50442DAE22B63160ull),f(0x3DA612F5835FD79Cull)};
                                         lw_system->set_leader_rubber_band(band);
-                                        { // the rest of ai_skater / default that the leader's controller rules use (npc_intents.hpp), from the same db.big
-                                            skate3::viewer::npc_intents::AiSkaterAttributes attrs;
-                                            attrs.turn_normalisation_deg=f(0xFED24A60BD8606F7ull);attrs.speed_gain=f(0x156A65932386B08Aull);
-                                            attrs.rubber_scale=band.scale;attrs.rubber_min=band.min;attrs.rubber_max=band.max;attrs.rubber_wipeout=band.wipeout;
-                                            attrs.push_steer_gate_deg=f(0x86923C104D12B528ull);attrs.brake_steer_gate_deg=f(0x8AC7C8337D661E2Eull);attrs.brake_strength_range=f(0x7E7024BDA5C28868ull);attrs.follow_bail_seconds=f(0xD77CC010017FCCD0ull);attrs.race_bail_seconds=f(0x0C7F6466F4191E92ull);attrs.ambient_bail_seconds=f(0xECEC585830D72610ull);
-                                            lw_system->set_leader_attributes(attrs);
-                                            std::cout<<"MISSION_LEADER ai_skater attributes (db.big): turn normalisation "<<attrs.turn_normalisation_deg<<" deg, speed gain "<<attrs.speed_gain<<", bail follow/race/ambient "<<attrs.follow_bail_seconds<<'/'<<attrs.race_bail_seconds<<'/'<<attrs.ambient_bail_seconds<<" s"<<'\n';
-                                        }
                                         std::cout<<"MISSION_LEADER rubber band (db.big ai_skater): scale "<<band.scale<<" window "<<band.min<<".."<<band.max<<" m, wipeout "<<band.wipeout<<'\n';}
                                 }catch(const std::exception& e){std::cout<<"MISSION_LEADER rubber band unavailable: "<<e.what()<<'\n';}}
                             const auto leader_spawn=mission_host->active_leader_spawn_transform();
@@ -9961,62 +9954,34 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(lp&&lab.ticks()%120==0)std::cout<<"MISSION_LEADER tick "<<lab.ticks()<<" at "<<(*lp)[0]<<','<<(*lp)[1]<<','<<(*lp)[2]<<" link "<<lw_system->leader_link()<<(lw_system->leader_finished()?" (route end)":"")<<" distance to skater "<<*to_leader<<" rate "<<lw_system->leader_rate()<<" exact pops "<<lw_system->leader_exact_pops()<<'\n';
                     if(const auto fi=mission_host->follow_indicator();fi!=leader_indicator){leader_indicator=fi;std::cout<<"MISSION_LEADER follow indicator "<<(fi?"requested "+std::to_string(*fi):std::string("removed"))<<" (ribbon_indicator follow / ribbon_spline followarrow; renderer not ported)"<<'\n';}
 #if defined(SKATE3_HAS_CHALLENGE)
-                    // ==== career story ==== challenge AI riders: the AI slots 1.. a race / contest graph spawned (AI.SpawnAIAtLocation), each on
-                    // one chain of the challenge's AI paths from its own start slot; held while the graph pins it or before AI.StartPath.
-                    // Their positions go to the bridge every tick (trigger volumes: the splits and the finish; the estimated time to finish).
-                    // HOST: which path TU3 gives which racer is not recovered (the chains in length order, round robin); the riders are
-                    // the living world's ambient cast (they need AI skaters loaded: --living-world).
+                    // ==== career story ==== challenge AI riders: the AI slots 1.. a race / contest graph spawned (AI.SpawnAIAtLocation). Each stands
+                    // where the graph puts it (AI.RepositionAI) until AI.StartPath sends it along the challenge's lines (challenge_rider.hpp).
+                    // Their positions go to the bridge every tick (trigger volumes: the splits and the finish; the estimated time to
+                    // finish). They need AI skaters loaded: --living-world.
                     for(const int landed:lw_system->take_rider_landings())if(challenge_bridge&&challenge_bridge->running())challenge_bridge->rider_landed(landed); // ==== career story ==== the score model lands with the rider
                     if(challenge_bridge&&challenge_bridge->running()&&active&&!follow){
                         if(std::exchange(rider_accepts,mission_host->accepts())!=mission_host->accepts()&&!mission_host->restarted()){
-                            lw_system->stop_riders();challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();rider_places.clear();
-                            if(options.game_big_dir)try{rider_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception&){}
-                            if(rider_lines)std::cout<<"CHALLENGE_RIDER "<<active->id<<": "<<rider_lines->routes.size()<<" AI path chain(s), "<<active->start_slots.size()<<" start slot(s)"<<std::endl;}
+                            lw_system->stop_riders();lw_system->set_rider_lines(nullptr);challenge_bridge->clear_riders();rider_lines.reset();rider_failed.clear();rider_places.clear();rider_filter=-1;
+                            if(options.game_big_dir)try{rider_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception& e){std::cout<<"CHALLENGE_RIDER lines unavailable: "<<e.what()<<std::endl;}
+                            if(rider_lines){ // (with their tricks' scorable class: see the leader's)
+                                if(leader_scorables.empty()&&session.retail_executable)leader_scorables=lw::load_scorables(*session.retail_executable);
+                                lw::apply_scorables(*rider_lines,leader_scorables);
+                                lw_system->set_rider_lines(&rider_lines->lines);}}
+                        if(const auto& filter=challenge_bridge->ai_filter();rider_lines&&std::exchange(rider_filter,filter.serial)!=filter.serial){
+                            auto allowed=filter.every?std::vector<bool>(rider_lines->names.size(),true):rider_lines->allowed(filter.names);
+                            std::cout<<"CHALLENGE_RIDER "<<active->id<<": "<<std::count(allowed.begin(),allowed.end(),true)<<" of "<<allowed.size()<<" AI lines"<<(filter.swap_tricks?", other tricks":"")<<std::endl;
+                            lw_system->filter_rider_lines(std::move(allowed),filter.swap_tricks);}
                         for(const auto& move:challenge_bridge->take_ai_teleports())rider_places[move.id]=move.at;
                         for(int id=1;id<=5;++id){
                             if(!challenge_bridge->spawned(id)){lw_system->stop_riders(id);continue;}
-                            if(!lw_system->rider_active(id)&&rider_lines&&!rider_lines->routes.empty()&&!rider_failed.contains(id)){
-                                const auto& chain=rider_lines->routes[static_cast<std::size_t>(id-1)%rider_lines->routes.size()];
-                                std::vector<const lw::AiPath*> route;for(const auto index:chain)route.push_back(&rider_lines->lines.paths[index]);
-                                std::optional<std::array<float,16>> slot;if(static_cast<std::size_t>(id)<active->start_slots.size())slot=active->start_slots[static_cast<std::size_t>(id)];
-                                if(!lw_system->start_rider(id,std::move(route),slot,rider_model(active->id,id))){rider_failed.insert(id);
-                                    std::cout<<"CHALLENGE_RIDER "<<id<<": no free AI skater to ride (the living world's AI skaters are not loaded)"<<std::endl;}
-                            }
-                            // ==== career story ==== AI.SpawnAIAtLocation / RepositionAI: the rider there, on the recorded chain that begins
-                            // nearest to it (HOST: TU3's AI picks among the round's FilterPaths set); held there until the graph starts
-                            // its path again.
-                            if(const auto place=rider_places.find(id);place!=rider_places.end()&&lw_system->rider_active(id)&&rider_lines&&!rider_lines->routes.empty()){
-                                const auto spot=place->second;
-                                std::size_t best=0;float best_d=std::numeric_limits<float>::max();
-                                for(std::size_t k=0;k<rider_lines->routes.size();++k){
-                                    if(rider_lines->routes[k].empty())continue;
-                                    const auto head=lw::sample_path(rider_lines->lines.paths[rider_lines->routes[k].front()],0.f).position;
-                                    const float dx=head[0]-spot[12],dy=head[1]-spot[13],dz=head[2]-spot[14],d=dx*dx+dy*dy+dz*dz;
-                                    if(d<best_d){best_d=d;best=k;}}
-                                std::vector<const lw::AiPath*> route;for(const auto index:rider_lines->routes[best])route.push_back(&rider_lines->lines.paths[index]);
-                                // ==== career story ==== a CONTEST rider rides on when his line ends (npc-animation-review.md finding 3:
-                                // riders on a one-path chain rode about 20 s and stood still for the rest of the 90 s round): the route
-                                // goes on with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's
-                                // FindNewPath search (another path first, else the same one again), up to 150 s. HOST: TU3's AI picks
-                                // among the round's FilterPaths set.
-                                if(challenge_bridge->contest_round()>0){
-                                    float route_seconds=0.f;for(const auto* p:route)route_seconds+=p->seconds();
-                                    while(route_seconds<150.f&&route.size()<64){
-                                        const auto& end=route.back()->nodes.back().position;const lw::AiPath* next=nullptr;float nearest=16.f;
-                                        for(int pass=0;pass<2&&!next;++pass)for(const auto& p:rider_lines->lines.paths){
-                                            if(p.nodes.size()<2||((&p==route.back())!=(pass==1)))continue;
-                                            const auto& head=p.nodes.front().position;const float ex=head[0]-end[0],ey=head[1]-end[1],ez=head[2]-end[2],gap=ex*ex+ey*ey+ez*ez;
-                                            if(gap<nearest){nearest=gap;next=&p;}}
-                                        if(!next)break;
-                                        route.push_back(next);route_seconds+=next->seconds();}}
-                                lw_system->start_rider(id,std::move(route),spot,rider_model(active->id,id));
-                                std::cout<<"CHALLENGE_RIDER "<<id<<" placed at "<<spot[12]<<','<<spot[13]<<','<<spot[14]
-                                         <<", chain "<<best<<" begins "<<std::sqrt(best_d)<<" m away"<<std::endl;
+                            if(const auto place=rider_places.find(id);place!=rider_places.end()){
+                                if(!lw_system->start_rider(id,place->second,rider_model(active->id,id))&&rider_failed.insert(id).second)
+                                    std::cout<<"CHALLENGE_RIDER "<<id<<": no free AI skater to ride (the living world's AI skaters are not loaded)"<<std::endl;
                                 rider_places.erase(place);}
-                            lw_system->pin_rider(id,challenge_bridge->pinned(id)||!challenge_bridge->path_started(id));
+                            lw_system->run_rider(id,challenge_bridge->path_started(id),challenge_bridge->pinned(id),challenge_bridge->race_gap(id));
                             if(const auto at=lw_system->rider_position(id))challenge_bridge->set_rider(id,missions::Point{(*at)[0],(*at)[1],(*at)[2]});
                         }
-                    }else if(lw_system->has_riders()){lw_system->stop_riders();if(challenge_bridge)challenge_bridge->clear_riders();rider_lines.reset();rider_accepts=~0ull;}
+                    }else if(lw_system->has_riders()){lw_system->stop_riders();lw_system->set_rider_lines(nullptr);if(challenge_bridge)challenge_bridge->clear_riders();rider_lines.reset();rider_accepts=~0ull;}
 #endif
                 }
                 { // ==== skate.Park ==== the park's teleporters (block E -> 8286D6E8) whenever the park's slots change (load, edit, reload)

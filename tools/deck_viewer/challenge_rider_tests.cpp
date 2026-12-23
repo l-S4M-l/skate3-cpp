@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// challenge_rider.hpp on made-up lines: which line a challenge's AI skater takes, and that it gets onto it without a jump or a stop.
+#include "challenge_rider.hpp"
+
+#include <cstdio>
+
+using namespace skate3::viewer;
+using namespace skate3::viewer::challenge_rider;
+
+namespace {
+int failures = 0;
+void check(bool ok, const char* what) {
+    if (!ok) { std::printf("FAIL %s\n", what); ++failures; }
+}
+living_world::Mat4 spot(V3 at) { return living_world::pose_matrix({0.f, 0.f, 0.f, 1.f}, at); } // facing +z
+
+// A recorded line from `from` along `way`: a node every 0.1 s.
+AiPath straight(V3 from, V3 way, float speed, float seconds) {
+    AiPath out;
+    const V3 step = mul(unit(way), speed * 0.1f);
+    const float yaw = std::atan2(way[0], way[2]);
+    for (int k = 0; k <= static_cast<int>(seconds * 10.f); ++k) {
+        AiPathNode node;
+        node.position = add(from, mul(step, static_cast<float>(k)));
+        node.velocity = mul(unit(way), speed / 60.f);
+        node.board = node.skater = {0.f, std::sin(yaw / 2.f), 0.f, std::cos(yaw / 2.f)};
+        node.frames = k ? 6 : 0;
+        out.nodes.push_back(node);
+        out.time.push_back(static_cast<float>(k) * 0.1f);
+    }
+    return out;
+}
+Lines on(const AiPaths& paths) {
+    Lines out;
+    out.recorded = &paths;
+    out.allowed.assign(paths.paths.size(), true);
+    return out;
+}
+
+struct Ride { float longest_step = 0.f, slowest = 100.f; int changes = 0; }; // the longest step in one tick, over what its speed allows
+Ride ride(Rider& rider, const Lines& lines, float seconds, bool pinned = false) {
+    Ride out;
+    for (int tick = 0; tick < static_cast<int>(seconds * 60.f); ++tick) {
+        Rider::Tick t;
+        t.dt = 1.f / 60.f; t.id = 1; t.started = true; t.pinned = pinned;
+        const V3 before = rider.position();
+        const float speed = rider.speed();
+        out.changes += rider.advance(lines, t, [](std::size_t) {});
+        out.longest_step = (std::max)(out.longest_step, length(sub(rider.position(), before)) / ((std::max)({speed, rider.speed(), 0.5f}) / 60.f));
+        out.slowest = (std::min)(out.slowest, rider.speed());
+    }
+    return out;
+}
+} // namespace
+
+int main() {
+    const V3 ahead{0.f, 0.f, 1.f};
+    { // the cost
+        AiPaths paths;
+        const auto turned = [](float degrees) { return V3{std::sin(degrees * 0.0174532925f), 0.f, std::cos(degrees * 0.0174532925f)}; };
+        paths.paths = {straight({}, turned(49.f), 5.f, 2.f), straight({}, turned(51.f), 5.f, 2.f), straight({}, ahead, 5.f, 2.f)};
+        paths.paths[2].nodes[10].flags = kAir;
+        const auto lines = on(paths);
+        check(cost(lines, {0, 0}, {}, ahead, {}) == 489 || cost(lines, {0, 0}, {}, ahead, {}) == 490, "a line 49 degrees off: ten a degree");
+        check(!cost(lines, {1, 0}, {}, ahead, {}), "a line 51 degrees off cannot be taken");
+        check(cost(lines, {2, 0}, {}, ahead, {{2, {}, {}, Place{2, 5}}, {3, {}, {}, Place{2, 6}}, {4, {}, {}, Place{0, 0}}}) == 1024, "one other skater within five nodes of it");
+        check(!cost(lines, {2, 9}, {}, ahead, {}) && !cost(lines, {2, 11}, {}, ahead, {}) && cost(lines, {2, 8}, {}, ahead, {}), "nobody joins beside the air");
+        check(!cost(lines, {2, 20}, {}, ahead, {}), "nor at the last node");
+    }
+    { // the next line
+        AiPaths paths;
+        paths.paths = {straight({0.5f, 0.f, 2.f}, ahead, 5.f, 2.f), straight({-1.f, 0.f, 2.5f}, ahead, 5.f, 2.f), straight({0.f, 0.f, 30.f}, ahead, 5.f, 2.f), straight({0.f, 0.f, 20.f}, ahead, 5.f, 2.f)};
+        auto lines = on(paths);
+        check(find_line(lines, {}, {}, ahead, {})->line == 0, "the cheaper of two beside it");
+        check(find_line(lines, {}, {}, ahead, {{2, {}, {}, Place{0, 0}}})->line == 1, "the one nobody is on");
+        check(find_line(lines, {}, {-1.5f, 0.f, 0.f}, ahead, {})->line == 1, "the one on its side of the lane");
+        lines.allowed = {false, false, true, true};
+        check(find_line(lines, {}, {}, ahead, {})->line == 3, "with none beside it the nearest, however far");
+        lines.allowed.assign(4, false);
+        check(!find_line(lines, {}, {}, ahead, {}), "no line at all");
+    }
+    { // a line that begins 20 m to the side: it gets off and runs there
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 3.f), straight({20.f, 0.f, 18.f}, {-1.f, 0.f, 1.f}, 8.f, 5.f)};
+        auto lines = on(paths);
+        lines.corners = [](const V3&, const V3& to) { return std::vector<V3>{to}; };
+        Rider rider;
+        rider.place(spot({0.f, 0.f, -2.f}));
+        check(rider.standing() && rider.line(), "placed, it stands");
+        ride(rider, lines, 2.f);
+        lines.allowed = {false, true};
+        ride(rider, lines, 3.f);
+        const auto& run = rider.line()->nodes[rider.node()];
+        check(rider.line() != &paths.paths[1] && (run.flags & kOffBoard) && std::abs(run.position[1] + 0.09f) < 1e-3f && rider.speed() < 6.01f, "on foot, on the ground, at a run");
+        const auto over = ride(rider, lines, 5.f);
+        check(over.changes == 1, "and onto the line");
+        check(over.longest_step < 1.35f, "without a jump");
+        check(over.slowest > 1.f, "without a stop");
+        check(rider.on() && rider.on()->line == 1 && rider.line() == &paths.paths[1], "it is on the second line");
+    }
+    { // a line that begins beside it: the gap fades
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 2.f), straight({1.f, 0.f, 12.f}, ahead, 6.f, 5.f)};
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({}));
+        const auto all = ride(rider, lines, 5.f);
+        check(rider.on() && rider.on()->line == 1 && std::abs(rider.position()[0] - 1.f) < 1e-4f, "it ends on the line itself");
+        check(all.longest_step < 1.35f, "without a jump sideways");
+    }
+    { // two skaters on one line: side by side in its lane, one behind the other where it closes, and apart again
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 8.f, 12.f)};
+        for (std::size_t k = 0; k < paths.paths[0].nodes.size(); ++k) paths.paths[0].nodes[k].width = k > 50 && k < 60 ? 0 : 100 | (100 << 8);
+        const auto lines = on(paths);
+        Rider riders[2];
+        for (int k = 0; k < 2; ++k) riders[k].place(spot({k ? 0.6f : -0.6f, 0.f, -2.f}));
+        float nearest = 10.f, beside = 0.f, middle = 0.f;
+        for (int tick = 0; tick < 600; ++tick) {
+            for (int k = 0; k < 2; ++k) {
+                Rider::Tick t;
+                t.dt = 1.f / 60.f; t.id = k + 1; t.started = true;
+                t.others = {riders[1 - k].as_other(2 - k)};
+                riders[k].advance(lines, t, [](std::size_t) {});
+                if (riders[k].line() == &paths.paths[0] && riders[k].node() > 50 && riders[k].node() < 59) middle = (std::max)(middle, std::abs(riders[k].position()[0]));
+            }
+            nearest = (std::min)(nearest, length(sub(riders[0].position(), riders[1].position())));
+            if (tick == 180) beside = riders[1].position()[0] - riders[0].position()[0];
+        }
+        check(std::abs(beside - 1.2f) < 0.01f, "each on the side it started on");
+        check(middle < 1e-3f && nearest > 0.6f, "nobody beside a lane that is closed, nor inside the other");
+        check(std::abs(riders[1].position()[0] - 0.6f) < 0.01f && std::abs(riders[0].position()[0] + 0.6f) < 0.01f, "and back to their sides");
+    }
+    { // a line of three metres whose end is within reach of its own start: it is not ridden again
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 0.5f), straight({2.f, 0.f, 4.f}, ahead, 6.f, 5.f)};
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({}));
+        const auto all = ride(rider, lines, 3.f);
+        check(all.changes < 5 && rider.on() && rider.on()->line == 1, "it goes on to the next");
+    }
+    { // two lines that run into one: one skater lets the other go first
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 8.f, 8.f), straight({-8.f, 0.f, 0.f}, {0.2f, 0.f, 1.f}, 8.16f, 8.f)};
+        Rider riders[2];
+        Lines lines[2] = {on(paths), on(paths)};
+        for (int k = 0; k < 2; ++k) { lines[k].allowed = {k == 0, k == 1}; riders[k].place(spot(paths.paths[k].nodes[0].position)); }
+        float nearest = 10.f;
+        for (int tick = 0; tick < 420; ++tick) {
+            for (int k = 0; k < 2; ++k) {
+                Rider::Tick t;
+                t.dt = 1.f / 60.f; t.id = k + 1; t.started = true;
+                t.others = {riders[1 - k].as_other(2 - k)};
+                riders[k].advance(lines[k], t, [](std::size_t) {});
+            }
+            nearest = (std::min)(nearest, length(sub(riders[0].position(), riders[1].position())));
+        }
+        check(nearest > 0.7f, "they do not meet");
+    }
+    { // AI.PinAI
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 10.f)};
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({}));
+        ride(rider, lines, 3.f);
+        const V3 at = rider.position();
+        ride(rider, lines, 2.f, true);
+        const V3 stopped = rider.position();
+        check(rider.speed() == 0.f && stopped[2] > at[2] + 1.f, "pinned, it brakes");
+        ride(rider, lines, 1.f, true);
+        check(rider.position() == stopped, "and stays");
+        ride(rider, lines, 1.f);
+        check(rider.position()[2] > stopped[2] + 1.f, "unpinned, it rides on");
+    }
+    { // pinned at the end of its line, at the finish of a race: it rolls out
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 9.f, 2.f)};
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({}));
+        ride(rider, lines, 3.6f);
+        const auto out = ride(rider, lines, 3.f, true);
+        const V3 at = rider.position();
+        check(rider.speed() == 0.f && at[2] > 18.f && at[2] < 28.f && std::abs(at[0]) < 1e-3f && out.longest_step < 1.35f, "straight on until it stands");
+    }
+    { // a branch at node 10 for node 5 of the other line, which lies beside it
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 4.f), straight({0.5f, 0.f, 3.f}, ahead, 6.f, 4.f)};
+        paths.paths[0].branches = {{10, 1, 5}};
+        auto lines = on(paths);
+        lines.allowed = {true, true};
+        int asked = 0;
+        lines.random = [&] { return asked++ ? 0.f : 1.f; }; // staying costs 400 more
+        const V3 at = paths.paths[0].nodes[10].position;
+        const auto to = find_branch(lines, {0, 10}, at, ahead, {});
+        check(to && to->line == 1 && to->node == 5, "it goes over at the branch");
+        asked = 1;
+        check(!find_branch(lines, {0, 10}, at, ahead, {}), "and stays when that is no dearer");
+        check(!find_branch(lines, {0, 11}, at, ahead, {}), "no branch at another node");
+        lines.allowed = {true, false};
+        asked = 0;
+        check(!find_branch(lines, {0, 10}, at, ahead, {}), "nor to a line it may not take");
+    }
+    std::printf(failures ? "%d challenge rider check(s) failed\n" : "challenge rider checks passed\n", failures);
+    return failures ? 1 : 0;
+}

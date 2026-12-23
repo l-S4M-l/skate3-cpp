@@ -490,9 +490,9 @@
           "verification": "Current checkout has DownTown.json and maps/DownTown.skate; current script preserves existing outputs and cannot regenerate without the sibling converter."
         },
         {
-          "path": "data/big/miscload.big entries data/content/aipaths/AIPATH_Challenge_ch_<mission id>.rx2",
+          "path": "data/big/miscload.big entries data/content/aipaths/AIPATH_Challenge_ch_<mission id>.rx2 (a DLC challenge's: the same entry in its pack's .big)",
           "status": "retail-direct",
-          "used_by": "tools/deck_viewer/challenge_ai_lines.hpp on mission accept: the follow-the-leader leader's recorded AI lines (tAIPathData 0x00EB0014), chained into the route. research/FTL_LEADER.md",
+          "used_by": "tools/deck_viewer/challenge_ai_lines.hpp on mission accept: the follow-the-leader leader's recorded AI lines (tAIPathData 0x00EB0014), chained into the route (research/FTL_LEADER.md); a race's, contest's or 1-Up's opponents choose theirs line by line (tools/deck_viewer/challenge_rider.hpp, research/CAREER_STORY.md 55)",
           "check": "MISSION_LEADER <id> spawned ... route serials ... in the deck viewer log after accepting ftl_univ_02 (--game-data <game>/data/big)"
         },
         {

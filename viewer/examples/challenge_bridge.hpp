@@ -180,6 +180,18 @@ public:
     bool pinned(int player) const { return pinned_.contains(player); }           // AI.PinAI / UnpinAI (0 = the player)
     bool spawned(int player) const { return spawned_.contains(player); }         // AI.SpawnAIAtLocation / UnspawnAI
     bool path_started(int player) const { return started_.contains(player); }    // AI.StartPath
+    // ==== career story ==== which of the challenge's recorded lines its AI skaters may take (AI.FilterReset 8284A598: every one;
+    // AI.FilterPaths 8284A4C8: the ones a round's tRoundPaths names), and whether they swap the recorded flips for others (AI.StartPath
+    // 8284A708: that record's number above 0). `serial` counts the changes.
+    struct AiFilter { int serial = 0; bool every = true, swap_tricks = false; std::vector<std::string> names; };
+    const AiFilter& ai_filter() const { return ai_filter_; }
+    // In a race: the player's estimated time to the finish less this racer's (CalculateRubberBandingForRace 8246F0F0).
+    std::optional<float> race_gap(int id) const {
+        const auto& racers = managers_.racers();
+        const auto me = racers.find(0), other = racers.find(id);
+        if (!running_ || !managers_.race_active() || me == racers.end() || other == racers.end()) return std::nullopt;
+        return me->second.estimated - other->second.estimated;
+    }
     bool simulation_paused() const { return running_ && (sim_paused_ || hold_.paused); } // Pause.PauseSimulation, a presentation's PauseSim
     // ==== career story ==== what the challenge's presentation events hold until they or its end let go (research/PRESENTATION_DIRECTOR.md)
     struct Hold {
@@ -288,6 +300,21 @@ public:
         // The 1-Up graph only SETS the opponent's strength: which recorded path set it follows and a multiplier on its scores.
         if (n == "AI.SetPreferredAIPathSkillLevel") { ai_level_[integer(r, 0)] = integer(r, 1); return; }
         if (n == "AI.SetScoreBiasMultiplier") { ai_bias_[integer(r, 0)] = real(r, 1, 1.f); return; }
+        if (n == "AI.FilterReset") { ai_filter_ = {ai_filter_.serial + 1}; return; }
+        if (n == "AI.FilterPaths") { // tRoundPaths: 200 names, then 1 = every line, the number
+            const auto* pointer = r.args.empty() ? nullptr : std::get_if<challenge::LightPointer>(&r.args[0]);
+            if (!pointer) return;
+            const auto element = runtime_.element(pointer->pointer);
+            if (element.bytes.size() < 808) return;
+            AiFilter filter{ai_filter_.serial + 1, word(element, 800) == 1};
+            if (!filter.every) {
+                filter.swap_tricks = static_cast<std::int32_t>(word(element, 804)) > 0;
+                for (std::size_t k = 0; k < 200; ++k)
+                    if (auto name = words(element, 4 * k); !name.empty()) filter.names.push_back(std::move(name));
+            }
+            ai_filter_ = std::move(filter);
+            return;
+        }
         if (n == "AI.UnpinAI") {
             if (integer(r, 0) == 0) unpin_player();
             else pinned_.erase(integer(r, 0));
@@ -364,11 +391,7 @@ public:
                 if (const auto* pointer = std::get_if<challenge::LightPointer>(&arg)) {
                     const auto element = runtime_.element(pointer->pointer);
                     if (element.bytes.size() < 4) continue;
-                    const std::size_t at = std::size_t(element.bytes[0]) << 24 | std::size_t(element.bytes[1]) << 16 | std::size_t(element.bytes[2]) << 8 | element.bytes[3];
-                    if (!at || at >= element.heap.size()) continue;
-                    const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + at;
-                    const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
-                    std::string group(begin, std::find(begin, end, '\0'));
+                    auto group = words(element, 0);
                     for (auto& c : group) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                     if (group.empty()) continue;
                     if (trace_) std::cout << "CHALLENGE_BRIDGE " << (load ? "load" : "unload") << " additional hull " << group << std::endl;
@@ -386,15 +409,7 @@ public:
                 if (const auto* pointer = std::get_if<challenge::LightPointer>(&r.args[i])) {
                     const auto element = runtime_.element(pointer->pointer);
                     if (element.bytes.size() < 12) continue;
-                    const auto word = [&](std::size_t at) { return std::uint32_t(element.bytes[at]) << 24 | std::uint32_t(element.bytes[at + 1]) << 16 | std::uint32_t(element.bytes[at + 2]) << 8 | element.bytes[at + 3]; };
-                    const auto words = [&](std::size_t at) {
-                        const std::size_t from = word(at);
-                        if (!from || from >= element.heap.size()) return std::string{};
-                        const auto* begin = reinterpret_cast<const char*>(element.heap.data()) + from;
-                        const auto* end = reinterpret_cast<const char*>(element.heap.data()) + element.heap.size();
-                        return std::string(begin, std::find(begin, end, '\0'));
-                    };
-                    events.push_back({word(0), words(4), words(8)});
+                    events.push_back({word(element, 0), words(element, 4), words(element, 8)});
                 }
             host_.start_presentation("presentation:" + std::to_string(integer(r, 0)), std::move(events));
             return;
@@ -828,6 +843,7 @@ private:
 
     // per attempt
     std::set<int> pinned_, spawned_, started_;
+    AiFilter ai_filter_;
     std::map<int, bool> components_;
     bool hom_visuals_{};
     float bail_score_{}; // the last bail's
@@ -992,6 +1008,16 @@ private:
         if (const auto* n = std::get_if<float>(&r.args[index])) return static_cast<int>(*n);
         if (const auto* b = std::get_if<bool>(&r.args[index])) return *b ? 1 : 0;
         return 0;
+    }
+    // A retail record's element: the big-endian word at `at`, and the text such a word points at in the record's heap.
+    static std::uint32_t word(const challenge::Runtime::Element& e, std::size_t at) {
+        return std::uint32_t(e.bytes[at]) << 24 | std::uint32_t(e.bytes[at + 1]) << 16 | std::uint32_t(e.bytes[at + 2]) << 8 | e.bytes[at + 3];
+    }
+    static std::string words(const challenge::Runtime::Element& e, std::size_t at) {
+        const std::size_t from = word(e, at);
+        if (!from || from >= e.heap.size()) return {};
+        const auto* begin = reinterpret_cast<const char*>(e.heap.data()) + from;
+        return std::string(begin, std::find(begin, reinterpret_cast<const char*>(e.heap.data()) + e.heap.size(), '\0'));
     }
     // Position slot `slot` of the place a request names (its 2nd argument).
     std::optional<std::array<float, 16>> place(const challenge::Request& r, int slot) const {
@@ -1745,6 +1771,7 @@ private:
         pinned_.clear();
         spawned_.clear();
         started_.clear();
+        ai_filter_ = {ai_filter_.serial + 1};
         teams_.clear(); team_names_ = {}; results_is_final_ = false;
         reset_board();
         dpo_ = {};

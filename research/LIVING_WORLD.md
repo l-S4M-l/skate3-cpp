@@ -1069,8 +1069,8 @@ vehicles; before 2026-10-31 they started at a HOST 5, half the population).
   `pack_aipaths.py` now writes S3AIPTH2: each node also carries the scorable's trick class and a variant byte (nollie,
   grab kind).
 - AI skaters at the end of a line (2026-10-31): `PathController::AdvanceAndBranch` 8246D3C0 calls `FindNewPath`
-  8246C7F8 at the last node, which queries the paths with a node within the `ai_skater` radius (field ...0DA11691 =
-  4.0 m) and joins the best (`PickBestPath`, cost not recovered) at that node; ambient skaters are only removed beyond
+  8246C7F8 at the last node, which queries the paths that START within the `ai_skater` radius (field ...0DA11691 =
+  4.0 m; none: the nearest start, however far) and joins the best (`PickBestPath`; its cost: CAREER_STORY.md section 55) there; ambient skaters are only removed beyond
   120 m, over quota or when prevented (R7). The port joins the nearest node of a free line heading the same way with at
   least 2 s left that does not end where the current line ends (HOST, standing in for PickBestPath; the 1411 University
   lines are 508 recordings with duplicates), easing the pose from the old line over 0.5 s (HOST: TU3 steers the
@@ -1226,7 +1226,7 @@ entity distance (2 m), every driver avoids the skater (TU3
 rolls AvoidSkaters per driver), no traffic lights, no horn, no 3-ray ground fit; AI skaters play their line back in time
 (TU3: intents into full physics actors) with clips chosen from the line's events instead of the skater action graph (no
 grinds / manuals / reverts / bails), uniform flip choice (the ai_skater_profiles weights are not read), random line choice
-on the ring and the line joined at a line's end (TU3 PickBestPath cost not recovered); the skater is not knocked back by
+on the ring and the line joined at a line's end (TU3's PickBestPath: CAREER_STORY.md section 55, not used for ambient skaters); the skater is not knocked back by
 vehicles or AI skaters (pedestrians: see "The skater hitting pedestrians"); the colour draw and the opacity use the host random stream and camera, the opacity is measured to
 the root raised 1 m (TU3 GetBoundsCenter), and a fading instance is dithered in the opaque pass (TU3 switches it to a
 transparent technique; at opacity 0 the port hides it, so it casts no shadow, while a partly faded one casts a full

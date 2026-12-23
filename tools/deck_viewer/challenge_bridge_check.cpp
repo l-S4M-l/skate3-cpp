@@ -21,6 +21,11 @@
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
+//        [--ride SEED]                        its AI skaters ride their recorded lines (challenge_rider.hpp; straight over to a line that
+//                                             begins far away) and every results screen is answered with Continue; what each one did, exit 1
+//                                             when one stood still between its start and its end, jumped, or rode inside another
+//        [--ground FOLDER]                    ... on the district's own ground, and over the walkable mesh when that folder has its .s3navmesh;
+//                                             also exit 1 when one floats, sinks or goes through a wall
 //
 //   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv] [--part K/N] [--only ID,ID] [--path quit|again|restart|bail|retry]
 //
@@ -43,15 +48,24 @@
 // exit 1 unless it spawns its three props at their places, leaves their handles for the goals and takes the first three away again,
 // and Commuter Calamity's puts its ten people at the bus stop.
 #include "../../viewer/examples/challenge_bridge.hpp"
+#include "challenge_ai_lines.hpp"
+#include "challenge_rider.hpp"
+#include "living_world_nav.hpp"
+#include "npc_intents.hpp"
 #include "skate3/assets/cas_sources.hpp"
+#include "skate3/assets/rx2_world.hpp"
+#include "skate3/assets/world_district.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
+#include "skate3/collision.hpp"
+#include "skate3/viewer/debug_viewer.hpp"
 #include <cctype>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <random>
 #include <tuple>
 #include <set>
 #include <sstream>
@@ -67,7 +81,8 @@ int main(int argc, char** argv) try {
     }
     const std::filesystem::path data = argv[1];
     const std::string id = argv[2];
-    int frames = 1800;
+    int frames = 1800, ride = 0;
+    std::filesystem::path ground;
     bool trace = false, no_dlc = false;
     float leader_distance = 5.f;
     std::multimap<int, int> forces;
@@ -90,6 +105,8 @@ int main(int argc, char** argv) try {
         if (arg == "--trace") trace = true;
         else if (arg == "--no-dlc") no_dlc = true;
         else if (arg == "--frames") frames = std::atoi(next().c_str());
+        else if (arg == "--ride") ride = std::atoi(next().c_str());
+        else if (arg == "--ground") ground = next();
         else if (arg == "--leader-distance") leader_distance = static_cast<float>(std::atof(next().c_str()));
         else if (arg == "--leader-distance-at") {
             const auto spec = next();
@@ -500,6 +517,58 @@ int main(int argc, char** argv) try {
             if (volume.supported && volume.name.find(part) != std::string::npos) return &volume;
         return nullptr;
     };
+    namespace rider = viewer::challenge_rider;
+    struct Longest { float now = 0.f, most = 0.f; void add(bool on, float dt) { now = on ? now + dt : 0.f; most = (std::max)(most, now); } };
+    struct Ridden { rider::Rider on; Longest stood, inside, off_ground; float metres = 0.f, jump = 0.f, farthest = 0.f; int lines = 0, tricks = 0, walls = 0, put = 0; };
+    std::map<int, Ridden> riders;
+    const auto recorded = ride ? viewer::living_world::load_challenge_lines(data / "big", id) : std::nullopt;
+    std::mt19937 chance(static_cast<unsigned>(ride));
+    rider::Lines shared;
+    if (recorded) shared.recorded = &recorded->lines;
+    shared.random = [&] { return std::uniform_real_distribution<float>(0.f, 1.f)(chance); };
+    int filtered = -1;
+    std::optional<CollisionWorld> world;
+    std::optional<viewer::living_world::NavMesh> mesh;
+    if (ride && !ground.empty()) {
+        const auto name = mission->district.starts_with("DIST_") ? mission->district.substr(5) : mission->district;
+        const auto stream = viewer::find_district_stream(name + ".skate", data / "big");
+        if (!stream) throw std::runtime_error("no world stream for " + mission->district);
+        const auto archive = stream->pack.empty() ? std::make_unique<assets::WorldArchive>(stream->data_dir, name) : std::make_unique<assets::WorldArchive>(assets::WorldStreamLocation{stream->pack, stream->directory});
+        assets::DistrictLoadOptions only;
+        only.textures = only.models = false;
+        const auto district = assets::load_district(*archive, only);
+        for (const auto& e : district.map.extensions) if (std::string_view(e.tag.data(), 4) == "RWCM") world.emplace(decode_rwcmset(e.payload));
+        if (!world) throw std::runtime_error("no collision in " + mission->district);
+        if (skate3::io::exists(ground / (name + ".s3navmesh"))) mesh = viewer::living_world::NavMesh::load(ground / (name + ".s3navmesh"));
+        std::cout << "CHALLENGE_BRIDGE ground of " << name << ": " << world->asset().triangles.size() << " triangles, " << (mesh ? std::to_string(mesh->polygons.size()) : "no") << " mesh polygons" << std::endl;
+        if (mesh) shared.corners = [&](const rider::V3& from, const rider::V3& to) { return rider::corners_on(*mesh, from, to); };
+    }
+    std::vector<std::string> hulls; // the challenge's own geometry and what its graph loads for a round, as main.cpp switches them on
+    const auto use_hulls = [&] {
+        std::vector<Triangle> triangles;
+        auto archives = packs;
+        archives.insert(archives.begin(), data / "content" / "missions.big");
+        for (auto group : hulls) {
+            for (auto& c : group) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (const auto& path : archives)
+                try {
+                    assets::WorldArchive archive(assets::WorldStreamLocation{path, "data/content/missions/" + group});
+                    for (const auto& e : assets::load_district(archive, {}).map.extensions)
+                        if (std::string_view(e.tag.data(), 4) == "RWCM") { const auto more = decode_rwcmset(e.payload).triangles; triangles.insert(triangles.end(), more.begin(), more.end()); }
+                    break;
+                } catch (const std::exception&) {} // (not in this archive, or nothing solid in it)
+        }
+        std::cout << "CHALLENGE_BRIDGE " << hulls.size() << " groups of its own: " << triangles.size() << " triangles" << std::endl;
+        world->set_dynamic(std::move(triangles));
+    };
+    if (world) {
+        hulls = mission->required_hulls.empty() ? std::vector<std::string>{mission->asset_group, mission->id} : mission->required_hulls;
+        use_hulls();
+    }
+    const rider::HeightUnder floor_under = [&](float x, float y, float z, float depth) -> std::optional<float> {
+        if (const auto hit = world->debug_raycast({x, y, z}, {0.f, -1.f, 0.f}, depth)) return hit->point.y;
+        return std::nullopt;
+    };
     for (int frame = 1; frame <= frames; ++frame) {
         telemetry.tick = static_cast<std::uint64_t>(frame);
         telemetry.wiping_out = wipeouts.contains(frame);
@@ -575,6 +644,71 @@ int main(int argc, char** argv) try {
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
         if (!bridge.simulation_paused()) host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(0u, 1.f / 60.f, telemetry.pad);
+        if (ride) {
+            if (const auto asked = bridge.take_hull_requests(); world && !asked.empty()) {
+                for (const auto& [group, load] : asked) { std::erase(hulls, group); if (load) hulls.push_back(group); }
+                use_hulls();
+            }
+            if (const auto& filter = bridge.ai_filter(); recorded && std::exchange(filtered, filter.serial) != filter.serial) {
+                shared.allowed = filter.every ? std::vector<bool>(recorded->names.size(), true) : recorded->allowed(filter.names);
+                std::cout << "CHALLENGE_BRIDGE [" << frame << "] AI lines: " << std::count(shared.allowed.begin(), shared.allowed.end(), true) << " of " << shared.allowed.size() << (filter.swap_tricks ? ", other tricks" : "") << '\n';
+            }
+            for (const auto& move : bridge.take_ai_teleports()) riders[move.id].on.place(move.at);
+            for (auto& [who, r] : riders) {
+                if (!bridge.spawned(who)) continue;
+                rider::Rider::Tick tick;
+                tick.dt = 1.f / 60.f; tick.id = who; tick.started = bridge.path_started(who); tick.pinned = bridge.pinned(who);
+                if (world) tick.ground = &floor_under;
+                if (const auto gap = bridge.race_gap(who)) tick.rate = viewer::npc_intents::adjusted_desired_speed(1.f, viewer::npc_intents::race_rubber_band(*gap, false, {}), {});
+                const auto before = r.on.position();
+                const float speed = r.on.speed();
+                bool inside = false;
+                for (const auto& [other, o] : riders)
+                    if (other != who && bridge.spawned(other)) {
+                        tick.others.push_back(o.on.as_other(other));
+                        if (tick.started && !tick.pinned && rider::length(rider::sub(o.on.position(), before)) < 0.5f) {
+                            inside = true;
+                            if (trace) std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << who << " at " << before[0] << ',' << before[1] << ',' << before[2] << " is inside rider " << other << '\n';
+                        }
+                    }
+                r.inside.add(inside, tick.dt);
+                const bool changed = r.on.advance(shared, tick, [&](std::size_t node) { r.tricks += r.on.line()->nodes[node].event == 1; });
+                const float step = rider::length(rider::sub(r.on.position(), before));
+                r.metres += step;
+                if (changed && step > 1.f) { // (there was no way over)
+                    ++r.put;
+                    if (trace) std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << who << " is put onto its next line from " << before[0] << ',' << before[1] << ',' << before[2] << '\n';
+                } else if (const float jump = step - (std::max)(speed, r.on.speed()) * tick.dt * 1.35f; tick.started && jump > r.jump) {
+                    r.jump = jump;
+                    if (trace) std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << who << " jumps " << step << " m at " << before[0] << ',' << before[1] << ',' << before[2] << '\n';
+                }
+                r.stood.add(tick.started && !tick.pinned && r.on.speed() < 0.3f, tick.dt);
+                if (changed && r.on.on()) {
+                    ++r.lines;
+                    const auto& start = r.on.line()->nodes.front().position;
+                    const bool over = r.on.line() != &recorded->lines.paths[r.on.on()->line];
+                    if (over) r.farthest = (std::max)(r.farthest, r.on.line()->seconds());
+                    if (trace) std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << who << (over ? " rides over to " : " on ") << recorded->names[r.on.on()->line] << " from " << start[0] << ',' << start[1] << ',' << start[2] << " at " << r.on.speed() << " m/s\n";
+                }
+                const auto now = r.on.position();
+                bridge.set_rider(who, {now[0], now[1], now[2]});
+                if (world && r.on.on() && tick.started) { // as high over the ground as the recorded skater is on that node, or as one on its board / on foot
+                    const bool over = r.on.line() != &recorded->lines.paths[r.on.on()->line];
+                    const auto& node = r.on.line()->nodes[r.on.node()];
+                    const auto recorded_at = viewer::living_world::sample_path(*r.on.line(), r.on.seconds()).position;
+                    const auto here = floor_under(now[0], now[1] + 1.f, now[2], 3.f), there = floor_under(recorded_at[0], recorded_at[1] + 1.f, recorded_at[2], 3.f);
+                    const float wrong = !here || (!over && !there) ? 0.f : now[1] - *here - (over ? node.flags & 8 ? 0.f : 0.09f : recorded_at[1] - *there);
+                    const bool sinks = !(node.flags & 4) && std::abs(wrong) > 0.2f;
+                    r.off_ground.add(sinks, tick.dt);
+                    const auto way = rider::sub(now, before);
+                    const auto way_length = rider::length(way);
+                    const auto wall_hit = over && way_length > 1e-3f ? world->debug_raycast({before[0], before[1] + 0.6f, before[2]}, {way[0] / way_length, way[1] / way_length, way[2] / way_length}, way_length, false) : std::nullopt;
+                    const bool wall = wall_hit && wall_hit->triangle < world->static_count(); // (the walkable mesh knows nothing of the props a contest puts up)
+                    r.walls += wall;
+                    if (trace && (sinks || wall)) std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << who << " at " << now[0] << ',' << now[1] << ',' << now[2] << (wall ? " goes through a wall" : " is ") << (wall ? "" : std::to_string(wrong) + " m off the ground") << (over ? " on its way over" : "") << '\n';
+                }
+            }
+        }
         if (held != bridge.simulation_paused()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] the game is " << ((held = !held) ? "paused" : "running again") << '\n';
         if (bail_scores != bridge.hom_visuals()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] a bail " << ((bail_scores = !bail_scores) ? "shows its score" : "shows no score") << '\n';
         if (tricks_hidden != bridge.trick_display_hidden()) std::cout << "CHALLENGE_BRIDGE [" << frame << "] the trick names are " << ((tricks_hidden = !tricks_hidden) ? "hidden" : "shown") << '\n';
@@ -592,6 +726,7 @@ int main(int argc, char** argv) try {
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] end dialog won=" << dialog->won << " killed=" << dialog->killed << " title=" << dialog->title << " options";
             for (const auto option : dialog->options) std::cout << ' ' << option;
             std::cout << '\n';
+            if (ride) bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
         }
         if (const auto type = bridge.take_finished()) {
             finished = type;
@@ -602,6 +737,17 @@ int main(int argc, char** argv) try {
     std::cout << "CHALLENGE_BRIDGE end: " << id << " outcome=" << outcome << " state=" << bridge.state() << " completions=" << host.completions() << " failures=" << host.failures()
               << " presented wins=" << host.presented_wins() << " end dialogs=" << dialogs << " central messages=" << centrals << " missing natives=" << bridge.runtime().missing_natives().size() << '\n';
     for (const auto& name : bridge.runtime().missing_natives()) std::cout << "CHALLENGE_BRIDGE missing native " << name << '\n';
+    bool rode = true;
+    for (const auto& [who, r] : riders) {
+        const bool ok = r.stood.most < 2.f && r.inside.most < 1.f && r.jump < 0.1f && r.off_ground.most < 0.5f && !r.walls && static_cast<float>(r.lines) < 10.f + 0.2f * r.metres;
+        rode = rode && ok;
+        std::cout << "CHALLENGE_BRIDGE rider " << who << ": " << r.metres << " m on " << r.lines << " lines, " << r.tricks << " tricks, longest " << r.stood.most << " s at a stand, " << r.inside.most << " s inside another, "
+                  << r.farthest << " s the longest way over, " << (std::max)(0.f, r.jump) << " m the longest jump";
+        if (world) std::cout << ", " << r.off_ground.most << " s off the ground, " << r.walls << " walls";
+        if (r.put) std::cout << ", put onto a line " << r.put << " times";
+        std::cout << (ok ? "" : "  <-- wrong") << '\n';
+    }
+    if (ride && (riders.empty() || !rode)) return 1;
     if (!expect.empty() && expect != outcome) {
         std::cout << "CHALLENGE_BRIDGE FAILED: expected " << expect << '\n';
         return 1;

@@ -785,8 +785,8 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   `<challenge>_photographer` AlternateLocation while his challenge runs.
 * **Opponents are the challenge's own competitors** (992fa33, b7c5f10). RECOVERED: `Competitors` -> `ai_characters` ->
   field 4B60FF565334CCD6 -> a `characters_marquee` recipe. Contest, race and 1-Up riders take the competitor's own model
-  (all of the district's are loaded: section 54) and `AI.RepositionAI(id != 0)` puts a rider on his slot (section 49), from where he takes the
-  nearest chain head. HOST: a rider follows one chain; its score is the bridge's timer model, not its tricks.
+  (all of the district's are loaded: section 54) and `AI.RepositionAI(id != 0)` puts a rider on his slot (section 49), from where he takes a
+  line of the round (section 55). HOST: its score is the bridge's timer model, not its tricks.
 * **Team challenges** (461a885 and the result screen after it). The Competitors list is the OPPOSING team; `Online.SetTeam`
   / `Teams.SetName` give the sides and names; the standings box uses the movie's team layout; the result is screen 35
   `hudComponents/endchallenge_teams` (both panels, team scores). NOT YET: team logos, the teammate picker, the teammate's
@@ -991,7 +991,7 @@ the npc are doing is just really ass".
   is any pro on a line another skater recorded, as an ambient skater is: he now takes the ambient root rule (the
   recorded skater frame, his own facing kept). Seen in the same contest scenario: pose snaps of the riders 25 before
   (Koston 12, Carroll 9, Cole 4), 2 after (Koston 2), over a longer ride.
-* **A contest rider on a one-path chain stood still when it ended** (finding 3). A contest rider's route now goes on
+* **A contest rider on a one-path chain stood still when it ended** (finding 3; replaced by section 55). A contest rider's route now goes on
   with the recorded path that begins nearest the end of the last one, within the 4 m of TU3's FindNewPath search
   (another path first, else the same one), up to 150 s. HOST: TU3's AI picks among the round's FilterPaths set. (The
   graph also puts a rider back on his start locator during the round: seen at about 63 s.)
@@ -1968,3 +1968,49 @@ districts need 18 to 20 different pros. HOST: the port loads all of a district's
 **Port.** `HudTimerScreen`, `HudCountdownScreen::follow`, `HudCentralScreen` (show, show_modified, show_team), `DpoHudScreen`, `LeaderboardHudScreen`; `Managers::update_race`; `ChallengeBridge::show_race`,
 `set_dpo`, `leaderboard_model`; `FinishedMetrics::trick_types`. HOST: a racer who is not in the world stands at the last split gone through; the leader's trail
 looks like the Follow the Leader's (TU3: its own record `trail_skatewith`).
+
+## 55. How the opponents ride (2026-12-23, story audit)
+
+RECOVERED from TU3's assembly unless marked (`Sk8::AI::PathController`, `NavMeshController`). A challenge's AI skaters ride recorded lines
+(`AIPATH_Challenge_ch_<id>.rx2`: miscload.big, or the DLC pack that brings the challenge: street_mmcn_01, vert_dwmc_01, demo_dwmc_01 / 02).
+
+**Which lines.** One filter for all of a challenge's AI skaters. `AI.FilterReset` 8284A598 = every line. `AI.FilterPaths(self, tRoundPaths)` 8284A4C8 = the
+round's own: 200 names (`ch_<id>_<description>_<serial>`, the description may be missing) and at +800 "every line of this challenge"; matched on
+description and serial (82458138, 82457620). A contest's rounds list 6 to 83 names; every race but race_indu_01 takes all. +804 above 0 = the skaters do
+other tricks than the recorded ones (mode RandomSwap at `AI.StartPath(id, may branch)` 8284A708). vert_dwtn_03's round 3 names 22 lines its file does not have:
+the opponents stand, in TU3 too. street_dwtn_04 and race_dwtn_03_ol have no file.
+
+**The next line** (`FindNewPath` 8246C7F8), at `AI.StartPath` and at a line's end: the lines of the filter that START within 4.0 m (ai_skater
+4F87E7A70DA11691) of where the last one ended, 16 at most; else the one that starts nearest, however far. **A branch** (`CheckForBranch` 8246BEE0): at a node with a
+branch entry, not in the air, a grind, a flip or just before a pop, staying competes with every destination; it joins at the nearest of the
+node named and the three before it. `PickBestPath` 8246C1C8 takes the lowest cost (8246C230):
+
+- the angle between the way the skater faces and the way from it to the line's next node, in tenths of a degree; from 50 degrees on (0.87266463 rad,
+  8246C3C0) the line cannot be taken there; nor, but for a line's first node, next to a node in the air or with a trick event (8246C4F8);
+- + a random 0..399;
+- + 1024 for each other AI skater on that line within 5 nodes (82456A38). (Skill, pattern and flag terms are the same for all recorded lines.)
+
+**Too far away.** At a line's end, and while it is on a node, `sub_82468DD8(metres)` asks whether the skater is farther than 4.5 m (6.0 m on the way) from the node and from
+both edges of its lane, and slower than 14 m/s. Offline (never in an online game, manager +0x260) it then gets off its board and RUNS there over the
+walkable mesh (`SwapControllers` 824661A8 -> `NavMeshController::DoActivate` 82467508, `GenerateMoveIntents` 82467B00): full stick from 1.4 m on = 6 m/s, back on the
+board within 1.0 m of the node and 22.5 degrees of its direction (82467E48). Whole stretches of street_dwtn_01 / 02 / 03, street_univ_02, vert_indu_02 are joined
+this way (35 to 114 m), and the recorded lines have the same runs in them, at the same 6 m/s. Without a way over the mesh it stays on the board and steers there. A skater
+that gets nowhere is put onto its line in the end (8246F818 case 6, `TeleportToNode` 8246E558): race_dwtn_02's line 16 ends in a car park without a
+walkable way out.
+
+**The lane.** Each node has two bytes, its lane's width to either side in 1/50 m, along velocity x up (82454648): 2 to 5 m at most starts, none in the air
+or on a rail. The original's racers ride side by side in it and steer round each other (`ObstacleAvoider` 82464E30).
+
+**A race's pace** (`CalculateRubberBandingForRace` 8246F0F0, `AdjustDesiredSpeed` 82470830): gap = the player's estimated time to the finish - the racer's.
+Within 2 s nothing; from there to 5 s up to 12.5 % faster when the player is ahead, slower when behind; while the player bails, slower.
+
+**Port.** `challenge_rider.hpp` (`Rider`: the choice, the way over, the lane, the pace), `ChallengeLines` (names, branches, DLC packs), `ChallengeBridge::ai_filter` /
+`race_gap`, `npc_intents::race_rubber_band`, `lw::System::ride_on`. HOST: the skater is computed, not simulated. It goes over on a curve of its own at a skater's acceleration
+(on foot 6 m/s, bends as tight as in the recorded runs), what is left of a gap fades as it rides on, it keeps the side of the lane it started on, slows down for others
+in its way (at most 15 % before and in a jump), rolls on straight behind the finish while it brakes, and is put onto the line where the ground does not lead there.
+Until this every opponent followed one chain of lines and stood still where that ended, two could ride inside one another, none did a trick in the air (their lines'
+tricks were not looked up in the scorable table), and the DLC contests' stood all the time.
+
+Check: `skate3_challenge_bridge_check <data> <id> --ride SEED --ground FOLDER` rides a whole challenge on its district's ground and reports who stood, overlapped,
+jumped, floated or went through a wall. All 38 races, contests and 1-Ups with three seeds (2026-12-23): two skaters touch for 1 to 1.8 s in street_mmcn_01, street_mmcp_01,
+street_indu_02 and vert_mmcp_01 (once per contest); put onto a line: race_dwtn_02, race_indu_02 (a canyon between two lines), vert_dwmc_01 (back up the mega ramp), 1up_bbpk_01.

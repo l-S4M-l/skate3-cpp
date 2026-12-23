@@ -178,6 +178,9 @@ add_test(NAME npc_intents_retail_rules COMMAND skate3_npc_intents_tests)
 add_executable(skate3_challenge_route_tests challenge_route_tests.cpp)
 target_link_libraries(skate3_challenge_route_tests PRIVATE skate3_assets skate3_anim_host skate3_core)
 add_test(NAME challenge_route_chains COMMAND skate3_challenge_route_tests "${SKATE3_GAME_DATA_DIR}/big")
+add_executable(skate3_challenge_rider_tests challenge_rider_tests.cpp)
+target_link_libraries(skate3_challenge_rider_tests PRIVATE skate3_assets skate3_anim_host skate3_core)
+add_test(NAME challenge_rider_rules COMMAND skate3_challenge_rider_tests)
 add_executable(skate3_npc_graph_smoke npc_graph_smoke.cpp)
 target_link_libraries(skate3_npc_graph_smoke PRIVATE skate3_anim_host)
 add_test(NAME npc_graph_smoke COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
@@ -406,7 +409,7 @@ if(TARGET skate3_missions)
   # ==== career story ==== the game side of a challenge without the renderer: the deck viewer's MissionHost + ChallengeBridge
   # (viewer/examples/challenge_bridge.hpp: the retail state graph against the game's own objective runtime) with a scripted player
   add_executable(skate3_challenge_bridge_check challenge_bridge_check.cpp)
-  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
+  target_link_libraries(skate3_challenge_bridge_check PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer skate3_anim_host skate3_core Xinput9_1_0)
   target_compile_definitions(skate3_challenge_bridge_check PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   if(MSVC)
     target_compile_options(skate3_challenge_bridge_check PRIVATE /bigobj)
@@ -443,6 +446,8 @@ if(TARGET skate3_missions)
     # ... a race's standings: the player at the first gate, somebody at the second one 38.29 m on, at nine metres a second
     add_test(NAME challenge_bridge_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --trace --frames 240 --goto 200:racegate_01 --rider 200:1:racegate_02 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(challenge_bridge_race_dwtn_02 PROPERTIES PASS_REGULAR_EXPRESSION "\\[Reynolds: #--\\] \\[Player: #\\+04\\.25\\]")
+    # ... its five opponents ride their recorded lines to the finish: nobody stops, jumps or rides inside another
+    add_test(NAME challenge_ride_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --ride 1 --ground none --frames 6000 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # ... and a challenge's world script: what it spawns, and what it leaves for the goals
     add_test(NAME challenge_world_scripts COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --props --no-dlc WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe

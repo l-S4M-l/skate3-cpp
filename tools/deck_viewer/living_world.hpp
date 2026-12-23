@@ -651,6 +651,10 @@ struct AiPath {
     // AIPathID -> AIPathAlias holding up to 9 copies), so the copies are one path. The packed file carries no id: copies
     // are told by their node count and their first and last nodes (DERIVED).
     std::uint32_t alias = 0;
+    // ==== career story ==== where a challenge's line leaves for another one: at its node `node` for node `to` of line `path`
+    // (challenge_ai_lines.hpp; the district's packed files hold none).
+    struct Branch { std::uint32_t node = 0, path = 0, to = 0; };
+    std::vector<Branch> branches;
     float seconds() const { return time.empty() ? 0.f : time.back(); }
 };
 struct AiPaths {
