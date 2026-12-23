@@ -3,7 +3,7 @@
 #include "skate3/assets/hud_dpo.hpp"
 
 #include "skate3/assets/apt_script.hpp"
-#include "skate3/assets/hud_timer.hpp"
+#include "skate3/assets/hud_party.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,11 +23,12 @@ std::string distance(float metres) { // ID_COMMON_DISTANCE "{0:distance.1}": the
 }
 } // namespace
 
-std::pair<std::string, std::string> dpo_hud_texts(const DpoHudModel& m) {
-    const float a = std::max(0.f, m.first), b = std::max(0.f, m.second);
-    switch (m.format) {
+std::pair<std::string, std::string> dpo_hud_texts(const DpoHudBox& box) {
+    const float a = box.first, b = box.second;
+    if (a < 0.f) return {};
+    switch (box.format) {
     case 1: return {grouped(static_cast<int>(a)), "#" + grouped(static_cast<int>(b)) + " pts"};      // Points: ID_DPO_STR_POINTS
-    case 2: return {timer_hud_text(a), "#" + timer_hud_text(b)};                                       // Time
+    case 2: return {HudHomScoringScreen::time_text(a), "#" + HudHomScoringScreen::time_text(b)};       // Time
     case 3: return {distance(a), "#" + distance(b)};                                                   // Distance
     case 4: return {grouped(static_cast<int>(a)), "#" + std::to_string(static_cast<int>(b)) + " Finished"}; // Players: ID_DPO_STR_FINISHED
     default: return {grouped(static_cast<int>(a)), "#" + grouped(static_cast<int>(b))};               // Ints: ID_COMMON_NUMBER
@@ -55,13 +56,13 @@ void DpoHudScreen::set(std::optional<DpoHudModel> model) {
         return;
     }
     const float below = leaderboard_height ? leaderboard_height() : 0.f;
-    const bool first = !shown_, values = first || !(*model == model_), status = first || model->status != model_.status;
-    const bool restack = !first && below != stacked_on_; // the standings box changed height: SetupDPO places the DPO again
+    const bool place = !shown_ || model->two != model_.two || below != stacked_on_; // SetupDPO (also when the standings box changed height)
+    const bool status = place || model->status != model_.status, values = place || !(*model == model_);
     model_ = *model;
     stacked_on_ = below;
-    if (first || restack) { player_->root().set_visible(true); state(1); shown_ = true; }
-    if (values || restack) state(3);
-    if (status || restack) state(10 + std::clamp(model_.status, 0, 4));
+    if (place) { player_->root().set_visible(true); state(1); shown_ = true; }
+    if (status) state(10 + std::clamp(model_.status, 0, 4)); // (Refresh 826677C0: the status first, its frame is the highlight's again after 3)
+    if (values) state(3);
 }
 
 void DpoHudScreen::update(double seconds) {
@@ -96,11 +97,15 @@ AptValue DpoHudScreen::invoke(const AptValue& object, std::string_view method, s
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.ScreenManager") return {};
     if (object.text == "_global.HUDComponents") {
-        if (method == "DPO_IsUsingTwoDPOs") return AptValue::of(false);
+        if (method == "DPO_IsUsingTwoDPOs") return AptValue::of(model_.two);
         if (method == "DPO_GetParams") {
-            const auto texts = dpo_hud_texts(model_);
-            return AptValue::of(AptScript::make_array({AptValue::of(texts.first), AptValue::of(texts.second),
-                                                       AptValue::of(model_.title.empty() ? std::string("#") : model_.title), AptValue::of(0), AptValue::of(model_.colour)}));
+            std::vector<AptValue> values;
+            for (std::size_t i = 0; i < (model_.two ? 2u : 1u); ++i) {
+                const auto& box = model_.boxes[i];
+                const auto texts = dpo_hud_texts(box);
+                values.insert(values.end(), {AptValue::of(texts.first), AptValue::of(texts.second), AptValue::of(box.title), AptValue::of(0), AptValue::of(box.highlight)});
+            }
+            return AptValue::of(AptScript::make_array(std::move(values)));
         }
     }
     missing_.insert(object.text + "." + std::string(method));

@@ -777,9 +777,9 @@ void Managers::bind_objectives() {
             }
         return call.push(std::monostate{});
     });
-    runtime_.bind("Objectives", "ChangeObjectiveText", [this](Call& call) {
-        host().request(make_request("Objectives.ChangeObjectiveText", call));
-        return call.push(true);
+    runtime_.bind("Objectives", "ChangeObjectiveText", [this](Call& call) { // (group, index from 0, text id)
+        const auto* g = group(call.pointer(1));
+        return call.push(g && g->runtime && g->runtime->set_group_text(g->runtime_group, static_cast<std::size_t>(call.integer(2, 0)), call.string(3)));
     });
 }
 
@@ -806,9 +806,14 @@ void Managers::bind_hud() {
         return 0;
     });
     for (const char* name : {"ABDHUDClearList", "ABDHUDRefreshFilmTrickList", "DPOSetIcon", "DPOSetParams", "SetABDGestureVisible", "SetActiveGroup", "SetupDistanceHUDData",
-                             "SetupObjectiveHUDData", "Show", "ShowCentralMessage", "ShowCustomCentralMessage", "ShowModifiedCentralMessage", "ShowTrickDisplayContext",
+                             "Show", "ShowCentralMessage", "ShowCustomCentralMessage", "ShowModifiedCentralMessage", "ShowTrickDisplayContext",
                              "StartCountdown", "StartTimer"})
         forward("HUD2", name);
+    // (activity, goal group, HUD group's name) 0x82851C48: the goals the objective card lists; the host gets the runtime's group
+    runtime_.bind("HUD2", "SetupObjectiveHUDData", [this](Call& call) {
+        if (const auto* g = group(call.pointer(2)); g && g->runtime) host().request(Request{"HUD2.SetupObjectiveHUDData", {static_cast<float>(g->runtime_group)}, {}, g->activity});
+        return 0;
+    });
     // FrontEnd results / end screen: stored for the host, and forwarded.
     runtime_.bind("FrontEnd", "Results_SetActiveResultsMenu", [this](Call& call) {
         results_ = Results{};

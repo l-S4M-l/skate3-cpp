@@ -13821,12 +13821,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(menu)if(auto* dpo=menu->contest_dpo_screen()){
                     std::optional<assets::DpoHudModel> model;
                     if(challenge_bridge){challenge_bridge->dpo_movie=true;if(challenge_bridge->running())model=challenge_bridge->dpo_model();}
-                    if(model&&!model->title.empty()&&!model->title.starts_with('#'))if(const auto text=menu->localize(model->title)){
-                        std::string utf8="#";for(const char16_t c:*text){
-                            if(c<0x80)utf8.push_back(static_cast<char>(c));
-                            else if(c<0x800){utf8.push_back(static_cast<char>(0xC0|(c>>6)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}
-                            else{utf8.push_back(static_cast<char>(0xE0|(c>>12)));utf8.push_back(static_cast<char>(0x80|((c>>6)&0x3F)));utf8.push_back(static_cast<char>(0x80|(c&0x3F)));}}
-                        model->title=std::move(utf8);}
                     dpo->set(std::move(model));}
 #endif
                 if(const auto left=mission_host->follow_remaining();left&&!timer_logged){timer_logged=true;std::cout<<"MISSION_TIMER countdown started at presented frame "<<viewer.presented_frames()<<" (hud2/hudtimer "<<(menu&&menu->hud_timer_screen()?menu->hud_timer_screen()->describe():std::string("not loaded"))<<")"<<'\n';}

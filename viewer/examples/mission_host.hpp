@@ -118,6 +118,7 @@ class MissionHost {
     bool sequence_active_=false;
     bool feed_in_air_=false;
     bool kill_it_replay_{};
+    std::optional<std::size_t> card_group_; // the graph's own choice for the card (HUD2.SetupObjectiveHUDData), as ObjectiveRuntime counts its groups
     std::set<std::string> latched_;   // owned objectives whose predicate has returned true
     std::optional<GameplayTelemetry> telemetry_; // the last scoring tick
     std::set<std::pair<int,int>> flown_over_; // what this air went over (ObjectiveContextual.DidAchievement)
@@ -638,14 +639,14 @@ public:
         const auto* mission=active_mission();if(!mission)return model;
         model.visible=true;model.activity_title=mission->title;
         model.skatepark_tutorial=mission->family=="tutorial"&&iequals(mission->district,"DIST_StartPark"); // Mission.IsInSkateParkTutorial (INFERRED)
-        const auto& objective_rows=kill_it_replay_?mission->killed_it_groups.front().objectives:mission->owned_objectives;
+        const auto group=card_group();const auto& objective_rows=runtime_->group_objectives(group);
         for(std::size_t place=0;place<objective_rows.size();++place)if(const auto index=objective_rows[place];index<mission->objectives.size()){
             // challenge_objective DisplayInHUD (accessor 0x8264A850) false: the objective has no row (the 1-Up's "landed sequence",
             // the tutorials' helper objectives: before this they were empty rows). INFERRED use of the RECOVERED field.
             if(mission->objectives[index].display_in_hud&&!*mission->objectives[index].display_in_hud)continue;
             if(mission->graph_group&&mission->objectives[index].label_hint.empty())continue; // a graph-grouped list's unlabeled objective (1up_sequence_anywhere)
-            model.objectives.push_back(format_objective(mission->objectives[index].label_hint,mission->follow_max_distance_meters));
-            const auto st=runtime_->status(index,kill_it_replay_);
+            model.objectives.push_back(format_objective(runtime_->group_text(group,place),mission->follow_max_distance_meters));
+            const auto st=runtime_->group_status(group,place);
             model.completed.push_back(st==missions::ObjectiveStatus::complete);
             // RECOVERED row states (native row builder, audit 2026-11-10): Disabled 1 -> APT DISABLED 4, Enabled 2 -> INACTIVE 2,
             // Active 4 -> ACTIVE 3, Complete 8 -> SUCCESS 1, Failed 16 -> FAIL 0.
@@ -655,7 +656,7 @@ public:
             // retail Int16 field and constructor default. Do not infer checkbox/fraction layout
             // from FTL, Photo, Film or any mission ID.
             model.checkbox_rows.push_back(mission->objectives[index].checkbox_row);
-            model.fractions.push_back({runtime_->group_fraction(kill_it_replay_?1:0,place),mission->objectives[index].fraction_total});
+            model.fractions.push_back({runtime_->group_fraction(group,place),mission->objectives[index].fraction_total});
         }
         // ==== career story ==== the retail graph's score HUD (HUD2 DPO and leaderboard components: the 1-Up's leader / run score and
         // letters, an accumulation target, contest standings) as plain rows of this box until those HUD movies are ported (HOST).
@@ -1009,7 +1010,7 @@ public:
         restarted_=retail_graph_&&runtime_&&runtime_->mission().id==m.id;
         new_attempt();requests_.clear();testers_.clear();
         if(!restarted_)runtime_=std::make_unique<missions::ObjectiveRuntime>(m); // (a restart: the graph resets its goals)
-        kill_it_replay_=career_completed(m.id)&&!m.killed_it_groups.empty();
+        kill_it_replay_=career_completed(m.id)&&!m.killed_it_groups.empty();card_group_.reset();
         ++accepts_;completed_title_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();
     }
     // A running challenge that authors retail FailureObjectives (the FTL distance handlers: PCU Tour >= 100 m, Shingo >= 50 m).
@@ -1087,6 +1088,8 @@ public:
     // A ChallengeBridge drives this host's challenges (set once, by the bridge): an Own the Lot then starts its activities.
     void set_graph_flow(bool on){graph_flow_=on;}
     void set_graph_rows(std::vector<std::string> rows){graph_rows_=std::move(rows);}
+    void set_card_group(std::size_t group){card_group_=group;}
+    std::size_t card_group()const{return card_group_.value_or(kill_it_replay_?1:0);}
     bool retail_graph()const{return retail_graph_;}
     missions::ObjectiveRuntime* objective_runtime(){return runtime_.get();}
     // The presentation groups: an objective's (its activation, completion, failure or a hint's), the graph's own. The graph's bridge gives
@@ -1230,7 +1233,7 @@ public:
         // follow objective) may fail their own district checks without blocking it.
         const auto owned=[&](const std::string& name){const auto& m=definition();for(auto i:m.owned_objectives)if(i<m.objectives.size()&&m.objectives[i].name==name)return true;return false;};
         std::size_t blocked=0;std::string first;for(const auto& r:results_)if(!r.value&&!r.error.empty()&&owned(r.objective)){++blocked;if(first.empty())first=r.objective+": "+r.error;}
-        const std::size_t group=kill_it_replay_?1:0;
+        const auto group=card_group();
         return "MISSION: "+definition().title+" | objectives "+std::to_string(runtime_->group_completed(group,false,false))+"/"+std::to_string(runtime_->group_objectives(group).size())
             +(blocked?" | missing gameplay APIs "+std::to_string(blocked)+" ("+first+")":"")+(error_.empty()?"":" | "+error_);
     }

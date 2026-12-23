@@ -437,6 +437,9 @@ if(TARGET skate3_missions)
     # ... a Hall of Meat of the story, whose bails show their score in place of the trick names
     add_test(NAME challenge_bridge_hom_univ_01 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_univ_01_sp --frames 900 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(challenge_bridge_hom_univ_01 PROPERTIES PASS_REGULAR_EXPRESSION "a bail shows its score.*the trick names are hidden")
+    # ... an Own the Spot's two score boxes: the score to reach over the best one so far
+    add_test(NAME challenge_bridge_ots_univ_01 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ots_univ_01 --trace --frames 60 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_ots_univ_01 PROPERTIES PASS_REGULAR_EXPRESSION "score rows: \\[ID_COMMON_TARGET\\] \\[0 / 700\\] \\[ID_DPO_PERSONALBEST\\] \\[0 / 0\\]")
     # ... and a challenge's world script: what it spawns, and what it leaves for the goals
     add_test(NAME challenge_world_scripts COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --props --no-dlc WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     if(EXISTS "${SKATE3_GAME_DATA_DIR}/content/marquee.big") # ==== career story ==== every authored mission character has a marquee.big recipe

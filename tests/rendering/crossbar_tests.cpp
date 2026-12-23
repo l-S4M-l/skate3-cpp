@@ -5,6 +5,7 @@
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/hud_central.hpp"
+#include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/nis_overlay.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
@@ -383,6 +384,23 @@ void test_challenge_hud() {
     const auto label = [](const auto& screen, const std::string& path) { const auto* field = screen.player()->root().find(path); return field ? field->text() : std::u16string(u"?"); };
     const auto up = [](const auto& screen, const std::string& path) { const auto* clip = screen.player()->root().find(path); return clip && clip->visible(); };
     const auto run = [](auto& screen, double seconds) { for (double t = 0; t < seconds; t += 1. / 60.) screen.update(1. / 60.); };
+    {
+        DpoHudScreen dpo(load("dpo"));
+        DpoHudModel model; // Own the Spot: the score to reach over the best one so far
+        model.two = true;
+        model.boxes[0] = {.title = "ID_COMMON_TARGET", .first = 250.f, .second = 700.f};
+        model.boxes[1] = {.title = "ID_DPO_PERSONALBEST", .first = 250.f, .second = 0.f};
+        dpo.set(model);
+        run(dpo, .5);
+        require(label(dpo, "mDPO.mPrimary.mTitle.title_txt") == u"Target" && label(dpo, "mDPO.mPrimary.mParams.numerator") == u"250" &&
+                    label(dpo, "mDPO.mPrimary.mParams.denominator") == u"700" && up(dpo, "mDPO.mSecondary") &&
+                    label(dpo, "mDPO.mSecondary.mTitle.title_txt") == u"Personal Best",
+                "both score boxes");
+        model.boxes[0] = {.title = "ID_CHALLENGE_RACE_KILLED_IT_TIME", .format = 2, .first = 12.25f, .second = 52.75f};
+        dpo.set(model);
+        require(label(dpo, "mDPO.mPrimary.mParams.numerator") == u"12.25" && label(dpo, "mDPO.mPrimary.mParams.denominator") == u"52.75", "a race's times");
+        require(dpo.missing().empty(), "the score box's natives are answered");
+    }
     {
         HudCentralScreen central(load("hudcentral"));
         const AptTextureBinding picture{999, 64, 64};

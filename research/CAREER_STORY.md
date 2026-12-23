@@ -1918,6 +1918,14 @@ and its own clock, so a plain and a modified one can be on screen together:
 - While a front-end screen is on top (82663E40) new messages are dropped and shown ones removed. The port only removes the shown ones, when the
   end screen opens (its screens close later than TU3's).
 
+**The score boxes** (component 15, `DPOHUDData`; movie `hud2/dpo`). Two slots of 412 bytes (+16 format, +20 status, +28 highlight, +32 team, +36 / +40 the
+two numbers, +300 title) and at +840 whether the second one is used. Every setter's last argument is the slot, 0 or 1, default -1 = both:
+`DPOSetFormatType` 82852B80, `DPOSetStatus` 82852C68, `DPOSetParams` 82852D20, `DPOSetTitle` 82852E78, `DPOSetIcon` 82852FD0 (never read by the movie),
+`DPOUseSecondDPO` 828530B8, `DPOSetHighlight` 82853138, `DPOSetTeamColour` 828531F0 (red 4, blue 5, else 1). With two, the second takes the first one's
+place and the first moves up 70. The movie localizes the titles itself, and hides the first number of the box titled ID_CHALLENGE_RACE_KILLED_IT_TIME.
+Own the Spot: 0 = Target (the Owned score while the best one is below it, then the Killed one, then the best one itself), 1 = Personal Best. A race:
+0 = Killed It Time, 1 = Position (teams only).
+
 **What a contest round counts.** `Trick.GetNumTrickType(skater, eTrickType)` 8283C938 reads Scoring2 +0x1676, where `ScoreHolder::EndSequence` 82DA6538
 leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
 without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.

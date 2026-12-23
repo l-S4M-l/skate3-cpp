@@ -345,6 +345,8 @@ public:
     double group_points(std::size_t group) const;            // Objectives.GetAccumulatedPoints: the points its objectives counted
     void add_group_points(std::size_t group, double points); // test hook: a banked score
     void set_group_point_requirement(std::size_t group, std::uint32_t points); // Objectives.ChangeObjectivePointsRequirement
+    bool set_group_text(std::size_t group, std::size_t index, std::string text); // Objectives.ChangeObjectiveText 0x82C61010
+    std::string group_text(std::size_t group, std::size_t index) const;          // the text id its row shows: that one, or the record's
     std::string failure_text(std::size_t group, std::size_t index, std::size_t failed_index) const; // Objectives.GetObjectiveFailureHALText
     std::size_t add_unique_trick(std::size_t group);         // Objectives.AddLastUniqueTrickToList 0x82C61900: the tricks counted so far
     std::vector<RuntimeEvent> take_group_events(std::size_t group);

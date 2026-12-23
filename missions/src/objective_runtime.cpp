@@ -251,6 +251,7 @@ struct Row {
         bool award_now{}, marker_used{}, marker_set{};
     } record;
     double points{}; // kept by a reset that is not cumulative
+    std::string text; // ChangeObjectiveText's, in place of the record's
     int fraction{};  // ObjectiveGameInfo.SetFractionValue
 };
 
@@ -393,6 +394,7 @@ struct Group {
         evaluate = true;
         sequence_tricks.clear();
         events.clear();
+        for (auto& row : rows) row.text.clear();
         reset(true);
     }
 
@@ -991,6 +993,18 @@ void ObjectiveRuntime::add_group_points(std::size_t group, double points) {
 }
 void ObjectiveRuntime::set_group_point_requirement(std::size_t group, std::uint32_t points) {
     if (auto* g = impl_->at(group)) g->requirement = points;
+}
+bool ObjectiveRuntime::set_group_text(std::size_t group, std::size_t index, std::string text) {
+    auto* g = impl_->at(group);
+    if (!g || index >= g->rows.size() || text.empty()) return false;
+    g->rows[index].text = std::move(text);
+    return true;
+}
+std::string ObjectiveRuntime::group_text(std::size_t group, std::size_t index) const {
+    const auto* g = impl_->at(group);
+    if (!g || index >= g->rows.size()) return {};
+    const auto& row = g->rows[index];
+    return !row.text.empty() || !row.objective ? row.text : row.objective->label_hint;
 }
 std::string ObjectiveRuntime::failure_text(std::size_t group, std::size_t index, std::size_t failed_index) const {
     const auto* g = impl_->at(group);

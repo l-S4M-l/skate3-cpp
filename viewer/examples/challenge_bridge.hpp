@@ -424,7 +424,8 @@ public:
             return;
         }
         if (n == "Teleport.TeleportLocalPlayerToSessionMarker") { marker_return_request_ = true; return; } // an anywhere challenge starts over
-        if (n == "HUD2.SetActiveGroup" || n == "HUD2.SetHOMHudGroup" || n == "HUD2.SetupObjectiveHUDData" || n == "HUD2.SetupDistanceHUDData") return;
+        if (n == "HUD2.SetActiveGroup" || n == "HUD2.SetHOMHudGroup" || n == "HUD2.SetupDistanceHUDData") return;
+        if (n == "HUD2.SetupObjectiveHUDData") { host_.set_card_group(static_cast<std::size_t>(integer(r, 0))); return; } // (Managers: the group's number)
         if (n == "HUD2.CreateGroup") {
             for (std::size_t i = 0; i < r.list.size() && static_cast<int>(i) < integer(r, 1); ++i) components_.try_emplace(static_cast<int>(r.list[i]), false);
             return;
@@ -436,17 +437,9 @@ public:
         if (n == "HOM.EnableHOMVisuals") { hom_visuals_ = boolean(r, 0); return; }
         if (n == "HUD2.SetTrickAnalyzerEnabled") { meters_.push_back(boolean(r, 0) ? 37u : 38u); return; } // a tutorial's end puts both away
         if (n == "HUD2.SetManualMeterEnabled") { meters_.push_back(boolean(r, 0) ? 41u : 42u); return; }
-        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_title_.clear(); dpo_a_.reset(); dpo_b_.reset(); board_.clear(); return; }
-        // The DPO HUD (a title and one or two numbers) and the leaderboard HUD (a value and a rank per skater): kept for the rows
-        // the objective box shows (graph_rows).
-        if (n == "HUD2.DPOSetTitle") { dpo_title_ = text(r, 1); return; }
-        if (n == "HUD2.DPOSetFormatType") { dpo_format_ = integer(r, 1); return; } // eDPOFormat: Ints 0, Points 1, Time 2, Distance 3, Players 4
-        if (n == "HUD2.DPOSetStatus") { dpo_status_ = integer(r, 1); return; }     // eDPOStatus: None 0, Close 1, Failed 2, Success 3, Off 4
-        if (n == "HUD2.DPOSetParams") {
-            dpo_a_ = r.args.size() > 1 ? std::optional<float>(real(r, 1)) : std::nullopt;
-            dpo_b_ = r.args.size() > 2 ? std::optional<float>(real(r, 2)) : std::nullopt;
-            return;
-        }
+        if (n == "HUD2.DeleteGroup") { components_.clear(); hud_timer_.reset(); hud_countdown_.reset(); dpo_ = {}; board_.clear(); return; }
+        // The DPO HUD (two boxes with a title and two numbers) and the leaderboard HUD (a value and a rank per skater).
+        if (n.starts_with("HUD2.DPO")) return set_dpo(r);
         if (n == "HUD2.LeaderboardHUDReset") { board_.clear(); return; }
         // LeaderboardHUDInit(group, menuType, numPlayers, teams = false); LeaderboardHUDSetVariantString(group, key)
         if (n == "HUD2.LeaderboardHUDInit") {
@@ -860,9 +853,7 @@ private:
     std::vector<std::uint32_t> meters_;
     GameplayTelemetry::Pad pad_; // as it is now, also while the simulation stands
     bool nis_playing_ = false, nis_kill_ = false;
-    std::string dpo_title_;
-    std::optional<float> dpo_a_, dpo_b_;
-    int dpo_format_ = 0, dpo_status_ = 0;
+    assets::DpoHudModel dpo_;
     struct BoardEntry { float value{}; int rank{}; };
     std::map<int, BoardEntry> board_;
     struct ResultsRow { bool set = false; int player = 0, place = 0, score = 0, extra = 0; float number = 0.f, time = -1.f; std::string status; };
@@ -1134,23 +1125,8 @@ public:
     // The DPO HUD's data (HUD2 component 15) for the game's hud2/dpo movie; `dpo_movie`: the game shows it (no text rows).
     bool dpo_movie = false;
     std::optional<assets::DpoHudModel> dpo_model() const {
-        if (!component_visible(kDpoHud) || (!dpo_a_ && dpo_title_.empty())) return std::nullopt;
-        assets::DpoHudModel model;
-        model.title = dpo_title_;
-        model.format = dpo_format_;
-        model.status = dpo_status_;
-        model.first = dpo_a_.value_or(-1.f);
-        model.second = dpo_b_.value_or(-1.f);
-        // ==== career story ==== the race's position DPO: the graph sets it once (DPOSetParams(1, NumCompetitors)) and the native
-        // race manager keeps the place current from the racers' estimated times to finish (it sorts on them:
-        // SortPlayerInfoOnEstimatedTimeToFinish; INFERRED that the DPO shows that rank). The player's place = 1 + the racers who
-        // need less time (finished racers need none).
-        if (dpo_title_ == "ID_DPO_POSITION" && player_eta_ && !riders_.empty()) {
-            int ahead = 0;
-            for (const auto& [id, rider] : riders_) ahead += rider.second < *player_eta_ ? 1 : 0;
-            model.first = static_cast<float>(1 + ahead);
-        }
-        return model;
+        if (!component_visible(kDpoHud) || dpo_ == assets::DpoHudModel{}) return std::nullopt;
+        return dpo_;
     }
     bool leaderboard_movie = false;
     std::string local_player_name; // the profile name (TU3 PlayersBackEnd name of the local player); empty: "Player"
@@ -1201,15 +1177,17 @@ private:
             std::snprintf(text, sizeof text, "%.2f", value);
             return std::string(text);
         };
-        if (component_visible(kDpoHud) && (dpo_a_ || !dpo_title_.empty()) && !dpo_movie) {
-            std::string value = dpo_a_ ? number(*dpo_a_) : std::string();
-            if (dpo_b_) value += " / " + number(*dpo_b_);
-            if (dpo_title_.starts_with('#')) rows.push_back(dpo_title_.substr(1) + (value.empty() ? std::string() : ": " + value));
-            else { // a HAL id: the label localizes it when it is the whole text
-                if (!dpo_title_.empty()) rows.push_back(dpo_title_);
-                if (!value.empty()) rows.push_back(value);
+        if (const auto boxes = dpo_movie ? std::nullopt : dpo_model())
+            for (std::size_t i = 0; i < (boxes->two ? 2u : 1u); ++i) {
+                const auto& box = boxes->boxes[i];
+                const auto part = [&](float value) { return number(box.format == 2 ? std::floor(value) : value); }; // (a time: whole seconds)
+                const auto value = box.first < 0.f ? std::string() : part(box.first) + " / " + part(box.second);
+                if (box.title.size() > 1 && box.title.front() == '#') rows.push_back(box.title.substr(1) + (value.empty() ? std::string() : ": " + value));
+                else { // a HAL id: the label localizes it when it is the whole text
+                    if (box.title != "#") rows.push_back(box.title);
+                    if (!value.empty()) rows.push_back(value);
+                }
             }
-        }
         if (component_visible(kLeaderboardHud) && !board_.empty() && !leaderboard_movie) {
             std::vector<std::pair<int, int>> order; // rank, skater
             for (const auto& [skater, entry] : board_) order.push_back({entry.rank, skater});
@@ -1246,6 +1224,22 @@ private:
             return buffer;
         }
         return {};
+    }
+    void set_dpo(const challenge::Request& r) { // HUD2.DPO*(HUD group, value ..., box = -1: both)
+        const auto what = std::string_view(r.name).substr(8);
+        if (what == "UseSecondDPO") { dpo_.two = boolean(r, 1); return; }
+        const std::size_t at = what == "SetParams" ? 3 : 2;
+        const int only = r.args.size() > at ? integer(r, at) : -1, value = r.args.size() > 1 ? integer(r, 1) : -1;
+        for (int i = 0; i < 2; ++i) {
+            if (only >= 0 && only != i) continue;
+            auto& box = dpo_.boxes[static_cast<std::size_t>(i)];
+            if (what == "SetTitle") box.title = text(r, 1);
+            else if (what == "SetFormatType") box.format = integer(r, 1);
+            else if (what == "SetParams") { box.first = real(r, 1); box.second = real(r, 2); }
+            else if (what == "SetTeamColour") { box.team = value == 0 || value == 1 ? value : 2; box.highlight = box.team == 2 ? 1 : 4 + box.team; } // 828531F0
+            else if (what == "SetHighlight") box.highlight = box.team == 2 ? (value < 0 ? 1 : value) : (value == 2 ? 6 : 4) + box.team;             // 8266AE68
+            else if (what == "SetStatus" && i == 0) dpo_.status = integer(r, 1);
+        }
     }
     static float real(const challenge::Request& r, std::size_t index, float fallback = 0.f) {
         if (index >= r.args.size()) return fallback;
@@ -1689,6 +1683,7 @@ private:
         spawned_.clear();
         started_.clear();
         teams_.clear(); team_rows_ = {}; team_names_ = {}; board_teams_ = false; results_is_final_ = false;
+        dpo_ = {};
         components_.clear();
         hud_timer_.reset();
         hud_countdown_.reset();
