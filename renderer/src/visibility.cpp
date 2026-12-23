@@ -315,17 +315,23 @@ StreamCell residency_focus_cell(const MapResidency& m, Vec3 focus) {
     return {x, z, x, z, x, z};
 }
 
-void residency_wanted_cells(const MapResidency& m, Vec3 focus, float reach, std::vector<std::uint8_t>& out) {
+void residency_wanted_cells(const MapResidency& m, Vec3 focus, float reach, std::vector<std::uint8_t>& out,
+                            std::optional<Vec3> second_focus) {
     out.assign(m.cells.size(), 0);
     if (m.cells.empty()) return;
     const StreamCell f = residency_focus_cell(m, focus);
+    const StreamCell second = second_focus ? residency_focus_cell(m, *second_focus) : f;
+    const bool two_cells = second.x != f.x || second.z != f.z;
     const float half = m.cell_size * 0.5f;
     for (std::size_t c = 0; c < m.cells.size(); ++c) {
         const StreamCell& cell = m.cells[c];
         const bool boxed = cell.max_x > cell.min_x && cell.max_z > cell.min_z;
         const float x0 = boxed ? cell.min_x : cell.x - half, x1 = boxed ? cell.max_x : cell.x + half;
         const float z0 = boxed ? cell.min_z : cell.z - half, z1 = boxed ? cell.max_z : cell.z + half;
-        out[c] = x0 <= f.x + reach && x1 >= f.x - reach && z0 <= f.z + reach && z1 >= f.z - reach ? 1 : 0;
+        const auto overlaps = [&](const StreamCell& centre) {
+            return x0 <= centre.x + reach && x1 >= centre.x - reach && z0 <= centre.z + reach && z1 >= centre.z - reach;
+        };
+        out[c] = overlaps(f) || (two_cells && overlaps(second)) ? 1 : 0;
     }
 }
 

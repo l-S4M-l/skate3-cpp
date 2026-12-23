@@ -235,6 +235,51 @@ def make_bank(material, data, meta, program_id):
     return words
 
 
+# The character effects whose `default` pixel programs make character_native.glsl (with their `skatepark` programs,
+# SKATEPARK_EFFECTS): every effect the default skater, Create-A-Skater parts, pros and pedestrians draw with (the private
+# inputs' materials plus --extra-programs gave exactly these 16). The build makes the include from your own
+# shaders_final.big with this list (tools/setup/generate_native_shaders.py): no private inputs.
+CHARACTER_EFFECTS = ('cac_alpha', 'cac_cloth', 'cac_cloth_ropa', 'cac_face', 'cac_hair', 'cac_hair_ropa', 'cacstamp_cloth',
+                     'cacstamp_cloth_ropa', 'cacstamp_shift', 'cacstamp_skin', 'character_skin', 'defaultcharacter',
+                     'defaultcharacter_light', 'defaultcharacter_ropa', 'defaulthair', 'defaulthair_ropa')
+DEFAULT_PROGRAMS = sorted(e + '_defaultPS' for e in CHARACTER_EFFECTS)
+PROGRAMS = DEFAULT_PROGRAMS + sorted(e + '_skateparkPS' for e in SKATEPARK_EFFECTS)  # what shader_math must translate
+
+
+def program_include(bundle, programs):
+    """The include's text for `programs` (sorted `_defaultPS` names) from a shader_math bundle, with each program's
+    bindings (metas) and the adapter's proof records."""
+    if len({program_id(name) for name in programs}) != len(programs):
+        raise ValueError('Program id collision')
+    code=[];intrinsics=set();proof=[];metas={}
+    for name in programs:
+        meta=json.loads((bundle/(name+'.bindings.json')).read_text());metas[name]=meta
+        declaration,body,record=adapt(name,meta,(bundle/(name+'.glsl')).read_text())
+        intrinsics.update(declaration.splitlines());code.append(body);proof.append(record)
+    # The `skatepark` program of every translated effect that has one (SKATEPARK_EFFECTS): its own body, the bank of the
+    # material's `default` program (register remap by name). Not in metas: banks and --programs-meta keep the `default` layouts.
+    park={}
+    for name in programs:
+        effect=name.removesuffix('_defaultPS')
+        if effect not in SKATEPARK_EFFECTS:continue
+        park_name=effect+'_skateparkPS'
+        if program_id(park_name) in {program_id(n) for n in programs}|{program_id(n) for n in park.values()}:raise ValueError('Program id collision')
+        meta=json.loads((bundle/(park_name+'.bindings.json')).read_text())
+        declaration,body,record=adapt(park_name,meta,(bundle/(park_name+'.glsl')).read_text(),bank_meta=metas[name])
+        intrinsics.update(declaration.splitlines());code.append(body);proof.append(record);park[name]=park_name
+    dispatch=['vec4 s3_native_character_program(uint program, uint profile, vec4 inputs[16]) {', '    switch(program) {']
+    for name in programs:dispatch.append(f'    case {program_id(name)}u:return s3_ps_{name}(profile,inputs);')
+    for name in park.values():dispatch.append(f'    case {program_id(name)}u:return s3_ps_{name}(profile,inputs);')
+    dispatch+=['    default:return vec4(1,0,1,1); // invalid private profile, visibly rejected', '    }','}']
+    dispatch+=['vec4 s3_native_character(uint profile, vec4 inputs[16]) { return s3_native_character_program(s3_native_word(profile,7),profile,inputs); }']
+    # A material's `skatepark` program (word 7 = its `default` program); the program itself without one (hair, defaulthom).
+    dispatch+=['uint s3_native_character_skatepark(uint program) {', '    switch(program) {']
+    for name,park_name in park.items():dispatch.append(f'    case {program_id(name)}u:return {program_id(park_name)}u;')
+    dispatch+=['    default:return program;', '    }','}']
+    text='// PRIVATE GENERATED GAME SHADER EQUATIONS. NEVER COMMIT.\n'+ '\n'.join(sorted(intrinsics))+ '\n'+'\n'.join(code)+'\n'+'\n'.join(dispatch)+'\n'
+    return text,metas,proof
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('bundle',type=Path);p.add_argument('inputs',type=Path)
@@ -257,31 +302,7 @@ def main():
         raise ValueError('Input sidecar must stay private')
     if len({program_id(name) for name in programs}) != len(programs):
         raise ValueError('Program id collision')
-    code=[];intrinsics=set();proof=[];metas={}
-    for name in programs:
-        meta=json.loads((a.bundle/(name+'.bindings.json')).read_text());metas[name]=meta
-        declaration,body,record=adapt(name,meta,(a.bundle/(name+'.glsl')).read_text())
-        intrinsics.update(declaration.splitlines());code.append(body);proof.append(record)
-    # The `skatepark` program of every translated effect that has one (SKATEPARK_EFFECTS): its own body, the bank of the
-    # material's `default` program (register remap by name). Not in metas: banks and --programs-meta keep the `default` layouts.
-    park={}
-    for name in programs:
-        effect=name.removesuffix('_defaultPS')
-        if effect not in SKATEPARK_EFFECTS:continue
-        park_name=effect+'_skateparkPS'
-        if program_id(park_name) in {program_id(n) for n in programs}|{program_id(n) for n in park.values()}:raise ValueError('Program id collision')
-        meta=json.loads((a.bundle/(park_name+'.bindings.json')).read_text())
-        declaration,body,record=adapt(park_name,meta,(a.bundle/(park_name+'.glsl')).read_text(),bank_meta=metas[name])
-        intrinsics.update(declaration.splitlines());code.append(body);proof.append(record);park[name]=park_name
-    dispatch=['vec4 s3_native_character_program(uint program, uint profile, vec4 inputs[16]) {', '    switch(program) {']
-    for name in programs:dispatch.append(f'    case {program_id(name)}u:return s3_ps_{name}(profile,inputs);')
-    for name in park.values():dispatch.append(f'    case {program_id(name)}u:return s3_ps_{name}(profile,inputs);')
-    dispatch+=['    default:return vec4(1,0,1,1); // invalid private profile, visibly rejected', '    }','}']
-    dispatch+=['vec4 s3_native_character(uint profile, vec4 inputs[16]) { return s3_native_character_program(s3_native_word(profile,7),profile,inputs); }']
-    # A material's `skatepark` program (word 7 = its `default` program); the program itself without one (hair, defaulthom).
-    dispatch+=['uint s3_native_character_skatepark(uint program) {', '    switch(program) {']
-    for name,park_name in park.items():dispatch.append(f'    case {program_id(name)}u:return {program_id(park_name)}u;')
-    dispatch+=['    default:return program;', '    }','}']
+    text,metas,proof=program_include(a.bundle,programs)
     from PIL import Image  # only the character sidecar needs Pillow; importing this module for extract_body must not
     a.include.parent.mkdir(parents=True,exist_ok=True)
     entries=[]
@@ -305,7 +326,7 @@ def main():
                 entries.append((name,kind,Image.open(path).convert('RGBA')))
             else:entries.append((name,kind,Image.new('RGBA',(1,1),(0,0,0,0))))
     a.sidecar.parent.mkdir(parents=True,exist_ok=True)
-    a.include.write_text('// PRIVATE GENERATED GAME SHADER EQUATIONS. NEVER COMMIT.\n'+ '\n'.join(sorted(intrinsics))+ '\n'+'\n'.join(code)+'\n'+'\n'.join(dispatch)+'\n')
+    a.include.write_text(text)
     with a.sidecar.open('wb') as out:
         out.write(b'S3MATX01'+struct.pack('<I',len(entries)))
         for name,kind,image in entries:

@@ -19,6 +19,7 @@ public:
     void install(lua_State* L);
     void push_self(lua_State* L, Activity& activity);
     void push_attribute(lua_State* L, const assets::ChallengeDb::Ref& owner, const assets::AttribValue& value, int element);
+    void push_ref(lua_State* L, std::uint64_t class_key, std::uint64_t key, const assets::ChallengeDb::Ref& target);
     Runtime::Element element(const void* pointer) const;
 
     static void push_u64(lua_State* L, std::uint64_t value);
@@ -36,7 +37,6 @@ private:
     std::set<std::string> vaults_;                       // interned vault paths (userdata hold pointers to them)
     std::map<const void*, Runtime::Element> elements_;   // struct elements handed out as lightuserdata
     const std::string* intern(const std::string& vault) { return &*vaults_.insert(vault).first; }
-    void push_ref(lua_State* L, std::uint64_t class_key, std::uint64_t key, const assets::ChallengeDb::Ref& target);
     void push_field(lua_State* L, const assets::ChallengeDb::Ref& container, std::uint64_t key, const assets::AttribFieldDef& def);
     void push_default(lua_State* L, const assets::AttribFieldDef& def);
 };

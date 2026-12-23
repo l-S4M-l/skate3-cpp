@@ -761,22 +761,22 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `hom_univ_06_sp` | hall_of_meats | DIST_University | hom_challenge | retail graph runs start to finish (objectives forced) | story |
 | `hom_univ_07_sp` | hall_of_meats | DIST_University | hom_challenge | retail graph runs start to finish (objectives forced) | story |
 | `hom_univ_08_sp` | hall_of_meats | DIST_University | hom_challenge | retail graph runs start to finish (objectives forced) | story |
-| `hom_dwtn_01` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_dwtn_02` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_dwtn_03` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_dwtn_04` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_dwtn_05` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_indu_01_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_indu_02_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_indu_03_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_indu_04_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_indu_05_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_univ_00` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_univ_01` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_univ_02` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_univ_03` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_univ_04` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `hom_univ_05` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
+| `hom_dwtn_01` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_dwtn_02` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_dwtn_03` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_dwtn_04` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_dwtn_05` | hall_of_meats_battles | DIST_DownTown | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_indu_01_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_indu_02_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_indu_03_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_indu_04_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_indu_05_ol` | hall_of_meats_battles | DIST_Industrial | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_univ_00` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_univ_01` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_univ_02` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_univ_03` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_univ_04` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `hom_univ_05` | hall_of_meats_battles | DIST_University | hall_of_meat | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
 | `ots_dwtn_01` | own_the_spots | DIST_DownTown | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_dwtn_02` | own_the_spots | DIST_DownTown | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_dwtn_03` | own_the_spots | DIST_DownTown | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
@@ -794,39 +794,39 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `ots_univ_03` | own_the_spots | DIST_University | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_univ_04` | own_the_spots | DIST_University | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_univ_05` | own_the_spots | DIST_University | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
-| `ots_dwtn_01_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_02_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_03_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_04_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_05_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_06_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_10_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_11_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_12_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_13_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwtn_14_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_ind_01_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_01_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_02_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_03_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_04_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_05_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_06_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_07_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_08_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_09_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_10_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_indu_11_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_01_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_02_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_03_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_04_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_05_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_10_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_11_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_12_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_13_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_univ_14_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
+| `ots_dwtn_01_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_02_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_03_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_04_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_05_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_06_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_10_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_11_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_12_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_13_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwtn_14_ol` | own_the_spots_battles | DIST_DownTown | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_ind_01_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_01_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_02_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_03_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_04_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_05_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_06_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_07_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_08_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_09_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_10_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_indu_11_ol` | own_the_spots_battles | DIST_Industrial | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_01_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_02_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_03_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_04_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_05_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_10_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_11_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_12_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_13_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_univ_14_ol` | own_the_spots_battles | DIST_University | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
 | `photo_dwtn_01` | photos | DIST_DownTown | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `photo_dwtn_02` | photos | DIST_DownTown | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `photo_dwtn_03` | photos | DIST_DownTown | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
@@ -962,8 +962,8 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `otl_mmcn_02` | dlc_mmcn_own_the_lots | DIST_MaloofMoneyCupDLC | freeskate | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story (through its activities) |
 | `ots_mmcn_01` | dlc_mmcn_own_the_spots | DIST_MaloofMoneyCupDLC | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_mmcn_02` | dlc_mmcn_own_the_spots | DIST_MaloofMoneyCupDLC | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
-| `ots_mmcn_01_ol` | dlc_mmcn_own_the_spots_battles | DIST_MaloofMoneyCupDLC | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_mmcn_02_ol` | dlc_mmcn_own_the_spots_battles | DIST_MaloofMoneyCupDLC | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
+| `ots_mmcn_01_ol` | dlc_mmcn_own_the_spots_battles | DIST_MaloofMoneyCupDLC | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_mmcn_02_ol` | dlc_mmcn_own_the_spots_battles | DIST_MaloofMoneyCupDLC | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
 | `photo_mmcn_01` | dlc_mmcn_photos | DIST_MaloofMoneyCupDLC | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `photo_mmcn_02` | dlc_mmcn_photos | DIST_MaloofMoneyCupDLC | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `street_mmcn_01` | dlc_mmcn_street | DIST_MaloofMoneyCupDLC | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
@@ -994,8 +994,8 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `otl_dwmc_02` | dlc_dwgh_own_the_lots | DLC_DW_MegaCompund | freeskate | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story (through its activities) |
 | `ots_dwmc_01` | dlc_dwgh_own_the_spots | DLC_DW_MegaCompund | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_dwmc_02` | dlc_dwgh_own_the_spots | DLC_DW_MegaCompund | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
-| `ots_dwmc_01_ol` | dlc_dwgh_own_the_spots_battles | DLC_DW_MegaCompund | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dwmc_02_ol` | dlc_dwgh_own_the_spots_battles | DLC_DW_MegaCompund | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
+| `ots_dwmc_01_ol` | dlc_dwgh_own_the_spots_battles | DLC_DW_MegaCompund | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dwmc_02_ol` | dlc_dwgh_own_the_spots_battles | DLC_DW_MegaCompund | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
 | `photo_dwmc_01` | dlc_dwgh_photos | DLC_DW_MegaCompund | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `photo_dwmc_02` | dlc_dwgh_photos | DLC_DW_MegaCompund | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `teleport_dwmc_01` | dlc_dwgh_teleports | DLC_DW_MegaCompund | teleport | retail graph stops in `wait_for_teleport_volume`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | teleporter (walk-through, has no result) |
@@ -1014,8 +1014,8 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `freeskate_afterdark_sanitarium` | dlc_dark_freeskate_locations | DIST_SanitariumDLC | freeskate | retail graph stops in `initial`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | free-skate location (walk-in, has no result) |
 | `ots_dark_01` | dlc_dark_own_the_spots | DIST_SanitariumDLC | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_dark_02` | dlc_dark_own_the_spots | DIST_SanitariumDLC | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
-| `ots_dark_01_ol` | dlc_dark_own_the_spots_battles | DIST_SanitariumDLC | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_dark_02_ol` | dlc_dark_own_the_spots_battles | DIST_SanitariumDLC | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
+| `ots_dark_01_ol` | dlc_dark_own_the_spots_battles | DIST_SanitariumDLC | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_dark_02_ol` | dlc_dark_own_the_spots_battles | DIST_SanitariumDLC | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
 | `photo_dark_01` | dlc_dark_photos | DIST_SanitariumDLC | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 
 ### San Van Party Pack (27)
@@ -1041,10 +1041,10 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `otl_artg_01` | dlc_play_own_the_lots | DIST_AGPark | freeskate | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story (through its activities) |
 | `ots_artg_01` | dlc_play_own_the_spots | DIST_AGPark | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
 | `ots_artg_02` | dlc_play_own_the_spots | DIST_AGPark | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
-| `ots_artg_01_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_artg_02_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_artg_03_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
-| `ots_artg_04_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph stops in `countdown`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event |
+| `ots_artg_01_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_artg_02_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_artg_03_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
+| `ots_artg_04_ol` | dlc_play_own_the_spots_battles | DIST_AGPark | spot_battle | retail graph runs start to finish (a Party Play game of two auto-players) | Party Play / online event |
 | `photo_artg_01` | dlc_play_photos | DIST_AGPark | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `photo_artg_02` | dlc_play_photos | DIST_AGPark | photo_skate2 | retail graph runs start to finish (objectives forced) | story |
 | `photo_artg_03` | dlc_play_photos | DIST_AGPark | photo_skate2 | retail graph runs start to finish (objectives forced) | story |

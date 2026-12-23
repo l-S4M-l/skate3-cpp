@@ -44,6 +44,10 @@ inline constexpr std::uint32_t decal_clamp = 1u << 0;   // INFERRED by the Rust 
 inline constexpr std::uint32_t decal_shader = 1u << 1;  // Attribulator name starts with "environment.decal"
 inline constexpr std::uint32_t two_sided = 1u << 2;     // retail render flag 4 (INFERRED by the Rust writer)
 inline constexpr std::uint32_t dynamic_lit = 1u << 3;   // HOST: skater/board sun + ambient + normal map path (map.frag)
+// An environment.decal2 world material (SkateMaterial::host_decal2_uv, research/WORLD_MATERIALS_DECAL2.md): its vertices carry both
+// decal coordinates as packed halves in decal_uv's bits; map.vert unpacks them (decal_uv = i_decal's, decal2_uv = i_decal2's).
+// Bit 22 is in the look-slot byte too, which only colorize materials (actors) use: set only on world materials.
+inline constexpr std::uint32_t decal2_uv = 1u << 22;
 inline constexpr std::uint32_t hair_passes = 1u << 4;   // strand alpha blend, never a fixed alpha cutoff
 inline constexpr std::uint32_t native_world = 1u << 6; // original world PS input bank
 inline constexpr std::uint32_t native_frame = 1u << 5; // full-float authored T/B packed in S3SKTR05/06 vertex
@@ -182,10 +186,12 @@ void skin_character_vertices_range(const assets::SkaterModel&, std::span<const M
 // Board-only pose adapter based on TU3 worker 82DB993C..A55C. Uses the native
 // common -X axle reference with opposite front/rear wheel subtraction order.
 // Host float policy; full animated carrier/wobble controller remains separate.
+// at_rest (HOST, 2026-12-07): the trucks as built (no lean from the wheel bodies, no compression): a board held in a hand
+// (the skater sets: Edit Skater, Swap Skater, the Free Play / Call Skater pickers), whose wheel bodies are a physics snapshot.
 std::array<Mat4, 7> board_skin_poses(const assets::SkaterModel::BoardRig&,
     const std::array<Mat4, 7>& bodies, const std::array<Mat4, 2>& truck_frames,
     float truck_rest_height, std::array<float, 2> steering,
-    float wobble_tilt = 0.f, float wobble_squish = 0.f);
+    float wobble_tilt = 0.f, float wobble_squish = 0.f, bool at_rest = false);
 
 // Map (not actor) blended triangles with their centres, for per-frame sorting. `reach`: the farthest corner from the centre.
 struct BlendTriangle { std::array<std::uint32_t, 3> indices; Vec3 centre; float reach = 0.f; };

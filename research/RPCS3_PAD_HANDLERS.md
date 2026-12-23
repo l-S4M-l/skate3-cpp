@@ -282,3 +282,29 @@ Per-handler numbers:
 - DS3 on Windows is polled via feature reports (not interrupt reads) because the Windows HID stack for Sony/DsHidMini exposes the input as a feature report.
 - Output rate: motors/LEDs only resent on change or every 300 ms; keep DS4/DualSense watchdog (they stop rumble after ~5 s without refresh) satisfied by that.
 - Gaps (UNVERIFIED): hidapi version; DS4/DualSense name prefix strings; exact DualSense "Touch Pad" spelling; CRC polynomial/endianness (assumed zlib CRC-32, LE); XInput deadzone constants; wiki text (403).
+
+## 6. Lost pads come back (HOST, 2026-12-07; src/input/pad_manager.cpp)
+
+User: "some users are reporting that sometimes if a controller has a partially bad connection the controller gets lost and the
+player has to unplug and then replug the controller to fix the issue". Not reproduced here (no pad on this PC at the time); what the
+code did:
+
+- The game takes the player's pad from the first slot that has one (main.cpp found_slot) and has no "controller disconnected"
+  screen, so a pad that comes back anywhere is picked up. Only the pad manager could lose one for good.
+- PlayStation pads (DS4 / DualSense over HID): a read error marked the pad dead and the 2 s scan opened it again, but a read the
+  half-dropped link left waiting neither ended nor failed: the pad stayed "connected" with its last state (frozen buttons and
+  sticks) until it was unplugged (its device path gone, the scan dropped it, the replug found it). Now a pad seen streaming (200
+  reports since it opened) that sends nothing for `hid_silence_reopen_seconds` (2.5 s; DS4 / DualSense report every few ms) is
+  closed and opened at the next scan ("PAD ... sent nothing for 2.5 s"). The 200-report gate keeps an idle Bluetooth pad that has
+  not switched to its full reports (it may report only on a change) from being taken for a lost one.
+- A pad found again at the device path it was lost at keeps its number and its place in the connection order (automatic mode
+  fills the slots in that order), so a reopened player 1 is not put behind player 2 ("PAD found ... again, in its place").
+- XInput: an empty number is tried again every second (as before), so a dropped Xbox pad comes back by itself in automatic mode.
+  In config mode a player is set to "XInput Pad #N", and a pad that dropped out can come back under another number (Windows gives
+  the lowest free one): that player read nothing until a replug. Now `xinput_number_for`: the player's own number while it is
+  there, else the lowest connected number no player is set to and none took this poll ("PAD player 1: XInput Pad #1 is gone,
+  XInput Pad #2 ... takes its place", "... is back").
+- New log lines for testers' last_run.log: PAD XInput Pad #N connected / disconnected, the PlayStation pad lines above.
+- Checks: pad_input_tests reconnect_tests (the XInput rule); ctest. Not checked with a pad: the silence reopen and the XInput
+  stand-in (no controller on this PC); a tester's log with the new lines will show which case they hit.
+

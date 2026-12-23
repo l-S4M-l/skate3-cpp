@@ -420,6 +420,17 @@ void test_challenge_map_flow() {
     run(2.0);
     require(!map.is_open() && has("Game.OnScreenOutroComplete") && crossbar.ready(), "challenge map outro, crossbar reopens");
     require(model.current_option_index() == 0, "crossbar keeps its selection");
+    // HOST: Start inside a row's list (a teleport from it closes the map the same way) leaves the model on its top list at that row:
+    // the career map is not filled again on the next open (user 2026-12-16: back in a district's list with no way up)
+    ChallengeMapModel::Item district;district.text=u"District";district.children.resize(2);
+    map_model.items={district};map_model.selected=0;
+    fe.input(FeInput::select);run(2.0);
+    require(fe.in_challenge_map()&&map.ready(),"the challenge map again from the crossbar");
+    fe.input(FeInput::select);
+    require(map_model.sub_listing&&map_model.items.size()==2,"A on a row with children pushes its list");
+    fe.toggle();
+    require(!map_model.sub_listing&&map_model.items.size()==1&&map_model.items[0].text==u"District"&&map_model.selected==0&&map_model.stuff_title.empty(),
+            "Start inside a list leaves the model on its top list");
 }
 } // namespace
 

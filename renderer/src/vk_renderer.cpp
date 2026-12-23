@@ -1,6 +1,7 @@
 #include "skate3/render/vk_renderer.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/render/png_writer.hpp"
+#include "skate3/render/game_closing.hpp" // ==== closing ====
 #include "skate3/assets/xenos_texture.hpp"
 #include <windows.h>
 #include <vulkan/vulkan.h>
@@ -136,6 +137,12 @@ const std::uint32_t blur_masked_frag_spv[] =
     ;
 const std::uint32_t fisheye_frag_spv[] =
 #include "fisheye.frag.spv.inc"
+    ;
+const std::uint32_t hom_bones_vert_spv[] = // ==== Hall of Meat ====
+#include "hom_bones.vert.spv.inc"
+    ;
+const std::uint32_t hom_bones_frag_spv[] =
+#include "hom_bones.frag.spv.inc"
     ;
 const std::uint32_t park_postfx_frag_spv[] =
 #include "park_postfx.frag.spv.inc"
@@ -613,6 +620,59 @@ struct VulkanRenderer::Impl {
     VkDescriptorPool map_pool = VK_NULL_HANDLE;
     VkDescriptorSet map_set = VK_NULL_HANDLE; // the set of the frame being recorded (map_sets[frame], swapped in draw)
     std::array<VkDescriptorSet, frames_in_flight> map_sets{}; // one per frame in flight: stream swaps never touch a pending set
+    // ==== texture limits ==== (HOST, 2026-12-03: a tester's Intel UHD 620 closed before its first frame, its driver lets a stage see 200
+    // sampled images; the user: "make it dynamically work where it knows how much it can handles so a higher end machine doesnt miss
+    // out") The map's texture array (set 0 binding 0, cubes binding 3) and the UI's image table (ui_set_layout binding 0) are one
+    // descriptor array each. A device whose plain limits hold the map's fixed layout keeps plain sets, as before. A device below that
+    // which offers more room for update-after-bind sampled images gets those two sets from update-after-bind pools, whose own limits
+    // apply (VkPhysicalDeviceVulkan12Properties). texture_array_limit / texture_array_samplers: what either set may hold on this device.
+    // SKATE3_SAMPLED_IMAGE_LIMIT=N (test aid) acts as a device whose plain limit is N.
+    bool texture_arrays_uab = false;
+    std::uint64_t texture_array_limit = 0, texture_array_samplers = 0;
+    // The map's frame block (map.vert / map.frag ShadowFrame, a dynamic uniform buffer: frame / mark / character offsets) is set 1 of
+    // map_layout: an update-after-bind set may hold no dynamic buffer. One set for every frame (the offset picks the frame's block).
+    VkDescriptorSetLayout map_frame_set_layout = VK_NULL_HANDLE;
+    VkDescriptorPool map_frame_pool = VK_NULL_HANDLE;
+    VkDescriptorSet map_frame_set = VK_NULL_HANDLE;
+    std::array<VkDescriptorSet, 2> map_bind_sets() const { return {map_set, map_frame_set}; } // map_layout's sets 0 and 1
+    void ensure_map_frame_set() {
+        if (map_frame_set) return;
+        const VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        sl.bindingCount = 1;
+        sl.pBindings = &binding;
+        check(vkCreateDescriptorSetLayout(device, &sl, nullptr, &map_frame_set_layout), "vkCreateDescriptorSetLayout(map frame block)");
+        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1};
+        VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        pi.maxSets = 1;
+        pi.poolSizeCount = 1;
+        pi.pPoolSizes = &size;
+        check(vkCreateDescriptorPool(device, &pi, nullptr, &map_frame_pool), "vkCreateDescriptorPool(map frame block)");
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool = map_frame_pool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &map_frame_set_layout;
+        check(vkAllocateDescriptorSets(device, &ai, &map_frame_set), "vkAllocateDescriptorSets(map frame block)");
+    } // (written by write_map_shadow_descriptors, once the frame block's buffer exists)
+    // the layout flags of a set holding one of the big texture arrays (`arrays`: its bindings' flags, update-after-bind on those arrays)
+    void texture_array_flags(VkDescriptorSetLayoutCreateInfo& info, VkDescriptorSetLayoutBindingFlagsCreateInfo& flags_info,
+                             std::vector<VkDescriptorBindingFlags>& flags, const VkDescriptorSetLayoutBinding* bindings,
+                             std::initializer_list<std::uint32_t> arrays) const {
+        if (!texture_arrays_uab) return;
+        flags.assign(info.bindingCount, 0);
+        for (std::uint32_t i = 0; i < info.bindingCount; ++i)
+            if (std::find(arrays.begin(), arrays.end(), bindings[i].binding) != arrays.end()) flags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT;
+        flags_info = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+        flags_info.bindingCount = info.bindingCount;
+        flags_info.pBindingFlags = flags.data();
+        info.pNext = &flags_info;
+        info.flags |= VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+    }
+    // the human reason a texture array does not fit this device (thrown: the playtest shows it in its message box)
+    std::string texture_limit_problem(const char* what, std::uint64_t needed) const {
+        return std::string("This graphics card (") + device_name + ") can use " + std::to_string(texture_array_limit) + " textures at once; " + what + " " +
+               std::to_string(needed) + ".\n\nUpdate the graphics driver and try again. If that does not help, this card cannot run the game.";
+    }
     bool bc_supported = false;
     std::map<VkFormat, bool> format_usable_cache;
     // ---- world texture streaming (stream_map_texture)
@@ -628,6 +688,9 @@ struct VulkanRenderer::Impl {
     std::array<void*, frames_in_flight> stream_staging_mapped{};
     struct PoolBlock { VkDeviceMemory memory = VK_NULL_HANDLE; VkDeviceSize size = 0; std::uint32_t type = 0; std::map<VkDeviceSize, VkDeviceSize> free; };
     std::vector<PoolBlock> stream_pool;
+    // map textures: sub-allocated too (University has 4,169 and drivers cap a program near 4096 allocations; one
+    // vkAllocateMemory per texture ran an Intel Arc out of host memory); an emptied block is freed
+    std::vector<PoolBlock> map_texture_pool;
     VkPipelineLayout map_layout = VK_NULL_HANDLE;
     VkPipelineCache map_pipeline_cache=VK_NULL_HANDLE;
     std::size_t map_texture_capacity=0,map_cube_capacity=0;
@@ -638,6 +701,7 @@ struct VulkanRenderer::Impl {
     // pipelines are compiled once, started when the renderer is created (prepare_map_pipelines) and kept for the renderer's life.
     // A map that does not fit takes the old per-map layout. HOST: no shader, pipeline state, draw or descriptor content changes.
     static constexpr std::size_t map_fixed_slots_wanted=16384,map_fixed_cubes_wanted=64;
+    static constexpr std::size_t map_extra_sampled_images=5; // make_map_set_layout's bindings 4, 5, 8, 11, 12
     std::size_t map_fixed_slots=0,map_fixed_cubes=0; // 0: no fixed layout (the device limits are too small)
     enum MapPipeline : std::size_t {mp_char_opaque,mp_char_blend,mp_hair_back,mp_hair_front,mp_world_opaque,mp_world_blend,mp_foreground,
                                     mp_ghost_depth,mp_ghost_blend,mp_park_mask,mp_park_char_mark,mp_char_blend_depth,mp_count};
@@ -647,6 +711,9 @@ struct VulkanRenderer::Impl {
         std::future<std::array<VkPipeline, mp_count>> pending;
         std::chrono::steady_clock::time_point started{};
     } prepared_map;
+    // ==== closing ==== (render/game_closing.hpp) a per-map layout's compile whose load was given up (the window closed while it
+    // ran): kept here so the renderer's end knows of it (compiling) instead of the load's own future waiting in its destructor
+    std::future<std::array<VkPipeline, mp_count>> load_compile_left;
     struct RetainedMapPipelines {
         VkPipeline opaque{},blend{},hair_back{},hair_front{};
         VkPipelineLayout layout{};
@@ -724,6 +791,11 @@ struct VulkanRenderer::Impl {
     std::array<Buffer, frames_in_flight> gizmo_vertices{};
     VkPipeline overlay_pipeline = VK_NULL_HANDLE;           // ==== replay-camera-menu ==== FrameParams::scene_overlay
     std::array<Buffer, frames_in_flight> overlay_vertices{};
+    VkPipeline bone_pipeline = VK_NULL_HANDLE;              // ==== Hall of Meat ==== FrameParams::bones (ribbon_layout)
+    std::array<Buffer, frames_in_flight> bone_buffers{};    // the vertices, then the indices
+    VkImage bone_depth_image = VK_NULL_HANDLE;              // made by the first frame with bones, at the render size
+    VkDeviceMemory bone_depth_memory = VK_NULL_HANDLE;
+    VkImageView bone_depth_view = VK_NULL_HANDLE;
     std::array<Buffer, frames_in_flight> backdrop_vertices{}; // ==== skater photo ==== FrameParams::backdrop
     // TU3's spline_defaultVS (RibbonBatch::spline_block, ribbon_spline.vert): set 2 = the frame's SplineBlock storage buffer;
     // the same [program - 1][foreground] pipelines as above as triangle strips, and the strip version of the stencil-128 mark.
@@ -779,7 +851,14 @@ struct VulkanRenderer::Impl {
         info.ppEnabledExtensionNames = extensions.data();
         info.enabledLayerCount = static_cast<std::uint32_t>(layers.size());
         info.ppEnabledLayerNames = layers.data();
-        check(vkCreateInstance(&info, nullptr, &instance), "vkCreateInstance");
+        // the playtest's message box shows this: a tester's "vkCreateInstance failed (VkResult -3)" told them nothing (2026-12-13)
+        if (const VkResult r = vkCreateInstance(&info, nullptr, &instance); r != VK_SUCCESS)
+            throw std::runtime_error("Vulkan could not start on this PC (vkCreateInstance, VkResult " + std::to_string(static_cast<int>(r)) + "). "
+                "The game draws with Vulkan, so:\n"
+                "- install the latest graphics driver from NVIDIA, AMD or Intel's own site (not the one Windows Update installs);\n"
+                "- close overlay and recording programs (RivaTuner / MSI Afterburner, ReShade, screen recorders) and try again;\n"
+                "- it does not run over Remote Desktop or in a virtual machine;\n"
+                "- a graphics card without Vulkan support (an Intel laptop chip from before about 2015, say) cannot run it.");
 
         if (options.validation) {
             VkDebugUtilsMessengerCreateInfoEXT m{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
@@ -851,6 +930,7 @@ struct VulkanRenderer::Impl {
         vkGetPhysicalDeviceFeatures2(physical, &supported);
         if (!v12.runtimeDescriptorArray || !v12.shaderSampledImageArrayNonUniformIndexing || !supported.features.samplerAnisotropy)
             throw std::runtime_error("Vulkan: device lacks descriptor indexing or sampler anisotropy");
+        const bool uab_images = v12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE; // ==== texture limits ====
         v12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         v12.descriptorIndexing = VK_TRUE;
         v12.runtimeDescriptorArray = VK_TRUE;
@@ -871,6 +951,34 @@ struct VulkanRenderer::Impl {
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(physical, &props);
         limits = props.limits;
+        { // ==== texture limits ==== plain sets while they hold the map's fixed layout, else update-after-bind ones when those hold more
+            VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
+            VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+            p2.pNext = &p12;
+            vkGetPhysicalDeviceProperties2(physical, &p2);
+            std::uint64_t plain = std::min<std::uint64_t>(limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSampledImages);
+            { char* v = nullptr; std::size_t env_len = 0;
+              if (_dupenv_s(&v, &env_len, "SKATE3_SAMPLED_IMAGE_LIMIT") == 0 && v && std::atoll(v) > 0) plain = std::min<std::uint64_t>(plain, static_cast<std::uint64_t>(std::atoll(v)));
+              std::free(v); }
+            bool uab_allowed = true; // SKATE3_UPDATE_AFTER_BIND=0 (test aid / a driver that misbehaves): plain sets whatever the limits
+            { char* v = nullptr; std::size_t env_len = 0; if (_dupenv_s(&v, &env_len, "SKATE3_UPDATE_AFTER_BIND") == 0 && v && *v == '0') uab_allowed = false; std::free(v); }
+            // maxPerStageUpdateAfterBindResources counts every descriptor of a stage (the other bindings, the attachments): 64 kept for them
+            const std::uint64_t uab = uab_images && uab_allowed ? std::min<std::uint64_t>({p12.maxPerStageDescriptorUpdateAfterBindSampledImages, p12.maxDescriptorSetUpdateAfterBindSampledImages,
+                                                                             p12.maxPerStageUpdateAfterBindResources > 64 ? p12.maxPerStageUpdateAfterBindResources - 64u : 0u})
+                                                 : 0;
+            const std::uint64_t fixed_layout = map_fixed_slots_wanted + map_fixed_cubes_wanted + map_extra_sampled_images;
+            texture_arrays_uab = plain < fixed_layout && uab > plain;
+            texture_array_limit = texture_arrays_uab ? uab : plain;
+            texture_array_samplers = texture_arrays_uab ? std::min(p12.maxPerStageDescriptorUpdateAfterBindSamplers, p12.maxDescriptorSetUpdateAfterBindSamplers)
+                                                        : std::min(limits.maxPerStageDescriptorSamplers, limits.maxDescriptorSetSamplers);
+            v12.descriptorBindingSampledImageUpdateAfterBind = texture_arrays_uab ? VK_TRUE : VK_FALSE; // the device below is made with it
+            std::cout << "TEXTURE_LIMITS sampled images a stage: plain " << plain << ", update-after-bind "
+                      << (!uab_allowed ? std::string("off (SKATE3_UPDATE_AFTER_BIND=0)") : uab_images ? std::to_string(uab) : std::string("unsupported"))
+                      << ": " << (texture_arrays_uab ? "update-after-bind" : "plain") << " texture arrays of up to " << texture_array_limit << '\n';
+        }
+        if (limits.maxUniformBufferRange < sizeof(ShadowUniform))
+            throw std::runtime_error("the GPU's uniform buffers are too small for the frame block (maxUniformBufferRange " +
+                                     std::to_string(limits.maxUniformBufferRange) + " < " + std::to_string(sizeof(ShadowUniform)) + ")");
         // Largest supported power of two not above the request, for colour and depth together.
         const VkSampleCountFlags supported_samples = limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts;
         for (std::uint32_t c = std::bit_floor(std::clamp(options.msaa_samples, 1u, 64u)); c > 1; c >>= 1)
@@ -1125,6 +1233,7 @@ struct VulkanRenderer::Impl {
         destroy_image(depth_image, depth_memory, depth_view);
         for (std::size_t i = 0; i < park_post_images.size(); ++i) destroy_image(park_post_images[i], park_post_memory[i], park_post_views[i]);
         destroy_image(park_depth_image, park_depth_memory, park_depth_view);
+        destroy_image(bone_depth_image, bone_depth_memory, bone_depth_view);
         park_prev_valid = false;
         render_size = {};
     }
@@ -1378,7 +1487,8 @@ struct VulkanRenderer::Impl {
                              bool additive = false, VkCompareOp depth_compare = VK_COMPARE_OP_GREATER_OR_EQUAL,
                              VkColorComponentFlags colour_write = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                                                   VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-                             const VkPipelineColorBlendAttachmentState* blend_state = nullptr) { // exact blend (the spline ribbons)
+                             const VkPipelineColorBlendAttachmentState* blend_state = nullptr, // exact blend (the spline ribbons)
+                             bool single_sampled = false) { // a scene pipeline drawn after the resolve (Hall of Meat's bones)
         VkShaderModule v = module(vs), f = module(fs);
         VkPipelineShaderStageCreateInfo stages[2]{};
         stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, v, "main", nullptr};
@@ -1404,7 +1514,7 @@ struct VulkanRenderer::Impl {
         // Scene pipelines draw into the multisampled pass; the UI draws after the
         // resolve, single-sampled and without a depth attachment.
         VkPipelineMultisampleStateCreateInfo msaa{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-        msaa.rasterizationSamples = scene ? samples : VK_SAMPLE_COUNT_1_BIT;
+        msaa.rasterizationSamples = scene && !single_sampled ? samples : VK_SAMPLE_COUNT_1_BIT;
         VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = VK_TRUE;
         depth.depthWriteEnable = depth_write ? VK_TRUE : VK_FALSE;
@@ -1997,7 +2107,7 @@ struct VulkanRenderer::Impl {
     void draw_caster_run(VkCommandBuffer c, const CullRun& run, VkPipeline alpha, std::uint32_t frame_offset, std::int32_t vertex_base = 0) {
         if (!run.cull_back && alpha) {
             vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, alpha);
-            vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &frame_offset);
+            vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &frame_offset);
         } else
             vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, run.cull_back ? shadow_caster_pipeline : shadow_caster_two_sided_pipeline);
         vkCmdDrawIndexed(c, run.count, 1, run.first, vertex_base, 0);
@@ -2090,6 +2200,10 @@ struct VulkanRenderer::Impl {
         const VkDescriptorImageInfo board{VK_NULL_HANDLE, board_occlusion_textures.back().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         const VkDescriptorImageInfo board_s{board_sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
         const VkDescriptorBufferInfo frame_block{shadow_uniforms.buffer, 0, sizeof(ShadowUniform)};
+        ensure_map_frame_set(); // ==== texture limits ==== the frame block is map_layout's set 1
+        const VkWriteDescriptorSet frame_write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, map_frame_set, 0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+                                               nullptr, &frame_block, nullptr};
+        vkUpdateDescriptorSets(device, 1, &frame_write, 0, nullptr);
         for (const VkDescriptorSet set : map_sets) { // every frame's set (callers have waited for the device)
         if (!set) continue;
         const auto image = [&](std::uint32_t binding, VkDescriptorType type, const VkDescriptorImageInfo* info) {
@@ -2099,8 +2213,6 @@ struct VulkanRenderer::Impl {
             image(4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &depth), image(5, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &blurred),
             image(6, VK_DESCRIPTOR_TYPE_SAMPLER, &point), image(7, VK_DESCRIPTOR_TYPE_SAMPLER, &border),
             image(8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &board), image(9, VK_DESCRIPTOR_TYPE_SAMPLER, &board_s),
-            {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 10, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr,
-             &frame_block, nullptr},
             image(11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &world), image(12, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &exponential),
             image(13, VK_DESCRIPTOR_TYPE_SAMPLER, &exp_sampler)};
         vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(std::size(writes)), writes, 0, nullptr);
@@ -3120,7 +3232,7 @@ struct VulkanRenderer::Impl {
     // ==== loading frames ==== everything of the UI but its images: the pipelines, layouts, descriptor sets and samplers
     void destroy_ui_pipelines() {
         ui_descriptor_count = 0;
-        for (VkPipeline* p : {&ribbon_blend, &ribbon_add, &particle_pipeline, &gizmo_pipeline, &overlay_pipeline, &ribbon_mark_pipeline,
+        for (VkPipeline* p : {&ribbon_blend, &ribbon_add, &particle_pipeline, &gizmo_pipeline, &overlay_pipeline, &bone_pipeline, &ribbon_mark_pipeline,
                               &ribbon_spline_pipelines[0][0],
                               &ribbon_spline_pipelines[0][1], &ribbon_spline_pipelines[1][0], &ribbon_spline_pipelines[1][1]}) {
             if (*p) vkDestroyPipeline(device, *p, nullptr);
@@ -3263,12 +3375,12 @@ struct VulkanRenderer::Impl {
             if(cache_textures&&t.original_pixels&&t.allocation_bytes<=retained_texture_limit){
                 while(!retained_textures.empty()&&retained_texture_bytes+t.allocation_bytes>retained_texture_limit){
                     auto old=retained_textures.begin();retained_texture_bytes-=old->second.allocation_bytes;
-                    destroy_image(old->second.image,old->second.memory,old->second.view);retained_textures.erase(old);
+                    destroy_map_image(old->second);retained_textures.erase(old);
                 }
                 const auto& pixels=*t.original_pixels;
                 retained_texture_bytes+=t.allocation_bytes;
                 retained_textures.emplace(TextureCacheKey{pixels.name,pixels.width,pixels.height},std::move(t));t={};
-            }else destroy_image(t.image,t.memory,t.view);
+            }else destroy_map_image(t);
             if(progress&&std::chrono::steady_clock::now()-last>=std::chrono::milliseconds(8)) {
                 progress();last=std::chrono::steady_clock::now();
             }
@@ -3456,6 +3568,7 @@ struct VulkanRenderer::Impl {
         std::size_t reused_images=0, originals=0, original_fallbacks=0;
         auto cache_progress=std::chrono::steady_clock::now();
         const bool cacheable=!cube&&!ui&&!custom_target;
+        const bool pooled=cacheable; // the map's own textures: freed only by destroy_map_image
         std::array<std::uint8_t, 24> white;
         white.fill(255);
         auto& target = custom_target ? *custom_target : cube ? cube_textures : (ui ? ui_textures : textures);
@@ -3527,8 +3640,9 @@ struct VulkanRenderer::Impl {
                     VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
                     alloc.allocationSize = req.size;
                     alloc.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-                    check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(original texture)");
-                    check(vkBindImageMemory(device, t.image, t.memory, 0), "vkBindImageMemory(original texture)");
+                    if (pooled) pool_allocate(map_texture_pool, req, t);
+                    else check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(original texture)");
+                    check(vkBindImageMemory(device, t.image, t.memory, t.pool_offset), "vkBindImageMemory(original texture)");
                     gpu_bytes += req.size;
                     t.allocation_bytes = req.size;
                     create_original_view(t, u, cube);
@@ -3556,8 +3670,9 @@ struct VulkanRenderer::Impl {
                 VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
                 alloc.allocationSize = req.size;
                 alloc.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-                check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(texture)");
-                check(vkBindImageMemory(device, t.image, t.memory, 0), "vkBindImageMemory(texture)");
+                if (pooled) pool_allocate(map_texture_pool, req, t);
+                else check(vkAllocateMemory(device, &alloc, nullptr, &t.memory), "vkAllocateMemory(texture)");
+                check(vkBindImageMemory(device, t.image, t.memory, t.pool_offset), "vkBindImageMemory(texture)");
                 gpu_bytes += req.size;
                 t.allocation_bytes=req.size;
                 VkImageViewCreateInfo v{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -3624,10 +3739,11 @@ struct VulkanRenderer::Impl {
     }
 
     // ---- world texture streaming: images sub-allocated from big device-local blocks (no vkAllocateMemory per streamed texture)
-    bool pool_allocate(const VkMemoryRequirements& req, Texture& t) {
+    bool pool_allocate(const VkMemoryRequirements& req, Texture& t) { return pool_allocate(stream_pool, req, t); }
+    bool pool_allocate(std::vector<PoolBlock>& pool, const VkMemoryRequirements& req, Texture& t) {
         const std::uint32_t type = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         const auto take = [&](std::int32_t b) {
-            auto& block = stream_pool[static_cast<std::size_t>(b)];
+            auto& block = pool[static_cast<std::size_t>(b)];
             for (auto it = block.free.begin(); it != block.free.end(); ++it) {
                 const VkDeviceSize start = (it->first + req.alignment - 1) / req.alignment * req.alignment;
                 if (start + req.size > it->first + it->second) continue;
@@ -3640,8 +3756,8 @@ struct VulkanRenderer::Impl {
             }
             return false;
         };
-        for (std::size_t b = 0; b < stream_pool.size(); ++b)
-            if (stream_pool[b].type == type && stream_pool[b].memory && take(static_cast<std::int32_t>(b))) return true;
+        for (std::size_t b = 0; b < pool.size(); ++b)
+            if (pool[b].type == type && pool[b].memory && take(static_cast<std::int32_t>(b))) return true;
         PoolBlock block;
         block.size = std::max<VkDeviceSize>(64ull << 20, (req.size + 0xFFFF) & ~VkDeviceSize{0xFFFF});
         block.type = type;
@@ -3650,21 +3766,38 @@ struct VulkanRenderer::Impl {
         alloc.memoryTypeIndex = type;
         check(vkAllocateMemory(device, &alloc, nullptr, &block.memory), "vkAllocateMemory(stream pool)");
         block.free.emplace(0, block.size);
-        stream_pool.push_back(std::move(block));
-        std::cout << "STREAM_TEX pool block " << stream_pool.size() << " mb=" << (stream_pool.back().size >> 20) << '\n';
-        return take(static_cast<std::int32_t>(stream_pool.size() - 1));
+        pool.push_back(std::move(block));
+        std::cout << (&pool == &map_texture_pool ? "MAP_TEX" : "STREAM_TEX") << " pool block " << pool.size() << " mb=" << (pool.back().size >> 20) << '\n';
+        return take(static_cast<std::int32_t>(pool.size() - 1));
     }
     void destroy_stream_image(Texture& t) {
         if (t.view) vkDestroyImageView(device, t.view, nullptr);
         if (t.image) vkDestroyImage(device, t.image, nullptr);
         if (t.pool_block >= 0) {
-            auto& f = stream_pool[static_cast<std::size_t>(t.pool_block)].free;
-            auto it = f.emplace(t.pool_offset, t.pool_size).first;
-            if (it != f.begin()) { auto prev = std::prev(it); if (prev->first + prev->second == it->first) { prev->second += it->second; f.erase(it); it = prev; } }
-            if (auto nx = std::next(it); nx != f.end() && it->first + it->second == nx->first) { it->second += nx->second; f.erase(nx); }
+            pool_release(stream_pool, t);
             stream_bytes -= t.pool_size;
         } else if (t.memory) vkFreeMemory(device, t.memory, nullptr);
         t = {};
+    }
+    void pool_release(std::vector<PoolBlock>& pool, const Texture& t) {
+        auto& block = pool[static_cast<std::size_t>(t.pool_block)];
+        auto& f = block.free;
+        auto it = f.emplace(t.pool_offset, t.pool_size).first;
+        if (it != f.begin()) { auto prev = std::prev(it); if (prev->first + prev->second == it->first) { prev->second += it->second; f.erase(it); it = prev; } }
+        if (auto nx = std::next(it); nx != f.end() && it->first + it->second == nx->first) { it->second += nx->second; f.erase(nx); }
+        if (&pool == &map_texture_pool && f.size() == 1 && f.begin()->first == 0 && f.begin()->second == block.size) { // emptied: back to the driver
+            vkFreeMemory(device, block.memory, nullptr);
+            block.memory = VK_NULL_HANDLE;
+            f.clear();
+        }
+    }
+    // A map texture (textures / retained_textures): its memory may be a map_texture_pool range. The device is idle.
+    void destroy_map_image(Texture& t) {
+        if (t.pool_block < 0) { destroy_image(t.image, t.memory, t.view); return; }
+        if (t.view) vkDestroyImageView(device, t.view, nullptr);
+        if (t.image) vkDestroyImage(device, t.image, nullptr);
+        pool_release(map_texture_pool, t);
+        t.view = VK_NULL_HANDLE, t.image = VK_NULL_HANDLE, t.memory = VK_NULL_HANDLE, t.pool_block = -1;
     }
     // Creates the image of one queued stream texture and stages it at `staging` + `used`, recording the copy into `cb`.
     void stage_stream_texture(std::uint32_t id, VkCommandBuffer cb, Buffer& staging, void* mapped, VkDeviceSize& used, const OriginalUpload& u) {
@@ -3814,7 +3947,7 @@ struct VulkanRenderer::Impl {
         // compile. Bound a power-of-two capacity by the actual device limits.
         std::size_t capacity=128;
         while(capacity<actual_slots)capacity*=2;
-        const bool supported_capacity=capacity+actual_cubes<=limits.maxPerStageDescriptorSampledImages&&capacity+actual_cubes<=limits.maxDescriptorSetSampledImages;
+        const bool supported_capacity=capacity+actual_cubes+map_extra_sampled_images<=texture_array_limit; // ==== texture limits ====
         const std::size_t slots=fixed_layout?map_fixed_slots:supported_capacity?capacity:actual_slots;
         const std::size_t cube_slots=fixed_layout?map_fixed_cubes:actual_cubes;
         if(!fixed_layout&&map_fixed_slots)std::cout<<"LOADING map layout: "<<actual_slots<<" textures / "<<actual_cubes<<" cubes do not fit the fixed "
@@ -3858,9 +3991,10 @@ struct VulkanRenderer::Impl {
                                    map_texture_capacity==slots&&map_cube_capacity==cube_slots;
         destroy_visual_map(progress,reuse_pipelines||adopt_prepared,true);
         stage("textures");
-        if (slots + cube_slots > limits.maxPerStageDescriptorSampledImages || samplers.size() > limits.maxPerStageDescriptorSamplers ||
-            slots + cube_slots > limits.maxDescriptorSetSampledImages || samplers.size() > limits.maxDescriptorSetSamplers)
-            throw std::runtime_error("Vulkan: too many map textures for one descriptor array on this device");
+        if (slots + cube_slots + map_extra_sampled_images > texture_array_limit) // ==== texture limits ====
+            throw std::runtime_error(texture_limit_problem("this map needs", slots + cube_slots + map_extra_sampled_images));
+        if (samplers.size() + 4 > texture_array_samplers)
+            throw std::runtime_error("Vulkan: this graphics card allows " + std::to_string(texture_array_samplers) + " samplers in a set; the map needs " + std::to_string(samplers.size() + 4));
         for (const VisualMaterial& m : data.materials)
             if (m.albedo >= actual_slots || m.lightmap >= actual_slots || m.decal >= actual_slots || m.normal >= actual_slots || m.specular >= actual_slots ||
                 m.environment >= cube_slots || m.reserved[0]>=actual_slots || m.reserved[1]>=actual_slots)
@@ -4071,13 +4205,13 @@ struct VulkanRenderer::Impl {
 
         if(!reuse_pipelines&&!adopt_prepared)map_set_layout=make_map_set_layout(slots,cube_slots);
         // one set per frame in flight (world texture streaming swaps a frame's set only after that frame's fence)
-        const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, static_cast<std::uint32_t>((slots + cube_slots + 5) * frames_in_flight)},
+        const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, static_cast<std::uint32_t>((slots + cube_slots + map_extra_sampled_images) * frames_in_flight)},
                                               {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frames_in_flight},
-                                              {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<std::uint32_t>((samplers.size() + 4) * frames_in_flight)},
-                                              {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, frames_in_flight}};
+                                              {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<std::uint32_t>((samplers.size() + 4) * frames_in_flight)}};
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        if (texture_arrays_uab) pi.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT; // ==== texture limits ====
         pi.maxSets = frames_in_flight;
-        pi.poolSizeCount = 4;
+        pi.poolSizeCount = static_cast<std::uint32_t>(std::size(sizes));
         pi.pPoolSizes = sizes;
         check(vkCreateDescriptorPool(device, &pi, nullptr, &map_pool), "vkCreateDescriptorPool(map)");
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -4140,7 +4274,8 @@ struct VulkanRenderer::Impl {
         const auto compile=[&]{return compile_map_pipelines(map_layout);};
         std::array<VkPipeline,mp_count> ready;
         if(progress){auto pending=std::async(std::launch::async,compile);
-            while(pending.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)progress();
+            try{while(pending.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)progress();}
+            catch(...){load_compile_left=std::move(pending);throw;} // ==== closing ==== the load was given up: the compile is not waited for here
             ready=pending.get();
         }else ready=compile();
         adopt_map_pipelines(ready);
@@ -4164,23 +4299,28 @@ struct VulkanRenderer::Impl {
             {7, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             {8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             {9, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-            // The frame block; map.vert reads its g_fAnimationTime (water_time) for TU3's UV scroll (visual_material_flags::uv_scroll).
-            {10, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+            // 10, the frame block, is set 1 (map_frame_set_layout: ==== texture limits ====); map.vert reads its g_fAnimationTime
+            // (water_time) for TU3's UV scroll (visual_material_flags::uv_scroll).
             {11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},  // shadowWorld (research/SHADOWS.md 8)
             {12, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},  // shadowAtlasExponential (SHADOWS.md 9)
             {13, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}};      // its sampler state 8307E028 (SHADOWS.md 9)
         VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         sl.bindingCount = static_cast<std::uint32_t>(std::size(bindings));
         sl.pBindings = bindings;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info{};
+        std::vector<VkDescriptorBindingFlags> flags;
+        texture_array_flags(sl, flags_info, flags, bindings, {0, 3}); // ==== texture limits ==== the textures and the cubes
         VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
         check(vkCreateDescriptorSetLayout(device, &sl, nullptr, &set_layout), "vkCreateDescriptorSetLayout(map)");
         return set_layout;
     }
     VkPipelineLayout make_map_pipeline_layout(VkDescriptorSetLayout set_layout) {
+        ensure_map_frame_set(); // ==== texture limits ==== set 1: the frame block
         VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushConstants)};
+        const VkDescriptorSetLayout sets[2] = {set_layout, map_frame_set_layout};
         VkPipelineLayoutCreateInfo l{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        l.setLayoutCount = 1;
-        l.pSetLayouts = &set_layout;
+        l.setLayoutCount = 2;
+        l.pSetLayouts = sets;
         l.pushConstantRangeCount = 1;
         l.pPushConstantRanges = &range;
         VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
@@ -4204,7 +4344,10 @@ struct VulkanRenderer::Impl {
             {4, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(assets::SkateVertex, decal_uv)},
             {5, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(assets::SkateVertex, normal)},
             {6, 0, VK_FORMAT_R8G8B8A8_SNORM, offsetof(assets::SkateVertex, tangent_frame)},
-            {12,0,VK_FORMAT_R32_SFLOAT,offsetof(assets::SkateVertex,tangent_frame)}};
+            {12,0,VK_FORMAT_R32_SFLOAT,offsetof(assets::SkateVertex,tangent_frame)},
+            // decal_uv's raw bits (an environment.decal2 vertex's packed halves, visual_material_flags::decal2_uv): read as integers so no
+            // float path can flush or canonicalize them (a half pair whose v is 0 is a denormal float)
+            {13,0,VK_FORMAT_R32G32_UINT,offsetof(assets::SkateVertex,decal_uv)}};
         // Culling follows TU3's per-effect rasterizer state (research/CULLING.md). The opaque pipeline takes the cull mode per draw
         // (cull runs of VisualMaterial culls_back); the sorted blend draw stays unculled and map.frag drops the back faces of culled
         // materials, which gives the same image. Hair: TU3 pass 0 culls CCW (FRONT here), pass 1 culls CW (BACK); its pass 2 (same
@@ -4280,8 +4423,8 @@ struct VulkanRenderer::Impl {
     // (Options::prepare_map_pipelines). upload_visual_map takes them for the first map that fits the layout.
     // The fixed layout and its cache (VulkanRenderer construction); the compile itself starts in start_map_pipelines.
     void prepare_map_pipelines() {
-        const std::uint64_t image_limit = std::min<std::uint64_t>(limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSampledImages);
-        if (map_fixed_slots_wanted + map_fixed_cubes_wanted + 5 > image_limit) {
+        const std::uint64_t image_limit = texture_array_limit; // ==== texture limits ====
+        if (map_fixed_slots_wanted + map_fixed_cubes_wanted + map_extra_sampled_images > image_limit) {
             std::cout << "LOADING map pipelines not prepared: the device allows " << image_limit << " sampled images (the fixed layout needs "
                       << map_fixed_slots_wanted + map_fixed_cubes_wanted + 5 << "); per-map layouts\n";
             return;
@@ -4361,8 +4504,7 @@ struct VulkanRenderer::Impl {
         std::vector<Texture> previous = std::move(ui_textures);
         ui_textures.clear();
         const std::uint64_t image_count = source.size() + 1ull;
-        if (image_count > limits.maxPerStageDescriptorSampledImages || image_count > limits.maxDescriptorSetSampledImages)
-            throw std::runtime_error("Vulkan: too many APT textures for one descriptor array on this device");
+        if (image_count > texture_array_limit) throw std::runtime_error(texture_limit_problem("the menus need", image_count)); // ==== texture limits ====
         for (const auto& texture : source) {
             const std::uint64_t expected = std::uint64_t{texture.width} * texture.height * 4;
             if (!texture.width || !texture.height || expected != texture.rgba.size())
@@ -4404,7 +4546,7 @@ struct VulkanRenderer::Impl {
         // unsized array). While that size is the current set's, the set layout, the pipeline layouts, the samplers and the UI / ribbon /
         // particle / label pipelines stay and only the image descriptors are written again: every table upload used to rebuild ~20
         // pipelines (~110 ms when entering Create-A-Skater, a few ms on a driver-cache hit).
-        const std::uint64_t descriptor_limit = (std::min)(limits.maxPerStageDescriptorSampledImages, limits.maxDescriptorSetSampledImages);
+        const std::uint64_t descriptor_limit = texture_array_limit; // ==== texture limits ====
         const std::uint32_t count = static_cast<std::uint32_t>(
             (std::max<std::uint64_t>)(ui_textures.size(), (std::min<std::uint64_t>)((ui_textures.size() + 255) / 256 * 256, descriptor_limit)));
         std::vector<VkDescriptorImageInfo> descriptor_images(count);
@@ -4439,10 +4581,14 @@ struct VulkanRenderer::Impl {
         VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         set_info.bindingCount = 2;
         set_info.pBindings = bindings;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo flags_info{};
+        std::vector<VkDescriptorBindingFlags> binding_flags;
+        texture_array_flags(set_info, flags_info, binding_flags, bindings, {0}); // ==== texture limits ==== the image table
         check(vkCreateDescriptorSetLayout(device, &set_info, nullptr, &ui_set_layout), "vkCreateDescriptorSetLayout(APT)");
         const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, count},
                                                {VK_DESCRIPTOR_TYPE_SAMPLER, static_cast<std::uint32_t>(ui_samplers.size())}};
         VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        if (texture_arrays_uab) pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
         pool_info.maxSets = 1;
         pool_info.poolSizeCount = 2;
         pool_info.pPoolSizes = sizes;
@@ -4519,6 +4665,19 @@ struct VulkanRenderer::Impl {
         overlay_pipeline = make_pipeline(ribbon_vert_spv, ribbon_frag_spv, ribbon_binding, ribbon_attributes, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
                                          false, false, ribbon_layout, true, true, VK_CULL_MODE_NONE, false, VK_NULL_HANDLE, false, false,
                                          VK_COMPARE_OP_ALWAYS);
+        // ==== Hall of Meat ==== the bones x-ray: TU3's defaulthom technique (opaque, depth tested and written, CW culled:
+        // research/CULLING.md), after the resolve
+        const VkVertexInputBindingDescription bone_binding{0, sizeof(BoneVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+        const VkVertexInputAttributeDescription bone_attributes[] = {
+            {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BoneVertex, position)},
+            {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BoneVertex, normal)},
+            {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(BoneVertex, uv)},
+            {3, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(BoneVertex, colour)}};
+        bone_pipeline = make_pipeline(hom_bones_vert_spv, hom_bones_frag_spv, bone_binding, bone_attributes, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+                                      true, false, ribbon_layout, false, true, VK_CULL_MODE_BACK_BIT, false, VK_NULL_HANDLE, false, false,
+                                      VK_COMPARE_OP_GREATER_OR_EQUAL,
+                                      VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+                                      nullptr, true);
         // skate.Park location ribbons: the `spline` effect's techniques, pass 0 only (0x827AFBE8: SetTechnique then SetPass(0); RECOVERED,
         // research/park_editor/remaining.md 6.3). Rasterizers 830782DC / 830782E8: no culling. Depth-stencil 8307DDE4 / 8307DDF0
         // (LESSEQUAL -> reverse-Z GREATER_OR_EQUAL, no write; 8307DDF0's NOTEQUAL 0x80 is the push constant mask) and 8307DDB8 (ALWAYS,
@@ -5108,7 +5267,7 @@ struct VulkanRenderer::Impl {
                 const VkDeviceSize origin = 0;
                 const std::uint32_t mark_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, park_mask_pipeline);
-                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &mark_offset);
+                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &mark_offset);
                 vkCmdBindVertexBuffers(cb, 0, 1, &prop_vertices.buffer, &origin);
                 vkCmdBindIndexBuffer(cb, prop_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                 PushConstants mark_push{};
@@ -5250,7 +5409,7 @@ struct VulkanRenderer::Impl {
             vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
             vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
             const std::uint32_t frame_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
-            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &frame_offset);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &frame_offset);
             // Opaque ranges, after binding map_opaque_pipeline (dynamic cull mode): each run with TU3's cull state, in index order.
             const auto draw_opaque = [&](const std::vector<CullRun>& runs, std::int32_t vertex_offset) {
                 for (const CullRun& run : runs) {
@@ -5652,7 +5811,7 @@ struct VulkanRenderer::Impl {
                     vkCmdSetScissor(cb, 0, 1, &scissor);
                     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, park_char_mark_pipeline);
                     const std::uint32_t char_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
-                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &char_offset);
+                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &char_offset);
                     vkCmdBindVertexBuffers(cb, 0, 1, &map_vertices.buffer, &zero);
                     vkCmdBindIndexBuffer(cb, map_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                     PushConstants char_push = push;
@@ -5694,7 +5853,7 @@ struct VulkanRenderer::Impl {
                 vkCmdSetScissor(cb, 0, 1, &scissor);
                 const std::uint32_t mark_offset = static_cast<std::uint32_t>(frame * shadow_uniform_stride);
                 vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, park_mask_pipeline);
-                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 1, &map_set, 1, &mark_offset);
+                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, map_layout, 0, 2, map_bind_sets().data(), 1, &mark_offset);
                 vkCmdBindVertexBuffers(cb, 0, 1, &prop_vertices.buffer, &zero);
                 vkCmdBindIndexBuffer(cb, prop_indices.buffer, 0, VK_INDEX_TYPE_UINT32);
                 PushConstants mark_push = push;
@@ -5797,6 +5956,61 @@ struct VulkanRenderer::Impl {
             for (int i = 0; i < 4; ++i) { lens_push[i] = p.lens.vignette_uv_offset[i]; lens_push[4 + i] = p.lens.warp[i]; lens_push[8 + i] = p.lens.tint[i]; }
             vkCmdPushConstants(cb, fisheye_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof lens_push, lens_push);
             vkCmdDraw(cb, 3, 1, 0, 0);
+            vkCmdEndRendering(cb);
+        }
+        if (!p.bones.empty() && !p.bone_indices.empty() && bone_pipeline && ui_set && p.bone_texture + 1ull < ui_textures.size()) { // ==== Hall of Meat ====
+            Buffer& bb = bone_buffers[frame];
+            const VkDeviceSize vertex_bytes = p.bones.size_bytes(), need = vertex_bytes + p.bone_indices.size_bytes();
+            if (bb.size < need) {
+                destroy(bb);
+                bb = make_buffer(need + need / 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            }
+            void* mapped = nullptr;
+            check(vkMapMemory(device, bb.memory, 0, need, 0, &mapped), "vkMapMemory(bones)");
+            std::memcpy(mapped, p.bones.data(), static_cast<std::size_t>(vertex_bytes));
+            std::memcpy(static_cast<std::byte*>(mapped) + vertex_bytes, p.bone_indices.data(), p.bone_indices.size_bytes());
+            vkUnmapMemory(device, bb.memory);
+            if (!bone_depth_image)
+                make_image(render_size, depth_format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+                           bone_depth_image, bone_depth_memory, bone_depth_view);
+            image_barrier(cb, colour_image, VK_IMAGE_ASPECT_COLOR_BIT,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            constexpr auto depth_stages = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+            image_barrier(cb, bone_depth_image, VK_IMAGE_ASPECT_DEPTH_BIT, depth_stages, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                          VK_IMAGE_LAYOUT_UNDEFINED, depth_stages,
+                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+            VkRenderingAttachmentInfo bone_colour{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            bone_colour.imageView = colour_view;
+            bone_colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            bone_colour.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            bone_colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingAttachmentInfo bone_depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            bone_depth.imageView = bone_depth_view;
+            bone_depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+            bone_depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR; // reverse-Z: 0 = the far plane
+            bone_depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            VkRenderingInfo bone_pass{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            bone_pass.renderArea = {{0, 0}, internal};
+            bone_pass.layerCount = 1;
+            bone_pass.colorAttachmentCount = 1;
+            bone_pass.pColorAttachments = &bone_colour;
+            bone_pass.pDepthAttachment = &bone_depth;
+            vkCmdBeginRendering(cb, &bone_pass);
+            vkCmdSetViewport(cb, 0, 1, &viewport);
+            vkCmdSetScissor(cb, 0, 1, &scissor);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bone_pipeline);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, ribbon_layout, 0, 1, &ui_set, 0, nullptr);
+            struct { float view_projection[16], eye[3]; std::uint32_t texture; } bone_push{};
+            std::memcpy(bone_push.view_projection, push.view_projection, sizeof bone_push.view_projection);
+            bone_push.eye[0] = p.camera_position.x; bone_push.eye[1] = p.camera_position.y; bone_push.eye[2] = p.camera_position.z;
+            bone_push.texture = p.bone_texture;
+            vkCmdPushConstants(cb, ribbon_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof bone_push, &bone_push);
+            vkCmdBindVertexBuffers(cb, 0, 1, &bb.buffer, &zero);
+            vkCmdBindIndexBuffer(cb, bb.buffer, vertex_bytes, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cb, static_cast<std::uint32_t>(p.bone_indices.size()), 1, 0, 0, 0);
             vkCmdEndRendering(cb);
         }
         if (fe_blur_on) {
@@ -6049,6 +6263,15 @@ struct VulkanRenderer::Impl {
         return presented == VK_SUCCESS || presented == VK_SUBOPTIMAL_KHR;
     }
 
+    // ==== closing ==== (render/game_closing.hpp) a map pipeline compile still running on worker threads: the start-up compile, a
+    // given-up load's
+    bool compiling() {
+        const auto running = [](std::future<std::array<VkPipeline, mp_count>>& f) {
+            return f.valid() && f.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+        };
+        return running(prepared_map.pending) || running(load_compile_left);
+    }
+
     ~Impl() {
         if (device) {
             vkDeviceWaitIdle(device);
@@ -6056,10 +6279,13 @@ struct VulkanRenderer::Impl {
             if(prepared_map.pending.valid()){ // ==== loading times ==== a start-up compile no map took
                 try{for(const auto pipeline:prepared_map.pending.get())if(pipeline)vkDestroyPipeline(device,pipeline,nullptr);}catch(...){}
             }
+            if(load_compile_left.valid()){ // ==== closing ==== a given-up load's compile (waited for: the device goes below)
+                try{for(const auto pipeline:load_compile_left.get())if(pipeline)vkDestroyPipeline(device,pipeline,nullptr);}catch(...){}
+            }
             if(prepared_map.layout)vkDestroyPipelineLayout(device,prepared_map.layout,nullptr);
             if(prepared_map.set_layout)vkDestroyDescriptorSetLayout(device,prepared_map.set_layout,nullptr);
             destroy_visual_map();
-            for(auto& [key,texture]:retained_textures)destroy_image(texture.image,texture.memory,texture.view);
+            for(auto& [key,texture]:retained_textures)destroy_map_image(texture);
             retained_textures.clear();retained_texture_bytes=0;
             for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
                 if (stream_staging_mapped[i]) vkUnmapMemory(device, stream_staging[i].memory);
@@ -6067,8 +6293,12 @@ struct VulkanRenderer::Impl {
             }
             for (auto& b : stream_pool) if (b.memory) vkFreeMemory(device, b.memory, nullptr);
             stream_pool.clear();
+            for (auto& b : map_texture_pool) if (b.memory) vkFreeMemory(device, b.memory, nullptr);
+            map_texture_pool.clear();
             for(auto& [key,pipelines]:retained_map_pipelines)destroy_retained_map_pipelines(pipelines);
             retained_map_pipelines.clear();
+            if(map_frame_pool)vkDestroyDescriptorPool(device,map_frame_pool,nullptr); // ==== texture limits ==== map_layout's set 1
+            if(map_frame_set_layout)vkDestroyDescriptorSetLayout(device,map_frame_set_layout,nullptr);
             if(map_pipeline_cache)vkDestroyPipelineCache(device,map_pipeline_cache,nullptr);
             for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
                 if (debug_mapped[i]) vkUnmapMemory(device, debug_lines[i].memory);
@@ -6076,6 +6306,7 @@ struct VulkanRenderer::Impl {
                 destroy(ribbon_vertices[i]);
                 destroy(gizmo_vertices[i]);
                 destroy(overlay_vertices[i]); // ==== replay-camera-menu ====
+                destroy(bone_buffers[i]); // ==== Hall of Meat ====
                 destroy(backdrop_vertices[i]); // ==== skater photo ====
                 destroy(spline_blocks[i]);
                 destroy(label_vertices[i]);
@@ -6165,7 +6396,16 @@ VulkanRenderer::VulkanRenderer(NativeWindow window, std::uint32_t width, std::ui
     std::cout << "LOADING renderer_init ms=" << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << steps.str() << '\n';
 }
 
-VulkanRenderer::~VulkanRenderer() = default;
+// ==== closing ==== (render/game_closing.hpp) While the game closes, a renderer with a map pipeline compile still running is kept
+// for the process's end instead of waiting for the driver (~70 s for a cold start-up compile: the
+// "frozen" close): the compile's threads use it until the host ends the process (end_process_if_compiles_left).
+VulkanRenderer::~VulkanRenderer() {
+    if (impl_ && game_closing() && impl_->compiling()) {
+        std::cout << "SHUTDOWN renderer kept for the process's end: a map pipeline compile is still running\n";
+        note_compiles_left_running();
+        (void)impl_.release();
+    }
+}
 
 void VulkanRenderer::prepare_map_pipelines() { impl_->start_map_pipelines(); }
 
@@ -6237,6 +6477,7 @@ bool VulkanRenderer::draw_offscreen(const FrameParams& p, Extent size, Capture& 
     q.park_items.outline = false;
     q.ice_postfx = false;
     q.scene_overlay = {};
+    q.bones = {};
     q.ui = {};
     capture.window = false;
     const bool drawn = impl_->draw(q, &capture, &size);

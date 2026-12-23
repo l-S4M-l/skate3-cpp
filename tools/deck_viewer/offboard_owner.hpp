@@ -963,6 +963,25 @@ inline void update_possession(Owner& o, Context& c) {
 inline void consume_selector(Owner& o, const Processed& retained) {
     ob::biped_air_game::consume_selector(o.selector, *o.world, air_context(retained));
 }
+// ==== run-outs ==== RECOVERED (TU3) 82DB6E18 (Player slot 3, SkaterManager::UpdateAnimation1 82596AF0, ahead of the graphs): the
+// selector's validity (+8497), time (+8392) and launch velocity (+8160) go to OffBoard 331 / 120 / 128. Its 240 / 156 (apex) are
+// written too in the original; no viewer consumer reads them before the next Fill.
+inline void publish_selector(const Owner& o, graph_skater::OffboardPublication& out) {
+    const auto& core = o.selector.core;
+    out.trajectory_valid_331 = core.just_changed_8497;
+    out.trajectory_time_120 = core.sampling.selection.scalar_8392;
+    if (core.just_changed_8497) out.vector_128 = core.sampling.selection.trajectory_8144.velocity;
+}
+// RECOVERED (TU3) Update5 82DB7298..72E8: a run-out asked for on the board (Processed2508 neither 500 nor 501) launches the off-board
+// selector from the CURRENT state (82D7BA78 with 1, 82D6CA58). 82DB3C78 completes it at the next tick's start, so the MotionGraph can
+// pick Dismount.Air.Jumpout (OBTrajTime above 0.32 s) over Dismount.Ground.Runout, and a BipedAir entered then takes it over.
+inline void launch_runout(Owner& o, const Processed& p) {
+    if (p.state_2508 == 500u || p.state_2508 == 501u) return;
+    ob::air_launch::Packet packet = ob::air_launch::Packet::initialized(0.f);
+    ob::air_launch::produce(packet, o.controller.state, o.settings.controller.movement_velocity.turn_vs_speed, o.settings.air_launch,
+                            launch_processed(p, p.grind_1120), true);
+    ob::ground_air::submit_air(o.selector, *o.world, packet, o.gravity, air_context(p));
+}
 // biped_air.rs enter 82D2E5C0: Air reset, landing manager reset, begin_enter_after_reset, air feet
 // ConsiderReset, the skeleton request 4, the launch only while the selector is not preinitialized (8494),
 // the common Biped placement 82D7B7A0 and finish_enter. The request runs before the slice's enter: it
@@ -1241,6 +1260,8 @@ inline graph_skater::OffboardPublication publish(Owner& o, Context& c, rf::Physi
         out.scalar_32 = f.offboard_scalar_32;
         out.flag_328 = f.offboard_flag_328;
         out.state_86 = f.physics_flag_86;
+        out.walking_velocity_144 = f.animation_vector_144;
+        out.walking_velocity_valid_164 = f.animation_flag_164;
         out.flags_306_307 = f.offboard_hand_flags_306_307; // ==== surfaces ==== the feet bytes, read by 82DB8120 (500 / 502)
     }
     // BipedAir Fill 82D30300 (+ the feet 82D785F8 and landing manager 82D79420 publications) / LandingOnDeck

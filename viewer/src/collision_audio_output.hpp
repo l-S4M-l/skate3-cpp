@@ -44,7 +44,12 @@ class CollisionAudioOutput {
     bool grind_contact_active_{};
     std::int32_t grind_contact_surface_{-1}, grind_contact_family_{-1};
     std::array<bool, 2> was_foot_down_{};
-    bool was_on_foot_{}, was_offboard_air_{}, offboard_jump_active_{}, was_falling_{}, offboard_jump_held_{};
+    // SFXObj_OffBoard's jump cloth (CheckForJumps 824E9678): offboard_jump_active_ = a jump-up splice is held (+0x1BC),
+    // jump_edge_variant_ = it is the jump off the board on foot (+0x1DC), jump_strength_ = the hippy strength it started
+    // with (+0x1D8); the previous tick's foot plant (+0x1CC), hippy jump trick (+0x1C4) and "not rising" (+0x1C8).
+    bool was_on_foot_{}, was_offboard_air_{}, offboard_jump_active_{}, was_falling_{};
+    bool was_planting_{}, was_hippy_jump_{}, jump_edge_variant_{};
+    std::int32_t jump_strength_{};
     float flight_time_{};
     std::uint32_t frames_since_landing_{};
     std::uint32_t last_ground_surface_tag_{};
@@ -117,6 +122,10 @@ class CollisionAudioOutput {
     // IsDark (Processed2484 0x00200000) this frame and the Contacts +484 latch
     // (CheckForFootScrapes 824B9948): set while dark, cleared with one scrape.
     bool dark_{}, dark_latch_{};
+    // RECOVERED (the audio PlayerPhysics fill sub_824B0DA8: +0x301 dark, +0x304 a count, +0x308 "dark or just was"): a
+    // darkcatch is kept for five updates after it ends. LandGround 824BAC14..2C plays the darkcatch landing on either.
+    bool dark_recent_{};
+    std::int32_t dark_frames_{};
     float rail_land_buffer_{};
     std::uint64_t rail_land_posts_{};
     std::uint64_t dark_land_posts_{}, dark_scrape_posts_{};
@@ -342,8 +351,7 @@ public:
                     c.data[s].volume = info->at(2);
                     c.data[s].pitch = info->at(3);
                     const auto bank = static_cast<std::size_t>(std::clamp(info->at(0), 0, 2));
-                    if (!e.splice_bank(bank, bank == 0 ? "data/audio/Skate_Collisions.bnk" : bank == 1 ? "data/audio/Skate_Metal.bnk"
-                                                                                                    : "data/audio/HOM_Set_1.bnk"))
+                    if (!(bank == 2 ? e.hom_bank() : e.splice_bank(bank, bank == 0 ? "data/audio/Skate_Collisions.bnk" : "data/audio/Skate_Metal.bnk")))
                         continue;
                     // CreateCollisionVoice 824D25E0: stage 4, mono "Collision SubMix" and two Sends: GlobalEffects' env
                     // send at the wet level, the effect sub mix sub_82497BF8 picks (local player).
@@ -1198,6 +1206,14 @@ public:
     void set_dark(bool dark) {
         if (dark != dark_) std::cout << "CONTACTS_DARK " << (dark ? "on" : "off") << " latch=" << dark_latch_ << '\n';
         dark_ = dark;
+        if (dark) {
+            dark_recent_ = true;
+            dark_frames_ = 0;
+        } else if (dark_frames_ >= 5) {
+            dark_recent_ = false;
+        } else {
+            ++dark_frames_;
+        }
     }
     std::uint64_t dark_land_posts() const { return dark_land_posts_; }
     std::uint64_t rail_land_posts() const { return rail_land_posts_; }
@@ -1281,7 +1297,9 @@ public:
         deck_cooldown_ = 0.f;
         engine_release_all();
         was_foot_down_.fill(false);
-        was_on_foot_ = was_offboard_air_ = offboard_jump_active_ = was_falling_ = offboard_jump_held_ = false;
+        was_on_foot_ = was_offboard_air_ = offboard_jump_active_ = was_falling_ = false;
+        was_planting_ = was_hippy_jump_ = jump_edge_variant_ = false;
+        jump_strength_ = 0;
     }
 
     // TU3 SFXObj_OffBoard::CheckForCloth 824E9D10: on each rising foot-down edge (the same edges CheckForFootSteps uses)
@@ -1292,9 +1310,47 @@ public:
     // level(3) / level(12) / 32767, pitch(1), azimuth(0); UpdateJumps 824E9AB8 the jump / apex at level(9) / level(10) / 32767.
     // None of them scales by the Master object (its outputs 0..3 are stored at +0x28..+0x34 by 824D5868 and read by
     // nothing), so the base gain is 1.
+    //
+    // CheckForJumps 824E9678's inputs besides the jump off the board on foot: the hippy jump trick (PlayerPhysics +0x174:
+    // the scorable is ID_TRICK_HIPPYJUMP, 234), the foot plant (+0x300: PhysOut Air 448, the aerial FootPlant manager's
+    // "planting") and the hippy jump strength (+0x130: 0 short, 1 normal, 2 high).
+    struct OffboardJumpFrame {
+        bool hippy_jump{}, planting{};
+        std::int32_t hippy_strength{};
+    };
     void update_offboard_foley(bool on_foot_ground, const std::array<bool, 2>& foot_down,
                                float com_speed, bool offboard_air, float com_vertical_speed, bool board_in_hand,
-                               BoardRollingAudio& mixmap) {
+                               BoardRollingAudio& mixmap, const OffboardJumpFrame& jump = {}) {
+        // RECOVERED (CheckForJumps 824E9678, called by UpdateParams 824E9270 for every skater, on or off the board): a
+        // jump-up cloth starts on the jump off the board on foot, on the hippy jump trick's rising edge, or the tick a
+        // foot plant ends (+0x300 fell). The first plays the off-board cue, the other two the hippy jump's by its
+        // strength, which is kept for the way down. Only the next jump-up or the apex lets the jump-up splice go
+        // (UpdateJumps 824E9AB8 never frees it when it runs out): the tick the vertical speed stops being positive with
+        // one held (the one held before this tick's start), both are freed and the matching jump-down cloth plays. A
+        // boneless and a no comply (state 602) set none of these: they have no jump cloth and no foot step.
+        const bool jump_edge = offboard_air && was_on_foot_ && !was_offboard_air_;
+        const bool hippy_edge = jump.hippy_jump && !was_hippy_jump_;
+        const bool left_plant = !jump.planting && was_planting_;
+        const bool falling = !(com_vertical_speed > 0.f);
+        const bool jump_apex = offboard_jump_active_ && falling && !was_falling_;
+        const bool jump_start = jump_edge || hippy_edge || left_plant;
+        const auto jump_row = [&] { return jump_edge_variant_ ? 0u : jump_strength_ == 1 ? 2u : jump_strength_ == 2 ? 3u : 1u; };
+        std::int32_t jump_up_cue = 0, jump_down_cue = 0;
+        const char* jump_up_name = "jump";
+        if (jump_start) {
+            jump_strength_ = jump.hippy_strength;
+            jump_edge_variant_ = jump_edge;
+            jump_up_cue = tuning_.jump_up_ids[jump_row()];
+            jump_up_name = jump_edge ? "jump" : hippy_edge ? "hippy_jump" : "plant_jump";
+            offboard_jump_active_ = true;
+        }
+        if (jump_apex) {
+            jump_down_cue = tuning_.jump_down_ids[jump_row()];
+            offboard_jump_active_ = false;
+        }
+        was_falling_ = falling;
+        was_hippy_jump_ = jump.hippy_jump;
+        was_planting_ = jump.planting;
         if (engine_) {
             // CheckForCloth 824E9D10 / CheckForJumps / UpdateCloth 824EA9C8 / UpdateRattle 824EAC38 / UpdateJumps 824E9AB8
             // (skate2-audio offboard.rs `play` / `mixer_update`): each new step replaces its foot's cloth splice (sk8_foley
@@ -1305,8 +1361,6 @@ public:
             constexpr auto offboard = mixmap_keys::obj(1, 9, 0);
             const std::int32_t o3 = mixmap.mix_level(offboard, 3), o9 = mixmap.mix_level(offboard, 9), o10 = mixmap.mix_level(offboard, 10),
                                o12 = mixmap.mix_level(offboard, 12), pitch = mixmap.mix_pitch(offboard, 1), az = mixmap.mix_raw(offboard, 0);
-            const bool jump_edge = offboard_air && was_on_foot_ && !was_offboard_air_;
-            const bool falling = com_vertical_speed <= 0.f;
             auto& e = engine();
             auto guard = e.lock();
             const auto play = [&](EngineSplice& slot, std::size_t bank, std::int32_t cue, const char* what) {
@@ -1323,18 +1377,11 @@ public:
                         if (board_in_hand) play(e_rattle_[foot], 0, 1121 + band, "carry");
                     }
             }
-            if (jump_edge) {
-                play(e_jump_up_, 7, 65, "jump");
-                offboard_jump_active_ = true;
-                offboard_jump_held_ = true;
-            }
-            if (offboard_jump_active_ && offboard_air && falling && !was_falling_) {
+            if (jump_start) play(e_jump_up_, 7, jump_up_cue, jump_up_name);
+            if (jump_apex) {
                 rwac::release(e, e_jump_up_);
-                play(e_jump_down_, 7, 66, "jump_apex");
-                offboard_jump_active_ = false;
+                play(e_jump_down_, 7, jump_down_cue, "jump_apex");
             }
-            if (!offboard_air) offboard_jump_active_ = false;
-            was_falling_ = falling;
             was_foot_down_ = on_foot_ground ? foot_down : std::array<bool, 2>{};
             was_on_foot_ = on_foot_ground || offboard_air;
             was_offboard_air_ = offboard_air;
@@ -1355,21 +1402,10 @@ public:
                         post_player_foley(1121u + band, foot == 0 ? "carry_A" : "carry_B", 1.f, mixmap.offboard_mix_output(12), banks_[0].get());
                 }
         }
-        // BipedAir is a separate physical state, so retain the ground/on-foot
+        // BipedAir is a separate physical state, so jump_edge retains the ground/on-foot
         // fact across the transition instead of requiring both flags at once.
-        const bool jump_edge = offboard_air && was_on_foot_ && !was_offboard_air_;
-        if (jump_edge) {
-            post_player_foley(65, "jump", 1.f, mixmap.offboard_mix_output(9));
-            offboard_jump_active_ = true;
-            offboard_jump_held_ = true;
-        }
-        const bool falling = com_vertical_speed <= 0.f;
-        if (offboard_jump_active_ && offboard_air && falling && !was_falling_) {
-            post_player_foley(66, "jump_apex", 1.f, mixmap.offboard_mix_output(10));
-            offboard_jump_active_ = false;
-        }
-        if (!offboard_air) offboard_jump_active_ = false;
-        was_falling_ = falling;
+        if (jump_start) post_player_foley(static_cast<std::uint32_t>(jump_up_cue), jump_up_name, 1.f, mixmap.offboard_mix_output(9));
+        if (jump_apex) post_player_foley(static_cast<std::uint32_t>(jump_down_cue), "jump_apex", 1.f, mixmap.offboard_mix_output(10));
         was_foot_down_ = on_foot_ground ? foot_down : std::array<bool, 2>{};
         was_on_foot_ = on_foot_ground || offboard_air;
         was_offboard_air_ = offboard_air;
@@ -1585,7 +1621,7 @@ public:
             // sound (held at +0x1F0, Contacts level 3 / pitch 1, eEQ field
             // 8B0E030799CBDD00 = bus 1). Wheel occlusion (sub_82494D78) is not
             // modelled: PROVISIONAL unoccluded ids.
-            if (dark_ && engine_) {
+            if ((dark_ || dark_recent_) && engine_) {
                 // LandGround 824BAC14..824BAEE8: the darkcatch landing replaces the last: by the deck's surface
                 // (sub_82494D78: SurfaceMapping word 2 of the deck's material while it touches, else material 0) and
                 // whether the air time is under 224B06562D9D5E0E, splice bank 0, in a splice voice into effect
@@ -1602,7 +1638,7 @@ public:
                 ++dark_land_posts_;
                 ++voices_started_;
                 std::cout << "CONTACTS_ENGINE dark_land cue=" << cue << " surface=" << surface << " short=" << short_air << '\n';
-            } else if (dark_ && banks_[0]) {
+            } else if ((dark_ || dark_recent_) && banks_[0]) {
                 const auto id = landing_air_seconds < tuning_.dark_land_air ? tuning_.dark_land_id : tuning_.dark_land_long_id;
                 if (id >= 0) {
                     const auto output = mixmap.contacts_current_mix_output(3);
@@ -1829,7 +1865,9 @@ public:
     }
 
     std::uint64_t landing_edges() const { return landing_edges_; }
-    bool offboard_jump_held() const { return offboard_jump_held_; }
+    // RECOVERED (UpdateFootSteps 824EAEA8): the shoe step's "initiate jump" is true while a jump-up splice is held (from
+    // any of CheckForJumps' three starts until the apex frees it), besides its own ten ticks after a plant.
+    bool offboard_jump_held() const { return offboard_jump_active_; }
     std::uint64_t landing_impacts() const { return landing_impacts_; }
     std::uint64_t landing_posts() const { return landing_posts_; }
     std::uint64_t touchdown_posts() const { return touchdown_posts_; }

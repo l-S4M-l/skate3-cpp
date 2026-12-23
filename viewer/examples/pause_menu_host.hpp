@@ -941,10 +941,12 @@ public:
     // ==== replay editor ==== (replay_host.hpp, research/REPLAY_EDITOR.md) The recording runs while the game runs: one sample of
     // the presentation per sim tick, stamped with its presentation time (TU3 DataSysMan, 5400 frames).
     // `actors_from`: the viewer whose living-world actors (as drawn this frame) go into the sample too (replay_host.hpp record_actors).
-    void replay_capture(double time,bool cut,const render::TransformSnapshot& snapshot,const std::vector<render::Mat4>& joints,const std::optional<render::FreeFlyCamera>& camera,Vec3 hips,const DebugViewer* actors_from=nullptr){
-        if(pause_fe->active())return; // the sim is held (PauseMan) while a pause screen is up
+    // True when the recording runs (the game is not held).
+    bool replay_capture(double time,bool cut,const render::TransformSnapshot& snapshot,const std::vector<render::Mat4>& joints,const std::optional<render::FreeFlyCamera>& camera,Vec3 hips,const DebugViewer* actors_from=nullptr){
+        if(pause_fe->active())return false; // the sim is held (PauseMan) while a pause screen is up
         replay_rec_.capture(time,cut,snapshot,joints,camera,hips,actors_from);
         replay_model_.seconds=replay_rec_.seconds();
+        return true;
     }
     void clear_replay(){replay_rec_.clear();replay_model_.seconds=0.0;}
     bool replay_active()const{return replay_screen_&&replay_screen_->is_open();}
@@ -953,6 +955,7 @@ public:
     bool replay_recorded()const{return !replay_rec_.empty();}
     double replay_first_time()const{return replay_rec_.first();}
     double replay_last_time()const{return replay_rec_.first()+replay_rec_.seconds();}
+    double replay_shown_time()const{return replay_shown_time_;} // the editor's playhead, on the same clock
     ReplaySample replay_sample_at(double time)const{return replay_rec_.sample(time);}
     // Back (AptSelect, FE keycode 1 = Back.pressed; PS Select through the controller layer) opens the editor from play. TU3: not an FE
     // state's input but the FE state manager's global pre-handler 0x825EB998 (called by StateManagerFrontEnd::ReceiveInput 0x825EC0E8
@@ -986,7 +989,8 @@ public:
         if(replay_exit_){replay_exit_=false;clear_replay();if(pause_fe->active())pause_fe->toggle();return;} // Flow 145, ResetSystem
         if(replay_rec_.empty())return;
         const auto& take=replay_screen_->take();
-        const auto s=replay_rec_.sample(replay_rec_.first()+take.param*take.length);
+        replay_shown_time_=replay_rec_.first()+take.param*take.length;
+        const auto s=replay_rec_.sample(replay_shown_time_);
         viewer.publish(s.snapshot);
         viewer.set_character_joint_poses(s.joints);
         ReplayRecorder::apply_actors(viewer,s.actors); // ==== living world in replays ==== the recorded pedestrians / traffic / AI skaters
@@ -995,6 +999,7 @@ public:
         const auto eye=replay_screen_->resolve_collision(pose,av);
         const auto c=replay_camera(pose,eye,take,replay_screen_->shake_takes);
         viewer.set_gameplay_camera(c);
+        viewer.set_replay_stream_focus(std::array<Vec3,2>{c.position,s.hips}); // the world's detail around the camera and the recorded skater
         { // ==== replay-camera-menu ==== the editor's look: the ICELITE user channels' UpdateFrameEnd at the playhead (a value counts only
           // while its interval's *_OVERRIDE is on: 0x82686DF0 / 0x82687FD8 / 0x826888B8 / 0x82688E78) and the Replay Mode flags
             DebugViewer::ReplayLook look;
@@ -1033,6 +1038,7 @@ public:
     }
     bool replay_trace_=false; // --replay-trace: one line per presented editor frame
     bool replay_pad_seeded_=false; // replay_frame has handed the editor the pad it opened with (reset while the editor is closed)
+    double replay_shown_time_=0.0;
     std::uint64_t replay_frames_=0;std::vector<std::uint64_t> replay_shots_;std::string replay_shot_dir_;
 
     // ==== pause submenus ==== On Screen Help feeds: the Manual Meter per game frame (balance = -right stick Y).
@@ -1243,6 +1249,7 @@ public:
         crossbar_model->facts.manual_meter=settings_.manual_meter;
         if(options_)options_->free_play=crossbar_model->mode().key.starts_with("FreePlay");
         pause_fe->update(dt);
+        hom_sound_wait-=static_cast<float>(dt);
         if(fe_engine){ // UpdateFEHudSplices once per frame: vol = level x Master output 0 / 1 (MixMap 0x40000020) x the sliders
             auto& engine=viewer::audio::rwac::AudioEngine::get();auto guard=engine.lock();
             const auto m0=mixmap_audio?mixmap_audio->level(viewer::audio::mixmap_keys::master,0):14568;
@@ -1259,7 +1266,16 @@ public:
             if(!c){std::cout<<"FE_SOUND_NO_RECORD "<<record<<'\n';return;}
             const auto id=sound_db->resolve_field(*c,0x8FCC7EF9B9208858ull),level=sound_db->resolve_field(*c,0x875BA75341DC8391ull);
             if(!id||!id->value||!level||!level->value){std::cerr<<"FE_SOUND_INVALID_RECORD "<<record<<'\n';return;}
-            const auto sample=id->value->as_int32();const float gain=level->value->as_float();if(sample<1||gain<=0.f)return;
+            const auto sample=id->value->as_int32();const float gain=level->value->as_float();if(gain<=0.f)return;
+            // ==== Hall of Meat ==== TU3 824955B8: beside its menu sound a record can have one of the Hall of Meat bank's (HOMTrigger, slot
+            // 2: the bones' cracks), not before the last one's own wait (ms) has passed
+            const auto hom=sound_db->resolve_field(*c,0x845A10052522A2FBull),wait=sound_db->resolve_field(*c,0x9DAD777AFEA4E73Cull);
+            if(const int trigger=hom&&hom->value?hom->value->as_int32():0;trigger&&fe_engine&&hom_sound_wait<=0.f){
+                hom_sound_wait=wait&&wait->value?static_cast<float>(wait->value->as_int32())*0.001f:0.f;
+                auto& engine=viewer::audio::rwac::AudioEngine::get();auto guard=engine.lock();
+                const bool queued=fe_hud.play(0,2,trigger,gain);
+                std::cout<<"FE_SOUND_PLAY "<<record<<" hall of meat sample="<<trigger<<" level="<<gain<<" engine="<<(queued?"queued":"no free slot")<<'\n';}
+            if(sample<1)return;
             const float master_gain=mixmap_audio?static_cast<float>(mixmap_audio->level(viewer::audio::mixmap_keys::master,0))/32767.f:14568.f/32767.f;
             if(fe_engine){ // PlayFEHudSplice: bank 5 (sk8_menu), the record's sound and level
                 auto& engine=viewer::audio::rwac::AudioEngine::get();auto guard=engine.lock();
@@ -1621,7 +1637,7 @@ private:
         // FE sounds play on the audio engine (rwac/fe_hud.hpp, TU3 UpdateFEHudSplices 824958F0) straight from the retail
         // sk8_menu bank (SpliceManager slot 5); the decoded WAV folder is no longer needed.
         if(sound_db&&!mute_audio&&skate3::io::is_regular_file(audio_big)){auto& engine=viewer::audio::rwac::AudioEngine::get();
-            {auto guard=engine.lock();fe_engine=engine.open_game_audio(audio_big)&&engine.splice_bank(5,"data/audio/sk8_menu.bnk");}
+            {auto guard=engine.lock();fe_engine=engine.open_game_audio(audio_big)&&engine.splice_bank(5,"data/audio/sk8_menu.bnk");if(fe_engine)engine.hom_bank();}
             if(fe_engine){engine.start_output();std::cout<<"FE_AUDIO engine bank="<<audio_big.string()<<" (sk8_menu slot 5) volume="<<audio_volume<<'\n';}
             else std::cerr<<"FE_AUDIO engine: sk8_menu bank unavailable"<<'\n';}
         else if(sound_db&&skate3::io::is_regular_file(audio_big)&&skate3::io::is_directory(o.decoded_fe_audio)){try{frontend_sound=std::make_unique<viewer::FrontendSound>(audio_big,o.decoded_fe_audio);std::cout<<"FE_AUDIO ready bank="<<audio_big.string()<<" samples="<<o.decoded_fe_audio.string()<<" volume="<<audio_volume<<'\n';}catch(const std::exception& e){std::cerr<<"FE_AUDIO unavailable: "<<e.what()<<'\n';}}else std::cout<<"FE_AUDIO unavailable: need db.big, audiofiles.big, and decoded sk8_menu WAVs"<<'\n';
@@ -2696,6 +2712,7 @@ private:
     std::array<std::uint64_t,40> cas_thumb_used_{};
     std::uint64_t cas_thumb_clock_=0;
     std::vector<std::pair<std::uint32_t,assets::SkateTexture>> cas_thumb_uploads_;
+    std::unordered_set<std::string> cas_thumb_failed_; // pictures that threw: logged once, not read again
     // the least recently used slot of a pool takes a new image (same size as the pool's probe)
     template<std::size_t N> const assets::AptTextureBinding* cas_pooled_image(const std::filesystem::path& dir,std::array<assets::AptTextureBinding,N>& slots,
                                                                              std::array<std::string,N>& names,std::array<std::uint64_t,N>& used,std::string_view name){
@@ -2705,10 +2722,11 @@ private:
             if(names[k]==key){used[k]=++cas_thumb_clock_;return &slots[k];}
             if(used[k]<used[pick])pick=k;
         }
-        if(slots[pick].width==0)return nullptr;
-        std::vector<std::uint8_t> bytes;
-        if(!cas_image_bytes(dir,key,bytes))return nullptr;
-        auto decoded=assets::decode_rx2_ui_textures(bytes,key);
+        if(slots[pick].width==0||cas_thumb_failed_.contains(key))return nullptr;
+        // (user 2026-12-17: a damaged DLC pack's thumbnail closed the game from the Hoodies list) a bad picture leaves its slot empty
+        std::vector<assets::SkateTexture> decoded;
+        try{std::vector<std::uint8_t> bytes;if(!cas_image_bytes(dir,key,bytes))return nullptr;decoded=assets::decode_rx2_ui_textures(bytes,key);}
+        catch(const std::exception& e){std::cerr<<"CAS thumbnail "<<key<<" unreadable: "<<e.what()<<'\n';cas_thumb_failed_.insert(key);return nullptr;}
         if(decoded.empty()||decoded.front().width!=slots[pick].width||decoded.front().height!=slots[pick].height)return nullptr;
         names[pick]=key;used[pick]=++cas_thumb_clock_;
         cas_thumb_uploads_.emplace_back(slots[pick].slot,std::move(decoded.front()));
@@ -3093,6 +3111,7 @@ private:
     std::shared_ptr<const assets::AttribDatabase> sound_db; // shared_attrib_database (research/PERFORMANCE.md)
     std::unique_ptr<viewer::FrontendSound> frontend_sound;
     bool fe_engine=false;viewer::audio::rwac::FeHudSplices fe_hud; // FE sounds on the audio engine
+    float hom_sound_wait=0.f; // ==== Hall of Meat ==== AudioSystem +0x1A0
     std::unique_ptr<viewer::audio::MixMapRuntime> mixmap_audio;
     std::vector<std::string> native_sounds_; // queue_fe_sound: native GlobalFEPlaySound cues, played on the next frame
     // RECOVERED: TU3 names a native FE cue by the 64-bit key of its `fe` record (GlobalFEPlaySound 825DFAF0; Apt

@@ -4,6 +4,7 @@
 #include "skate3/io/plain_name.hpp"
 
 #include "skate3/input/hid.hpp"
+#include "skate3/input/winmm_guard.hpp"
 
 #include <windows.h>
 #include <Xinput.h>
@@ -43,6 +44,8 @@ struct HidPad {
     bool sent_once = false;
     Clock::time_point blink_at{};
     Clock::time_point write_retry{}; // after a failed output write: the next try (the write can block the worker for 50 ms)
+    Clock::time_point last_report{}; // ==== controller reconnect ==== when its last input report came (opening counts as one)
+    std::uint32_t reports = 0;       // input reports since it was opened (the silence watch starts once it streams)
     bool blink_dark = false;
     // shared (Impl::mutex)
     ps::State state{};
@@ -138,6 +141,13 @@ void battery_colour(int percent, std::uint32_t brightness, ps::Output& out) {
 
 } // namespace
 
+int xinput_number_for(int configured, const std::array<bool, 4>& connected, const std::array<bool, 4>& claimed) {
+    if (configured >= 1 && configured <= 4 && connected[static_cast<std::size_t>(configured - 1)]) return configured;
+    for (int n = 1; n <= 4; ++n)
+        if (n != configured && connected[static_cast<std::size_t>(n - 1)] && !claimed[static_cast<std::size_t>(n - 1)]) return n;
+    return 0;
+}
+
 struct Manager::Impl {
     ManagerOptions options;
     mutable std::mutex mutex;
@@ -159,6 +169,13 @@ struct Manager::Impl {
     std::array<std::optional<XboxPad>, game_slots> traced{};
     std::array<std::string, game_slots> logged_source{};
     std::array<Clock::time_point, 16> joystick_retry{};
+    // ==== controller reconnect ==== a PlayStation pad lost at a device path (worker thread, under mutex): found there again it takes
+    // its number and its place (connection order) back, so a reopened player 1 stays player 1. XInput numbers seen connected (game
+    // thread: the PAD connected / disconnected lines), and the XInput number each configured player reads now (0 = its own).
+    struct LostPad { ps::Model model; int number; std::uint64_t sequence; };
+    std::map<std::wstring, LostPad> lost_paths;
+    std::array<bool, XUSER_MAX_COUNT> xinput_connected{};
+    std::array<int, game_slots> xinput_taken_over{};
     std::uint64_t frame = 0;
     std::shared_ptr<HidPad> virtual_pad;
     double reload_check = 0.0;     // seconds since the config files were last checked
@@ -214,7 +231,8 @@ void Manager::Impl::enumerate() {
             if (p->is_virtual) return false;
             const bool present = std::any_of(found.begin(), found.end(), [&](const hid::DeviceInfo& f) { return f.path == p->info.path; });
             if (present && !p->dead) return false;
-            log() << "PAD lost " << ps::device_prefix(p->model) << p->number << '\n';
+            log() << "PAD lost " << ps::device_prefix(p->model) << p->number << (present ? " (its reads stopped; it is opened again)" : "") << '\n';
+            lost_paths[p->info.path] = LostPad{p->model, p->number, p->sequence}; // ==== controller reconnect ====
             return true;
         });
     }
@@ -231,6 +249,7 @@ void Manager::Impl::enumerate() {
         pad->model = *model;
         pad->info = info;
         pad->device = std::move(device);
+        pad->last_report = Clock::now();
         std::vector<std::uint8_t> feature;
         if (*model == ps::Model::ds3) {
             bool ok = false;
@@ -245,14 +264,20 @@ void Manager::Impl::enumerate() {
             pad->state.edge = info.product == 0x0DF2;
         }
         std::lock_guard lock(mutex);
+        const auto taken = [&](int n) { return std::any_of(pads.begin(), pads.end(), [&](const std::shared_ptr<HidPad>& p) { return p->model == *model && p->number == n; }); };
+        // ==== controller reconnect ==== the pad lost at this path comes back as it was (its number, its place), when that is free
+        const auto lost = lost_paths.find(info.path);
+        const bool back = lost != lost_paths.end() && lost->second.model == *model && !taken(lost->second.number);
         int number = 1;
-        while (std::any_of(pads.begin(), pads.end(), [&](const std::shared_ptr<HidPad>& p) { return p->model == *model && p->number == number; })) ++number;
+        if (back) number = lost->second.number;
+        else while (taken(number)) ++number;
         pad->number = number;
-        pad->sequence = next_sequence++;
+        pad->sequence = back ? lost->second.sequence : next_sequence++;
+        if (lost != lost_paths.end()) lost_paths.erase(lost);
         char ids_text[16];
         std::snprintf(ids_text, sizeof ids_text, "%04X:%04X", info.vendor, info.product);
         log() << "PAD found " << ps::device_prefix(*model) << number << " (" << ps::handler_name(*model) << ", " << connection(*pad) << ", "
-              << ids_text << ")\n";
+              << ids_text << ")" << (back ? " again, in its place" : "") << "\n";
         pads.push_back(std::move(pad));
     }
 }
@@ -273,6 +298,8 @@ void Manager::Impl::service(HidPad& pad, std::vector<std::uint8_t>& report) {
             const auto r = pad.device->read(report);
             if (r == hid::Device::Read::none) break;
             if (r == hid::Device::Read::error) { std::lock_guard lock(mutex); pad.dead = true; return; }
+            pad.last_report = now;
+            if (pad.reports < 1000) ++pad.reports;
             ps::State state;
             {
                 std::lock_guard lock(mutex);
@@ -290,6 +317,19 @@ void Manager::Impl::service(HidPad& pad, std::vector<std::uint8_t>& report) {
                 std::vector<std::uint8_t> feature;
                 pad.device->get_feature(ps::full_mode_feature(pad.model), feature);
             }
+        }
+        // ==== controller reconnect ==== a DS4 / DualSense reports all the time (USB every 4 ms, Bluetooth faster): silence this long
+        // is a read the half-dropped link left waiting, which never ends nor fails, so the pad kept its last state until it was
+        // unplugged. It is closed (dead) and opened again at the next scan, in its place.
+        // (Only a pad seen streaming: 200 reports since it opened, under a second of streaming. A Bluetooth pad not yet switched to
+        // its full reports may send one only when something changes, and an idle player is not a lost pad.)
+        if (pad.reports >= 200 && std::chrono::duration<double>(now - pad.last_report).count() > hid_silence_reopen_seconds) {
+            log() << "PAD " << ps::device_prefix(pad.model) << pad.number << " sent nothing for " << hid_silence_reopen_seconds
+                  << " s (a bad connection): closed, it is opened again\n";
+            std::lock_guard lock(mutex);
+            pad.dead = true;
+            pad.has_state = false;
+            return;
         }
     }
     // Lighting: sent when it changes (RPCS3 also refreshes rumble every 300 ms; nothing here rumbles).
@@ -350,8 +390,10 @@ std::optional<XINPUT_STATE> Manager::Impl::xinput_state(DWORD user, bool with_gu
     const DWORD result = with_guide && get_state_ex ? get_state_ex(user, &state) : XInputGetState(user, &state);
     if (result != ERROR_SUCCESS) {
         empty_slot_retry[user] = now + std::chrono::seconds(1);
+        if (std::exchange(xinput_connected[user], false)) log() << "PAD XInput Pad #" << user + 1 << " disconnected\n"; // ==== controller reconnect ====
         return std::nullopt;
     }
+    if (!std::exchange(xinput_connected[user], true)) log() << "PAD XInput Pad #" << user + 1 << " connected\n";
     XINPUT_CAPABILITIES caps{};
     subtype_7 = XInputGetCapabilities(user, 0, &caps) == ERROR_SUCCESS && caps.SubType == 7;
     return state;
@@ -411,7 +453,8 @@ std::vector<std::uint16_t> Manager::Impl::joystick_values(UINT id) {
     JOYINFOEX info{};
     info.dwSize = sizeof(info);
     info.dwFlags = JOY_RETURNALL;
-    if (joyGetDevCapsW(id, &caps, sizeof(caps)) != JOYERR_NOERROR || joyGetPosEx(id, &info) != JOYERR_NOERROR) {
+    // ==== winmm joysticks ==== guarded: a faulting joystick driver switches them off for the run (winmm_guard.hpp)
+    if (winmm_guard::joy_get_dev_caps(id, &caps) != JOYERR_NOERROR || winmm_guard::joy_get_pos_ex(id, &info) != JOYERR_NOERROR) {
         joystick_retry[id] = now + 1s;
         return {};
     }
@@ -632,6 +675,23 @@ void Manager::poll(std::array<std::optional<SlotState>, game_slots>& slots, doub
             lit_config[next] = &it->second.config();
         }
     } else {
+        // ==== controller reconnect ==== every XInput number this poll (only when a player reads XInput), and the numbers the players
+        // are set to: a player whose pad came back under another number takes it (xinput_number_for)
+        std::array<std::optional<XINPUT_STATE>, XUSER_MAX_COUNT> xinput{};
+        std::array<bool, XUSER_MAX_COUNT> xinput_subtype_7{}, xinput_seen{}, xinput_claimed{};
+        if (options_.real_devices && std::find(im.native.begin(), im.native.end(), Handler::xinput) != im.native.end()) {
+            for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
+                bool st7 = false;
+                xinput[user] = im.xinput_state(user, true, st7);
+                xinput_subtype_7[user] = st7;
+                xinput_seen[user] = xinput[user].has_value();
+            }
+            for (std::size_t slot = 0; slot < game_slots; ++slot)
+                if (im.native[slot] == Handler::xinput) {
+                    const int n = std::max(1, device_number(config_.players[slot].device));
+                    if (n <= static_cast<int>(XUSER_MAX_COUNT)) xinput_claimed[static_cast<std::size_t>(n - 1)] = true;
+                }
+        }
         for (std::size_t slot = 0; slot < game_slots; ++slot) {
             const auto& player = config_.players[slot];
             const Handler native = im.native[slot];
@@ -642,11 +702,22 @@ void Manager::poll(std::array<std::optional<SlotState>, game_slots>& slots, doub
             const int number = std::max(1, device_number(player.device));
             switch (native) {
             case Handler::xinput:
-                if (options_.real_devices)
-                    if (const auto state = im.xinput_state(static_cast<DWORD>(number - 1), true, subtype_7)) {
-                        values = im.xinput_values(*state);
-                        source = "XInput Pad #" + std::to_string(number);
+                if (options_.real_devices) {
+                    const int used = xinput_number_for(number, xinput_seen, xinput_claimed);
+                    const int stand_in = used && used != number ? used : 0; // the other number read in its place (0: its own, or none)
+                    if (stand_in && stand_in != im.xinput_taken_over[slot])
+                        im.log() << "PAD player " << slot + 1 << ": XInput Pad #" << number << " is gone, XInput Pad #" << used
+                                 << " (no player is set to it) takes its place\n";
+                    else if (used == number && im.xinput_taken_over[slot])
+                        im.log() << "PAD player " << slot + 1 << ": XInput Pad #" << number << " is back\n";
+                    if (used) im.xinput_taken_over[slot] = stand_in;
+                    if (used) {
+                        xinput_claimed[static_cast<std::size_t>(used - 1)] = true; // (no other player takes it this poll)
+                        values = im.xinput_values(*xinput[static_cast<std::size_t>(used - 1)]);
+                        subtype_7 = xinput_subtype_7[static_cast<std::size_t>(used - 1)];
+                        source = "XInput Pad #" + std::to_string(used) + (used != number ? " (in place of #" + std::to_string(number) + ")" : std::string());
                     }
+                }
                 break;
             case Handler::ds3: case Handler::ds4: case Handler::dualsense: {
                 const ps::Model model = native == Handler::ds3 ? ps::Model::ds3 : native == Handler::ds4 ? ps::Model::ds4 : ps::Model::dualsense;
@@ -743,11 +814,11 @@ std::vector<DeviceListing> Manager::devices() const {
         }
     }
     if (options_.real_devices)
-        for (UINT id = 0; id < std::min<UINT>(joyGetNumDevs(), 16); ++id) {
+        for (UINT id = 0; id < std::min<UINT>(winmm_guard::joy_get_num_devs(), 16); ++id) { // ==== winmm joysticks ==== guarded
             JOYINFOEX info{};
             info.dwSize = sizeof(info);
             info.dwFlags = JOY_RETURNALL;
-            if (joyGetPosEx(id, &info) == JOYERR_NOERROR) out.push_back({Handler::mm, "Joystick #" + std::to_string(id + 1), ""});
+            if (winmm_guard::joy_get_pos_ex(id, &info) == JOYERR_NOERROR) out.push_back({Handler::mm, "Joystick #" + std::to_string(id + 1), ""});
         }
     return out;
 }

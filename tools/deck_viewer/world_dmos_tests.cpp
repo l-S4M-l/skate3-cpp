@@ -66,6 +66,21 @@ int main() {
             const auto shifted = world_dmos::centre_of({1.f, 0.f, 0.f}, {0.f, 0.f, 3.f}, 20.f);
             expect(shifted[0] == 1.f && shifted[2] == 20.f, "centre moved 20 m along the velocity");
         }
+        { // ==== contests ==== a challenge's Save clears its ground and gives it back; Reset puts a moved prop back
+            std::vector<world_dmos::Locator> l{at(1, 0, 1), at(2, 0, 2), at(50, 0, 3)};
+            l[0].live = l[2].live = true;
+            const auto inside = [](const std::array<float, 3>& p) { return p[0] < 10.f; };
+            auto moved = l[0].rows;
+            moved[3][0] = 5.f; // the skater pushed it
+            const auto rows = [&](const world_dmos::Locator& x) { return x.id == 1 ? moved : x.rows; };
+            expect(world_dmos::run_operation(l, 2, inside, rows) == std::vector<std::uint64_t>{1}, "the live prop in the volume goes, the one outside stays");
+            expect(world_dmos::evaluate(std::span<const world_dmos::Locator>(l), centre, c, false, 1, no_objects).spawn.empty(), "nothing comes back while the challenge runs");
+            world_dmos::run_operation(l, 1, inside, rows); // the next round
+            world_dmos::undo_operations(l);
+            expect(l[0].rows[3][0] == 5.f && world_dmos::evaluate(std::span<const world_dmos::Locator>(l), centre, c, false, 1, no_objects).spawn.size() == 2, "over: back where they were");
+            world_dmos::run_operation(l, 0, inside, rows);
+            expect(l[0].rows[3][0] == 1.f && !l[0].disabled, "Reset: back where the stream had it, and shown");
+        }
         std::puts("world DMO census: ok");
         return 0;
     } catch (const std::exception& e) {

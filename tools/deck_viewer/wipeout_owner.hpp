@@ -524,6 +524,7 @@ struct Processed {
     Frame effective_192 = rf::kIdentity; // the previous skeleton root, X/Z negated under 2476 bit 2
     std::array<float, 2> wipeout_control_2824{}, wipeout_gesture_2916{};
     float collision_scalar_2924{};       // ==== surfaces ==== REF Collision28 (82DB8120's water height); 0 with --host-surfaces
+    V walking_velocity_944{};            // the completed on-foot tick's walking velocity, read under 2488 bit 21
     V living_world_push_1520{};          // Processed+0x5F0: the takedown's unit direction (Actor ExternalPlayerImpulse), read under 2468 bit 2
     std::int32_t jump_fix_frames{};      // Player1308
     wo::RequestInput request_input() const { return {flags_2468, flags_2476, flags_2480, flags_2484, up_544[1], category_2512}; }
@@ -793,7 +794,10 @@ inline void enter(Owner& o, EnterContext& c) {
     set_angular_root(o, a, 0.5f);
     set_linear_root(o, a, 0.f);
     auto sk = read_skeleton(a);
-    // HOST: Processed2488 bit 21 / 944 (external impulse) and the 1792 interaction probe have no producer in the viewer.
+    // 82D3B748..B768: a bail out of the on-foot state starts within 2 m/s of the walking velocity, so the speed of a step up a ledge
+    // (up to the full running speed, straight up) does not throw the body.
+    if ((p.flags_2488 & 0x0020'0000u) != 0u) wo::body::blend_velocity(sk, p.walking_velocity_944);
+    // HOST: the 1792 interaction probe (Processed1856 / 1880, the AI skaters' input) has no producer in the viewer.
     // 82D3B7CC..82D3B830: Processed2468 bit 2, a living-world takedown (TakeDownTargetableSuccess -> Actor sub_82592390: Actor+0x770
     // bit 30 and the unit vector pedestrian -> skater -> AnimOutPhysIn+0x2900 / +0x28F0 -> ProcessAnimOut 82DB5C50): part 12
     // (PART_SPINE2) is displaced by that direction x physics_wipeout LivingWorldPushForce (0.01). Its producer is the zombie

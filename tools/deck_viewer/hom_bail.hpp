@@ -110,6 +110,7 @@ public:
         if (wiping) in_wipeout(f); else outside(f);
     }
     bool wiping() const { return wiping_; }
+    float seconds() const { return static_cast<float>(overall_frames_) * kDt; } // the whole bail so far, its run-up included
     // 82DAF1D8's end (RECOVERED): a bone reaching damage level 4 (break) this tick holds +2036 at 30 ticks, else it counts down; while
     // it runs the output's +200 is 1.0 (the camera's IsBrokenBoneSlowMo with the input word's bit 4, Skate 2 port publication.rs), and
     // +208 = the bones broken this tick. Call once per wipeout tick with the bone damage levels (assets::BailDamage).

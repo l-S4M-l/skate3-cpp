@@ -38,6 +38,7 @@
 #include <psapi.h>
 #include <share.h>
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <condition_variable>
 #include <mutex>
@@ -656,7 +657,9 @@ struct DebugViewer::Impl {
                 bool r = false;
                 std::exception_ptr e;
                 try { r = j(); } catch (...) { e = std::current_exception(); }
-                { const std::lock_guard lock(m); result = r; error = e; busy = false; }
+                // (a job submitted while this one ran keeps the worker busy: wait() must not return while it draws. It was set
+                // false here, so after one draw launched without a join the host's joins stopped waiting: 2026-12-07)
+                { const std::lock_guard lock(m); result = r; error = e; busy = static_cast<bool>(job); }
                 finished.notify_all();
             }
         }
@@ -690,7 +693,18 @@ struct DebugViewer::Impl {
     // One draw in flight at a time, process-wide (viewers can share a renderer: the loading screen's, then the game's): joining
     // waits for it whichever viewer launched it. Only the host thread launches and joins.
     static Impl*& in_flight() { static Impl* owner = nullptr; return owner; }
+    // The thread that launches the draws (the host's). A join from any other thread is ignored: it took the draw in flight from
+    // the host, whose next frame then went on (posed vertices, the draw's inputs, the next draw queued) while the render thread
+    // still drew, and every later join stopped waiting: the Swap Skater hover's device lost (2026-12-07, user: "hovering over a
+    // saved skater in swap skater after saving another crashes the game"; the picker's read called load_character_swap, which
+    // joined, on its worker since 2026-11-19).
+    static std::atomic<std::thread::id>& host_thread() { static std::atomic<std::thread::id> id{}; return id; }
     static void join_render() {
+        if (const auto host = host_thread().load(); host != std::thread::id{} && host != std::this_thread::get_id()) {
+            static std::atomic<int> told{0};
+            if (told++ < 3) std::cout << "RENDER_THREAD a join from another thread is ignored (only the host thread joins its draws)\n";
+            return;
+        }
         Impl* owner = std::exchange(in_flight(), nullptr);
         if (!owner) return;
         owner->draw_in_flight = false;
@@ -720,7 +734,14 @@ struct DebugViewer::Impl {
         draw_params.board_vertex_changes = draw_board_changes;
         draw_in_flight = true;
         in_flight() = this;
-        render_worker->submit([this] { return renderer->draw_frame(draw_params, nullptr); });
+        host_thread() = std::this_thread::get_id();
+        // HOST diagnostic SKATE3_RENDER_THREAD_DELAY_MS=N: each draw waits N ms first (a slow GPU frame: widens any host / render
+        // thread overlap, the check of the Swap Skater device lost)
+        static const int delay_ms = [] { char* v = nullptr; std::size_t n = 0; int ms = 0; if (_dupenv_s(&v, &n, "SKATE3_RENDER_THREAD_DELAY_MS") == 0 && v) ms = std::atoi(v); std::free(v); return std::clamp(ms, 0, 200); }();
+        render_worker->submit([this] {
+            if (delay_ms) std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms));
+            return renderer->draw_frame(draw_params, nullptr);
+        });
     }
     void wait_collision_readers() { if (collision_readers.empty()) return; for (auto& w : collision_readers) w(); collision_readers.clear(); }
     // posed_board ranges [first, count) written since the renderer last took them (FrameParams::board_vertex_changes); all of it
@@ -731,6 +752,7 @@ struct DebugViewer::Impl {
     float character_hand_curl{};
     std::array<float,2> board_steering{};
     float board_wobble_tilt=0.f,board_wobble_squish=0.f;
+    bool board_at_rest=false; // set_board_at_rest: the trucks as built (a held board)
     std::size_t board_vertex_count = 0;
     std::optional<RetailShadowData> retail_shadows;
     DebugDraw debug;
@@ -787,6 +809,70 @@ struct DebugViewer::Impl {
     // ==== cheat codes ==== zombie mode's grade (set_zombie_look): post_fx / colour_matrix_zombiemode (near, far), when the database has it
     std::optional<std::array<ColourInputs, 2>> zombie_colour;
     bool zombie_look = false, zombie_look_logged = false;
+    // ==== Hall of Meat ==== (set_hom_bail) post_fx / colour_matrix_hall_of_meat (near, far) and hom_slomo_effect's f_Hom_Params /
+    // f_Hom_Vig_Params, when the database has them
+    std::optional<HomBail> hom_bail;
+    std::optional<std::array<ColourInputs, 2>> hom_colour;
+    std::array<std::array<float, 4>, 2> hom_uber{};
+    // the bones x-ray (set_hom_skeleton): the bones' model, each of its joints' index in the shown character, and this frame's triangles
+    std::shared_ptr<const assets::SkaterModel> hom_skeleton;
+    std::uint32_t hom_skeleton_texture = ~0u;
+    std::vector<std::string> hom_joints_of; // the character joints hom_joint_map was made for
+    std::vector<std::int32_t> hom_joint_map;
+    std::vector<assets::SkateVertex> hom_skinned;
+    std::vector<BoneVertex> hom_bone_vertices;
+    std::vector<std::uint32_t> hom_bone_indices;
+    void pose_hom_bones() {
+        hom_bone_vertices.clear();
+        hom_bone_indices.clear();
+        if (!hom_bail || !hom_skeleton || !character || !character->skin || character_poses.empty()) return;
+        const auto& bones = *hom_skeleton;
+        const auto& live = character->skin->joint_names;
+        const auto& poses = character_poses;
+        if (hom_joint_map.size() != bones.skin->joint_names.size() || hom_joints_of != live) {
+            hom_joints_of = live;
+            const auto find = [&](const std::string& name) {
+                const auto at = std::find_if(live.begin(), live.end(), [&](const std::string& n) { return _stricmp(n.c_str(), name.c_str()) == 0; });
+                return at == live.end() ? -1 : static_cast<std::int32_t>(at - live.begin());
+            };
+            hom_joint_map.assign(bones.skin->joint_names.size(), -1);
+            std::size_t missing = 0;
+            float bind_difference = 0.f; // the bones and the skater are parts of one rig: 0
+            for (std::size_t j = 0; j < hom_joint_map.size(); ++j) {
+                for (std::int32_t k = static_cast<std::int32_t>(j); k >= 0 && hom_joint_map[j] < 0; k = bones.skin->joint_parents[static_cast<std::size_t>(k)])
+                    hom_joint_map[j] = find(bones.skin->joint_names[static_cast<std::size_t>(k)]); // else its nearest ancestor's
+                if (hom_joint_map[j] < 0) { ++missing; hom_joint_map[j] = std::max(0, find("Hips")); }
+                else if (const auto at = static_cast<std::size_t>(hom_joint_map[j]); at < character->skin->inverse_bind.size() && live[at] == bones.skin->joint_names[j])
+                    for (std::size_t i = 0; i < 16; ++i) bind_difference = std::max(bind_difference, std::abs(character->skin->inverse_bind[at][i] - bones.skin->inverse_bind[j][i]));
+            }
+            std::cout << "HOM bones x-ray: " << hom_joint_map.size() << " joints, " << missing << " not on this skater, bind difference " << bind_difference << '\n';
+        }
+        std::vector<Mat4> joints(hom_joint_map.size());
+        for (std::size_t j = 0; j < joints.size(); ++j) {
+            const auto at = static_cast<std::size_t>(hom_joint_map[j]);
+            if (at >= poses.size()) return;
+            joints[j] = poses[at];
+        }
+        hom_skinned.resize(bones.vertices.size());
+        skin_character_vertices_into(bones, joints, hom_skinned);
+        const auto colour_of = [&](std::uint32_t material) -> const std::optional<std::array<float, 3>>* {
+            return material - 1 < hom_bail->bones.size() && hom_bail->bones[material - 1] ? &hom_bail->bones[material - 1] : nullptr;
+        };
+        for (std::size_t i = 0; i + 2 < bones.indices.size(); i += 3)
+            if (colour_of(bones.vertices[bones.indices[i]].material))
+                hom_bone_indices.insert(hom_bone_indices.end(), bones.indices.begin() + static_cast<std::ptrdiff_t>(i), bones.indices.begin() + static_cast<std::ptrdiff_t>(i + 3));
+        if (hom_bone_indices.empty()) return;
+        hom_bone_vertices.resize(hom_skinned.size());
+        for (std::size_t i = 0; i < hom_skinned.size(); ++i) {
+            const auto& v = hom_skinned[i];
+            float bz;
+            std::memcpy(&bz, v.tangent_frame, sizeof bz);
+            const Vec3 n = cross({v.normal[0], v.normal[1], v.normal[2]}, {v.decal_uv[0], v.decal_uv[1], bz}); // native frames: T x B
+            const auto* c = colour_of(v.material);
+            const auto rgb = c ? **c : std::array<float, 3>{};
+            hom_bone_vertices[i] = {{v.position[0], v.position[1], v.position[2]}, {n.x, n.y, n.z}, {v.uv[0], v.uv[1]}, {rgb[0], rgb[1], rgb[2]}};
+        }
+    }
     // ApplyFX_NEW 0x827F13D8 (the port's re-expression; see load_park_postfx): contrast c, midpoint m, saturation s, add b, modulate k.
     static void apply_fx(float c, float m, float s, std::array<float, 4> b, std::array<float, 4> k, std::array<float, 4>* rows) {
         const float sat[3][3] = {{0.3f + 0.7f * s, 0.6f * (1.f - s), 0.1f * (1.f - s)},
@@ -816,6 +902,10 @@ struct DebugViewer::Impl {
     // The stream focus: the host's override (--fixed-camera / --stream-path start), else the skater, else the followed body, else the
     // camera. The texture stream and the map's Pres cell residency (FrameParams::stream_focus, the proxy world) share it.
     std::array<float, 3> stream_focus_point() const {
+        if (replay_stream_focus) {
+            const auto& eye = (*replay_stream_focus)[0];
+            return {eye.x, eye.y, eye.z};
+        }
         std::array<float, 3> f{camera.position.x, camera.position.y, camera.position.z};
         if (stream_focus_override) f = *stream_focus_override;
         else if (const BodyTransform* b = body(options.skater_body_id)) f = {b->position[0], b->position[1], b->position[2]};
@@ -827,9 +917,14 @@ struct DebugViewer::Impl {
         const std::array<float, 3> f = stream_focus_point();
         // A teleport (TU3 StateLoading::DoTeleport 82706F50 -> the blocking load sub_828A3708): the focus jumped further than one cell
         // in a frame; wait for the new cells instead of showing the low-resolution copies (HOST threshold: one 100 m cell).
-        const bool jump = stream_last_focus && std::hypot(f[0] - (*stream_last_focus)[0], f[2] - (*stream_last_focus)[1]) > 100.f;
-        stream_last_focus = std::array<float, 2>{f[0], f[2]};
-        world_textures->set_focus(f[0], f[2]);
+        const bool jump = !replay_stream_focus && stream_last_focus &&
+            std::hypot(f[0] - (*stream_last_focus)[0], f[2] - (*stream_last_focus)[1]) > 100.f;
+        std::optional<std::array<float, 2>> skater;
+        if (replay_stream_focus) {
+            const auto& at = (*replay_stream_focus)[1];
+            skater = std::array<float, 2>{at.x, at.z};
+        } else stream_last_focus = std::array<float, 2>{f[0], f[2]};
+        world_textures->set_focus(f[0], f[2], skater);
         const auto began = std::chrono::steady_clock::now();
         const auto changes = jump ? world_textures->load_focus_blocking(std::chrono::milliseconds(3000)) : world_textures->poll();
         if (changes.empty()) return;
@@ -840,7 +935,9 @@ struct DebugViewer::Impl {
         }
         if (jump) renderer->flush_streamed_textures();
         const auto st = world_textures->stats();
-        std::cout << "STREAM_TEX frame " << presented << " focus " << f[0] << ',' << f[2] << " cell " << st.focus_cell << " +" << in << " -" << out
+        std::cout << "STREAM_TEX frame " << presented << " focus " << f[0] << ',' << f[2];
+        if (skater) std::cout << " replay_skater " << (*skater)[0] << ',' << (*skater)[1];
+        std::cout << " cell " << st.focus_cell << " +" << in << " -" << out
                   << " cells " << st.loaded_cells << '/' << st.wanted_cells << " pending " << st.pending_loads << " streamed_mb " << (st.streamed_bytes >> 20)
                   << " cell_ms " << st.last_cell_ms << (jump ? " teleport_ms " + std::to_string(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()) : std::string())
                   << '\n';
@@ -891,6 +988,8 @@ struct DebugViewer::Impl {
     std::optional<assets::WorldSky> native_sky; // the world row's sky read from the game data (native districts)
     std::string district_cache_identity; // the loaded district's source (stream archive / package: path, size, time) for the load caches
     std::optional<std::array<float, 3>> stream_focus_override;
+    std::optional<std::array<Vec3, 2>> replay_stream_focus;
+    std::vector<std::uint8_t> replay_resident_cells;
     std::optional<std::array<float, 2>> stream_last_focus;
     std::FILE* frame_times = nullptr; // SKATE3_FRAME_TIMES=<csv>: one line per presented frame (frame interval, stream uploads)
     std::chrono::steady_clock::time_point frame_times_last{};
@@ -2276,6 +2375,7 @@ struct DebugViewer::Impl {
         auto& pp = params.park_postfx;
         pp = {};
         zombie_colour.reset();
+        hom_colour.reset();
         char fast_uber[4]{};
         if (GetEnvironmentVariableA("SKATE3_FAST_UBER", fast_uber, sizeof fast_uber) && fast_uber[0] && fast_uber[0] != '0') { // HOST A / B: set 21 everywhere
             std::cout << "PARK_POSTFX off: SKATE3_FAST_UBER (comparison)\n";
@@ -2316,6 +2416,20 @@ struct DebugViewer::Impl {
                     {read(zombie, 0xF7B10B6E4ABB612Cull, 1)[0], read(zombie, 0xAB5872D5385F99B2ull, 1)[0], read(zombie, 0xAB72F15930ED87F1ull, 1)[0],
                      read(zombie, 0x81713A2D07544613ull, 3), read(zombie, 0x671BA9AB8E163C3Bull, 3)}}};
             } catch (const std::exception&) { zombie_colour.reset(); }
+            // ==== Hall of Meat ==== (VisualFX_Animation 0x827F5450, RECOVERED: research/HOM_BAIL_VISUALS.md). Retail: multiply
+            // (1, 1, 1.2), contrast 1, no add. The saturation is not the collection's 0.5 but the slow motion's, which only ever moves
+            // off 1 in Air.MegaParkAirBugFix's game-time slow motion; that ends as the bail's camera begins, so it stays 1.
+            const auto* hom = db.find_collection("post_fx", "colour_matrix_hall_of_meat");
+            if (const auto* slomo = db.find_collection("post_fx", "hom_slomo_effect"); hom && slomo) try {
+                hom_colour = std::array<ColourInputs, 2>{{
+                    {read(hom, 0x297A6D21445AE451ull, 1)[0], read(hom, 0xF50A2257B30758CAull, 1)[0], 1.f,
+                     read(hom, 0x04394C39632A1F2Dull, 3), read(hom, 0x5F75DF46F653CE96ull, 3)},
+                    {read(hom, 0xF7B10B6E4ABB612Cull, 1)[0], read(hom, 0xAB5872D5385F99B2ull, 1)[0], 1.f,
+                     read(hom, 0x81713A2D07544613ull, 3), read(hom, 0x671BA9AB8E163C3Bull, 3)}}};
+                hom_uber[0] = {1.f, read(slomo, 0xC32276E6BCA1684Cull, 1)[0], read(slomo, 0xF5769EB3FD15A4AFull, 1)[0], read(slomo, 0xF89A4B81C61AC6CBull, 1)[0]};
+                const auto edge = read(slomo, 0xCACFCE165EDACE5Bull, 3);
+                hom_uber[1] = {edge[0], edge[1], edge[2], read(slomo, 0x455DC39701EFE688ull, 1)[0]};
+            } catch (const std::exception&) { hom_colour.reset(); }
             apply_fx(colour_defaults[0].c, colour_defaults[0].m, colour_defaults[0].s, colour_defaults[0].b, colour_defaults[0].k, &v[7]);
             std::array<float, 4> far_rows[3];
             apply_fx(colour_defaults[1].c, colour_defaults[1].m, colour_defaults[1].s, colour_defaults[1].b, colour_defaults[1].k, far_rows);
@@ -2616,6 +2730,10 @@ struct DebugViewer::Impl {
             params.ribbon_batches = merged_ribbon_batches;
         }
         params.park_gizmo = park_gizmo;
+        pose_hom_bones(); // ==== Hall of Meat ====
+        params.bones = hom_bone_vertices;
+        params.bone_indices = hom_bone_indices;
+        params.bone_texture = hom_skeleton_texture;
         params.ribbon_splines = ribbon_splines;
         params.park_labels = park_labels;
         params.screen_blur = screen_blur;
@@ -2627,7 +2745,12 @@ struct DebugViewer::Impl {
             params.has_stream_focus = true;
             params.stream_focus = {f[0], f[1], f[2]};
             params.resident_cells = {};
-            if (map_residency.active() && options.proxy_world) {
+            if (map_residency.active() && options.proxy_world && replay_stream_focus) {
+                // The geometry is already in memory. Apply both replay areas immediately even when scrubbing or cutting.
+                render::residency_wanted_cells(map_residency, params.stream_focus, map_residency.reach,
+                                               replay_resident_cells, (*replay_stream_focus)[1]);
+                params.resident_cells = replay_resident_cells;
+            } else if (map_residency.active() && options.proxy_world) {
                 const bool was_pending = cell_pump.pending > 0 || cell_pump.requests > 0;
                 render::pump_cells(map_residency, params.stream_focus, cell_pump);
                 params.resident_cells = cell_pump.pres;
@@ -2757,7 +2880,7 @@ struct DebugViewer::Impl {
                     }
                     poses = board_skin_poses(*rigid_board->board_rig, poses, options.board_truck_frames,
                                             options.board_truck_rest_height, board_steering,
-                                            board_wobble_tilt, board_wobble_squish);
+                                            board_wobble_tilt, board_wobble_squish, board_at_rest);
                 }
                 else for(std::size_t i=0;i<7;++i) poses[i]=multiply(poses[i],options.board_inverse_rest[i]);
                 // ==== cheat codes ==== hoverboards (mcfly): TU3's pose pass 0x8278E270 sets the local scale of Truck_Front and
@@ -3028,7 +3151,27 @@ struct DebugViewer::Impl {
         // ==== cheat codes ==== zombie mode's picture (set_zombie_look): the Replay Editor's pass list with the zombie grade's rows,
         // near (7..9) and far (10..12), in place of the default grade's. Not over a skater photo or the Replay Editor's own look,
         // and not while the Kill It grade runs (VisualFX_Animation 0x827F5450 tests Kill It before the zombie bit).
-        if (zombie_look && !photo_frame && !photo_params && params.killed_it_mix <= 0.f) {
+        // ==== Hall of Meat ==== the bail's picture (set_hom_bail): the same pass list (post-effect set 0x193E) with the grade's rows blended
+        // in from the default ones by the effect, the edge pinch and the red edge flash. 0x193E replaces the zombie set.
+        const bool hom_picture = hom_bail && hom_colour && params.park_postfx.loaded && !photo_frame && params.killed_it_mix <= 0.f;
+        if (hom_picture) {
+            auto& q = photo_params ? *photo_params : photo_params.emplace(params); // a copy: `params` persists
+            q.ice_postfx = true;
+            for (std::size_t side = 0; side < 2; ++side) {
+                const auto& in = (*hom_colour)[side];
+                std::array<float, 4> rows[3];
+                apply_fx(in.c, in.m, in.s, in.b, in.k, rows);
+                for (std::size_t r = 0; r < 3; ++r)
+                    for (std::size_t i = 0; i < 4; ++i) {
+                        float& v = q.park_postfx.visualfx[7 + 3 * side + r][i];
+                        v += (rows[r][i] - v) * hom_bail->effect;
+                    }
+            }
+            q.park_postfx.uber[0] = hom_uber[0];
+            q.park_postfx.uber[0][3] += hom_bail->flash;
+            q.park_postfx.uber[1] = hom_uber[1];
+        }
+        if (zombie_look && !hom_picture && !photo_frame && !photo_params && params.killed_it_mix <= 0.f) {
             if (zombie_colour && params.park_postfx.loaded) {
                 auto& q = photo_params.emplace(params); // a copy: `params` persists
                 q.ice_postfx = true;
@@ -3283,6 +3426,7 @@ void DebugViewer::follow(std::optional<std::uint32_t> id) {
     if (id) impl_->last_follow_id = id;
 }
 void DebugViewer::set_stream_focus(std::optional<std::array<float, 3>> focus) { impl_->stream_focus_override = focus; }
+void DebugViewer::set_replay_stream_focus(std::optional<std::array<Vec3, 2>> points) { impl_->replay_stream_focus = points; }
 void DebugViewer::set_gameplay_camera(const render::FreeFlyCamera& camera) {
     impl_->gameplay_camera = camera; impl_->host_gameplay_camera = true; impl_->gameplay_camera_previous.reset();
 }
@@ -3290,6 +3434,7 @@ void DebugViewer::set_gameplay_camera_previous(const render::FreeFlyCamera& came
 void DebugViewer::set_follow_speed(float speed) { impl_->follow_speed = std::max(0.f, speed); }
 void DebugViewer::set_board_steering(std::array<float,2> radians) { impl_->board_steering=radians; }
 void DebugViewer::set_board_wobble(float tilt,float squish) { impl_->board_wobble_tilt=tilt;impl_->board_wobble_squish=squish; }
+void DebugViewer::set_board_at_rest(bool at_rest) { impl_->board_at_rest=at_rest; }
 std::vector<std::string> DebugViewer::character_joint_names() const { return impl_->character ? impl_->character->skin->joint_names : std::vector<std::string>{}; }
 std::vector<std::int32_t> DebugViewer::character_joint_parents() const { return impl_->character ? impl_->character->skin->joint_parents : std::vector<std::int32_t>{}; }
 std::vector<Mat4> DebugViewer::character_joint_inverse_bind() const {
@@ -3344,7 +3489,9 @@ bool DebugViewer::replace_character(assets::SkaterModel character, std::vector<a
 }
 DebugViewer::CharacterSwap DebugViewer::load_character_swap(const std::filesystem::path& character, const std::optional<std::filesystem::path>& board,
                                                             const std::optional<std::filesystem::path>& material_maps,
-                                                            const std::optional<std::filesystem::path>& native_maps) const { impl_->join_render();
+                                                            const std::optional<std::filesystem::path>& native_maps) const {
+    // ==== render thread ==== no join: this runs on the pickers' worker threads (Free Play / Swap Skater / Call Skater, Party Play)
+    // and reads files alone (load_bundles: any thread); joining from there broke the host's draw order (join_render)
     const auto& o = impl_->options;
     auto b = load_bundles(board, character, material_maps, native_maps, o.world_textures && !model_textures_rgba(), o.game_big_dir);
     if (!b.character) throw std::runtime_error("no character read from " + character.string());
@@ -3471,6 +3618,13 @@ void DebugViewer::set_photo_frame(std::optional<PhotoFrame> photo) { impl_->phot
 void DebugViewer::set_replay_look(std::optional<ReplayLook> look) { impl_->replay_look = std::move(look); } // ==== replay-camera-menu ====
 void DebugViewer::set_cameraman(bool on) { impl_->cameraman = on; } // ==== cameraman ====
 void DebugViewer::set_zombie_look(bool on) { impl_->zombie_look = on; } // ==== cheat codes ====
+void DebugViewer::set_hom_bail(std::optional<HomBail> bail) { impl_->hom_bail = std::move(bail); } // ==== Hall of Meat ====
+void DebugViewer::set_hom_skeleton(std::shared_ptr<const assets::SkaterModel> model, std::uint32_t texture) {
+    if (model && (!model->skin || !model->native_frames)) throw std::invalid_argument("Hall of Meat bones without a native skin");
+    impl_->hom_skeleton = std::move(model);
+    impl_->hom_skeleton_texture = texture;
+    impl_->hom_joint_map.clear();
+}
 void DebugViewer::set_presentation_held(bool held) { impl_->presentation_held = held; }
 float DebugViewer::render_aspect() const { impl_->join_render();
     const auto e = impl_->renderer->render_extent();

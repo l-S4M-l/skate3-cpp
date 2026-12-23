@@ -30,7 +30,7 @@ layout(set = 0, binding = 6) uniform sampler shadow_point_sampler;   // TU3 8307
 layout(set = 0, binding = 7) uniform sampler shadow_border_sampler;  // TU3 8307E024: linear, BORDER, black border (RECOVERED; alpha I)
 layout(set = 0, binding = 8) uniform texture2D board_occlusion;      // globaltextures.rx2 board_occlusion.Texture
 layout(set = 0, binding = 9) uniform sampler board_sampler;          // bilinear clamp (INFERRED)
-layout(set = 0, binding = 10, std140) uniform ShadowFrame {
+layout(set = 1, binding = 0, std140) uniform ShadowFrame { // set 1: the frame block alone (vk_renderer.cpp ==== texture limits ====)
     vec4 csm_row0[3];   // CSM_Mat_Row0[0..2]: cascade-0 x row, cascade 1/2 (scale.xy, offset.xy)
     vec4 csm_row1;      // CSM_Mat_Row1: cascade-0 y row
     vec4 csm_row2;      // CSM_Mat_Row2: height-ramp depth row
@@ -101,6 +101,7 @@ layout(location = 9) in vec3 native_t;
 layout(location = 10) in vec3 native_b;
 layout(location = 11) in vec2 native_uv2;
 layout(location = 12) in vec2 tree_noise_uv; // treeanimate_defaultVS o2 (map.vert; visual_material_flags::tree_animate)
+layout(location = 13) in vec2 decal2_uv; // decal2environment_defaultVS o5.zw's coordinate (map.vert; visual_material_flags::decal2_uv)
 layout(location = 0) out vec4 out_colour;
 
 const uint VIEW_LIT = 0u, VIEW_ALBEDO = 1u, VIEW_LIGHTMAP = 2u, VIEW_MATERIAL = 3u, VIEW_DECAL = 4u;
@@ -320,6 +321,9 @@ void main() {
         inputs[3]=vec4(native_b,uintBitsToFloat(s3_world_word(m3.w,material,21)));
         inputs[4]=vec4(world_position,uintBitsToFloat(s3_world_word(m3.w,material,23)));inputs[5]=vec4(0,0,0,1);inputs[6]=vec4(0,0,0,1);
         if((m2.w&2u)!=0u)inputs[5]=vec4(decal_uv.x,1.0-decal_uv.y,0,0);
+        // decal2environment_defaultVS (RECOVERED, translated listing): o5 = (TEXCOORD0.zw, TEXCOORD3.y, TEXCOORD3.x), the PS samples
+        // i_decal2 at r5.wz (research/WORLD_MATERIALS_DECAL2.md); visual_material_flags::decal2_uv without colorize
+        if((m2.w&(4194304u|512u))==4194304u)inputs[5].zw=vec2(1.0-decal2_uv.y,decal2_uv.x);
         if((m2.w&128u)!=0u)inputs[1]=vec4(world_position,0);
         // Tree families: fog off; treeanimate o2 (the noise uv) from map.vert's sway when the material has its inputs (flag 4096,
         // research/TREE_ANIMATION.md), else the frozen bridge (o2 = uv: the sway at time 0).

@@ -71,7 +71,8 @@ the map.
 1. `skate3_mission_dmo_check ... <challenge id>`: what retail places and whether it resolves.
 2. Nothing else is needed for resolved rows: the viewer spawns them when that challenge is active.
 3. For unresolved models (the three names above), find the model in the static recipe / `dmo_models` in db.big and extend the lookup.
-4. Contest / round props (`street_*_props_r2` style groups) need round scoping (`DMO.RunDMOOperations`), not done.
+4. Contest / round props (`street_*_props_r2` style groups) are challenge hulls the graph loads and unloads per round (done);
+   `DMO.RunDMOOperations` is something else, section 9.
 
 ## 7. Update (same day): load / unload timing and physics
 
@@ -114,3 +115,21 @@ benches / bins along any route are missing in the open world, with or without a 
 database, so the mission assets stay loaded and a knocked prop most likely stays where it fell. The port matches: a retry keeps the same
 challenge id, so the props are not respawned. Open: whether the LW persistence table (`AddLocatorToPersistence 82C50BC0`,
 `RecreateStreamedLocators 82C4F978`) brings a knocked mission prop back moved at the next accept; the port respawns it at its authored spot.
+
+## 9. DMO operations: the open world's props make room (2026-12-22, RECOVERED)
+
+`cChallengeDMOManager` does not place anything itself. A challenge's global data holds an array of 24-byte operations (field
+`0x915C7BF8B06D5A58`: u32 type at +0, trigger volume id at +16); 97 of 495 challenges have some: 14 Reset (0), 16 Clear (1), 76 Save (2).
+
+* **When**: `RunDMOOperations` 8255EBE0 at the accept (OnChallengeAccept 8255FA18, every challenge type), at each contest round's set-up (native
+  8283B7D0), and on a restart when the local data's Bool `0x53688086474E81EB` is set (8255E9E0 -> 8255EA68).
+* **What**: every live object in the volume is removed (LWDynamicObjectMan slot 13, 82C58FA8). Then its locators (LWDynamicObjectLocatorMan
+  8232319C): Reset -> back to the stream's transform (82C511E0), they spawn again there; Clear and Save -> disabled (82C51540), the ground stays
+  empty. Save writes their state down first (8255F040), once per challenge. A locator is in when its present or its authored origin is.
+* **After it** the challenge's own props are added (82C4EFF0), so they are never cleared.
+* **The end** (CompleteChallenge 8255E968 -> 8255EEB8): saved locators where they were, cleared ones enabled.
+
+Port: `world_dmos::run_operation` / `undo_operations` (test `world_dmos_census`), asked for by `ChallengeBridge::run_dmo_operations`, applied in
+main.cpp just before the challenge's hulls. This corrects section 7: a retry replays the operations for the challenges with that flag.
+Missing: the props the PLAYER dropped in such a volume stay (TU3 hides them until the challenge is over). The port's drop list is what gets saved,
+so hiding needs a parked state there first.
