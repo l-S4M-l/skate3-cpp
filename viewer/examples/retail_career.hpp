@@ -202,6 +202,7 @@ public:
     }
     void load_discovery(bool allowed, const std::vector<std::uint64_t>& keys) { discovery_allowed_ = discovery_allowed_ || allowed; discovered_.insert(keys.begin(), keys.end()); }
     bool discovery_flag() const { return discovery_allowed_; }
+    bool take_spot_found() { return std::exchange(spot_found_, false); } // the player has just skated into a new one
     const std::set<std::uint64_t>& discovered_keys() const { return discovered_; }
     // ---- the popups a progression graph waits on (Popup.ShowYesNoPopup -> cMsgHUDYes / cMsgHUDNo; Notifications101.Show101 ->
     // cMsgHUDComplete). With `interactive_popups` the game shows them and reports the answer; without (hidden / scripted runs,
@@ -270,7 +271,7 @@ public:
         h.snapshot = [this] { return snapshot(); };
         h.discovery_allowed = [this] { return discovery_allowed(); };
         h.discovered = [this](std::string_view id) { return discovered(id); };
-        h.discover = [this](std::string_view id) { discover(id); };
+        h.discover = [this](std::string_view id) { discover(id); spot_found_ = true; };
         return h;
     }
 
@@ -368,7 +369,7 @@ private:
     std::optional<std::string> auto_signup_;
     std::vector<std::string> events_, deferred_; // to show now / after the next reward screens
     bool rewards_due_ = false;
-    bool discovery_allowed_ = false;
+    bool discovery_allowed_ = false, spot_found_ = false;
     std::set<std::uint64_t> discovered_; // attrib_hash64(challenge name)
     std::vector<Popup> popups_;
     std::vector<bool> yes_no_answers_;

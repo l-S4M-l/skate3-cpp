@@ -22,6 +22,7 @@ struct HudCentralMessage {
     std::string text;            // localisation key, or "#literal"
     int colour = 0;
     std::string audio_hook = "kAUDIOHOOK_NONE"; // a hudcentral.kAUDIOHOOK_* name; the movie plays the matching FE sound
+    float drop = 0.f;            // the celebratory banner: so much further down
 };
 class HudCentralScreen final : public AptHost {
 public:

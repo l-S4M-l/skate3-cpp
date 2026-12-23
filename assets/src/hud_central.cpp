@@ -91,7 +91,7 @@ AptValue HudCentralScreen::invoke(const AptValue& object, std::string_view metho
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.HUDComponents") {
-        const auto data = [](const HudCentralMessage& m) { return AptValue::of(AptScript::make_array({AptValue::of(m.text), AptValue::of(m.colour), AptValue::of(0), AptValue::of(0)})); };
+        const auto data = [](const HudCentralMessage& m) { return AptValue::of(AptScript::make_array({AptValue::of(m.text), AptValue::of(m.colour), AptValue::of(0), AptValue::of(m.drop)})); };
         if (method == "Central_GetMessageData") return data(message_);
         if (method == "Central_GetModifiedMessageData") return data(modified_);
         if (method == "Central_GetTeamMessageData") return data(team_);

@@ -1947,3 +1947,10 @@ jam ones 0x83025D78).
 **What a contest round counts.** `Trick.GetNumTrickType(skater, eTrickType)` 8283C938 reads Scoring2 +0x1676, where `ScoreHolder::EndSequence` 82DA6538
 leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
 without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.
+
+**Spot Found.** The first time the player is inside an Own the Spot's `OTSTriggerBoundary` (8255BD38) the next update (8255BC28) shows ID_EVENT_SPOT_FOUND
+as the green banner with the default sound, 100 lower while the sign-up prompt is up.
+
+**Port.** `HudCentralScreen` (show, show_modified, show_team), `DpoHudScreen`, `LeaderboardHudScreen`; `Managers::update_race`; `ChallengeBridge::show_race`,
+`set_dpo`, `leaderboard_model`; `FinishedMetrics::trick_types`. HOST: a racer who is not in the world stands at the last split gone through; the leader's trail
+looks like the Follow the Leader's (TU3: its own record `trail_skatewith`).

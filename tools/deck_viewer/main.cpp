@@ -4045,7 +4045,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         bool timer_logged=false,timer_shot=false; // ==== missions ==== countdown diagnostics
         bool end_screen_lost=false;std::uint64_t central_failures=0; // ==== missions ==== failure presentation
         bool end_screen_opened=false;WORD end_screen_buttons=0; // ==== missions ==== end-of-challenge screen
-        bool graph_completed_challenge=false; // ==== career story ==== the retail graph completed the challenge itself (its own dialog, or none after an outro cutscene): the host's completion screen stays shut
         // ==== Killed It effect ==== frames since Effects.StartKilledItEffect (nullopt = off). RECOVERED: VisualFX_Animation 827F607C adds 1.0
         // per call (one per rendered frame) and lerps the FxMatrix to ApplyFX_NEW 827F13D8(contrast, 0.5, saturation, add x3, 1 x3) by
         // min(frames / count, 1); tKilledItEffect (challenge_local_data 5A3736171601C40C) = (saturation 0.2, add -0.4, contrast 1.5,
@@ -13663,6 +13662,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool yes_no=popup->yes_no;
                         menu->show_park_popup(popup->description,yes_no?std::vector<std::string>{"ID_COMMON_NO","ID_COMMON_YES"}:std::vector<std::string>{"ID_COMMON_CONTINUE"},0,
                             [yes_no](int choice){if(retail_career)retail_career->popup_closed(yes_no,choice==1);},popup->title.empty()?std::string("ID_COMMON_WARNING_TITLE"):popup->title);}
+                    if(retail_career->take_spot_found()&&menu&&menu->hud_central_screen()){ // 8255BC28: the green banner, lower while the sign-up prompt is up
+                        menu->hud_central_screen()->show({"ID_EVENT_SPOT_FOUND",2,"kAUDIOHOOK_DEFAULT",menu->mission_entry_model().view==assets::MissionEntryModel::View::nearby?100.f:0.f},false);
+                        central_hide_at=hud_clock+3.0;}
                     career_story_save_team(*retail_career);
                     career_story_save_discovery(*retail_career);
                     career_story_save_flags(*retail_career);
@@ -13726,12 +13728,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         career_story_store_high_score(name,value);}
                     if(const auto finished=challenge_bridge->take_finished()){ // Challenge.CompleteChallenge: 1 Owned, 2 Killed, 0 Abandoned
                         central_failures=mission_host->failures();
-                        if(*finished!=0){graph_continue_frames=2;graph_completed_challenge=true;}}
+                        if(*finished!=0)graph_continue_frames=2;}
                 }
-                const bool graph_running=challenge_bridge&&challenge_bridge->running();
-                if(graph_running)graph_completed_challenge=false; // (a new attempt)
+                const bool host_flow=!challenge_bridge; // (the retail graphs open their own end screens: here a message that is over is just that)
 #else
-                const bool graph_running=false;
+                const bool host_flow=true;
 #endif
                 if(menu&&menu->hud_central_screen()){auto* central=menu->hud_central_screen();
                     if(mission_host->presented_wins()!=central_completions){central_completions=mission_host->presented_wins();
@@ -13761,7 +13762,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         end_screen_opened=true;
                         if(menu->open_end_challenge({assets::EndMissionOption::ContinueRetry,assets::EndMissionOption::RetryQuit,assets::EndMissionOption::ChangeDifficulty},false,false))
                             std::cout<<"MISSION_END_SCREEN challengefailed_small opened (A Retry, B Quit, X Change Difficulty)"<<'\n';}
-                    if((central->showing()||(menu->killed_it_screen()&&menu->killed_it_screen()->showing())||(menu->owned_it_screen()&&menu->owned_it_screen()->showing()))&&hud_clock>=central_hide_at&&central_completions&&!end_screen_opened&&!end_screen_lost&&!graph_running&&!graph_completed_challenge){
+                    if((central->showing()||(menu->killed_it_screen()&&menu->killed_it_screen()->showing())||(menu->owned_it_screen()&&menu->owned_it_screen()->showing()))&&hud_clock>=central_hide_at&&central_completions&&!end_screen_opened&&!end_screen_lost&&host_flow){
                         // ==== missions ==== objectives_shared: OpenContinueRetryDialog after the challenge result. Slots as
                         // SetEndChallengeOption stored them: Continue_Retry, Retry_Quit, then Unknown for a Win / Kill (else
                         // ChangeDifficulty).
