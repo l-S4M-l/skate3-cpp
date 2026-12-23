@@ -3033,10 +3033,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         }
         if(!npc_tables.retail&&(!mission_inspect.empty()||skate3::io::exists(viewer::host::resolve_demo_asset(mission_bundle)))&&skate3::io::exists(mission_leader_model))lw_leader_model=mission_leader_model;
         // ==== career story ==== the challenges' competitors (contests, races, 1-Ups, the pro films): the riders the graph spawns
-        // are these pros (Competitors -> ai_characters -> characters_marquee recipe), so their models are loaded with the scene
-        // like the other leaders and start_rider takes the competitor's own slot. HOST limit: models cannot be added after the
-        // scene is made, so the launched challenge's first, then the district's challenges still to play (every one on the
-        // process's first scene), up to kOpponentModels characters; a competitor past that rides as a random skater as before.
+        // are these pros (Competitors -> ai_characters -> characters_marquee recipe). HOST: models cannot be added after the scene
+        // is made, so all of the district's (up to 20) load with it like the other leaders; start_rider takes the competitor's own slot.
         std::map<std::string,std::vector<std::filesystem::path>> mission_opponent_models; // lower-case challenge id -> its competitors' models by index (empty path: none)
         // ==== career story ==== the player's teammates ride a team challenge as themselves: teammate t is CAC slot t of the
         // profile (TeamData member t - 1), his model built from that record as Call Skater builds it (call_skater_model). They
@@ -3047,23 +3045,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         static bool team_picking=false;static std::vector<int> team_picks,team_choice;static std::string team_pick_id,team_choice_id;
         static WORD team_pick_buttons=0;static std::uint32_t team_pick_key=0;static int team_menu_index=0;
         if(npc_tables.retail&&!scene_picker&&options.game_big_dir){
-            constexpr std::size_t kOpponentModels=9;std::set<std::string> recipes;
-            const auto to_play=[&](const std::string& id){
-#if defined(SKATE3_HAS_CHALLENGE)
-                if(retail_career)return retail_career->available(id)&&!retail_career->completed(id);
-#endif
-                return true;};
-            for(int pass=0;pass<2;++pass)for(const auto& c:npc_tables.competitors){
-                const bool launched=!mission_inspect.empty()&&viewer::host::MissionHost::iequals(c.challenge,mission_inspect);
-                if((pass==0)!=launched)continue;
-                if(!launched&&(!viewer::host::MissionHost::iequals(c.district,npc_district)||!to_play(c.challenge)))continue;
+            std::map<std::string,std::optional<std::filesystem::path>> built;
+            for(const auto& c:npc_tables.competitors){
+                if(c.recipe.empty()||(!viewer::host::MissionHost::iequals(c.district,npc_district)&&!viewer::host::MissionHost::iequals(c.challenge,mission_inspect)))continue;
+                const auto [entry,first]=built.try_emplace(c.recipe);
+                if(first)entry->second=marquee_recipe_model(c.recipe,options.game_big_dir);
+                const auto& model=entry->second;
+                if(!model)continue;
                 auto& models=mission_opponent_models[viewer::host::MissionNpcTables::lower(c.challenge)];
                 if(models.size()<=c.index)models.resize(c.index+1);
-                if(c.recipe.empty()||(!recipes.contains(c.recipe)&&recipes.size()>=kOpponentModels))continue;
-                const auto model=marquee_recipe_model(c.recipe,options.game_big_dir);
-                if(!model)continue;
                 models[c.index]=*model;
-                if(recipes.insert(c.recipe).second&&*model!=lw_leader_model&&std::find(lw_other_leaders.begin(),lw_other_leaders.end(),*model)==lw_other_leaders.end()){
+                if(*model!=lw_leader_model&&std::find(lw_other_leaders.begin(),lw_other_leaders.end(),*model)==lw_other_leaders.end()){
                     lw_other_leaders.push_back(*model);
                     std::cout<<"MISSION_OPPONENT "<<c.challenge<<' '<<c.index+1<<": "<<c.ai_record<<" -> "<<c.recipe<<" ("<<model->filename().string()<<")\n";}
             }
@@ -9886,8 +9878,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(lw_system){ // ==== missions ==== the follow-the-leader leader (challenge_ai_lines.hpp)
                     const auto* active=mission_host->active_mission();
                     const bool follow=active&&active->follow_max_distance_meters.has_value();
-                    if(std::exchange(leader_accepts,mission_host->accepts())!=mission_host->accepts()&&!mission_host->restarted()){leader_lines.reset();leader_start_countdown=0.f;
-                        if(active&&options.game_big_dir)try{leader_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception& e){std::cout<<"MISSION_LEADER lines unavailable: "<<e.what()<<'\n';}
+                    if(std::exchange(leader_accepts,mission_host->accepts())!=mission_host->accepts()&&!mission_host->restarted()){leader_lines.reset();leader_start_countdown=0.f;lw_system->stop_leader();
+                        if(follow&&options.game_big_dir)try{leader_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception& e){std::cout<<"MISSION_LEADER lines unavailable: "<<e.what()<<'\n';}
                         if(leader_lines&&!leader_lines->route.empty()){
                             // ==== missions ==== the line tricks' scorable class / name from the user's TU3 image (default.xex + TU3)
                             if(leader_scorables.empty()&&session.retail_executable)leader_scorables=lw::load_scorables(*session.retail_executable);
@@ -9925,7 +9917,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 leader_start_countdown=*active->countdown_delay_seconds;lw_system->pin_leader();
                                 std::cout<<"MISSION_LEADER pinned during retail CountdownDelay "<<leader_start_countdown<<" s at simulation tick "<<lab.ticks()<<"; route playback waits for countdown expiry (INFERRED host timing)"<<'\n';}
                             std::cout<<"MISSION_LEADER "<<active->id<<' '<<(started?"spawned":"not spawned (no leader slot / skater bank)")<<" on "<<leader_lines->entry<<": "<<leader_lines->lines.paths.size()<<" paths, route serials "<<serials<<", "<<seconds<<" s"<<(leader_lines->route.size()<leader_lines->lines.paths.size()?" (PROVISIONAL: the chain covers "+std::to_string(leader_lines->route.size())+" of the paths; branches / several leaders not ported)":"")<<'\n';
-                        }else if(active){leader_lines.reset();std::cout<<"MISSION_LEADER "<<active->id<<": no challenge AI lines"<<'\n';}
+                        }else if(follow){leader_lines.reset();std::cout<<"MISSION_LEADER "<<active->id<<": no challenge AI lines"<<'\n';}
                     }
 #if defined(SKATE3_HAS_CHALLENGE)
                     if(follow&&leader_lines&&challenge_bridge&&challenge_bridge->running()){ // ==== career story ==== the graph puts him on his slot and holds him until its AI.StartPath

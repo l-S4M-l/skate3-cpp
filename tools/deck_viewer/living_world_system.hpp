@@ -581,7 +581,7 @@ public:
         AiSlot* a = rider_slot(rider);
         if (!a && !model.empty())
             for (auto& slot : ais_)
-                if (slot.spare_leader && slot.rider == 0 && slot.model == model) { a = &slot; break; }
+                if (slot.was_leader && slot.rider == 0 && slot.model == model) { a = &slot; break; }
         for (int pass = 0; pass < 2 && !a; ++pass) // an idle ambient slot first, else one that is out riding
             for (auto& slot : ais_)
                 if (!slot.leader && !slot.was_leader && !slot.spare_leader && !slot.reserved && slot.rider == 0 && (pass == 1 || !slot.active)) { a = &slot; break; }
@@ -592,6 +592,7 @@ public:
         a->rider_route = std::move(route);
         ensure_graph(*a);
         place_leader(*a, 0);
+        a->actor.base_mirror = regular_for(*a); // (as start_leader: the idle clip is goofy-authored)
         if (authored_spawn) { // the start slot of the challenge locator, eased onto the line like the leader
             a->actor.world = *authored_spawn;
             a->join_p = {(*authored_spawn)[12], (*authored_spawn)[13], (*authored_spawn)[14]};
@@ -613,7 +614,7 @@ public:
     // who is not out riding is lent as `model`, his own character.
     std::optional<std::array<std::size_t, 2>> lend_rider(int rider, const std::filesystem::path& model) {
         AiSlot* a = rider_slot(rider);
-        if (!a) for (auto& slot : ais_) if (slot.spare_leader && slot.rider == 0 && !slot.lent && slot.model == model) { a = &slot; break; }
+        if (!a) for (auto& slot : ais_) if (slot.was_leader && slot.rider == 0 && !slot.lent && slot.model == model) { a = &slot; break; }
         if (!a || a->lent || !a->actor.attachment) return std::nullopt;
         a->lent = true;
         return std::array{a->actor.instance, a->actor.attachment->instance};
@@ -632,7 +633,8 @@ public:
         for (auto& a : ais_)
             if (a.rider > 0 && (only == 0 || a.rider == only)) {
                 a.active = false; a.gone = "challenge over";
-                a.leader = false; a.reserved = a.was_leader; // (a competitor's own slot stays out of the ambient pool)
+                a.leader = a.was_leader && !a.spare_leader; // (the district's leader waits for a follow challenge again)
+                a.reserved = a.was_leader; // (a competitor's own slot stays out of the ambient pool)
                 a.rider = 0; a.line = nullptr; a.pinned = false; a.rider_route.clear(); a.rider_link = 0;
             }
     }
@@ -3152,7 +3154,7 @@ private:
         // pedestrians' SkaterAvoidance and PedestrianColliding (8269DA00) answer them as they answer the player. HOST: AI skaters
         // are not in the port's physics solve, so the contact is the radius test, the closing speed the skater's own.
         for (const auto& a : ais_) {
-            if (!a.active || a.spare_leader) continue;
+            if (!a.active) continue;
             react(p, {a.actor.world[12], a.actor.world[13], a.actor.world[14]}, a.velocity, true);
         }
         age_arrow(p, dt); // ==== peds ==== ChaseArrowMan's timers

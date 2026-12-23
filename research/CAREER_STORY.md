@@ -785,7 +785,7 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   `<challenge>_photographer` AlternateLocation while his challenge runs.
 * **Opponents are the challenge's own competitors** (992fa33, b7c5f10). RECOVERED: `Competitors` -> `ai_characters` ->
   field 4B60FF565334CCD6 -> a `characters_marquee` recipe. Contest, race and 1-Up riders take the competitor's own model
-  (at most 9 recipes built per world) and `AI.RepositionAI(id != 0)` puts a rider on his slot (section 49), from where he takes the
+  (all of the district's are loaded: section 54) and `AI.RepositionAI(id != 0)` puts a rider on his slot (section 49), from where he takes the
   nearest chain head. HOST: a rider follows one chain; its score is the bridge's timer model, not its tricks.
 * **Team challenges** (461a885 and the result screen after it). The Competitors list is the OPPOSING team; `Online.SetTeam`
   / `Teams.SetName` give the sides and names; the standings box uses the movie's team layout; the result is screen 35
@@ -1960,6 +1960,9 @@ without one of its kind nothing, and after a few says "Wrong Trick Type!". `Tric
 
 **Spot Found.** The first time the player is inside an Own the Spot's `OTSTriggerBoundary` (8255BD38) the next update (8255BC28) shows ID_EVENT_SPOT_FOUND
 as the green banner with the default sound, 100 lower while the sign-up prompt is up.
+
+**The other skaters.** `Competitors` names them, the graph spawns them (`AI.SpawnAIAtLocation`); a race, a contest or a 1-Up has no leader. The three big
+districts need 18 to 20 different pros. HOST: the port loads all of a district's with it.
 
 **Port.** `HudTimerScreen`, `HudCountdownScreen::follow`, `HudCentralScreen` (show, show_modified, show_team), `DpoHudScreen`, `LeaderboardHudScreen`; `Managers::update_race`; `ChallengeBridge::show_race`,
 `set_dpo`, `leaderboard_model`; `FinishedMetrics::trick_types`. HOST: a racer who is not in the world stands at the last split gone through; the leader's trail
