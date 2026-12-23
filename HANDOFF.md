@@ -1,3 +1,16 @@
+OLD PROCESSORS: 7 FPS IN PLAY ON AN I7-3770K (2026-12-23, from the Community Edition be2d281d; branch `old-cpu-fma`, merged into cpp main, not
+  pushed, in no playtest or release; user, with a Community Edition player's log: "bug low fps on decent ish hardware like 7fps", then "Yes, and cpp too")
+- That processor has no FMA3 instruction (Intel Core before the 4th generation of 2013, Pentium and Celeron for years after, AMD before Piledriver).
+  The solver's four-lane route asked for it and fell back to one lane at a time, each through the C library's `fmaf`, which is software there.
+- Fix: `fast::fmadd` (src/vmx_reference_fast.hpp) takes the instruction where there is one, else `once_rounded` (the same bits in SSE2); the four-lane route
+  needs SSE4.1 only. In the playtest exe the C library's `fmaf` is replaced too (end of src/vmx_reference_fast.cpp), for every other std::fma.
+- `SKATE3_TEST_NO_FMA3=1` makes a PC act as such a processor. A tick at University that way: 12.5 ms before, 2.3 now in the playtest exe; with the
+  instruction 1.5 (research/PERFORMANCE.md 8).
+- Checked: joined with main 04429926; build without warnings; ctest 253 / 253 (-E world_query_candidate), and again with SKATE3_TEST_NO_FMA3=1. Three
+  scripted rides (push_ollie_kickflip_tre180, grind_ledge, hippy_jump; --pos-trace 1, 601 ticks each) are equal line for line with and without the
+  instruction in the playtest exe. The preset `game` drifts in the last digits in grind_ledge without it: its shared C library's `fmaf` is not exact.
+- NOT checked: a real processor without FMA3.
+
 THIS PC'S MAIN AND DRIFTY'S GITHUB MAIN JOINED (2026-12-23, branch `drifty-merge-cpp-dec23`: main ad957a32 + GitHub main fa8f2937, 105 commits
   since 9acdb021; merged into main here, not pushed, in no playtest or release; user: "Merge them")
 - Drifty's side is the two entries "MISSION SYSTEMS, THEIR POINTS, PROS / NPCS" and "RETAIL FIXES FROM THE COMMUNITY EDITION" below; this

@@ -75,7 +75,7 @@ host-visible buffer 11 %; CPU skinning (player + actors) 18 %; `cull_clusters` 8
 - `SimdOp` (joint and drive passes) runs each vector op's four lanes with SSE + FMA3 doing the reference's own steps (denormal
   flush of operands and result, `-fma(a, b, -c)` for nmsub, `minps` / `maxps` = `(a < b) ? a : b` on flushed words); `FastOps`
   (contact pass) calls the same lane ops inline. A NaN operand takes the backend's functions (NaN payload rules depend on the
-  instruction form). Used only when the backend is `reference_*_candidate()` and the CPU has FMA3 + OS YMM state
+  instruction form). Used only when the backend is `reference_*_candidate()` and the CPU has SSE4.1 (FMA3 until section 8)
   (`vmx_reference_fast.cpp`); `SKATE3_SOLVER_FAST=0` / `set_reference_fast_path(false)` for A / B.
 - Checks: `skate3_joint_tests` fast_path_identical (18000 random joint / drive / contact passes, 7.2M words); golden run identical.
 - Result: physics tick ~3.9 -> ~3.4 ms; fps ~425 -> ~450. The passes stay ~26 % of the main thread (50 Gauss-Seidel iterations
@@ -281,3 +281,24 @@ A real ride (60 s, real time) on the optimize build: median frame 1.6 ms; the fr
 - Harness: `optimize-run.ps1` restores `-Env` values after each run (before, a value leaked into later runs of the same call).
   The render thread's one-off `WORLD_SHADOW` line can splice into a `TRACE` line (stdout from two threads): gcmp then reports
   TRACE + WORLD_SHADOW; de-interleaved the values are equal.
+
+## 8. Processors without FMA3 (2026-12-23, branch `old-cpu-fma`, from the Community Edition)
+
+Every fast solver path (4.2, 4.9) asked for FMA3; without it the passes went back to the per-lane backend calls, and the C library's `fmaf` is software on
+such a processor (Intel Core before 2013's 4th generation, AMD before Piledriver). `SKATE3_TEST_NO_FMA3=1` gives the same on any PC: the solver's own flag
+off and `_set_FMA3_enable(0)`, so the C library's sin, cos, pow and the rest take their older forms as well.
+
+One tick at University's spawn, hidden, Easy, 640x360, `SKATE3_FRAME_PROFILE=1` (`ticks` over the ticks in it), i7-14700K, ms:
+
+| | preset `game` | playtest exe |
+|---|---|---|
+| no FMA3, before (`SKATE3_SOLVER_FAST=0` too) | 12.5 | |
+| no FMA3 | 3.2 | 2.3 |
+| FMA3 | | 1.5 |
+
+- `once_rounded`: the product of two floats is exact in double. The sum is not, and rounding it to double and then to float gives another float than one
+  rounding only if the double lies exactly half way between two floats, or below the smallest normal float. Those cases (rare) go through `sum_to_odd`:
+  what the sum lost is worked out exactly, and an inexact sum with an even last bit moves one step towards it.
+- Same bits: `once_rounded_identical` (tests/joint_solver_tests.cpp) holds it against the instruction, `fast_path_identical` runs both ways.
+- `fmaf` can only be replaced in the playtest exe (the C library built in); the preset `game` (shared C library) keeps the slow one, which is not
+  exact either (sign of a zero after an underflow): there a ride without FMA3 can drift in the last digits, in the playtest exe it does not.
