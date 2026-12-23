@@ -1,3 +1,23 @@
+THIS PC'S MAIN AND DRIFTY'S GITHUB MAIN JOINED (2026-12-23, branch `drifty-merge-cpp-dec23`: main ad957a32 + GitHub main fa8f2937, 105 commits
+  since 9acdb021; merged into main here, not pushed, in no playtest or release; user: "Merge them")
+- Drifty's side is the two entries "MISSION SYSTEMS, THEIR POINTS, PROS / NPCS" and "RETAIL FIXES FROM THE COMMUNITY EDITION" below; this
+  PC's is the slide's ground frame (c9405e71) and the stance after the debug camera / park editor (eb2d865a). Only this file clashed.
+- The seven Community Edition fixes this repo still lacked came with it: object dropper without the board (0805b52c), its HUD over a grabbed
+  prop (2ccbd2da), a hand plant dropped by a teleport (0ef164ce), the slow walk's step onto the board (302b9765), Hawaii Five-Up (a8cff83b),
+  the session marker kept over Edit Skater (9fcdcaf2), sound in the replay editor (9123cdd4).
+- BUILD / TESTS: Release, all targets, no warnings; ctest 253 / 253 (-E world_query_candidate; 2 only skip here, 10 skip a part).
+  `skate3_challenge_bridge_check <game data> --all --tsv`: exit 0 for all 555. The ones that never end are those listed below as half done:
+  18 dominations, 12 Own the Lot survivals, 11 S.K.A.T.E. outside Party Play.
+- PHYSICS, this build against the Community Edition's main (a87e6f30's code, --mods off): 16 scripts of tools/deck_viewer/scripts, University,
+  Easy, --pos-trace 1: the board's place, speed, direction and the state are the same in all 9180 ticks. Main before the join fell off (300) in
+  offboard_step_mount and was 4 cm out in hippy_jump. The recipe: one SKATER.P in both scratch profiles (else each game reads its own
+  private/cas/record.txt: posture and truck tightness differ) and SKATE3_TEST_STYLE=0.
+- HIDDEN RUNS (no errors, SHUTDOWN clean), against main before the join: University, Downtown, Industrial, the parked car, the stadium and a trick
+  line look the same; GiVeR Fest's slab (Industrial, environment.decal2) is concrete now, it was white. --validation 0 messages on University,
+  Downtown and StartPark's dropper. Both stances after the debug camera and the park editor. race_univ_01: three pros, clock, standings. Edit
+  Skater opened mid-fall and on foot, and left again: back on the same spot. The replay editor opens.
+- NOT checked: with a controller, sound by ear, Party Play with several people, any mission played through by hand.
+
 THE DEBUG CAMERA AND THE PARK EDITOR PUT YOU DOWN IN YOUR OWN STANCE (2026-12-23, from the Community Edition b1dd3faa; branch
   `debug-cam-stance` from f0e13de5, merged into cpp main, not pushed, in no playtest or release; user: "spawning from debug cam puts you in goofy most
   times btw", then "Yes, cpp too")
