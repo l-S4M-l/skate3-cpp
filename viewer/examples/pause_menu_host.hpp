@@ -580,6 +580,8 @@ public:
     }
     // ==== pause submenus ==== the crossbar rows' screens (retail movies run by RetailScreen subclasses).
     bool open_screen(std::string_view row){return pause_fe->open_screen(row);}
+    // The lost screen's Change Difficulty (825F13F8 case 19): FE state 45 on its Play Mode page; the result is there again after it.
+    bool open_difficulty(){if(!options_)return false;options_->play_mode_only=true;return pause_fe->open_screen_over_set("GameSettings");}
     // 825C9F88: FE state 54 pushed OVER the editor (state 53), which stays open under it and is the current screen again when 54
     // pops (PopState, then the editor's SetMode(E+528)): no pause menu in between.
     bool open_quick_menu(){return quick_menu_&&(pause_fe->push_overlay("ObjectQuickMenu")||pause_fe->open_screen("ObjectQuickMenu"));}

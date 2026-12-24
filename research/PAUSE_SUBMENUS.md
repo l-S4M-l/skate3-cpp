@@ -51,7 +51,8 @@ Fixes to the shared Apt runtime found by these movies:
 
 ### Game Settings (V unless marked)
 
-- Entry screen 0 (in game, B from a sub-screen returns to screen 1, identical rows). Selecting: Difficulty -> 2, Audio -> 3,
+- Entry screen 0 (in game, B from a sub-screen returns to screen 1, identical rows). The end options' Change Difficulty opens it on
+  screen 2 and B leaves at once (825F13F8 sets +68 = 2, +79 = 1; `play_mode_only`). Selecting: Difficulty -> 2, Audio -> 3,
   Video -> 4 (career) or 6 (free skate; crossbar mode FreePlay*), Control -> 9, Online -> 10, «Feed -> 11 (row enabled only
   online), Video Calibration pushes state 51 (Options 0x8260D290).
 - `GameSettings_GetNumOptions` stops before the SFX pack row (one `aud_sound_sets` collection -> SfxPackCount 1).
@@ -59,7 +60,8 @@ Fixes to the shared Apt runtime found by these movies:
   2 Hardcore both ways; then SetScreenState(50). The Play Mode row swallows A / up / down.
 - Values: GameSettings (pause_submenus.hpp), offsets of the ProfileBackEnd settings block (+0x80..+0xC8, defaults 0x824FFAB0).
 - Applied in the port: **Play Mode** = `--physics-mode` (the district reloads in place, at the skater's position, once the pause
-  menu closes, because physics_mode is read at load; TU3 re-applies the player's attributes at once, 0x8260DE60); **HUD** hides
+  menu closes, because physics_mode is read at load; TU3 re-applies the player's attributes at once, 0x8260DE60. A challenge that
+  is being played starts again after that load; while a result, a reward page or a story scene is up the change waits); **HUD** hides
   the trick display and the On Screen Help overlays in free skate (StartInGame 0x825D99C8 applies it only there); **music
   volume / mode** are shared with the Music Player. Stored only (their consumers are not ported or not traced): SFX / dialog
   volume, camera angle, offboard axes, subtitles, minimap, cameraman, vibration, auto sign-in, Hall of Meat mode, «Feed flags.

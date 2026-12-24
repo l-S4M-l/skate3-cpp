@@ -5191,8 +5191,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             std::cout<<"PARTY_PLAY ghost player "<<player+1<<": "<<g.actor.binding.bound<<'/'<<g.actor.binding.bone.size()<<" joints on bank bones, board bone "<<g.actor.attachment->bone<<"\n";
             party_ghosts.push_back(std::move(g));
         }catch(const std::exception& e){std::cout<<"PARTY_PLAY ghost player "<<player+1<<" unavailable: "<<e.what()<<"\n";}
-        // A Party Play arrival ("fe:party_play") only opens the district; its --spawn (the challenge's start locator) stays.
-        if(mission_host&&!mission_inspect.empty()&&mission_inspect!="fe:party_play"&&(!session.active||mission_inspect.starts_with("fe:")||mission_inspect.starts_with("park:"))){
+        // A Party Play arrival ("fe:party_play") only opens the district; its --spawn (the challenge's start locator) stays. So does the
+        // --spawn of a reload in place (Play Mode, Call Skater), whose arguments still name the last map travel's destination.
+        if(mission_host&&!mission_inspect.empty()&&!spawn_override&&mission_inspect!="fe:party_play"&&(!session.active||mission_inspect.starts_with("fe:")||mission_inspect.starts_with("park:"))){
             const auto destination=mission_inspect.starts_with("fe:")||mission_inspect.starts_with("park:")?mission_inspect:mission_host->definition().id;const auto p=mission_host->teleport_to(destination);spawn={p[0],p[1],p[2]};
             if(const auto m=mission_host->take_teleport_matrix()){ // ==== worlds ==== facing the destination's locator, then TU3's teleport there
                 if(!spawn_yaw)spawn_yaw=viewer::host::MissionHost::locator_yaw(*m);
@@ -5247,7 +5248,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
         presentations_first=retail_career&&retail_career->tail_pending();
 #endif
-        if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;
+        if(arrival&&arrival->signup&&mission_host&&!arrival->physics_mode.empty())mission_host->restart(arrival->id); // ==== pause submenus ==== another Play Mode: the challenge that was running
+        else if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;
             std::cout<<"MISSION_ENTRY arrival sign-up "<<arrival->id<<" waits for the story's presentations"<<std::endl;}
         else{
         if(arrival&&arrival->signup&&mission_host)mission_host->map_signup(arrival->id);
@@ -11839,6 +11841,25 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             return true;
         };
         if(arrival_teleport&&!location_teleport(*arrival_teleport,arrival_teleport_on_board))std::cout<<"WORLD location teleport: no game owner systems, the HOST drop stays\n";
+        // ==== pause submenus ==== Game Settings > Play Mode: TU3 re-applies the player's attributes at once (0x8260DE60). Here a district is
+        // loaded for one physics mode, so a change reloads it in place, and the challenge that was running starts again there (HOST).
+        const auto play_mode_changed=[&]{const int mode=menu?menu->game_settings().difficulty:-1;return mode>=0&&mode<=2&&mode!=static_cast<int>(physics_mode);};
+        const auto reload_play_mode=[&](const std::string& challenge){
+            static constexpr std::array<const char*,3> modes{"easy","normal","hardcore"};
+            const auto& d=lab.body();std::ostringstream at;at<<f(d[4])<<','<<f(d[5])<<','<<f(d[6]);
+            MapTravelRequest request{};request.physics_mode=modes[static_cast<std::size_t>(menu->game_settings().difficulty)];request.spawn_at=at.str();
+            request.id=challenge;request.signup=!challenge.empty();
+            carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();next_map=request;carried_loader=std::move(menu);
+            std::cout<<"PLAY_MODE "<<request.physics_mode<<" (reloading the district with --physics-mode"<<(challenge.empty()?"":", "+challenge+" again")<<")\n";
+        };
+        // A result, a reward page or one of the story's scenes is up or still to come.
+        const auto story_has_more=[&]{
+            bool more=menu&&menu->result_or_reward_active();
+#if defined(SKATE3_HAS_CHALLENGE)
+            more=more||graph_continue_frames>0||story_movie||story_nis||map_tutorial_wait||(retail_career&&retail_career->tail_pending());
+#endif
+            return more;
+        };
         if(marker_preset){ // --marker-preset: an off-board mark as SetSessionMarker stores it (HOST test placement for recorded marker returns)
             const auto& p=*marker_preset;const float a=p[3]*0.017453292519943295f,sn=std::sin(a),cs=std::cos(a);
             viewer::marker::Mark m=rf::kIdentity;m[0]={cs,0.f,-sn,0.f};m[2]={sn,0.f,cs,0.f};m[3]={p[0],p[1],p[2],1.f}; // Ri, Up, At, translation
@@ -13300,7 +13321,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     }
                 }
 #endif
-                if(menu&&menu->end_challenge_active()){ // ==== missions ==== the end screen takes A / B / X (scripted accept / decline)
+                if(menu&&menu->end_challenge_active()&&!menu->active()){ // ==== missions ==== the end screen takes A / B / X (scripted accept / decline), unless a page is open over it
                     const WORD end_pad=pad_state.Gamepad.wButtons;const auto edge=[&](WORD bit){return (end_pad&bit)&&!(end_screen_buttons&bit);};
                     std::optional<assets::FeInput> in;
                     if(edge(XINPUT_GAMEPAD_A)||action=="accept")in=assets::FeInput::select;
@@ -13375,6 +13396,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         else if(end_screen_lost||menu->end_option_for(*in)!=assets::EndMissionOption::Retry||!menu->open_end_popup("ID_REMATCH_CONFIRM_MESSAGE"))choice=menu->end_challenge_input(*in);}
                     if(choice){
                         std::cout<<"MISSION_END_SCREEN choice "<<assets::end_mission_option_text(*choice)<<'\n';
+                        if(*choice==assets::EndMissionOption::Retry&&play_mode_changed()){ // (chosen on the lost screen: this attempt is the first in it)
+                            const auto* again=mission_host->active_mission();
+                            reload_play_mode(again?again->id:end_screen_lost?mission_host->last_failed_id():mission_host->last_completed_id());break;}
                         bool graph_end=false; // ==== career story ==== the answer goes to the retail state graph (hudcontinue / hudretry)
 #if defined(SKATE3_HAS_CHALLENGE)
                         if(challenge_bridge&&challenge_bridge->running()){graph_end=true;
@@ -13390,7 +13414,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(!graph_end&&*choice==assets::EndMissionOption::Continue)continue_tail=true;
 #endif
                         if(!graph_end&&*choice==assets::EndMissionOption::Retry)mission_host->restart(end_screen_lost?mission_host->last_failed_id():mission_host->last_completed_id());
-                        if(*choice==assets::EndMissionOption::ChangeDifficulty)std::cout<<"MISSION_END_SCREEN Change Difficulty: difficulty screen not ported"<<'\n';
 #if defined(SKATE3_HAS_CHALLENGE)
                         if(story_nis&&story_nis->challenge&&!story_nis->held&&story_nis->ending<0.)story_nis->ending=1.; // the results a celebration opened: their answer ends it (EndChallengeOptions::OnLeave 825F1020)
 #endif
@@ -14786,15 +14809,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     next_map=request;carried_loader=std::move(menu);
                     std::cout<<"CALL_SKATER leaving the character-creator set ("<<what<<"); called skaters now: "<<(joined.empty()?"none":joined)<<'\n';break;
                 }
-                // ==== pause submenus ==== Game Settings > Play Mode: TU3 re-applies the player's attributes at once (0x8260DE60); the
-                // physics_mode is read when the district loads here, so the change applies by reloading in place once the menu closes.
-                if(const int play_mode=menu->game_settings().difficulty;!menu->active()&&play_mode>=0&&play_mode<=2&&play_mode!=static_cast<int>(physics_mode)){
-                    static constexpr std::array<const char*,3> modes{"easy","normal","hardcore"};
-                    const auto& d=lab.body();std::ostringstream at;at<<f(d[4])<<','<<f(d[5])<<','<<f(d[6]);
-                    carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
-                    MapTravelRequest request{};request.physics_mode=modes[static_cast<std::size_t>(play_mode)];request.spawn_at=at.str();
-                    next_map=request;carried_loader=std::move(menu);
-                    std::cout<<"PLAY_MODE "<<request.physics_mode<<" (reloading the district with --physics-mode)\n";break;
+                // ==== pause submenus ==== a changed Play Mode, once the menu closes (reload_play_mode). Only an attempt under way starts again for
+                // it: a result and what the story shows after it come first (a change on the lost screen waits for its Retry or Quit).
+                if(!menu->active()&&play_mode_changed()&&!story_has_more()){
+                    std::string running;bool decided=false;
+#if defined(SKATE3_HAS_MISSIONS)
+                    if(const auto* active=mission_host?mission_host->active_mission():nullptr)running=active->id;
+#endif
+#if defined(SKATE3_HAS_CHALLENGE)
+                    decided=challenge_bridge&&challenge_bridge->running()&&!challenge_bridge->attempt_running();
+#endif
+                    if(!decided){reload_play_mode(running);break;}
                 }
                 // ==== Create-A-Skater ==== Edit Skaters > Edit Skater (StateCAC): the window goes to the character-creator set with the player's
                 // skater; there the FE state (assets/create_skater.hpp) edits the record in PauseMenuHost::cas_session and the skater's parts are
@@ -14964,11 +14989,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     static std::uint64_t completions_seen=mission_host->completions();static bool autosave_due=false;static float quiet=0.f;
                     if(mission_host->completions()!=completions_seen){completions_seen=mission_host->completions();autosave_due=true;quiet=0.f;}
                     if(autosave_due){
-                        bool screens=menu->end_challenge_active()||menu->reward_summary_active()||menu->milestone_unlock_active()||menu->teammate_unlock_active();
-#if defined(SKATE3_HAS_CHALLENGE)
-                        screens=screens||graph_continue_frames>0||story_movie||story_nis||map_tutorial_wait||(retail_career&&retail_career->tail_pending());
-#endif
-                        quiet=screens?0.f:quiet+static_cast<float>(frame_seconds);
+                        quiet=story_has_more()?0.f:quiet+static_cast<float>(frame_seconds);
                         if(quiet>=0.5f){
                             autosave_due=false;
                             auto& autosave=viewer::host::PauseMenuHost::profile_save();
@@ -17467,7 +17488,8 @@ static int deck_viewer_main(int argc,char** argv){
             arguments.insert(arguments.end(),{"--physics-mode",arrival->physics_mode});
             if(!arrival->spawn_at.empty())arguments.insert(arguments.end(),{"--spawn",arrival->spawn_at});
             arguments.insert(arguments.end(),{"--menu-open","0"});
-            arrival.reset();continue;
+            if(!arrival->signup)arrival.reset(); // (with a challenge to start again: run_viewer reads it)
+            continue;
         }
         if(arrival->skate_with){ // ==== Call Skater ==== same map and character; the called pros and the current spot change
             for(std::size_t i=3;i<arguments.size();){if(arguments[i]=="--lw-skate-with"||arguments[i]=="--spawn"||arguments[i]=="--menu-open"||arguments[i]=="--menu-screen"){

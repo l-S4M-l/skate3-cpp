@@ -60,7 +60,8 @@ after each completion; not yet confirmed on screen by the user).
 - **What is ported:**
   - Panels: `endchallenge_small` (Continue / Retry) and `challengefailed_small` (Retry / Quit / Change Difficulty), as
     APT movies.
-  - Change Difficulty is not ported.
+  - Change Difficulty (since 2026-12-23): the Options page on Play Mode alone, over the result (825F13F8: FE state 45, +68 = 2,
+    +79 = 1); B goes back to the result. HOST: the new mode comes with the Retry, which loads the district again for it.
 - **Suspects:**
   - Score, time and medal fields are not filled.
   - Film challenges show the replay / film result (FilmAI) in retail.

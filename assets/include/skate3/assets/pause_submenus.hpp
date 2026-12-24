@@ -208,6 +208,7 @@ public:
     OptionsScreen(std::shared_ptr<const AptMovieContext>, const CrossbarTables&, GameSettings&);
     void set_video_calibration(VideoCalibrationScreen* screen) { calibration_ = screen; }
     bool free_play = false;      // Video Settings picks screen 6 (free skate) instead of 4 (career)
+    bool play_mode_only = false; // the next opening shows the Play Mode page alone and B leaves it (the end options' Change Difficulty, 825F13F8: +68 = 2, +79 = 1)
     bool input(FeInput) override;
     void update(double seconds) override;
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const override;
@@ -224,6 +225,7 @@ private:
     GameSettings& settings_;
     VideoCalibrationScreen* calibration_ = nullptr;
     int screen_ = 0, selection_ = -1; // Options +68 / +72
+    bool alone_ = false;              // Options +79
 };
 
 // Game Settings > Video Calibration: options/videocal.swf (FE state 51, template 91): three static pages stepped by A / B.

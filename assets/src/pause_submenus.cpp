@@ -753,7 +753,8 @@ int OptionsScreen::row_at(int index) const {
     return index >= 0 && static_cast<std::size_t>(index) < rows.size() ? rows[static_cast<std::size_t>(index)] : -1;
 }
 void OptionsScreen::on_open() { // OnEnter 0x8260BF58 (+68 = 0) and intro complete 0x8260C010: SetScreenState(1)
-    screen_ = 0;
+    alone_ = std::exchange(play_mode_only, false);
+    screen_ = alone_ ? 2 : 0;
     selection_ = -1;
     queue_state(1);
 }

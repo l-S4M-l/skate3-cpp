@@ -100,6 +100,11 @@ public:
     bool manuals_connect() const { return !running_ || manuals_connect_; }
     const std::string& id() const { return id_; }
     std::string state() const { return activity_ ? activity_->graph.state_name() : std::string{}; }
+    // The countdown or the run itself, so nothing of this attempt is decided yet (any state not named here counts as decided).
+    bool attempt_running() const {
+        static constexpr std::string_view states[]{"countdown", "challenge_running", "run_challenge", "run_round", "run_heat", "perform_run", "wait_for_trigger"};
+        return running_ && !quitting_ && std::ranges::find(states, state()) != std::end(states);
+    }
     challenge::Runtime& runtime() { return runtime_; }
     challenge::Managers& managers() { return managers_; }
     challenge::WorldScripts& world_scripts() { return world_scripts_; } // what they put into the world is the game's to make
@@ -163,6 +168,7 @@ public:
         if (!running_) return false;
         std::cout << "CHALLENGE_HOST Quit Challenge: abandonchallenge" << std::endl;
         runtime_.post(challenge::Message{challenge::hash32("cMsgAbandonChallenge"), {}});
+        quitting_ = true;
         return true;
     }
     // A challenge AI skater (slot 1..: the leader, race opponents): where it is this tick. Its trigger-volume crossings are
@@ -858,7 +864,7 @@ private:
     std::vector<std::pair<std::string, float>> high_scores_;
     std::optional<EndDialog> end_dialog_;
     std::string last_modified_;
-    bool sim_paused_{}, pause_menu_{true}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
+    bool sim_paused_{}, pause_menu_{true}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{}, quitting_{};
     std::map<std::pair<int, std::uint64_t>, bool> inside_; // (skater, volume): inside the challenge's trigger volumes
     int camera_skater_{};
     std::set<int> rider_landed_, contest_ridden_; // riders that landed a line this tick / in this round
@@ -1710,7 +1716,7 @@ private:
         centrals_.clear();
         end_dialog_.reset();
         last_modified_.clear();
-        won_presented_ = lost_reported_ = killed_presented_ = false;
+        won_presented_ = lost_reported_ = killed_presented_ = quitting_ = false;
         sim_paused_ = false;
         inside_.clear();
         camera_skater_ = 0;
