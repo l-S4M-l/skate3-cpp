@@ -355,6 +355,14 @@ if(MSVC)
 endif()
 add_test(NAME park_editor_input_tests COMMAND skate3_park_editor_input_tests)
 
+# The Replay Editor's D-pad left / right: the clip's start / end, from the instant replay too (no game data)
+add_executable(skate3_replay_editor_tests tests/replay_editor_tests.cpp)
+target_link_libraries(skate3_replay_editor_tests PRIVATE skate3_assets)
+if(MSVC)
+  target_compile_options(skate3_replay_editor_tests PRIVATE /W4 /WX /permissive-)
+endif()
+add_test(NAME replay_editor_tests COMMAND skate3_replay_editor_tests)
+
 # ==== skate.Park editor ==== snapping (park_snap.hpp, TU3 SnappingBatch 0x8286F2E0): synthetic matcher tests always; the pieces'
 # snap points from content/parkassets.big (SKATE3_GAME_DATA_DIR, else the data folder beside the workspace) when present.
 add_executable(skate3_park_snap_tests tests/park_snap_tests.cpp)

@@ -124,6 +124,12 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   clamp +-0.005 of the take per tick), LB held + left / right stick X moves the start / end head (min gap 0.1), D-pad left / right
   previous / next marker, D-pad down insert clip marker (warning popup when the clip has keys), D-pad up delete clip / key (popups),
   A edit, B finished (quit popup), Start help (`replay_help`, FE state 13, `GetHelpMode` 0x82613FE8), L3 show / hide the UI.
+- The instant replay the editor opens on has its own keys (0x82613988, R): A, B, X, RB, Start, and D-pad left / right (cases 18 / 19,
+  `AptDLeft` / `AptDRight`: on the press, repeating; the edit timeline's 34 / 35 are the releases) = the follow camera off (`EndSetup`),
+  the same two sounds, `JumpToPreviousKey` / `JumpToNextKey`: no markers there, so the clip's start / end. Online TU3 leaves out A, RB,
+  Start and the D-pad. While the replay plays the D-pad does nothing (0x826127B8 case 1). In the port since 2026-12-24.
+- The jumps (`JumpToNextKey` 0x82C844A8, `JumpToPreviousKey` 0x82C84348, R) skip a marker within 0.00001 of the cursor: more than a stored
+  marker's rounding (0x828ED778: to the nearest 1 / 65535), so the press after setting one leaves it. They read the current channel only.
 - Timeline overlay (custom control "CustomTimeline", `mCustomRender` at stage (228.5, 53); `sub_82509B80`): clip bands
   x = param x 817, y 3..30, colours per camera (dim / lit, alpha 0.65 / 0.85); marker quads 13 x 51 with
   `fe/source/images/icons/{marker,key}_{default,glow}.rx2`; drawn when the UI is shown, markers only after the instant replay.
@@ -155,7 +161,7 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   the Medium clip plays (the Jog take peaks at 3.9 deg / 3 cm before the sin(fov / 2) / sin 30 scale).
 - HOST / not ported: photos, saved replays, upload / render-to-web (CanSaveMedia false: the menu falls back to TU3's quit popup);
   the CCF0007 colour channels; Replay Mode (green screen); the online instant replay; particle replay.
-- INFERRED: the 30 Hz camera-update rate; the take length; instant-replay A -> edit timeline; avatar orientations for the hips;
+- INFERRED: the 30 Hz camera-update rate; the take length; avatar orientations for the hips;
   the collision slide and when the collision manager resets.
 - Help text (2026-11-06 follow-up). R: Apt's `AptCIH::EnsureStringAllocated` 0x82E59760 fills `AptAllocateStringParameters`
   (bMultiline +0x1C = flag bit 0, bWordWrap +0x20 = bit 1) for `gAptFuncs.pfnAllocateString` = 0x825D6B68 (set in

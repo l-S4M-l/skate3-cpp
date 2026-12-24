@@ -1,3 +1,15 @@
+REPLAY EDITOR: D-PAD LEFT / RIGHT GO TO THE CLIP'S START / END ON THE FIRST SCREEN TOO (2026-12-24, from the Community Edition 14d63694;
+  branch `replay-dpad`, merged into cpp main, not pushed, in no playtest or release; user: "make it so replay left and right dpad actually work
+  they meant to send you to the start and end of the clip", then "Merge both")
+- The editor opens on the instant replay, and TU3 jumps there on the press (0x82613988 cases 18 / 19). This port had the jumps only in the edit
+  timeline behind A (`ReplayEditorScreen::timeline_key`). Same two sounds, the follow camera off first; nothing while the replay plays, as TU3.
+- This repo only: D-pad right just after a clip marker was set could go nowhere. A marker is stored rounded (to 1 / 65535, 0x828ED778), so it can
+  lie 0.0000076 after the cursor; TU3 skips what is within 0.00001 (0x82C844A8, 0x82C84348), `jump_key` skipped a tenth of that. Now TU3's. The
+  Community Edition never had this: it puts the cursor on the stored marker (2a6d609b).
+- New ctest `replay_editor_tests` (no game data); it fails on the code before this. research/REPLAY_EDITOR.md 5.
+- Checked: Release build of all targets without warnings, ctest 254 / 254 (-E world_query_candidate).
+- NOT checked: the buttons in a running game.
+
 OLD PROCESSORS: 7 FPS IN PLAY ON AN I7-3770K (2026-12-23, from the Community Edition be2d281d; branch `old-cpu-fma`, merged into cpp main, not
   pushed, in no playtest or release; user, with a Community Edition player's log: "bug low fps on decent ish hardware like 7fps", then "Yes, and cpp too")
 - That processor has no FMA3 instruction (Intel Core before the 4th generation of 2013, Pentium and Celeron for years after, AMD before Piledriver).
