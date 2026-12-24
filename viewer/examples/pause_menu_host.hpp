@@ -2458,6 +2458,7 @@ private:
                     pause_textures.push_back(std::move(decoded.front()));
                 }catch(const std::exception& e){std::cerr<<"team logo "<<file<<" unavailable: "<<e.what()<<'\n';}
             }
+            team_->read_save(); // ==== career story ==== the New Teammate screen, the standings, posters and magazines show these names before Edit Skaters is ever opened
             if(const auto context=load_movie("source/screens/TeamSkater_Selection/import_skater")){
                 try{
                     import_skater_=std::make_unique<assets::ImportSkaterScreen>(context);configure_screen(*import_skater_);
