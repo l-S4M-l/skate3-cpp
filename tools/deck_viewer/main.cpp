@@ -15354,7 +15354,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const auto tick_now=marker_test_clock;marker_test_clock+=static_cast<std::uint64_t>(steps);
                 const bool test_place=marker_test&&tick_now>=marker_test->first&&tick_now<marker_test->first+30;
                 const bool test_use=marker_test&&tick_now>=marker_test->second&&tick_now<marker_test->second+120;
-                const bool lb=!menu_open&&((marker_buttons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0||test_place||test_use);
+                const bool lb=!menu_open&&!(menu&&menu->result_or_reward_active())&&((marker_buttons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0||test_place||test_use);
                 const bool down=(marker_buttons&XINPUT_GAMEPAD_DPAD_DOWN)!=0||test_place;
                 const bool up=(marker_buttons&XINPUT_GAMEPAD_DPAD_UP)!=0||test_use;
                 if(lb&&down&&!marker_down_held)marker_set_pending=true;

@@ -449,6 +449,8 @@ public:
     bool teammate_presets_running()const{return teammate_presets_;}
     std::optional<int> take_teammate_preset(){teammate_presets_=false;if(import_skater_){import_skater_->preset_mode=false;import_skater_->preset_chosen=nullptr;}return std::exchange(teammate_preset_,std::nullopt);}
     bool teammate_unlock_active()const{return teammate_unlock_&&teammate_unlock_->is_open();}
+    // A result or reward page is up. Each is an FE state of its own: Start opens no pause menu over it, Back no replay editor (825EB998).
+    bool result_or_reward_active()const{return end_challenge_active()||throwdown_results_active()||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active();}
     // TU3 OnMenuSelect 8264FB90: every row, Continue too, first asks the teammate's name with the keyboard (the entry popup,
     // text_entry framework); the row runs once a name is accepted (HOST: every row continues), B on the keyboard stays on the
     // menu. teammate_name_prompt off (scripted hidden runs): the row runs at once and no name is written.
@@ -1002,7 +1004,7 @@ public:
         if(pause_fe->active())return "an FE screen is up (Start hub, popup or pushed state)";              // G8 popups, G9 active state / hub screenState != 0
         if(freeskate_options&&freeskate_options->is_open())return "free skate options screen";            // G9
         if(entry_model.view==assets::MissionEntryModel::View::confirmation)return "challenge poster";      // G9 (ChallengeInfo state)
-        if(end_challenge_active())return "end of challenge screen";                                        // G9 (FrontEndState_EndChallengeOptions)
+        if(result_or_reward_active())return "end of challenge or reward screen";                           // G9 (FrontEndState_EndChallengeOptions ...)
         // INFERRED: the LB quick menu (hud2/hudphonelist) is the HUD-popup state 825EC0E8 sends input to alone (Back never reaches
         // 0x825EB998); its Back row is Reset All Props (main.cpp).
         if((buttons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0||(phone_list&&phone_list->is_open()))return "LB quick menu";
@@ -1266,7 +1268,7 @@ public:
             if(park_edit_.fe_mode==2)for(const auto d:directions)pause_fe->input(d); // the catalogue lists (the sticks drive the cursor elsewhere)
             previous_buttons=buttons;
         } else
-        if (pressed(XINPUT_GAMEPAD_START)&&!editor_overlay&&!pause_fe->crossbar_popup_open()&&entry_model.view!=assets::MissionEntryModel::View::confirmation&&!cas_open()&&!replay_active()){
+        if (pressed(XINPUT_GAMEPAD_START)&&!editor_overlay&&!result_or_reward_active()&&!pause_fe->crossbar_popup_open()&&entry_model.view!=assets::MissionEntryModel::View::confirmation&&!cas_open()&&!replay_active()){
             if(!pause_fe->active())queue_fe_sound(0x69374FA0u); // TU3 FE pre-handler 825EB998: fe pause_menu, then the Start hub (state 56)
             pause_fe->toggle();} // the replay editor reads Start itself (help) // Edit Skater: Start is not a pause // the park editor's quick menu / popups: Start is ignored (825CFEE8, the popup list)
         if(!replay_active())replay_pad_seeded_=false;
