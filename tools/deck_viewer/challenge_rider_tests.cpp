@@ -203,6 +203,26 @@ int main() {
         asked = 0;
         check(!find_branch(lines, {0, 10}, at, ahead, {}), "nor to a line it may not take");
     }
+    { // a bail: it steps off, runs its speed out, and is back on its line after the time given
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 10.f)};
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({}));
+        ride(rider, lines, 3.f);
+        const V3 at = rider.position();
+        rider.fall(2.f, 5);
+        const auto out = ride(rider, lines, 1.9f);
+        check(rider.down() && !rider.on() && rider.speed() == 0.f && (rider.line()->nodes[rider.node()].flags & kOffBoard), "fallen, it comes to stand off its board");
+        check(rider.position()[2] > at[2] + 1.f && rider.position()[2] < at[2] + 2.5f && out.longest_step < 1.5f, "after a run of its speed");
+        ride(rider, lines, 0.2f, true);
+        check(rider.down(), "held, it does not get up");
+        ride(rider, lines, 0.2f);
+        check(!rider.down() && rider.on() && rider.position()[2] > 3.f && rider.position()[2] < 4.f, "then it rides on from the node given");
+        rider.fall(1.5f, std::nullopt);
+        ride(rider, lines, 1.6f);
+        check(!rider.down() && rider.on() && rider.position()[2] < 0.5f, "or from where it was placed");
+    }
     std::printf(failures ? "%d challenge rider check(s) failed\n" : "challenge rider checks passed\n", failures);
     return failures ? 1 : 0;
 }

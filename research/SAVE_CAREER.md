@@ -533,6 +533,17 @@ ActionData pending = the 25 names of 3.1, fired = `[starting_action]`; Challenge
 online profile); SharedVars: nine `Completed*` flags false (155-byte blob); TeamData: name "New Team", logo `logo_mongo`, member 0 active, slots 2..9 empty;
 TeamBrand zero; RewardTracker zero; PlayerTime 4 or 7 sessions; Progression::Data `ftl_univ_02_challengelocator_01` (University).
 
+### 6.4 Port state (2026-12-22, `viewer/examples/career_profile.hpp`; ctests `career_walk_*_reloaded`)
+
+One reader (`load_career`, before the career's load step) and one writer (`store_career`) for the whole career; the live progression is
+the truth. Before this the save lost: the shared variables (3.6: the Skate School flags all read "not done" after a load), the ORDER of
+the pending actions (3.1), the Killed tiers during the load step, the unseen list (3.2 list 4), an Own the Lot's own payment and every
+DLC payment (3.3). Rules: nothing is written while a progression graph runs or waits on a popup (`827CF570`: TU3 saves when its
+evaluator is idle), so a quit there repeats the challenge instead of losing what it unlocks; a component that does not decode stops all
+writing for the session; ids without a record are carried through. HOST: totals below what the completed challenges pay (saves the port
+wrote before this date) are raised to that on load (3.3 holds in 259/259 retail saves). NOT DONE: `Progression::Data` (5.3, the last
+location) is still not written.
+
 ## 7. Measured data summary (259 saves)
 
 | Component | Observation |

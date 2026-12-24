@@ -258,3 +258,26 @@ HOST (not ported yet):
   phases advance per drawn frame (TU3: per rendered frame, so at uncapped frame rates the grain cross-fades faster).
 - **Quick menu buttons:** the menu's own B / Y / D-pad left / right actions do nothing.
 - **When the menu may open:** `sub_82668BD8` is not traced; here the menu is allowed whenever the pause menu is closed.
+
+## Return latency (2026-12-13, pop parity)
+
+MEASURED in a real-game recording (TU3Trace, a player's 13 returns to an off-board marker, University, Easy): every return
+selects Teleporting 702 on the 14th tick after LB + D-pad up are both held (hold start T0 -> 702 on T0 + 14; then 100 x2 ->
+500). The port selected it on T0 + 13, so everything after a return ran one tick early: the pick-up (Motion.Dismount
+SpawnDismount) ended a tick early and an LT drop on the 10th tick after the return was taken, which TU3 ignores (4 of 4 in the
+recording; 9 of 9 presses on the 11th..13th tick dropped in both). The motion graph's attribute list read from the recording
+(the MotionGraph interface, Actor+1800: +0xA64 begin, +0xA68 end, 24-byte entries: five name words + the value) shows the
+graph's states one tick after the port's: Teleport (empty) at the 702 tick + 1, riding + 2, the dismount + 3 .. + 10.
+TU3's route (RECOVERED, research/TELEPORT_RESPAWN.md): UpdateSessionMarker posts Flow::StateMessage_TeleportToPosition ->
+StateLoading::DoTeleport -> SendTeleportMsg (sim message 0x8FCDC5E2) -> SkaterManager::OnCommand 82597A70 case 5 ->
+Actor::Teleport. INFERRED: the message hop is the extra tick (the hold's static and sound stay on the hold tick).
+Port: `marker_step` stores the hold's tick and sets the reply on the marker step after the next physics tick (`send_marker_teleport`);
+`--host-marker-teleport-now` keeps the old timing.
+
+## Kept through Edit Skater (2026-12-19, Community Edition; ported 2026-12-22)
+
+User: "going in and out of edit skater gets rid of your marker". HOST: Edit Skater's set is another map's run and the way back reloads
+the map, so the marker (run state) was lost. `FreePlaySession::kept_marker` (main.cpp) holds the marker as a map's run ends (the map,
+the mark, the return's stance and on-board); the next run of the same map sets it again the --marker-preset way (SessionMarker::tick
+set, MarkerReturn). Play Mode and Call Skater reload the map too and keep it now. A scene's run (the set, the picker) leaves it;
+another map's run replaces it.

@@ -11,6 +11,9 @@ from generate_character_shader import extract_body
 PROGRAMS = ['defaultenvironment_defaultPS', 'baseenvironment_defaultPS',
             'decalenvironment_defaultPS', 'decalenvironment_tileable_defaultPS',
             'decalenvironment_simple_defaultPS', 'decalenvironment_simple_tileable_defaultPS',
+            # material environment.decal2 (effect decal2environment: GiVeR Fest's slab, Downtown's road markings): the decal program
+            # with a second decal, i_decal2 at the vertex's TEXCOORD3 (VS o5.zw; research/WORLD_MATERIALS_DECAL2.md)
+            'decal2environment_defaultPS',
             'alphatestdefaultenvironment_defaultPS','baseenvironmentreflective_defaultPS','baseenvironmentreflective_simple_defaultPS','sky_defaultPS','tree_defaultPS','treeanimate_defaultPS','water_defaultPS','flowingwater_defaultPS','environmentdiffuse_defaultPS',
             # skate.Park pieces (material_environmentpark decal / diffuse / alphatest effects), docs/rendering/WORLD_MATERIALS.md
             'environmentparkdecal_defaultPS','environmentparkdiffuse_defaultPS','environmentparkalphatest_defaultPS',
@@ -56,7 +59,7 @@ PROGRAMS = ['defaultenvironment_defaultPS', 'baseenvironment_defaultPS',
 # park pieces' effects do not (their SetPass keeps the `default` pass state: INFERRED). Same VS as `default`; each program is the
 # `default` one plus the park far set (shadowAtlasExponential, CSM_Mat_Row*_Exp, g_CSMExpBias, g_ExponentialShadowColour) and
 # g_DynamicShadowColour (bundle bindings). viewer/src/retail_world.cpp writes the program id into bank word 27 (word 26 = 2).
-SKATEPARK_ENVIRONMENT = ['defaultenvironment', 'baseenvironment', 'decalenvironment', 'decalenvironment_tileable',
+SKATEPARK_ENVIRONMENT = ['defaultenvironment', 'baseenvironment', 'decalenvironment', 'decal2environment', 'decalenvironment_tileable',
                          'decalenvironment_simple', 'decalenvironment_simple_tileable', 'alphatestdefaultenvironment',
                          'baseenvironmentreflective', 'baseenvironmentreflective_simple', 'environmentdiffuse']
 PROGRAMS += [effect + '_skateparkPS' for effect in SKATEPARK_ENVIRONMENT]
@@ -80,10 +83,12 @@ TECHNIQUES = {**{d:{3:f,4:f} for d,f in FOREGROUND.items()},
                                          4:'dynamicobject_foregroundPS',5:'dynamicobject_ghostPS'},
               'alphatestdynamicobject_defaultPS':{1:'alphatestdynamicobject_highlightPS',3:'alphatestdynamicobject_foregroundPS',
                                                   4:'alphatestdynamicobject_foregroundPS'}}
-# Bank words 32 + index. The last two are only bound by the park programs: the world's projected lightmap (TU3
-# TheProjectedLightMapManager) and the exponential shadow atlas, which the port does not render (word 0 = the white slot).
+# Bank words 32 + index. skateparkProjectedLightmap / shadowAtlasExponential (41 / 42) are only bound by the park programs: the
+# world's projected lightmap (TU3 TheProjectedLightMapManager) and the exponential shadow atlas, which the port does not render (word 0
+# = the white slot). i_decal2 (43): decal2environment's second decal (viewer/src/retail_world.cpp; sampled with the default wrap sampler,
+# INFERRED: its stains are tiling textures, rsparkstain01tile).
 ROLES = ['i_diffuse','i_lightmap','i_normal','i_specular','i_decal','i_detail','i_macrooverlay','i_noise','i_normal2',
-         'skateparkProjectedLightmap','shadowAtlasExponential']
+         'skateparkProjectedLightmap','shadowAtlasExponential','i_decal2']
 
 def program_id(name):
     value=2166136261

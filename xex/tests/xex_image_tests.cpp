@@ -245,6 +245,11 @@ void test_user_files(const char* xex_path, const char* xexp_path, const std::str
     check(!image.devkit_key, "retail key");
     check(body == body_hash, "TU3 image body matches known_files.json");
     check(full == image_hash, "TU3 image matches known_files.json");
+    const auto versions = skate3::xex::patch_versions(xexp);
+    check(versions && versions->source == image.patch_source_version && versions->target == image.patch_target_version &&
+              versions->source == skate3::xex::kSkate3Tu3.source && versions->target == skate3::xex::kSkate3Tu3.target,
+          "TU3 header versions (0.0.0.3 -> 0.0.3.3, the game's Title Update 3 check)");
+    check(!skate3::xex::patch_versions(xex), "a base executable is not a delta patch");
     const auto base = skate3::xex::map_xex(xex);
     std::printf("base image size=%zX\n", base.bytes.size());
     check(base.bytes.size() >= 4 && base.bytes[0] == 'M' && base.bytes[1] == 'Z', "base image without the update");

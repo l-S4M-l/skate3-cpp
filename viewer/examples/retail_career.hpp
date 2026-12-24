@@ -54,46 +54,27 @@ public:
     challenge::Progression& progression() { return progression_; }
     const CareerNames& names() const { return names_; }
     bool begun() const { return begun_; }
+    bool restored = false; // the progression was filled from the save (career_profile.hpp load_career) before begin
 
-    // The career of this session: the saved one (challenge status and actions of SKATER.P) or, without one, a new career.
-    // Then TU3's load step: every persistent action that has not fired is activated (starting_action on a new career, each
+    // The career of this session: the save's (`restored`), the one an older port build kept in its own file (`saved`: names only), or a
+    // new one. Then TU3's load step: every persistent action that has not fired is activated (starting_action on a new career, each
     // pack's own starting action), the actions are evaluated, and the challenges the packs' unlock files name become active.
-    // `flags`: the story's own flags of the save (story_flags). A save of a port build that did not keep them yet gets the ones a
-    // script reads (tut_sksc_basic: where "Yes" leaves Skate School to) from what is completed (HOST).
-    // The board sales (Progression::rewards) and the Killed It tiers of the save are there already. Older port builds did not pay
-    // DLC challenges and finished lots into the save: what is completed has been paid at least (HOST).
-    void begin(const std::optional<Snapshot>& saved, std::map<std::string, bool> flags = {}) {
+    void begin(const std::optional<Snapshot>& saved) {
         if (begun_) return;
         begun_ = true;
         if (saved) {
-            if (!flags.contains("CompletedBasicSchool")) {
-                for (const auto& [flag, challenge] : std::initializer_list<std::pair<const char*, const char*>>{{"CompletedFirstFTL", "ftl_univ_02"}, {"CompletedFirstPhoto", "photo_univ_08"},
-                         {"CompletedFirstFilm", "film_univ_05"}, {"CompletedSecondFTL", "ftl_univ_03"}, {"CompletedMovingTutorial", "film_univ_09"}, {"CompletedDIYTutorial", "film_skpk_univ_01"}})
-                    flags[flag] = saved->completed.contains(challenge);
-                flags["CompletedBasicSchool"] = saved->fired.contains("skateschool_complete_basic");
-            }
-            for (const auto& [name, value] : flags) progression_.runtime().set_global_flag(name, value);
-            std::uint64_t owned = 0, killed = 0;
-            for (const auto& name : saved->completed) {
-                const auto pays = progression_.reward_preview(name);
-                owned += pays.owned;
-                if (progression_.challenge_status.emplace(progression_.key_of(name), 0).first->second == 1) killed += pays.killed;
-            }
-            auto& paid = progression_.rewards;
-            if (paid[0] < owned || paid[1] < killed)
-                std::cout << "CAREER the save's board sales " << paid[0] << " + " << paid[1] << " are less than its completions pay: " << owned << " + " << killed << std::endl;
-            paid[0] = std::max(paid[0], owned);
-            paid[1] = std::max(paid[1], killed);
+            for (const auto& name : saved->completed) progression_.challenge_status.emplace(progression_.key_of(name), 0);
             for (const auto& name : saved->available)
                 if (!saved->completed.contains(name)) progression_.active_challenges.insert(progression_.key_of(name));
             for (const auto& name : saved->actions) progression_.active_actions.push_back(progression_.key_of(name));
             for (const auto& name : saved->fired) progression_.flagged_actions.push_back(progression_.key_of(name));
         }
+        if (saved || restored) mend();
         const auto fired_before = progression_.fired_log.size();
         progression_.game_load();
         progression_.activate_unlocked_challenges();
         settle();
-        std::cout << "CAREER " << (saved ? "loaded" : "new career") << ": " << progression_.active_challenges.size() << " active challenges, " << completed_count() << " completed, "
+        std::cout << "CAREER " << (saved || restored ? "loaded" : "new career") << ": " << progression_.active_challenges.size() << " active challenges, " << completed_count() << " completed, "
                   << progression_.active_actions.size() << " pending actions; fired at load:";
         for (auto i = fired_before; i < progression_.fired_log.size(); ++i) std::cout << ' ' << progression_.fired_log[i];
         std::cout << std::endl;
@@ -109,9 +90,6 @@ public:
             if (i > 2 && !progression_.busy()) break;
         }
     }
-
-    // The progression scripts' `globalvars` (CompletedFirstFTL ...), which TU3 saves with the career.
-    std::map<std::string, bool> story_flags() const { return progression_.runtime().global_flags(); }
 
     bool completed(std::string_view id) const { return progression_.status(assets::attrib_hash64(id)) != challenge::Progression::kNotCompleted; }
     // What the host may start: an active challenge, or a completed one (replayed from the Challenge Map).
@@ -280,6 +258,8 @@ public:
         h.discovery_allowed = [this] { return discovery_allowed(); };
         h.discovered = [this](std::string_view id) { return discovered(id); };
         h.discover = [this](std::string_view id) { discover(id); spot_found_ = true; };
+        h.started = [this](std::string_view id) { progression_.challenge_started(id); };
+        h.fresh = [this](std::string_view id) { return progression_.new_challenges.contains(assets::attrib_hash64(id)); };
         return h;
     }
 
@@ -384,6 +364,28 @@ private:
     int pending_yes_no_ = 0, pending_101_ = 0, skate101_closed_ = 0;
     std::vector<Unlock> new_unlocks_;
 
+    // HOST: what older port builds left out of the save. The board sales and the cash of DLC challenges and finished lots (TU3's totals are
+    // never below what the completed challenges pay, SAVE_CAREER.md 3.3: true in 259 of 259 saves), so that a milestone the player has earned
+    // can fire; and the story's own flags, of which a script reads one (tut_sksc_basic: where "Yes" leaves Skate School to).
+    void mend() {
+        auto& paid = progression_.rewards;
+        const auto earned = progression_.earned();
+        if (paid[0] < earned[0] || paid[1] < earned[1] || paid[5] < earned[4])
+            std::cout << "CAREER the save's board sales " << paid[0] << " + " << paid[1] << " and cash " << paid[5] << " are less than its completions pay: " << earned[0] << " + " << earned[1]
+                      << " and " << earned[4] << std::endl;
+        const auto cash_missing = earned[4] > paid[5] ? earned[4] - paid[5] : 0;
+        paid[0] = std::max(paid[0], earned[0]);
+        paid[1] = std::max(paid[1], earned[1]);
+        paid[4] += cash_missing;
+        paid[5] += cash_missing;
+        const auto flags = progression_.shared_vars();
+        if (std::any_of(flags.begin(), flags.end(), [](const auto& flag) { return flag.first == "CompletedBasicSchool"; })) return;
+        for (const auto& [flag, challenge] : std::initializer_list<std::pair<const char*, const char*>>{{"CompletedFirstFTL", "ftl_univ_02"}, {"CompletedFirstPhoto", "photo_univ_08"},
+                 {"CompletedFirstFilm", "film_univ_05"}, {"CompletedSecondFTL", "ftl_univ_03"}, {"CompletedMovingTutorial", "film_univ_09"}, {"CompletedDIYTutorial", "film_skpk_univ_01"}})
+            progression_.set_shared_var(flag, completed(challenge));
+        const auto& fired = progression_.flagged_actions;
+        progression_.set_shared_var("CompletedBasicSchool", std::find(fired.begin(), fired.end(), progression_.key_of("skateschool_complete_basic")) != fired.end());
+    }
     static std::string name(const std::unordered_map<std::uint64_t, std::string>& by_id, std::uint64_t key) {
         const auto it = by_id.find(key);
         return it == by_id.end() ? std::string() : it->second;

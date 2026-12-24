@@ -816,6 +816,25 @@ void gesture_mapping() {
     check(gesture_group_has_intent(GestureGroup::Tail90, ag) && !gesture_group_has_intent(GestureGroup::Square, ag),
           "rotated keys only in their group");
     check(intent_key("kickflip") == intent_key("KICKFLIP"), "intent keys fold case");
+    // Two flicks completing in one tick: TU3's Fill inserts with hash_map::insert, so the first one's GestureSpeed stays.
+    {
+        const auto slow = parse_gesture_patterns("global_tolerance_dist 0.4\npattern Slow\ntolerance_dist 0.4\ncoord 0 -1\ncoord 0 1\n");
+        const auto fast = parse_gesture_patterns("global_tolerance_dist 0.4\npattern Fast\ntolerance_dist 0.4\ncoord 1 0\ncoord 0 1\n");
+        GestureInput input({{1u, slow}, {1u, fast}}, {10, 10});
+        IntentMap map2;
+        std::vector<PublishedIntent> out;
+        std::vector<GestureEvent> events;
+        // PAT +y = pulled down (input Y negated): up 4 ticks (Slow starts), right (Fast starts), centre, down: both complete
+        const std::array<std::array<float, 2>, 7> line{{{0.f, 1.f}, {0.f, 1.f}, {0.f, 1.f}, {0.f, 1.f}, {1.f, 0.f}, {0.f, 0.f}, {0.f, -1.f}}};
+        for (const auto& s : line) {
+            map2.clear();
+            out.clear();
+            events = input.publish({{{0.f, 0.f}, s}}, 0, 0, 0, map2, out);
+        }
+        check(events.size() == 2 && events[0].name == "Slow" && events[0].strength < 1.f && events[1].strength == 1.f &&
+                  map2.contains("Fast") && map2.get("GestureSpeed") == std::optional<float>(events[0].strength),
+              "two flicks in one tick: the first one's GestureSpeed");
+    }
 }
 
 // ---- graph_intents.rs / body_flip_signal.rs / animation_packet.rs / misc ----

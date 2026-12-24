@@ -58,8 +58,9 @@ public:
     // The copy to upload at load (the Pres copy); nullptr when the name is not a texture of this district.
     std::shared_ptr<const GpuTexture> resident(std::string_view key) const;
 
-    // MoveStreamFocus: world x / z (metres). The set is recomputed on the next poll.
-    void set_focus(float x, float z);
+    // MoveStreamFocus: world x / z (metres). A replay can request the nearby cells of a second point.
+    // The union is recomputed on the next poll.
+    void set_focus(float x, float z, std::optional<std::array<float, 2>> second_focus = {});
     std::optional<std::array<float, 2>> focus() const;
 
     // One change of a texture's GPU copy: `high` = the Tex copy to show, nullptr = back to the resident copy.

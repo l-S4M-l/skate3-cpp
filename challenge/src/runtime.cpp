@@ -247,24 +247,6 @@ Runtime::~Runtime() = default;
 
 lua_State* Runtime::lua() const { return impl_->lua.state(); }
 
-std::map<std::string, bool> Runtime::global_flags() const {
-    std::map<std::string, bool> out;
-    auto* L = lua();
-    push_globalvars(L);
-    for (lua_pushnil(L); lua_next(L, -2) != 0; lua_pop(L, 1))
-        if (lua_type(L, -2) == LUA_TSTRING && lua_isboolean(L, -1)) out[lua_tostring(L, -2)] = lua_toboolean(L, -1) != 0;
-    lua_pop(L, 1);
-    return out;
-}
-
-void Runtime::set_global_flag(const std::string& name, bool value) {
-    auto* L = lua();
-    push_globalvars(L);
-    lua_pushboolean(L, value);
-    lua_setfield(L, -2, name.c_str());
-    lua_pop(L, 1);
-}
-
 void Runtime::report(std::string_view text) const {
     if (log) log(text);
 }
@@ -681,7 +663,7 @@ void Runtime::bind_core() {
         timers_[id] = timer;
         return id;
     };
-    // Attrib.RefSpec(Attrib.ClassName.challenges, name): a challenge's record by its name ("Yes" to leaving Skate School; the only
+    // Attrib.RefSpec(Attrib.ClassName.challenges, name) 82649118: a challenge's record by its name ("Yes" to leaving Skate School; the only
     // class a retail script names).
     const auto challenges = assets::attrib_hash64("challenges");
     bind_enum("Attrib", "ClassName", {{"challenges", U64{challenges}}});

@@ -668,7 +668,7 @@ checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..m
   scene). The auto sign-up's arrival opened the poster on frame 0 while the story's presentations behind the teleport
   (`Create_start_intro`) were still queued. The poster is modal, the simulation is held, the skater never got a pose, and
   the scene then played over the hidden poster (pad presses reached the poster). Now the arrival's sign-up waits until the
-  presentation queue is empty and gameplay has faded up (`RetailCareer::events_pending`, `deferred_signup` in main.cpp).
+  presentation queue is empty and gameplay has faded up (`RetailCareer::tail_pending`, `deferred_signup` in main.cpp).
   The poster's view is the challenge's own sign-up camera (the gap between the ramps), not the skater.
 * **No outline / arrows for the dumpster** (RECOVERED, session notes mission-pres-report.md). `tut_univ_01` has no
   presentation geometry. The visuals are objective-level VisualIndicators of the challenge's objective records: two
@@ -1010,6 +1010,8 @@ the npc are doing is just really ass".
   scoring vault has `BaseScore` by `ScorableID`, and the path nodes carry scorable ids; a sum of base scores would
   leave out the modifiers and under-score the pros, so it was not used). Seen: the team contest's round still lands
   nine model sequences. A solo-run round (`street_univ_01` round 1) has no model: the script draws the AI scores.
+  **Superseded 2026-12-22**: the contestants now score the tricks of their own lines with the scorer (`research/CONTESTS.md`); the
+  model stays only for the rounds without a usable line.
 
 ### Left open on this branch, and why
 
@@ -1856,9 +1858,8 @@ page's B (section 37). A lost one does not.
 
 **The end options' buttons.** Each option is picked with its button's sound (`PlayCorrectButtonSound` 825F11B0: A 0xEA167A71, B 0x4CC8B818,
 X 0x55E36C95), none for View Replay, Save Replay and an empty slot. X on a lost result is Change Difficulty (825F13F8 case 19): the Options page
-(FE 45) on Play Mode alone, over the result; B goes back to it. HOST: the port loads a district for one Play Mode, so a new one comes with the
-Retry (or with the end of the challenge), after a loading screen. A result or reward page is a front-end state of its own: Start opens no pause
-menu over it and Back no replay editor (825EB998).
+(FE 45) on Play Mode alone, over the result; B goes back to it, and the new mode is there at once (PAUSE_SUBMENUS.md). A result or reward page is a
+front-end state of its own: Start opens no pause menu over it and Back no replay editor (825EB998).
 
 **Stands** (`ICEUserChannelFreeze::FireEvent` 8267F168). Tokens 1 and 3: the scene stands for the frames / 30 s (`dom_intro`, `dom_intro_01`,
 `Goofy_vs_Regular`: 1 s at 3.22 s and 6.07 s, `highlight_generic_killed`); 2: until it is ended; 4 / 5 the photos; 7: back to that time, each
@@ -1974,7 +1975,7 @@ as the green banner with the default sound, 100 lower while the sign-up prompt i
 districts need 18 to 20 different pros. HOST: the port loads all of a district's with it.
 
 **Port.** `HudTimerScreen`, `HudCountdownScreen::follow`, `HudCentralScreen` (show, show_modified, show_team), `DpoHudScreen`, `LeaderboardHudScreen`; `Managers::update_race`; `ChallengeBridge::show_race`,
-`set_dpo`, `leaderboard_model`; `FinishedMetrics::trick_types`. HOST: a racer who is not in the world stands at the last split gone through; the leader's trail
+`set_dpo`, `leaderboard_model`; `FinishedMetrics::sequence_types`. HOST: a racer who is not in the world stands at the last split gone through; the leader's trail
 looks like the Follow the Leader's (TU3: its own record `trail_skatewith`).
 
 ## 55. How the opponents ride (2026-12-23, story audit)
@@ -2099,12 +2100,12 @@ challenge_decline, core_a_button, core_b_button. HOST: after the chooser the men
 **Goofy vs Regular** (`IsGVR`, only street_indu_03) has a list of three pros for each stance instead of `Competitors`: goofy 59256683F52EC31E
 (Busenitz, Kalis, Koston), regular 28A62C38AF3D1420 (Cole, Reynolds, Lizard King). The player's two teammates are drawn from the list of their
 own stance (8256D4F0), the opponents are all three of the other (8256D970); `Competitors` (Szafranski, Barbee, Cole) only says how many ride. It
-still needs two unlocked teammates. Port: `challenge::Competitor` index 0-2 goofy, 3-5 regular, `ChallengeBridge::competitor_index /
-side_mate`. HOST: the pair is drawn after each run instead of at each poster.
+still needs two unlocked teammates. Port: `challenge::kGoofyTeam`, `kRegularTeam`, `ChallengeBridge::ai_character`, `side_mate`. HOST: the pair is
+drawn after each run instead of at each poster.
 
 **A skater's name** (`Online.GetSkaterName` 828464C8, filled by `PlayersBackEnd::UpdatePlayerName` 824FF158): the player's profile name; a
 teammate's TeamData name; a pro the text of their `ai_characters` record, field B95F05E301B01FFB ("ID_COMMON_DANNY_WAY"). Port:
-`challenge::Competitor::name`, `ChallengeBridge::competitor_names`.
+`challenge::Competitor::name` (posters), `ChallengeBridge::character_name`.
 
 ## 58. Signing up (2026-12-24)
 
@@ -2138,3 +2139,71 @@ Coach Frank for a lesson (5706). Port: `missions::Mission::{poster_line, accept_
 
 **Not in the port:** the fade to black and the move to the start before the poster opens (82D55BF0 at the D-pad up; so in TU3 a declined
 player stands at the challenge's start). The port moves the player at the accept.
+
+## 59. Own the Spot: what counts, and what is on screen (2026-12-22)
+
+RECOVERED from the graph `ownthespot_shared_mlui`, the 25 records and TU3; "was" = the port until this date.
+
+* Targets: `ObjectivesOwned[1].PointRequirement` and `ObjectivesKilledIt[1].PointRequirement` (Planter Madness 1000 / 1500). One line is one
+  score, never a sum; no time limit. The current goal is Own, then Kill, then a friend's score, then the personal best.
+* A line counts when it lands without a bail in the spot's volume (`EnteredVolume` 82C65438) AND began while the objectives were judged.
+  Group +68 is the judging flag (82C61500 -> 82C6CF90); OnSequenceBegin 82C71E28 -> 82C6DA68 and OnSequenceComplete 82C71E80 -> 82C6DB50 are
+  skipped while it is 0. A mode-5 objective goes Enabled -> Active at a begin (with the volumes the skater is in, 82C75960) and back to
+  Enabled at the end, bailed or not. The graph turns the flag off outside the area, during a bail and for 0.5 s after a line that was too
+  low. Was: any line that ended in the volume counted, wherever and whenever it began.
+* Points: the objective's points script (every spot: IsSequenceNewlyCompletePoints 82C652A0) banks the line (82C6F2B8). Under the target:
+  cMsgDidNotGetEnoughPoints; the graph keeps it as the personal best when it is one, and resets the group.
+* The score is a whole number (PARTY_PLAY.md section 3).
+* The score panel has two rows (PARTY_PLAY.md section 15): "Target" score / current target, "Personal Best" score / best. Was: the second
+  row overwrote the first, so the target was never shown.
+* The objective box: `Objectives.ChangeObjectiveText` 82C61010 replaces the objective's text (+1292) with "Own the spot", "Kill the Spot",
+  "Beat your Personal Best" (or "Beat Your Friend's Score"). Was: not acted on; 14 of the 25 records have no text of their own, so their
+  row was empty.
+* Discovery 8255BD38: entering `OTSTriggerBoundary` with discovery allowed and no challenge running sets the spot to Discovered and +8496;
+  the manager's update 8255BC28 then shows ID_EVENT_SPOT_FOUND ("Spot Found") as a green central message without sound. Was: found
+  silently. Not ported: that message sits 100 lower while something else is on screen (8255BCB4..BD08; the condition is not traced).
+* ots_indu_02..05 have activation mode 0: always live, no seeding. A low line's reset (82C6F430 -> 82C73EB8) empties the entered list and
+  82C73FC8 does not fill it again, so the player has to leave the volume and come back before a line counts. The port does the same.
+* Open: TU3 drops a volume entered while the flag is off; the port reports it when the flag comes on again. Only ots_indu_02..05 (mode 0,
+  always Active) could tell. `ots_ind_01` is an unplaced leftover without volumes.
+* Check: `skate3_challenge_bridge_check <data> --all --only ots_` (ctest challenge_bridge_own_the_spots).
+
+## 60. The whole career walked without the game (2026-12-22): what stopped the story, what the save lost, what was never paid
+
+`skate3_career_walk <data>` (tools/deck_viewer/career_walk.cpp, ctests career_walk_*) plays one career from the first action to the
+last through RetailCareer + MissionHost: only what the career offers is started, every challenge is won, nothing is forced.
+`--yes`, `--killed`, `--no-dlc`, `--order reverse|N`, `--reload N` (save + load every N challenges and quit at every popup, compared
+with a career that never was), `--rewards` (every challenge's payments against its records).
+
+* THE STORY STOPPED for good after "leave Skate School?" was answered Yes (14 challenges played, 244 never offered).
+  tut_sksc_basic_stategraph/prompt_skateschool_exit/hudyes (Lua E78B9B3C8291D9E7; public_school's 032f8d8b the same way) looks the next
+  challenge up with Attrib.RefSpec(Attrib.ClassName.challenges, id). TU3 adds the global `Attrib` for the progression Lua only
+  (0x827CF370: RefSpec = 0x82649118, ClassName.challenges = hash64 of the class name); the port did not have it, the handler
+  stopped in an error, the graph never reached `complete`, and the queue (one graph at a time) waited for it for ever. RECOVERED, fixed.
+  The same handler then calls Teleport.TeleportLocalToWorld(Location, World.Name, true) (0x82D5C948) and SignUp.SetAutoSignUp: Yes
+  takes the player out of the school to the next challenge's poster. The port only logged it; it is now applied as an Events type 8
+  teleport (RetailCareer).
+* The Monster contest (vert_skp5_01), activated by milestone_final, could not be signed up for: its World is dist_megapark, its
+  Location vert_skp5_01_sign_up_univ_01 stands in University, and the port wanted both in one world. TU3 places the sign-up by the
+  locator's name (0x82D54110). Now Mission::signup_district says where the poster is, and accepting it loads the Stadium (the
+  World switch of 2026-11-19; the loading presentation is INFERRED). It was the only challenge of that kind. With it
+  stadium_contest_complete and monster_achievement_complete can fire: the last two actions of the story.
+* 59 challenges are never offered, by retail's own data: no progression graph or used group names them (the dominations but
+  dom_univ_01, the 1-Ups but the first of each district, *_ind_01, tut_school_01, hom_pool_b / hom_pool_c members ...). They are the
+  online / free-skate and test entries. Walked: 199 challenges played, 205 actions fired. Never fired: branding_level_10_complete
+  (its trigger is kind 5, a cash balance of 250000; the whole career pays 23750 for Owned) and 73 records nothing in the career
+  activates (the press, public, gpmm and dwgh demo careers and the empty parent records).
+* Board sales were too low, so milestones came late. What an Own the Lot pays for itself (0x827CDDD8 on the lot, after its last
+  activity) and everything a DLC challenge pays never reached the save, and the save's totals then replaced the live ones. Owned
+  walk: 2124750 boards instead of 1388750 (base game alone 1669750 instead of 1378750); 50000 of them are the Monster contest's.
+* Order of evaluation (RECOVERED): ActivateAction 0x82C1BF50 puts the action at the list's HEAD; a payment evaluates the cash
+  actions (0x82C1C498: kinds 4, 5) before the board sales are added, then the board-sales actions (0x82C1C2A0: kind 0).
+* `new` (ChallengeStatusData +96): 0x82C1D7D0 adds an offered challenge, 0x827CD038 takes it off when it is started (and its lot).
+  The Challenge Map's row icon is "new" for it (0x826481B8). NOT DONE: the row order 0x82647B80 (type order, new ones first, title).
+* Rewards, all 678 challenges with records: abandoned pays nothing; Owned pays block 0x047ED7FFBB024AB8 once; Owned -> Killed pays
+  block 0x67699C4B88712759 once; Killed at once pays both; a replay pays nothing and an Owned replay leaves Killed. 0 wrong.
+* Progression natives: UnlockTier, UnlockTeammate, MilestoneEarned, Show101, ShowYesNoPopup, AllowDiscovery, career photos and now
+  Attrib.RefSpec / TeleportLocalToWorld act. Without effect: Achievement.GrantAchievement (Xbox LIVE), SkateFeed.SendMessage (the
+  online feed), Progression.HideScreen / UnhideScreen (0x82838628: the fader held black around the billboard cutscenes),
+  Discovery.SetDiscoveryStatus (only dwgh_starting_stategraph, which nothing starts). The brand tiers are kept and saved; the
+  world's billboards by tier are not drawn.

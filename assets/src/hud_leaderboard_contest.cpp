@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <stdexcept>
 
 namespace skate3::assets {
@@ -142,7 +143,7 @@ AptValue LeaderboardHudScreen::invoke(const AptValue& object, std::string_view m
             }
             for (const auto& team : model_.team) { // score string (layout 6: "%.1f"), rank, highlight
                 data.push_back(AptValue::of(model_.menu_type == 6 ? [&] { char text[48]; std::snprintf(text, sizeof text, "#%.1f", static_cast<double>(team.number)); return std::string(text); }()
-                                                                  : leaderboard_hud_value(model_.menu_type, team.value, team.number)));
+                                                                  : leaderboard_hud_value(0, team.value, 0.f))); // 0x8265E2E8: every other layout the integer
                 data.push_back(AptValue::of(team.rank));
                 data.push_back(AptValue::of(team.highlight));
             }

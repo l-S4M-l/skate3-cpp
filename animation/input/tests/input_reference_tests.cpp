@@ -546,10 +546,30 @@ std::vector<std::string> split_lines(const std::string& text) {
     return lines;
 }
 
+// Two flicks in one tick: the Rust port overwrites GestureSpeed, TU3's hash_map::insert keeps the first one's (82472CD0; gesture.cpp).
+// Puts TU3's rule into the reference: the published line keeps its first GestureSpeed, the map line after it reads that value.
+void keep_first_gesture_speed(std::vector<std::string>& lines) {
+    IntentMap one;
+    one.insert("GestureSpeed", 0.f);
+    const std::string published = " GestureSpeed=", stored = map_line("", one).substr(0, map_line("", one).size() - 8); // the map's encoded name
+    std::string first;
+    for (auto& line : lines) {
+        if (line.rfind("P ", 0) == 0) {
+            const auto at = line.find(published);
+            first = at == std::string::npos ? "" : line.substr(at + published.size(), 8);
+            if (at == std::string::npos) continue;
+            for (auto next = line.find(published, at + 1); next != std::string::npos; next = line.find(published, at + 1))
+                line.erase(next, published.size() + 8);
+        } else if (const auto at = line.find(stored); line.rfind("M ", 0) == 0 && at != std::string::npos)
+            line.replace(at + stored.size(), 8, first);
+    }
+}
+
 int rust_parity(const fs::path& root, const fs::path& dir) {
     TraceStats stats;
     const auto cpp = trace(root, read_text(dir / "scenarios.txt"), stats);
-    const auto rust = split_lines(read_text(dir / "rust-trace.txt"));
+    auto rust = split_lines(read_text(dir / "rust-trace.txt"));
+    keep_first_gesture_speed(rust);
     // The Rust harness read the recogniser culling bytes from the stock db.
     if (fs::exists(dir / "probe.txt")) {
         const auto probe = read_text(dir / "probe.txt");

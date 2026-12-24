@@ -15,9 +15,11 @@
 // What is not acted on yet is logged once per native as `CHALLENGE_HOST not acted on: Module.Function`.
 #pragma once
 #include "mission_host.hpp"
+#include "../../tools/deck_viewer/contest_ai.hpp"
 #include "skate3/assets/challenge_db.hpp"
 #include "skate3/challenge/managers.hpp"
 #include "skate3/challenge/natives.hpp"
+#include "skate3/challenge/retail_npcs.hpp"
 #include "skate3/challenge/runtime.hpp"
 #include "skate3/challenge/world_scripts.hpp"
 #include <algorithm>
@@ -35,11 +37,13 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace skate3::viewer::host {
@@ -96,16 +100,15 @@ public:
     // The state graphs (by name: "objectives_shared", "tutorials" ...) the bridge runs; empty = every graph.
     void set_driven_graphs(std::set<std::string> names) { driven_ = std::move(names); }
     bool running() const { return running_; }
-    // ==== manuals connect ==== whether a manual keeps the local skater's combo going while this challenge runs (the scoring's
+    // ==== manuals connect ==== whether a manual keeps a skater's combo going while this challenge runs (the scoring's
     // manuals_are_connectors): the challenge's own rule from its start, changed by ChallengeManager.SetManualsAreConnectors
-    bool manuals_connect() const { return !running_ || manuals_connect_; }
+    bool manuals_connect(int player = 0) const {
+        const auto own = manuals_connect_.find(player);
+        return !running_ || (own == manuals_connect_.end() ? challenge_manuals_connect_ : own->second);
+    }
+    const std::array<bool, scoring::kTrickTypeCount>& trick_types() const { return trick_types_; } // ==== contests ==== the trick types that score
     const std::string& id() const { return id_; }
     std::string state() const { return activity_ ? activity_->graph.state_name() : std::string{}; }
-    // The countdown or the run itself, so nothing of this attempt is decided yet (any state not named here counts as decided).
-    bool attempt_running() const {
-        static constexpr std::string_view states[]{"countdown", "challenge_running", "run_challenge", "run_round", "run_heat", "perform_run", "wait_for_trigger"};
-        return running_ && !quitting_ && std::ranges::find(states, state()) != std::end(states);
-    }
     challenge::Runtime& runtime() { return runtime_; }
     challenge::Managers& managers() { return managers_; }
     challenge::WorldScripts& world_scripts() { return world_scripts_; } // what they put into the world is the game's to make
@@ -170,7 +173,6 @@ public:
         if (!running_) return false;
         std::cout << "CHALLENGE_HOST Quit Challenge: abandonchallenge" << std::endl;
         runtime_.post(challenge::Message{challenge::hash32("cMsgAbandonChallenge"), {}});
-        quitting_ = true;
         return true;
     }
     // A challenge AI skater (slot 1..: the leader, race opponents): where it is this tick. Its trigger-volume crossings are
@@ -298,15 +300,24 @@ public:
         if (trace_) print(r);
         const std::string& n = r.name;
         // ==== manuals connect ==== ChallengeManager.SetManualsAreConnectors(on, player) 0x828443F8: the player's row byte +0x74
-        // (the career's street contests turn it on when a round starts); the local player is 0
+        // (the contests turn it on for a skater while it is in a spot volume)
         if (n == "ChallengeManager.SetManualsAreConnectors") {
-            if (r.args.size() < 2 || integer(r, 1) == 0) manuals_connect_ = r.args.empty() || boolean(r, 0);
+            manuals_connect_[integer(r, 1)] = r.args.empty() || boolean(r, 0);
             return;
         }
         if (n == "Discovery.SetDiscoveryStatus") {
             if (set_discovery_status) set_discovery_status(text(r, 0), integer(r, 1));
             return;
         }
+        // ==== contests ==== which trick types score, for every skater (82844490 / 828444E8 / 82844558; 8275F5F0 hands the table to each
+        // scorer): an Air_Only round counts airs, flips and grabs alone (street_dwtn_01 round 2), a Grind_Only one grinds.
+        if (n == "ChallengeManager.DisableAllTrickTypes") { trick_types_.fill(false); return; }
+        if (n == "ChallengeManager.ResetTrickTypeScoring") { trick_types_.fill(true); return; }
+        if (n == "ChallengeManager.EnableTrickType") {
+            if (const int type = integer(r, 0); type >= 0 && type < scoring::kTrickTypeCount) trick_types_[static_cast<std::size_t>(type)] = true;
+            return;
+        }
+        if (n == "SequenceConnector.SetContestRound") { contest_round_ = integer(r, 0); return; } // setup_round: the round every solo run of it plays
         if (n == "AI.PinAI") {
             pinned_.insert(integer(r, 0));
             if (pro_run_ && pro_run_->id == integer(r, 0)) pro_run_.reset(); // end_run pins the skater whose turn it was
@@ -335,7 +346,9 @@ public:
             else pinned_.erase(integer(r, 0));
             return;
         }
-        if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); place_ai(r, integer(r, 0)); return; } // (his id is the slot)
+        if (n == "AI.SpawnAIAtLocation") { spawned_.insert(integer(r, 0)); started_.erase(integer(r, 0)); place_ai(r, integer(r, 0)); return; } // (his id is the slot)
+        if (n == "AI.SetAIRespawnBehaviour") { contest_respawn_at_start_ = boolean(r, 0); return; } // where a contestant who fell rides on: his start slot, else his line
+        if (n == "AI.ClearBehavior") { started_.erase(integer(r, 0)); return; } // 8284B070 ends his AI.StartPath; AI.RepositionAI does not: he rides on from there
         if (n == "NIS.EnterNISUsingDefinition" && presents_nis) {
             Nis nis{-1, text(r, 0)};
             nis.players = nis_players_;
@@ -580,9 +593,6 @@ public:
         if (n == "HUD2.ShowCentralMessage" || n == "HUD2.ShowCustomCentralMessage") {
             const bool custom = n == "HUD2.ShowCustomCentralMessage";
             Central message{text(r, 0), integer(r, 1), integer(r, custom ? 3 : 6), false, custom ? comma_list(shown(r, 2)) : message_args(r, 2)};
-            // the contest's round number message is the round the next run_round plays
-            if (message.key == "ID_CONTEST_CENTRALMESSAGE_ROUNDNUMBER" && !message.args.empty() && std::atoi(message.args.front().c_str()) > 0)
-                contest_round_ = std::atoi(message.args.front().c_str()) - 1;
             centrals_.push_back(std::move(message));
             return;
         }
@@ -705,7 +715,6 @@ public:
         // ==== career story ==== team challenges: the save's team name; a skater's team (1 | 2); a string id's text as the
         // scripts expect it from Localize.ConvertText(key) with no format arguments ('#' + the text: they strip the '#')
         if (r.name == "Progression.GetTeamName" && !team_name.empty()) return challenge::Value{team_name};
-        if (r.name == "AI.GetIfSkaterIsRegularStance" && integer(r, 0) == 0 && regular_stance) return challenge::Value{*regular_stance}; // 8284B910
         if (r.name == "Online.GetTeam")
             if (const auto it = teams_.find(integer(r, 0)); it != teams_.end()) return challenge::Value{static_cast<float>(it->second + 1)};
         if (r.name == "Localize.ConvertText" && r.args.size() == 1 && localize)
@@ -721,11 +730,13 @@ public:
         }
         if (r.name == "Trick.GetHOMScore") return challenge::Value{integer(r, 0) == 0 ? bail_score_ : 0.f}; // 8283DDE0
         if (r.name == "Trick.GetCompletedSequenceGrindDistance") return challenge::Value{last_sequence_grind_};
-        // Trick.GetNumTrickType(id, Trick.eTrickType) 8283C938: how many tricks of that type the skater's last sequence had (a
-        // contest's grab / grind rounds give one without any nothing). A model contestant's sequence is of the round's type.
+        if (r.name == "Random.Value" && random_) return challenge::Value{static_cast<float>((*random_)())};
+        // Trick.GetNumTrickType(id, Trick.eTrickType) 8283C938: how many tricks of that type the skater's last ended sequence holds
+        // (the contest's grind / grab rounds zero a sequence without one). A model contestant's sequence is of the round's type.
         if (r.name == "Trick.GetNumTrickType") {
             const int skater = integer(r, 0);
             const auto type = static_cast<std::size_t>(integer(r, 1));
+            if (const auto own = ai_types_.find(skater); own != ai_types_.end()) return challenge::Value{type < own->second.size() ? static_cast<float>(own->second[type]) : 0.f};
             if (skater > 0) return challenge::Value{contest_ai_.contains(skater) ? 1.f : 0.f};
             return challenge::Value{type < last_sequence_types_.size() ? static_cast<float>(last_sequence_types_[type]) : 0.f};
         }
@@ -734,17 +745,19 @@ public:
             const int skater = integer(r, 0);
             if (skater <= 0) return challenge::Value{last_air_height_};
             const auto it = ai_metric_.find(skater);
-            return challenge::Value{it == ai_metric_.end() ? 0.f : it->second};
+            return challenge::Value{it == ai_metric_.end() ? 0.f : it->second[0]};
         }
         if (r.name == "Trick.GetCompletedAirHorizontalDistance") {
             const int skater = integer(r, 0);
             if (skater <= 0) return challenge::Value{last_air_distance_};
             const auto it = ai_metric_.find(skater);
-            return challenge::Value{it == ai_metric_.end() ? 0.f : it->second};
+            return challenge::Value{it == ai_metric_.end() ? 0.f : it->second[1]};
         }
         if (r.name == "Trick.GetCompletedGrindDistance") return challenge::Value{last_grind_};
         // Challenge.GetGameMode: Challenge.GameMode.SinglePlayer (1). Online.GetSkaterName(id): the HUD name of a skater.
         if (r.name == "Challenge.GetGameMode") return challenge::Value{1.f};
+        // RECOVERED (TU3 8284B910): the skater's natural stance; the Goofy vs Regular contest names its teams by the player's
+        if (r.name == "AI.GetIfSkaterIsRegularStance" && integer(r, 0) == 0) return challenge::Value{player_regular};
         if (r.name == "Online.GetSkaterName") return challenge::Value{skater_name(integer(r, 0))};
         // ChallengeStatus.IsChallengePassed(name) / GetChallengeCompletionLevel(name): the same store, for any challenge.
         if (r.name == "ChallengeStatus.IsChallengePassed") return challenge::Value{completion_type && completion_type(text(r, 0)) != 0};
@@ -777,26 +790,48 @@ public:
         for (const auto& nis : nis_queue_) if (nis.frames) out.push_back(*nis.frames);
         return out;
     }
-    // ==== career story ==== which of the challenge's competitors (challenge::Competitor) AI skater `id` is: id - 1, except in a
-    // team challenge, where they are the opposing team in id order and the player's teammates are not among them (nullopt). In
-    // Goofy vs Regular everybody is: the player's side are two pros of their own stance, the others the three of the other one.
+    // ==== career story ==== which of the challenge's competitors AI skater `id` is: id - 1, except in a team challenge, where they
+    // are the opposing team in id order and the player's teammates are not among them (nullopt).
     std::optional<int> competitor_index(int id) const {
         if (id <= 0) return std::nullopt;
         if (!teams_.contains(id)) return id - 1;
-        if (const auto mate = teammate_index(id)) return goofy_regular_ && *mate < 2 ? std::optional(side_mate(*mate)) : std::nullopt;
-        int before = goofy_regular_ && !regular_stance.value_or(true) ? 3 : 0;
+        if (teammate_index(id)) return std::nullopt;
+        int before = 0;
         for (const auto& [other, team] : teams_)
             if (other > 0 && other < id && !teammate_index(other)) ++before;
         return before;
     }
-    // Goofy vs Regular: the competitor who rides along as the player's teammate `place` (0, 1). Two of the three pros of the
-    // player's own stance, drawn anew for every run (8256D4F0).
-    int side_mate(int place) const { return side_mates[static_cast<std::size_t>(place)] + (regular_stance.value_or(true) ? 3 : 0); }
+    // ==== mission characters ==== who AI skater `id` is: the name of his ai_characters record. RECOVERED (TU3 8256D970, set up by
+    // cChallengeAIManager 82566740): the opponents are the challenge's Competitors, in random order unless it is a team challenge or
+    // its Bool Hash_DE4FA13F38FB5D7D is false (follow the leader); in a Goofy vs Regular challenge both teams have a list of their
+    // own and the player's team mates come from the one of the player's stance (side_mate). nullopt: one of the
+    // player's own team mates (his Skate team's skater), or nobody.
+    std::optional<std::string> ai_character(int id) const {
+        const auto mate = teammate_index(id);
+        const auto entry = goofy_vs_regular_ && mate ? std::optional(side_mate(*mate)) : competitor_index(id);
+        if (!entry || !activity_) return std::nullopt;
+        const auto list = !goofy_vs_regular_ ? assets::attrib_hash64("Competitors")
+                          : mate.has_value() == player_regular ? challenge::kRegularTeam : challenge::kGoofyTeam;
+        const auto names = challenge::competitor_names(db_, activity_->records.global_data, list);
+        auto at = static_cast<std::size_t>(*entry);
+        if (at < competitor_order_.size()) at = competitor_order_[at];
+        return at < names.size() && !names[at].empty() ? std::optional(names[at]) : std::nullopt;
+    }
+    // ... and which two of the three of that list ride along as the player's team mates 0 and 1 (8256D4F0): drawn anew after every run, so
+    // that the posters can name them before it.
+    int side_mate(int place) const { return side_mates[place > 0 ? 1u : 0u]; }
     static std::array<int, 2> draw_side_mates() {
         const int out = static_cast<int>(std::random_device{}() % 3u);
         return {(out + 1) % 3, (out + 2) % 3};
     }
     inline static std::array<int, 2> side_mates = draw_side_mates();
+    // Whether an ai_characters record has that name; without one TU3 has key 0 for the slot (82566DF0), loads no character for it
+    // (82567B28) and binds none to the skater it spawns (8245D6D0). That such a skater is not seen is INFERRED.
+    bool character_exists(const std::string& record) const {
+        if (ai_records_.empty()) ai_records_ = challenge::ai_characters(db_);
+        return ai_records_.contains(record);
+    }
+    bool player_regular = true; // the local skater's natural stance (the game sets it before a challenge starts)
     // The additional hulls the graph asked to load (true) / unload (false) since the last call, in order.
     std::vector<std::pair<std::string, bool>> take_hull_requests() { return std::exchange(hull_requests_, {}); }
     // ==== career story ==== the challenge's prop operations are due again: the graph's DMO.RunDMOOperations, a restart that redoes them.
@@ -852,7 +887,8 @@ private:
     bool trace_{};
 
     bool running_{};
-    bool manuals_connect_ = true; // ==== manuals connect ==== the local player's row byte +0x74 while the challenge runs
+    bool challenge_manuals_connect_ = true;  // ==== manuals connect ==== every skater's row byte +0x74 at the challenge's start
+    std::map<int, bool> manuals_connect_;    // ... and what the graph has made of it
     std::string id_;
     challenge::Activity* activity_{};
     missions::ObjectiveRuntime* adopted_{};
@@ -873,12 +909,11 @@ private:
     std::vector<std::pair<std::string, float>> high_scores_;
     std::optional<EndDialog> end_dialog_;
     std::string last_modified_;
-    bool sim_paused_{}, pause_menu_{true}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{}, quitting_{};
+    bool sim_paused_{}, pause_menu_{true}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
     std::map<std::pair<int, std::uint64_t>, bool> inside_; // (skater, volume): inside the challenge's trigger volumes
     int camera_skater_{};
-    std::set<int> rider_landed_, contest_ridden_; // riders that landed a line this tick / in this round
     std::set<std::uint64_t> reset_volumes_; // volumes the graph reset (Trigger.ResetTriggerVolumeState): the player standing inside enters
-    float last_sequence_score_{}, last_sequence_grind_{}, sequence_grind_{}, last_grind_{};
+    float last_sequence_score_{}, last_sequence_grind_{}, last_grind_{};
     struct ProRun { int id{}; std::vector<std::pair<std::uint64_t, float>> landings; std::size_t next{}; }; // frame, sequence score
     std::optional<ProRun> pro_run_;
     std::map<int, int> ai_level_;
@@ -887,7 +922,12 @@ private:
     struct ContestEvent { std::uint64_t frame{}; int kind{}; float value{}; };
     struct ContestAi { std::vector<ContestEvent> events; std::size_t next{}; };
     std::map<int, ContestAi> contest_ai_;
-    std::map<int, float> ai_metric_;
+    std::map<int, std::array<float, 2>> ai_metric_; // height, distance of his last air
+    std::map<int, contest_ai::Contestant> contestants_; // ==== contests ==== who rides in the running round, and what it scores
+    std::map<int, std::array<std::int8_t, scoring::kTrickTypeCount>> ai_types_; // Trick.GetNumTrickType of his last sequence
+    bool contest_respawn_at_start_{};
+    std::optional<std::mt19937> random_;
+    std::array<bool, scoring::kTrickTypeCount> trick_types_ = scoring::FrameInput{}.trick_type_enabled; // all
     std::vector<std::uint64_t> contest_spots_;
     std::string contest_state_;
     int contest_round_{}, contest_run_type_{};
@@ -970,11 +1010,37 @@ public:
         }
         return std::nullopt;
     }
+    // The running race's volumes, leg by leg, in the record's order (their centres): "SplitTimeTriggers" or "Gates".
+    std::vector<std::vector<missions::Point>> race_points(std::string_view field) const {
+        std::vector<std::vector<missions::Point>> out;
+        const auto* heats = activity_ && activity_->records.local_data ? db_.field(activity_->records.local_data, "RaceHeats") : nullptr;
+        const auto* mission = host_.active_mission();
+        if (!heats || !heats->array || !mission) return out;
+        const auto all = db_.follow_all(activity_->records.local_data, *heats);
+        const auto heat = all.empty() ? assets::ChallengeDb::Ref{} : all.front(); // (every race has one)
+        const auto* legs = heat ? db_.field(heat, "Legs") : nullptr;
+        if (!legs || !legs->array) return out;
+        for (const auto& leg : db_.follow_all(heat, *legs)) {
+            out.emplace_back();
+            const auto* list = leg ? db_.field(leg, field) : nullptr;
+            if (!list || !list->array) continue;
+            const auto add = [&](std::span<const std::uint8_t> raw) { // a tTriggerVolumeInstanceID: the id at +8
+                std::uint64_t id = 0;
+                for (std::size_t i = 8; i < 16 && i < raw.size(); ++i) id = id << 8 | raw[i];
+                const auto volume = std::find_if(mission->volumes.begin(), mission->volumes.end(), [&](const auto& v) { return v.id == id; });
+                if (volume != mission->volumes.end()) out.back().push_back(volume->center);
+                else std::cout << "CHALLENGE_HOST " << id_ << ": the race volume 0x" << std::hex << id << std::dec << " is not in the challenge's group" << std::endl;
+            };
+            if (field == "Gates") {
+                for (const auto& gate : db_.follow_all(leg, *list))
+                    if (const auto* v = gate ? db_.field(gate, "GateVolume") : nullptr) add(v->raw);
+            } else for (const auto& item : list->array->items) add(item);
+        }
+        return out;
+    }
     const std::map<std::uint64_t, TriggerIndicator>& trigger_indicators() const { return trigger_indicators_; }
     int contest_round() const {
-        if (contest_state_ == "run_round") return contest_round_;
-        if (contest_state_ == "setup_round" || contest_state_ == "countdown") return contest_round_ + 1;
-        return 0;
+        return contest_state_ == "setup_round" || contest_state_ == "countdown" || contest_state_ == "run_round" ? contest_round_ : 0;
     }
     // An AI skater on the player's side (Online.SetTeam): his index among the player's teammates (0-based, by id).
     std::optional<int> teammate_index(int id) const {
@@ -989,8 +1055,31 @@ public:
         return before;
     }
     std::string hud_name(int id) const { return skater_name(id); } // a skater's name as the standings show it
-    // A challenge rider landed a line (the living world's take_rider_landings): the contest's score model lands with him.
-    void rider_landed(int id) { rider_landed_.insert(id); contest_ridden_.insert(id); }
+    // ==== contests ==== the scorer's data for contest_ai.hpp. Unset, or no recorded line for the round: the contestants' points
+    // come from the score model (start_contest_ai).
+    const RetailScoring* contest_scoring = nullptr;
+    // The game's draws differ from session to session (TU3's one generator runs with the game); the headless checks stay repeatable.
+    void seed(std::uint32_t value) { random_.emplace(value); pro_seed_ = value; }
+    // A challenge rider is on its way (the living world's rider_judge: it has come to a node of its line, else it has ridden for `dt`):
+    // in a round where everybody skates at once it scores what it lands, and what it does not land throws it off its board.
+    void judge_rider(int id, challenge_rider::Rider& track, bool at_node, float dt) {
+        if (!contest_scoring || contest_state_ != "run_round" || contest_run_type_ == 1 || contest_run_type_ == 2 || pinned_.contains(id) || (!track.on() && !track.down())) return;
+        auto it = contestants_.find(id);
+        if (it == contestants_.end()) {
+            pro_seed_ = pro_seed_ * 1664525u + 1013904223u;
+            it = contestants_.try_emplace(id, *contest_scoring, contest_profile(id), pro_seed_).first;
+            contest_ai_.erase(id); // (his score model)
+        }
+        if (at_node) it->second.passed(track);
+        else it->second.ride(track, dt, {trick_types_, manuals_connect(id), contest_respawn_at_start_}, [&](const contest_ai::Event& e) { contest_event(id, e); });
+    }
+    // The first spot volume of the running round (null: it has none, everywhere inside its boundary counts).
+    const missions::Volume* contest_spot() const {
+        if (const auto* mission = host_.active_mission(); mission && !contest_spots_.empty())
+            for (const auto& volume : mission->volumes)
+                if (volume.supported && volume.id == contest_spots_.front()) return &volume;
+        return nullptr;
+    }
     int camera_skater() const { return camera_skater_; } // the skater the challenge's camera follows (0: the local player)
     struct MissionSpeech { int character{}, id{}, param{}, host{104}; }; // AudioSystem::PlayMissionSpeech requests, in call order (host: the challenge's HostCharacter)
     void say(int character, int id) { speech_requests_.push_back({character, id, 0, 104}); } // a line of the game's own, no challenge's
@@ -1011,7 +1100,6 @@ private:
     std::vector<MissionSpeech> speech_requests_;
     std::set<int> reels_played_;                              // the highlight reels whose scenes the game has played
     std::map<int, int> teams_;                                // ==== career story ==== skater id -> team 0 | 1 (Online.SetTeam)
-    bool goofy_regular_ = false;                              // the running challenge is Goofy vs Regular (`IsGVR`)
     struct TeamRow { float value = 0.f; int rank = 1; bool highlight = false; };
     std::array<TeamRow, 2> team_rows_;
     std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
@@ -1058,19 +1146,44 @@ private:
     }
     void place_ai(const challenge::Request& r, int slot) {
         const int id = integer(r, 0);
-        started_.erase(id);
+        contestants_.erase(id); // (what he was doing is over)
         if (const auto at = place(r, slot)) ai_teleports_.push_back({id, *at});
     }
-    // The HUD name of a skater (Online.GetSkaterName 828464C8): the player, a teammate (TeamData's name for them), a competitor.
+    // The name TU3 shows for an ai_characters record (824FF158): the text of its string id (ID_COMMON_LUCAS_PUIG); without the
+    // game's texts (the headless tools) the record's name without its variant suffix.
+    std::string character_name(const std::string& record) const {
+        if (const auto known = character_names_.find(record); known != character_names_.end()) return known->second;
+        if (!character_exists(record)) return character_names_[record] = "DefaultName"; // RECOVERED text (824FF47C); that a missing record takes that branch is INFERRED
+        if (const auto id = challenge::ai_character_name_id(ai_records_.at(record)); localize && !id.empty())
+            if (auto words = localize(id); words && !words->empty()) return character_names_[record] = std::move(*words);
+        std::string name = record;
+        for (const char* suffix : {"_contests", "_contest", "_race", "_races", "_vert", "_street", "_demo", "_1up"})
+            if (name.size() > std::strlen(suffix) && name.ends_with(suffix)) { name.resize(name.size() - std::strlen(suffix)); break; }
+        bool start = true;
+        for (auto& c : name) {
+            if (c == '_') { c = ' '; start = true; continue; }
+            if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            start = false;
+        }
+        return character_names_[record] = name;
+    }
+    mutable std::unordered_map<std::string, assets::ChallengeDb::Ref> ai_records_; // by name, read once
+    mutable std::map<std::string, std::string> character_names_;
+    bool goofy_vs_regular_ = false;
+    std::vector<std::size_t> competitor_order_; // the AI slots' order -> entry of the list; empty: the list's own
+    // The HUD name of a skater: the player; an AI skater: his character's (ai_character), else what the title names ("Joey
+    // Brezinski - 1-Up"), else a numbered label.
     std::string skater_name(int id) const {
         if (id <= 0) return local_player_name.empty() ? std::string("Player") : local_player_name;
-        const auto listed = [](const std::vector<std::string>& names, std::optional<int> at) {
-            return at && static_cast<std::size_t>(*at) < names.size() ? names[static_cast<std::size_t>(*at)] : std::string();
-        };
-        const auto mate = teammate_index(id);
-        if (auto name = listed(competitor_names, competitor_index(id)); !name.empty()) return name;
-        if (auto name = listed(teammate_names, mate); !name.empty()) return name;
-        return mate ? "Teammate " + std::to_string(*mate + 1) : "Skater " + std::to_string(id + 1);
+        if (const auto who = ai_character(id)) return character_name(*who);
+        // ==== career story ==== a team mate: the TeamData member's name (TU3's default "Teammate N")
+        if (const auto mate = teammate_index(id)) {
+            const auto at = static_cast<std::size_t>(*mate);
+            return at < teammate_names.size() && !teammate_names[at].empty() ? teammate_names[at] : "Teammate " + std::to_string(at + 1);
+        }
+        if (const auto* mission = host_.active_mission())
+            if (const auto dash = mission->title.find(" - "); dash != std::string::npos && dash > 0 && id == 1) return mission->title.substr(0, dash);
+        return "Skater " + std::to_string(id + 1);
     }
     // The score rows of the objective box: the DPO HUD's title and numbers, then the leaderboard HUD by rank.
 public:
@@ -1150,8 +1263,6 @@ public:
     // order (TeamData member records), and the game's string table for Localize.ConvertText (key -> text, UTF-8)
     std::string team_name;
     std::vector<std::string> teammate_names;
-    std::vector<std::string> competitor_names; // the running challenge's (challenge::Competitor::name, localized), by index
-    std::optional<bool> regular_stance; // the player's own stance (Goofy vs Regular picks the sides by it)
     std::function<std::optional<std::string>(const std::string& key)> localize;
     std::optional<assets::LeaderboardHudModel> leaderboard_model() const {
         const int players = (std::max)(board_players_, board_.empty() ? 0 : board_.rbegin()->first + 1);
@@ -1317,8 +1428,9 @@ private:
     // ==== contests ==== the AI contestants' scores in the rounds where everybody skates at once. TU3: the AI skaters ride their
     // paths and their tricks score through the trick system, i.e. the graph only ever sees each skater's own cMsgSequenceBegin /
     // cMsgSequenceComplete / cMsgAirCompleted / cMsgGrindCompleted and spot-volume trigger messages (contract: session notes
-    // graphs\contest-ai-scoring-contract.md). The port's challenge riders do no tricks yet, so the scores are a MODEL (INFERRED,
-    // a stand-in) that posts exactly those messages. Scale: the only retail numbers for an AI's round score are the solo rounds'
+    // graphs\contest-ai-scoring-contract.md). A contestant on a recorded line does that (judge_rider). One without (street_dwtn_04,
+    // vert_dwtn_03 round 3, vert_ind_01, the *_dwgh_01, no scorer data) has a MODEL (INFERRED, a stand-in) that posts exactly those
+    // messages. Scale: the only retail numbers for an AI's round score are the solo rounds'
     // SoloRunAIScoreMin / Max (the script assigns them itself); per second of round time they give a rate per contest family,
     // and a model contestant's round total is rate x RoundTime (best-single rounds: its best sequence). The metric rounds
     // (air height / distance, grind length, metres) have no number in the data: plain plausible ranges.
@@ -1344,7 +1456,7 @@ private:
         ContestRound out;
         out.variant = static_cast<int>(number_of("ContestVariant", 0.f));
         out.run_type = static_cast<int>(number_of("RunType", 0.f));
-        out.time = number_of("RoundTime", 90.f);
+        if (const auto* time = value("RoundTime"); time && time->raw.size() >= 2) out.time = static_cast<float>(time->raw[0] << 8 | time->raw[1]); // a 16-bit value (vert_ind_01: 15)
         out.adjust = number_of("AIScoreAdjustment", 1.f);
         if (out.adjust <= 0.f) out.adjust = 1.f;
         if (const auto* v = value("CumulativeScoring")) out.cumulative = std::any_of(v->raw.begin(), v->raw.end(), [](std::uint8_t b) { return b != 0; });
@@ -1364,6 +1476,20 @@ private:
             }
         return out;
     }
+    // How often he lands a trick (RECOVERED: 8245FFD8 from the character's `ai_skater_profiles` record, 82460460): his `ai_characters`
+    // record (ai_character: the order is shuffled) names the profile. A player's own team mate, or one without: `default`.
+    contest_ai::Profile contest_profile(int id) const {
+        contest_ai::Profile out;
+        const auto record = ai_character(id);
+        if (!record || !character_exists(*record)) return out;
+        const auto* spec = db_.field(ai_records_.at(*record), std::uint64_t{0x1540C7101EAEF5A6ull});
+        const auto profile = spec ? db_.find("data/db/skatercollections", spec->refspec().class_key, spec->refspec().key) : assets::ChallengeDb::Ref{};
+        if (!profile) return out;
+        const auto number = [&](std::uint64_t key, float fallback) { const auto* v = db_.field(profile, key); return v ? v->as_float() : fallback; };
+        out.land_percent = {number(0x913D2B5F07880189ull, 100.f), number(0xF83A843573435E6Cull, 90.f), number(0x06025FDC568AA983ull, 75.f)}; // layout +392, +384, +388
+        out.land_spin_factor = number(0x1DD7BEA0203DD57Bull, 1.f);
+        return out;
+    }
     // Points per second of round time a model contestant totals (low, high), by the challenge's family and district.
     std::pair<float, float> contest_rate() const {
         const std::string& id = id_;
@@ -1376,27 +1502,19 @@ private:
         if (has("vert_")) return {44.4f, 66.7f};
         return {22.2f, 38.9f};
     }
-    // The round counter follows the graph's states (the bridge sees a state once per tick): a new run_round is the next round;
-    // the end states and a new attempt start over.
+    // The contestants score while the graph is in run_round (the bridge sees a state once per tick).
     void watch_contest_round() {
         if (!activity_ || activity_->graph.name != "contest_shared") return;
         const auto state = activity_->graph.state_name();
         if (state == contest_state_) return;
         contest_state_ = state;
-        if (state == "run_round") {
-            ++contest_round_;
-            start_contest_ai();
-        } else {
-            contest_ai_.clear();
-            // (results_screen also shows between rounds: it does not end the count)
-            if (state == "end_options" || state == "photo" || state == "end_challenge" || state == "initial" || state == "setup_code" || state == "complete")
-                contest_round_ = 0;
-        }
+        contest_ai_.clear();
+        contestants_.clear();
+        if (state == "run_round") start_contest_ai();
     }
     void start_contest_ai() {
-        contest_ridden_.clear();
-        contest_ai_.clear();
         contest_spots_.clear();
+        ai_types_.clear();
         const auto round = contest_round(contest_round_);
         contest_run_type_ = round ? round->run_type : 0;
         if (round) contest_spots_ = round->spots;
@@ -1429,7 +1547,7 @@ private:
         }
         if (!contest_ai_.empty())
             std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest round " << contest_round_ << ": " << contest_ai_.size() << " model contestant(s), variant " << round->variant
-                      << (round->cumulative ? " cumulative" : " best single") << ", " << round->time << " s, AI adjustment " << round->adjust << " (score model; a contestant whose rider is on screen lands it with the rider)" << std::endl;
+                      << (round->cumulative ? " cumulative" : " best single") << ", " << round->time << " s, AI adjustment " << round->adjust << " (score model, for those who have no line to ride)" << std::endl;
         for (const auto& i : round->indicators)
             std::cout << "CHALLENGE_BRIDGE contest round " << contest_round_ << " indicator: " << i[0] << " bytes, kind " << i[1] << ", guid 0x" << std::hex << i[2] << " class 0x" << i[3] << " key 0x"
                       << i[4] << std::dec << std::endl;
@@ -1451,15 +1569,28 @@ private:
                       << " in the catalogue, " << testable << " testable, the player inside " << inside << std::endl;
         }
     }
+    // ==== contests ==== the messages of what contestant `skater` has done (82DF0878: grind, air, sequence, as the scorer has them)
+    void contest_event(int skater, const contest_ai::Event& e) {
+        using Kind = contest_ai::Event::Kind;
+        const float frame = static_cast<float>(runtime_.frame()), id = static_cast<float>(skater);
+        if (trace_ && e.kind == Kind::sequence_end)
+            std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest skater " << skater << (e.wiped ? " bails: " : " lands a sequence: ") << e.score << " (" << e.tricks << " tricks)" << std::endl;
+        if (e.kind == Kind::sequence_begin) runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", id}}});
+        else if (e.kind == Kind::sequence_end) {
+            ai_types_[skater] = e.types;
+            runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
+                                             {{"PlayerID", id}, {"SequenceScore", e.score}, {"StartVisualGameTick", frame}, {"StartTick", frame}, {"TotalTrickCount", static_cast<float>(e.tricks)},
+                                              {"StoredTrickCount", static_cast<float>((std::min)(e.tricks, 4))}, {"Wipedout", e.wiped}, {"UsedSessionMarker", false}, {"StartSimGameTick", frame}}});
+        } else if (e.kind == Kind::air) {
+            ai_metric_[skater] = {e.height, e.distance};
+            runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", id}, {"Wipedout", e.wiped ? 1.f : 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
+        } else
+            runtime_.post(challenge::Message{challenge::hash32("cMsgGrindCompleted"),
+                                             {{"PlayerID", id}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", e.distance}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
+    }
     void tick_contest_ai() {
         for (auto& [skater, ai] : contest_ai_) {
-            if (ai.next >= ai.events.size()) continue;
-            // ==== career story ==== a contestant whose rider is on screen lands his modelled sequence WITH the rider: on a
-            // landed line from 6 s before the model's time, or 8 s after it when no line was landed. The amounts stay the
-            // model's (the round's data ranges). TU3 scores the AI's own tricks through the trick system: NOT done.
-            if (const auto due = ai.events[ai.next].frame; contest_ridden_.contains(skater) && ai.events[ai.next].kind == 0) {
-                if (!(rider_landed_.contains(skater) && runtime_.frame() + 360 >= due) && runtime_.frame() < due + 480) continue;
-            } else if (runtime_.frame() < due) continue;
+            if (ai.next >= ai.events.size() || runtime_.frame() < ai.events[ai.next].frame) continue;
             const auto event = ai.events[ai.next++];
             const float id = static_cast<float>(skater);
             if (trace_) std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest skater " << skater << (event.kind == 0 ? " lands a sequence: " : event.kind == 1 ? " lands an air: " : " ends a grind: ") << event.value << std::endl;
@@ -1474,14 +1605,13 @@ private:
                 if (!contest_spots_.empty())
                     runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerExitCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", id}}});
             } else if (event.kind == 1) {
-                ai_metric_[skater] = event.value;
+                ai_metric_[skater] = {event.value, event.value};
                 runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", id}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
             } else {
                 runtime_.post(challenge::Message{challenge::hash32("cMsgGrindCompleted"),
                                                  {{"PlayerID", id}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", event.value}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
             }
         }
-        rider_landed_.clear();
     }
     // ==== 1-Up ==== the pro's run. TU3 plays a recorded pro path (AI.StartPath; the path set by skill level) whose tricks score
     // through the trick system like the player's, times the score bias. The port has no recorded pro lines yet, so the run is
@@ -1683,7 +1813,7 @@ private:
         centrals_.clear();
         end_dialog_.reset();
         last_modified_.clear();
-        won_presented_ = lost_reported_ = killed_presented_ = quitting_ = false;
+        won_presented_ = lost_reported_ = killed_presented_ = false;
         sim_paused_ = false;
         inside_.clear();
         camera_skater_ = 0;
@@ -1692,6 +1822,7 @@ private:
         stop_scenes();
         pro_run_.reset();
         contest_ai_.clear();
+        contestants_.clear();
         contest_round_ = 0;
         contest_state_.clear();
     }
@@ -1745,17 +1876,26 @@ private:
             const auto* v = activity_->records.global_data ? db_.field(activity_->records.global_data, key) : nullptr;
             return v && !v->array && !v->raw.empty() ? v->raw.front() != 0 : otherwise;
         };
-        manuals_connect_ = flag(0x0661A17AA0E5C774ull, true);
-        goofy_regular_ = flag(assets::attrib_hash64("IsGVR"), false);
+        challenge_manuals_connect_ = flag(0x0661A17AA0E5C774ull, true);
+        manuals_connect_.clear();
         finished_.reset();
         accumulator_ = 0.f;
         pinned_.clear();
         spawned_.clear();
         started_.clear();
         ai_filter_ = {ai_filter_.serial + 1};
+        contest_respawn_at_start_ = false;
         teams_.clear(); team_names_ = {}; results_is_final_ = false;
         reset_board();
         dpo_ = {};
+        // ==== mission characters ==== (ai_character)
+        goofy_vs_regular_ = challenge::goofy_vs_regular(db_, activity_->records.global_data);
+        competitor_order_.clear();
+        if (!goofy_vs_regular_ && !flag(0x68341E15DD55A179ull, false) && flag(0xDE4FA13F38FB5D7Dull, true)) {
+            competitor_order_.resize(challenge::competitor_names(db_, activity_->records.global_data, assets::attrib_hash64("Competitors")).size());
+            std::iota(competitor_order_.begin(), competitor_order_.end(), std::size_t{0});
+            std::shuffle(competitor_order_.begin(), competitor_order_.end(), std::mt19937(random_ ? static_cast<std::uint32_t>((*random_)()) : pro_seed_));
+        }
         components_.clear();
         hud_timer_.reset();
         hud_countdown_.reset();
@@ -1804,9 +1944,9 @@ private:
     }
 
     void stop() {
+        trick_types_.fill(true); // ==== contests ==== the activity's end: every type scores again (82D5B5C8)
         running_ = false;
-        manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
-        if (std::exchange(goofy_regular_, false)) side_mates = draw_side_mates();
+        if (std::exchange(goofy_vs_regular_, false)) side_mates = draw_side_mates();
         release();
         stop_scenes();
         world_scripts_.end();
@@ -1841,15 +1981,14 @@ private:
                                              {{"PlayerID", 0.f}, {"Wipedout", 0.f}, {"UsedSessionMarker", false}, {"GrindLength", feed.grind_length}, {"PathedSplineID", challenge::U64{0}}, {"LocalSplineID", challenge::U64{0}}}});
         // Trick.GetCompletedSequenceScore / grind distance: the totals of the sequence that just ended (the Own the Lot
         // accumulation and simultaneous-trick graphs read them while handling the objective message of the same tick).
-        if (feed.sequence_begin) sequence_grind_ = 0.f;
         if (feed.air_completed && !feed.air_wiped) { last_air_height_ = feed.air_height; last_air_distance_ = feed.air_distance; }
-        if (feed.grind_completed) { sequence_grind_ += feed.grind_length; last_grind_ = feed.grind_length; }
-        if (feed.sequence_complete) { last_sequence_score_ = feed.sequence_wiped ? 0.f : feed.sequence_score; last_sequence_grind_ = sequence_grind_; last_sequence_types_ = feed.sequence_types; }
+        if (feed.grind_completed) last_grind_ = feed.grind_length;
+        if (feed.sequence_complete) { last_sequence_score_ = feed.sequence_wiped ? 0.f : feed.sequence_score; last_sequence_grind_ = feed.sequence_grind; last_sequence_types_ = feed.sequence_types; }
         if (feed.sequence_complete)
             runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
                                              {{"PlayerID", 0.f}, {"SequenceScore", feed.sequence_score}, {"StartVisualGameTick", sim_frame}, {"StartTick", sim_frame},
-                                              {"TotalTrickCount", static_cast<float>(feed.sequence_tricks)}, {"StoredTrickCount", static_cast<float>(feed.sequence_tricks)},
-                                              {"Wipedout", feed.sequence_wiped}, {"UsedSessionMarker", false}, {"StartSimGameTick", sim_frame}}});
+                                              {"TotalTrickCount", static_cast<float>(feed.sequence_tricks)}, {"StoredTrickCount", static_cast<float>((std::min)(feed.sequence_tricks, 4))}, // (the last four are kept, 82DA48B8)
+                                              {"Wipedout", feed.sequence_wiped}, {"UsedSessionMarker", feed.sequence_marker}, {"StartSimGameTick", sim_frame}}});
         if (feed.wipeout_over) {
             bail_score_ = feed.bail_score;
             runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", 0.f}}});

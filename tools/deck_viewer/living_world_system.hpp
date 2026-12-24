@@ -637,8 +637,9 @@ public:
                 a.rider = 0; a.line = nullptr; a.pinned = false; a.track = challenge_rider::Rider{};
             }
     }
-    // The riders (AI ids) that landed a line since the last call.
-    std::vector<int> take_rider_landings() { return std::exchange(rider_landings_, {}); }
+    // Asked about every rider (its AI id): when it has come to a node of its line, and after each of its updates of `dt` seconds (a contest
+    // scores its tricks, contest_ai.hpp, and may make it fall).
+    std::function<void(int rider, challenge_rider::Rider& track, bool at_node, float dt)> rider_judge;
     bool has_riders() const { return std::any_of(ais_.begin(), ais_.end(), [](const AiSlot& a) { return a.rider > 0; }); }
     void pin_leader() { if (AiSlot* a = leader_slot(); a && a->active) a->pinned = true; }
     void unpin_leader() { if (AiSlot* a = leader_slot(); a && a->active) a->pinned = false; }
@@ -1765,7 +1766,6 @@ private:
         int rider = 0;
         challenge_rider::Rider track;
         std::optional<float> race_gap;
-        int rider_tricks = 0; // a rider's tricks since his last landing (rider_landings_)
         bool started = false;       // AI.StartPath
         bool pinned = false;        // AI.PinAI after entering the authored FTL end volume
         bool lent = false;          // in the cast of the cutscene on screen (lend_rider)
@@ -4186,18 +4186,24 @@ private:
         if (a.race_gap) tick.rate = npc_intents::adjusted_desired_speed(1.f, npc_intents::race_rubber_band(*a.race_gap, leader_follower_wiping_, attrs_), attrs_);
         for (const auto& other : ais_) if (other.active && other.rider > 0 && &other != &a) tick.others.push_back(other.track.as_other(other.rider));
         const auto deck = a.air_board_q.value_or(sample_path(*a.line, a.seconds).board); // as it was drawn last
-        const bool changed = a.track.advance(rider_lines_, tick, [&](std::size_t node) {
-            if (a.line != a.track.line()) { // the held tricks of the line it left
+        const auto follow = [&] {
+            const bool other = a.line != a.track.line();
+            if (other) { // the held tricks of the line it left
                 a.line = a.track.line();
                 a.grind_name.clear(); a.manual = 0.f; a.grab_intents.clear(); a.pulse_intents.clear(); a.held_timer = -1.f; a.slide_pending = false;
             }
             a.seconds = a.track.seconds();
-            a.node = node;
-            if (a.line->nodes[node].event == 1) { ai_trick(a, node); ++a.rider_tricks; }
+            a.node = a.track.node();
+            return other;
+        };
+        bool changed = a.track.advance(rider_lines_, tick, [&](std::size_t node) {
+            follow();
+            if (a.line->nodes[node].event == 1) ai_trick(a, node);
             else if (a.line->nodes[node].event == 2) ai_end_trick(a, node);
+            if (rider_judge) rider_judge(a.rider, a.track, true, dt);
         });
-        a.seconds = a.track.seconds();
-        a.node = a.track.node();
+        if (rider_judge) rider_judge(a.rider, a.track, false, dt);
+        changed |= follow(); // (it may have thrown it off)
         if (a.join_time >= 0.f) a.join_time += dt;
         if (changed) { // its place runs on without a jump: body and deck turn onto the new line (ai_join_blend)
             a.join_q = a.root_q;
@@ -4324,9 +4330,6 @@ private:
             a.ground_time = air ? 0.f : a.ground_time + dt;
             a.push_time = a.graph_pushing || a.move == Move::push ? a.push_time + dt : 0.f;
             a.grind_time = a.grind_name.empty() ? 0.f : a.grind_time + dt;
-            // ==== career story ==== a challenge rider has landed a line: tricks since the last landing, then 0.4 s on the ground
-            // off any rail (the game's score model lands its sequences on these: take_rider_landings)
-            if (a.rider > 0 && a.rider_tricks > 0 && !air && a.grind_name.empty() && a.ground_time >= 0.4f) { rider_landings_.push_back(a.rider); a.rider_tricks = 0; }
             a.actor.advance(*skater_bank_, dt);
             // The frame the body is rooted in.
             // A graph-driven skater (the leader, and since 2026-11-12b every ambient skater whose driver loaded): the leader's rule
@@ -4888,7 +4891,6 @@ private:
     std::size_t warns_ = 0, angry_chases_ = 0, taunts_ = 0, shoves_ = 0; // ==== peds ==== the hit pedestrians' reactions (trace)
     bool skater_down_ = false;
     std::size_t ai_bumps_ = 0;
-    std::vector<int> rider_landings_;
     std::optional<std::array<float, 3>> takedown_push_;
     std::optional<std::string> hud_message_; // ==== peds ==== take_hud_message
     std::size_t chases_ = 0, attempts_ = 0, takedown_hits_ = 0, takedown_misses_ = 0;

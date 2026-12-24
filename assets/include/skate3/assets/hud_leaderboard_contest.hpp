@@ -30,6 +30,7 @@ struct LeaderboardHudModel {
         int rank = 0;       // 1 = first
         int value = 0;      // the integer score (letters for the 1-Up / S.K.A.T.E. layouts)
         float number = 0.f; // the float score / time / distance of the float layouts
+        bool finished = false; // a race: `number` is the finish time, else the time behind the leader (row byte +59)
         std::string name;
         bool highlight = false; // the local player
         bool timed = false;     // RankNameTime: `number` is a time at the finish, else the seconds behind the first one

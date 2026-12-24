@@ -439,3 +439,13 @@ User (on the Community Edition): "switching genders now just sometimes resets th
 - Checked on the CE (same session code): a scratch playtest layout, run 1 male -> female with a red cap -> male -> Finish wrote
   closet-female.txt; run 2, a new process, male -> female gave the capped female. Test: memcard_save_tests "closet" (runs with its
   --cas data).
+
+## The held board's trucks (HOST, 2026-12-07; user: "truck falls to the side in edit skater it shouldnt")
+
+- The skater sets (Edit Skater, Swap Skater, the Free Play / Call Skater pickers) draw the board in the hand from the board's
+  physics bodies as they were when the set loaded (main.cpp `scene_board_rest`), turned onto the hand. board_skin_poses leans each
+  truck by its axle (the two wheel bodies) against the deck; wheels that had not settled level leaned a truck for the whole visit,
+  most with Loose trucks (the rig's lean gain). A held board has no ground to lean on: `DebugViewer::set_board_at_rest(true)` in the
+  sets makes board_skin_poses draw the trucks as built (no lean, no compression). Riding is unchanged.
+- Checked: Edit Skater with the "My version" profile (Loose trucks): the old build's lower truck leaned to the side, the new build's
+  trucks are square to the deck; rendering_tests "A board at rest keeps its trucks as built"; ctest 247/247.

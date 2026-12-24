@@ -176,7 +176,7 @@ public:
             {
                 auto guard=e.lock();
                 engine_=e.open_game_audio(audiofiles)&&e.splice_bank(0,"data/audio/Skate_Collisions.bnk")&&e.splice_bank(7,"data/audio/sk8_foley.bnk");
-                if(engine_){e.splice_bank(1,"data/audio/Skate_Metal.bnk");e.splice_bank(2,"data/audio/HOM_Set_1.bnk");}
+                if(engine_){e.splice_bank(1,"data/audio/Skate_Metal.bnk");e.hom_bank();}
             }
             if(engine_)e.start_output();
         }

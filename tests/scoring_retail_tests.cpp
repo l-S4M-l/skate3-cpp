@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
             if (const auto* info = rs.catalog.info(id); info && info->category == Category::grabs && info->type == TrickType::grab)
                 if (const auto* tuned = rs.tricks.find(info->name); tuned && tuned->min_trick_time < 0.6f) grab = info;
         CHECK(grab != nullptr);
-        const auto type = [](const Run& r, TrickType ty) { return static_cast<int>(r.m.state().finished.trick_types[static_cast<std::size_t>(ty)]); };
+        const auto type = [](const Run& r, TrickType ty) { return static_cast<int>(r.m.state().finished.sequence_types[static_cast<std::size_t>(ty)]); };
         Run r(rs);
         if (grab) flip(r, grab->name.c_str(), 0);
         CHECK(type(r, TrickType::grab) == 1 && type(r, TrickType::flip) == 0);

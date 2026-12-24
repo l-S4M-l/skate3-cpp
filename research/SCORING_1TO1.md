@@ -99,7 +99,7 @@ air-reward check -> line decrement -> momentum decrement -> CheckSequence -> Che
 | DuplicateTrickPenalty: line history s8[332] saturating, incremented when a trick ENDS (EndTrickGeneric), category 5 exempt, curve over (float)count; cleared by Reset and at line end | 82DA5D18 / 82DA6198 / 82DA3B38 | MATCH (category taken from the vault, not gScorableInfo) |
 | category / trick type of an id from gScorableInfo, not the vault | 82DA5D18, 82DA6260 | WRONG |
 | EndAirTrick: non-metric flushes pending into air; flips (category 3) go to pending; metrics straight to air; nothing while held | 82DA6260 | MATCH (no hold) |
-| per-sequence trick and type histories (outputs; Tricks objectives) | 82DA6198 / 82DA6538 | MISSING |
+| per-sequence trick and type histories (outputs; Tricks objectives) | 82DA6198 / 82DA6538 | MISSING (to the challenge scripts since 2026-12-22, see below) |
 | RewaredAirSequence: seq = fmadds(pending + air, factor, seq) | 82DA6468 | WRONG (mul then add) |
 | EndSequence: line += adjusted if the line is active (just-started flag when line <= 0 and adjusted > 0); banked; finished score = low word of fctidz | 82DA6538 | MATCH |
 | HUD ints: (int)session, (int)line, (int)((air + seq) + pending), (int)trick, HUD = int seq + int trick; pre-multiplied = fctiwz(mult x (((trick + pending) + air) + seq)), mult 1 when the multiplier is inactive | 82DA6630 / 82DA4238 | WRONG (float sums, other order) |
@@ -213,7 +213,19 @@ Session Spots, every DLC spot (Maloof Edge ots_mmcn_01_ol ...), S.K.A.T.E. and H
 trick banks 8 frames after its landing even into a nose manual and the turn ends with it; at Maloof Edge the manual keeps
 the combo. Skate 3 Community Edition applies it (missions ChallengeDatabase::manuals_are_connectors, set by its Party Play
 host, online round host and the career's ChallengeBridge at the challenge's start, back to true at its end; ctests
-manuals_rule_*). NOT in skate 3 cpp yet (2026-12-05): here manuals still connect in every challenge.
+manuals_rule_*). skate 3 cpp applies it too (challenge_bridge.hpp, checked 2026-12-22).
+
+### What the challenge scripts read of a sequence (RECOVERED, 2026-12-22)
+
+| script value | TU3 | before |
+|---|---|---|
+| Trick.GetCompletedSequenceScore, `SequenceScore` | 8283DC98 = PhysOut +108: the low word of fctidz(multiplier x scaled points), EndSequence 82DA6538: an INTEGER, the sequence with its multiplier (not the line, not the session); 0 after a bail | a fraction |
+| Trick.GetNumTrickType | 8283C938 = u8 PhysOut[5750 + type]: the ended sequence's tricks by type (82DA65E8) | guessed from group names, any air counted as a flip / grab |
+| Trick.GetCompletedSequenceGrindDistance | 8283D440 = PhysOut +220: the metres of all its grinds (82DA9B7C) | the host's own sum |
+| cMsgSequenceComplete (82DF0F7C) | sent for EVERY ended sequence (+14626): `Wipedout` = byte +14627 is 0, a bail / runout (82DA44F8); `UsedSessionMarker` = collector state 5; TotalTrickCount = all tricks that ended (not the one a bail cuts off), StoredTrickCount = the last four | only for a landed one, so a bailed attempt never counted in a spot battle |
+
+OPEN: `UsedSessionMarker` is never true in the port. Its teleport resets scoring (INFERRED) before the sequence can end, so nothing is
+sent. TU3 resets when bit 0x02000000 of the input word +2788 is set (82DA3418); what sets that bit was not found.
 
 ### HUD clean / sketchy (TricksBackEnd, RECOVERED)
 

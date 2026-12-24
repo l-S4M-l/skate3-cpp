@@ -105,6 +105,21 @@ void travel_angle_folds_the_forward_axis() {
     check(std::fabs(std::fabs(b) - 1.5707964f) < 1e-3f, "a sideways deck lands at a right angle");
 }
 
+// 82D3B748..B768 -> 82BE75B0: three bails out of a stumble up a ledge, recorded in TU3 (research/BAILS.md section 9): the mass centre's
+// velocity and the walking velocity going in, and its velocity one tick later (gravity 0.16 m/s included).
+void a_bail_from_a_ledge_keeps_two_metres_a_second_upward() {
+    const std::array<std::array<wo::V, 3>, 3> recorded{{{{{0.48f, 8.73f, -6.22f}, {1.03f, 0.f, -5.65f}, {0.87f, 1.97f, -5.90f}}},
+                                                       {{{0.90f, 4.88f, -6.92f}, {2.01f, 0.18f, -6.55f}, {1.52f, 2.00f, -6.69f}}},
+                                                       {{{0.47f, 7.64f, -6.77f}, {1.00f, 0.f, -6.29f}, {0.90f, 1.85f, -6.50f}}}}};
+    for (const auto& [before, walking, after] : recorded) {
+        wo::Skeleton body{};
+        wo::body::set_velocity(body, before);
+        wo::body::blend_velocity(body, walking);
+        for (std::size_t k = 0; k < 3; ++k)
+            check(std::fabs(body.linear_velocity[23][k] - (k == 1 ? 0.163f : 0.f) - after[k]) < 0.15f, "a bail out of a step up starts as TU3's");
+    }
+}
+
 #if defined(SKATE3_HAS_SKATER_DRIVES)
 // ==== bail physics ==== SetUpRagdoll 82BE6FA4..6FB8 / SetUpNormal 82BE7438..744C: the world inverse inertia rows (words 28..30,
 // 32..34) and the inverse mass in body word 31, the copy every row builder reads; words 35 (state) and the rest untouched.
@@ -192,6 +207,7 @@ int main(int argc, char** argv) {
         controller_gate();
         joint_limit_floors();
         travel_angle_folds_the_forward_axis();
+        a_bail_from_a_ledge_keeps_two_metres_a_second_upward();
 #if defined(SKATE3_HAS_SKATER_DRIVES)
         ragdoll_inverse_mass_reaches_the_solver_word();
         skeleton_culling_tables();

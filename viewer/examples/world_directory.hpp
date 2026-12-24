@@ -7,6 +7,7 @@
 // inherit the park's stream, so they all load the same map. See research/WORLDS.md.
 #include "skate3/viewer/debug_viewer.hpp" // find_district_stream (==== world streaming ====)
 #include "skate3/io/long_path.hpp"
+#include "skate3/io/plain_name.hpp"
 #include "skate3/assets/cas_sources.hpp"  // find_dlc_bigs
 #include "skate3/assets/world_list.hpp"   // load_world_rows
 #include <algorithm>
@@ -109,7 +110,7 @@ public:
         for (const auto& dir : dirs_) {
             std::error_code ec;
             for (skate3::io::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-                if (it->is_regular_file(ec) && lower(it->path().filename().string()) == stem) return dir / it->path().filename();
+                if (it->is_regular_file(ec) && lower(skate3::io::name_text(it->path().filename())) == stem) return dir / it->path().filename();
         }
         if (!proper.empty()) { // ==== world streaming ====
             const auto virtual_map = (dirs_.empty() ? std::filesystem::path("private/maps") : dirs_.front()) / (proper + ".skate");

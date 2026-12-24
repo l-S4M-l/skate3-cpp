@@ -2662,13 +2662,16 @@ bool CreateSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x825FC7E8
 }
 void CreateSkaterScreen::analog(float left_x, float dpad_x, float left_trigger, float right_trigger, float left_y, float right_x,
                                 float right_y, float shoulders) { // OnUpdate 0x825FBAE8, once per 60 Hz FE tick (dT 16, no time scaling)
-    if (!ready() || popup || s_.swapping()) return;
+    if (!ready() || popup) return;
     // sub_82536818(0, +-trigger) -> handler 0x8253B618: turn += body rate * value, the rate being the cac_body field read by
-    // SetBodyState 0x82532800 (0.1 rad for every body)
+    // SetBodyState 0x82532800 (0.1 rad for every body). (HOST, user 2026-12-09: "in edit skater pretty much all the time you can
+    // rotate the player, sometimes in ours you cant") The turn comes before the swap check below: every highlight in an item list
+    // rebuilds the skater, and it did not turn meanwhile.
     const auto* body = s_.attrib.by_key("cac_body", s_.body_key);
     const float rate = body ? field_float(s_.attrib, *body, "Hash_165367CDE7FF6727", .1f) : .1f;
     if (left_trigger >= .02f) s_.rotation += left_trigger * rate;
     if (right_trigger >= .02f) s_.rotation -= right_trigger * rate;
+    if (s_.swapping()) return;
     const int menu = top();
     if (const int zone = adjust_zone(menu); zone >= 0) { // the adjust screens, per frame without dT: LB - RB rotate, L-stick Y
         if (std::abs(shoulders) > .01f) adjust_stamp(zone, 0, shoulders * .01f);   // scale, R-stick translate (sub_82536C40)

@@ -640,6 +640,30 @@ void test_glass_materials() {
     vp[11] = -1.f;
     require(sort_blend_triangles(triangles, vp) == std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5, 6, 7, 8},
             "Reversed view reverses transparency order");
+    // a skater at 2 m: the triangle at 1 m is in front of him, unless a corner reaches past him
+    vp[11] = 1.f;
+    std::size_t behind = 0;
+    (void)sort_blend_triangles(triangles, vp, &behind);
+    require(behind == 9, "No skater known: every blended triangle counts as behind him");
+    require(sort_blend_triangles(triangles, vp, &behind, 2.f) == std::vector<std::uint32_t>{3, 4, 5, 6, 7, 8, 0, 1, 2} && behind == 6,
+            "Blended triangles wholly nearer than the skater come last");
+    triangles[0].reach = 1.5f;
+    (void)sort_blend_triangles(triangles, vp, &behind, 2.f);
+    require(behind == 9, "A triangle that reaches past the skater counts as behind him");
+    triangles[0].reach = 0.f;
+    triangles[1].reach = 5.f; // a long pane past the skater between two small ones in front of him
+    triangles[2].centre.z = 1.5f;
+    triangles[1].centre.z = 1.2f;
+    require(sort_blend_triangles(triangles, vp, &behind, 2.f) == std::vector<std::uint32_t>{3, 4, 5, 6, 7, 8, 0, 1, 2} && behind == 3,
+            "The ones in front stay far to near after the rest");
+    VisualMapData corner;
+    corner.vertices.resize(3);
+    corner.vertices[1].position[0] = 3.f;
+    corner.vertices[2].position[1] = 3.f;
+    corner.blend_indices = {0, 1, 2};
+    corner.map_blend_count = 3;
+    const auto built = build_blend_triangles(corner);
+    require(built.size() == 1 && std::abs(built[0].reach - std::sqrt(5.f)) < 1.e-4f, "A blended triangle's reach is its farthest corner");
 }
 void test_shrub_and_water_materials() {
     using namespace skate3::assets;
@@ -817,6 +841,19 @@ void test_rigid_board() {
     for(unsigned i=0;i<4;++i) {
         const auto c=transform(skin[i],{rig.bind[i][12],rig.bind[i][13],rig.bind[i][14],1});
         require(close(c[1]-.031f,0.f),"Every visual wheel centre preserves flat-floor support height");
+    }
+    // ==== held board ==== (2026-12-07, "truck falls to the side in edit skater") at_rest: wheel bodies that did not settle level (one
+    // side of each axle 3 cm lower: the physics would lean both trucks) still give the trucks as built, the same as level wheels
+    {
+        const auto level=board_skin_poses(rig,bodies,frames,-.0565f,{0,0},0.f,0.f,true);
+        auto tipped=bodies;
+        tipped[0][13]-=.03f;tipped[3][13]-=.03f;
+        const auto leaned=board_skin_poses(rig,tipped,frames,-.0565f,{0,0});
+        const auto rest=board_skin_poses(rig,tipped,frames,-.0565f,{0,0},0.f,0.f,true);
+        bool same=true,moved=false;
+        for(unsigned t=4;t<6;++t)for(unsigned k=0;k<16;++k){same=same&&close(rest[t][k],level[t][k]);moved=moved||!close(leaned[t][k],level[t][k]);}
+        require(moved,"Tipped wheel bodies lean the trucks of a ridden board");
+        require(same,"A board at rest keeps its trucks as built whatever its wheel bodies did");
     }
     std::filesystem::remove(path);
 }
@@ -1490,6 +1527,11 @@ void test_frustum_cull() {
         require(rf.set_drawn[0] && rf.set_drawn[1] && !rf.set_drawn[2] && rf.set_drawn[3], "Full-detail sets draw while any of their cells is resident");
         require(rf.set_drawn[4] && !rf.set_drawn[5] && rf.set_drawn[6], "A proxy draws exactly while its full cell is not resident; one without a cell always");
         require(rf.full_sets_drawn == 2 && rf.proxy_sets_drawn == 2, "Drawn set counters");
+        std::vector<std::uint8_t> replay_cells;
+        residency_wanted_cells(m, Vec3{10.f, 7.f, 20.f}, m.reach, replay_cells, Vec3{360.f, 12.f, 20.f});
+        select_residency_sets(m, replay_cells, true, rf);
+        require(rf.cell_resident[cell(50, 50)] && rf.cell_resident[cell(350, 50)] && rf.set_drawn[2] && !rf.set_drawn[4],
+                "The replay camera and skater both keep their full detail, replacing the skater's proxy");
         select_residency(m, {-0.5f, 0.f, -0.5f}, true, rf);
         require(rf.focus_cell.x == -50.f && rf.focus_cell.z == -50.f && !rf.cell_resident[cell(250, 250)] && rf.cell_resident[cell(-250, -250)],
                 "A focus just below 0 takes the cell centred at -50");

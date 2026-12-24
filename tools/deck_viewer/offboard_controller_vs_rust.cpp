@@ -9,6 +9,7 @@
 // harness's `Put` writes; std::optional = flag word, then the value only when present.
 #include "offboard_controller.hpp"
 #include "skate3/anim/animation_banks.hpp"
+#include "skate3/anim/motion/offboard.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -1073,6 +1074,31 @@ std::size_t unit_checks() {
         ground_lifecycle::check_collision(q, cs, ground_lifecycle::CollisionInput{frame, {1.f, 0.f, 0.f, 0.f}, true, 0.f});
         UNIT_CHECK(q.reasons[18] && !q.reasons[7]);
     }
+    // Run-outs (dark catch landings, 2026-12-22): AddRunoutAttribs' angle and the BipedGround entry's turn are two halves of one rule and
+    // have to use the same axis, the effective root's world forward. The clip it asks for then leaves the skater facing the travel
+    // direction at EVERY compass heading, in both stances, so a straight landing never asks for the pi/2 turn that makes it a wipeout.
+    for (int heading = 0; heading < 24; ++heading)
+        for (const float travel : {0.f, 1.5f, -1.5f, 3.f})
+            for (const bool mirrored : {false, true}) {
+                const float yaw = static_cast<float>(heading) * 0.2617994f, course = yaw + travel;
+                ground_entry::Input in{};
+                in.animation_frame = IDENTITY;
+                in.animation_frame[0] = {std::cos(yaw), 0.f, -std::sin(yaw), 0.f};
+                in.animation_frame[2] = {std::sin(yaw), 0.f, std::cos(yaw), 0.f};
+                in.processed_velocity_608 = {6.f * std::sin(course), -2.f, 6.f * std::cos(course), 0.f};
+                skate3::anim::motion::offboard::RunoutState runout;
+                skate3::anim::motion::offboard::runout_begin(
+                    runout, skate3::anim::motion::offboard::RunoutObservation{false, {}, in.processed_velocity_608, {0.f, 1.f, 0.f, 0.f},
+                                                                              in.animation_frame[2], mirrored});
+                in.processed_flags_2484 = 0x4000u;
+                in.processed_flags_2476 = mirrored ? 4u : 0u;
+                in.requested_angle_2936 = runout.angle_degrees_8 * 0.017453292f; // a clip that starts exactly at the asked angle
+                in.requested_duration_2896 = 1.f;
+                ground_entry::State s;
+                (void)s.enter(in);
+                UNIT_CHECK(std::fabs(runout.angle_degrees_8 * 0.017453292f - (mirrored ? -travel : travel)) < 1.0e-3f);
+                UNIT_CHECK(std::fabs(s.angle_172) < 1.0e-3f);
+            }
     {
         auto frame = default_wipeout_frame();
         frame.maximum_pose_error = 1.f;

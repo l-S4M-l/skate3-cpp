@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -230,7 +231,8 @@ struct ResidencyFrame {
 void select_residency(const MapResidency&, Vec3 focus, bool proxy_world, ResidencyFrame& out);
 // The focus cell's centre (sub_8247D9B0, as select_residency) and the cells whose square overlaps it +- `reach` (sub_8247CB80).
 StreamCell residency_focus_cell(const MapResidency&, Vec3 focus);
-void residency_wanted_cells(const MapResidency&, Vec3 focus, float reach, std::vector<std::uint8_t>& out);
+void residency_wanted_cells(const MapResidency&, Vec3 focus, float reach, std::vector<std::uint8_t>& out,
+                            std::optional<Vec3> second_focus = {});
 // The drawn sets for a given resident cell set (MapResidency::cells order); `out.focus_cell` is left as it is.
 void select_residency_sets(const MapResidency&, std::span<const std::uint8_t> cell_resident, bool proxy_world, ResidencyFrame& out);
 

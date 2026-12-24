@@ -14,7 +14,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace skate3::xex {
@@ -27,6 +29,19 @@ struct XexImage {
 };
 
 bool looks_like_xex2(std::span<const std::uint8_t> bytes);
+
+// The xex2 version words a delta patch (default.xexp) updates the executable from and to, read from its header alone (no
+// key, no body). nullopt for anything that is not an XEX2 delta patch. Words are major.minor.build.qfe in 4.4.16.8 bits.
+struct PatchVersions {
+    std::uint32_t source = 0, target = 0;
+};
+std::optional<PatchVersions> patch_versions(std::span<const std::uint8_t> patch);
+std::string version_string(std::uint32_t version); // "0.0.3.3"
+
+// Skate 3's Title Update 3 takes the disc executable 0.0.0.3 to 0.0.3.3 (RECOVERED from the TU3 package,
+// research/XEX_READER.md). Another Skate 3 title update passes the image key check but maps another executable, whose tables
+// are elsewhere (a tester's "Stats: truncated TU3 image", 2026-12-08), so the game takes only this target.
+inline constexpr PatchVersions kSkate3Tu3{0x00000003u, 0x00000303u};
 
 // Maps xex and, when patch is not empty, applies it (a delta patch for this exact executable). Throws std::runtime_error
 // (message prefixed "XEX: ") on anything malformed, a block hash that does not match, or a patch for another executable.

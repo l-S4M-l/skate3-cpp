@@ -110,7 +110,7 @@ void on_challenge_status(const NativeChallengeStatusChunk&);
 void on_career_rewards(const SaveRewardData&);
 // cObservatoryStategraphEvaluator::Data (0x51B2EBB6 v1): the Lua SharedVars table of the progression stategraphs, booleans such
 // as CompletedFirstFTL / CompletedBasicSchool (SAVE_CAREER.md 3.6 maps each flag to the challenge it stands for). The
-// career host loads and saves them (career_story_load_flags in the deck viewer): log only.
+// career host loads and saves them (career_profile.hpp): log only.
 void on_shared_vars(const SaveSharedVars&);
 // Progression::TeamData (0xA3BDD9CF v8; load 827CB0E0): team name, logo key, five members, photo / poster textures. The team
 // name, logo and the player's name are applied by the Edit Skaters team screen (read_team / collect_team below), so this hook

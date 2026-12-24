@@ -38,6 +38,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <random>
 #include <thread>
 
 namespace skate3::viewer::audio::rwac {
@@ -122,6 +123,12 @@ public:
         }
         splice_banks_[slot] = ok;
         return ok;
+    }
+
+    // Slot 2: one of the five Hall of Meat sets, picked at random once a run (TU3 82489118 / 82489218; it never swaps it again).
+    bool hom_bank() {
+        if (!hom_set_) hom_set_ = static_cast<char>('1' + std::random_device{}() % 5u);
+        return splice_bank(2, std::string("data/audio/HOM_Set_") + hom_set_ + ".bnk");
     }
 
     // An AEMS module bank (`SNDAEMS_addmodulebank`), loaded once; `member` like "data/audio/Common.abk". Caller holds lock().
@@ -243,6 +250,16 @@ public:
         // Send into the "Master" SubMix would: one bus, one fold-down for everything.
         std::array<float, FRAME_SAMPLES * 6> mix{};
         std::copy_n(frame.data(), std::min(frame.size(), mix.size()), mix.begin());
+        { // ==== replay sound ==== the voices alone into the Replay Editor's recording (not the host sources: music and ambience play on live)
+            std::array<std::int16_t, FRAME_SAMPLES * 2> voices{};
+            const float level = 32768.f, centre = std::bit_cast<float>(0x3f34fdf4u);
+            for (std::size_t i = 0; i < FRAME_SAMPLES; ++i) {
+                const float* f = mix.data() + i * 6;
+                voices[i * 2] = static_cast<std::int16_t>(std::clamp((f[2] * centre + f[0] + f[4]) * level, -32768.f, 32767.f));
+                voices[i * 2 + 1] = static_cast<std::int16_t>(std::clamp((f[2] * centre + f[1] + f[5]) * level, -32768.f, 32767.f));
+            }
+            skate3::viewer::audio::ReplaySound::get().feed(this, voices.data(), FRAME_SAMPLES, 2, "rwac_voices");
+        }
         for (auto& [id, source] : host_sources_) source(std::span<float>(mix));
         const float gain = std::bit_cast<float>(0x3f34fdf4u);
         for (std::size_t i = 0; i < FRAME_SAMPLES; ++i) {
@@ -298,6 +315,7 @@ private:
     bool vault_open_{};
     std::unique_ptr<skate3::assets::BigArchive> audiofiles_;
     std::map<std::size_t, bool> splice_banks_;
+    char hom_set_ = 0;
     std::map<std::string, std::optional<std::int32_t>> aems_banks_;
     std::map<std::string, aems::ClassObject> utilities_;
 

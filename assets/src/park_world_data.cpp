@@ -539,6 +539,7 @@ MissionSpatialIndex load_mission_spatial_index(const std::filesystem::path& cont
     MissionSpatialIndex out;
     std::vector<std::filesystem::path> archives{content_dir / "missions.big"};
     archives.insert(archives.end(), dlc_bigs.begin(), dlc_bigs.end());
+    std::vector<WorldStreamLocation> dlc_worlds;
     for (const auto& archive : archives) {
         std::vector<std::string> groups;
         try {
@@ -546,7 +547,12 @@ MissionSpatialIndex load_mission_spatial_index(const std::filesystem::path& cont
             std::unordered_set<std::string> seen;
             for (const auto& e : big.entries()) {
                 const auto l = lower(e.path);
-                constexpr std::string_view prefix = "data/content/missions/";
+                constexpr std::string_view prefix = "data/content/missions/", world = "data/content/world/stream/";
+                if (l.starts_with(world)) { // a DLC world: read after every group below
+                    if (const auto slash = l.find('/', world.size()); slash != std::string::npos && seen.insert(l.substr(0, slash)).second)
+                        dlc_worlds.push_back({archive, e.path.substr(0, slash)});
+                    continue;
+                }
                 if (!l.starts_with(prefix)) continue;
                 const auto slash = l.find('/', prefix.size());
                 if (slash == std::string::npos) continue;
@@ -577,6 +583,22 @@ MissionSpatialIndex load_mission_spatial_index(const std::filesystem::path& cont
             } catch (const std::exception& x) {
                 out.warnings.push_back(archive.filename().string() + ":" + dir + ": " + x.what());
             }
+        }
+    }
+    // A DLC world's own Sim stream holds locators no mission group has (Hawaii Five-Up, 1up_dwmc_01: its
+    // _1up_dwmc_01_startlocator_round_N / waitlocator_round_N are only in DLC_DW_MegaCompund's cSim cells; TU3 has them once
+    // the world streams in). After the groups, so a group's copy of a name wins.
+    for (const auto& w : dlc_worlds) {
+        try {
+            WorldArchive world(w);
+            world.for_each_asset("Sim", 0, [&](const StreamAsset& asset) {
+                if (!is_rx2(asset.data)) return;
+                try {
+                    for (auto& l : parse_arena_locations(asset.data)) out.locations.try_emplace(l.name, std::move(l));
+                } catch (const std::exception&) {}
+            }, false);
+        } catch (const std::exception& x) {
+            out.warnings.push_back(w.archive.filename().string() + ":" + w.directory + ": " + x.what());
         }
     }
     return out;

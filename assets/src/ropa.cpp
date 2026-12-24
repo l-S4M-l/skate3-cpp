@@ -511,10 +511,24 @@ void SkaterCloth::apply(const SkaterModel& model, std::span<const std::array<flo
             }
             current[i] = d;
         }
-        if (reset) {
+        // HOST (user 2026-12-13, with a picture of the hair and clothes drawn as long spikes: "when loading a demo it sometimes does this
+        // with all physics items, seems to happen more when loading a demo from another map"): the body moved further since the last
+        // step than it can in that time (a demo loaded elsewhere, a scrub, a teleport), so the particles start again where it is now.
+        // Before, a reset snapped them to the last step's drivers, which a jump left at the old place, and the next steps pulled every
+        // free particle from there.
+        bool jumped = false;
+        if (started_ && b.at_update.size() == current.size()) {
+            const float reach = 2.f + 30.f * step_dt; // metres: no skater moves this far in the time being stepped
+            for (std::size_t i = 0; i < current.size() && !jumped; ++i) {
+                const float dx = current[i].pos[0] - b.at_update[i].pos[0], dy = current[i].pos[1] - b.at_update[i].pos[1],
+                            dz = current[i].pos[2] - b.at_update[i].pos[2];
+                jumped = !(dx * dx + dy * dy + dz * dz <= reach * reach);
+            }
+        }
+        if (reset || jumped) {
             // 0x82782DE8: the particles take the drivers the skinning job left last frame (the job for this frame runs after; the
             // first time, InitCloth's synchronous skin), the effect's reset flag is set and the step is 1/60.
-            effect.snap_to(started_ && b.at_update.size() == current.size() ? std::span<const Driver>(b.at_update) : std::span<const Driver>(current));
+            effect.snap_to(started_ && !jumped && b.at_update.size() == current.size() ? std::span<const Driver>(b.at_update) : std::span<const Driver>(current));
             effect.update(std::bit_cast<float>(0x3C888889u), current, 0.f, 0.f, *tuning, *clock_);
             b.at_update = current;
         } else if (step) {

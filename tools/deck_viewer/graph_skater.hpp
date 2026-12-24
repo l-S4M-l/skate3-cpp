@@ -80,8 +80,12 @@ struct OffboardPublication {
     float anim_obj_mov_z_0{}, anim_obj_mov_x_4{}, anim_obj_force_z_8{}, anim_obj_force_x_12{}, anim_crouch_28{};
     // Biped contact correction (OffBoard 288 iff OffBoard 333): the listener's analog off-board input.
     std::optional<std::array<float, 4>> biped_correction;
-    // Skeleton12624 drive frame 0 X of the completed tick (AddRunoutAttribs 82BBA620).
-    std::optional<std::array<float, 4>> drive_frame_0_x;
+    // OffBoard +128: the selected launch trajectory's velocity while 331 is set (82DB6E18; AddRunoutAttribs 82BBA5AC reads it).
+    std::array<float, 4> vector_128{};
+    // PhysOut +36's vector 144 / byte 164 (BipedGround Fill 82D32F10..F30, that state only): the walking velocity without its part
+    // along the body's up. ProcessInput 82DB4A00..4A28 makes it Processed944 / 2488 bit 21, which a bail's Enter blends into the body.
+    std::array<float, 4> walking_velocity_144{};
+    bool walking_velocity_valid_164{};
     // ==== surfaces ==== the fields the special-surface publication 82DB8120 reads: the feet bytes 306 / 307
     // (BipedGround Fill / feet Fill 82D785F8) and BipedAir Fill's landing surface category 144 / height 148.
     std::array<bool, 2> flags_306_307{};
@@ -381,6 +385,11 @@ struct TickOutput {
     // frame (Reckoning752) used by this tick's reckoning.
     std::array<float, 4> wheel_normal{0.f, 1.f, 0.f, 0.f};
     std::array<std::array<float, 4>, 4> reckoning_ground{};
+    // What the selected state's Update reads of the Reckoning (752 frame, 1216 normal, 1152 up: manual, heading, drag, pump, and
+    // Processed416 / 2656). Ground runs its reckoning after those, so on such a tick these are the previous tick's.
+    // GroundAnimation, Slide and Revert run it first and read reckoning_ground (research/PHYSICS_PARITY.md).
+    std::array<std::array<float, 4>, 4> update_ground{};
+    std::array<float, 4> update_ground_normal{0.f, 1.f, 0.f, 0.f}, update_up{0.f, 1.f, 0.f, 0.f};
     bool body_flipping{}; // Air 441 (air reckoning flip_active)
     bool body_flip_side{}; // Air 445 = reckoning +0x63D, BeginBodyFlip 82D8EAB0's side latched at the flip start
                            // (Processed2468 bit 7, CalculateBodyFlipSpeed 82D36038); published by 82DB70CC
@@ -562,6 +571,10 @@ public:
     // ==== nocomply-speed ==== --host-reckoning-order: keep the viewer's extra ground reckoning update at a
     // 103 -> 601 / 602 entry (the old behaviour; diagnostic A/B).
     void set_host_reckoning_order(bool host);
+    // A take-off (GroundAnimation 103 after ground / slide / revert) keeps the heading of TU3's last ground update, a tick
+    // older than the viewer's: undo the viewer's last heading step. Returns the new reckoning system frame (nullopt: nothing
+    // to undo, or --host-reckoning-order).
+    std::optional<std::array<std::array<float, 4>, 4>> undo_takeoff_heading_step();
     // ==== nate pop ==== --host-reckoning-attributes: run the ground reckoning on the previous tick's animation attributes
     // (Balance, coffin) instead of this tick's (the old order; diagnostic A/B).
     void set_host_reckoning_attributes(bool host);
@@ -620,11 +633,30 @@ public:
     // ground state; `exit_call` = the pending KnownAir Exit resets (applied here, as TU3's Exit). Returns the frames for
     // the caller's TickOutput copy (system / up / heading; `applied` false when this graph tick kept no ground input).
     KnownAirReckoningFrames apply_ground_entry_reckoning(const KnownAirReckoning* exit_call, bool* applied = nullptr);
+    // A selection that leaves a ground state for 200 / 201: TU3 runs only the selected state's reckoning, so the ground update
+    // this graph tick ran for the state it started in does not exist there. Takes it back (research/PHYSICS_PARITY.md).
+    KnownAirReckoningFrames undo_ground_reckoning();
+    // PhysicsAir Update 82D346C0: trajectory, UpdateAirStates (82D349A0), then the skeleton update. Called after the trajectory
+    // step, so this tick's root reads this tick's reckoning; the next graph tick does not repeat it.
+    KnownAirReckoningFrames apply_physics_air_reckoning(const KnownAirReckoning* exit_call, const std::optional<std::array<float, 4>>& suggested_normal,
+                                                        float state_timer, float dt);
+    // Pumping 82D8F228, run by the selected state's Update (Ground 82D37EA8, Revert 82D436A0: Ground before its reckoning, Revert after), and reset by
+    // Ground Enter / Exit (82D378DC / 82D37B58). Fills this tick's pump values in `out`; the next graph tick reads the crouch. From the
+    // first call the graph tick no longer runs it itself. animated_board_z: Skeleton15984, the last tick's root x animation board Z.
+    void update_pumping(TickOutput& out, const std::array<float, 4>& deck_position, const std::array<float, 4>& deck_z,
+                        const std::array<float, 4>& animated_board_z, bool revert, float dt);
+    void reset_pumping();
+    // The truck steering (82C040F0) again for the state selected after the graph tick: TU3's selected state runs it in its Update, the
+    // graph tick ran it for the state the tick started in. ground / slide steer, any other phase relaxes the trucks to straight.
+    void steer_selected_state(TickOutput& out, PhysicalPhase phase);
     void set_truck_tightness(float tightness);      // Processed2760: the record's truck tightness (+8196)
     // ==== speed wobble ==== HOST tuning (config.ini [dev], research/SPEED_WOBBLE.md): strength x the mode's amplitude multiplier
     // and the SpeedWobble+36 the turn conditioner reads (0 = no wobble), start_offset m/s added to the mode's activation term.
     // 1 / 0 = TU3.
     void set_speed_wobble_tuning(float strength, float start_offset);
+    // ==== play mode ==== Game Settings > Play Mode in place (no reload): the mode-keyed settings load() read again for `mode`
+    // (0 easy, 1 normal, 2 hardcore). The caller sets the speed wobble again.
+    void set_physics_mode(std::size_t mode);
     void set_gesture_selections(const std::array<std::uint32_t, 4>& up_down_left_right); // the record's D-pad gestures (+8220..+8232)
     std::uint32_t checkpoint_stance() const;
     std::uint32_t natural_checkpoint_stance() const; // ==== Party Play ==== the natural stance's leading foot (1 regular, 0 goofy)
@@ -637,6 +669,9 @@ private:
     static void run_known_air_reckoning(Impl& I, const KnownAirReckoning& call, bool flipped, float body_spin_2640,
                                         float physical_body_spin_2812, const std::array<float, 4>& com_to_deck, float dt); // ==== nate pop ====
     static void run_known_air_resets(Impl& I, const KnownAirReckoning& call); // ==== nate pop ====
+    static void run_physics_air_reckoning(Impl& I, const std::optional<std::array<float, 4>>& suggested_normal, float state_timer, bool flipped,
+                                          float body_spin_2640, float physical_body_spin_2812, const std::array<float, 4>& com_to_deck, float dt);
+    static KnownAirReckoningFrames reckoning_frames(const Impl& I);
     explicit GraphSkater(std::unique_ptr<Impl>);
     std::unique_ptr<Impl> impl_;
 };

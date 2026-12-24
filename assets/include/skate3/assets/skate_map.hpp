@@ -78,6 +78,10 @@ struct SkateMaterial {
     // material whose bank holds m_params[0..2] (words 0, 48, 52), so map.vert runs treeanimate_defaultVS's sway.
     bool host_animation_weights = false;
     bool tree_animation = false;
+    // HOST, not a wire field (research/WORLD_MATERIALS_DECAL2.md): an `environment.decal2` mesh's vertices carry both decal coordinates as
+    // the stored half floats, packed in decal_uv's bits: [0] = TEXCOORD0.zw (i_decal), [1] = TEXCOORD3 (i_decal2), each u in the low
+    // 16 bits and v (not flipped) in the high ones; map.vert unpacks them (visual_material_flags::decal2_uv).
+    bool host_decal2_uv = false;
     // HOST (skate.Park piece instance, merge_skate_object): the piece's stored paint tint (park block A r, g, b), TU3's
     // i_tint_colour of the environmentpark programs. Not a wire field; nullopt for everything else.
     std::optional<std::array<float, 3>> park_tint;

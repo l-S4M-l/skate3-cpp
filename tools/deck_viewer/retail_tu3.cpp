@@ -27,7 +27,14 @@ std::vector<std::uint8_t> load_tu3_image(const std::filesystem::path& xex, const
         if (!entry) throw std::runtime_error("TU3: default.xexp missing from the update package");
         patch = package.read(*entry);
     }
-    if (!xex::looks_like_xex2(patch)) throw std::runtime_error("TU3: invalid default.xexp header");
+    const auto versions = xex::patch_versions(patch);
+    if (!versions) throw std::runtime_error("TU3: invalid default.xexp header");
+    // Another Skate 3 title update maps too (same image key) but gives another executable: say so here, not "Stats: ...".
+    if (versions->target != xex::kSkate3Tu3.target)
+        throw std::runtime_error("TU3: " + update.string() + " is not Skate 3's Title Update 3 (it updates the game to version " +
+                                 xex::version_string(versions->target) + "; Title Update 3 is " +
+                                 xex::version_string(xex::kSkate3Tu3.target) +
+                                 "). Use TU_12K2276_000000C000000.00000000000O3.");
     auto mapped = xex::map_xex(read_file(xex), patch);
     if (mapped.base_address != 0x82000000u || mapped.bytes.size() < 0x1044000u)
         throw std::runtime_error("TU3: unsupported executable layout");

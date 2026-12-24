@@ -173,7 +173,8 @@ is 1.00 at 460, -0.15 at 488 (the flip axis is diagonal: the up vector moves on 
 `nate-pop-launch-tu3.md`, rule identical to the port's) and 55 ticks in the air (TU3 60).
 
 FIX: `GraphSkater::apply_known_air_reckoning` (graph_skater.cpp), called by the viewer's KnownAir update right after
-`known_air::update`; the graph tick skips a call marked `applied`. `--host-air-reckoning-order` keeps the old order.
+`known_air::update`; the graph tick skips a call marked `applied`. `--host-air-reckoning-order` keeps the old order (since 2026-12-21 also
+PhysicsAir's reckoning and the ground update undone on a take-off tick: research/PHYSICS_PARITY.md).
 
 ## 8. Results (test build `.TESTING BUILDS\builds\nate-pop`, Easy, University, the real game's save copy, hidden runs)
 

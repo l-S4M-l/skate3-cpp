@@ -1,6 +1,7 @@
 // HOST input: RPCS3 controller config files. See include/skate3/input/pad_config.hpp and research/RPCS3_INPUT_CONFIG.md.
 #include "skate3/input/pad_config.hpp"
 #include "skate3/io/long_path.hpp"
+#include "skate3/io/plain_name.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -432,7 +433,8 @@ ResolvedProfile resolve_profile(const std::filesystem::path& dir, std::string_vi
     if (skate3::io::is_regular_file(global / "Default.yml", ec)) return {global / "Default.yml", "Default", {}, "global\\Default.yml"};
     std::vector<fs::path> loose;
     for (const auto& entry : skate3::io::directory_iterator(dir, ec))
-        if (entry.is_regular_file() && entry.path().extension() == ".yml" && entry.path().filename() != "active_input_configurations.yml")
+        if (entry.is_regular_file() && entry.path().extension() == ".yml" && entry.path().filename() != "active_input_configurations.yml" &&
+            skate3::io::plain_name(entry.path().filename()))
             loose.push_back(dir / entry.path().filename());
     if (loose.size() == 1) return {loose.front(), loose.front().stem().string(), {}, "the only .yml in input_configs"};
     return {};
@@ -442,7 +444,8 @@ std::vector<std::string> list_profiles(const std::filesystem::path& dir) {
     std::vector<std::string> names;
     std::error_code ec;
     for (const auto& entry : skate3::io::directory_iterator(dir / "global", ec))
-        if (entry.is_regular_file() && entry.path().extension() == ".yml") names.push_back(entry.path().stem().string());
+        if (entry.is_regular_file() && entry.path().extension() == ".yml" && skate3::io::plain_name(entry.path().filename()))
+            names.push_back(entry.path().stem().string());
     std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) {
         if ((a == "Default") != (b == "Default")) return a == "Default";
         return a < b;

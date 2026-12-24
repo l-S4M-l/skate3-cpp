@@ -29,6 +29,12 @@ int answer(RetailCareer& career, bool yes) {
     check(!career.progression().busy(), "the progression graphs come to an end");
     return asked;
 }
+// One of the story's own flags; nothing when the career does not have it.
+std::optional<bool> flag(RetailCareer& career, std::string_view name) {
+    for (const auto& [known, value] : career.progression().shared_vars())
+        if (known == name) return value;
+    return std::nullopt;
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -45,7 +51,7 @@ int main(int argc, char** argv) try {
     story->begin(std::nullopt);
     answer(*story, false);
     check(!story->tail_pending(), "a new career starts with nothing to show");
-    check(story->story_flags().contains("CompletedFirstFTL") && !story->story_flags().at("CompletedFirstFTL"), "a new career's flags are there and off");
+    check(flag(*story, "CompletedFirstFTL") == false, "a new career's flags are there and off");
     for (const char* id : {"ftl_univ_02", "photo_univ_08", "film_univ_05"}) {
         story->complete(id, false);
         answer(*story, false);
@@ -58,10 +64,10 @@ int main(int argc, char** argv) try {
     check(!story->take_event_movie(), "(the teleport is next)");
     check(story->take_event_teleport().has_value() && !story->tail_pending(), "and the player is put at the next start");
     check(story->pending_auto_signup() == "ftl_univ_03", "with its sign-up");
-    check(story->story_flags().at("CompletedFirstFTL") && story->story_flags().at("CompletedFirstFilm") && !story->story_flags().at("CompletedSecondFTL"), "the finished ones have their flags");
+    check(flag(*story, "CompletedFirstFTL") == true && flag(*story, "CompletedFirstFilm") == true && flag(*story, "CompletedSecondFTL") == false, "the finished ones have their flags");
 
     const auto saved = story->snapshot();
-    const auto flags = story->story_flags();
+    const auto flags = story->progression().shared_vars();
     check(saved.completed.contains("film_univ_05") && !saved.available.contains("film_univ_05") && saved.available.contains("ftl_univ_03"), "a completed challenge leaves the save's active list");
 
     // ---- executed scenes come before them: a billboard is unveiled when its photo is done
@@ -109,14 +115,15 @@ int main(int argc, char** argv) try {
 
     // ---- the story's flags come back with the save
     auto loaded = career_of();
-    loaded->begin(saved, flags);
-    check(loaded->story_flags() == flags, "a loaded career has its flags");
+    for (const auto& [name, value] : flags) loaded->progression().set_shared_var(name, value); // (as career_profile.hpp reads them)
+    loaded->begin(saved);
+    check(loaded->progression().shared_vars() == flags, "a loaded career has its flags");
     school(*loaded, true);
     check(loaded->take_event_teleport().has_value() && loaded->pending_auto_signup() == "ftl_univ_03", "Yes leaves for the next story challenge");
-    check(loaded->story_flags().at("CompletedBasicSchool"), "and the basic lessons are marked done");
+    check(flag(*loaded, "CompletedBasicSchool") == true, "and the basic lessons are marked done");
     auto older = career_of(); // a save without the flags: from the completed challenges
     older->begin(saved);
-    check(older->story_flags().at("CompletedFirstFTL") && older->story_flags().at("CompletedFirstPhoto") && !older->story_flags().at("CompletedSecondFTL"), "an older save's flags come from what is completed");
+    check(flag(*older, "CompletedFirstFTL") == true && flag(*older, "CompletedFirstPhoto") == true && flag(*older, "CompletedSecondFTL") == false, "an older save's flags come from what is completed");
 
     // ---- an Own the Spot's intro is shown once per career
     auto spots = career_of();

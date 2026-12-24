@@ -70,7 +70,7 @@ void store_landing_data(LandingData& state, std::uint32_t category, const Physic
 void end_shimmy(MotionAnimation& animation, float seconds) {
     // 82BBCC58; virtual 40 uses EndChannelWithTime, not instantaneous removal.
     for (const char* name : {"SKCH_2H_SHIMMY_LEFT_CHANNEL", "SKCH_2H_SHIMMY_RIGHT_CHANNEL"})
-        animation.channels.end_with(name, seconds, false);
+        animation.channels.end_with(name, seconds, true); // 82BBCC98
 }
 
 ScoringTrick parse_scoring_trick(const graph::Attributes& a) {

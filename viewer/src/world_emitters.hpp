@@ -194,6 +194,7 @@ inline std::optional<float> emitter_reach(const EmitterRecord& r, const std::arr
 
 class WorldEmitters {
     struct Bank {
+        std::string member; // "data/audio/<stem>.abk" (==== retail direct ==== the engine's module bank)
         std::vector<std::uint8_t> bytes;
         std::vector<AemsTrickPcm> samples;
         std::unique_ptr<AemsFlipVoiceMixer> voices;
@@ -385,6 +386,7 @@ class WorldEmitters {
         w[5] = std::clamp(mix.mix_level(k, 3), 0, 25000);
         w[8] = p.patch_word;
         p.patch = std::make_unique<AemsFlipPatch>(b->bytes, "c_emitter", 0, 0, globals_, functions_);
+        p.patch->use_engine(audiofiles_, b->member); // ==== retail direct ==== on the engine (from audiofiles.big), as the other classes
         p.patch->post(w);
         slots_[*oldest] = Slot::playing;
         ++random_posts_;
@@ -400,6 +402,7 @@ class WorldEmitters {
             const auto* e = archive_.find("data/audio/" + stem + ".abk");
             if (!e) throw std::runtime_error("no bank in audiofiles.big");
             b->bytes = archive_.read(*e);
+            b->member = "data/audio/" + stem + ".abk";
             b->samples = load_aems_flip_samples(b->bytes, decoded_ / stem, 0);
             b->voices = std::make_unique<AemsFlipVoiceMixer>(b->samples, gain_ * user_gain_);
         } catch (const std::exception& ex) {
@@ -460,6 +463,7 @@ public:
             utility_bank_ = archive_.read(*e);
             utility_voices_ = std::make_unique<AemsFlipVoiceMixer>(no_samples_, 0.f);
             utility_ = std::make_unique<AemsFlipPatch>(utility_bank_, "c_emitter_utility", 0, 0, globals_, functions_);
+            utility_->use_engine(audiofiles_, "data/audio/emitter_utility.abk"); // ==== retail direct ==== made once by the engine
             std::array<std::int32_t, 28> none{};
             utility_->post(none);
         }
@@ -572,6 +576,10 @@ public:
             w[8] = std::clamp(r.patch, 0, 500);
             if (!n.patch) {
                 n.patch = std::make_unique<AemsFlipPatch>(n.bank->bytes, "c_emitter", 0, 0, globals_, functions_);
+                // ==== retail direct ==== (research/AUDIO_CORE_PORT.md "Retail files only": the emitters were silent in a playtest,
+                // their samples only in the converted WAVs) the class on the audio engine from audiofiles.big: a c_emitter object
+                // starts the class's module in every loaded bank and the patch word picks the sound, as in TU3
+                n.patch->use_engine(audiofiles_, n.bank->member);
                 n.patch->post(w);
                 ++starts_;
                 std::cout << "WORLD_EMITTERS start " << r.bank << " patch=" << r.patch << " state=" << g << " d=" << d

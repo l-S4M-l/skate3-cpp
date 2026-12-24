@@ -166,7 +166,7 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
     if(!(len>0))throw std::runtime_error("world: invalid authored sun");for(unsigned i=0;i<3;++i)sun[i]/=len;
     const std::set<std::string> supported{"defaultenvironment_defaultPS","baseenvironment_defaultPS",
       "decalenvironment_defaultPS","decalenvironment_tileable_defaultPS","decalenvironment_simple_defaultPS",
-      "decalenvironment_simple_tileable_defaultPS","alphatestdefaultenvironment_defaultPS","baseenvironmentreflective_defaultPS","baseenvironmentreflective_simple_defaultPS","sky_defaultPS","tree_defaultPS","treeanimate_defaultPS","water_defaultPS","flowingwater_defaultPS","wateralpha_defaultPS","flowingwateralpha_defaultPS","environmentdiffuse_defaultPS","ocean_defaultPS","oceanreflection_defaultPS",
+      "decalenvironment_simple_tileable_defaultPS","decal2environment_defaultPS","alphatestdefaultenvironment_defaultPS","baseenvironmentreflective_defaultPS","baseenvironmentreflective_simple_defaultPS","sky_defaultPS","tree_defaultPS","treeanimate_defaultPS","water_defaultPS","flowingwater_defaultPS","wateralpha_defaultPS","flowingwateralpha_defaultPS","environmentdiffuse_defaultPS","ocean_defaultPS","oceanreflection_defaultPS",
       "environmentparkdecal_defaultPS","environmentparkdiffuse_defaultPS","environmentparkalphatest_defaultPS",
       // ==== proxy world ==== material proxyworld.default (TU3's far LOD, research/RENDER_CULL_LOD.md 1.6): i_diffuse, m_params,
       // g_envattributes[2]; proxyworld_defaultVS passes uv (o0) and fog (o1): map.frag layout 5 (bank word 25)
@@ -489,6 +489,12 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
         // Fog is disabled explicitly until the original world frame producer is wired.
         four(i,12,std::array<float,4>{0,0,1,0});four(i,16,std::array<float,4>{0,0,0,0});
         for(unsigned k=0;k<9;++k){const auto* b=r.binding(roles[k]);word(i,32+k,b?b->texture:0);}
+        if(program=="decal2environment_defaultPS"){
+            // ==== decal2 ==== (research/WORLD_MATERIALS_DECAL2.md) environment.decal2: i_decal2 in word 43 (tools/generate_world_shader.py
+            // ROLES), its coordinate the vertex's TEXCOORD3, which only the district loader's packed vertices carry (host_decal2_uv)
+            const auto* b=r.binding("decal2");
+            if(!b||!b->texture||!m.host_decal2_uv)complete=false;else word(i,43,b->texture);
+        }
         for(const auto [name,index]:{std::pair{"macroOverlayUVScale",20u},{"detailNormalUVScale",21u},{"macroOverlayOpacity",22u}}){
             const auto* p=r.parameter(name);if(p&&!p->values.empty())number(i,index,std::stof(p->values.front()));
             // sky_defaultPS samples i_diffuse / i_specular only (the world sky's material binds just those): a model's sky material
@@ -538,7 +544,7 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
         // cull/techs.json), 0 for an effect without one (sky, trees, water: SetPass keeps the `default` pass, INFERRED). map.frag picks
         // word 27 while the frame's park_flags.x is set. The programs' extra inputs are frame values (the far set), no bank words.
         {
-            static const std::set<std::string> skatepark_effects{"defaultenvironment","baseenvironment","decalenvironment",
+            static const std::set<std::string> skatepark_effects{"defaultenvironment","baseenvironment","decalenvironment","decal2environment",
               "decalenvironment_tileable","decalenvironment_simple","decalenvironment_simple_tileable","alphatestdefaultenvironment",
               "baseenvironmentreflective","baseenvironmentreflective_simple","environmentdiffuse"};
             word(i,26,2u);

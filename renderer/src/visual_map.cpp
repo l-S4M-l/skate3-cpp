@@ -77,6 +77,7 @@ VisualMapData build_visual_map(const assets::SkateMap& map, const assets::Skater
         // 28 / 29. Without native_world map.frag keeps its diagnostic shading (the flag gates only map.vert's scroll).
         if(m.uv_scroll_params){v.reserved[1]=m.uv_scroll_params;v.flags|=visual_material_flags::uv_scroll;}
         if(m.tree_animation&&m.native_world_params)v.flags|=visual_material_flags::tree_animate; // the bank is the material's native one
+        if(m.host_decal2_uv&&!(v.flags&visual_material_flags::colorize))v.flags|=visual_material_flags::decal2_uv; // map.vert unpacks the halves
         if (v.family == 0 && m.retail->shader == "environment.transparent") v.family = 16;
         // Only complete height = 6 x width strips become cubes; a legacy single
         // face is never repeated into a fake cube. Shared cubes are bound once.
@@ -422,7 +423,7 @@ float wrap_board_angle(float angle) {
 
 std::array<Mat4,7> board_skin_poses(const assets::SkaterModel::BoardRig& rig,
     const std::array<Mat4,7>& bodies,const std::array<Mat4,2>& truck_frames,
-    float rest_height,std::array<float,2> steering,float wobble_tilt,float wobble_squish) {
+    float rest_height,std::array<float,2> steering,float wobble_tilt,float wobble_squish,bool at_rest) {
     // Recovered worker graph, adapted from unchanged Rust skeleton_output/board.rs.
     // Render-only host float policy, not a new native numerical kernel.
     std::array<Mat4,7> global, output;
@@ -439,13 +440,13 @@ std::array<Mat4,7> board_skin_poses(const assets::SkaterModel::BoardRig& rig,
         // so BOTH solved axle directions compare with -X. The rear constructor
         // sphere positions do not define this reference: joints exchange their
         // geometric sides as the initial assembly settles.
-        const float angle=wrap_board_angle(signed_board_angle(axle,{-1,0,0},column(frames[end],0)));
+        const float angle=at_rest?0.f:wrap_board_angle(signed_board_angle(axle,{-1,0,0},column(frames[end],0)));
         const float wobble=wobble_tilt*rig.settings[2];
         const float tilt=std::clamp(-rig.settings[0]*angle+(end?-wobble:wobble),-rig.settings[1],rig.settings[1]);
         const float h0=inverse_direction(deck,column(bodies[end*2],3)-column(deck,3)).y;
         const float h1=inverse_direction(deck,column(bodies[end*2+1],3)-column(deck,3)).y;
         float compression=(h0+h1)*.5f-rest_height;
-        if(compression<.001f)compression=0.f; // native 0x3A83126F
+        if(compression<.001f||at_rest)compression=0.f; // native 0x3A83126F
         const float displacement=std::clamp(compression-wobble_squish,0.f,rig.settings[3]);
         auto local=multiply(inverse_rigid(rig.bind[6]),rig.bind[4+end]);
         local=multiply(local,rotation_x(tilt));local[13]+=displacement;
@@ -472,12 +473,17 @@ std::vector<BlendTriangle> build_blend_triangles(const VisualMapData& data) {
             const auto& p = data.vertices[index].position;
             t.centre.x += p[0] / 3.f, t.centre.y += p[1] / 3.f, t.centre.z += p[2] / 3.f;
         }
+        for (const auto index : t.indices) {
+            const auto& p = data.vertices[index].position;
+            t.reach = std::max(t.reach, length(Vec3{p[0] - t.centre.x, p[1] - t.centre.y, p[2] - t.centre.z}));
+        }
         out.push_back(t);
     }
     return out;
 }
 
-std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> triangles, const std::array<float, 16>& vp) {
+std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> triangles, const std::array<float, 16>& vp,
+                                                std::size_t* behind, float skater_w) {
     std::vector<std::size_t> order(triangles.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     // Clip-space w of the centre (column-major view-projection, row 3).
@@ -486,6 +492,8 @@ std::vector<std::uint32_t> sort_blend_triangles(std::span<const BlendTriangle> t
         return vp[3] * p.x + vp[7] * p.y + vp[11] * p.z + vp[15];
     };
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return depth(a) > depth(b); });
+    const auto front = std::stable_partition(order.begin(), order.end(), [&](std::size_t i) { return depth(i) + triangles[i].reach >= skater_w; });
+    if (behind) *behind = 3 * static_cast<std::size_t>(front - order.begin());
     std::vector<std::uint32_t> out;
     out.reserve(triangles.size() * 3);
     for (const auto i : order) out.insert(out.end(), triangles[i].indices.begin(), triangles[i].indices.end());

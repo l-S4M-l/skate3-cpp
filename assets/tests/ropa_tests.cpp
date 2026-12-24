@@ -212,6 +212,33 @@ void simulate(const CasPartGeometry& shirt, ropa::Store& store) {
         check(fast.step_count() >= 59 && fast.step_count() <= 62, "300 fps steps the cloth at 30 Hz (" + std::to_string(fast.step_count()) + " steps in 2 s)");
         check(far < 0.15, "the 300 fps cloth stays on the skater (worst " + std::to_string(far) + " m)");
     }
+    // HOST (user 2026-12-13: cloth drawn as long spikes after loading a demo from another map): the skater jumps 100 m (a demo loaded
+    // elsewhere, a teleport) at 60 fps, once on an ordinary frame and once with a 0.5 s clock gap (the reset path); the cloth starts
+    // again where the body is, so no particle ends up far from its skinned vertex
+    for (const float gap : {1.f / 60.f, 0.5f}) {
+        ropa::SkaterCloth c(model, store);
+        double far = 0.0;
+        for (int frame = 0; frame < 120; ++frame) {
+            const float t = static_cast<float>(frame) / 60.f, yaw = 0.8f * std::sin(t * 3.f);
+            const float cy = std::cos(yaw), sy = std::sin(yaw), shift = 6.f * t + (frame >= 60 ? 100.f : 0.f);
+            for (auto& m : pose) m = {cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, shift, 0, 0, 1};
+            auto posed = model.vertices;
+            for (auto& v : posed) {
+                const float x = v.position[0], z = v.position[2];
+                v.position[0] = cy * x + sy * z + shift, v.position[2] = -sy * x + cy * z;
+            }
+            const auto drivers = posed;
+            c.apply(model, pose, posed, frame == 0 ? 0.f : frame == 60 ? gap : 1.f / 60.f, frame == 0);
+            if (frame >= 60)
+                for (std::size_t i = 0; i < posed.size(); ++i) {
+                    double d2 = 0.0;
+                    for (unsigned k = 0; k < 3; ++k) d2 += std::pow(posed[i].position[k] - drivers[i].position[k], 2.0);
+                    far = std::max(far, std::sqrt(d2));
+                }
+        }
+        std::cout << "ROPA shirt after a 100 m jump (clock step " << gap << " s): worst " << far * 100.0 << " cm\n";
+        check(far < 0.15, "the cloth starts again where the skater jumped to (worst " + std::to_string(far) + " m, clock step " + std::to_string(gap) + " s)");
+    }
     // the sidecar round trip
     const auto dir = fs::temp_directory_path() / "skate3_ropa_tests";
     std::error_code ec;

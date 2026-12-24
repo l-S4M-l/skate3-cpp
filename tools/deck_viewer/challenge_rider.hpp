@@ -9,6 +9,7 @@
 // There the skater is physical: it steers and pushes itself along the line and round the others (ObstacleAvoider 82464E30).
 // HOST: here its place is computed. It goes over on a curve of its own, takes up the recording's speed at a skater's acceleration, and
 // what is left of a gap to the line fades as it rides on. It keeps the side of the lane it started on, and slows down behind others.
+// When it bails (contest_ai.hpp says when) it steps off and runs its speed out; the original's tumbles.
 #pragma once
 #include "living_world.hpp"
 #include "living_world_nav.hpp"
@@ -143,6 +144,12 @@ inline std::array<float, 2> lane(const AiPath& line, std::size_t node, bool grin
     return out;
 }
 
+// Upright, facing along the ground.
+inline std::array<float, 4> facing(const V3& z) {
+    const V3 x = unit(npc_feet::cross({0.f, 1.f, 0.f}, z)), y = npc_feet::cross(z, x);
+    return helpers::rotation_of({x[0], x[1], x[2], 0.f, y[0], y[1], y[2], 0.f, z[0], z[1], z[2], 0.f, 0.f, 0.f, 0.f, 1.f});
+}
+
 // The way over to a line that begins ahead or out of reach, as a line of its own: from `from` on, through `corners`, to `start` beside the
 // line's first node, into its direction; no nodes when the ground does not lead there. On the board as fast as the bends allow (5 m/s2 sideways), 4 m/s2 of pushing and braking, at most
 // 6 m/s or the line's own speed. On foot 6 m/s (physics_biped at full stick), 12 and 8 m/s2 as in the runs the lines have in them.
@@ -212,14 +219,13 @@ inline AiPath way_over(const V3& from, const V3& forward, float speed, std::vect
         V3 z = sub(at[(std::min)(k + 1, count - 1)], at[k ? k - 1 : 0]);
         if (runs) z[1] = 0.f; // (upright)
         z = unit(z);
-        const V3 x = unit(npc_feet::cross({0.f, 1.f, 0.f}, z)), y = npc_feet::cross(z, x);
         const float seconds = k ? 2.f * run[k] / (fast[k - 1] + fast[k]) : 0.f;
         AiPathNode node;
         node.flags = runs ? kOffBoard : 0;
         node.position = at[k];
         if (runs) node.position[1] -= 0.09f; // off the board
         node.velocity = mul(z, fast[k] / 60.f);
-        node.board = node.skater = helpers::rotation_of({x[0], x[1], x[2], 0.f, y[0], y[1], y[2], 0.f, z[0], z[1], z[2], 0.f, 0.f, 0.f, 0.f, 1.f});
+        node.board = node.skater = facing(z);
         node.frames = static_cast<std::uint16_t>(std::lround(seconds * 60.f));
         out.nodes.push_back(node);
         out.time.push_back(k ? out.time.back() + seconds : 0.f);
@@ -241,6 +247,7 @@ public:
     // It stands at `spot` until it is started.
     void place(const living_world::Mat4& spot) {
         *this = Rider{};
+        spot_ = spot;
         AiPathNode node;
         node.position = {spot[12], spot[13], spot[14]};
         node.board = node.skater = helpers::rotation_of(spot);
@@ -249,6 +256,43 @@ public:
         own_->time = {0.f};
         line_ = own_.get();
     }
+    // It has bailed on its line: it is off its board for `seconds`, then back on it (8246EE30, 8246EA90) at the node `back` of that line,
+    // at the recorded speed (8246E558), or (nullopt) where place() put it.
+    void fall(float seconds, std::optional<std::size_t> back) {
+        if (!goal_ || line_ == own_.get()) return;
+        const auto& n = line_->nodes;
+        const V3 off = sub(position(), living_world::sample_path(*line_, seconds_).position);
+        std::vector<V3> at;
+        std::vector<float> fast{speed_};
+        for (float t = seconds_;;) { // where it is every fifteenth of a second: along the line, 10 m/s2 slower where that does not go down a ramp
+            at.push_back(add(living_world::sample_path(*line_, t).position, off));
+            const auto k = living_world::node_at(*line_, t);
+            const float recorded = recorded_speed(k);
+            if (fast.back() <= 0.f || recorded <= 0.f || (n[k + 1].flags & kAir)) break;
+            t += fast.back() / recorded / 15.f;
+            fast.push_back(heading(n[k])[1] < -0.35f ? fast.back() : (std::max)(0.f, fast.back() - 10.f / 15.f));
+        }
+        AiPath out;
+        V3 z{0.f, 0.f, 1.f};
+        for (std::size_t k = 0; k < at.size(); ++k) {
+            V3 way = at.size() > 1 ? sub(at[(std::min)(k + 1, at.size() - 1)], at[k ? k - 1 : 0]) : heading(n[node_]);
+            way[1] = 0.f;
+            if (length(way) > 1e-3f) z = unit(way);
+            AiPathNode node;
+            node.flags = kOffBoard;
+            node.position = sub(at[k], {0.f, 0.09f, 0.f});
+            node.velocity = mul(z, fast[k] / 60.f);
+            node.board = node.skater = facing(z);
+            node.frames = k ? 4 : 0;
+            out.nodes.push_back(node);
+            out.time.push_back(static_cast<float>(k) / 15.f);
+        }
+        back_ = back ? std::optional(Place{goal_->line, *back}) : std::nullopt;
+        down_ = seconds;
+        goal_.reset();
+        take(std::move(out));
+    }
+    bool down() const { return down_ > 0.f; }
     // What it is on (nullptr before place()): a recorded line, or one of its own.
     const AiPath* line() const { return line_; }
     std::size_t node() const { return node_; }
@@ -265,6 +309,11 @@ public:
     template <class Passed>
     bool advance(const Lines& lines, const Tick& tick, Passed&& passed) {
         if (!settled_ && tick.ground && lines.recorded) settle(lines, *tick.ground);
+        if (down_ > 0.f && !tick.pinned && (down_ -= tick.dt) <= 0.f) {
+            get_up(lines);
+            passed(node_);
+            return true;
+        }
         rate_ += std::clamp(tick.rate * (std::max)(room(lines, tick), jump_within(1.2f) ? 0.85f : 0.4f) - rate_, -0.5f * tick.dt, 0.5f * tick.dt); // (a jump at least nearly as fast as recorded)
         find_pace(tick);
         bool changed = false;
@@ -276,7 +325,7 @@ public:
                 passed(node_);
                 continue;
             }
-            const float recorded = recorded_speed();
+            const float recorded = recorded_speed(node_);
             speed_ = pace_ ? *pace_ : recorded * rate_;
             clock_ = !pace_ ? rate_ : *pace_ < recorded * 20.f ? *pace_ / recorded : *pace_ > 0.f ? 20.f : 0.f;
             if (clock_ <= 0.f) break;
@@ -297,7 +346,7 @@ public:
     }
 
 private:
-    std::unique_ptr<AiPath> own_;   // the spot it stands on, or its way over to a recorded line
+    std::unique_ptr<AiPath> own_;   // the spot it stands on, its way over to a recorded line, or its way out of a bail
     const AiPath* line_ = nullptr;
     std::optional<Place> goal_;     // the recorded line it is on or rides over to
     std::size_t node_ = 0;          // the last node passed
@@ -310,11 +359,26 @@ private:
     float own_side_ = 0.f;          // where it started: it goes back there when the lane lets it
     int trick_ = -1;                // the class of the trick it is in (0: not looked up in the scorable table), -1: none
     bool settled_ = false;
+    living_world::Mat4 spot_{};     // where place() put it
+    float down_ = 0.f;              // seconds until it is back on its board
+    std::optional<Place> back_;     // ... and where (nullopt: spot_)
 
-    float recorded_speed() const { // on the segment after the last node passed
+    float recorded_speed(std::size_t node) const { // on the segment after `node`
         const auto& n = line_->nodes;
-        const float span = node_ + 1 < n.size() ? line_->time[node_ + 1] - line_->time[node_] : 0.f;
-        return span > 0.f ? length(sub(n[node_ + 1].position, n[node_].position)) / span : 0.f;
+        const float span = node + 1 < n.size() ? line_->time[node + 1] - line_->time[node] : 0.f;
+        return span > 0.f ? length(sub(n[node + 1].position, n[node].position)) / span : 0.f;
+    }
+    void get_up(const Lines& lines) {
+        down_ = 0.f;
+        if (!back_ || !lines.recorded) return place(living_world::Mat4(spot_));
+        goal_ = back_;
+        line_ = &lines.recorded->paths[back_->line];
+        own_.reset();
+        node_ = back_->node;
+        seconds_ = line_->time[node_];
+        pace_.reset();
+        axis_ = across();
+        trick_ = -1;
     }
     bool jump_within(float seconds) const {
         for (std::size_t k = node_ + 1; k < line_->nodes.size() && line_->time[k] - seconds_ < seconds; ++k)
@@ -401,10 +465,10 @@ private:
             return;
         }
         if (!pace_) return;
-        const float wanted = recorded_speed() * rate_;
+        const float wanted = recorded_speed(node_) * rate_;
         const float soon = 60.f * length(n[living_world::node_at(*line_, seconds_ + 0.5f)].velocity) * rate_;
         float push = 4.f, brake = *pace_ * 0.3f > soon ? 6.f : 1.f; // (GenerateBrakeIntents 8246B810: only when much too fast)
-        float metres = (line_->time[node_] - seconds_) * recorded_speed();
+        float metres = (line_->time[node_] - seconds_) * recorded_speed(node_);
         for (std::size_t k = node_; k + 1 < n.size() && line_->time[k] - seconds_ < 4.f; ++k) { // the recording's speed by its next jump
             metres += length(sub(n[k + 1].position, n[k].position));
             if (!(n[k + 1].flags & kAir)) continue;
@@ -418,6 +482,7 @@ private:
     }
     // At the end of line(): the next one (AdvanceAndBranch 8246D3C0). False while it has none.
     bool next(const Lines& lines, const Tick& tick) {
+        if (down_ > 0.f) { speed_ = 0.f; return false; }
         if (goal_ && line_ == own_.get()) { join(lines, *goal_); return true; } // it has come over
         const bool starts = !goal_ && line_ == own_.get();
         const auto& end = line_->nodes.back();

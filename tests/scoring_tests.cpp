@@ -127,6 +127,13 @@ int main() {
         CHECK(b.size() == 2 && b[1] == 0.f);
         CHECK(r.m.state().multiplier == 1.f && r.m.state().line_score == 0.f && r.m.state().session_score == 100.f);
     }
+    { // what the challenge scripts read of an ended sequence: its tricks and their types (82DA6538)
+        Run r; r.ticks(5, ground()); r.ticks(20, air("kickflip")); r.ticks(20, air("inwardheelflip")); r.ticks(1, landing(2)); r.ticks(30, ground());
+        const auto& done = r.m.state().finished;
+        CHECK(done.sequence_total == 2 && done.sequence_types[static_cast<int>(TrickType::flip)] == 2 && done.sequence_types[static_cast<int>(TrickType::grab)] == 0);
+        flip(r);
+        CHECK(done.sequence_total == 1 && done.sequence_types[static_cast<int>(TrickType::flip)] == 1); // the next one starts at zero
+    }
     { // manual: no speed gate in TU3 (UpdateManual 82DAA8E0), only the tracker banks (the manual's base never does)
         Run slow, fast;
         for (Run* r : {&slow, &fast}) {

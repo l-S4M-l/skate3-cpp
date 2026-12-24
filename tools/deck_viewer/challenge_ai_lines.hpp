@@ -67,13 +67,17 @@ inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem:
     ChallengeLines out;
     out.entry = "data/content/aipaths/AIPATH_Challenge_ch_" + std::string(challenge) + ".rx2";
     std::vector<std::uint8_t> arena;
-    const auto read = [&](const std::filesystem::path& file) {
-        const assets::BigArchive archive(file);
+    const auto read = [&](const std::filesystem::path& big) {
+        const assets::BigArchive archive(big);
         if (const auto* entry = archive.find(out.entry)) arena = archive.read(*entry);
-        return !arena.empty();
     };
-    if (!read(big_dir / "miscload.big")) // a DLC challenge's lines are in its pack
-        for (const auto& pack : assets::find_dlc_bigs()) if (read(pack)) break;
+    read(big_dir / "miscload.big");
+    // a DLC park's lines are in its own pack (dway_park: vert_dwmc_01, demo_dwmc_01 / 02; maloof_money_cup: street_mmcn_01)
+    if (arena.empty())
+        for (const auto& pack : assets::find_dlc_bigs()) {
+            try { read(pack); } catch (const std::exception&) {} // (a pack that does not read has no lines for us)
+            if (!arena.empty()) break;
+        }
     if (arena.empty()) return std::nullopt;
     const std::uint32_t count = be32(arena, 0x20), directory = be32(arena, 0x30);
     std::size_t record = 0, record_size = 0;

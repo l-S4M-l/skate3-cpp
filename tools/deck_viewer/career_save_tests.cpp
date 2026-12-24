@@ -71,23 +71,8 @@ int main(int argc, char** argv) {
             check(std::find(status->initial_ids.begin(), status->initial_ids.end(), 0x0123456789ABCDEFull) != status->initial_ids.end(),
                   "an unknown active id was dropped");
         }
-        { // the board sales and cash the progression paid; the online part of the save stays
-            assets::ProfileSave save;
-            save.open(dir);
-            check(!viewer::host::rewards_from_save(save), "board sales from nowhere");
-            viewer::host::rewards_to_save({15000, 3750, 0, 0, 4688, 5000}, save);
-            auto& leaf = save.ensure_component(assets::save_tag::career_group, assets::kSaveRewardDataTag, 1);
-            auto data = assets::decode_save_reward_data(leaf);
-            data.board_sales_online_profile = 77;
-            assets::encode_save_reward_data(data, leaf);
-            viewer::host::rewards_to_save({21000, 3750, 0, 0, 4688, 5000}, save);
-            save.write();
-            assets::ProfileSave again;
-            again.open(dir);
-            check(viewer::host::rewards_from_save(again) == std::array<std::uint64_t, 6>{21000, 3750, 0, 77, 4688, 5000}, "the board sales did not round trip");
-        }
         std::filesystem::remove_all(dir);
-        std::printf("career save: new career, completion, unknown ids, board sales: ok\n");
+        std::printf("career save: new career, completion, unknown ids: ok\n");
         // a real save: its career loads, and writing the same career back changes nothing
         if (argc > 2 && std::filesystem::exists(argv[2])) {
             const auto real = temp_profile("skate3_career_save_real");

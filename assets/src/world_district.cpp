@@ -172,7 +172,7 @@ std::string last_symbolic(std::span<const std::uint8_t> bytes, std::string_view 
 }
 
 constexpr const char* kChannels[] = {"diffuse", "transparent", "normal", "normal2", "specular", "lightmap", "chromaticity",
-                                     "detail", "macrooverlay", "decal", "environment", "noise"};
+                                     "detail", "macrooverlay", "decal", "decal2", "environment", "noise"};
 // HOST (the converter's choice, prepare_university.EXCLUDED_NORMAL_TEXTURE_IDS, kept for parity): normal maps it leaves unbound
 constexpr const char* kExcludedNormals[] = {"0x0000043d03e3870a", "0x0000475d03e3870a", "0x2c70170a00171210", "0x2c70170a00171211",
                                             "0x0000676403e3870a", "0x0000676703e3870a", "0x0000677003e3870a"};
@@ -368,6 +368,15 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
         // An animated.* mesh whose TEXCOORD1 is a signed normalized short4 (16_16_16_16, University's animated.tree): its z / w are the
         // treeanimate sway weights (research/TREE_ANIMATION.md).
         const bool animation_weights = shader.starts_with("animated.") && lm && lm->gpu_format() == 26 && lm->is_signed() && !lm->is_integer();
+        // An environment.decal2 mesh's second decal coordinate (research/WORLD_MATERIALS_DECAL2.md, RECOVERED): its own TEXCOORD3
+        // (FLOAT16_2; Industrial's / Downtown's decl: TEXCOORD0 FLOAT16_4 at 12, TEXCOORD1 16_16_16_16 at 20, TEXCOORD3 at 28, TANGENT at
+        // 32, stride 36), which decal2environment_defaultVS fetches into o5.zw (o5.z = v, o5.w = u; the PS samples i_decal2 at r5.wz).
+        // Both decal coordinates are halves in the data, so the vertex keeps them bit-exact in decal_uv (SkateMaterial::host_decal2_uv).
+        const XenosVertexElement* decal2_element = nullptr;
+        if (decal && decal->gpu_format() == 32 && shader.starts_with("environment.decal2"))
+            for (const auto& [k, e] : texcoords)
+                if (e->usage_index == 3 && (e->gpu_format() == 31 || e->gpu_format() == 32)) { decal2_element = e; break; }
+        const bool decal2_packed = decal2_element != nullptr;
         { // HOST diagnostic: SKATE3_DECL_DUMP=<material prefix> prints each distinct vertex declaration of those meshes once, with the
           // first vertex's texcoord words (research/TREE_ANIMATION.md).
             static const std::string dump = [] { char* e = nullptr; std::size_t n = 0; std::string s; if (_dupenv_s(&e, &n, "SKATE3_DECL_DUMP") == 0 && e) s = e; std::free(e); return s; }();
@@ -434,6 +443,10 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
                 const std::size_t p = at + lm->offset;
                 o.decal_uv[0] = static_cast<float>(double(static_cast<std::int16_t>(be16(data, p + 4))) / 32767.0);
                 o.decal_uv[1] = static_cast<float>(double(static_cast<std::int16_t>(be16(data, p + 6))) / 32767.0);
+            } else if (decal2_packed) { // both decal coordinates as their stored halves (u low, v high; map.vert unpacks and flips v)
+                const std::size_t p = at + decal->offset, q = at + decal2_element->offset;
+                o.decal_uv[0] = std::bit_cast<float>(std::uint32_t(be16(data, p + 4)) | std::uint32_t(be16(data, p + 6)) << 16);
+                o.decal_uv[1] = std::bit_cast<float>(std::uint32_t(be16(data, q)) | std::uint32_t(be16(data, q + 2)) << 16);
             } else if (decal) {
                 const std::size_t p = at + decal->offset;
                 const float du = decal->gpu_format() == 32 ? half_to_float(be16(data, p + 4)) : bef(data, p + 8);
@@ -548,6 +561,7 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
         m.audio = 3; m.physics = 1; m.pattern = 0;
         m.depth_layer = alpha == 2 ? 3u : alpha == 1 ? 1u : 0u;
         m.host_animation_weights = animation_weights;
+        m.host_decal2_uv = decal2_packed;
         if (!shader.empty()) {
             RetailMaterial r;
             r.guid = group ? groups[*group].guid : 0;
@@ -559,7 +573,7 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
             for (const auto& [role, name] : roles) {
                 RetailTextureBinding b;
                 b.role = role;
-                b.uv_set = (role == "lightmap" || role == "chromaticity" || role == "alpha") ? 1u : role == "decal" ? 2u : 0u;
+                b.uv_set = (role == "lightmap" || role == "chromaticity" || role == "alpha") ? 1u : role == "decal" ? 2u : role == "decal2" ? 3u : 0u;
                 b.clamp_u = b.clamp_v = role == "lightmap" || role == "chromaticity" || (role == "decal" && !shader.starts_with("environment.decal_tileable"));
                 r.bindings.push_back(std::move(b));
                 md.binding_names.push_back(name);

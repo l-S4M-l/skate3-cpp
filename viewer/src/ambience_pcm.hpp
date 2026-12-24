@@ -4,7 +4,9 @@
 // Host gain/send ramps and shared bus effects remain unported.
 #pragma once
 #include "aems_iir2.hpp"
+#include "eaac_decode.hpp"
 #include "skate3/io/long_path.hpp"
+#include <memory>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -54,9 +56,18 @@ struct AmbiencePcm {
         if(le(12,4)!=pcm.frames() || pcm.loop_start>=pcm.frames()) throw std::runtime_error("Ambience loop/header mismatch");
         return pcm;
     }
+    // ==== retail direct ==== a bed decoded from the retail ambienceresident.big .snr / ambience.big .sns pair (eaac_decode.hpp): the
+    // same native 5-channel 48 kHz PCM, loop start and loop flag the converted WAV / .s3loop carried.
+    static AmbiencePcm from_eaac(EaacPcm eaac) {
+        if(eaac.channels!=5 || eaac.rate!=48000 || eaac.frames==0) throw std::runtime_error("Ambience requires native 5ch 48kHz");
+        AmbiencePcm pcm;pcm.data=std::move(eaac.interleaved);pcm.loop_start=eaac.loop_start;pcm.looped=eaac.looped;
+        if(pcm.loop_start>=pcm.frames()) pcm.loop_start=0;
+        return pcm;
+    }
 };
 class AmbiencePcmVoice {
-    AmbiencePcm pcm_;
+    std::shared_ptr<const AmbiencePcm> shared_; // ==== retail direct ==== a decoded bed may be kept for the next visit
+    const AmbiencePcm& pcm_;
     std::uint64_t position_{};
     std::uint32_t fraction_{};
     std::array<skate3::viewer::AemsIir2,5> filters_;
@@ -69,7 +80,8 @@ class AmbiencePcmVoice {
         return static_cast<float>(pcm_.data[static_cast<std::size_t>(frame)*5+channel])*(1.f/32768.f);
     }
 public:
-    explicit AmbiencePcmVoice(AmbiencePcm pcm):pcm_(std::move(pcm)) {
+    explicit AmbiencePcmVoice(AmbiencePcm pcm):AmbiencePcmVoice(std::make_shared<const AmbiencePcm>(std::move(pcm))) {}
+    explicit AmbiencePcmVoice(std::shared_ptr<const AmbiencePcm> pcm):shared_(std::move(pcm)),pcm_(*shared_) {
         if(pcm_.frames()==0 || pcm_.loop_start>=pcm_.frames()) throw std::runtime_error("Empty/invalid ambience voice");
     }
     void render(std::array<float,kAmbienceSamples>& out,float pitch,float gain,float lpf_hz,float user_gain) {

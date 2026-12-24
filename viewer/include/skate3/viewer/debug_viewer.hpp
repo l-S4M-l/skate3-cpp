@@ -265,6 +265,8 @@ public:
     // ==== world streaming ==== the stream focus (TU3: the local skater; the scene camera in scene-controlled cases). nullopt (the
     // default): the skater body (options.skater_body_id), else the followed body, else the camera.
     void set_stream_focus(std::optional<std::array<float, 3>>);
+    // Replay-only presentation focus: camera and recorded skater, in world space. Empty restores gameplay streaming.
+    void set_replay_stream_focus(std::optional<std::array<Vec3, 2>>);
     void set_gameplay_camera(const render::FreeFlyCamera&);
     // The camera one camera tick earlier at this frame's interpolation phase (the park post effects' motion blur, TU3
     // GetMatrixPrevious 827E1E30: research/park_editor/remaining.md 6.2.5). Call after set_gameplay_camera, which clears it; frames
@@ -274,6 +276,8 @@ public:
     // Deck wobble sample (skeleton_output/wobble.rs): rolls the drawn deck about its
     // forward axis, moves it along the rolled up axis, and feeds board.rs truck tilt.
     void set_board_wobble(float tilt,float squish);
+    // HOST: the board's trucks drawn as built, not leaned by its wheel bodies (a board held in a hand: the skater sets)
+    void set_board_at_rest(bool at_rest);
     // Skinned character: joint names of the loaded model, and one bind-space ->
     // world matrix per joint (presentation copy; empty hides the character).
     std::vector<std::string> character_joint_names() const;
@@ -395,6 +399,15 @@ public:
     // replaces the default grade's FxMatrix rows with ApplyFX_NEW 0x827F13D8 of db.big post_fx / colour_matrix_zombiemode, near
     // and far, with no blend or fade. The Hall of Meat, Kill It, success and failure grades come before it in that function.
     void set_zombie_look(bool on);
+    // ==== Hall of Meat ==== the local skater's bail while the Hall of Meat visuals are on, until set to none (hom_visuals.hpp works it
+    // out; research/HOM_BAIL_VISUALS.md): the picture's grade, edge flash and pinch, and the hurt bones over it.
+    struct HomBail {
+        float effect = 0.f, flash = 0.f;                         // 0..1
+        std::vector<std::optional<std::array<float, 3>>> bones;  // set_hom_skeleton's model, by material: its colour, none = not drawn
+    };
+    void set_hom_bail(std::optional<HomBail> bail);
+    // The bones' model, skinned with the shown character's joints by name, and its diffuse in upload_ui_textures' table.
+    void set_hom_skeleton(std::shared_ptr<const assets::SkaterModel> model, std::uint32_t texture);
     // The presentation clock for the NEXT frame: the 60 Hz sim frame count and the interpolation fraction the drawn poses use. TU3's
     // Sk8::WorldPresentation::Update 0x82791628 steps g_fAnimationTime (the UV scroll of scrollincandescent materials, the water) by its
     // change (research/UV_SCROLL_TICKER.md). Without it the viewer steps the time by the frame's real time (HOST).

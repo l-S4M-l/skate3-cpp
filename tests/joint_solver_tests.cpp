@@ -2,6 +2,7 @@
 // the Rust reference; the corpus commands feed tools/compare_joint_reference.
 #include "skate3/joint_solver.hpp"
 #include "skate3/contact_solver.hpp"
+#include "../src/vmx_reference_fast.hpp"
 #include <random>
 #include <bit>
 #include <cmath>
@@ -163,11 +164,41 @@ void write_new(const std::string& p, const std::vector<std::uint8_t>& bytes) {
 }
 } // namespace
 
+// ==== old processors ==== the multiply-add for processors without FMA3 against the instruction: random bits, near cancellations and ties, every
+// pair and triple of the special values.
+void once_rounded_identical() {
+    std::mt19937_64 g(0x0FFA3ull);
+    const std::array<std::uint32_t, 18> special{0, 0x80000000u, 1, 0x80000001u, 0x007FFFFFu, 0x807FFFFFu, 0x00800000u, 0x80800000u, 0x3F800000u,
+                                                0xBF800000u, 0x7F7FFFFFu, 0xFF7FFFFFu, 0x7F800000u, 0xFF800000u, 0x7FC00000u, 0x33800000u, 0xB3800000u, 0x3F800001u};
+    const auto same = [&](const VectorWords& a, const VectorWords& b, const VectorWords& c) {
+        const auto x = fast::ps(fast::load(a)), y = fast::ps(fast::load(b)), z = fast::ps(fast::load(c));
+        const auto want = fast::store(fast::pi(_mm_fmadd_ps(x, y, z))), got = fast::store(fast::pi(fast::once_rounded(x, y, z)));
+        for (std::size_t k = 0; k < 4; ++k)
+            if (want[k] != got[k] && !(fast::nan(f(want[k])) && fast::nan(f(got[k])))) return false;
+        return true;
+    };
+    for (const auto a : special) for (const auto b : special) for (const auto c : special)
+        require(same({a, b, c, a}, {b, c, a, c}, {c, a, b, b}), "once_rounded: special values");
+    for (int trial = 0; trial < 3000000; ++trial) {
+        VectorWords a{}, b{}, c{};
+        for (std::size_t k = 0; k < 4; ++k) {
+            const auto v = g(), n = g();
+            a[k] = static_cast<std::uint32_t>(v); b[k] = static_cast<std::uint32_t>(v >> 32); c[k] = static_cast<std::uint32_t>(n);
+            if (k == 0) continue;                                                              // any bits
+            a[k] = (a[k] & 0x80FFFFFFu) | 0x3F000000u; b[k] = (b[k] & 0x807FFFFFu) | 0x3F800000u;
+            if (k < 3) c[k] = u(-f(a[k]) * f(b[k])) + static_cast<std::uint32_t>(n >> 60) - 8u; // all but cancels
+            else c[k] = (c[k] & 0x807FFFFFu) | (static_cast<std::uint32_t>(90 + (n >> 32) % 64) << 23);
+        }
+        require(same(a, b, c), "once_rounded: the instruction's bits");
+    }
+    std::cout << "the multiply-add without FMA3 has the instruction's bits\n";
+}
+
 // HOST performance (research/PERFORMANCE.md): the reference passes' inline SSE / FMA3 path must give the same words as the per-lane
 // backend calls. Random rows over normal values, zeros, denormals (flushed), infinities and NaNs (the fallback), several rows per pass
 // sharing reactions (later rows see earlier writes).
 void fast_path_identical() {
-    if (!reference_fast_path_active()) { std::cout << "fast path unavailable (no FMA3): identity check skipped\n"; return; }
+    if (!reference_fast_path_active()) { std::cout << "fast path unavailable (no SSE4.1): identity check skipped\n"; return; }
     std::mt19937_64 g(0x5EEDF00Dull);
     const auto word = [&](unsigned special_per_1000) -> std::uint32_t {
         const std::uint32_t r = static_cast<std::uint32_t>(g());
@@ -231,7 +262,13 @@ int main(int argc, char** argv) {
         if (argc != 1) { std::cerr << "Usage: skate3_joint_tests [--export-corpus NEW | --evaluate-corpus[-rust-policy] IN NEW]\n"; return 2; }
         analytic(reference_joint_candidate()); analytic(rust_policy_joint_candidate());
         drives(reference_joint_candidate()); drives(rust_policy_joint_candidate());
-        fast_path_identical();
+        if (!fast::has_fma3) std::cout << "no FMA3: the C library's own fmaf differs in NaNs and signs of zero, identity checks skipped\n";
+        else {
+            once_rounded_identical();
+            fast_path_identical();
+            fast::has_fma3 = false; // as on a processor without FMA3
+            fast_path_identical();
+        }
         std::cout << "PASS " << checks << " joint/drive-pass checks (synthetic; not Xbox captures)\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; return 1; }

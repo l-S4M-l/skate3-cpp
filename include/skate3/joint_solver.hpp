@@ -51,8 +51,8 @@ void solve_joint_pass(std::span<JointConstraint>, std::span<ReactionWords>, Join
 using DriveConstraint = JointConstraint;
 void solve_drive_pass(std::span<DriveConstraint>, std::span<ReactionWords>, JointOps);
 
-// HOST performance (research/PERFORMANCE.md): with the reference backend the joint / drive / contact passes run inline SSE / FMA3
-// forms of its lane operations when the CPU has FMA3 (bit-identical; a NaN operand takes the backend's own functions).
+// HOST performance (research/PERFORMANCE.md): with the reference backend the joint / drive / contact passes run inline SSE
+// forms of its lane operations, with FMA3 where the CPU has it (bit-identical; a NaN operand takes the backend's own functions).
 // false = always the per-lane backend calls (A / B, tests); SKATE3_SOLVER_FAST=0 starts the game with it off.
 void set_reference_fast_path(bool enabled);
 bool reference_fast_path_active();

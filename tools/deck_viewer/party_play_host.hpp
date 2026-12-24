@@ -58,7 +58,7 @@ using Matrix = std::array<float, 16>; // rows: x axis, y axis, z axis, translati
 // (EB6B03C256ACDD4B, the Black Box 1-Up, added only once the Black Box is unlocked). INFERRED: placed challenges (a World whose
 // `world` row has a WorldStream; the templates have none) in collection order; the start is the challenge's Location locator in
 // content/global_locators/**/<stream>/*.rx2 (0x00EB0009 records, the DLC packs' too), as world_district.cpp resolves a district
-// start. A location whose locator is not found keeps an empty start (the travel then reports it).
+// start. A location whose locator is not found is left out (its world ships in no archive).
 inline std::array<std::vector<sa::PartyPlayScreen::Location>, 4> locations(const std::filesystem::path& big_dir) {
     std::array<std::vector<sa::PartyPlayScreen::Location>, 4> out;
     try {
@@ -120,11 +120,17 @@ inline std::array<std::vector<sa::PartyPlayScreen::Location>, 4> locations(const
                 char text[96];
                 std::snprintf(text, sizeof text, "%.3f,%.3f,%.3f", it->second[0], it->second[1], it->second[2]);
                 start = text;
-            } else ++missing;
+            } else {
+                // no start = a world no archive ships (the 4 Danny Way's Greatest Hits battles of dist_dannywaydlc: hom_dwgh_01_ol,
+                // ots_dwgh_01_ol, skate_dwgh_01, 1up_dwgh_01); the row could never travel
+                ++missing;
+                if (trace) std::printf("PARTY_PLAY location %s left out: no %s locator %s\n", c.name.c_str(), stream.c_str(), c.start_locator.c_str());
+                continue;
+            }
             out[static_cast<std::size_t>(event - types.begin())].push_back({c.name, c.title_id, stream, start});
             if (trace) std::printf("PARTY_PLAY location key %016llX source %d %s %s at %s\n", static_cast<unsigned long long>(c.key), c.source, c.name.c_str(), stream.c_str(), start.c_str());
         }
-        std::printf("PARTY_PLAY locations from the game data: %zu Spot Battle, %zu S.K.A.T.E., %zu Hall of Meat, %zu 1-Up (%zu without a start, %zu global locators)\n",
+        std::printf("PARTY_PLAY locations from the game data: %zu Spot Battle, %zu S.K.A.T.E., %zu Hall of Meat, %zu 1-Up (%zu left out without a start, %zu global locators)\n",
                     out[0].size(), out[1].size(), out[2].size(), out[3].size(), missing, located.size());
     } catch (const std::exception& e) {
         std::printf("PARTY_PLAY no locations from the game data: %s\n", e.what());

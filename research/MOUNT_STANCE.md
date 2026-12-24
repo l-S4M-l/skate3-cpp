@@ -163,3 +163,47 @@ for a hand-back tick of a recording that starts from rest at a session marker.
 
 TU3 addresses read (IDA copy and the ReXGlue listing): 82BDE060, 82BD8918, 82BD8F10, 82D78D30 (through the port),
 82D75370, 82D74FD8, 82D751D8, 82DB6120, 82C04708, 82C0D5C0, 82C04368 / 82C041C0 call sites.
+
+## The slow walk's step onto the board (2026-12-21)
+
+User: "when in reg and sometimes pretty rarely in goofy when doing a slow walk to a roll in on your board the animation of
+throwing your board down on the ground and then rolling bugs out and someitmes just throws u in fakie or makes u glitch out and
+bonce a little". Branch `rollin-mount`; the user's demo `broken roll ins.s3demo` (Industrial, marker returns off the board).
+
+**What the mount is.** Y early in a slow walk picks `Motion.Mount.Ground.IntoMount.StepIntoMount` (BR_STEP_INTO_MOUNT): the board
+is put on the ground and stepped on, and the state goes 500 BipedGround -> 100 PhysicsGround directly (IsGroundMount /
+BipedBoardOnGround), then 103 / 100 while the clip ends. Later in a walk Y picks FromWalk, from a stand FromStand; both go 500 ->
+200 -> 201 -> 100 through the air and were never affected.
+
+**Cause (RECOVERED order, port wiring).** The root (`SkeletonRootFrames`) of a PhysicsGround tick re-derives its heading from the
+animated board alone (82BDF550 / 82BE0318) and composes it with the reckoning system frame. TU3's PhysicsGround Update completes
+that tick's ground reckoning (PreUpdate 82D38018 submits the job, 82D37F38 copies it back) BEFORE the skeleton ground update
+82BDF530 places the root on it, whatever state the tick left (skate 2 rust `frame.rs`: `submit_ground_reckoning`,
+`complete_ground_reckoning`, then `input_phase::update_ground` on `riding.reckoning_frames.system`). The port's air landings
+already did this (`apply_ground_entry_reckoning`, the nate pop work); the 500 -> 100 branch in `main.cpp` placed the root on the
+graph tick's reckoning, i.e. the Biped's: up / forward = the Biped root's own axes, X / Z negated under 2476 bit 2 for a regular
+skater. A regular skater's animated board points backwards in his (mirrored) root, so aligning it with a root-based forward
+applied the half turn twice: the root came out 180 deg off (root - deck -176 -> +6 deg). GroundAnimation then drove the deck round
+to match it (24 - 170 deg in 5 ticks): he rode away tail first ("board flipped", `Riding.Turning.Switch`, fakie) or bailed. For
+goofy the Biped forward is the walk direction, close to the deck's, so it only goes wrong when they differ by more than 90 deg:
+"rarely in goofy". Off-board marker returns with stance 1 (left foot forward) give the regular flags too.
+
+**Fix.** `main.cpp` `ground_entry_root` (one helper for both): the 500 -> 100 tick runs the ground entry reckoning before its root
+update, as the air landing does. `--host-mount-reckoning` = the old order (A/B only).
+
+**Checked** (hidden, Easy, build/game Release from origin/main 87d60b45 + the fix):
+- the user's demo replayed (its Quick Change to regular is not in demos: replayed once as recorded, goofy, and once with the
+  header set to regular; after the marker both have the regular flags): before, "board flipped" and Switch after the step-on;
+  after, the root keeps root - deck -177 deg, the deck turns 1 deg, rides nose first at 2.7 m/s, no flip.
+- `tools/deck_viewer/scripts/offboard_step_mount.txt` (Y 30 / 40 / 50 ticks into a half-stick walk, University):
+
+  | stance | order | root - deck before / after the mount | deck turn in 12 ticks | deck vs travel 40 ticks on | result |
+  | --- | --- | --- | --- | --- | --- |
+  | regular | old | -176 / +6 | 24 deg | 103 deg | wipeout (x3) |
+  | regular | fixed | -176 / -177 | 1 deg | 0 deg, 3.05 m/s | rides forward (x3) |
+  | goofy | old | -4 / -6 | 1 deg | 0 deg | rides forward (x3) |
+  | goofy | fixed | -4 / -3 | 1 deg | 0 deg | rides forward (x3) |
+- Nothing else moves: per-tick state hashes (`--state-hash`) equal bit for bit between origin/main's `main.cpp` and the fix on
+  `research/demo/clip_ride.txt` (2526 ticks: pushes, ollies, five flips, a manual, landings), `offboard_walk_remount`,
+  `offboard_air_mount` and `offboard_drop_pickup`.
+- Not checked: by hand; a TU3 recording of a step-on (none of the recordings has a 500 -> 100).

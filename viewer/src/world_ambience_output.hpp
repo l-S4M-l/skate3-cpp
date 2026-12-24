@@ -88,9 +88,11 @@ class WorldAmbienceAudio {
     bool on_engine_{};
     static constexpr std::uint32_t kHostSource=0x414D4249u; // 'AMBI'
 public:
+    // `retail_audio`: the game's data/audio (==== retail direct ==== the beds from its BIGs; `decoded` unused then)
     WorldAmbienceAudio(const std::filesystem::path& db,const std::filesystem::path& mixmap,
-                       const std::filesystem::path& regions,const std::filesystem::path& decoded,float gain)
-        :engine_(db,mixmap,regions,decoded,gain) {
+                       const std::filesystem::path& regions,const std::filesystem::path& decoded,float gain,
+                       const std::filesystem::path& retail_audio={})
+        :engine_(db,mixmap,regions,decoded,gain,retail_audio) {
         if(rwac::AudioEngine::enabled()) {
             // The bed plays into the audio engine's mastering mix (one bus and one fold-down with every other sound) and
             // reads the game's MixMap; SKATE3_OLD_AUDIO=1 keeps its own 5.1 stream and private mixer.

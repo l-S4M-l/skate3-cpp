@@ -38,7 +38,9 @@ struct RunoutObservation {
     std::array<float, 4> offboard_velocity_128{};
     std::array<float, 4> reckoning_velocity_16{};
     std::array<float, 4> reckoning_up_96{};
-    std::array<float, 4> skeleton_vector_0{}; // bundle20 first vector (82BBA620)
+    // PhysOut Skeleton +0 (82BBA620): FillPhysOut 82BE20E0..20F8 stores the Z row of GetEffectiveAnimToWorldTransform 82BE3650 there.
+    // The angle from it to the travel direction picks the stumble's clip (SS_RUNOUT_GROUND: forward / +-90 / 180).
+    std::array<float, 4> effective_root_forward{};
     bool animation_mirrored{};                // live ISkaterAnim virtual 28 at Begin
 };
 struct RunoutState {

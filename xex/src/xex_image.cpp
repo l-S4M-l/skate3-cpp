@@ -404,6 +404,24 @@ bool looks_like_xex2(std::span<const std::uint8_t> bytes) {
     return bytes.size() >= 0x18 && bytes[0] == 'X' && bytes[1] == 'E' && bytes[2] == 'X' && bytes[3] == '2';
 }
 
+std::optional<PatchVersions> patch_versions(std::span<const std::uint8_t> patch) {
+    try {
+        const Header update = parse_header(patch);
+        if (!(update.flags() & kModulePatchFlags)) return std::nullopt;
+        std::size_t descriptor = 0;
+        if (!update.find(kKeyDeltaPatch, descriptor)) return std::nullopt;
+        need(descriptor, 0x58, update.bytes.size(), "delta patch descriptor");
+        return PatchVersions{be32(update.bytes, descriptor + 0x8), be32(update.bytes, descriptor + 0x4)};
+    } catch (const std::runtime_error&) {
+        return std::nullopt;
+    }
+}
+
+std::string version_string(std::uint32_t version) {
+    return std::to_string(version >> 28) + "." + std::to_string((version >> 24) & 0xF) + "." +
+           std::to_string((version >> 8) & 0xFFFF) + "." + std::to_string(version & 0xFF);
+}
+
 XexImage map_xex(std::span<const std::uint8_t> xex, std::span<const std::uint8_t> patch) {
     const Header base = parse_header(xex);
     if (base.flags() & kModulePatchFlags) fail("the executable is a patch, not a base executable");

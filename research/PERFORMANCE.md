@@ -75,7 +75,7 @@ host-visible buffer 11 %; CPU skinning (player + actors) 18 %; `cull_clusters` 8
 - `SimdOp` (joint and drive passes) runs each vector op's four lanes with SSE + FMA3 doing the reference's own steps (denormal
   flush of operands and result, `-fma(a, b, -c)` for nmsub, `minps` / `maxps` = `(a < b) ? a : b` on flushed words); `FastOps`
   (contact pass) calls the same lane ops inline. A NaN operand takes the backend's functions (NaN payload rules depend on the
-  instruction form). Used only when the backend is `reference_*_candidate()` and the CPU has FMA3 + OS YMM state
+  instruction form). Used only when the backend is `reference_*_candidate()` and the CPU has SSE4.1 (FMA3 until section 8)
   (`vmx_reference_fast.cpp`); `SKATE3_SOLVER_FAST=0` / `set_reference_fast_path(false)` for A / B.
 - Checks: `skate3_joint_tests` fast_path_identical (18000 random joint / drive / contact passes, 7.2M words); golden run identical.
 - Result: physics tick ~3.9 -> ~3.4 ms; fps ~425 -> ~450. The passes stay ~26 % of the main thread (50 Gauss-Seidel iterations
@@ -135,6 +135,19 @@ host-visible buffer 11 %; CPU skinning (player + actors) 18 %; `cull_clusters` 8
   frames and the last frame draw on the host thread as before; `presented` counts at launch and is taken back if the draw
   reports no present. `SKATE3_RENDER_THREAD=0` = the old single-thread draw.
 - Golden run identical; `--validation` ride 1500 frames: 0 messages. Interleaved A/B: +6 to +15 %.
+- Only the host thread joins (2026-12-07, the Swap Skater hover's device lost; user: "hovering over a saved skater in swap skater
+  after saving another crashes the game", `vkQueueSubmit(upload) failed (VkResult -4)`). `load_character_swap` joined, and it runs on
+  the pickers' worker threads (Free Play / Swap Skater / Call Skater reads, Party Play's, an online player's look): the worker took
+  the draw in flight (`in_flight()` cleared), the host's next frame found nothing to join and went on (posed vertices, the draw's
+  inputs, the next draw queued) while the render thread still drew; `RenderWorker::run` then set `busy` false with that next job
+  still to run, so every later join returned at once, `replace_character`'s upload included: two threads on the queue, device lost.
+  Needs a host faster than the render thread (uncapped, vsync on, a visible window: the user's config), so hidden paced runs
+  never showed it. Fix: no join in `load_character_swap` (load_bundles reads files alone), `join_render` ignores (and logs
+  `RENDER_THREAD a join from another thread is ignored`) a call off the thread that launches the draws, and the worker stays busy
+  while a job is queued. Old since the render thread (786d1120, 2026-11-19), not the join-freeze change.
+- Check (HOST diagnostic `SKATE3_RENDER_THREAD_DELAY_MS=N`: each draw waits N ms first): Swap Skater, 24 hovers 90 frames apart,
+  delay 20, `SKATE3_HIDDEN_UNCAPPED=1`, `max_fps 0`. Old code: the worker took the in-flight draw on every hover, 20+ draws were
+  launched over a running one, `vkWaitForFences failed (VkResult -4)`, exit 1. Fixed: two runs, 24 previews each, no stolen join, no draw over a running one, exit 0.
 
 ### 4.7 Windows power throttling (EcoQoS)
 
@@ -268,3 +281,24 @@ A real ride (60 s, real time) on the optimize build: median frame 1.6 ms; the fr
 - Harness: `optimize-run.ps1` restores `-Env` values after each run (before, a value leaked into later runs of the same call).
   The render thread's one-off `WORLD_SHADOW` line can splice into a `TRACE` line (stdout from two threads): gcmp then reports
   TRACE + WORLD_SHADOW; de-interleaved the values are equal.
+
+## 8. Processors without FMA3 (2026-12-23, branch `old-cpu-fma`, from the Community Edition)
+
+Every fast solver path (4.2, 4.9) asked for FMA3; without it the passes went back to the per-lane backend calls, and the C library's `fmaf` is software on
+such a processor (Intel Core before 2013's 4th generation, AMD before Piledriver). `SKATE3_TEST_NO_FMA3=1` gives the same on any PC: the solver's own flag
+off and `_set_FMA3_enable(0)`, so the C library's sin, cos, pow and the rest take their older forms as well.
+
+One tick at University's spawn, hidden, Easy, 640x360, `SKATE3_FRAME_PROFILE=1` (`ticks` over the ticks in it), i7-14700K, ms:
+
+| | preset `game` | playtest exe |
+|---|---|---|
+| no FMA3, before (`SKATE3_SOLVER_FAST=0` too) | 12.5 | |
+| no FMA3 | 3.2 | 2.3 |
+| FMA3 | | 1.5 |
+
+- `once_rounded`: the product of two floats is exact in double. The sum is not, and rounding it to double and then to float gives another float than one
+  rounding only if the double lies exactly half way between two floats, or below the smallest normal float. Those cases (rare) go through `sum_to_odd`:
+  what the sum lost is worked out exactly, and an inexact sum with an even last bit moves one step towards it.
+- Same bits: `once_rounded_identical` (tests/joint_solver_tests.cpp) holds it against the instruction, `fast_path_identical` runs both ways.
+- `fmaf` can only be replaced in the playtest exe (the C library built in); the preset `game` (shared C library) keeps the slow one, which is not
+  exact either (sign of a zero after an underflow): there a ride without FMA3 can drift in the last digits, in the playtest exe it does not.

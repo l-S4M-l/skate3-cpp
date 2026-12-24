@@ -399,10 +399,11 @@ unsnapped `M`.
 * On enter, delete the skater; keep only `E+560` and `E+704`.
 * On leave, after the terrain rebuild and the fade-in reach 1.0, create a **new** on-board skater:
   * matrix `AdjustSpawnPosition(E+624)`: the 0.75 m-up / 500 m-down sweep, then +0.15 m;
-  * FootForward 0;
+  * his natural stance: case 3 asks for none. The port goes through the respawn reply, which needs a leading foot, so it passes
+    `natural_checkpoint_stance()` (1 regular, 0 goofy). It passed the ctor's 0 until 2026-12-23, and a regular skater came out goofy;
   * state 100;
   * zero velocity.
-* The session marker = `E+624` (unsnapped), `E+704`, onBoard.
+* The session marker = `E+624` (unsnapped), `E+704`, onBoard. The port has no `Actor+0x754` to keep: his natural stance there too.
 
 ## 4. Phone list entry conditions (R)
 

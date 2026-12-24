@@ -64,8 +64,8 @@ code/data), **I** INFERRED, **H** HOST (port-only), **M** MISSING. The base-XEX 
   head. `ManualTimeController` (0x82728628..) is the film / photo path, not the editor.
 - H Port recorder (`ReplayRecorder`): one sample per sim tick of what the renderer is fed (board bodies, skater joint palette,
   gameplay camera, hips = physical part 23), stamped with the presentation time `(tick - 1 + alpha) x step`; samples are blended
-  with TU3's rule (nlerp / slerp at cos 5 deg, lerp) at the exact take time each rendered frame. M living-world actors, particles,
-  audio and the visual director are not recorded (TU3 records them: `LivingWorldPresentation`, `ParticlePresentation`, ...).
+  with TU3's rule (nlerp / slerp at cos 5 deg, lerp) at the exact take time each rendered frame. M particles and the visual
+  director are not recorded (TU3 records them: `ParticlePresentation`, ...). The sound: "The recorded sound" below.
 - I Take length = recorded seconds (`pTakeData->Length`; the writer of Length for the live recording was not read).
 
 ## 3. Edit model = the ICELITE take (R)
@@ -124,6 +124,12 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   clamp +-0.005 of the take per tick), LB held + left / right stick X moves the start / end head (min gap 0.1), D-pad left / right
   previous / next marker, D-pad down insert clip marker (warning popup when the clip has keys), D-pad up delete clip / key (popups),
   A edit, B finished (quit popup), Start help (`replay_help`, FE state 13, `GetHelpMode` 0x82613FE8), L3 show / hide the UI.
+- The instant replay the editor opens on has its own keys (0x82613988, R): A, B, X, RB, Start, and D-pad left / right (cases 18 / 19,
+  `AptDLeft` / `AptDRight`: on the press, repeating; the edit timeline's 34 / 35 are the releases) = the follow camera off (`EndSetup`),
+  the same two sounds, `JumpToPreviousKey` / `JumpToNextKey`: no markers there, so the clip's start / end. Online TU3 leaves out A, RB,
+  Start and the D-pad. While the replay plays the D-pad does nothing (0x826127B8 case 1). In the port since 2026-12-24.
+- The jumps (`JumpToNextKey` 0x82C844A8, `JumpToPreviousKey` 0x82C84348, R) skip a marker within 0.00001 of the cursor: more than a stored
+  marker's rounding (0x828ED778: to the nearest 1 / 65535), so the press after setting one leaves it. They read the current channel only.
 - Timeline overlay (custom control "CustomTimeline", `mCustomRender` at stage (228.5, 53); `sub_82509B80`): clip bands
   x = param x 817, y 3..30, colours per camera (dim / lit, alpha 0.65 / 0.85); marker quads 13 x 51 with
   `fe/source/images/icons/{marker,key}_{default,glow}.rx2`; drawn when the UI is shown, markers only after the instant replay.
@@ -154,8 +160,8 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   camera against the same frame without shake): 0 on unshaken clips, median 1.84 deg / max 2.97 deg and 2.5 / 3.5 cm while
   the Medium clip plays (the Jog take peaks at 3.9 deg / 3 cm before the sin(fov / 2) / sin 30 scale).
 - HOST / not ported: photos, saved replays, upload / render-to-web (CanSaveMedia false: the menu falls back to TU3's quit popup);
-  the CCF0007 colour channels; Replay Mode (green screen); the online instant replay; living-world / particle / audio replay.
-- INFERRED: the 30 Hz camera-update rate; the take length; instant-replay A -> edit timeline; avatar orientations for the hips;
+  the CCF0007 colour channels; Replay Mode (green screen); the online instant replay; particle replay.
+- INFERRED: the 30 Hz camera-update rate; the take length; avatar orientations for the hips;
   the collision slide and when the collision manager resets.
 - Help text (2026-11-06 follow-up). R: Apt's `AptCIH::EnsureStringAllocated` 0x82E59760 fills `AptAllocateStringParameters`
   (bMultiline +0x1C = flag bit 0, bWordWrap +0x20 = bit 1) for `gAptFuncs.pfnAllocateString` = 0x825D6B68 (set in
@@ -215,3 +221,22 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   builder also wraps on width only in multiline fields while the port wraps on wordWrap (left as is; not a Replay Editor
   change). The scripted ride does not repeat exactly between real-time runs, so captures of one place cannot be repeated on
   demand.
+
+## The recorded sound (2026-12-22, from the Community Edition 62053f05)
+
+- Before: the editor drew the recorded poses and played no sound of the ride. TU3 records the audio presentation with the frames.
+- HOST (`viewer/src/replay_sound.hpp`): while the game records replay frames, the audio engine's voices (`rwac/audio_engine.hpp`,
+  before the host sources: music and the world ambience are not recorded) and the other continuous streams
+  (`AudioCapture::stream`) go into a 2 min ring on the recording's clock, each captured frame's place marked on it.
+- In the editor, while the playhead runs at 1x forward, a stream of its own (`replay_sound_output.hpp`) plays the ring from the
+  playhead's place. Paused, scrubbing, slow motion and reverse are silent. The held game's world voices are off meanwhile
+  (`main.cpp` set_world_open); music and ambience play on live.
+- Test: `replay_sound_tests` (placement within a block of the rendered time, holds, a new recording, silence outside it).
+
+## The world's detail at the playhead (2026-12-22, from the Community Edition beb6a99e)
+
+- Before: while the editor is open the world streamed around the held skater, so footage shot more than a cell away showed the
+  low-resolution textures and the proxy buildings.
+- R: TU3 streams around the camera in a replay (`User_ICESceneManager::StreamerControlConnect` 82674560, WORLD_STREAMING_TEXTURES.md).
+- Now `DebugViewer::set_replay_stream_focus` gives the texture stream and the resident cells the editor's camera and, HOST, the
+  recorded skater. Test: `rendering_tests` (the replay camera and skater both keep their full detail).

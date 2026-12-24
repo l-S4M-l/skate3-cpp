@@ -18,6 +18,7 @@ namespace skate3::assets {
 //    12 losing, 13 winning, 14 primary hidden: the game sends 10 + status after DPOSetStatus, then 3 (also after a value change).
 //  * HUDComponents.DPO_GetParams() -> [text 1, text 2, title, icon (never read), highlight] (10 values with a second DPO);
 //    DPO_IsUsingTwoDPOs(). The movie stacks itself above the Leaderboard HUD (_global.LeaderboardHUD_Height).
+//    0x8265D420: the second DPO (the component's +840, HUD2.DPOUseSecondDPO) adds the same five values of the second record.
 //  * DPOSetParams formats by eDPOFormat: Ints 0, Points 1 ("{0:points} pts"), Time 2, Distance 3, Players 4 ("{0:d} Finished").
 // shortcut: a distance is always in feet here, hand in the units when a challenge of the game shows one (none of the story does).
 struct DpoHudBox {

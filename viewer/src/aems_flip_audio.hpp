@@ -384,6 +384,51 @@ struct AemsFunctionBus {
     std::unordered_map<std::uint64_t, AemsFunctionMessage> messages;
 };
 
+// ==== stuck sounds ==== (user 2026-12-01: "the audio bug still exists with stuck sounds it happens when switching maps") A patch's Csis
+// object on the process-wide audio engine, released (Class::Release: its own envelope and destructor end it) when the patch goes.
+// The objects live in AudioEngine::aems, which outlives every map; the patches live in the sound classes of one run_viewer call
+// (sense of speed's wind and rattle, class_rolling's layers, grinds, slides, skids, squeaks, foot drag, the world emitters' loops,
+// the remote skaters' ...). Only an explicit release() let go of them, and no owner released at a map switch: a loop posted when the
+// map changed kept playing in the engine with no owner, silent through the load (WorldSoundGate) and back as soon as the next
+// map opened the world gate, for good. Move-only (a moved-from holder owns nothing); never destroyed or move-assigned under
+// AudioEngine::lock() (it takes the lock).
+class AemsEngineObject {
+    std::optional<skate3::viewer::audio::rwac::aems::ClassObject> object_;
+public:
+    AemsEngineObject() = default;
+    AemsEngineObject(const AemsEngineObject&) = delete;
+    AemsEngineObject& operator=(const AemsEngineObject&) = delete;
+    AemsEngineObject(AemsEngineObject&& other) noexcept : object_(std::exchange(other.object_, std::nullopt)) {}
+    AemsEngineObject& operator=(AemsEngineObject&& other) noexcept {
+        if (this != &other) { release(); object_ = std::exchange(other.object_, std::nullopt); }
+        return *this;
+    }
+    ~AemsEngineObject() { release(); }
+    explicit operator bool() const { return object_.has_value(); }
+    skate3::viewer::audio::rwac::aems::ClassObject* operator->() { return &*object_; }
+    skate3::viewer::audio::rwac::aems::ClassObject& operator*() { return *object_; }
+    // The caller holds the engine's lock: a new object (one still held is let go first).
+    void set_locked(skate3::viewer::audio::rwac::AudioEngine& engine, skate3::viewer::audio::rwac::aems::ClassObject object) {
+        if (object_) engine.aems.release_object(std::move(*object_));
+        object_ = std::move(object);
+    }
+    // The caller holds the engine's lock.
+    void release_locked(skate3::viewer::audio::rwac::AudioEngine& engine) {
+        if (!object_) return;
+        engine.aems.release_object(std::move(*object_));
+        object_.reset();
+    }
+    void release() noexcept {
+        if (!object_) return;
+        try {
+            auto& engine = skate3::viewer::audio::rwac::AudioEngine::get();
+            auto guard = engine.lock();
+            engine.aems.release_object(std::move(*object_));
+        } catch (...) {}
+        object_.reset();
+    }
+};
+
 class AemsFlipPatch {
     struct Op { std::uint8_t code{}; std::vector<std::pair<std::int32_t, std::int32_t>> copies; std::uint32_t block{}; };
     struct Symbol { std::uint32_t kind{}, project{}, id{}; };
@@ -407,7 +452,7 @@ class AemsFlipPatch {
     std::string class_name_, engine_bank_;
     std::size_t module_ordinal_{};
     bool engine_mode_{}, engine_utility_{};
-    std::optional<skate3::viewer::audio::rwac::aems::ClassObject> engine_object_;
+    AemsEngineObject engine_object_; // ==== stuck sounds ==== released with the patch
 
     static std::uint64_t symbol_key(const Symbol& s) {
         return (std::uint64_t(s.kind) << 48) | (std::uint64_t(s.project & 0xffffu) << 32) | s.id;
@@ -1048,7 +1093,7 @@ public:
             auto& engine = skate3::viewer::audio::rwac::AudioEngine::get();
             auto guard = engine.lock();
             if (engine_utility_) engine.ensure_utility(engine_bank_, class_name_);
-            else if (module_ordinal_ == 0) engine_object_ = engine.aems.create_object(class_name_, std::vector<std::int32_t>(payload.begin(), payload.end()));
+            else if (module_ordinal_ == 0) engine_object_.set_locked(engine, engine.aems.create_object(class_name_, std::vector<std::int32_t>(payload.begin(), payload.end())));
             posted_ = true;
             return;
         }
@@ -1078,8 +1123,7 @@ public:
             if (engine_object_) {
                 auto& engine = skate3::viewer::audio::rwac::AudioEngine::get();
                 auto guard = engine.lock();
-                engine.aems.release_object(std::move(*engine_object_));
-                engine_object_.reset();
+                engine_object_.release_locked(engine);
             }
             posted_ = false;
             return;

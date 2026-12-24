@@ -428,7 +428,7 @@ void parse_references(const Be& r, Rx2Arena& a, const Rx2DictEntry& e) {
 Rx2Arena parse_rx2(std::span<const std::uint8_t> data, std::string source_name) {
     const Be r{data, "RX2"};
     static constexpr std::uint8_t magic[7] = {0x89, 'R', 'W', '4', 'x', 'b', '2'};
-    if (data.size() < 0x5C || std::memcmp(data.data(), magic, 7) != 0) r.fail("not an Xbox 360 RW4 arena");
+    if (data.size() < 0x5C || std::memcmp(data.data(), magic, 7) != 0) r.fail(source_name.empty() ? "not an Xbox 360 RW4 arena" : source_name + " is not an Xbox 360 RW4 arena");
     Rx2Arena a;
     a.source_name = std::move(source_name);
     a.size = data.size();

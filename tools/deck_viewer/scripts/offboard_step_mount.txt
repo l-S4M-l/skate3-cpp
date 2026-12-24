@@ -1,0 +1,12 @@
+# Deck viewer scripted input (HOST automation, see script_input.hpp). Run after --advance-ticks 60, once with
+# --natural-stance regular and once with goofy (research/MOUNT_STANCE.md "The slow walk's step onto the board").
+# Get off the board (Y), stand, start a slow walk (half stick) and press Y early in it: Mount.Ground.IntoMount.StepIntoMount
+# (BR_STEP_INTO_MOUNT) puts the board down and steps on, 500 BipedGround -> 100 PhysicsGround straight (IsGroundMount), then
+# 103 / 100 while the clip ends. Expected, both stances: no "board flipped" line, no Riding.Turning.Switch, no wipeout, and the
+# skater rolls away nose first (POS: deck forward along the velocity; root yaw = deck yaw for goofy, deck yaw + 180 for regular).
+# Before the fix (--host-mount-reckoning) a regular skater's root turned 180 deg on the mount tick, GroundAnimation spun the
+# deck round under him and he rode away tail first: "board flipped", Switch.
+0    hold Y 6
+200  left 0 0.5 120
+240  hold Y 6
+460  end

@@ -491,8 +491,8 @@ void ReplayEditorScreen::end_orbit() {
 bool ReplayEditorScreen::marker_limit() const { // 0x82613500: 100 keys on the channel or 100 clips
     return on_channel(take_, tab_, [](const auto& c) { return c.live_keys() >= 100 || c.count() >= 100; });
 }
-void ReplayEditorScreen::jump_key(int direction) { // ICELITEAuthor::JumpToNextKey / JumpToPreviousKey (INFERRED: the neighbouring boundary)
-    constexpr double eps = 1e-6;
+void ReplayEditorScreen::jump_key(int direction) { // ICELITEAuthor::JumpToNextKey 0x82C844A8 / JumpToPreviousKey 0x82C84348
+    constexpr double eps = 1e-5; // TU3's; more than a stored marker's rounding (u16), so the press after setting one leaves it
     double target = direction > 0 ? take_.end_head : take_.start_head;
     on_channel(take_, tab_, [&](const auto& c) {
         for (int i = 1; i < c.count(); ++i) {
@@ -1146,13 +1146,18 @@ void ReplayEditorScreen::timeline_key(int k) { // ProcessEditTimeLineInput 0x826
     case 6: end_orbit(); if (mode_ != kPlay) set_mode(kPlay); movie_state(kStartPlaybackReplay); return; // RB: play
     default: break;
     }
-    if (mode_ == kInstantReplay) { // INFERRED (0x82613988): A leaves the instant replay for the edit timeline
+    if (mode_ == kInstantReplay) { // 0x82613988: A leaves the instant replay for the edit timeline
         if (k == 2) {
             end_orbit();
             instant_ = false;
             set_mode(kEditTimeline);
             movie_state(kMainEditMode);
             marker_ = -1;
+            refresh_cursor();
+        } else if (k == 18 || k == 19) { // D-pad left / right, on the press: the key jumps (no markers yet, so the clip's start / end)
+            end_orbit();
+            play_sound(k == 18 ? "FE sound 0xD7C5D294" : "FE sound 0x6845CADE"); // editor_left_marker / editor_right_marker
+            jump_key(k == 18 ? -1 : 1);
             refresh_cursor();
         }
         return;

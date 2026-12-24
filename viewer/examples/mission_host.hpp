@@ -48,16 +48,17 @@ struct GameplayTelemetry {
     std::optional<Bail> bail;
     // What happened in this tick.
     struct Events {
-        bool sequence_completed = false, sequence_lost = false; // a sequence ended; lost: in a bail, it scored nothing
+        // a sequence ended: in a bail (wiped), by a way back to the session marker, or it is completed
+        bool sequence_ended = false, sequence_wiped = false, sequence_marker = false, sequence_completed = false;
         bool went_off_board = false;
-        float sequence_points = 0, points_awarded = 0;          // the ended sequence's score; how much the score grew
+        float sequence_points = 0, sequence_grind = 0, points_awarded = 0; // the ended sequence's score, the metres ground in it; how much the score grew
         int sequence_tricks = 0, pushes = 0;
         std::array<std::int8_t,14> sequence_types{};            // the ended sequence's tricks per Trick.eTrickType
         std::set<std::string> begun_tricks, begun_trick_groups;
         std::vector<missions::Frame::Trick> tricks;             // finished tricks, no taps
         std::optional<float> grind_length, pump;                // a grind ended; a pump by the player began (its acceleration) or ended (0)
         std::optional<float> push_off;                          // a push-off in a bail finished: its strength, 0..1
-        bool air_finished = false, air_landed = false; float air_spin_degrees = 0, air_height = 0, air_distance = 0; int air_body_flips = 0;
+        bool air_finished = false, air_wiped = false; float air_spin_degrees = 0, air_height = 0, air_distance = 0; int air_body_flips = 0;
     } events;
 };
 // ==== career chain ==== what the park / DMO natives read, refreshed by the viewer every tick (HOST adapters over the port's own
@@ -273,9 +274,9 @@ public:
         entries_.set_walk_in_filter([this](std::string_view mission){return content_browser_||!career_completed(mission);});
         requested_id_=std::string(id);
         initial_=catalog_.find(id);
-        if(id.empty()||location_id(id)||(!content_browser_&&!career_available(id)))for(const auto& m:catalog_.missions)if((content_browser_||career_available(m.id))&&m.district==active_district_&&m.start&&!m.owned_objectives.empty()){initial_=&m;break;}
+        if(id.empty()||location_id(id)||(!content_browser_&&!career_available(id)))for(const auto& m:catalog_.missions)if((content_browser_||career_available(m.id))&&m.start_district()==active_district_&&m.start&&!m.owned_objectives.empty()){initial_=&m;break;}
         // A map location (fe:) opens its district even when no mission there is unlocked yet: any mission of the district only serves as the placeholder definition.
-        if(!initial_&&(id.empty()||location_id(id)))for(const auto& m:catalog_.missions)if(m.district==active_district_&&m.start){initial_=&m;break;}
+        if(!initial_&&(id.empty()||location_id(id)))for(const auto& m:catalog_.missions)if(m.start_district()==active_district_&&m.start){initial_=&m;break;}
         if(!initial_&&(id.empty()||location_id(id))&&!catalog_.missions.empty())initial_=&catalog_.missions.front();
         if(!initial_)throw std::runtime_error("Mission not in bundle district: "+std::string(id));
         std::cout<<"MISSION_ENTRY district="<<active_district_<<" initial="<<initial_->id<<"; original signup HUD/poster; native progression admission and mission completion pending\n";
@@ -295,6 +296,8 @@ public:
         std::function<bool()> discovery_allowed;
         std::function<bool(std::string_view)> discovered;
         std::function<void(std::string_view)> discover;
+        std::function<void(std::string_view)> started; // a challenge begins: it is no longer "new" on the Challenge Map (TU3 0x827CD038)
+        std::function<bool(std::string_view)> fresh;   // offered and never started
     };
     void set_retail_career(RetailCareer career){
         retail_career_=std::move(career);
@@ -305,7 +308,7 @@ public:
         entries_.set_startable([](const missions::Mission& m){return graph_startable(m);});
         const auto usable=[&](const missions::Mission& m){return (content_browser_||career_available(m.id))&&m.start&&graph_startable(m);};
         if(const auto* wanted=catalog_.find(requested_id_);wanted&&!runtime_&&usable(*wanted))initial_=wanted;
-        else if(!runtime_&&!(initial_&&usable(*initial_)))for(const auto& m:catalog_.missions)if(m.district==active_district_&&usable(m)){initial_=&m;break;}
+        else if(!runtime_&&!(initial_&&usable(*initial_)))for(const auto& m:catalog_.missions)if(m.start_district()==active_district_&&usable(m)){initial_=&m;break;}
         std::cout<<"MISSION_ENTRY career: the retail progression graphs (initial="<<(initial_?initial_->id:std::string("-"))<<")"<<std::endl;
     }
     bool retail_career()const{return retail_career_.has_value();}
@@ -326,6 +329,7 @@ public:
         const auto* m=catalog_.find(id);
         return m&&m->spot_trigger_volume_id&&retail_career_->discovered(id);}
     bool career_completed(std::string_view id)const{return retail_career_?retail_career_->completed(id):career_.completed(id);}
+    void career_started(std::string_view id){if(retail_career_&&retail_career_->started)retail_career_->started(id);}
     // ==== career story ==== completed as Killed It (the stored tier; the packed career does not keep it)
     bool career_killed(std::string_view id)const{return retail_career_&&retail_career_->killed&&retail_career_->killed(id);}
     // Every challenge's standing in one string: another one, and the Challenge Map's rows are out of date.
@@ -406,7 +410,7 @@ public:
     std::string destination_district(std::string_view id)const{
         for(const auto& location:catalog_.locations)if(location.id==id)return catalog_.district;
         for(const auto& d:catalog_.map_districts)for(const auto& location:d.locations)if(location.id==id)return location_world(d,location);
-        if(const auto* m=catalog_.find(id))return m->district;
+        if(const auto* m=catalog_.find(id))return m->start_district();
         throw std::runtime_error("Unknown map destination");
     }
     static bool iequals(std::string_view a,std::string_view b){return a.size()==b.size()&&std::equal(a.begin(),a.end(),b.begin(),[](char x,char y){return std::tolower(static_cast<unsigned char>(x))==std::tolower(static_cast<unsigned char>(y));});}
@@ -636,7 +640,7 @@ public:
         const auto& mission=runtime_->mission();
         // The retail StartLocation's player slot 0 (objectives_shared spawn: AI.RepositionAI(LocalPlayerID, StartLocation)),
         // exported for every challenge from missions.big. The sign-up locator is only a fallback.
-        return mission.challenge_start ? mission.challenge_start : mission.arrival ? mission.arrival : mission.start;
+        return mission.challenge_start || !mission.signup_district.empty() ? mission.challenge_start : mission.arrival ? mission.arrival : mission.start;
     }
     std::optional<std::array<float,16>> active_leader_spawn_transform()const{
         if(!runtime_)return std::nullopt;
@@ -658,7 +662,7 @@ public:
             const auto st=runtime_->group_status(group,place);
             model.completed.push_back(st==missions::ObjectiveStatus::complete);
             // RECOVERED row states (native row builder, audit 2026-11-10): Disabled 1 -> APT DISABLED 4, Enabled 2 -> INACTIVE 2,
-            // Active 4 -> ACTIVE 3, Complete 8 -> SUCCESS 1, Failed 16 -> FAIL 0.
+            // Active 4 -> ACTIVE 3, Complete 8 -> SUCCESS 1, Failed 16 -> FAIL 0. A mode-5 objective is Active while its sequence runs.
             model.states.push_back(st==missions::ObjectiveStatus::complete?1:st==missions::ObjectiveStatus::failed?0:st==missions::ObjectiveStatus::active?3:st==missions::ObjectiveStatus::enabled?2:4);
             model.active_rows.push_back(st==missions::ObjectiveStatus::active);
             // RECOVERED TU3 row type is carried per objective by S3MIS017, directly from the
@@ -701,15 +705,16 @@ public:
                 if(!match.value.value_or(false))continue;
                 // No helper text: TU3's HasHelper (826485A0) is true only for map_filter / map_listing rows (the category above).
                 assets::ChallengeMapModel::Item row;row.mission_id=m.id;row.text=text(m.title);row.description=text(m.description);
-                const bool reachable=anywhere(m)||m.district==active_district_||!district_map(m.district).empty(),spot=m.challenge_type==9;
+                const bool reachable=anywhere(m)||m.start_district()==active_district_||!district_map(m.start_district()).empty(),spot=m.challenge_type==9;
                 row.can_sign_up=reachable&&entries_.startable(m);row.can_travel=reachable&&!anywhere(m)&&!spot;if(spot)row.sign_up_label="ID_CIC_PLAY_OTS";
                 for(const auto& line:goal_rows(m,false))row.objectives.push_back(text(line));
                 // ==== career story ==== the Kill It list, the standing and the row's icon (menu_picker SetIconState: owned / killed)
                 for(const auto& line:goal_rows(m,true))row.killed_objectives.push_back(text(line));
                 row.killable=killable(m);row.owned=!content_browser_&&career_completed(m.id);row.killed=!content_browser_&&career_killed(m.id);
-                if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";
+                const bool fresh=!content_browser_&&retail_career_&&retail_career_->fresh&&retail_career_->fresh(m.id);
+                if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";else if(fresh)row.icon="new"; // TU3 0x826481B8
                 if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);row.rewards_shown=true;row.owned_reward=reward[0];row.killed_reward=reward[1];}
-                if(m.start)row.map_offset=map_offset(m.district,(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
+                if(m.start)row.map_offset=map_offset(m.start_district(),(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
                 (!content_browser_&&career_completed(m.id)?done_category:category).children.push_back(std::move(row));
             }
             if(!category.children.empty())model.listings[0].items.push_back(std::move(category));
@@ -753,17 +758,17 @@ public:
         // HOST drop at the locator (+1 m, no Teleporting 702, no skeleton reset), which kicked a riding / airborne skater off the board.
         for(const auto& location:catalog_.locations)if(location.id==id){runtime_.reset();entries_.leave();reset();const auto& s=location.transform;teleport_matrix_=s;std::cout<<"MISSION_MAP location "<<location.id<<" locator="<<location.locator<<'\n';return {s[12],s[13],s[14]};}
         for(const auto& d:catalog_.map_districts)for(const auto& location:d.locations)if(location.id==id&&iequals(location_world(d,location),active_district_)){runtime_.reset();entries_.leave();reset();const auto& s=location.transform;teleport_matrix_=s;std::cout<<"MISSION_MAP location "<<location.id<<" locator="<<location.locator<<" district="<<location_world(d,location)<<'\n';return {s[12],s[13],s[14]};}
-        const auto* m=catalog_.find(id);if(freeplay_||!m||!m->start||m->district!=active_district_||(!content_browser_&&!career_available(id)))throw std::runtime_error("Invalid or locked map mission entry");
+        const auto* m=catalog_.find(id);if(freeplay_||!m||!m->start||m->start_district()!=active_district_||(!content_browser_&&!career_available(id)))throw std::runtime_error("Invalid or locked map mission entry");
         runtime_.reset();entries_.leave();initial_=m;reset();const auto& s=m->arrival?*m->arrival:*m->start;teleport_matrix_=s; // "Go there": the challenge's MapStartLocation / Location
         std::cout<<"MISSION_MAP teleport "<<m->id<<" (HOST locator reset; native travel pending)\n";return {s[12],s[13],s[14]};
     }
     // ==== missions ==== FrontEndState_EndChallengeOptions OptionSelect 825F13F8 Retry: run the challenge again from its
     // authored start (the accept edge in the viewer re-places the player and the leader). The career keeps its progress.
-    bool restart(std::string_view id,int replay=-1){
+    bool restart(std::string_view id){
         const auto* m=catalog_.find(id);if(freeplay_||!m)return false;
         if(const auto* activity=graph_flow_?next_lot_activity(*m):nullptr){ // an Own the Lot: its next activity (see accept_selected)
             std::cout<<"MISSION_ENTRY Own the Lot "<<m->id<<" starts its activity "<<activity->id<<std::endl;m=activity;}
-        entries_.leave();initial_=m;plan_replay(replay);start_run(*m);
+        entries_.leave();initial_=m;start_run(*m);
         std::cout<<"MISSION_ENTRY retry "<<m->id<<" (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<'\n';return true;}
     const std::string& last_completed_id()const{return last_completed_id_;}
     bool last_completed_killed_it()const{return last_completed_killed_it_;}
@@ -986,23 +991,24 @@ public:
         const auto& e=t.events;auto& feed=graph_feed_;
         const bool was_in_sequence=std::exchange(sequence_active_,t.in_sequence);
         if(t.in_sequence&&!was_in_sequence)feed.sequence_begin=true;
-        if(e.sequence_completed||e.sequence_lost){feed.sequence_complete=true;feed.sequence_wiped=e.sequence_lost;feed.sequence_score=e.sequence_points;feed.sequence_tricks=e.sequence_tricks;feed.sequence_types=e.sequence_types;}
+        if(e.sequence_ended){feed.sequence_complete=true;feed.sequence_wiped=e.sequence_wiped;feed.sequence_marker=e.sequence_marker;feed.sequence_score=e.sequence_points;
+            feed.sequence_tricks=e.sequence_tricks;feed.sequence_types=e.sequence_types;feed.sequence_grind=e.sequence_grind;}
         if(t.in_air&&!feed_in_air_)flown_over_.clear();
         feed_in_air_=t.in_air;
-        if(e.air_finished){feed.air_completed=true;feed.air_wiped=!e.air_landed;feed.air_height=e.air_height;feed.air_distance=e.air_distance;}
+        if(e.air_finished){feed.air_completed=true;feed.air_wiped=e.air_wiped;feed.air_height=e.air_height;feed.air_distance=e.air_distance;}
         if(e.grind_length){feed.grind_completed=true;feed.grind_length=*e.grind_length;}
         if(t.bail&&!t.bail->scoring){feed.wipeout_over=true;feed.bail_score=t.bail->score;}
         wiping_=t.wiping_out;
     }
     // The tick for the objectives: its events, and the natives they ask by name (research/OBJECTIVE_ENGINE.md).
     void fill_frame(const GameplayTelemetry& t,missions::Frame& frame){
-        const auto& e=t.events;
+        const auto& e=t.events;const bool landed=e.air_finished&&!e.air_wiped;
         frame.in_sequence=t.in_sequence;frame.sequence_completed=e.sequence_completed;frame.sequence_score=e.sequence_points;
         frame.points_awarded=e.points_awarded;frame.tricks=e.tricks;
         frame.wiping_out=t.wiping_out;frame.bailing=t.bail&&t.bail->scoring;frame.bail_score=t.bail?t.bail->score:0.f;
         frame.went_off_board=e.went_off_board;frame.pushes=e.pushes;frame.pump=e.pump;
         if(t.in_air)for(const auto* list:{&view_.props,&view_.park_objects})for(const auto& p:*list)if(p.under_player&&p.type>=0)flown_over_.insert({p.type,2}); // AirOver
-        if(e.air_landed)frame.air=missions::Frame::Air{e.air_height,e.air_spin_degrees,e.air_body_flips,flown_over_};
+        if(landed)frame.air=missions::Frame::Air{e.air_height,e.air_spin_degrees,e.air_body_flips,flown_over_};
         if(view_.grind_guids)grind_splines_.assign(view_.grind_guids->begin(),view_.grind_guids->end());
         if(e.grind_length)frame.grind=missions::Frame::Grind{*e.grind_length,grind_splines_};
         const auto value=[&](const char* key,double v){frame.values[key]=v;};
@@ -1012,7 +1018,7 @@ public:
         flag("Manual.IsManualing",t.manualing);flag("Manual.IsNoseManualing",t.manualing&&t.nose_manual);flag("Manual.IsTailManualing",t.manualing&&!t.nose_manual);
         value("Manual.ManualDistance",t.manual_length);value("Manual.ManualTime",t.manual_time);
         value("Manual.NoseManualTime",t.nose_manual?t.manual_time:0.f);value("Manual.TailManualTime",t.nose_manual?0.f:t.manual_time);
-        flag("ObjectiveAir.AirCompleted",e.air_landed);value("ObjectiveAir.GetCurrentDegreesOfSpin",t.current_spin_degrees);
+        flag("ObjectiveAir.AirCompleted",landed);value("ObjectiveAir.GetCurrentDegreesOfSpin",t.current_spin_degrees);
         value("ObjectiveAir.GetTimeToGrind",t.time_to_grind.value_or((std::numeric_limits<float>::max)()));
         flag("ObjectiveLocomotion.IsOffBoard",t.off_board);flag("ObjectiveLocomotion.IsOnBoard",!t.off_board);
         flag("ObjectiveLocomotion.IsOnGround",t.on_ground);flag("ObjectiveLocomotion.IsInAir",t.in_air);
@@ -1046,6 +1052,7 @@ public:
         next_replay_.reset();
         kill_it_replay_=(replay_?*replay_==1:career_completed(m.id))&&!m.killed_it_groups.empty();card_group_.reset();
         ++accepts_;completed_title_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();
+        career_started(m.id);
     }
     // A running challenge that authors retail FailureObjectives (the FTL distance handlers: PCU Tour >= 100 m, Shingo >= 50 m).
     bool has_failure_objectives()const{
@@ -1138,8 +1145,8 @@ public:
     std::optional<float> leader_distance()const{return leader_distance_;}
     bool take_leader_arrival(){return std::exchange(leader_arrival_,false);}
     // The player's scoring events since the last call (see step()).
-    struct GraphFeed{bool sequence_begin{},sequence_complete{},sequence_wiped{},air_completed{},air_wiped{},grind_completed{},wipeout_over{},use_marker{},set_marker{};
-        float sequence_score{},grind_length{},air_height{},air_distance{},bail_score{};int sequence_tricks{};
+    struct GraphFeed{bool sequence_begin{},sequence_complete{},sequence_wiped{},sequence_marker{},air_completed{},air_wiped{},grind_completed{},wipeout_over{},use_marker{},set_marker{};
+        float sequence_score{},sequence_grind{},grind_length{},air_height{},air_distance{},bail_score{};int sequence_tricks{};
         std::array<std::int8_t,14> sequence_types{};}; // per Trick.eTrickType
     GraphFeed take_graph_feed(){return std::exchange(graph_feed_,{});}
     void set_graph_distance_meter(bool visible){graph_distance_meter_=visible;} // HUD2.Show(group, DistanceMeter, on) of the retail graph

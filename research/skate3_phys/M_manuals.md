@@ -67,7 +67,7 @@ Recommended order of work (no code change needed to find out):
 | Revert and Slide reuse the same manual kernel (powersliding = true only for Slide) | main.cpp:2571-2582 | revert_state.rs:186, slide_state/update.rs:76-84 |
 
 HOST / PROVISIONAL stand-ins touching the manual path (all default off or equal in effect):
-- `--host-manual-noise-time` (off by default).
+- `--host-manual-noise-time` (off by default): the noise time from before a state change; TU3 zeroes Processed2664 there (research/PHYSICS_PARITY.md).
 - `--host-board-contacts` / `--host-wallride` / deck-only board: wheel contacts fall back to the lab narrowphase list incl. speculative contacts (main.cpp:2161-2164, 3105-3110). The public build must print `BOARD_CONTACTS ... from BoardGround 82C07D20` (manual_roll.log line 92 does).
 - Truck correction points only set when `lab.full_board()` (main.cpp:2412-2414); harmless unless braking + opposition + correction enabled.
 - host_controls.hpp PROVISIONAL: raw sticks with deadzone 0 go through the retail gameplay expressions (GameplayActions), so the Manual intent has the retail deadzone.

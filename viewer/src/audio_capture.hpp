@@ -4,6 +4,7 @@
 // continuous stream is placed by its own sample cursor from the wall-clock time
 // of its first block; one-shots are placed at the wall-clock time they start.
 // Fold: L = FL + 0.707 C + 0.707 BL, R = FR + 0.707 C + 0.707 BR, mono = (L + R) / 2.
+#include "replay_sound.hpp"
 #include <algorithm>
 #include "skate3/io/long_path.hpp"
 #include <chrono>
@@ -54,7 +55,7 @@ class AudioCapture {
     }
     void mix(std::size_t at, const std::int16_t* pcm, std::size_t frames, int channels) {
         if (at >= kMax) return;
-        frames = std::min(frames, kMax - at);
+        frames = (std::min)(frames, kMax - at);
         if (mono_.size() < at + frames) mono_.resize(at + frames, 0.f);
         for (std::size_t i = 0; i < frames; ++i) mono_[at + i] += fold(pcm + i * channels, channels);
     }
@@ -63,6 +64,7 @@ public:
     bool enabled() const { return !path_.empty(); }
     // A continuous stream identified by `stream`.
     void stream(const void* stream, const std::int16_t* pcm, std::size_t frames, int channels, const char* label = "stream") {
+        ReplaySound::get().feed(stream, pcm, frames, channels, label); // ==== replay sound ==== the Replay Editor's recording
         if (!enabled()) return;
         std::lock_guard lock(mutex_);
         auto [it, fresh] = cursors_.try_emplace(stream, 0);

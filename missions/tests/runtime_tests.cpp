@@ -15,6 +15,35 @@ std::vector<RuntimeEvent> only(std::vector<RuntimeEvent> events,Kind kind){std::
 }
 int main(int argc, char** argv){try{
     {
+        // Own the Spot (82C71E28 / 82C71E80): a line begun while the group is not judged never counts, nor does a bail or one point too
+        // few; a line that ends as the next one runs on is two lines.
+        Mission m=synthetic("return ObjectiveTrigger.EnteredVolume('7','DIST_Test|spot')");
+        Volume spot;spot.id=7;spot.name="spot";spot.supported=true;spot.half={2,2,2};spot.axes={Point{1,0,0},Point{0,1,0},Point{0,0,1}};
+        m.volumes.push_back(spot);
+        m.objectives[0].trigger_activation_mode=5u;
+        m.objectives[0].triggers=objective_trigger::sequence_complete;
+        m.objectives[0].points_valid="return ObjectivePoints.IsSequenceNewlyCompletePoints()";
+        m.owned_objectives={0};
+        m.owned_point_requirement=1000;
+        ObjectiveRuntime r(m);
+        auto f=known();
+        const auto rolls=[&]{f.in_sequence=true;f.sequence_completed=false;r.update(f);};
+        const auto ends=[&](float score,bool runs_on=false){f.in_sequence=runs_on;f.sequence_completed=score>0;f.sequence_score=score;r.update(f);};
+        r.set_group_evaluation(0,false);rolls();r.set_group_evaluation(0,true);rolls();
+        require(r.status(0)==ObjectiveStatus::enabled,"a line begun while the spot was not judged went live");
+        ends(5000);
+        require(!r.group_complete()&&r.group_points(0)==0,"a line begun while the spot was not judged counted");
+        rolls();require(r.status(0)==ObjectiveStatus::active,"a line did not make the objective live");
+        ends(0);
+        require(r.status(0)==ObjectiveStatus::enabled&&r.group_points(0)==0,"a bailed line stayed live");
+        rolls();ends(999);
+        require(!r.group_complete()&&only(r.take_group_events(0),Kind::not_enough_points).size()==1,"a line one point short was not refused");
+        r.reset_group(0);
+        f.position={50,0,0};rolls();ends(3000,true);
+        f.position={};rolls();ends(1000);
+        require(r.group_complete(),"the line right after another one did not own the spot");
+    }
+    {
         // Own the Spot's shape: Owned and Kill It list the same objective with different scores. A landed sequence's score counts for the
         // objective it completes; a group that lacks only the score says so, and its graph starts it again.
         Mission m=synthetic("return true");

@@ -164,9 +164,6 @@ public:
     // "SharedVarsTable_0x%016I64x" of FNV-1-64("cGlobalVarsBuilder_globalvars") = 0xCE5B5265BCF0388C), instead of a fresh
     // table per delivery. The only Lua table TU3 saves.
     bool persistent_globalvars{};
-    // The booleans in that table (CompletedFirstFTL ...: all the retail scripts keep there), for the save.
-    std::map<std::string, bool> global_flags() const;
-    void set_global_flag(const std::string& name, bool value);
     // StartMainChallenge 0x82BD0490: the running main activity goes to the pending-reset list; the new one starts at the
     // next update once `ready_to_start` (the host's sub-controllers, slot 9) allows it: queued ChangeState("initial").
     bool start_main(std::string_view challenge);

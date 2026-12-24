@@ -1044,7 +1044,7 @@ std::vector<PredicateResult> ObjectiveRuntime::update(const Frame& frame) {
     tick.bail_over = im.bailing && !tick.bailing;
     im.position = frame.position;
     im.inside = tick.inside;
-    im.in_sequence = *frame.in_sequence;
+    im.in_sequence = *frame.in_sequence && !frame.sequence_completed.value_or(false); // (a line that ends as the next one runs on: two lines)
     im.wiping_out = wiping;
     im.bailing = tick.bailing;
     std::vector<PredicateResult> results;

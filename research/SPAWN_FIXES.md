@@ -37,3 +37,12 @@ S3CE fork". Branch `spawn-fixes` (skate 3 cpp, from main 3d6545c4), then merged 
   test placements, scripts and arrivals keep theirs. Downtown / Industrial unchanged (no TU3 numbers).
 - Screenshots (hidden, test folder): map spawn yaw 0 (buildings, rail at the right), locator heading 114.5 (the bank), the TU3
   spot (the plaza, the bridge and its walkway ahead).
+
+## Edit Skater return, again (2026-12-09, Community Edition; ported 2026-12-22)
+
+User: "another bug that can still happen is spawning in the sky after exiting edit skater". The way back's ray (0.75 m up, 500 m
+down) runs on the arrival, before the district has streamed its collision back in: on a miss it kept the saved height, the deck's
+when the menu opened (an ollie, a bail, the board flung). The spot is now put on the ground when Edit Skater opens (the same ray,
+where the collision around the player is surely in); the way back logs `FREEPLAY_RESTORE no ground under the spot yet` on a miss.
+Checked in Community Edition (hidden): University spawned 16 m up, Edit Skater opened mid-fall: `CAS return spot grounded: 79.0242
+-> 74.15`.
