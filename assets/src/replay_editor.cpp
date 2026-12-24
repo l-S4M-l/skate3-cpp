@@ -435,6 +435,7 @@ void ReplayEditorScreen::movie_state(int state) { if (ready()) set_state(state);
 // ---------------------------------------------------------------- backend
 void ReplayEditorScreen::set_mode(int m) { // SetCurrentEditorMode 0x82508930
     const int old = mode_;
+    if ((old == kPlay) != (m == kPlay)) play_sound("FE sound 0x966C1795"); // editor_transport: into and out of Play
     if (old == kMoveStartEnd) {} // posts ReturnToDefault (0x455ED8BA) to the time controller
     if (old == kInstantReplay) show_markers_ = true;
     if ((old >= kEditOrbitCam && old <= kEditFreeCam) || old == kEditSloMo) {
@@ -448,7 +449,7 @@ void ReplayEditorScreen::set_mode(int m) { // SetCurrentEditorMode 0x82508930
     mode_ = m;
     if (m == kPlay) { // a play from the end head rewinds to the start head (SetupScrub)
         const auto frame = [&](double p) { return static_cast<int>(p * take_.length * 30.0 + 0.0005); };
-        if (frame(take_.param) >= frame(take_.end_head)) take_.param = take_.start_head;
+        if (frame(take_.param) >= frame(take_.end_head)) { take_.param = take_.start_head; play_sound("FE sound 0x2278DF32"); } // editor_beginning
     } else if (m == kInstantReplay) {
         show_markers_ = false;
     } else if (m == kEditSimpleEffects) {
@@ -1032,12 +1033,13 @@ void ReplayEditorScreen::open_popup(std::vector<std::string> options, std::strin
     popup_screen->open();
 }
 void ReplayEditorScreen::show_marker_limit() { // 0x82613598
+    play_sound("FE sound 0x2F2CAED4"); // core_error
     open_popup({"ID_COMMON_OK"}, "ID_REPLAY_EDITOR_NO_MORE_MARKERS", nullptr, false);
 }
 void ReplayEditorScreen::open_help() { // 0x82613ED8: FE state 13 (replay_help)
     trigger_v_ = 0.f;
     cursor_v_ = 0.0;
-    if (help_screen) help_screen->open();
+    if (help_screen) { play_sound("FE sound 0xD713694E"); help_screen->open(); } // editor_help
 }
 void ReplayEditorScreen::enable_camera(CameraType type, bool advanced, bool overwrite, bool edit) {
     camera_edit_active_ = true; // byte_83037414
@@ -1101,14 +1103,15 @@ void ReplayEditorScreen::key(int k) { // ReceiveInput 0x826127B8
         if (k == 4 || k == 5 || k == 8 || k == 9) return;
         if (k == 6) { return_to_timeline(); return; }                     // RB: pause
         if (k == 7 || k == 10) { return_to_timeline(); timeline_key(k); return; }
-        show_hide_ui(!ui_visible_); refresh_cursor(); return;             // L3 (and the rest of 3..11): show / hide
+        play_sound("FE sound 0xF61571A2"); show_hide_ui(!ui_visible_); refresh_cursor(); return; // L3 (and the rest of 3..11): show / hide (editor_l3_button, only while it plays)
     case kMoveStartEnd:
         if (k == 53) { set_mode(kEditTimeline); movie_state(kShowToggle); show_cursor(true); } // LB released
         return;
     case kInstantReplay: case kEditTimeline: timeline_key(k); return;
     case kEditOrbitCam: case kEditTripodCam: case kEditGameCam: case kEditFreeCam: case kEditSloMo:
-        if (k == 0 && mode_ != kEditSloMo) { open_help(); return; }
+        if (k == 0 && mode_ != kEditSloMo) { play_sound("FE sound 0xEA167A71"); open_help(); return; } // core_a_button, then the help's
         if (k == 2) { // A: commit the camera for the clip
+            play_sound("FE sound 0x4D7CCC1F"); // editor_edit_commit
             if (mode_ != kEditTimeline) { set_mode(kEditTimeline); movie_state(kShowToggle); }
             camera_edit_active_ = false;
             movie_state(kMainEditMode);
@@ -1186,11 +1189,14 @@ void ReplayEditorScreen::timeline_key(int k) { // ProcessEditTimeLineInput 0x826
     }
     case 4: // Y (Skate.Create): the next channel tab, 0..6 wrapping (sub_82507FC8 makes its ICE channel current), SetState 23
         if (!skate_create) return;
+        play_sound("FE sound 0xC23E714F"); // core_y_button
         tab_ = tab_ == 6 ? 0 : tab_ + 1;
         movie_state(23); // kUpdateMode: mModeText = GetModeText() (OnUpdate's RefreshCursor follows on the next tick)
         return;
     case 9: show_cursor(false); set_mode(kMoveStartEnd); play_sound("FE sound 0xD7C5D294"); return; // LB: move the start / end heads (editor_left_marker)
-    case 32: if (over_marker() != 0) { // D-pad up released: delete the clip / key marker
+    case 32: // D-pad up released: delete the clip / key marker (0x82613650)
+        play_sound(over_marker() != 0 ? "FE sound 0xEF922B96" : "FE sound 0x2F2CAED4"); // editor_up_marker / core_error
+        if (over_marker() != 0) {
             const bool clip = over_marker() == 1;
             open_popup({"ID_COMMON_NO", "ID_COMMON_YES"}, clip ? "ID_REPLAY_EDITOR_DELETE_CLIP_DESC" : "ID_REPLAY_EDITOR_DELETE_KEY_DESC",
                        [this](int option) { if (option == 1) { delete_marker(); refresh_cursor(); } }, false);
@@ -1225,21 +1231,23 @@ void ReplayEditorScreen::timeline_key(int k) { // ProcessEditTimeLineInput 0x826
 }
 void ReplayEditorScreen::effects_key(int k) { // 0x82612038 (stock)
     switch (k) {
-    case 0: open_help(); return;
-    case 2: if (selected_row() != 7 && selected_row() != 8) check_camera_overwrite(); return;
+    case 0: play_sound("FE sound 0xEA167A71"); open_help(); return; // core_a_button, then the help's
+    case 2: if (selected_row() != 7 && selected_row() != 8) { play_sound("FE sound 0xEA167A71"); check_camera_overwrite(); } return; // core_a_button
     case 3:
         apply_simple_effects();
         if (mode_ != kEditTimeline) { movie_state(kShowToggle); set_mode(kEditTimeline); camera_edit_active_ = false; }
         movie_state(kMainEditMode);
+        play_sound("FE sound 0x4CC8B818"); // core_b_button
         refresh_cursor();
         return;
-    case 12: if (--edit_index_ < 0) edit_index_ = 8; movie_state(kRefreshEffectsMenu); return; // 0x8250AA78
-    case 13: if (++edit_index_ >= 9) edit_index_ = 0; movie_state(kRefreshEffectsMenu); return; // 0x8250A9C8
+    case 12: if (--edit_index_ < 0) edit_index_ = 8; movie_state(kRefreshEffectsMenu); play_sound("FE sound 0xFE21DBE9"); return; // 0x8250AA78, core_nav_up
+    case 13: if (++edit_index_ >= 9) edit_index_ = 0; movie_state(kRefreshEffectsMenu); play_sound("FE sound 0x64259AC2"); return; // 0x8250A9C8, core_nav_down
     case 14: case 15: { // 0x8250ADF8 / 0x8250AB28: Speed -+10 (10..100), Shake cycles Off / Low / Medium / High
         const int d = k == 15 ? 1 : -1;
         if (selected_row() == 7) speed_ = std::clamp(speed_ + 10 * d, 10, 100);
         else if (selected_row() == 8) shake_ = (shake_ + d + 4) % 4;
         else return;
+        play_sound(d > 0 ? "FE sound 0x1C45EA28" : "FE sound 0xB4997B49"); // core_nav_right / core_nav_left
         movie_state(kUpdateEffectValues);
         return;
     }
@@ -1258,20 +1266,22 @@ void ReplayEditorScreen::effects_key_create(int k) { // 0x82612328 (Skate.Create
         return std::clamp(s, 0, 250);
     };
     switch (k) {
-    case 0: open_help(); return;
+    case 0: play_sound("FE sound 0xEA167A71"); open_help(); return; // core_a_button, then the help's
     case 2: // A: a camera row asks about the overwrite; Speed / Shake / colour rows apply (a soft key first when the clip has some)
         if (over_marker() == 1) return;
+        play_sound("FE sound 0xEA167A71"); // core_a_button
         if (selected_row() > 6) { apply_channel(any_soft_markers_in_clip()); to_timeline(); }
         else check_camera_overwrite(); // 0x82614430
         return;
-    case 3: to_timeline(); return; // B: back without applying
+    case 3: to_timeline(); play_sound("FE sound 0x4CC8B818"); return; // B: back without applying (core_b_button)
     case 5: { // X "Create Key": Speed and the colour rows (not Shake) apply with a new soft key
         const int row = selected_row();
-        if (row != 8 && row > 6) { apply_channel(true); to_timeline(); }
+        if (row != 8 && row > 6) { play_sound("FE sound 0x55E36C95"); apply_channel(true); to_timeline(); } // core_x_button
         return;
     }
     case 12: case 13: { // Up / Down: the tint row on the Tint tab (SetState 24 kRefreshTint), else the row (SetState 5)
         const int d = k == 13 ? 1 : -1;
+        play_sound(d > 0 ? "FE sound 0x64259AC2" : "FE sound 0xFE21DBE9"); // core_nav_down / core_nav_up
         if (tab_ == 6) {
             tint_row_ += d;
             if (tint_row_ < 0) tint_row_ = 3;
@@ -1288,6 +1298,7 @@ void ReplayEditorScreen::effects_key_create(int k) { // 0x82612328 (Skate.Create
     }
     case 14: case 15: { // Left / Right: 0x8250ADF8 / 0x8250AB28, then SetState 6 (kUpdateEffectValues) either way
         const int d = k == 15 ? 1 : -1;
+        if (tab_ != 0) play_sound(d > 0 ? "FE sound 0x1C45EA28" : "FE sound 0xB4997B49"); // core_nav_right / core_nav_left (the Camera tab has no value)
         switch (tab_) {
         case 1: speed_ = d > 0 ? std::min(speed_ + 10, 100) : std::max(speed_ - 10, 10); break;
         case 2: shake_ += d; if (shake_ >= 4) shake_ = 0; if (shake_ < 0) shake_ = 3; break;
@@ -1723,10 +1734,9 @@ ReplayHelpScreen::ReplayHelpScreen(std::shared_ptr<const AptMovieContext> movie)
     rebuild_each_open_ = true;
 }
 bool ReplayHelpScreen::on_input(FeInput in) {
-    if (in == FeInput::back) return true; // B: back to the editor
+    if (in == FeInput::back) { play_sound("FE sound 0x4CC8B818"); return true; } // B: back to the editor (0x82616B40; core_b_button)
     // A: the movie has no UpdateInput (ScreenManager.UpdateInput would find nothing); its only way to NextHelpPage is
-    // SetState(0) (replay_help.apt 0x19B4), so the native state sends SetScreenState(0). INFERRED: state 13's ReceiveInput
-    // itself was not traced.
+    // SetState(0) (replay_help.apt 0x19B4), so the native state sends SetScreenState(0) (0x82616B40); the movie plays that sound.
     if (in == FeInput::select) set_state(0);
     return false;
 }
