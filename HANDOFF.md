@@ -1,10 +1,11 @@
-THE REPLAY EDITOR'S MISSING BUTTON SOUNDS (2026-12-24, branch `replay-a-sound`, with the Community Edition's of the same name; not pushed, in no
-  playtest or release; user: "Add it" about A on the first screen, then "Add them all")
+THE REPLAY EDITOR'S MISSING BUTTON SOUNDS (2026-12-24, branch `replay-a-sound`, with the Community Edition's of the same name; merged into cpp main,
+  not pushed, in no playtest or release; user: "Add it" about A on the first screen, then "Add them all")
 - Silent before, with the game's sound now: A on the first screen, play, pause and the clip's end, play from the clip's end, Start (help) and B out
   of it, D-pad up (delete a marker, or the error buzz with none there), the "no more markers" message, A to keep an edited camera, L3 while a
   replay plays, the whole effects panel, and with Skate.Create Y (next tab) and X (Create Key). Keys and addresses: research/REPLAY_EDITOR.md 5.
 - L3 is silent while nothing plays, in the game too.
-- Checked: ctest `replay_editor_tests` (check_sounds) presses each button with and without Skate.Create; it fails on the old code.
+- Checked: ctest `replay_editor_tests` (check_sounds) presses each button with and without Skate.Create; it fails on the old code. Release build of all
+  targets without warnings, ctest 254 / 254 (-E world_query_candidate).
 - NOT checked: by ear in a running game.
 
 REPLAY EDITOR: D-PAD LEFT / RIGHT GO TO THE CLIP'S START / END ON THE FIRST SCREEN TOO (2026-12-24, from the Community Edition 14d63694;
