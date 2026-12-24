@@ -119,6 +119,7 @@ class MissionHost {
     bool sequence_active_=false;
     bool feed_in_air_=false;
     bool kill_it_replay_{};
+    std::optional<int> replay_,next_replay_; // a finished challenge again from the Challenge Map (this run, the next one): 0 to own it, 1 to kill it
     std::optional<std::size_t> card_group_; // the graph's own choice for the card (HUD2.SetupObjectiveHUDData), as ObjectiveRuntime counts its groups
     std::set<std::string> latched_;   // owned objectives whose predicate has returned true
     std::optional<GameplayTelemetry> telemetry_; // the last scoring tick
@@ -326,6 +327,11 @@ public:
     bool career_completed(std::string_view id)const{return retail_career_?retail_career_->completed(id):career_.completed(id);}
     // ==== career story ==== completed as Killed It (the stored tier; the packed career does not keep it)
     bool career_killed(std::string_view id)const{return retail_career_&&retail_career_->killed&&retail_career_->killed(id);}
+    // Every challenge's standing in one string: another one, and the Challenge Map's rows are out of date.
+    std::string career_standing()const{std::string out;for(const auto& m:catalog_.missions)out+=static_cast<char>('0'+career_available(m.id)+2*career_completed(m.id)+4*career_killed(m.id));return out;}
+    // The Challenge Map asks how a finished challenge is to be played again (82648C28: one with a Kill It list, not a race).
+    bool asks_replay(std::string_view id)const{const auto* m=catalog_.find(id);return m&&career_completed(id)&&m->challenge_type!=19&&!m->killed_it_groups.empty();}
+    std::optional<int> replay_type()const{return runtime_?replay_:std::nullopt;} // Challenge.IsReplayingChallenge, Progression.GetDesiredReplayType
     // What the sign-up poster and the map list for owning a challenge, or for killing it.
     std::vector<std::string> goal_rows(const missions::Mission& m,bool kill)const{
         std::vector<std::string> out;
@@ -477,9 +483,9 @@ public:
         photographer_=std::array<float,16>{c,0.f,-s,0.f, 0.f,1.f,0.f,0.f, s,0.f,c,0.f, at[0],at[1],at[2],1.f};
         std::cout<<"ANYWHERE_PHOTO camera placed at "<<at[0]<<','<<at[1]<<','<<at[2]<<" heading "<<heading<<" ("<<runtime_->mission().id<<")"<<std::endl;}
     // A Challenge Map selection of an Anywhere challenge starts it where the player is (no location to travel to).
-    bool start_anywhere(std::string_view id){
+    bool start_anywhere(std::string_view id,int replay=-1){
         const auto* m=catalog_.find(id);if(freeplay_||!m||!anywhere(*m)||(!content_browser_&&!career_available(id)))return false;
-        entries_.leave();initial_=m;start_run(*m);
+        entries_.leave();initial_=m;plan_replay(replay);start_run(*m);
         photographer_.reset();
         std::cout<<"MISSION_ENTRY anywhere "<<m->id<<" ("<<m->title<<"): place the photographer (LB + B)"<<std::endl;return true;}
     bool is_anywhere(std::string_view id)const{const auto* m=catalog_.find(id);return m&&anywhere(*m);}
@@ -694,7 +700,8 @@ public:
                 if(!match.value.value_or(false))continue;
                 // No helper text: TU3's HasHelper (826485A0) is true only for map_filter / map_listing rows (the category above).
                 assets::ChallengeMapModel::Item row;row.mission_id=m.id;row.text=text(m.title);row.description=text(m.description);
-                row.can_travel=anywhere(m)||m.district==active_district_||!district_map(m.district).empty();row.can_sign_up=row.can_travel&&entries_.startable(m);
+                const bool reachable=anywhere(m)||m.district==active_district_||!district_map(m.district).empty(),spot=m.challenge_type==9;
+                row.can_sign_up=reachable&&entries_.startable(m);row.can_travel=reachable&&!anywhere(m)&&!spot;if(spot)row.sign_up_label="ID_CIC_PLAY_OTS";
                 for(const auto& line:goal_rows(m,false))row.objectives.push_back(text(line));
                 // ==== career story ==== the Kill It list, the standing and the row's icon (menu_picker SetIconState: owned / killed)
                 for(const auto& line:goal_rows(m,true))row.killed_objectives.push_back(text(line));
@@ -728,7 +735,7 @@ public:
             if(freeplay_){model.super_categories.erase(model.super_categories.begin(),model.super_categories.begin()+2);model.listings.erase(model.listings.begin(),model.listings.begin()+2);}
             else if(std::none_of(catalog_.missions.begin(),catalog_.missions.end(),[&](const auto& m){return career_completed(m.id);})){model.super_categories.erase(model.super_categories.begin()+1);model.listings.erase(model.listings.begin()+1);}
         }
-        model.items=model.listings[0].items;model.selected=0;model.sub_listing=false;model.teleport_request.clear();model.signup_request=false;model.stuff_title.clear();
+        model.items=model.listings[0].items;model.selected=0;model.sub_listing=false;model.teleport_request.clear();model.signup_request=false;model.replay=-1;model.stuff_title.clear();
     }
 
     // ==== world streaming ==== where teleport_to(id) puts a map location (fe: / park: rows), without doing it: the first stream focus
@@ -751,11 +758,11 @@ public:
     }
     // ==== missions ==== FrontEndState_EndChallengeOptions OptionSelect 825F13F8 Retry: run the challenge again from its
     // authored start (the accept edge in the viewer re-places the player and the leader). The career keeps its progress.
-    bool restart(std::string_view id){
+    bool restart(std::string_view id,int replay=-1){
         const auto* m=catalog_.find(id);if(freeplay_||!m)return false;
         if(const auto* activity=graph_flow_?next_lot_activity(*m):nullptr){ // an Own the Lot: its next activity (see accept_selected)
             std::cout<<"MISSION_ENTRY Own the Lot "<<m->id<<" starts its activity "<<activity->id<<std::endl;m=activity;}
-        entries_.leave();initial_=m;start_run(*m);
+        entries_.leave();initial_=m;plan_replay(replay);start_run(*m);
         std::cout<<"MISSION_ENTRY retry "<<m->id<<" (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<'\n';return true;}
     const std::string& last_completed_id()const{return last_completed_id_;}
     bool last_completed_killed_it()const{return last_completed_killed_it_;}
@@ -788,7 +795,7 @@ public:
             std::cout<<"MISSION_ENTRY Own the Lot "<<chosen->id<<" starts its activity "<<activity->id<<std::endl;chosen=activity;}
         start_run(*chosen);entries_.accept();
         std::cout<<"MISSION_ENTRY accept "<<definition().id<<" (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;return true;}
-    void map_signup(std::string_view id){if(freeplay_||!entries_.open(id))throw std::runtime_error("Map challenge has no source-backed signup in this mode");std::cout<<"MISSION_ENTRY map confirmation "<<id<<'\n';}
+    void map_signup(std::string_view id,int replay=-1){if(freeplay_||!entries_.open(id))throw std::runtime_error("Map challenge has no source-backed signup in this mode");plan_replay(replay);std::cout<<"MISSION_ENTRY map confirmation "<<id<<'\n';}
     bool modal()const{return entries_.state()==missions::EntryController::State::confirmation;}
     // The pause menu's Challenge Objectives page: the running challenge's goals and which are done (825BF358: the displayed objectives of
     // the Owned and the Killed group), how far the career has it, and both tiers' board sales.
@@ -802,7 +809,7 @@ public:
                 done.push_back(runtime_->group_status(group,place)==missions::ObjectiveStatus::complete);}};
         list(0,model.objectives,model.done);
         model.killable=!m.killed_it_groups.empty();if(model.killable)list(1,model.killed_objectives,model.killed_done);
-        model.killed=career_killed(m.id);model.owned=career_completed(m.id)&&!model.killed;model.kill_replay=kill_it_replay_;
+        model.killed=career_killed(m.id);model.owned=career_completed(m.id)&&!model.killed;model.kill_replay=replay_==1;
         if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);model.owned_reward=reward[0];model.killed_reward=reward[1];}
         return model;
     }
@@ -843,7 +850,7 @@ public:
             }while(scripted!="force_objective"&&!(killed_it?runtime_->killed_it_complete():runtime_->group_complete()));
             if(!retail_graph_)check_completion();return true;}
         if(modal()){
-            if(decline){std::cout<<"MISSION_ENTRY decline "<<definition().id<<'\n';entries_.decline();}
+            if(decline){std::cout<<"MISSION_ENTRY decline "<<definition().id<<'\n';entries_.decline();next_replay_.reset();}
             else if(accept)accept_selected();
             return true;
         }
@@ -1010,12 +1017,15 @@ public:
         graph_feed_={};wiping_=sequence_active_=false;flown_over_.clear();grind_splines_.clear();
     }
     void leave_challenge(){runtime_.reset();entries_.leave();new_attempt();}
+    void plan_replay(int type){next_replay_=type<0?std::nullopt:std::optional<int>(type);}
     // The run of a challenge starts: its goals from the beginning, on the Kill It card when it is a replay.
     void start_run(const missions::Mission& m){
         restarted_=retail_graph_&&runtime_&&runtime_->mission().id==m.id;
         new_attempt();requests_.clear();testers_.clear();
         if(!restarted_)runtime_=std::make_unique<missions::ObjectiveRuntime>(m); // (a restart: the graph resets its goals)
-        kill_it_replay_=career_completed(m.id)&&!m.killed_it_groups.empty();card_group_.reset();
+        if(!restarted_)replay_=next_replay_;
+        next_replay_.reset();
+        kill_it_replay_=(replay_?*replay_==1:career_completed(m.id))&&!m.killed_it_groups.empty();card_group_.reset();
         ++accepts_;completed_title_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();
     }
     // A running challenge that authors retail FailureObjectives (the FTL distance handlers: PCU Tour >= 100 m, Shingo >= 50 m).
@@ -1152,7 +1162,7 @@ public:
         // records the career result only at `complete` (Continue), so this attempt's win counts too (user play 2026-11-21: the
         // retry after Owning still listed "Trick Into the Bank").
         const bool won_before=career_completed(id)||(last_completed_id_==id&&presented_wins_>0);
-        kill_it_replay_=won_before&&!m.killed_it_groups.empty();
+        kill_it_replay_=(replay_?*replay_==1:won_before)&&!m.killed_it_groups.empty(); // (own it or kill it, as chosen on the map: every attempt)
         new_attempt();completed_title_.clear();
         std::cout<<"MISSION_ENTRY retry "<<id<<" [retail state graph] (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;
     }

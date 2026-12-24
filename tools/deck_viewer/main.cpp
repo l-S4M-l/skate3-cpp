@@ -676,7 +676,8 @@ struct MapTravelRequest { std::string id,district; std::filesystem::path map; bo
                         bool call_skater=false; /* ==== Call Skater ==== with scene: the set shows Call Skater (FE state 62, mode 100); with leave_scene: back to the map with skate_with_list */
                         std::string physics_mode; /* Game Settings > Play Mode: reload this map with --physics-mode easy|normal|hardcore, at spawn_at */
                         bool park=false; /* skate.Park > New Park: travel to this park map (no missions there) */
-                        bool accept=false; /* ==== career chain ==== with signup: the arrival accepts the challenge (a world switch on accept) */
+                        bool accept=false; /* ==== career chain ==== with signup: the arrival accepts the challenge (a world switch on accept, the Challenge Map's Sign up) */
+                        int replay=-1; /* with signup: a finished challenge again, 0 to own it, 1 to kill it */
                         bool party_play=false, party_settings=false; std::string party_play_arg; /* Party Play: this map (the challenge's district) at spawn_at (its start locator); --party-play CHALLENGE:recipes */
                         bool teleport=false; std::string spawn_yaw, world; /* ==== worlds ==== a walk-in teleport: this map, entered as `world`, at spawn_at facing spawn_yaw (the exit locator) */ };
 // ==== Create-A-Skater ==== the skater's turn in the set about the vertical axis through the pose root: the cac_body of the
@@ -3053,9 +3054,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // load beside the leader like the opponents (HOST: the first two; a team contest has one teammate). The AI id on the
         // player's side of Online.SetTeam takes the model (ChallengeBridge::teammate_index).
         std::vector<std::filesystem::path> teammate_models;
-        // the poster's teammate chooser (below): the picks in the making, and the choice of the challenge last accepted
+        // the teammate choosers (the poster's below, the Challenge Map's): the picks in the making, and the choice of the challenge last accepted
         static bool team_picking=false;static std::vector<int> team_picks,team_choice;static std::string team_pick_id,team_choice_id;
-        static WORD team_pick_buttons=0;static std::uint32_t team_pick_key=0;static int team_menu_index=0;
+        static WORD team_pick_buttons=0;static std::uint32_t team_pick_key=0;static int team_row=0;
         if(npc_tables.retail&&!scene_picker&&options.game_big_dir){
             std::map<std::string,std::optional<std::filesystem::path>> built;
             for(const auto& c:npc_tables.competitors){
@@ -4119,31 +4120,43 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
         std::array<ftl_ribbon::Style,3> park_ribbon_styles{};bool park_ribbons_ready=false;      // ==== skate.Park ==== editor ribbons
 #if defined(SKATE3_HAS_MISSIONS)
-        // ==== career story ==== the Challenge Map rows of team challenges: the teammates each needs (as the poster: `Teams` and
-        // the opposing `Competitors` of the challenge's global record), and the profile's roster for the info panel
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== career story ==== a team challenge (`Teams` of its global record): how many teammates it needs (the opposing `Competitors`
+        // less the player), and whether the player chooses them (not in Goofy vs Regular, `IsGVR`)
+        struct TeamNeeds{int slots=0;bool pick=false;};
+        const auto team_needs=[&](const std::string& id){
+            static std::map<std::string,TeamNeeds> known;
+            if(const auto found=known.find(id);found!=known.end())return found->second;
+            TeamNeeds needs;
+            if(const auto records=retail_challenges&&retail_challenges->db?challenge::find_challenge(*retail_challenges->db,id):std::nullopt;records&&records->global_data){
+                const auto flag=[&](std::uint64_t key){const auto* v=retail_challenges->db->field(records->global_data,key);return v&&!v->array&&std::any_of(v->raw.begin(),v->raw.end(),[](std::uint8_t b){return b!=0;});};
+                const auto* others=retail_challenges->db->field(records->global_data,"Competitors");
+                if(flag(0x68341E15DD55A179ull)&&others&&others->array)needs={std::clamp(static_cast<int>(others->array->items.size())-1,1,2),!flag(0x16FD5744C575EB3Full)};}
+            return known[id]=needs;};
+#endif
+        // The Challenge Map's rows of team challenges, and the profile's roster for the info panel and the chooser
         const auto map_teams=[&](assets::ChallengeMapModel& model){
 #if defined(SKATE3_HAS_CHALLENGE)
-            if(!retail_challenges||!retail_challenges->db||!menu)return;
-            const auto slots_of=[&](const std::string& id){
-                static std::map<std::string,int> known;
-                if(const auto found=known.find(id);found!=known.end())return found->second;
-                int slots=0;
-                if(const auto records=challenge::find_challenge(*retail_challenges->db,id);records&&records->global_data){
-                    const auto* teams=retail_challenges->db->field(records->global_data,"Teams");
-                    const auto* others=retail_challenges->db->field(records->global_data,"Competitors");
-                    if(teams&&!teams->array&&std::any_of(teams->raw.begin(),teams->raw.end(),[](std::uint8_t b){return b!=0;})&&others&&others->array)
-                        slots=std::clamp(static_cast<int>(others->array->items.size())-1,1,2);}
-                return known[id]=slots;};
+            if(!menu)return;
             const auto walk=[&](auto& self,std::vector<assets::ChallengeMapModel::Item>& items)->void{
-                for(auto& item:items){if(!item.mission_id.empty())item.teammate_slots=slots_of(item.mission_id);self(self,item.children);}};
+                for(auto& item:items){if(!item.mission_id.empty()){const auto needs=team_needs(item.mission_id);item.teammate_slots=needs.slots;item.pick_teammates=needs.pick;}self(self,item.children);}};
             for(auto& listing:model.listings)walk(walk,listing.items);
+            walk(walk,model.items); // (the open tab's rows are a copy)
             model.teammates=menu->teammate_names();
             if(const auto* team=menu->team_screen())model.team_name=team->team_name();
 #else
             (void)model;
 #endif
         };
-        if(mission_host&&menu){mission_host->populate_map(menu->mission_map_model());map_teams(menu->mission_map_model());}
+        const auto fill_map=[&]{mission_host->set_units(menu->game_settings().units);mission_host->populate_map(menu->mission_map_model());map_teams(menu->mission_map_model());};
+        // What its rows are made of: the career's standing (with the spots found), the units, the team.
+        const auto map_facts=[&]{
+            std::string out=mission_host->career_standing()+std::to_string(menu->game_settings().units);
+            for(const auto& name:menu->teammate_names())out+='\n'+name;
+            if(const auto* team=menu->team_screen())out+='\n'+team->team_name();
+            return out;};
+        std::string map_seen;bool map_crossbar=false;
+        if(mission_host&&menu){fill_map();map_seen=map_facts();}
 #endif
         const bool showed_loading=static_cast<bool>(preloader);
         const auto retained_picker_window=arrival&&arrival->scene_swap?carried_window:std::shared_ptr<void>{};
@@ -5243,16 +5256,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // behind the teleport (the cutscene Create_start_intro) come BEFORE the arrival's sign-up poster: the poster holds the
         // simulation, so with it open from the first frame the skater never got a pose and the scene played over a hidden
         // poster. The sign-up waits until the queue is empty (the game loop below).
-        std::optional<std::string> deferred_signup;bool deferred_signup_accept=false;
+        std::optional<std::string> deferred_signup;bool deferred_signup_accept=false;int deferred_signup_replay=-1;
         bool presentations_first=false;
 #if defined(SKATE3_HAS_CHALLENGE)
         presentations_first=retail_career&&retail_career->tail_pending();
 #endif
-        if(arrival&&arrival->signup&&mission_host&&!arrival->physics_mode.empty())mission_host->restart(arrival->id); // ==== pause submenus ==== another Play Mode: the challenge that was running
-        else if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;
+        if(arrival&&arrival->signup&&mission_host&&!arrival->physics_mode.empty())mission_host->restart(arrival->id,arrival->replay); // ==== pause submenus ==== another Play Mode: the challenge that was running
+        else if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;deferred_signup_replay=arrival->replay;
             std::cout<<"MISSION_ENTRY arrival sign-up "<<arrival->id<<" waits for the story's presentations"<<std::endl;}
         else{
-        if(arrival&&arrival->signup&&mission_host)mission_host->map_signup(arrival->id);
+        if(arrival&&arrival->signup&&mission_host)mission_host->map_signup(arrival->id,arrival->replay);
         if(arrival&&arrival->signup&&arrival->accept&&mission_host)mission_host->accept_selected(); // ==== career chain ==== the switched world's challenge starts
         }
 #endif
@@ -11849,7 +11862,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             static constexpr std::array<const char*,3> modes{"easy","normal","hardcore"};
             const auto& d=lab.body();std::ostringstream at;at<<f(d[4])<<','<<f(d[5])<<','<<f(d[6]);
             MapTravelRequest request{};request.physics_mode=modes[static_cast<std::size_t>(menu->game_settings().difficulty)];request.spawn_at=at.str();
-            request.id=challenge;request.signup=!challenge.empty();
+            request.id=challenge;request.signup=!challenge.empty();if(mission_host)request.replay=mission_host->replay_type().value_or(-1);
             carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();next_map=request;carried_loader=std::move(menu);
             std::cout<<"PLAY_MODE "<<request.physics_mode<<" (reloading the district with --physics-mode"<<(challenge.empty()?"":", "+challenge+" again")<<")\n";
         };
@@ -13068,7 +13081,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== career story ==== the arrival's sign-up poster, once the presentations are over and gameplay has faded up
                 if(!boot_seq&&deferred_signup&&mission_host&&!(retail_career&&retail_career->tail_pending())&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis&&nis_fade_out<=0.
                    &&menu&&!menu->reward_summary_active()&&!menu->milestone_unlock_active()&&!menu->teammate_unlock_active()){
-                    mission_host->map_signup(*deferred_signup);if(deferred_signup_accept)mission_host->accept_selected();
+                    mission_host->map_signup(*deferred_signup,deferred_signup_replay);if(deferred_signup_accept)mission_host->accept_selected();
                     std::cout<<"MISSION_ENTRY arrival sign-up "<<*deferred_signup<<" after the presentations"<<std::endl;deferred_signup.reset();}
                 // ==== story movies ==== progression Events type 64 (FMV 822FFF70 -> FE state 24, the movie player): the next
                 // queued movie plays before the rest of the tail; when it ends or is skipped (PauseMenuHost::film_skip, scripted accept) the tail runs again.
@@ -13513,44 +13526,43 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.)signup_buttons=0; // ==== cutscenes ==== no sign-up / challenge prompt input in a scene
 #endif
                 std::string signup_action=action;
+                bool chooser_input=false; // the teammate chooser has this frame's buttons
 #if defined(SKATE3_HAS_CHALLENGE)
-                // ==== career story ==== the teammate chooser of a team challenge's poster (controls/pick_teammate; session notes
-                // pick-teammate-report.md). Shown only when the profile has MORE teammates than the challenge needs. INFERRED flow
-                // (the movies only react to SetState): A on the poster opens it (state 30); up / down move the highlight and A
-                // picks (the movie answers through Game.OnMenuSelect); B takes the last pick back, or closes it; when every slot is
-                // filled the challenge is accepted. The picks are roster indices (teammate k = CAC slot k + 1).
-                if(menu){auto& poster=menu->mission_entry_model();
-                    const bool offered=poster.view==assets::MissionEntryModel::View::confirmation&&!mission_host->active_mission()&&poster.team_challenge
-                        &&poster.teammate_slots>0&&poster.teammates.size()>static_cast<std::size_t>(poster.teammate_slots);
+                // ==== career story ==== a team challenge's poster (825ED410): its menu offers "Start Challenge" and "Pick Teammates", which opens the
+                // chooser (controls/pick_teammate, the poster's state 30). There A takes the highlighted teammate, B gives the last one back or
+                // leaves; with every place filled the poster is back and names them. Without a choice the first of the roster ride along.
+                if(menu){auto& poster=menu->mission_entry_model(); // (as filled, and answered by the movie, in the last frame)
+                    const bool confirming=poster.view==assets::MissionEntryModel::View::confirmation&&!mission_host->active_mission();
+                    const std::string team_poster=confirming&&poster.pick_teammates?mission_host->definition().id:std::string{};
+                    if(team_poster!=team_pick_id){team_pick_id=team_poster;team_picking=false;team_row=0;if(!team_poster.empty())team_choice_id.clear();} // (8256D4F0: every poster starts anew)
                     const WORD pick_pad=pad_state.Gamepad.wButtons;const auto pressed=[&](WORD bit){return (pick_pad&bit)&&!(team_pick_buttons&bit);};
-                    if(!offered||mission_host->definition().id!=team_pick_id){team_picking=false;team_picks.clear();team_menu_index=0;team_pick_id=offered?mission_host->definition().id:std::string{};}
-                    if(poster.menu_index>=0)team_menu_index=poster.menu_index; // the control's highlight (SetTeammateMenuIndex, after each input)
                     team_pick_key=0;
-                    if(offered&&!end_screen_input_consumed){
-                        const std::size_t slots=static_cast<std::size_t>(poster.teammate_slots);
-                        if(team_picking&&poster.picked>=0&&static_cast<std::size_t>(poster.picked)<poster.teammates.size()&&team_picks.size()<slots
-                           &&std::find(team_picks.begin(),team_picks.end(),poster.picked)==team_picks.end()){
-                            team_picks.push_back(poster.picked);std::cout<<"MISSION_ENTRY teammate "<<poster.picked+1<<" picked ("<<team_picks.size()<<" of "<<slots<<")"<<std::endl;}
+                    if(!team_poster.empty()&&!end_screen_input_consumed&&!menu->active()){
                         const bool a=pressed(XINPUT_GAMEPAD_A)||action=="accept",b=pressed(XINPUT_GAMEPAD_B)||action=="decline";
                         const bool up=pressed(XINPUT_GAMEPAD_DPAD_UP)||action=="up",down=pressed(XINPUT_GAMEPAD_DPAD_DOWN)||action=="down";
-                        if(team_picking&&team_picks.size()>=slots){ // every slot filled: the challenge is accepted
-                            team_picking=false;team_choice=team_picks;signup_action="accept";signup_buttons=0;
-                            std::cout<<"MISSION_ENTRY teammates chosen:";for(const int pick:team_choice)std::cout<<' '<<pick+1;std::cout<<std::endl;}
-                        else if(team_picking){signup_buttons=0;signup_action.clear();
-                            if(up)team_pick_key=menu->apt_key("AptUp");else if(down)team_pick_key=menu->apt_key("AptDown");
-                            else if(a){ // the highlighted teammate is picked (HOST: the control's own Game.OnMenuSelect is taken too, above)
-                                team_pick_key=menu->apt_key("AptNext");
-                                if(team_menu_index>=0&&static_cast<std::size_t>(team_menu_index)<poster.teammates.size()&&team_picks.size()<slots
-                                   &&std::find(team_picks.begin(),team_picks.end(),team_menu_index)==team_picks.end()){
-                                    team_picks.push_back(team_menu_index);std::cout<<"MISSION_ENTRY teammate "<<team_menu_index+1<<" picked ("<<team_picks.size()<<" of "<<slots<<")"<<std::endl;}}
-                            else if(b){if(!team_picks.empty())team_picks.pop_back();else team_picking=false;}}
-                        else if(a&&team_choice_id!=team_pick_id){ // A on the poster: the chooser first
-                            team_picking=true;team_picks.clear();team_menu_index=0;signup_buttons=0;signup_action.clear();std::cout<<"MISSION_ENTRY teammate chooser opened ("<<poster.teammates.size()<<" teammates, "<<slots<<" slot(s))"<<std::endl;}
-                        if(!team_picking&&signup_action=="accept")team_choice_id=team_pick_id;}
-                    if(team_pick_key)std::cout<<"MISSION_ENTRY chooser key "<<team_pick_key<<" (highlight "<<team_menu_index<<")"<<std::endl;
-                    team_pick_buttons=pick_pad;}
+                        if(up||down)team_pick_key=menu->apt_key(up?"AptUp":"AptDown");
+                        if(team_picking){
+                            team_picks=poster.picks;chooser_input=true;
+                            if(team_picks.size()>=static_cast<std::size_t>(poster.teammate_slots)){
+                                team_picking=false;team_choice=team_picks;team_choice_id=team_poster;team_pick_key=menu->apt_key("AptPrevious"); // (a key that only makes the menu say its row)
+                                std::cout<<"MISSION_ENTRY teammates chosen:";for(const int pick:team_choice)std::cout<<' '<<pick+1;std::cout<<std::endl;}
+                            else if(a)team_pick_key=menu->apt_key("AptNext");
+                            else if(b){
+                                if(team_picks.empty())team_picking=false;else team_picks.pop_back();
+                                team_pick_key=menu->apt_key("AptPrevious");menu->queue_fe_sound(0x4CC8B818u);}
+                        }else{
+                            if(poster.menu_option>=0)team_row=poster.menu_option;
+                            if(a&&team_row==1){
+                                team_picking=chooser_input=true;team_picks.clear();menu->queue_fe_sound(0xEA167A71u);
+                                std::cout<<"MISSION_ENTRY teammate chooser opened ("<<poster.teammates.size()<<" teammates, "<<poster.teammate_slots<<" place(s))"<<std::endl;}}
+                    }
+                    team_pick_buttons=pick_pad;
+                    if(confirming&&!poster.can_accept){signup_buttons&=static_cast<WORD>(~XINPUT_GAMEPAD_A);if(signup_action=="accept")signup_action.clear();} // (825EE7A8: not enough teammates)
+                }
 #endif
-                mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),end_screen_input_consumed?std::string_view{}:std::string_view(signup_action),end_screen_input_consumed);
+                const bool poster_up=mission_host->modal(),not_for_it=end_screen_input_consumed||chooser_input;
+                mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),not_for_it?std::string_view{}:std::string_view(signup_action),not_for_it);
+                if(menu&&poster_up&&!mission_host->modal())menu->queue_fe_sound(mission_host->active_mission()?0x7A4DDB99u:0x9FD64A5Eu); // 825ED410: accepted, declined
                 if(mission_host->take_park_teleport())if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))std::cout<<"TELEPORT park: no game owner systems\n";
                 if(const auto* accepted=mission_host->active_mission();accepted&&mission_host->accepts()!=mission_spawn_accepts&&here_world&&here_world->skate_park&&!accepted->world.empty()){
                     // ==== career chain ==== a challenge plays in its own World (challenges.World; objectives_shared / tutorials wait_for_assetload
@@ -13563,7 +13575,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto map=mission_host->district_map(accepted->district);
                         if(!map.empty()&&viewer::map_available(map,options.game_big_dir)){
                             std::cout<<"MISSION_ENTRY "<<accepted->id<<" plays in "<<accepted->world<<" ("<<want->park<<"): switching from "<<here_world->world<<std::endl;
-                            MapTravelRequest request{accepted->id,accepted->district,map,true};request.world=accepted->world;request.accept=true;
+                            MapTravelRequest request{accepted->id,accepted->district,map,true};request.world=accepted->world;request.accept=true;request.replay=mission_host->replay_type().value_or(-1);
                             carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();next_map=request;carried_loader=std::move(menu);break;
                         }
                     }
@@ -13581,25 +13593,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         std::cout<<"MISSION_SPAWN accepted at retail locator "<<(*start)[12]<<','<<(*start)[13]<<','<<(*start)[14]<<(on_board?" (on board)":" (off board)")<<std::endl;
                     }else std::cout<<"MISSION_SPAWN unavailable: mission bundle has no authored start transform\n";
                 }
-                // ==== missions ==== the challenge map listings (Active / Completed) follow the career: rebuild them after
-                // every completion (they were built once at startup, so finished challenges never moved to Completed).
-                {static std::uint64_t map_completions=~0ull;if(menu&&mission_host->completions()!=map_completions){map_completions=mission_host->completions();mission_host->populate_map(menu->mission_map_model());map_teams(menu->mission_map_model());}}
+                // ==== missions ==== the Challenge Map's listings are made again when the pause menu, the way to it, opens and something they show has changed
+                if(menu)if(const bool was=std::exchange(map_crossbar,menu->in_crossbar());map_crossbar&&!was)
+                    if(auto facts=map_facts();facts!=map_seen){map_seen=std::move(facts);fill_map();}
                 if(menu){mission_host->set_units(menu->game_settings().units);mission_host->fill(menu->mission_entry_model());}
 #if defined(SKATE3_HAS_CHALLENGE)
-                // ==== career story ==== the poster of a team challenge: its teammates, from the challenge's own records (`Teams`,
-                // the opposing `Competitors`) and the profile's roster (mission_entry.hpp)
-                if(menu&&retail_challenges&&retail_challenges->db)if(auto& poster=menu->mission_entry_model();poster.view==assets::MissionEntryModel::View::confirmation)
-                    if(const auto* shown=&mission_host->definition()){ // (the poster's challenge: the selected entry, or the running one)
-                        static std::string poster_id;static int poster_slots=0;
-                        if(poster_id!=shown->id){poster_id=shown->id;poster_slots=0;
-                            if(const auto records=challenge::find_challenge(*retail_challenges->db,shown->id);records&&records->global_data){
-                                const auto* teams=retail_challenges->db->field(records->global_data,"Teams");
-                                const auto* others=retail_challenges->db->field(records->global_data,"Competitors");
-                                if(teams&&!teams->array&&std::any_of(teams->raw.begin(),teams->raw.end(),[](std::uint8_t b){return b!=0;})&&others&&others->array)
-                                    poster_slots=std::clamp(static_cast<int>(others->array->items.size())-1,1,2);}std::cout<<"MISSION_ENTRY poster "<<shown->id<<": "<<(poster_slots?"a team challenge, "+std::to_string(poster_slots)+" teammate slot(s), ":"not a team challenge, ")<<menu->teammate_names().size()<<" teammate(s) in the profile"<<std::endl;}
-                        if(poster_slots>0){poster.team_challenge=true;poster.teammate_slots=poster_slots;poster.teammates=menu->teammate_names();
-                            poster.picking=team_picking;poster.picks=team_picking?team_picks:(team_choice_id==shown->id?team_choice:std::vector<int>{});poster.pick_key=team_pick_key;
-                            if(const auto* team=menu->team_screen())poster.team_name=team->team_name();}}
+                // ==== career story ==== the poster of a team challenge: its teammates (mission_entry.hpp)
+                if(menu)if(auto& poster=menu->mission_entry_model();poster.view==assets::MissionEntryModel::View::confirmation){
+                    const auto& entry_id=mission_host->definition().id;
+                    if(const auto needs=team_needs(entry_id);needs.slots>0){
+                        poster.team_challenge=true;poster.teammate_slots=needs.slots;poster.teammates=menu->teammate_names();
+                        const bool enough=poster.teammates.size()>=static_cast<std::size_t>(needs.slots);
+                        poster.can_accept=poster.can_accept&&enough;poster.pick_teammates=enough&&needs.pick;
+                        poster.picking=team_picking;poster.picks=team_picking?team_picks:team_choice_id==entry_id?team_choice:std::vector<int>{};poster.pick_key=team_pick_key;
+                        if(const auto* team=menu->team_screen())poster.team_name=team->team_name();}}
 #endif
                 if(menu){ // ==== career story ==== the photo picker's effects are the renderer's replay look, while the picker is open
                     // ==== career story ==== the photo scene and its held frame under the picker are an NIS: TU3's fisheye final pass with
@@ -15156,37 +15163,52 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== loading times ==== test hook: SKATE3_TEST_TELEPORT="FRAME:ID;FRAME:ID;..." puts the next entry's Challenge Map
                 // location ID (e.g. fe:...) in the map's teleport request at that presented frame of the next scene, as the map's
                 // Teleport does (one entry per scene, in order); ID "list" prints the location ids; "signup:ID" opens the challenge's poster there. Unset: nothing.
+                bool only_poster=false;
                 if(mission_host&&!g_test_teleport.empty()&&g_test_teleport_next<g_test_teleport.size()&&
                    g_test_teleport[g_test_teleport_next].first==viewer.presented_frames()){
                     auto id=g_test_teleport[g_test_teleport_next++].second;
-                    if(id.starts_with("signup:")){id=id.substr(7);menu->mission_map_model().signup_request=true;}
+                    if(id.starts_with("signup:")){id=id.substr(7);menu->mission_map_model().signup_request=only_poster=true;}
                     if(id=="list"){std::cout<<"TEST_TELEPORT locations:";for(const auto& l:mission_host->location_ids())std::cout<<' '<<l;std::cout<<'\n';}
                     else{std::cout<<"TEST_TELEPORT frame "<<viewer.presented_frames()<<" -> "<<id<<'\n';menu->mission_map_model().teleport_request=id;}
                 }
                 if(mission_host&&anywhere_start_at&&viewer.presented_frames()==*anywhere_start_at&&!mission_host->start_anywhere(anywhere_test))
                     std::cout<<"ANYWHERE_PHOTO test: "<<anywhere_test<<" not startable (locked or not an Anywhere photo)"<<'\n';
                 if(mission_host){const WORD pb=found_slot>=0?pad_state.Gamepad.wButtons:0;mission_host->set_bumpers((pb&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0,(pb&XINPUT_GAMEPAD_RIGHT_SHOULDER)!=0);}
-                if(mission_host&&!menu->mission_map_model().teleport_request.empty()&&mission_host->is_anywhere(menu->mission_map_model().teleport_request)){
-                    // ==== Anywhere photos ==== no location: the challenge starts where the player is
-                    const auto request=std::exchange(menu->mission_map_model().teleport_request,{});
-                    (void)std::exchange(menu->mission_map_model().signup_request,false);
-                    if(mission_host->start_anywhere(request))menu->toggle();
-                }else if(mission_host&&!menu->mission_map_model().teleport_request.empty()){
-                    const auto request=std::exchange(menu->mission_map_model().teleport_request,{});
-                    const auto district=mission_host->destination_district(request);
-                    if(!viewer::host::MissionHost::iequals(district,mission_host->active_district())){
-                        const auto map=mission_host->district_map(district);
-                        if(!viewer::map_available(map,options.game_big_dir)){std::cout<<"MISSION_MAP no world data for "<<district<<" ("<<request<<"): staying here"<<std::endl;menu->mission_map_model().signup_request=false;continue;}
-                        carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
-                        next_map=MapTravelRequest{request,district,map,std::exchange(menu->mission_map_model().signup_request,false)};
-                        carried_loader=std::move(menu); // keeps the loading screen alive for the next district's load
-                        std::cout<<"MISSION_MAP loading "<<district<<" destination="<<request<<'\n';break;
+                if(mission_host&&!menu->mission_map_model().teleport_request.empty()){
+                    // ==== Challenge Map ==== "Teleport" only travels. "Sign up" starts the challenge there (82649710), only an Own the Lot's opens the
+                    // poster; a finished challenge with a Kill It is asked about first, over the map (82648C28, popup 0x130).
+                    auto& wish=menu->mission_map_model();
+                    const auto request=std::exchange(wish.teleport_request,{});const bool signup=std::exchange(wish.signup_request,false);
+                    int replay=std::exchange(wish.replay,-1);
+                    if(signup&&!only_poster&&replay<0&&mission_host->asks_replay(request))
+                        menu->show_park_popup("ID_OWN_OR_KILL_IT_REPLAY_ATTEMPT",{"ID_TRY_OWNING_IT","ID_TRY_KILLING_IT"},0,
+                                              [map=&wish,request](int kill){map->replay=kill;map->signup_request=true;map->teleport_request=request;},"ID_COMMON_WARNING_TITLE",assets::PopupWait{true});
+                    else{
+                        const auto* wanted=mission_host->catalog_mission(request);
+                        const bool starts=signup&&!only_poster&&wanted&&wanted->challenge_type!=52;
+                        if(signup&&!only_poster&&replay<0&&mission_host->career_completed(request))replay=0;
+#if defined(SKATE3_HAS_CHALLENGE)
+                        if(starts){team_choice=wish.team_picks;team_choice_id=wish.team_pick_id==request?request:std::string{};}
+#endif
+                        const auto district=mission_host->destination_district(request);
+                        if(mission_host->is_anywhere(request)){ // ==== Anywhere photos ==== no location: the challenge starts where the player is
+                            if(mission_host->start_anywhere(request,replay)&&menu->active())menu->toggle();
+                        }else if(!viewer::host::MissionHost::iequals(district,mission_host->active_district())){
+                            const auto map=mission_host->district_map(district);
+                            if(!viewer::map_available(map,options.game_big_dir)){std::cout<<"MISSION_MAP no world data for "<<district<<" ("<<request<<"): staying here"<<std::endl;continue;}
+                            carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
+                            next_map=MapTravelRequest{request,district,map,signup};next_map->accept=starts;next_map->replay=replay;
+                            if(signup&&wanted)next_map->world=wanted->world; // (the challenge's own world of that stream, as an auto sign-up)
+                            carried_loader=std::move(menu); // keeps the loading screen alive for the next district's load
+                            std::cout<<"MISSION_MAP loading "<<district<<" destination="<<request<<'\n';break;
+                        }else{
+                            const auto p=mission_host->teleport_to(request);spawn={p[0],p[1],p[2]};
+                            if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))
+                                teleport_here(m?std::optional<float>(viewer::host::MissionHost::locator_yaw(*m)):std::nullopt);
+                            if(menu->active())menu->toggle(); // (the test hook above asks without the map)
+                            if(signup){mission_host->map_signup(request,replay);if(starts)mission_host->accept_selected();}
+                        }
                     }
-                    const auto p=mission_host->teleport_to(request);spawn={p[0],p[1],p[2]};
-                    if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))
-                        teleport_here(m?std::optional<float>(viewer::host::MissionHost::locator_yaw(*m)):std::nullopt);
-                    if(menu->active())menu->toggle(); // (the test hook above asks without the map)
-                    if(std::exchange(menu->mission_map_model().signup_request,false))mission_host->map_signup(request);
                 }
                 // ==== worlds ==== a walk-in teleport the player signed up for (the `teleports` challenges: University <-> Stadium / PCU Training
                 // / skate.School, Downtown <-> Downtown park, Industrial <-> Team HQ, skate.School "Back to the top"): the exit world at the

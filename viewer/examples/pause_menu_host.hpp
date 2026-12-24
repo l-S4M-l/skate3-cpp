@@ -620,9 +620,9 @@ public:
             // ==== skate.Park editor ==== over the TU3 editor (FE state 53 / 55, or its quick menu) the popup is an overlay: the
             // editor's movie stays under it and is the current screen again after the choice, with no pause menu in between (TU3:
             // StateManagerFrontEnd's popup list over the state, E+52 / S+52 = 1 until the callback). Elsewhere (Save Park, My Parks)
-            // it replaces the screen as before. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) it is TU3's
-            // popup over the crossbar state: the crossbar stays drawn under it and is current again after the choice.
-            if(pause_fe->in_crossbar()&&pause_fe->push_crossbar_popup("ParkPopup")){}
+            // it replaces the screen as before. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) or the Challenge Map
+            // it is TU3's popup over that state, which stays drawn under it and is current again after the choice.
+            if(pause_fe->push_crossbar_popup("ParkPopup")){}
             else if(!((park_editor_on_top()||park_editor_under_overlay())&&pause_fe->push_overlay("ParkPopup")))pause_fe->open_screen("ParkPopup");
             std::cout<<"PARK_POPUP "<<description<<(wait.cancelable?" (B cancels)":"")<<'\n';
         });
@@ -1926,6 +1926,7 @@ private:
             const auto poster=load_movie("source/screens/challenge/challenge_signup");
             entry_screen=std::make_unique<assets::MissionEntryScreen>(overlay,poster,entry_model,[this](std::string_view name)->const assets::AptTextureBinding*{const auto i=fe_images.find(name);return i==fe_images.end()?nullptr:&i->second;});
             if(crossbar_tables)entry_screen->set_apt_keys(crossbar_tables->apt_keys); // the chooser menu compares UpdateInput with AptUp / AptDown / AptNext
+            entry_screen->sound_sink=[this](const std::string& cue){native_sounds_.push_back(cue);};
         }
         if(const auto hud=load_movie("source/screens/hud2/trickdisplay2"))trick_display=std::make_unique<assets::TrickDisplayScreen>(hud);
         if(const auto movie=load_movie("source/screens/main/chyron"))try{chyron=std::make_unique<assets::ChyronScreen>(movie);}catch(const std::exception& e){std::cout<<"CHYRON unavailable: "<<e.what()<<"\n";}

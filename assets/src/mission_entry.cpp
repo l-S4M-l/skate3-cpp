@@ -22,6 +22,7 @@ struct MissionEntryScreen::Movie : AptHost {
     std::array<bool,5> shown_params{};
     std::set<std::string> missing;
     std::map<std::string,std::uint32_t,std::less<>> keys;
+    const std::function<void(const std::string&)>* sound=nullptr;
     Movie(std::shared_ptr<const AptMovieContext> movie,MissionEntryModel& m,TextureLookup lookup,bool overlay):model(m),textures(std::move(lookup)),is_overlay(overlay),context(std::move(movie)){
         restart();
     }
@@ -50,7 +51,7 @@ struct MissionEntryScreen::Movie : AptHost {
             if(method=="IntroComplete"){ready=true;return {};}
             if(method=="OutroComplete"){closing=false;return {};}
         }
-        if(object.text=="_global.Audio")return {}; // Existing FE sound playback remains absent.
+        if(object.text=="_global.Audio"){if(method=="PlaySound"&&sound&&*sound)(*sound)(arg(0).to_string());return {};}
         if(method=="GetSignUpTitle"||method=="SignUp_GetChallengeTitle"||method=="SignUpHUD_GetChallengeName")return AptValue::of(model.title);
         if(method=="GetSignUpDescription")return AptValue::of(model.description);
         if(method=="CanSignUpToChallenge")return AptValue::of(model.can_accept);
@@ -78,17 +79,23 @@ struct MissionEntryScreen::Movie : AptHost {
             std::vector<AptValue> items{AptValue::of(static_cast<int>(names.size()))};
             for(const auto& name:names)items.push_back(AptValue::of(name));
             return AptValue::of(AptScript::make_array(std::move(items)));}
-        if(method=="OnMenuSelect"&&model.picking){model.picked=static_cast<int>(arg(1).to_number())-1;return AptValue{};} // the chooser's pick: (menu, value = teammate + 1, text)
+        if(method=="OnMenuGetItemEnabled"||(method=="OnMenuSelect"&&model.picking)){ // the chooser's rows: (menu, 0 the team's name, then the roster); a taken one is off (825ED218)
+            const int teammate=static_cast<int>(arg(1).to_number())-1;
+            const bool free=!model.picking||(teammate>=0&&static_cast<std::size_t>(teammate)<model.teammates.size()&&std::find(model.picks.begin(),model.picks.end(),teammate)==model.picks.end());
+            if(method=="OnMenuGetItemEnabled")return AptValue::of(free);
+            if(free)model.picks.push_back(teammate);
+            return AptValue{};}
         if(method=="GetNumTeammatesForChallenge")return AptValue::of(std::clamp(model.teammate_slots,1,2));
         if(method=="GetTeamName")return AptValue::of(model.team_name);
         if(method=="ShowCareerTeammates")return AptValue::of(model.team_challenge&&!model.teammates.empty());
         if(method=="HasUnlockedEnoughTeammatesForChallenge")return AptValue::of(!model.team_challenge||model.teammates.size()>=static_cast<std::size_t>((std::max)(0,model.teammate_slots)));
         if(method=="GetTeammateSelectionIndex")return AptValue::of(static_cast<int>(model.picks.size()));
-        if(method=="SetTeammateMenuIndex"){model.menu_index=static_cast<int>(arg(1).to_number());return AptValue{};} // (isMap, index)
+        if(method=="SetTeammateMenuIndex"||method=="OnMenuHilight")return AptValue{};
+        if(method=="SetCICMenuOptionIndex"){model.menu_option=static_cast<int>(arg(0).to_number());return AptValue{};}
+        if(method=="GetCICMenuOptions"&&model.pick_teammates)return AptValue::of(AptScript::make_array({AptValue::of("ID_ONLINE_HUB_START_CHALLENGE"),AptValue::of("ID_COMMON_PICK_TEAMMATES")}));
         if(method=="GetCICMenuOptions"||method=="GetCompetitors")return AptValue::of(AptScript::make_array({}));
         // These optional data services are not supplied by the local entry test.
         if(method=="IsCompetitorsEnabled"||method=="IsImageEnabled"||method=="HasTutorialNIS"||method=="GetSignUpHasStats")return AptValue::of(false);
-        if(method=="OnMenuGetItemEnabled")return AptValue::of(true);
         if(object.text=="_global.FELanguage"&&method=="GetLocalizedFormatNumberString")return AptValue::of(fe_number(arg(0).to_number()));
         missing.insert(object.text+"."+std::string(method));return {};
     }
@@ -103,7 +110,7 @@ struct MissionEntryScreen::Movie : AptHost {
             // InitDMOHUD itself when they change, which keeps the intro from starting again every frame (HOST)
             player->call_method(screen,"InitDMOHUD",{});player->flush_actions();shown_params=model.dmo_params;
         }
-        if(!is_overlay&&ready&&!closing&&model.picking&&model.pick_key&&state==30){ // the chooser's input: UpdateInput(key, controller)
+        if(!is_overlay&&ready&&!closing&&model.pick_key&&(model.picking?state==30:state==20&&model.pick_teammates)){ // the chooser's or the menu's input: UpdateInput(key, controller)
             const AptValue pick_args[]={AptValue::of(static_cast<int>(model.pick_key)),AptValue::of(0)};player->call_method(screen,"UpdateInput",pick_args);player->flush_actions();}
         // The movie's reward sample text is not live career data. Keep this
         // optional authored section disabled until the reward provider exists.
@@ -120,7 +127,7 @@ struct MissionEntryScreen::Movie : AptHost {
     }
 };
 MissionEntryScreen::MissionEntryScreen(std::shared_ptr<const AptMovieContext> overlay,std::shared_ptr<const AptMovieContext> poster,MissionEntryModel& model,TextureLookup textures):model_(model){
-    overlay_=std::make_unique<Movie>(std::move(overlay),model,textures,true);poster_=std::make_unique<Movie>(std::move(poster),model,std::move(textures),false);
+    overlay_=std::make_unique<Movie>(std::move(overlay),model,textures,true);poster_=std::make_unique<Movie>(std::move(poster),model,std::move(textures),false);poster_->sound=&sound_sink;
 }
 MissionEntryScreen::~MissionEntryScreen()=default;
 void MissionEntryScreen::set_apt_keys(std::map<std::string,std::uint32_t,std::less<>> keys){overlay_->keys=keys;poster_->keys=std::move(keys);}

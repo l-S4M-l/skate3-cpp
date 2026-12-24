@@ -46,7 +46,8 @@
 //
 // What the challenges do to the world's props (operations, world scripts), one line each, then Connect the Pipes' world script run twice:
 // exit 1 unless it spawns its three props at their places, leaves their handles for the goals and takes the first three away again,
-// and Commuter Calamity's puts its ten people at the bus stop, and the static outside a boundary grows with the time and goes.
+// and Commuter Calamity's puts its ten people at the bus stop, the static outside a boundary grows with the time and goes, the posters
+// list the goals the original's do, and a finished challenge is played again for the goals chosen.
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "challenge_ai_lines.hpp"
 #include "challenge_rider.hpp"
@@ -317,8 +318,7 @@ int main(int argc, char** argv) try {
         const auto lists = [&](const char* challenge, std::vector<std::string> own, std::vector<std::string> kill) {
             const auto* m = catalog.find(challenge);
             const bool same = m && posters.goal_rows(*m, false) == own && posters.goal_rows(*m, true) == kill && posters.killable(*m) == !kill.empty();
-            if (!same) std::cout << challenge << " lists other goals
-";
+            if (!same) std::cout << challenge << " lists other goals\n";
             return same;
         };
         const bool race = lists("race_dwtn_02", {"Win the Race"}, {"Win The Race In Under 1:05.00"}), spot = lists("ots_univ_01", {"Beat a score of 700"}, {"Beat a score of 1,000"}),
@@ -326,7 +326,24 @@ int main(int argc, char** argv) try {
                    smack = lists("hom_indu_06", {"Bail into 5 smackable objects"}, {"Bail into 8 smackable objects"}), lesson_goals = lists("tut_sksc_01", {}, {});
         const bool goals = race && spot && hides && follow && smack && lesson_goals;
         std::cout << "GOALS on the sign-up poster: " << (goals ? "ok" : "WRONG") << std::endl;
-        return ok && queue && scenes && grain && call && goals ? 0 : 1;
+        // A finished challenge from the Challenge Map again: to own it the card has the Own It goals, to kill it the Kill It goals.
+        const auto card = [&](int replay) -> std::size_t {
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, film->id, film->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.map_signup(film->id, replay);
+            host.accept_selected();
+            viewer::host::GameplayTelemetry telemetry;
+            telemetry.on_ground = true;
+            for (int frame = 1; frame <= 1800 && bridge.state() != "challenge_running"; ++frame) {
+                telemetry.tick = static_cast<std::uint64_t>(frame);
+                host.step({(*film->start)[12], (*film->start)[13], (*film->start)[14]}, telemetry.tick, &telemetry);
+                bridge.advance(1.f / 60.f);
+            }
+            return bridge.state() == "challenge_running" ? host.card_group() : 99;
+        };
+        const bool replays = call && card(0) == 0 && card(1) == 1;
+        std::cout << "OWN IT or KILL IT again: " << (replays ? "ok" : "WRONG") << std::endl;
+        return ok && queue && scenes && grain && call && goals && replays ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

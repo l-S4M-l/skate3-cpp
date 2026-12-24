@@ -22,19 +22,17 @@ struct MissionEntryModel {
     bool rewards_shown=false;std::uint32_t owned_reward=0,killed_reward=0;
     bool can_accept=false;
     // ==== career story ==== a team challenge's teammates (controls/pick_teammate + challenge_info.InitTeammates; session
-    // notes pick-teammate-report.md). RECOVERED shapes: TeammateSelect.GetSelectedTeammates / GetAvailableTeammates =
-    // [count, name ...] (plain names), GetNumTeammatesForChallenge = 1 or 2, GetTeamName, Mission.ShowCareerTeammates,
-    // Mission.HasUnlockedEnoughTeammatesForChallenge. INFERRED: the number needed = Competitors.Count - 1 of a `Teams`
-    // challenge; the teammates who come along = the first of the roster (the interactive chooser, states 30 / 22, is not
-    // entered: which host event opens it and when the pick is final are not recovered).
+    // notes pick-teammate-report.md). RECOVERED: TeammateSelect.GetSelectedTeammates / GetAvailableTeammates =
+    // [count, name ...] (plain names), GetNumTeammatesForChallenge = 1 or 2 (Num_Competitors - 1), GetTeamName,
+    // Mission.ShowCareerTeammates, Mission.HasUnlockedEnoughTeammatesForChallenge. Nobody chosen: the first of the roster (8256D4F0).
     bool team_challenge=false;int teammate_slots=0;std::string team_name;std::vector<std::string> teammates;
-    // The chooser (the poster's state 30 = controls/pick_teammate in mode 1), host-owned: `picking` shows it, `picks` are the
-    // roster indices chosen so far, `pick_key` is an Apt key code to hand the movie this frame (UpdateInput). `picked` is
-    // the movie's answer: the roster index of Game.OnMenuSelect(menu, value, text) (value - 1), -1 none.
-    bool picking=false;std::vector<int> picks;std::uint32_t pick_key=0;int picked=-1;
-    // The chooser's highlight: Mission.SetTeammateMenuIndex(isMap, index), the 0-based teammate the menu stands on, which
-    // the control reports after every UpdateInput; -1: not reported since the last fill.
-    int menu_index=-1;
+    // The poster's menu "Start Challenge" / "Pick Teammates" (825EE890; not in Goofy vs Regular), and the row it stands on after a
+    // key (SignUpPoster.SetCICMenuOptionIndex); -1: not said since the last fill.
+    bool pick_teammates=false;int menu_option=-1;
+    // The chooser (the poster's state 30 = controls/pick_teammate in mode 1): `picking` shows it, `picks` are the places in
+    // `teammates` chosen so far (the movie's Game.OnMenuSelect adds one), `pick_key` is an Apt key code to hand the movie this
+    // frame (UpdateInput), for the poster's menu too.
+    bool picking=false;std::vector<int> picks;std::uint32_t pick_key=0;
     // ChallengeObjectivesScreen: which goals of both lists are done, and whether the challenge is replayed from the map to kill it.
     std::vector<bool> done,killed_done;bool kill_replay=false;
 };
@@ -52,6 +50,7 @@ public:
     // The Apt key table (CrossbarTables::apt_keys): the poster's controls compare UpdateInput's key with the globals
     // AptUp / AptDown / AptNext (controls/menu_picker, the teammate chooser's menu).
     void set_apt_keys(std::map<std::string,std::uint32_t,std::less<>> keys);
+    std::function<void(const std::string&)> sound_sink; // the poster's Audio.PlaySound (its menus' up, down and A)
     AptPlayer* poster_player() const;
     AptPlayer* overlay_player() const;
 private:

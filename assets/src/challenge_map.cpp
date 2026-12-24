@@ -44,6 +44,17 @@ enum MapState {
 
 AptValue array(std::vector<AptValue> items) { return AptValue::of(AptScript::make_array(std::move(items))); }
 
+// The rows of a selected challenge or location (count 82648908, texts 82648468): it can only start with enough teammates.
+std::vector<std::string> detail_rows(const ChallengeMapModel& model, const ChallengeMapModel::Item* item) {
+    std::vector<std::string> rows;
+    if (!item || item->mission_id.empty()) return rows;
+    const bool starts = item->can_sign_up && model.teammates.size() >= static_cast<std::size_t>(std::max(0, item->teammate_slots));
+    if (starts) rows.push_back(item->sign_up_label);
+    if (item->can_travel) rows.push_back("ID_COMMON_TELEPORT");
+    if (starts && item->pick_teammates) rows.push_back("ID_COMMON_PICK_TEAMMATES");
+    return rows;
+}
+
 } // namespace
 
 std::string challenge_map_location_image(const AttribDatabase& db, std::string_view record) {
@@ -68,8 +79,8 @@ void ChallengeMapScreen::open() {
     if (screen_) return;
     events_.push_back("ScreenManager.OpenScreen map/challengemap.swf");
     closing_ = destroy_pending_ = intro_complete_ = legend_ = details_ = false;
-    provider_ready_=false;parent_listings_.clear();
-    model_.teleport_request.clear();model_.signup_request=false;
+    provider_ready_=picking_=false;parent_listings_.clear();
+    model_.teleport_request.clear();model_.signup_request=false;model_.replay=-1;
     clock_ = 0.0;
     images_.clear();
     next_image_index_ = 0;
@@ -106,6 +117,15 @@ void ChallengeMapScreen::set_screen_state(int state) {
     screen_->call_method(screen_class_, "SetState", args); // SetScreenState (0x5d5): Class.SetState(state)
 }
 
+void ChallengeMapScreen::update_input(const char* name) {
+    // ScreenManager.UpdateInput (0x60c): Class.UpdateInput(keycode, controller) with the Apt key codes.
+    if (!tables_ || screen_class_.is_undefined()) return;
+    const auto key = tables_->apt_keys.find(name);
+    if (key == tables_->apt_keys.end()) return;
+    const AptValue args[2] = {AptValue::of(static_cast<double>(key->second)), AptValue::of(0)};
+    screen_->call_method(screen_class_, "UpdateInput", args);
+}
+
 bool ChallengeMapScreen::input(FeInput input) {
     if (!ready()) return false;
     auto refresh = [&] {
@@ -128,13 +148,20 @@ bool ChallengeMapScreen::input(FeInput input) {
             model_.items=row.children;model_.selected=0;model_.sub_listing=true;model_.stuff_title=row.text;refresh();return false;
         }
         if(const auto& item=model_.items[static_cast<std::size_t>(model_.selected)];item.selectable&&!item.mission_id.empty()){
-            if(details_){
-                if(!item.can_travel)return false;
-                int option=0;if(auto* picker=screen_->root().find("mcChallengeInfo.mMenuPicker"))option=static_cast<int>(screen_->call_method(AptValue::of(picker),"GetValue",{}).to_number());
-                model_.signup_request=item.can_sign_up&&option==1;model_.teleport_request=item.mission_id;
+            if(picking_){
+                update_input("AptNext"); // the control's Game.OnMenuSelect takes the highlighted teammate
+                if(picks_.size()>=static_cast<std::size_t>(item.teammate_slots)){ // every place is filled: the details again, with these names
+                    picking_=false;model_.team_picks=picks_;model_.team_pick_id=item.mission_id;set_screen_state(show_cic);}
+            }
+            else if(details_){
+                const auto rows=detail_rows(model_,&item);if(rows.empty())return false;
+                double option=0;if(auto* picker=screen_->root().find("mcChallengeInfo.mMenuPicker"))option=screen_->call_method(AptValue::of(picker),"GetValue",{}).to_number();
+                const auto& row=rows[option>0?std::min(static_cast<std::size_t>(option),rows.size()-1):0];
+                if(row=="ID_COMMON_PICK_TEAMMATES"){picking_=true;picks_.clear();set_screen_state(show_teammate_select);return false;}
+                model_.signup_request=row!="ID_COMMON_TELEPORT";model_.replay=-1;model_.teleport_request=item.mission_id;
                 events_.push_back(std::string(model_.signup_request?"mission signup ":"mission teleport ")+item.mission_id);
             }
-            else {details_=true;set_screen_state(show_cic);set_screen_state(refresh_button_help);}
+            else {details_=true;model_.team_picks.clear();model_.team_pick_id.clear();set_screen_state(show_cic);set_screen_state(refresh_button_help);} // (8256D4F0: the choice starts over)
         }
         return false;
     case FeInput::back:
@@ -145,17 +172,22 @@ bool ChallengeMapScreen::input(FeInput input) {
             return false;
         }
         sounds_.push_back(sound_hash(sound_back));
+        if(picking_){ // the last pick is taken back (the control looks at the count after any key); without one the details are back
+            if(picks_.empty()){picking_=false;set_screen_state(show_cic);}
+            else{picks_.pop_back();update_input("AptPrevious");}
+            return false;
+        }
         if(details_){details_=false;refresh();return false;}
         if (model_.sub_listing) { if(!parent_listings_.empty()){auto parent=std::move(parent_listings_.back());parent_listings_.pop_back();model_.items=std::move(parent.items);model_.selected=parent.selected;}model_.sub_listing=!parent_listings_.empty();refresh();return false; } // sub_82CE2610 pops the listing
         return true;                                                                     // sub_82CE1898 + FE pop
     case FeInput::legend:
-        if (!legend_) { set_screen_state(show_legend); legend_ = true; sounds_.push_back(sound_hash(sound_legend)); }
+        if (!legend_ && !picking_) { set_screen_state(show_legend); legend_ = true; sounds_.push_back(sound_hash(sound_legend)); }
         return false;
     case FeInput::option:
-        if (!legend_) set_screen_state(update_cic_difficulty);
+        if (!legend_ && !picking_) set_screen_state(update_cic_difficulty);
         return false;
     case FeInput::tab_next: case FeInput::tab_previous: { // sub_8262A680
-        if (legend_) return false;
+        if (legend_ || picking_) return false;
         const int count = static_cast<int>(model_.super_categories.size());
         const int next = model_.super_category + (input == FeInput::tab_next ? 1 : -1);
         if (next >= 0 && next < count) {
@@ -169,12 +201,8 @@ bool ChallengeMapScreen::input(FeInput input) {
         return false;
     }
     case FeInput::up: case FeInput::down: {
-        if (legend_ || !tables_ || screen_class_.is_undefined()) return false;
-        // ScreenManager.UpdateInput (0x60c): Class.UpdateInput(keycode, controller) with the Apt key codes.
-        const auto key = tables_->apt_keys.find(input == FeInput::up ? "AptUp" : "AptDown");
-        if (key == tables_->apt_keys.end()) return false;
-        const AptValue args[2] = {AptValue::of(static_cast<double>(key->second)), AptValue::of(0)};
-        screen_->call_method(screen_class_, "UpdateInput", args);
+        if (legend_) return false;
+        update_input(input == FeInput::up ? "AptUp" : "AptDown");
         // Same rule as when the screen opens/refreshes: the helper box exists only while the highlighted row has helper text
         // (a category header with none keeps the box hidden instead of showing an empty one).
         if(!details_)set_screen_state(model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()&&!model_.items[static_cast<std::size_t>(model_.selected)].helper.empty()?show_helper_text:hide_info_component);
@@ -313,17 +341,19 @@ AptValue ChallengeMapScreen::invoke(const AptValue& object, std::string_view met
             const int slots=item?item->teammate_slots:0;
             if(method=="ShowCareerTeammates")return AptValue::of(slots>0&&!model_.teammates.empty());
             return AptValue::of(slots<=0||model_.teammates.size()>=static_cast<std::size_t>(slots));}
-        if(method=="GetTeammateSelectionIndex")return AptValue::of(0);
+        if(method=="GetTeammateSelectionIndex")return AptValue::of(static_cast<int>(picking_?picks_.size():0));
         if(method=="SetTeammateMenuIndex")return AptValue{};
     }
     if(path=="_global.TeammateSelect"){ // [count, name ...]; 1 or 2 slots; the team's name
         const auto* item=model_.selected>=0&&static_cast<std::size_t>(model_.selected)<model_.items.size()?&model_.items[static_cast<std::size_t>(model_.selected)]:nullptr;
         const std::size_t slots=static_cast<std::size_t>(std::clamp(item?item->teammate_slots:0,0,2));
         if(method=="GetSelectedTeammates"||method=="GetAvailableTeammates"){
-            const std::size_t count=method=="GetSelectedTeammates"?(std::min)(model_.teammates.size(),slots):model_.teammates.size();
-            std::vector<AptValue> items{AptValue::of(static_cast<int>(count))};
-            for(std::size_t i=0;i<count;++i)items.push_back(AptValue::of(model_.teammates[i]));
-            return AptValue::of(AptScript::make_array(std::move(items)));}
+            std::vector<AptValue> items;const auto add=[&](std::size_t place){if(place<model_.teammates.size())items.push_back(AptValue::of(model_.teammates[place]));};
+            const bool selected=method=="GetSelectedTeammates",chosen=picking_||(item&&!item->mission_id.empty()&&model_.team_pick_id==item->mission_id);
+            if(selected&&chosen)for(const int pick:picking_?picks_:model_.team_picks)add(static_cast<std::size_t>(pick));
+            else for(std::size_t i=0;i<(selected?slots:model_.teammates.size());++i)add(i); // (nobody chosen: the first of the roster)
+            items.insert(items.begin(),AptValue::of(static_cast<int>(items.size())));
+            return array(std::move(items));}
         if(method=="GetNumTeammatesForChallenge")return AptValue::of(static_cast<int>((std::max)(std::size_t{1},slots)));
         if(method=="GetTeamName")return AptValue::of(model_.team_name);
     }
@@ -370,8 +400,11 @@ AptValue ChallengeMapScreen::fe_challenge_map(std::string_view method, std::span
         const auto* rows=selected_item?&(arg(1).to_boolean()?selected_item->killed_objectives:selected_item->objectives):nullptr; // (index, killed)
         return AptValue::of(rows&&index>=0&&static_cast<std::size_t>(index)<rows->size()?utf8((*rows)[static_cast<std::size_t>(index)]):std::string{});
     }
-    if(method=="GetChallengeComponentNumOptions")return AptValue::of(selected_item&&selected_item->can_travel&&!selected_item->mission_id.empty()?(selected_item->can_sign_up?2:1):0);
-    if(method=="GetChallengeComponentOption")return AptValue::of(arg(0).to_number()==1?"ID_COMMON_SIGNUP":"ID_COMMON_TELEPORT");
+    if(method=="GetChallengeComponentNumOptions")return AptValue::of(static_cast<int>(detail_rows(m,selected_item).size()));
+    if(method=="GetChallengeComponentOption"){
+        const auto rows=detail_rows(m,selected_item);const auto row=static_cast<std::size_t>(std::max(0.,arg(0).to_number()));
+        return AptValue::of(row<rows.size()?rows[row]:std::string{});
+    }
     if (method == "GetStuffMenuItems") { // sub_8262E040
         std::vector<AptValue> text, header, icon, second;
         for (const auto& item : m.items) {
@@ -402,7 +435,7 @@ AptValue ChallengeMapScreen::fe_challenge_map(std::string_view method, std::span
     if (method == "GetCursorCoordinates") // sub_8262E6A8: truncated to int
         return array({AptValue::of(static_cast<double>(static_cast<int>(m.cursor[0]))), AptValue::of(static_cast<double>(static_cast<int>(m.cursor[1])))});
     if (method == "IsSelectAvailable") // sub_8262E778
-        return AptValue::of(selected_item&&selected_item->selectable&&(!details_||selected_item->can_travel));
+        return AptValue::of(selected_item&&selected_item->selectable&&(!details_||!detail_rows(m,selected_item).empty()));
     // 8264BB10: the current node's row (vt+0x2C) -> HasHelper (node vt+0x34 82D0D5A8 -> handler 826485A0: true only for map_filter
     // / map_listing rows) -> GetHelper (82D0D5D8 -> 82648608: helper field 5FBB2C3F59FC6F1A), else "#". Challenge and location
     // rows have no helper (Item::helper empty).
@@ -450,7 +483,14 @@ AptValue ChallengeMapScreen::game(std::string_view method, std::span<const AptVa
         refresh_map_cursor();set_screen_state(update_cursor); // 826477D8 -> RefreshMapIcons 82649CD8 -> SetScreenState(110)
         return {};
     }
-    if (method == "OnMenuGetItemEnabled") return AptValue::of(true);
+    // The teammate chooser's rows: 0 the team's name, then the roster. Neither the first nor one already taken can be chosen (82646D18).
+    if (method == "OnMenuGetItemEnabled" || (method == "OnMenuSelect" && picking_)) {
+        const int teammate = static_cast<int>(arg(1).to_number()) - 1;
+        const bool free = !picking_ || (teammate >= 0 && static_cast<std::size_t>(teammate) < model_.teammates.size() && std::find(picks_.begin(), picks_.end(), teammate) == picks_.end());
+        if (method == "OnMenuGetItemEnabled") return AptValue::of(free);
+        if (free) picks_.push_back(teammate);
+        return {};
+    }
     events_.push_back("Game." + std::string(method));
     return {};
 }
@@ -511,10 +551,10 @@ bool PauseFrontEnd::push_overlay(std::string_view row) {
 
 bool PauseFrontEnd::push_crossbar_popup(std::string_view row) {
     const auto found = screens_.find(row);
-    if (found == screens_.end() || !found->second || state_ != State::crossbar) return false;
+    if (found == screens_.end() || !found->second || (state_ != State::crossbar && state_ != State::challenge_map)) return false;
     crossbar_popup_ = found->second;
     crossbar_popup_->open();
-    events.push_back("FE popup " + std::string(row) + " (over the crossbar)");
+    events.push_back("FE popup " + std::string(row) + (state_ == State::crossbar ? " (over the crossbar)" : " (over the Challenge Map)"));
     return true;
 }
 
@@ -526,6 +566,7 @@ bool PauseFrontEnd::open_screen_over_set(std::string_view row) {
 }
 
 void PauseFrontEnd::toggle() {
+    if (crossbar_popup_ && !crossbar_.closing()) { crossbar_popup_->close(); crossbar_popup_ = nullptr; } // a host-driven close takes the popup with it
     switch (state_) {
     case State::screen:
         if (current_) current_->close();
@@ -545,7 +586,6 @@ void PauseFrontEnd::toggle() {
         break;
     case State::crossbar:
         if (crossbar_.closing()) return;
-        if (crossbar_popup_) { crossbar_popup_->close(); crossbar_popup_ = nullptr; } // a host-driven close takes the popup with it
         crossbar_.close();
         state_ = State::closed;
         events.push_back("FE pop crossbar");
@@ -575,12 +615,12 @@ void PauseFrontEnd::toggle() {
 
 void PauseFrontEnd::input(FeInput input) {
     if (crossbar_popup_) { // the popup list takes the input before the state under it (push_crossbar_popup)
-        if (state_ != State::crossbar) crossbar_popup_ = nullptr;
+        if (state_ != State::crossbar && state_ != State::challenge_map) crossbar_popup_ = nullptr;
         else {
             if (crossbar_popup_->input(input)) {
                 crossbar_popup_->close();
                 crossbar_popup_ = nullptr;
-                events.push_back("FE popup closed (the crossbar is current again)");
+                events.push_back("FE popup closed (the screen under it is current again)");
             }
             return;
         }

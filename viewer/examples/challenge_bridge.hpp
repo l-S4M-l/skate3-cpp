@@ -751,8 +751,9 @@ public:
             const int type = completion_type ? completion_type(text(r, 0)) : 0;
             return challenge::Value{static_cast<float>(type == 1 ? 0 : type == 2 ? 1 : 2)};
         }
-        if (r.name == "Challenge.IsReplayingChallenge" || r.name == "ChallengeAsset.IsChallengeAssetLoadComplete")
-            return std::nullopt; // the natives' own answers with nothing there (false / true)
+        if (r.name == "Challenge.IsReplayingChallenge") return challenge::Value{host_.replay_type().has_value()};
+        if (r.name == "Progression.GetDesiredReplayType") return challenge::Value{static_cast<float>(host_.replay_type().value_or(0))};
+        if (r.name == "ChallengeAsset.IsChallengeAssetLoadComplete") return std::nullopt; // the native's own answer with nothing there (true)
         if (unanswered_.insert(r.name).second) std::cout << "CHALLENGE_HOST not answered: " << r.name << std::endl;
         return std::nullopt;
     }
