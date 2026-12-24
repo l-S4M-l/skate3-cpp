@@ -1449,7 +1449,7 @@ public:
             if(!pause_fe->active())pause_fe->hold_pause_blur(false);
             map_tutorial_->render(pause_vertices,pause_batches);
             for(const auto& cue:map_tutorial_->sounds)dispatch_sound(cue);map_tutorial_->sounds.clear();
-            for(const auto& r:map_tutorial_->requests)std::cout<<"MAP_TUTORIAL request "<<r<<" (narration not ported)"<<std::endl;map_tutorial_->requests.clear();
+            for(const auto& r:map_tutorial_->requests)std::cout<<"MAP_TUTORIAL request "<<r<<std::endl;map_tutorial_->requests.clear();
             if(map_tutorial_->outro_complete()||map_tutorial_seconds_>60.){ // (60 s: a safety net; the movie is ~1400 frames, ~22 s)
                 std::cout<<"MAP_TUTORIAL ended at frame "<<map_tutorial_->root_frame()<<" after "<<map_tutorial_seconds_<<" s"<<(map_tutorial_->outro_complete()?" (OutroComplete)":" (timeout)")<<std::endl;
                 for(const auto& m:map_tutorial_->missing())std::cout<<"MAP_TUTORIAL native not answered: "<<m<<std::endl;

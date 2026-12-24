@@ -464,7 +464,7 @@ AptValue KilledItScreen::invoke(const AptValue& object, std::string_view method,
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.ScreenManager" && method == "OutroComplete") { outro_complete_ = true; return {}; } // (map_tutorial: its end)
     if (object.text == "_global.ScreenManager") return {};
-    // ==== career story ==== map_tutorial's constructor: Progression.TriggerMapTutorialSpeech (the narration; body not traced)
+    // ==== career story ==== map_tutorial's constructor: Progression.TriggerMapTutorialSpeech (825B0F50: Reda's line 8536, said by the host)
     if (object.text == "_global.Progression") { requests.push_back("Progression." + std::string(method)); return {}; }
     if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.Audio" && method == "PlaySound") { if (!args.empty()) sounds.push_back(args[0].to_string()); return {}; }

@@ -13303,7 +13303,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             menu->set_cutscene(true);continue_tail=false;break;
                         }
                         if(*name=="mapt:"){ // ==== career story ==== ShowMapTutorial (Events type 68): the map tutorial screen
-                            if(menu->start_map_tutorial()){map_tutorial_wait=true;menu->set_cutscene(true);continue_tail=false;break;}
+                            if(menu->start_map_tutorial()){map_tutorial_wait=true;menu->set_cutscene(true);continue_tail=false;
+                                if(challenge_bridge)challenge_bridge->say(30,8536);break;} // TriggerMapTutorialSpeech 825B0F50: Reda
                             std::cout<<"MAP_TUTORIAL not shown: no tutorial_videos/map_tutorial movie"<<std::endl;continue;}
                         // the fe_movie record named by the event (data/db/skatercollections): FileName, volume
                         const auto record=retail_challenges->db->find("data/db/skatercollections","fe_movie",*name);
@@ -15294,7 +15295,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if (held) {
                 accumulator = 0.0;
 #if defined(SKATE3_HAS_CHALLENGE)
-                if(challenge_held||reel_shown)speak_challenge_lines(frame_seconds); // ==== career story ==== what a challenge says over the game it holds
+                if(challenge_bridge&&(challenge_held||reel_shown||map_tutorial_wait))speak_challenge_lines(frame_seconds); // ==== career story ==== what a challenge says over the game it holds, and Reda over the map tutorial
 #endif
             } else if (record_script && !record_dir && script_realtime) {
                 // --script-realtime: the script feeds the pad of each real-time fixed tick (as a player's pad would), so

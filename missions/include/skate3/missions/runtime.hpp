@@ -81,6 +81,8 @@ struct Mission {
     std::string central_complete, central_failed, central_return_to_area, central_team_indication;
     std::string audio_player_restart, audio_player_failed, audio_player_quit, audio_player_succeed, audio_player_won;
     std::uint32_t challenge_type=0xffffffffu;
+    bool lists_objectives=true; // challenge_global_data 4C807B9C7F6C6F47: "Challenge Objectives" is in the pause menu while it runs (8261F790)
+    bool called_out=false;      // C1FC992A38DB8136: the camera man calls the player over at its sign-up (8255C310); both run-time catalogue only
     std::vector<std::string> map_tags;
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;

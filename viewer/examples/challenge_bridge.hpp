@@ -130,6 +130,7 @@ public:
     void advance(std::uint64_t sim_ticks, float seconds, const GameplayTelemetry::Pad& pad = {}) {
         pad_ = pad;
         watch_accepts();
+        call_out();
         const std::uint64_t passed = ticks_known_ && sim_ticks > seen_ticks_ ? sim_ticks - seen_ticks_ : 0;
         seen_ticks_ = sim_ticks;
         ticks_known_ = true;
@@ -985,6 +986,13 @@ public:
     void rider_landed(int id) { rider_landed_.insert(id); contest_ridden_.insert(id); }
     int camera_skater() const { return camera_skater_; } // the skater the challenge's camera follows (0: the local player)
     struct MissionSpeech { int character{}, id{}, param{}, host{104}; }; // AudioSystem::PlayMissionSpeech requests, in call order (host: the challenge's HostCharacter)
+    void say(int character, int id) { speech_requests_.push_back({character, id, 0, 104}); } // a line of the game's own, no challenge's
+    // 8255C310: at the sign-up of a film or an Own the Spot the camera man calls the player over, once in a session.
+    void call_out() {
+        static std::set<std::string> called;
+        for (const auto* m : host_.nearby_signups())
+            if (m->called_out && called.insert(m->id).second) say(40, m->challenge_type == 9 ? 704 : 703);
+    }
     std::vector<MissionSpeech> take_speech_requests() {
         const auto lines = host_.take_presentation_speech();
         if (activity_)

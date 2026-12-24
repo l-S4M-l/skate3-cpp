@@ -800,7 +800,9 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   man's lines (character 40; parameter 1 = who hosts: camera man 1, Reda 2, Skate Coach 4) and the announcers' (35 Cuz /
   36 Cyrus; parameter 1 = the announcer, parameter 2 = bit `1 << (param - 1)` of the call's own parameter) as 2D voices
   at the Dialogue volume, the phrases of a sentence joined and brought to 48 kHz. Seen: the Maloof round start
-  `403_35_Start + 497_35_Silence_10 + 401_35_RoundStartMeh_rnd2`. NOT YET: sentences that need the leading pro's mask
+  `403_35_Start + 497_35_Silence_10 + 401_35_RoundStartMeh_rnd2`. At the sign-up of a film (line 703) or an Own the Spot (704) the
+  camera man calls the player over, once per challenge and session (8255C310, `challenge_global_data` C1FC992A38DB8136: not at the
+  story's own films such as film_univ_05). NOT YET: sentences that need the leading pro's mask
   (`aud_characteristics`) or the player's (parameter 4: the new-leader line 411), the main cast (EALayer3: the port has
   no decoder), living-world voices, the tuning gates (probability, repeat times), subtitles.
 
@@ -1658,7 +1660,7 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   ChallengeBridge::take_marker_spawn, once he stands there -> marker_step places it 3 marker steps later.
 * Map tutorial (RECOVERED): photo_univ_05 (First Thrasher Photo) -> Events type 68 ShowMapTutorial -> FE state 71 -> screen 99
   tutorial_videos/map_tutorial (no input, ~1395 frames, ends at ScreenManager.OutroComplete; Progression.TriggerMapTutorialSpeech
-  not ported). Port: "mapt:" in the story queue, PauseMenuHost::start_map_tutorial over the FE blur (dark), the game held.
+  825B0F50 = Reda's line 8536 of nis.big). Port: "mapt:" in the story queue, PauseMenuHost::start_map_tutorial over the FE blur (dark), the game held.
 * Second skater (RECOVERED): photo_univ_02's payout fires milestone_01_complete -> milestone_1: UnlockTeammate, the New Teammate
   screen, ActivateChallenge(photo_anyw_11) + SetAutoSignUp(photo_anyw_11) (Billboard Photo 1, an Anywhere team challenge) and a
   type 8 teleport. The port dropped the auto sign-up (no start locator); now it starts in place after the teleport, as from the
