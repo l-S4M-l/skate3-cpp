@@ -790,7 +790,8 @@ bool OptionsScreen::on_input(FeInput in) {
     const int row = row_at(selection_);
     switch (in) {
     case FeInput::back:
-        if (screen_ >= 2) { screen_ = 1; queue_state(1); return false; } // back to the top list (in game: screen 1)
+        play_sound("FE sound 0x4CC8B818");
+        if (screen_ >= 2 && !alone_) { screen_ = 1; queue_state(1); return false; } // back to the top list (in game: screen 1)
         return true; // exit path 0x8260D158: the settings already live in GameSettings
     case FeInput::left: case FeInput::right:
         if (row >= 0) {

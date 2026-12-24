@@ -12920,6 +12920,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             else if(moved)party_shot("end_popup_moved",15);
                         }else{ // OptionSelect 0x825F13F8: Exit Party Play asks (0xD5), Retry / Rematch ask (0xD9) when +61 is set
                             const auto picked=menu->end_option_for(*party_in);
+                            if(picked)menu->end_button_sound(*party_in);
                             const bool ask=picked&&(*picked==assets::EndMissionOption::ExitPartyPlay||
                                 ((*picked==assets::EndMissionOption::Rematch||*picked==assets::EndMissionOption::Retry)&&party_end_won));
                             if(ask&&menu->open_end_popup(*picked==assets::EndMissionOption::ExitPartyPlay?"ID_QUIT_GAME_MESSAGE_NO_DATA_LOSS":"ID_REMATCH_CONFIRM_MESSAGE")){
@@ -13393,7 +13394,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // ==== career story ==== a Retry of a won result asks first (EndChallengeOptions::OptionSelect 825F13F8; the magazine page
                         // 8264EA88: popup 0xD9); No leaves the result up
                         if(menu->end_popup_active()){if(menu->end_popup_input(*in).value_or(false)){menu->close_end_screens();choice=assets::EndMissionOption::Retry;}}
-                        else if(end_screen_lost||menu->end_option_for(*in)!=assets::EndMissionOption::Retry||!menu->open_end_popup("ID_REMATCH_CONFIRM_MESSAGE"))choice=menu->end_challenge_input(*in);}
+                        else{
+                            const auto picked=menu->end_option_for(*in);
+                            if(picked)menu->end_button_sound(*in);
+                            if(picked==assets::EndMissionOption::ChangeDifficulty)menu->open_difficulty();
+                            else if(end_screen_lost||picked!=assets::EndMissionOption::Retry||!menu->open_end_popup("ID_REMATCH_CONFIRM_MESSAGE"))choice=menu->end_challenge_input(*in);}}
                     if(choice){
                         std::cout<<"MISSION_END_SCREEN choice "<<assets::end_mission_option_text(*choice)<<'\n';
                         if(*choice==assets::EndMissionOption::Retry&&play_mode_changed()){ // (chosen on the lost screen: this attempt is the first in it)

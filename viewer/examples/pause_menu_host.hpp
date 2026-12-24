@@ -526,6 +526,11 @@ public:
         if(throwdown_results_active())return throwdown_results_->option_for(input);
         if(const auto* screen=open_end_screen())return screen->option_for(input);
         return std::nullopt;}
+    // FrontEndState_EndChallengeOptions::PlayCorrectButtonSound 825F11B0: an option is picked with its button's own sound (the photo
+    // picker and the magazine page are other states).
+    void end_button_sound(assets::FeInput input){
+        if(const auto* screen=open_end_screen();screen&&(screen==end_photo_.get()||screen==end_magazine_.get()))return;
+        queue_fe_sound(input==assets::FeInput::select?0xEA167A71u:input==assets::FeInput::back?0x4CC8B818u:0x55E36C95u);}
     // FrontEndState_EndChallengeOptions::OptionSelect 0x825F13F8 (R): Exit Party Play (16) always opens popup 0xD5 and Retry /
     // Rematch (1 / 2) popup 0xD9 when the state's +61 is set (OpenContinueRetryDialog's first argument, the graphs' "won"), both
     // WARNING / description / No, Yes (templates at 0x8302804C + 56 n); only Yes (1) runs the option (sub_825F1B08 / sub_825F1A08),

@@ -1866,6 +1866,12 @@ ends by itself, and with it the contest. No contest and no race shows the OWNED 
 **A Retry of a won result asks first**: popup 0xD9 (WARNING / ID_REMATCH_CONFIRM_MESSAGE / No, Yes), `OptionSelect` 825F13F8 and the magazine
 page's B (section 37). A lost one does not.
 
+**The end options' buttons.** Each option is picked with its button's sound (`PlayCorrectButtonSound` 825F11B0: A 0xEA167A71, B 0x4CC8B818,
+X 0x55E36C95), none for View Replay, Save Replay and an empty slot. X on a lost result is Change Difficulty (825F13F8 case 19): the Options page
+(FE 45) on Play Mode alone, over the result; B goes back to it. HOST: the port loads a district for one Play Mode, so a new one comes with the
+Retry (or with the end of the challenge), after a loading screen. A result or reward page is a front-end state of its own: Start opens no pause
+menu over it and Back no replay editor (825EB998).
+
 **Stands** (`ICEUserChannelFreeze::FireEvent` 8267F168). Tokens 1 and 3: the scene stands for the frames / 30 s (`dom_intro`, `dom_intro_01`,
 `Goofy_vs_Regular`: 1 s at 3.22 s and 6.07 s, `highlight_generic_killed`); 2: until it is ended; 4 / 5 the photos; 7: back to that time, each
 time it is reached (the celebrations, 11 to 27 s in).
