@@ -59,6 +59,7 @@
 #include "skate3/challenge/retail_catalog.hpp"
 #include "skate3/collision.hpp"
 #include "skate3/viewer/debug_viewer.hpp"
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <exception>
@@ -298,7 +299,20 @@ int main(int argc, char** argv) try {
         effects.reset_effect(challenge::Managers::OOB);
         const bool grain = std::abs(half - .5f) < .01f && effects.out_of_bounds() == 0.f;
         std::cout << "STATIC outside a boundary: " << (grain ? "ok" : "WRONG") << std::endl;
-        return ok && queue && scenes && grain ? 0 : 1;
+        // The camera man calls the player over at a film's sign-up, once; and the pause menu of a film lists its goals, a contest's does not.
+        const auto *film = catalog.find("film_univ_01"), *contest = catalog.find("street_univ_01"), *early = catalog.find("film_univ_05");
+        bool call = film && film->start && contest && early && film->called_out && !early->called_out && film->lists_objectives && early->lists_objectives && !contest->lists_objectives;
+        if (call) {
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, film->id, film->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.step({(*film->start)[12], (*film->start)[13], (*film->start)[14]}, 1);
+            bridge.advance(1, 0.f);
+            const auto lines = bridge.take_speech_requests();
+            bridge.advance(2, 0.f);
+            call = std::count_if(lines.begin(), lines.end(), [](const auto& line) { return line.character == 40 && line.id == 703; }) >= 1 && bridge.take_speech_requests().empty();
+        }
+        std::cout << "CAMERA MAN at a sign-up, goals in the pause menu: " << (call ? "ok" : "WRONG") << std::endl;
+        return ok && queue && scenes && grain && call ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

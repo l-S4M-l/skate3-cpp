@@ -1968,6 +1968,15 @@ jam ones 0x83025D78).
 leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
 without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.
 
+**The pause menu of a running challenge** is one of its own (the hub's selector 8261B1F0 takes mode 3 before the park test; vtable
+82303D2C): `ID_CROSSBAR_SINGLE_PLAYER_CHALLENGE_MODE_TITLE`, no Multiplayer tab, and Create / Learn / Options hold only the Replay Editor,
+the Trick Guide and Game Settings / Sign In. Its first list is made at every look (8261F790): Restart Challenge except in an Own the Spot
+(ChallengeType 9), Challenge Objectives when `challenge_global_data` 4C807B9C7F6C6F47 is set (films, photos, follow the leader, Hall of
+Meat, an Own the Lot's activities; not contests, races, Own the Spots, lessons, 1-Ups), Quit Challenge. Restart and Quit ask first (No / Yes over the menu:
+`ID_OPTIONS_MENU_RETRY_CHALLENGE`, `ID_QUIT_CHALLENGE_MESSAGE`). Challenge Objectives is FE state 70 (825EC7E8, only B: 8260AF60), the
+movie `challenge/challenge_objectives`: the displayed goals of the Owned and the Killed group with a tick at each one done, and the board
+sales of the tiers not yet earned; only the Kill It list when a killed challenge is replayed from the map to kill it.
+
 **Outside the boundary.** Off a contest round's `RoundBoundary` or a Hall of Meat's `ChallengeBoundary` the graph starts `Effects.StartEffect(OOB, 5)`:
 every tick (82D5BB80) the share of the time that is gone goes to the noise pass of the session marker's teleport (cMsgOutOfBoundaryAmount ->
 827A9C60 -> 827EDE58), so the picture sinks into static until the skater is back (`ResetEffect`) or the time is over.

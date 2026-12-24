@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/crossbar_menu.hpp"
 #include <algorithm>
 #include <set>
 
@@ -148,10 +149,27 @@ std::vector<std::u16string> MissionEntryScreen::visible_texts()const{
     return out;
 }
 std::vector<std::string> MissionEntryScreen::warnings()const{std::vector<std::string> out;for(auto* m:{overlay_.get(),poster_.get()}){out.insert(out.end(),m->player->warnings().begin(),m->player->warnings().end());out.insert(out.end(),m->missing.begin(),m->missing.end());}return out;}
+ChallengeObjectivesScreen::ChallengeObjectivesScreen(std::shared_ptr<const AptMovieContext> movie,const MissionEntryModel& model)
+    :RetailScreen(std::move(movie),"ChallengeObjectives",{"Mission"}),model_(model){rebuild_each_open_=true;} // (the movie's constructor reads the title)
+void ChallengeObjectivesScreen::on_open(){set_state(1);} // 825EC7E8: mState_UpdateObjectives
+bool ChallengeObjectivesScreen::on_input(FeInput in){
+    if(in!=FeInput::back)return false;
+    play_sound("FE sound 0x4CC8B818");return true;
 }
-
-
-
-
-
-
+std::optional<AptValue> ChallengeObjectivesScreen::native(std::string_view object,std::string_view method,std::span<const AptValue> args){
+    if(object=="FELanguage"&&method=="GetLocalizedFormatNumberString"&&!args.empty())return text(format_number(static_cast<std::int64_t>(args[0].to_number())));
+    if(object!="Mission")return std::nullopt;
+    if(method=="GetTitle")return AptValue::of(model_.title);
+    if(method=="GetCurrentChallengeObjectives"){ // 825BF358: [the Own it rows, the Kill it rows, both tiers' board sales], rows = [count, text, done, ...]
+        const auto rows=[](const std::vector<std::string>& texts,const std::vector<bool>& done){
+            std::vector<AptValue> out{AptValue::of(static_cast<int>(texts.size()))};
+            for(std::size_t i=0;i<texts.size();++i){out.push_back(AptValue::of(texts[i]));out.push_back(AptValue::of(i<done.size()&&done[i]));}
+            return array(std::move(out));};
+        return array({rows(model_.objectives,model_.done),rows(model_.killed_objectives,model_.killed_done),AptValue::of(static_cast<double>(model_.owned_reward)),AptValue::of(static_cast<double>(model_.killed_reward))});}
+    if(method=="IsCurrentChallengeKillable")return AptValue::of(model_.killable);
+    if(method=="IsCurrentChallengeOwned")return AptValue::of(model_.owned);
+    if(method=="IsCurrentChallengeKilled")return AptValue::of(model_.killed);
+    if(method=="IsCurrentChallengeOwnedReplay")return AptValue::of(model_.kill_replay?1:0); // the replay type: mReplayTypeOwned = 0
+    return std::nullopt;
+}
+}

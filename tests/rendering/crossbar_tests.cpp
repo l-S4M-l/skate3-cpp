@@ -9,6 +9,7 @@
 #include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/hud_leaderboard_contest.hpp"
 #include "skate3/assets/hud_timer.hpp"
+#include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/nis_overlay.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
@@ -150,6 +151,11 @@ void test_retail_flow() {
     require(career->tabs[0].items == std::vector<std::string>{"ChallengeMap", "MyCareerTeam", "SkateProfileOffline", "SkateWith",
                                                              "SkateFeed", "SoloFreeskate", "PartyPlay"},
             "TU3 Career > Main rows");
+    const auto* challenge = tables.mode("SINGLE_PLAYER_CHALLENGE");
+    require(challenge && challenge->tabs.size() == 4 && challenge->tabs[0].items == std::vector<std::string>{"ChallengeObjectives", "RestartChallenge", "QuitChallenge"} &&
+                challenge->tabs[1].items == std::vector<std::string>{"ReplayEditor"} && challenge->tabs[2].items == std::vector<std::string>{"TrickGuide"} &&
+                challenge->tabs[3].items == std::vector<std::string>{"GameSettings", "SignIn"},
+            "TU3's menu of a running career challenge");
 
     std::unique_ptr<AptLocalization> loc;
     if (std::filesystem::exists(ui / "english-global.bin"))
@@ -230,6 +236,55 @@ void test_retail_flow() {
     screen.update(1.0);
     require(!screen.is_open() && has("Game.OnScreenOutroComplete"), "CloseScreen -> outro -> OutroComplete -> DestroyScreen");
     require(!screen.blur().enabled && screen.blur().radius[0] == 0.f && screen.blur().tint[2] == 255, "FE blur runs back out after close");
+
+    // The pause menu of a running challenge, and its page of goals.
+    CrossbarMenuModel running(tables, loc.get(), "Career");
+    const auto rows = [&] {
+        std::vector<std::string> names;
+        for (int i = 0; i < running.num_options(0); ++i, running.move_option(1)) names.push_back(running.current_item()->name);
+        return names;
+    };
+    running.set_challenge_active(true, false, false);
+    require(running.num_menus() == 4 && rows() == std::vector<std::string>{"QuitChallenge"}, "an Own the Spot can only be quit");
+    running.set_challenge_active(true);
+    require(rows() == std::vector<std::string>{"RestartChallenge", "ChallengeObjectives", "QuitChallenge"}, "a film's rows");
+    MissionEntryModel goals;
+    goals.title = "The title";
+    goals.objectives = {"First", "Second"};
+    goals.done = {true, false};
+    goals.killed_objectives = {"Third"};
+    goals.killed_done = {false};
+    goals.killable = true;
+    goals.owned_reward = 5000;
+    ChallengeObjectivesScreen page(movie(authored, "source/screens/challenge/challenge_objectives", textures, fonts, loc.get(), cache), goals);
+    page.keys.codes = tables.apt_keys;
+    CrossbarScreen hub({core, nullptr}, running);
+    PauseFrontEnd pause(hub, nullptr);
+    pause.add_screen("ChallengeObjectives", &page);
+    const auto run = [&](double seconds) { for (double t = 0; t < seconds; t += 1. / 60.) pause.update(1. / 60.); };
+    pause.toggle();
+    run(2.);
+    pause.input(FeInput::select);
+    require(pause.take_challenge_action() == "RestartChallenge" && pause.in_crossbar(), "Restart Challenge asks first");
+    pause.input(FeInput::down);
+    pause.input(FeInput::select);
+    run(2.);
+    const auto clip = [&](const std::string& path) { return page.player()->root().find("mContent.mChallengeInfo.mObjectives." + path); };
+    const auto* first = clip("mOwnedObjectives.mObjective0");
+    const auto* second = clip("mOwnedObjectives.mObjective1");
+    const auto* third = clip("mKilledObjectives.mObjective0");
+    require(page.ready() && first && second && third && first->visible() && second->visible() && third->visible() && !clip("mOwnedObjectives.mObjective2")->visible(), "both lists of goals");
+    require(clip("mOwnedObjectives.mObjective1.labelText")->text() == u"Second" && clip("mKilledObjectives.mObjective0.labelText")->text() == u"Third" &&
+                clip("mOwnedObjectives.mBoardtext.boardText")->text() == u"5,000",
+            "their texts and the board sales");
+    require(first->current_frame() != second->current_frame() && second->current_frame() == third->current_frame(), "a tick only at the goal that is done");
+    for (const auto& m : page.missing()) std::cout << "  the goals' page: native not answered: " << m << '\n';
+    require(page.missing().empty(), "the page's natives are answered");
+    pause.input(FeInput::select);
+    require(page.ready(), "A does nothing there");
+    pause.input(FeInput::back);
+    run(2.);
+    require(pause.in_crossbar() && !page.is_open() && hub.ready(), "B goes back to the pause menu");
 }
 // Career > Main > Challenge Map: the row pushes FE state 17 over the crossbar, the retail
 // challengemap.apt class code (and every control it uses) runs in the ActionScript runtime.

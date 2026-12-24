@@ -144,7 +144,6 @@ private:
     std::function<std::optional<missions::NativeValue>(std::string_view,const std::vector<missions::NativeValue>&)> native_host_;
     std::function<std::optional<std::map<std::string,double>>(std::uint64_t)> shared_vars_;
     bool marker_set_{};
-    bool objectives_view_{};
     bool evaluation_=true;
     MissionWorldView view_;
     std::vector<std::uint64_t> testers_;                                       // DMOs.AddDMOVolumeTester handles -> the prop's GUID
@@ -786,12 +785,24 @@ public:
         std::cout<<"MISSION_ENTRY accept "<<definition().id<<" (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;return true;}
     void map_signup(std::string_view id){if(freeplay_||!entries_.open(id))throw std::runtime_error("Map challenge has no source-backed signup in this mode");std::cout<<"MISSION_ENTRY map confirmation "<<id<<'\n';}
     bool modal()const{return entries_.state()==missions::EntryController::State::confirmation;}
-    // ==== career chain ==== Challenge Objectives (Career Challenge pause row): the running challenge's challenge_info (title, description,
-    // objectives) in the original challenge_signup poster, read only; A or B closes it. INFERRED stand-in for the retail
-    // challenge/challenge_objectives screen, which builds its panel around the same challenge_info control (its constants:
-    // mChallengeInfo, mState_UpdateObjectives, ID_COMMON_BACK). The game stays paused while it is open.
-    bool objectives_view_open()const{return objectives_view_;}
-    void open_objectives_view(){if(runtime_){objectives_view_=true;std::cout<<"MISSION_PAUSE Challenge Objectives "<<runtime_->mission().id<<std::endl;}}
+    // The pause menu's Challenge Objectives page: the running challenge's goals and which are done (825BF358: the displayed objectives of
+    // the Owned and the Killed group), how far the career has it, and both tiers' board sales.
+    assets::MissionEntryModel objectives_page()const{
+        assets::MissionEntryModel model;if(!runtime_)return model;
+        const auto& m=runtime_->mission();model.title=m.title;
+        const auto list=[&](std::size_t group,std::vector<std::string>& rows,std::vector<bool>& done){
+            const auto& goals=runtime_->group_objectives(group);
+            for(std::size_t place=0;place<goals.size();++place)if(const auto index=goals[place];index<m.objectives.size()&&m.objectives[index].display_in_hud.value_or(true)){
+                rows.push_back(format_objective(runtime_->group_text(group,place),m.follow_max_distance_meters));
+                done.push_back(runtime_->group_status(group,place)==missions::ObjectiveStatus::complete);}};
+        list(0,model.objectives,model.done);
+        model.killable=!m.killed_it_groups.empty();if(model.killable)list(1,model.killed_objectives,model.killed_done);
+        model.killed=career_killed(m.id);model.owned=career_completed(m.id)&&!model.killed;model.kill_replay=kill_it_replay_;
+        if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);model.owned_reward=reward[0];model.killed_reward=reward[1];}
+        return model;
+    }
+    // The challenges whose sign-up the player stands at (none while one runs or a poster is up).
+    std::vector<const missions::Mission*> nearby_signups()const{return runtime_||modal()?std::vector<const missions::Mission*>{}:entries_.nearby();}
     // The game put the skater back at his start. With the retail graph that is no event of the challenge: the graph has its goals reset
     // when it restarts.
     void reset(){
@@ -811,7 +822,6 @@ public:
         // Synchronize the edge latch but consume this transition tick so the
         // held button cannot accept the newly opened poster on the next tick.
         if(suppress_actions)return true;
-        if(objectives_view_){if(accept||decline){objectives_view_=false;std::cout<<"MISSION_PAUSE Challenge Objectives closed"<<std::endl;}return true;}
         if(paused)return false;
         // HOST test hook (--mission-entry-input FRAME:force_objective / force_complete): TU3's debug ForceObjectiveComplete on the running
         // challenge; the completion then runs exactly as a predicate's would (presentation events, flow, career progression, end screen).
@@ -844,11 +854,6 @@ public:
     std::optional<std::array<float,16>> take_teleport_matrix(){return std::exchange(teleport_matrix_,std::nullopt);}
     void fill(assets::MissionEntryModel& model)const{
         model={};if(freeplay_)return;
-        if(objectives_view_&&runtime_){const auto& m=runtime_->mission();model.view=assets::MissionEntryModel::View::confirmation;
-            model.title=m.title;model.description=m.description;model.family=m.family;model.can_accept=false;
-            const auto& objective_rows=kill_it_replay_?m.killed_it_groups.front().objectives:m.owned_objectives;
-            for(auto index:objective_rows)if(index<m.objectives.size()&&!m.objectives[index].label_hint.empty())model.objectives.push_back(format_objective(m.objectives[index].label_hint,m.follow_max_distance_meters));
-            return;}
         const auto* selected=entries_.selected();
         if(!selected&&park_teleport_nearby_){model.view=assets::MissionEntryModel::View::nearby;model.title="ID_COMMON_TELEPORT";return;}
         if(runtime_)return;

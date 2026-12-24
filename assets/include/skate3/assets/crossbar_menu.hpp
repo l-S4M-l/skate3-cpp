@@ -71,8 +71,7 @@ struct CrossbarFacts {
     bool demo = false;               // GetIsDemo: hides the DLC panel
     // On Screen Help labels (GetSubOptionName 0x8261DE88 swaps ON -> OFF): settings +0x9F / +0xA1.
     bool trick_analyzer = false, manual_meter = false;
-    // HOST: in a running challenge, the SinglePlayer tab uses the mission pause rows.
-    bool challenge_active = false;
+    bool challenge_active = false; // a career challenge runs: the pause menu is the challenge's own (the hub's selector 8261B1F0)
 };
 
 class CrossbarMenuModel {
@@ -81,7 +80,8 @@ public:
     const CrossbarMode& mode() const { return *mode_; }
     // Another crossbar mode's tabs (Career <-> FreePlay); false when the tables have no such mode.
     bool set_mode(std::string_view key);
-    void set_challenge_active(bool active);
+    // restart: false in an Own the Spot (ChallengeType 9); objectives: Mission::lists_objectives.
+    void set_challenge_active(bool active, bool restart = true, bool objectives = true);
 
     // GetNumMenus .. GetCurrentMenuLevel, as core_menu.apt uses them.
     int num_menus() const;
@@ -119,11 +119,11 @@ public:
 
 private:
     std::vector<const CrossbarItem*> rows(int menu) const;
-    std::vector<const CrossbarTab*> visible_tabs() const;
+    const CrossbarMode& shown() const; // mode(), or the running challenge's menu in its place
     const CrossbarTables* tables_;
     const AptLocalization* localization_;
     const CrossbarMode* mode_;
-    CrossbarItem challenge_objectives_item_, quit_challenge_item_;
+    bool restart_ = true, objectives_ = true;
     int menu_ = 0, level_ = 1, sub_option_ = 0;
     std::vector<int> option_;
 };

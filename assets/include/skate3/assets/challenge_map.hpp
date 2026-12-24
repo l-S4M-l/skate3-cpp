@@ -210,7 +210,7 @@ public:
     void hold_lit_blur(bool on) { crossbar_.hold_lit_blur(on); } // ==== challenge result ==== FeBlur flag B (LockForPresentation)
     bool take_resume_career_request(){const bool value=resume_career_;resume_career_=false;return value;}
     void request_resume_career(){resume_career_=true;} // test hook (SKATE3_SCENE_INPUT resume_career): as the ResumeCareer row
-    // ==== career chain ==== a Career Challenge crossbar row the player chose (RestartChallenge / QuitChallenge / ChallengeObjectives).
+    // ==== career chain ==== a running challenge's crossbar row the player chose, to be asked about first (RestartChallenge / QuitChallenge / ExitPartyPlay).
     std::string take_challenge_action(){return std::exchange(challenge_action_,{});}
     std::vector<std::string> events;   // FE state transitions, for diagnostics
     // A on a sub-option row (StartHub OnMenuSelect 0x8261E4A0, by the item's sub_option_kind); true closes the pause stack

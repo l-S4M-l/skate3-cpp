@@ -5510,6 +5510,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // ==== Party Play ==== the "#Party Play" pause rows' Yes (research/PARTY_PLAY.md section 13): "exit" leaves the party now, "restart"
         // sends the graph restartchallenge
         std::string party_pause_row;
+        std::string career_pause_row; // ==== career story ==== the same for a running challenge's "RestartChallenge" / "QuitChallenge"
         bool party_end_open=false;WORD party_buttons=0;
         // the end option waiting for its popup's Yes (0xD5 / 0xD9), and the end options' +61 (OpenContinueRetryDialog's "won")
         std::optional<assets::EndMissionOption> party_end_asked;bool party_end_won=false;int party_stick=0;std::uint64_t party_end_frame=0;
@@ -14509,7 +14510,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     menu_buttons|=menu_test_pad.buttons;
                     menu->pad_triggers={std::max(menu->pad_triggers[0],menu_test_pad.lt),std::max(menu->pad_triggers[1],menu_test_pad.rt)};}
                 menu->park_edit().trace_keys=!menu_inputs.empty(); // the editors' key-code trace for the controls tests
-                menu->set_challenge_active(mission_host&&mission_host->follow_active());
+                {const auto* running=mission_host?mission_host->active_mission():nullptr; // ==== career story ==== the running challenge's own pause menu
+                 menu->set_challenge_active(running!=nullptr,!running||running->challenge_type!=9,!running||running->lists_objectives);
+                 if(running&&menu->in_crossbar())menu->challenge_objectives_model()=mission_host->objectives_page();}
 #if defined(SKATE3_HAS_CHALLENGE)
                 menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f);
 #endif
@@ -14646,16 +14649,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(challenge_action=="ExitPartyPlay")menu->confirm_crossbar_row("ID_QUIT_GAME_MESSAGE_NO_DATA_LOSS",[&party_pause_row]{party_pause_row="exit";});
                     else if(challenge_action=="RestartChallenge")menu->confirm_crossbar_row("ID_OPTIONS_MENU_RETRY_CHALLENGE",[&party_pause_row]{party_pause_row="restart";});
                     std::cout<<"PARTY_PLAY pause row "<<challenge_action<<" (asks first)"<<std::endl;
-                }else if(!challenge_action.empty()&&mission_host){ // ==== career chain ==== Career Challenge rows
-                    if(challenge_action=="RestartChallenge"){ // global/restartchallenge -> restarted -> setup: the challenge again from its start
+                }else if(!challenge_action.empty()&&mission_host) // ==== career story ==== a running challenge's rows ask first too (0x8261C0E4, 0x8261C19C)
+                    menu->confirm_crossbar_row(challenge_action=="QuitChallenge"?"ID_QUIT_CHALLENGE_MESSAGE":"ID_OPTIONS_MENU_RETRY_CHALLENGE",[&career_pause_row,challenge_action]{career_pause_row=challenge_action;});
+                if(const auto row=std::exchange(career_pause_row,{});!row.empty()&&mission_host){
+                    if(row=="RestartChallenge"){ // global/restartchallenge -> restarted -> setup: the challenge again from its start
                         if(const auto* active=mission_host->active_mission()){const std::string id=active->id;mission_host->restart(id);}}
-                    else if(challenge_action=="QuitChallenge"){
 #if defined(SKATE3_HAS_CHALLENGE)
-                        if(challenge_bridge&&challenge_bridge->running())challenge_bridge->quit(); // ==== career story ==== global/abandonchallenge of the retail graph
-                        else
+                    else if(challenge_bridge&&challenge_bridge->running())challenge_bridge->quit(); // ==== career story ==== global/abandonchallenge of the retail graph
 #endif
-                        mission_host->quit();}
-                    else mission_host->open_objectives_view();
+                    else mission_host->quit();
                 }
 #endif
                 if(menu->take_resume_career_request()){
@@ -15213,7 +15215,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 raw_pad.pause=false;
                 menu_open=was_open||menu->active()||menu->freeskate_open();
 #if defined(SKATE3_HAS_MISSIONS)
-                menu_open=menu_open||mission_consumed||(mission_host&&(mission_host->modal()||mission_host->objectives_view_open()));
+                menu_open=menu_open||mission_consumed||(mission_host&&mission_host->modal());
 #endif
                 // ==== career story ==== AI.PinAI(LocalPlayerID) of the running challenge's retail graph (the countdown, the result): no player input
                 challenge_pinned=false;

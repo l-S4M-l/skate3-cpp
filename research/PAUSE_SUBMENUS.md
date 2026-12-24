@@ -280,7 +280,8 @@ the 49-entry table at 0x83027558 (row action jump table 0x8261BD24). Each row on
 | SkateWith / Call Skater (SinglePlayer) | yes | done (research/CALL_SKATER.md) |
 | SoloFreeskate, SoloFreeskateOptions, ResumeCareer (SinglePlayer) | yes | Free Play: excluded by the task (already implemented) |
 | PartyPlay (SinglePlayer, Career) | yes | done: the four setup pages; A takes you to the challenge's spot |
-| RestartChallenge, ExitPartyPlay (#Party Play mode) | yes | only exist inside party rounds (GM_PartyPlay challenges): challenge runtime |
+| RestartChallenge, ExitPartyPlay (#Party Play mode) | yes | done; both ask first |
+| ChallengeObjectives, RestartChallenge, QuitChallenge (first tab while a career challenge runs) | yes | done (CAREER_STORY.md section 54, "The pause menu of a running challenge") |
 | SkateFeed (SinglePlayer) | no | 0x8261C644 gates on the online check 0x825DF898 (popup 82) and opens the `skatefeed` web content |
 | OnlineChallengeMap, OnlineTeam (kind 5), SkateProfileOnline, Contacts (kind 1), XBLPartyInvite (kind 6), Leaderboards (Multiplayer) | no | online |
 | ReplayEditor (Create) | yes | done |
@@ -295,8 +296,7 @@ the 49-entry table at 0x83027558 (row action jump table 0x8261BD24). Each row on
 
 Rows in the type table but in no retail mode list: LoadParkFromFile, SaveParkToFile, ImportParkFromMaya, ExportParkToMaya and
 MapTutorial (untranslated `##` debug rows), ExitDemo / ReferDemoToFriend (demo build), UploadPark, ViewInvites,
-OnlineStartChallenge, SwitchTeam, HostOptions, TeamRanked_Cancel_Matchmaking, ReturnToLobby, SelectActivity (online), and
-ChallengeObjectives / QuitChallenge (added while a challenge runs: challenge runtime).
+OnlineStartChallenge, SwitchTeam, HostOptions, TeamRanked_Cancel_Matchmaking, ReturnToLobby, SelectActivity (online).
 
 Still missing inside the done rows (not menus): saved park / replay / photo screenshots, the party rounds and the park
 tutorial's challenge.

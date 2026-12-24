@@ -96,8 +96,8 @@ Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
   world stream (`viewer::map_available`), and enters the stream as the challenge's world (`--world dist_startpark_progression` ->
   `startpark_progression.park`, 251 pieces). The training-park tutorials use `dist_startpark_tutorialsignup` (256 pieces, 3 objects).
 * Career Challenge crossbar: Restart Challenge runs `global/restartchallenge` (the challenge again from its start locator); Quit
-  Challenge runs `global/abandonchallenge` (no pass, no end screen; the quit speech is not played). Challenge Objectives maps to the
-  retail `challenge/challenge_objectives` movie, which is not ported (logged).
+  Challenge runs `global/abandonchallenge` (no pass, no end screen; the quit speech is not played). Challenge Objectives opens the
+  retail `challenge/challenge_objectives` page. (Since 2026-12-23 the menu is TU3's own and both rows ask first: CAREER_STORY.md section 54.)
 
 ## 8. Verification (hidden, muted runs; scratch profile + career sidecar)
 
@@ -116,7 +116,7 @@ Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
 ## 9. Open items
 
 1. Park tutorials: `Terrain.Spawn` and the locator-based dropper checks need the DIST_StartPark global locators at run time.
-2. Challenge Objectives screen (`challenge/challenge_objectives`).
+2. (Done: the Challenge Objectives screen, CAREER_STORY.md section 54.)
 3. Speech playback (event 3), the callout's button rows (56/57), the unnamed event types, the NIS transitions.
 4. Real FailureObjectives (`40D40861DD9A6CC6`) for the 16 objectives that author them.
 5. Retail tutorials end in `show_results` (OwnedItHUD 3.5 s) rather than the film end screen; the host uses the film end screen.
@@ -144,7 +144,7 @@ Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
   `GetTutorialGesturesButtons` list ([count, gesture, button, connector] per item, FillTrickData) and the callout uses SetState(10);
   actions map to buttons from the editor input routing (research/park_editor/fe.md; INFERRED); stick actions (Pan, Elevate, Reset)
   are left out (gesture names not decoded); event 54 unresolved.
-* **Challenge Objectives** (pause row): the running challenge's challenge_info (title, description, objectives) in the original
+* **Challenge Objectives** (pause row; replaced by the original's page, CAREER_STORY.md section 54): the running challenge's challenge_info (title, description, objectives) in the original
   challenge_signup poster, read only, the game paused; A or B closes it. INFERRED stand-in for challenge/challenge_objectives (its
   constants show a panel around the same challenge_info control).
 * **FailureObjectives packed and run** (S3MIS020): attrib 40D40861DD9A6CC6 holds inline handlers {source, text slots}; 16 in the bundle.
@@ -172,8 +172,8 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
 * DIY Skate Park: the "New object" callout opens with a button row (state 10) but the button icon does not draw: the hudtutorial
   button item resolves only A / B images in button_item2 (`A_hud`, `B_hud`); the X / RB / LT names need the button art the retail
   native supplies (not traced). The row is laid out, the icon is missing.
-* Challenge Objectives: the poster shows the challenge title and its four objectives; its button help reads "B Decline" (the poster's
-  own decline row; the retail screen has ID_COMMON_BACK).
+* Challenge Objectives: (since 2026-12-24 the retail page, CAREER_STORY.md section 54) the poster showed the challenge title and its four
+  objectives; its button help read "B Decline".
 * Connect the Pipes: cull / lock / quarter-pipe spawn at its spawn point, once.
 
 ### 10.2 Third pass (2026-11-11 night)

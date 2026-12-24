@@ -664,7 +664,8 @@ public:
         });
     }
     std::string crossbar_mode()const{return crossbar_model->mode().key;} // carried to the next district's menu
-    void set_challenge_active(bool active){crossbar_model->set_challenge_active(active);}
+    void set_challenge_active(bool active,bool restart=true,bool objectives=true){crossbar_model->set_challenge_active(active,restart,objectives);}
+    assets::MissionEntryModel& challenge_objectives_model(){return challenge_objectives_model_;} // what its "Challenge Objectives" page shows
     // ==== Call Skater ==== the called skaters (recipes; a teammate is its characters_marquee name teammate_0N) shown as spawned;
     // the host reads skate_with_model().chosen / dismissed. The list is rebuilt each time the screen opens (build_call_skater_rows).
     assets::SpawnSkaterModel& skate_with_model(){return called_model_;}
@@ -1972,7 +1973,8 @@ private:
                 {"GameSettings","source/screens/options/options"},{"TrickGuide","source/screens/tricks/trickguide"},
                 {"MusicPlayer","source/screens/musicplayer/musicplayertest"},{"Extras","source/screens/main/extras"},
                 {"SkateProfileOffline","source/screens/profile/offline_skateProfile"},{"MyCareerTeam","source/screens/TeamSkater_Selection/team_management"},
-                {"ReplayEditor",replay_movie},{"EnterSkatePark","source/screens/skatepark/parksetup"}}){
+                {"ReplayEditor",replay_movie},{"EnterSkatePark","source/screens/skatepark/parksetup"},
+                {"ChallengeObjectives","source/screens/challenge/challenge_objectives"}}){
             const auto context=load_movie(movie);
             if(!context){std::cerr<<"Missing FE movie "<<movie<<" ("<<row<<")\n";continue;}
             try{
@@ -1990,6 +1992,7 @@ private:
                 else if(name=="Extras"){auto extras=std::make_unique<assets::ExtrasScreen>(context);extras_=extras.get();screen=std::move(extras);}
                 else if(name=="MyCareerTeam"){auto team=std::make_unique<assets::TeamManagementScreen>(context);team_=team.get();screen=std::move(team);}
                 else if(name=="ReplayEditor"){auto replay=std::make_unique<assets::ReplayEditorScreen>(context,replay_model_,skate_create);replay_screen_=replay.get();screen=std::move(replay);}
+                else if(name=="ChallengeObjectives")screen=std::make_unique<assets::ChallengeObjectivesScreen>(context,challenge_objectives_model_);
                 else screen=std::make_unique<assets::RetailScreen>(context,row,std::vector<std::string>{});
                 configure_screen(*screen);
                 submenus_.push_back(std::move(screen));
@@ -3097,6 +3100,7 @@ private:
         screen.regular_stance=!goofy_;
         screen.sound_sink=[this](const std::string& cue){native_sounds_.push_back(cue);}; // Audio.PlaySound -> dispatch_sound next frame
     }
+    assets::MissionEntryModel challenge_objectives_model_;
     assets::PhoneListModel phone_list_model_;
     std::unique_ptr<assets::PhoneListScreen> phone_list;
     float teleport_progress=0.f;
