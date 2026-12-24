@@ -221,5 +221,21 @@ int main(){try{
             std::cout<<"CALL_SKATER_ROUTE ok\n";
         }
     }
+    { // ==== My Parks ==== a question over the list (Delete): its answer gives the list back with the pad, and leaving the list leaves the menu
+        auto host=viewer::host::PauseMenuHost::load({});check(bool(host),"My Parks frontend unavailable");
+        const auto wait=[&]{for(int i=0;i<90;++i)host->update_for_test(.016);};
+        if(!host->has_park_popup()||!host->open_screen("CommonBrowser"))std::cout<<"MY_PARKS SKIP: no browser or popup movie\n";
+        else{
+            int answer=-1;wait();
+            host->show_park_popup("ID_MEMCARD_PROMPT_DELETE_SKATEPARK",{"ID_COMMON_NO","ID_COMMON_YES"},0,[&](int i){answer=i;});wait();
+            host->input(assets::FeInput::select);wait();
+            check(answer==0&&!host->in_crossbar(),"The answer did not give My Parks back");
+            host->input(assets::FeInput::back);wait();
+            check(host->in_crossbar(),"B did not leave My Parks for the pause menu");
+            host->input(assets::FeInput::back);wait();wait();
+            check(!host->active(),"My Parks stayed open under the question and keeps the game paused");
+            std::cout<<"MY_PARKS_QUESTION ok\n";
+        }
+    }
     std::cout<<"PASS original freeskate options host\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

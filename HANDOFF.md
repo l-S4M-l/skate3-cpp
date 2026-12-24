@@ -1,3 +1,12 @@
+MY PARKS LOCKED THE GAME AFTER A QUESTION (2026-12-24, branch `popup-over-menus` on top of main 6ed73f19, with the Community Edition's
+  `reel-replays`, where a player got stuck in skate.Reel; not merged, not pushed)
+- My Parks' questions (delete a park, load another one from inside a park) took the place of the list without closing it: after the answer the list
+  stayed open without the pad and kept the game paused. `show_park_popup` pushes the question over the screen now, and its answer gives the
+  screen back. The cheat code's message over Extras goes the same way, so it no longer opens Extras a second time.
+- Checked: ctest `freeskate_options_authored_ui` (a question over My Parks on the game's real movies, then B out of the list and the menu); it fails
+  on the old code.
+- NOT checked: with a pad in a running game.
+
 THE REPLAY EDITOR'S MISSING BUTTON SOUNDS (2026-12-24, branch `replay-a-sound`, with the Community Edition's of the same name; merged into cpp main,
   not pushed, in no playtest or release; user: "Add it" about A on the first screen, then "Add them all")
 - Silent before, with the game's sound now: A on the first screen, play, pause and the clip's end, play from the clip's end, Start (help) and B out

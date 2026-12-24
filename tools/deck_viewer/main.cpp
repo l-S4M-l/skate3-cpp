@@ -3622,9 +3622,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         assets::save_icon::set_central(true);assets::save_icon::notify_write();assets::save_icon::set_central(false);
                     }catch(const std::exception& e){std::cerr<<"CHEAT profile save failed: "<<e.what()<<'\n';}
                 }
-                // OpenPopup: one option, A closes it. TU3's popup sits over the Extras state and closing it shows Extras again; the
-                // port's FE stack has no overlay (the popup replaces the screen), so its choice reopens Extras.
-                host->show_park_popup(outcome.text,{outcome.option},0,[host](int){if(!host->open_screen("Extras"))std::cout<<"CHEAT Extras not reopened\n";},outcome.title);
+                // OpenPopup: one option, A closes it. The popup sits over the Extras state and closing it shows Extras again.
+                host->show_park_popup(outcome.text,{outcome.option},0,{},outcome.title);
             };
             if(menu&&arrival&&!arrival->open_screen.empty()&&!menu->open_screen(arrival->open_screen))std::cout<<"MENU no screen for row "<<arrival->open_screen<<'\n'; // ==== Create-A-Skater ==== back to Edit Skaters
             if(menu&&!open_menu_screen.empty()&&!menu->open_screen(open_menu_screen))std::cout<<"MENU no screen for row "<<open_menu_screen<<'\n';

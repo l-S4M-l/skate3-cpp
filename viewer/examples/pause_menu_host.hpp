@@ -593,11 +593,12 @@ public:
             park_popup_wait_ms_=wait.after_ms;park_popup_elapsed_=wait.elapsed;
             // ==== skate.Park editor ==== over the TU3 editor (FE state 53 / 55, or its quick menu) the popup is an overlay: the
             // editor's movie stays under it and is the current screen again after the choice, with no pause menu in between (TU3:
-            // StateManagerFrontEnd's popup list over the state, E+52 / S+52 = 1 until the callback). Elsewhere (Save Park, My Parks)
-            // it replaces the screen as before. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) it is TU3's
-            // popup over the crossbar state: the crossbar stays drawn under it and is current again after the choice.
+            // StateManagerFrontEnd's popup list over the state, E+52 / S+52 = 1 until the callback). So it is over every other screen (My
+            // Parks, Extras): replaced by the popup, one stayed open without the pad and held the game (2026-12-24). ==== Party Play ====
+            // over the crossbar (a "#Party Play" row's confirmation) it is TU3's popup over the crossbar state: the crossbar stays drawn
+            // under it and is current again after the choice.
             if(pause_fe->in_crossbar()&&pause_fe->push_crossbar_popup("ParkPopup")){}
-            else if(!((park_editor_on_top()||park_editor_under_overlay())&&pause_fe->push_overlay("ParkPopup")))pause_fe->open_screen("ParkPopup");
+            else if(!pause_fe->push_overlay("ParkPopup"))pause_fe->open_screen("ParkPopup"); // (no screen up: from play)
             std::cout<<"PARK_POPUP "<<description<<(wait.cancelable?" (B cancels)":"")<<'\n';
         });
     }
@@ -1169,7 +1170,7 @@ public:
     bool in_crossbar()const{return pause_fe->in_crossbar();}
     void open_spawn_picker(){pause_fe->open_spawn_picker();}
     void toggle() { pause_fe->toggle(); }
-    void update_for_test(double seconds){pause_fe->update(seconds);}
+    void update_for_test(double seconds){run_deferred();pause_fe->update(seconds);}
     void input(assets::FeInput key){pause_fe->input(key); }
     assets::MissionEntryModel& mission_entry_model(){return entry_model;}
     // An Apt key table code (CrossbarTables::apt_keys: AptUp, AptDown, AptNext ...); 0 when the table has no such key.
@@ -1191,7 +1192,7 @@ public:
     // are the FE input events the crossbar and challenge map states handle.
     void frame(DebugViewer& viewer, WORD buttons, double dt) {
         using assets::FeInput;
-        if(!deferred_.empty()){auto run=std::move(deferred_);deferred_.clear();for(auto& f:run)f();}
+        run_deferred();
         if(park_popup_elapsed_&&park_popup_&&pause_fe->current_screen()==park_popup_.get()){ // PopupWait::elapsed (the owner closes it)
             park_popup_wait_ms_-=dt*1000.0;
             if(park_popup_wait_ms_<=0.0){auto f=std::move(park_popup_elapsed_);park_popup_elapsed_=nullptr;f();}
@@ -2657,6 +2658,7 @@ private:
     bool catalog_is_park_=false;                          // the dropper catalogue holds the park worlds' (terrain + DMO) items
     bool lt_down=false,rt_down=false;                     // the triggers as the editor last saw them (LT 10 / 54, RT 7 / 51)
     std::vector<std::function<void()>> deferred_;         // run at the next frame (a popup chained from another popup's choice)
+    void run_deferred(){if(deferred_.empty())return;auto run=std::move(deferred_);deferred_.clear();for(auto& f:run)f();}
     int park_popups_queued_=0;                            // show_park_popup calls whose popup has not opened yet (open_object_dropper waits)
     double park_popup_wait_ms_=-1.0;                      // PopupWait::after_ms left while the popup is shown
     std::function<void()> park_popup_elapsed_;            // PopupWait::elapsed (cleared when the popup is chosen / cancelled)
