@@ -69,6 +69,8 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::string highlight_scene;                                    // the scene its replay plays (HighlightDefinition 928F9D693922D585 +16)
     std::vector<PresentationEvent> completion_events,failure_events;
     std::string label_args; };                                      // the numbers of its text ("800" for "Get {0:points} pts over the Gap"), between commas
+// The group a Challenge Map row stands in (its map_category record, 82644228): its place among the groups and the text id of its heading.
+struct MapCategory { int order{}; std::string heading; };
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
@@ -96,6 +98,7 @@ struct Mission {
     bool poster_goals=true;
     std::string own_line,kill_line;
     std::vector<std::string> map_tags;
+    MapCategory map_category; bool team_challenge{}, debug_only{}; // (run-time catalogue only)
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).
@@ -188,8 +191,10 @@ struct Mission {
 // ==== career story ==== a named place of the game world: one of a district's global locators (`scope` = its stream directory) or
 // of a missions.big group's own (`scope` = the group), lower case. Its position slots are where skater n of a request stands.
 struct Locator { std::string scope; bool global{}; std::array<float,16> matrix{}; std::vector<std::array<float,16>> slots; };
-struct MapFilter { std::string id,label,helper,source; };
-struct MapLocation { std::string id,title,description,locator; std::array<float,16> transform{}; };
+// One list of the Challenge Map. `headed`: headings even over a single group, on the Active and on the Completed tab. Without a `source` it is
+// the empty line under the team challenges.
+struct MapFilter { std::string id,label,helper,source; std::array<bool,2> headed{}; };
+struct MapLocation { std::string id,title,description,locator; std::array<float,16> transform{}; MapCategory category; };
 struct MapDistrict { std::string world,title,helper; std::vector<MapLocation> locations; };
 struct ProgressionOperation { std::string method,target; };
 // Observatory::tObservatoryTrigger (RECOVERED 82C1CA48; research/SAVE_CAREER.md 3.1): kind 2 = challenge ids[0] completed at any tier,
@@ -210,6 +215,7 @@ public:
     std::vector<Mission> missions;
     std::vector<MapLocation> locations;
     std::vector<MapFilter> map_filters;
+    std::string sort_order; // the letters in the order the map's rows are sorted by (ID_COMMON_SORTING_FORMAT); empty in a packed bundle
     std::string location_category_title;
     std::vector<MapDistrict> map_districts; // v8: Locations tab districts in the retail listing order
     std::vector<ProgressionOperation> career_start;

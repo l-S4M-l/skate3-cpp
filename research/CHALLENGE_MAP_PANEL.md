@@ -83,7 +83,28 @@ unresolved base-XEX / TU3 identity and signature warning still applies). IDA: th
 - Not ported (noted): the single-line "none" box truncation; textWidth of a multiline field is the box width in TU3 (the port
   keeps the widest line; nothing in the retail movies reads it for a multiline field except nucleus_tos' trace).
 
-## 5. Evidence
+## 5. The lists
+
+- R data: a tab's lists are the `map_listing` rows under `progression_active` / `progression_completed`, by their order 982BD1EAE2334504
+  (82D0E2B0): 100 `sp_team` "Team Challenges" (records with `Teams`, anywhere photos and films; they stand in their own lists too), 1000
+  an empty line (a `map_category`; only while the team list is not empty), 1200 1up, deathrace, film, followtheleader, gettingstarted,
+  hallofmeat, otl, ots, photo, pro, promotional, skateschool (its script always says no), street, training, 2600 vert. No S.K.A.T.E. list.
+  `progression_all` is for a debug switch. The packs' rows under Active / Completed ask for places: always empty. An empty list is left out:
+  followtheleader always is (every one of them is a pro's or a Getting Started one). otl asks for `GlobalData.DebugOnly == false`.
+- R a row's group = field 50D9293B818507EC (`map_category`) of the challenge's global data, the world or the place (82644228): order
+  1349BB6EC1D1E751, heading 465698DD3CC73CA2. 82647EA0 puts a heading above every group when the list has more than one, or always when
+  the listing's EAFE7F250C154184 is false (photo, pro, promotional, training; on the Active tab gettingstarted too).
+- R 82647B80 sorts by the group's order, then challenges never started, then the localized title. SortAsciiStringCompare 8290F0A8 compares
+  byte by byte the places in a text: `ID_COMMON_SORTING_FORMAT` ("AaBb...Zz0123456789^" with the accented letters after their own; set at
+  82D081D4), or a table in the code when there is none; what is not in it (a space too) comes last; a name that begins another is equal
+  to it (HOST: the shorter first).
+- R a heading cannot be chosen (826486F8); "(n)" behind a list's name does not count it (82D0D678); a list opens on its first row that
+  can (82D0D100); the movie's menu_picker passes over 'HEADER' rows by itself.
+- Port: `Builder::map_category`, `build_map` (retail_catalog.cpp), `MissionHost::populate_map`, `ChallengeMapScreen`. Before, the port had
+  15 lists in an order of its own (S.K.A.T.E. among them), no team list, no headings, and the rows in the catalogue's order. Checks:
+  `skate3_challenge_bridge_check <data> --props` ("CHALLENGE MAP's lists"), ctest `mission_entry_authored_ui`.
+
+## 6. Evidence
 
 - `skate3_challenge_map_panel_tests` (ctest `challenge_map_panel`, retail db.big + fedynamic.big): image names for Campus Entrance /
   Tanker / Kube read from db.big; the University helper wraps exactly like the user's retail Locations capture of 2026-10-28

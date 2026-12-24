@@ -332,8 +332,9 @@ public:
     void career_started(std::string_view id){if(retail_career_&&retail_career_->started)retail_career_->started(id);}
     // ==== career story ==== completed as Killed It (the stored tier; the packed career does not keep it)
     bool career_killed(std::string_view id)const{return retail_career_&&retail_career_->killed&&retail_career_->killed(id);}
+    bool career_fresh(std::string_view id)const{return !content_browser_&&retail_career_&&retail_career_->fresh&&retail_career_->fresh(id);}
     // Every challenge's standing in one string: another one, and the Challenge Map's rows are out of date.
-    std::string career_standing()const{std::string out;for(const auto& m:catalog_.missions)out+=static_cast<char>('0'+career_available(m.id)+2*career_completed(m.id)+4*career_killed(m.id));return out;}
+    std::string career_standing()const{std::string out;for(const auto& m:catalog_.missions)out+=static_cast<char>('0'+career_available(m.id)+2*career_completed(m.id)+4*career_killed(m.id)+8*career_fresh(m.id));return out;}
     // The Challenge Map asks how a finished challenge is to be played again (82648C28: one with a Kill It list, not a race).
     bool asks_replay(std::string_view id)const{const auto* m=catalog_.find(id);return m&&career_completed(id)&&m->challenge_type!=19&&!m->killed_it_groups.empty();}
     std::optional<int> replay_type()const{return runtime_?replay_:std::nullopt;} // Challenge.IsReplayingChallenge, Progression.GetDesiredReplayType
@@ -694,7 +695,27 @@ public:
             return std::u16string(out.begin(),out.end());
         };
         model.items.clear();model.super_categories={u"ID_MAP_FILTER_CHALLENGE_ACTIVE",u"ID_MAP_FILTER_CHALLENGE_COMPLETED",u"ID_MAP_FILTER_LOCATION"};model.listings.assign(3,{});model.super_category=0;
+        // The original's order (82647B80): by the rows' groups, never started ones first, then the titles by the place of their letters in the game's
+        // own sorting text (SortAsciiStringCompare 8290F0A8; one that is not in it comes last). A group has its heading above it when the list has
+        // several, or always shows them (82647EA0).
+        struct Row{const missions::MapCategory* group;bool old;std::string_view title;assets::ChallengeMapModel::Item item;};
+        const auto heading=[&](const std::string& value){assets::ChallengeMapModel::Item item;item.text=text(value);item.header=true;item.selectable=false;return item;};
+        const auto listed=[&](std::vector<Row> rows,bool headed){
+            const auto& letters=catalog_.sort_order;
+            const auto place=[&](char c){return letters.empty()?static_cast<std::size_t>(static_cast<unsigned char>(c)):letters.find(c);};
+            std::stable_sort(rows.begin(),rows.end(),[&](const Row& a,const Row& b){
+                if(a.group->order!=b.group->order)return a.group->order<b.group->order;
+                if(a.old!=b.old)return b.old;
+                return std::lexicographical_compare(a.title.begin(),a.title.end(),b.title.begin(),b.title.end(),[&](char x,char y){return place(x)<place(y);});});
+            headed=headed||std::any_of(rows.begin(),rows.end(),[&](const Row& row){return row.group->heading!=rows.front().group->heading;});
+            std::vector<assets::ChallengeMapModel::Item> out;const missions::MapCategory* group=nullptr;
+            for(auto& row:rows){
+                if(headed&&(!group||group->heading!=row.group->heading))out.push_back(heading(row.group->heading));
+                group=row.group;out.push_back(std::move(row.item));}
+            return out;};
         for(const auto& filter:catalog_.map_filters){
+            if(filter.source.empty()){for(auto& tab:model.listings)if(!tab.items.empty())tab.items.push_back(heading(filter.label));continue;}
+            std::vector<Row> rows,done_rows;
             assets::ChallengeMapModel::Item category;category.text=text(filter.label);category.helper=text(filter.helper);
             assets::ChallengeMapModel::Item done_category=category; // map_listing completed predicate: the career's completed challenges
             for(const auto& m:catalog_.missions){
@@ -711,18 +732,19 @@ public:
                 // ==== career story ==== the Kill It list, the standing and the row's icon (menu_picker SetIconState: owned / killed)
                 for(const auto& line:goal_rows(m,true))row.killed_objectives.push_back(text(line));
                 row.killable=killable(m);row.owned=!content_browser_&&career_completed(m.id);row.killed=!content_browser_&&career_killed(m.id);
-                const bool fresh=!content_browser_&&retail_career_&&retail_career_->fresh&&retail_career_->fresh(m.id);
+                const bool fresh=career_fresh(m.id);
                 if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";else if(fresh)row.icon="new"; // TU3 0x826481B8
                 if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);row.rewards_shown=true;row.owned_reward=reward[0];row.killed_reward=reward[1];}
                 if(m.start)row.map_offset=map_offset(m.start_district(),(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
-                (!content_browser_&&career_completed(m.id)?done_category:category).children.push_back(std::move(row));
+                (!content_browser_&&career_completed(m.id)?done_rows:rows).push_back({&m.map_category,!fresh,m.title,std::move(row)});
             }
+            category.children=listed(std::move(rows),filter.headed[0]);done_category.children=listed(std::move(done_rows),filter.headed[1]);
             if(!category.children.empty())model.listings[0].items.push_back(std::move(category));
             if(!done_category.children.empty())model.listings[1].items.push_back(std::move(done_category));
         }
         const auto lower=[](std::string v){for(auto& c:v)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return v;};
         for(const auto& d:catalog_.map_districts){ // retail listing order; destinations in another district need cross-district travel (not wired for locations yet)
-            assets::ChallengeMapModel::Item district;district.text=text(d.title);district.helper=text(d.helper);
+            assets::ChallengeMapModel::Item district;district.text=text(d.title);district.helper=text(d.helper);std::vector<Row> rows;
             // A location row has no helper text (HasHelper 826485A0: map_filter / map_listing only); its description and photo
             // show in the details panel (CIC, ChallengeMapScreen::location_image).
             for(const auto& location:d.locations){assets::ChallengeMapModel::Item row;row.mission_id=location.id;row.text=text(location.title);row.description=text(location.description);
@@ -730,8 +752,8 @@ public:
                 // A skate.Park row draws no map icon: the icon block is suppressed for IsSkatePark worlds (their rows show a park screenshot).
                 if(!location.id.starts_with("park:"))row.map_offset=map_offset(d.world,location.transform[12],location.transform[14]);
                 row.map_icon="teleport"; // fe_locations.Icon default
-                district.children.push_back(std::move(row));}
-            std::stable_sort(district.children.begin(),district.children.end(),[](const auto& a,const auto& b){return a.text<b.text;});
+                rows.push_back({&location.category,true,location.title,std::move(row)});}
+            district.children=listed(std::move(rows),false);
             if(!district.children.empty())model.listings[2].items.push_back(std::move(district));
         }
         // Original map_listing progression_active/completed predicates reject

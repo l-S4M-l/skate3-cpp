@@ -114,6 +114,17 @@ int main(){try{
     map_model.listings[0].items={category};map_model.items={category};map_model.selected=0;map_model.super_category=0;map->open();map_tick();
     map->input(assets::FeInput::select);map_tick();check(map_model.sub_listing&&map_model.items.size()==2,"Own the Spot category did not open its listing");
     map->input(assets::FeInput::back);map_tick();check(!map_model.sub_listing&&map_model.items.size()==1&&!map_model.items[0].children.empty(),"Back did not restore challenge category");
+    { // ==== career story ==== a list in two groups: it opens under the first heading, up and down pass over the second, "(n)" counts neither
+        const auto shows=[&](std::u16string_view wanted){bool found=false;const auto look=[&](const auto& self,const assets::AptInstance& clip)->void{if(!clip.visible())return;if(clip.is_text()&&clip.text().find(wanted)!=std::u16string::npos)found=true;clip.for_each_child([&](const assets::AptInstance& child){self(self,child);});};look(look,map->player()->root());return found;};
+        const auto press=[&](assets::FeInput in){map->input(in);map_tick();};
+        auto& rows=map_model.items[0].children;
+        for(const char16_t* group:{u"#Zed Group Two",u"#Zed Group One"}){assets::ChallengeMapModel::Item heading;heading.header=true;heading.selectable=false;heading.text=group;rows.insert(rows.begin()+(rows.size()==2),heading);}
+        map->close();map_tick();map->open();map_tick();check(shows(u"(2)")&&!shows(u"(4)"),"A list counts its headings");
+        press(assets::FeInput::select);check(map_model.items.size()==4&&map_model.selected==1&&shows(u"Zed Group One")&&shows(u"Zed Group Two"),"A list with headings does not open on its first row");
+        press(assets::FeInput::down);check(map_model.selected==3,"Down does not pass over a heading");
+        press(assets::FeInput::up);check(map_model.selected==1,"Up does not pass over a heading");
+        press(assets::FeInput::back);
+    }
     for(const auto& warning:screen->warnings())std::cout<<"ENTRY_UI "<<warning<<'\n';
     std::cout<<"PASS: original signup text layout; map listing/navigation/details/objectives/back/teleport; signup decline/reopen/outro\n";return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

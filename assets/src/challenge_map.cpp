@@ -150,7 +150,8 @@ bool ChallengeMapScreen::input(FeInput input) {
         if(legend_ || model_.selected<0 || static_cast<std::size_t>(model_.selected)>=model_.items.size())return false;
         if(!details_&&!model_.items[static_cast<std::size_t>(model_.selected)].children.empty()){
             const auto row=model_.items[static_cast<std::size_t>(model_.selected)];parent_listings_.push_back({model_.items,model_.selected});
-            model_.items=row.children;model_.selected=0;model_.sub_listing=true;model_.stuff_title=row.text;refresh();return false;
+            const auto first=std::find_if(row.children.begin(),row.children.end(),[](const auto& child){return child.selectable;}); // (82D0D100: not a heading)
+            model_.items=row.children;model_.selected=first==row.children.end()?0:static_cast<int>(first-row.children.begin());model_.sub_listing=true;model_.stuff_title=row.text;refresh();return false;
         }
         if(const auto& item=model_.items[static_cast<std::size_t>(model_.selected)];item.selectable&&!item.mission_id.empty()){
             if(picking_){
@@ -417,7 +418,8 @@ AptValue ChallengeMapScreen::fe_challenge_map(std::string_view method, std::span
             auto label=item.text;
             if(!item.children.empty()){
                 if(movie_->localization)if(auto translated=movie_->localization->find(utf8(label)))label=*translated;
-                text.push_back(AptValue::of(utf8(label)+" ("+std::to_string(item.children.size())+")"));
+                const auto rows=std::count_if(item.children.begin(),item.children.end(),[](const auto& child){return child.selectable;}); // 82D0D678
+                text.push_back(AptValue::of(utf8(label)+" ("+std::to_string(rows)+")"));
             }else text.push_back(AptValue::of(utf8(label)));
             header.push_back(AptValue::of(item.header));
             icon.push_back(AptValue::of(item.icon));

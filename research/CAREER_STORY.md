@@ -2199,7 +2199,7 @@ with a career that never was), `--rewards` (every challenge's payments against i
 * Order of evaluation (RECOVERED): ActivateAction 0x82C1BF50 puts the action at the list's HEAD; a payment evaluates the cash
   actions (0x82C1C498: kinds 4, 5) before the board sales are added, then the board-sales actions (0x82C1C2A0: kind 0).
 * `new` (ChallengeStatusData +96): 0x82C1D7D0 adds an offered challenge, 0x827CD038 takes it off when it is started (and its lot).
-  The Challenge Map's row icon is "new" for it (0x826481B8). NOT DONE: the row order 0x82647B80 (type order, new ones first, title).
+  The Challenge Map's row icon is "new" for it (0x826481B8), and it stands first in its group (CHALLENGE_MAP_PANEL.md 5).
 * Rewards, all 678 challenges with records: abandoned pays nothing; Owned pays block 0x047ED7FFBB024AB8 once; Owned -> Killed pays
   block 0x67699C4B88712759 once; Killed at once pays both; a replay pays nothing and an Owned replay leaves Killed. 0 wrong.
 * Progression natives: UnlockTier, UnlockTeammate, MilestoneEarned, Show101, ShowYesNoPopup, AllowDiscovery, career photos and now

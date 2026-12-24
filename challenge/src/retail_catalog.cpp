@@ -184,7 +184,7 @@ struct Keys {
                   visual_indicators = attrib_hash64("VisualIndicators"), start_location = attrib_hash64("StartLocation"),
                   ftl_distance = attrib_hash64("FTLMaxFollowDistance"), ftl_end_volume = attrib_hash64("FTLEndVolume"),
                   teleport_exit = attrib_hash64("TeleportExitLocation"), teleporter_trigger = attrib_hash64("TeleporterTrigger"),
-                  state_graph = attrib_hash64("StateGraph"), fe_location = attrib_hash64("location");
+                  state_graph = attrib_hash64("StateGraph"), fe_location = attrib_hash64("location"), teams = attrib_hash64("Teams"), debug_only = attrib_hash64("DebugOnly");
     static constexpr std::uint64_t objective_def = 0xE13D9C326E4D98D5ull, // tObjectiveDefinition: the completion predicate (Lua source) + two text slots
         hud_row_type = 0x2B245EC6D20A64AAull,                            // Int16, cChallengeObjective ctor: > 1 = fraction row
         activation_mode = 0xD7332063BE5CC0EBull,                         // eTriggerActivationMode
@@ -207,6 +207,8 @@ struct Keys {
         fe_world = 0x7565CD2A80E93A5Eull, fe_loc = 0x61422BD0D7AC4BF6ull, fe_title = 0x174B301910A902C9ull, fe_description = 0x6B0BD2BAE508B742ull,
         listing = 0xE0762EA3F90C9EEBull, listing_order = 0x982BD1EAE2334504ull, filter_source = 0x5604268225257009ull,
         filter_label = 0x6766EFD84D74F4F0ull, filter_helper = 0x5FBB2C3F59FC6F1Aull, category_title = 0x465698DD3CC73CA2ull,
+        category_order = 0x1349BB6EC1D1E751ull, map_category = 0x50D9293B818507ECull, // a row's group (ClassRefSpec_map_category)
+        listing_headings = 0xEAFE7F250C154184ull,                        // false: headings even over one group (82D0D728 -> 82647EA0)
         action_triggers = 0x40417FF1EFEFD7DBull, group_members = 0xEC1C213BBDBF1A68ull, graph_states = 0x3CB7BA2AFC9BDE42ull,
         state_handlers = 0x2CCC81EDC5EC2AAAull, handler_chunk = 0xC3CD4B4183274819ull;
 };
@@ -1254,6 +1256,11 @@ struct Builder {
         return {};
     }
     std::string world_text(int row, std::uint64_t key) const { return text_of(world_field(row, key)); }
+    missions::MapCategory map_category(const Model::Field& f, int scope) const {
+        if (!f || f.value->array) return {};
+        const int row = model.target(k.c_map_category, ref_key(*f.value, f.value->raw), f.owner, {}, scope);
+        return {static_cast<int>(number_of(model.field(row, Keys::category_order, scope)).value), text_of(model.field(row, Keys::category_title, scope))};
+    }
 
     MissionRow index_row(int row, int scope) {
         MissionRow out;
@@ -1709,6 +1716,9 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.decline_line = spoken(0x7FDD51505C384C8Eull);
     if (const auto f = model.field(g, k.map_tags, scope); f && f.value->array)
         for (const auto raw : f.value->array->items) m.map_tags.push_back(raw.size() >= 4 ? heap_string(f.value->heap, be32(raw, 0)) : std::string());
+    m.map_category = map_category(model.field(g, Keys::map_category, scope), scope);
+    m.team_challenge = number_of(model.field(g, k.teams, scope)).is_true();
+    m.debug_only = number_of(model.field(g, k.debug_only, scope)).is_true();
     {
         // 82D54110..44 fetches this field for GenerateLocationActivityBBox; 82BD2884..94 uses 40 when it is not positive
         const auto signup = number_of(model.field(g, Keys::signup_extent, scope));
@@ -2044,6 +2054,7 @@ struct World {
     std::string name, package_name, stream, start_locator, title;
     int package = -1;
     bool skate_park = false, parks_tab = false;
+    missions::MapCategory category;
     std::optional<std::array<float, 16>> start;
 };
 
@@ -2066,6 +2077,7 @@ std::map<std::string, World> build_worlds(const Builder& b) {
         w.start_locator = b.world_text(row, Keys::w_start);
         w.skate_park = number_of(b.world_field(row, Keys::w_is_park)).is_true();
         w.parks_tab = number_of(b.world_field(row, Keys::w_parks_tab)).is_true();
+        w.category = b.map_category(b.world_field(row, Keys::map_category), w.package);
         const std::string title = b.world_text(row, Keys::w_title);
         w.title = title.empty() ? std::string() : b.language.localized(title); // some world titles have no English string
         if (!w.stream.empty() && !w.start_locator.empty())
@@ -2123,7 +2135,8 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
         out.transform = arrival(*matches[0]);
         catalog.locations.push_back(std::move(out));
     }
-    // ---- the Challenge Map filters, in the menu's order (prepare_district.py:490)
+    // ---- the lists of the Active tab: the map_listing rows under progression_active by their order (82D0E2B0). The Completed tab has the
+    // same ones. (A pack's own rows there ask for places, which are never active or completed.)
     // the export's `localized` twin of a field value: the base strings for an ID_ value (the value itself when there is none)
     const auto export_localized = [&](const std::string& value) -> std::string {
         if (!value.starts_with("ID_")) return {};
@@ -2131,21 +2144,38 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
         return value;
     };
     {
-        std::unordered_map<std::string, int> by_name;
-        for (std::uint32_t r = 0; r < model.base_rows; ++r)
-            if (model.rows[r].c->class_key == k.c_map_filter) by_name[model.row_name(static_cast<int>(r))] = static_cast<int>(r);
-        static constexpr const char* order[] = {"ots", "training", "gettingstarted", "pro", "film", "photo", "deathrace", "1up", "followtheleader", "otl",
-                                                "street", "vert", "hallofmeat", "skate", "promotional"};
-        for (const char* name : order) {
-            const auto it = by_name.find(name);
-            if (it == by_name.end()) {
-                b.warn(std::string("Map filter missing: ") + name);
+        const auto under = [&](std::string_view tab) {
+            std::vector<std::pair<double, int>> rows;
+            for (std::uint32_t r = 0; r < model.base_rows; ++r)
+                if (const auto& c = *model.rows[r].c; c.class_key == k.c_map_listing && c.parent == attrib_hash64(tab))
+                    rows.emplace_back(number_of(model.own(static_cast<int>(r), Keys::listing_order)).value, static_cast<int>(r));
+            std::sort(rows.begin(), rows.end());
+            return rows;
+        };
+        const auto shown = [&](int listing) {
+            const auto f = model.own(listing, Keys::listing);
+            return f && !f.value->array ? typed_ref(*f.value, f.value->raw).value_or(TypedRef{}) : TypedRef{};
+        };
+        const auto headed = [&](int listing) {
+            const auto several = number_of(model.field(listing, Keys::listing_headings, -1));
+            return several.is_number() && !several.is_true();
+        };
+        const auto completed = under("progression_completed");
+        for (const auto& [order, listing] : under("progression_active")) {
+            const auto target = shown(listing);
+            const int row = model.target(target.cls, target.key, listing, {}, -1);
+            if (row < 0) {
+                b.warn("Map listing without its filter: " + model.row_name(listing));
                 continue;
             }
-            const int row = it->second;
+            const std::string name = model.row_name(row);
+            if (target.cls == k.c_map_category) { // the empty line
+                catalog.map_filters.push_back({name, text_of(model.field(row, Keys::category_title, -1)), {}, {}});
+                continue;
+            }
             const auto label_field = model.field(row, Keys::filter_label, -1);
             if (!is_text(label_field)) {
-                b.warn(std::string("Map filter has no retail label: ") + name);
+                b.warn("Map filter has no retail label: " + name);
                 continue;
             }
             missions::MapFilter filter;
@@ -2158,11 +2188,15 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
             if (filter.helper.empty()) filter.helper = b.language.localized(trim(helper), &unresolved);
             filter.source = b.objective_source(model.field(row, Keys::filter_source, -1));
             if (filter.source.empty()) {
-                b.warn(std::string("Map filter has no retail predicate: ") + name);
+                b.warn("Map filter has no retail predicate: " + name);
                 continue;
             }
+            filter.headed[0] = headed(listing);
+            for (const auto& [place, other] : completed)
+                if (shown(other).key == target.key) filter.headed[1] = headed(other);
             catalog.map_filters.push_back(std::move(filter));
         }
+        catalog.sort_order = b.language.any("ID_COMMON_SORTING_FORMAT").value_or(std::string()); // (82D081D4: LocalizerManager's sorting text)
     }
     // ---- the Locations tab title: the district's map_category (prepare_district.py:644)
     for (std::uint32_t r = 0; r < model.base_rows; ++r) {
@@ -2230,6 +2264,7 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
                 location.title = w->title;
                 location.locator = w->start_locator;
                 location.transform = *w->start;
+                location.category = w->category;
                 out.locations.push_back(std::move(location));
             }
             catalog.map_districts.push_back(std::move(out));

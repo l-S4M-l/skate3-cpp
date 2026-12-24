@@ -456,7 +456,38 @@ int main(int argc, char** argv) try {
                           lizard = "ID_COMMON_LIZARDKING";
         const bool sides = versus && names(true) == std::vector{lizard, cole, busenitz, kalis, koston} && names(false) == std::vector{koston, busenitz, cole, reynolds, lizard};
         std::cout << "GOOFY VS REGULAR's skaters: " << (sides ? "ok" : "WRONG") << std::endl;
-        return ok && queue && scenes && grain && call && goals && replays && lines_said && ups && sides ? 0 : 1;
+        // The Challenge Map: its lists in the original's order, the team challenges on top with an empty line under them, the rows in their groups
+        // and by name.
+        assets::ChallengeMapModel map;
+        posters.populate_map(map);
+        const auto plain = [](const std::u16string& text) { std::string out; for (const char16_t c : text) out += c < 128 ? static_cast<char>(c) : '?'; return out; };
+        const auto rows = [&](const std::vector<assets::ChallengeMapModel::Item>& items) { // a heading in brackets
+            std::vector<std::string> out;
+            for (const auto& item : items) out.push_back(item.header ? '[' + plain(item.text) + ']' : plain(item.text));
+            return out;
+        };
+        const auto lists_shown = rows(map.listings.at(0).items);
+        const auto list = [&](std::string_view name) {
+            for (const auto& tab : map.listings) for (const auto& item : tab.items) if (plain(item.text) == name) return rows(item.children);
+            return std::vector<std::string>();
+        };
+        const auto headings = [&](std::string_view name) { auto all = list(name); std::erase_if(all, [](const std::string& row) { return !row.starts_with('['); }); return all; };
+        const auto photos = list("Photo");
+        const auto easy = std::find(photos.begin(), photos.end(), "The Easy Spot");
+        const bool ordered = lists_shown == std::vector<std::string>{"Team Challenges", "[   ]", "1-Up", "Deathrace", "Film", "Getting Started", "Hall Of Meat", "Own The Lot", "Own The Spot", "Photo",
+                                                                     "Pros", "Team Promos", "Street Contests", "Training", "Tranny Contests"},
+                   grouped = headings("Team Challenges") == std::vector<std::string>{"[ID_PATH_NAME_PROMO_ADS]", "[ID_PATH_NAME_PROMO_BILLBOARDS]", "[ID_PATH_NAME_PROMO_FILM]", "[ID_PATH_NAME_RACE]", "[ID_PATH_NAME_STREET]",
+                                                                                     "[ID_PATH_NAME_VERT]"} &&
+                             headings("Street Contests").empty() && easy != photos.end() && easy + 1 != photos.end() && easy[1] == "TSM Cover";
+        if (!ordered || !grouped)
+            for (const auto& tab : map.listings)
+                for (const auto& item : tab.items) {
+                    std::cout << plain(item.text) << ':';
+                    for (const auto& row : rows(item.children)) std::cout << ' ' << row << ';';
+                    std::cout << '\n';
+                }
+        std::cout << "CHALLENGE MAP's lists: " << (ordered && grouped ? "ok" : ordered ? "WRONG (their rows)" : "WRONG (their order)") << std::endl;
+        return ok && queue && scenes && grain && call && goals && replays && lines_said && ups && sides && ordered && grouped ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
