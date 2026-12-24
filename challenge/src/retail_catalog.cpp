@@ -16,6 +16,8 @@
 #include "skate3/assets/apt_localization.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/fe_format.hpp"
+#include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/rx2_world.hpp"
 #include "skate3/assets/world_district.hpp"
 #include "skate3/io/long_path.hpp"
@@ -1801,6 +1803,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
                 // text slot 12, localized (export.py main: the export's strings; a DLC record: its package's first)
                 const std::string slot = heap_string(def.value->heap, be32(def.value->raw, 12));
                 o.label_hint = slot.empty() ? std::string() : language.mission_text(slot, model.package_of(def.owner));
+                o.label_args = heap_string(def.value->heap, be32(def.value->raw, 16));
             }
         }
         if (def) o.source_record = model.id(def.owner);
@@ -1980,6 +1983,18 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         m.lot_parent_key = ref_key(*parent.value, parent.value->raw);
     m.owned_point_requirement = owned_groups.empty() ? 0u : owned_groups.front().points;
     for (const auto& group : killed_it_groups) m.killed_it_groups.push_back({group.members, group.points});
+    m.poster_goals = number_of(model.field(g, 0x858D73CD6085C8ECull, scope)).is_true();
+    if (m.challenge_type == 19) { // a race: "Win the Race", "Win The Race In Under 1:05.00"
+        m.own_line = language.localized("ID_OBJECTIVE_DEATH_RACE_OWN");
+        if (const auto time = number_of(model.field(g, 0x59D3D4996319A190ull, scope)); time.is_number())
+            m.kill_line = language.localized("ID_OBJECTIVE_DEATH_RACE_KILL") + " " + assets::HudHomScoringScreen::time_text(time.value);
+    } else if (m.challenge_type == 9) { // an Own the Spot: "Beat a score of 700"
+        const auto line = [&](const std::vector<Group>& list) {
+            return list.empty() ? std::string() : assets::fe_format(language.localized("ID_OBJECTIVE_BEAT_SCORE"), {std::to_string(list.front().points)});
+        };
+        m.own_line = line(owned_groups);
+        m.kill_line = line(killed_it_groups);
+    }
     // A group may list the same objective record several times (the team films: "Do any 5 tricks" = a master objective and the
     // same trick objective four times); each entry is an objective of its own. Every repeat becomes a copy named "<name>@<n>".
     {

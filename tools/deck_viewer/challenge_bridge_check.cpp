@@ -312,7 +312,21 @@ int main(int argc, char** argv) try {
             call = std::count_if(lines.begin(), lines.end(), [](const auto& line) { return line.character == 40 && line.id == 703; }) >= 1 && bridge.take_speech_requests().empty();
         }
         std::cout << "CAMERA MAN at a sign-up, goals in the pause menu: " << (call ? "ok" : "WRONG") << std::endl;
-        return ok && queue && scenes && grain && call ? 0 : 1;
+        // What a sign-up poster lists: goals with their numbers and without the hidden ones; a race's and an Own the Spot's own lines; nothing for a lesson.
+        const viewer::host::MissionHost posters(catalog, std::filesystem::path{}, "film_univ_05", "DIST_University", true, false);
+        const auto lists = [&](const char* challenge, std::vector<std::string> own, std::vector<std::string> kill) {
+            const auto* m = catalog.find(challenge);
+            const bool same = m && posters.goal_rows(*m, false) == own && posters.goal_rows(*m, true) == kill && posters.killable(*m) == !kill.empty();
+            if (!same) std::cout << challenge << " lists other goals
+";
+            return same;
+        };
+        const bool race = lists("race_dwtn_02", {"Win the Race"}, {"Win The Race In Under 1:05.00"}), spot = lists("ots_univ_01", {"Beat a score of 700"}, {"Beat a score of 1,000"}),
+                   hides = lists("film_dwtn_03", {"Manual each table"}, {"Manual Then Unique Flip Off Each Table"}), follow = lists("ftl_univ_02", {"Stay within 300.0 ft"}, {}),
+                   smack = lists("hom_indu_06", {"Bail into 5 smackable objects"}, {"Bail into 8 smackable objects"}), lesson_goals = lists("tut_sksc_01", {}, {});
+        const bool goals = race && spot && hides && follow && smack && lesson_goals;
+        std::cout << "GOALS on the sign-up poster: " << (goals ? "ok" : "WRONG") << std::endl;
+        return ok && queue && scenes && grain && call && goals ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

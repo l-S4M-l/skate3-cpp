@@ -339,9 +339,8 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   `Done Proper!` result panel with Continue/Retry.
 - RECOVERED: `FTLMaxFollowDistance` is 100.0 in the user's `db.big` `challenge_local_data` record for
   `ftl_univ_02` (collection key `0x4A015D96CB5A928D`, field `0xDB80C761B8EBE94D`). INFERRED: the retail display
-  conversion is 3.0 HUD feet per game metre, based on that value and the reference's `300.0 ft`. The signup objective
-  and new `hudobjective2` adapter now use that runtime retail value to format `{0:distance.1}`; if the record cannot be
-  read, the raw placeholder remains rather than inventing a value.
+  conversion is 3.0 HUD feet per game metre, based on that value and the reference's `300.0 ft`. The goal's own
+  text argument (100, CAREER_STORY.md section 57) fills `{0:distance.1}`.
 - RECOVERED: the PCU Tour mission bundle's start transform is the retail locator
   `ftl_univ_02_challengelocator_01` at `(294.641, 74.117, -432.601)`. On accept, the HOST resets the player at that
   position with a 1 m deck lift. The earlier screenshot of a center-screen mission-description banner did not match

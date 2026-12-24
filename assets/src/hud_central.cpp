@@ -2,10 +2,9 @@
 // Original hud2/hudcentral APT script API (see hud_central.hpp). No host-drawn art: the movie draws everything.
 #include "skate3/assets/hud_central.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/fe_format.hpp"
 #include <functional>
 #include <iostream>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -311,10 +310,7 @@ void HudDistanceScreen::set_model(HudDistanceModel model) {
         initialized_ = false;
         return;
     }
-    const float feet = *model_.meters * 3.0f; // INFERRED from retail 100 m -> 300.0 ft objective display.
-    std::ostringstream formatted;
-    formatted << std::fixed << std::setprecision(1) << feet << " ft";
-    const auto next_text = formatted.str();
+    const auto next_text = fe_format("{0:distance.1}", {std::to_string(*model_.meters)}, model_.units); // (GetDistanceHUDText 825BDFF0)
     // TU3 8266481C–82664840 compares the single-precision ratio against
     // 0x3F19999A at 821EE79C. The host requires a valid positive authored limit.
     constexpr float red_distance_ratio = 0.6f;

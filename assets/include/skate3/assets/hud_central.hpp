@@ -130,7 +130,7 @@ private:
 
 // Original hud2/huddistance movie. The movie renders the text; the host only supplies
 // DistanceMeter_GetData [formatted value, native red-state flag] and lifecycle states.
-struct HudDistanceModel { bool visible{}; std::optional<float> meters, max_meters; };
+struct HudDistanceModel { bool visible{}; std::optional<float> meters, max_meters; int units{1}; }; // units: 0 metres, else feet
 class HudDistanceScreen final : public AptHost {
 public:
     explicit HudDistanceScreen(std::shared_ptr<const AptMovieContext>);

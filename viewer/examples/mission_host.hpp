@@ -2,6 +2,7 @@
 #include "skate3/missions/entry.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/mission_entry.hpp"
+#include "skate3/assets/fe_format.hpp"
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/hud_central.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
@@ -241,14 +242,13 @@ private:
     bool result_in_{};      // ==== career story ==== the graph showed its result (won / lost): the challenge's indicators are gone
     std::uint64_t failures_{};
     std::string last_failed_id_,failed_message_;
-    static std::string format_objective(std::string value,std::optional<float> distance_meters){
-        constexpr std::string_view token="{0:distance.1}";
-        if(distance_meters){
-            std::ostringstream formatted;formatted<<std::fixed<<std::setprecision(1)<<(*distance_meters*3.f);
-            const auto replacement=formatted.str()+" ft";
-            for(std::size_t at=0;(at=value.find(token,at))!=std::string::npos;at+=replacement.size())value.replace(at,token.size(),replacement);
-        }
-        return value;
+    int units_=1; // the player's units (0 metres, else feet) in the goals' texts and the distance meter
+    // A goal's text with its own numbers in it, as cChallengeObjective's constructor makes it (82C73894). (An old bundle has no argument
+    // lists; the only number its texts need is the follow distance.)
+    std::string goal_text(const missions::Mission& m,const missions::Objective& goal,const std::string& text)const{
+        std::istringstream list(goal.label_args.empty()&&m.follow_max_distance_meters?std::to_string(*m.follow_max_distance_meters):goal.label_args);
+        std::vector<std::string> args;for(std::string arg;std::getline(list,arg,',');)args.push_back(arg);
+        return args.empty()?text:assets::fe_format(text,args,units_);
     }
 public:
     // The old converted bundle (private/missions/*.s3mission, tools/mission_data/prepare_district.py). Kept for --mission-bundle;
@@ -326,13 +326,17 @@ public:
     bool career_completed(std::string_view id)const{return retail_career_?retail_career_->completed(id):career_.completed(id);}
     // ==== career story ==== completed as Killed It (the stored tier; the packed career does not keep it)
     bool career_killed(std::string_view id)const{return retail_career_&&retail_career_->killed&&retail_career_->killed(id);}
-    // The rows of a challenge's first Killed It group, as the poster / map list them.
-    std::vector<std::string> killed_rows(const missions::Mission& m)const{
+    // What the sign-up poster and the map list for owning a challenge, or for killing it.
+    std::vector<std::string> goal_rows(const missions::Mission& m,bool kill)const{
         std::vector<std::string> out;
-        if(!m.killed_it_groups.empty())for(auto index:m.killed_it_groups.front().objectives)
-            if(index<m.objectives.size()&&!m.objectives[index].label_hint.empty())out.push_back(format_objective(m.objectives[index].label_hint,m.follow_max_distance_meters));
+        if(!m.poster_goals||(kill&&m.killed_it_groups.empty()&&m.kill_line.empty()))return out;
+        if(const auto& line=kill?m.kill_line:m.own_line;!line.empty())return {line};
+        for(const auto index:kill?m.killed_it_groups.front().objectives:m.owned_objectives)
+            if(index<m.objectives.size()&&!m.objectives[index].label_hint.empty()&&m.objectives[index].display_in_hud.value_or(true))
+                out.push_back(goal_text(m,m.objectives[index],m.objectives[index].label_hint));
         return out;
     }
+    static bool killable(const missions::Mission& m){return m.challenge_type==19||!m.killed_it_groups.empty();} // 827CDA70: a race, or a Kill It list
     bool career_complete(std::string_view id,bool killed_it){return retail_career_?retail_career_->complete(id,killed_it):career_.complete(id);}
     missions::CareerProgression::Snapshot career_snapshot() const { return retail_career_?retail_career_->snapshot():career_.snapshot(); }
     // ==== career chain ==== SKATER.P RewardData totals (board sales / cash) into the career's kind 0 / 4 / 5 triggers (the board-sales
@@ -643,7 +647,7 @@ public:
             // the tutorials' helper objectives: before this they were empty rows). INFERRED use of the RECOVERED field.
             if(mission->objectives[index].display_in_hud&&!*mission->objectives[index].display_in_hud)continue;
             if(mission->graph_group&&mission->objectives[index].label_hint.empty())continue; // a graph-grouped list's unlabeled objective (1up_sequence_anywhere)
-            model.objectives.push_back(format_objective(runtime_->group_text(group,place),mission->follow_max_distance_meters));
+            model.objectives.push_back(goal_text(*mission,mission->objectives[index],runtime_->group_text(group,place)));
             const auto st=runtime_->group_status(group,place);
             model.completed.push_back(st==missions::ObjectiveStatus::complete);
             // RECOVERED row states (native row builder, audit 2026-11-10): Disabled 1 -> APT DISABLED 4, Enabled 2 -> INACTIVE 2,
@@ -666,10 +670,11 @@ public:
         assets::HudDistanceModel model;
         const auto* mission=active_mission();
         if(mission&&mission->follow_max_distance_meters&&leader_distance_&&*leader_distance_>=0.f&&!follow_remaining_&&(!retail_graph_||graph_distance_meter_)){ // hidden once the leader is in FTLEndVolume
-            model.visible=true;model.meters=leader_distance_;model.max_meters=mission->follow_max_distance_meters;
+            model.visible=true;model.meters=leader_distance_;model.max_meters=mission->follow_max_distance_meters;model.units=units_;
         }
         return model;
     }
+    void set_units(int units){units_=units;}
     void populate_map(assets::ChallengeMapModel& model)const{
         const auto text=[](const std::string& value){
             const int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0);
@@ -690,10 +695,10 @@ public:
                 // No helper text: TU3's HasHelper (826485A0) is true only for map_filter / map_listing rows (the category above).
                 assets::ChallengeMapModel::Item row;row.mission_id=m.id;row.text=text(m.title);row.description=text(m.description);
                 row.can_travel=anywhere(m)||m.district==active_district_||!district_map(m.district).empty();row.can_sign_up=row.can_travel&&entries_.startable(m);
-                for(auto index:m.owned_objectives)if(index<m.objectives.size()&&!m.objectives[index].label_hint.empty())row.objectives.push_back(text(format_objective(m.objectives[index].label_hint,m.follow_max_distance_meters))); // (the Challenge Map showed the raw {0:distance.1})
+                for(const auto& line:goal_rows(m,false))row.objectives.push_back(text(line));
                 // ==== career story ==== the Kill It list, the standing and the row's icon (menu_picker SetIconState: owned / killed)
-                for(const auto& line:killed_rows(m))row.killed_objectives.push_back(text(line));
-                row.killable=!m.killed_it_groups.empty();row.owned=!content_browser_&&career_completed(m.id);row.killed=!content_browser_&&career_killed(m.id);
+                for(const auto& line:goal_rows(m,true))row.killed_objectives.push_back(text(line));
+                row.killable=killable(m);row.owned=!content_browser_&&career_completed(m.id);row.killed=!content_browser_&&career_killed(m.id);
                 if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";
                 if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);row.rewards_shown=true;row.owned_reward=reward[0];row.killed_reward=reward[1];}
                 if(m.start)row.map_offset=map_offset(m.district,(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
@@ -793,7 +798,7 @@ public:
         const auto list=[&](std::size_t group,std::vector<std::string>& rows,std::vector<bool>& done){
             const auto& goals=runtime_->group_objectives(group);
             for(std::size_t place=0;place<goals.size();++place)if(const auto index=goals[place];index<m.objectives.size()&&m.objectives[index].display_in_hud.value_or(true)){
-                rows.push_back(format_objective(runtime_->group_text(group,place),m.follow_max_distance_meters));
+                rows.push_back(goal_text(m,m.objectives[index],runtime_->group_text(group,place)));
                 done.push_back(runtime_->group_status(group,place)==missions::ObjectiveStatus::complete);}};
         list(0,model.objectives,model.done);
         model.killable=!m.killed_it_groups.empty();if(model.killable)list(1,model.killed_objectives,model.killed_done);
@@ -863,9 +868,9 @@ public:
         model.title=selected->title;model.description=selected->description;model.family=selected->family;model.can_accept=!selected->objectives.empty()||retail_career_.has_value();
         // ==== career story ==== (user play 2026-11-15: "Killed Its don't exist") both lists, as the game's poster shows them:
         // the Own it rows and, for a killable challenge, the Kill it rows; the movie picks what to show from the standing.
-        for(auto index:selected->owned_objectives)if(index<selected->objectives.size()&&!selected->objectives[index].label_hint.empty())model.objectives.push_back(format_objective(selected->objectives[index].label_hint,selected->follow_max_distance_meters));
-        model.killed_objectives=killed_rows(*selected);
-        model.killable=!selected->killed_it_groups.empty();model.owned=career_completed(selected->id);model.killed=career_killed(selected->id);
+        model.objectives=goal_rows(*selected,false);
+        model.killed_objectives=goal_rows(*selected,true);
+        model.killable=killable(*selected);model.owned=career_completed(selected->id);model.killed=career_killed(selected->id);
         if(retail_career_&&retail_career_->reward_preview&&!content_browser_){ // the reward lines (InitRewards): the career's board sales
             const auto reward=retail_career_->reward_preview(selected->id);model.rewards_shown=true;model.owned_reward=reward[0];model.killed_reward=reward[1];}
         // ==== career story ==== an Own the Lot's poster lists its activities (HOST: TU3's activity list is not traced); the one the

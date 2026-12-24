@@ -67,7 +67,8 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::string points_valid;                                       // the PointsValid script (41CBF3F0889DE6B3): do these points count for the group
     bool master{};                                                  // completing it completes the whole group
     std::string highlight_scene;                                    // the scene its replay plays (HighlightDefinition 928F9D693922D585 +16)
-    std::vector<PresentationEvent> completion_events,failure_events; };
+    std::vector<PresentationEvent> completion_events,failure_events;
+    std::string label_args; };                                      // the numbers of its text ("800" for "Get {0:points} pts over the Gap"), between commas
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
@@ -83,6 +84,10 @@ struct Mission {
     std::uint32_t challenge_type=0xffffffffu;
     bool lists_objectives=true; // challenge_global_data 4C807B9C7F6C6F47: "Challenge Objectives" is in the pause menu while it runs (8261F790)
     bool called_out=false;      // C1FC992A38DB8136: the camera man calls the player over at its sign-up (8255C310); both run-time catalogue only
+    // What the sign-up poster and the map's details list (8264C9C8, 8264D130; run-time catalogue only): the goals shown in the HUD when the
+    // record says so (858D73CD6085C8EC); a race and an Own the Spot have one line of their own for owning it and one for killing it.
+    bool poster_goals=true;
+    std::string own_line,kill_line;
     std::vector<std::string> map_tags;
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;

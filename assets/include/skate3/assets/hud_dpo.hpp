@@ -19,7 +19,7 @@ namespace skate3::assets {
 //  * HUDComponents.DPO_GetParams() -> [text 1, text 2, title, icon (never read), highlight] (10 values with a second DPO);
 //    DPO_IsUsingTwoDPOs(). The movie stacks itself above the Leaderboard HUD (_global.LeaderboardHUD_Height).
 //  * DPOSetParams formats by eDPOFormat: Ints 0, Points 1 ("{0:points} pts"), Time 2, Distance 3, Players 4 ("{0:d} Finished").
-// INFERRED: the number grouping; the distance text uses the port's distance format (mission_host.hpp format_objective).
+// shortcut: a distance is always in feet here, hand in the units when a challenge of the game shows one (none of the story does).
 struct DpoHudBox {
     std::string title = "#"; // as DPOSetTitle gave it (a string id or a '#' literal)
     int format = 0;          // eDPOFormat

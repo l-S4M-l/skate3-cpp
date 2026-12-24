@@ -2,6 +2,7 @@
 #include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/crossbar_menu.hpp"
+#include "skate3/assets/fe_format.hpp"
 #include <algorithm>
 #include <set>
 
@@ -88,7 +89,7 @@ struct MissionEntryScreen::Movie : AptHost {
         // These optional data services are not supplied by the local entry test.
         if(method=="IsCompetitorsEnabled"||method=="IsImageEnabled"||method=="HasTutorialNIS"||method=="GetSignUpHasStats")return AptValue::of(false);
         if(method=="OnMenuGetItemEnabled")return AptValue::of(true);
-        if(object.text=="_global.FELanguage"&&method=="GetLocalizedFormatNumberString")return AptValue::of(std::to_string(static_cast<int>(arg(0).to_number())));
+        if(object.text=="_global.FELanguage"&&method=="GetLocalizedFormatNumberString")return AptValue::of(fe_number(arg(0).to_number()));
         missing.insert(object.text+"."+std::string(method));return {};
     }
     void update(double seconds,int requested){

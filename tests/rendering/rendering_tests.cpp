@@ -4,6 +4,7 @@
 #include "skate3/assets/apt_renderer.hpp"
 #include "skate3/assets/hud_timer.hpp"
 #include "skate3/assets/hud_party.hpp"
+#include "skate3/assets/fe_format.hpp"
 #include "skate3/render/animation_time.hpp"
 #include "skate3/render/camera.hpp"
 #include "skate3/render/collision_mesh.hpp"
@@ -485,6 +486,14 @@ void test_render_resolution() {
             "HoM times: 2-digit seconds and hundredths");
     require(assets::HudHomScoringScreen::time_text(65.5) == "1:05.50" && assets::HudHomScoringScreen::time_text(0.0).empty() &&
             assets::HudHomScoringScreen::time_text(-3.0).empty(), "HoM times: minutes, nothing at zero");
+    // The game's texts with numbers in them (LocalizerManager::FormatString 8290C9A0).
+    require(assets::fe_format("Score {0:points} HoM Points", {"50000"}) == "Score 50,000 HoM Points" && assets::fe_format("{0:d}ft Drop", {"40"}) == "40ft Drop" &&
+            assets::fe_format("{0:s} is leading: {1:points} pts", {"7", "1234567"}) == "7 is leading: 1,234,567 pts", "Whole numbers in the game's texts");
+    require(assets::fe_format("Stay within {0:distance.1}", {"100"}) == "Stay within 300.0 ft" && assets::fe_format("Do a {0:distance} Grind", {"18"}, 0) == "Do a 18.0 m Grind" &&
+            assets::fe_format("Dark Catch for {0:time}", {"1.5"}) == "Dark Catch for 1.5 s" && assets::fe_format("{0:time}", {"1:05.00"}) == "1:05.00" &&
+            assets::fe_format("({0:d})", {}) == "()", "Distances and times in the game's texts");
+    require(assets::fe_number(0.25, 1) == "0.3" && assets::fe_number(0.04, 1) == "0.0" && assets::fe_number(-1234.5) == "-1,235" && assets::fe_number(1234.56, 2) == "1,234.56",
+            "Numbers: separators and rounding");
     assets::set_apt_screen(parity_extent);
     for (Extent out : {Extent{1920, 1080}, Extent{2560, 1440}, Extent{3840, 2160}, Extent{1280, 1024}}) {
         const Extent e = internal_extent(native, out);

@@ -12581,7 +12581,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const std::string text=m.id.starts_with("ID_")?menu->localize_utf8(m.id):m.id;
                         std::vector<std::string> args(m.args.begin(),m.args.end());
                         static constexpr const char* hooks[]={"kAUDIOHOOK_DEFAULT","kAUDIOHOOK_FAIL","kAUDIOHOOK_SUCCESS","kAUDIOHOOK_OWNED"};
-                        const auto line=assets::fe_format(text,args);
+                        const auto line=assets::fe_format(text,args,menu->game_settings().units);
                         if(m.kind==missions::ChallengeHud::Central::Kind::Modified){if(ctx.hud.modified_visible)central->show_modified({"#"+line,m.type},m.audio!=0);}
                         else{central->show({"#"+line,m.type,hooks[std::clamp(m.audio,0,3)]},false);party_central_hide=hud_clock+3.0;}
                         party_shot("central",40);
@@ -12648,7 +12648,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // builds them from the format (Ints 0, Points 1, Time 2, Distance 3, Players 4)
                     if(auto* dpo=menu->hud_dpo_screen()){const auto& p=ctx.hud.dpo;
                         const auto number=[](double v){return assets::HudLeaderboardScreen::format_number(static_cast<long long>(static_cast<int>(v)));};
-                        const auto distance=[&](double v){char b[32];std::snprintf(b,sizeof b,"%.1f",v);return assets::fe_format(menu->localize_utf8("ID_COMMON_DISTANCE"),{b});};
+                        const auto distance=[&](double v){char b[32];std::snprintf(b,sizeof b,"%.1f",v);return assets::fe_format(menu->localize_utf8("ID_COMMON_DISTANCE"),{b},menu->game_settings().units);};
                         const auto time=[](double v){char b[32];const int t=static_cast<int>(v*100.0+.5);std::snprintf(b,sizeof b,"%d:%02d.%02d",t/6000,t/100%60,t%100);return std::string(b);}; // PROVISIONAL (no party graph uses Time)
                         if(p.params_serial>0){
                             // plain text, as TU3's natives give it: the movie joins A with " / " itself (a '#' would show)
@@ -13584,7 +13584,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== missions ==== the challenge map listings (Active / Completed) follow the career: rebuild them after
                 // every completion (they were built once at startup, so finished challenges never moved to Completed).
                 {static std::uint64_t map_completions=~0ull;if(menu&&mission_host->completions()!=map_completions){map_completions=mission_host->completions();mission_host->populate_map(menu->mission_map_model());map_teams(menu->mission_map_model());}}
-                if(menu)mission_host->fill(menu->mission_entry_model());
+                if(menu){mission_host->set_units(menu->game_settings().units);mission_host->fill(menu->mission_entry_model());}
 #if defined(SKATE3_HAS_CHALLENGE)
                 // ==== career story ==== the poster of a team challenge: its teammates, from the challenge's own records (`Teams`,
                 // the opposing `Competitors`) and the profile's roster (mission_entry.hpp)
@@ -13740,7 +13740,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(auto* central=menu?menu->hud_central_screen():nullptr){
                             static constexpr const char* hooks[]={"kAUDIOHOOK_DEFAULT","kAUDIOHOOK_FAIL","kAUDIOHOOK_SUCCESS","kAUDIOHOOK_OWNED"};
                             // (a text with {0}, {1:points} ... placeholders: the game's own string with the graph's values put in, a literal)
-                            const assets::HudCentralMessage line{message->args.empty()?message->key:"#"+assets::fe_format(menu->localize_utf8(message->key),message->args),
+                            const assets::HudCentralMessage line{message->args.empty()?message->key:"#"+assets::fe_format(menu->localize_utf8(message->key),message->args,menu->game_settings().units),
                                 message->colour,hooks[std::clamp(message->audio,0,3)]};
                             if(message->team>=0)central->show_team(line,message->team,challenge_bridge->team_names()[static_cast<std::size_t>(message->colour)]);
                             else if(message->modified&&message->key.empty())central->clear_modified();
