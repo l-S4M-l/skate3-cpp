@@ -53,7 +53,9 @@ int main() {
     check(editor.audio_cues == std::vector<std::string>{"FE sound 0xD7C5D294", "FE sound 0x6845CADE"}, "each jump has the game's sound");
     check(editor.take().camera.count() == 1, "the jumps do not wake the instant replay's follow camera");
 
+    editor.audio_cues.clear();
     press(0x1000); // A: the edit timeline
+    check(editor.audio_cues == std::vector<std::string>{"FE sound 0xDFFAA0FE"}, "instant replay: A has the game's sound");
     const double marker = scrub_back();
     press(0x0002); // a clip marker there
     check(editor.take().camera.count() == 2 && editor.take().camera.start(1) > marker, "a clip marker was set, stored a little after the cursor (rounded)");

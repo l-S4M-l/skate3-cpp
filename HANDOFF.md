@@ -6,6 +6,7 @@ REPLAY EDITOR: D-PAD LEFT / RIGHT GO TO THE CLIP'S START / END ON THE FIRST SCRE
 - This repo only: D-pad right just after a clip marker was set could go nowhere. A marker is stored rounded (to 1 / 65535, 0x828ED778), so it can
   lie 0.0000076 after the cursor; TU3 skips what is within 0.00001 (0x82C844A8, 0x82C84348), `jump_key` skipped a tenth of that. Now TU3's. The
   Community Edition never had this: it puts the cursor on the stored marker (2a6d609b).
+- A on that screen was silent (user: "Add it"; branch `replay-a-sound`): the game plays editor_a_button there (0xDFFAA0FE, 0x82613988 case 2).
 - New ctest `replay_editor_tests` (no game data); it fails on the code before this. research/REPLAY_EDITOR.md 5.
 - Checked: Release build of all targets without warnings, ctest 254 / 254 (-E world_query_candidate).
 - NOT checked: the buttons in a running game.
