@@ -911,7 +911,12 @@ void TeamManagementScreen::on_prepare() {
     if (logos_.empty())
         for (const auto& r : read_records(data_dir / "teamlogos.txt"))
             if (r[0] == "logo" && r.size() >= 3) logos_.push_back({r[1], r[2]});
-    if (!first_logo_) read_save();
+    mates_.clear();
+    if (!first_logo_) {
+        read_save();
+        if (teammate_names) mates_ = teammate_names();
+    }
+    selected_ = std::clamp(selected_, 0, static_cast<int>(mates_.size()));
 }
 void TeamManagementScreen::read_save() {
     for (const auto& r : read_records(save_path)) { // the port's team save: name / logo / player
@@ -948,13 +953,14 @@ void TeamManagementScreen::save() const {
     }
 }
 void TeamManagementScreen::on_open() { // OnEnter 0x82651900: mode 0, ShowTeammates, then UpdateTeammateInfo
-    selected_ = mode_ = 0;
+    mode_ = 0;
     if (first_logo_) { queue_state(team_first_logo); return; }
     queue_state(team_show_teammates);
     queue_state(team_update_teammate);
+    if (team_name_.empty() && nameless) nameless(); // 82651A48
 }
 bool TeamManagementScreen::is_open() const {
-    return RetailScreen::is_open() || (import_ && import_->is_open()) || (name_popup && name_popup->is_open());
+    return RetailScreen::is_open() || (name_popup && name_popup->is_open());
 }
 void TeamManagementScreen::close() { // the pause stack popped (Start) under the entry popup: it goes too, the name unchanged
     if (name_popup && name_popup->is_open()) name_popup->close();
@@ -962,16 +968,13 @@ void TeamManagementScreen::close() { // the pause stack popped (Start) under the
 }
 void TeamManagementScreen::update(double seconds) {
     RetailScreen::update(seconds);
-    if (import_ && import_->is_open()) import_->update(seconds);
     if (name_popup && name_popup->is_open()) name_popup->update(seconds);
 }
 void TeamManagementScreen::render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const {
-    if (import_ && import_->is_open()) import_->render(v, b); // state 68 replaces the team screen
-    else RetailScreen::render(v, b);
+    if (!import_ || !import_->is_open()) RetailScreen::render(v, b); // (state 68 replaces the team screen)
     if (name_popup && name_popup->is_open()) name_popup->render(v, b); // the keyboard stand-in, over this screen
 }
 bool TeamManagementScreen::input(FeInput in) {
-    if (import_ && import_->is_open()) { if (import_->input(in)) import_->close(); return false; } // PopState back to 63
     if (name_popup && name_popup->is_open()) { // the keyboard owns the pad: A accepts, B cancels
         if (name_popup->input(in)) name_popup->close();
         return false;
@@ -994,12 +997,14 @@ bool TeamManagementScreen::open_new_teammate_name_entry(std::function<void(const
 void TeamManagementScreen::open_name_entry(bool team) {
     if (!name_popup) { events.push_back("TeamManagement: no popup/sk8popup movie, the name cannot be changed"); return; }
     name_popup->title_id = team ? "ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME" : "ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME";
-    name_popup->initial_text = [this, team] { return team ? team_name_ : player_name; };
+    name_popup->initial_text = [this, team] { return team ? team_name_ : selected_name(); };
     name_popup->max_length = kMaxName;
     name_popup->valid_characters = keyboard_characters(localize); // mask 0
     name_popup->accepted = [this, team](const std::string& name) {
-        if (!name.empty()) (team ? team_name_ : player_name) = name;
-        save();
+        auto& kept = team ? team_name_ : selected_name(); // (the card cannot change under the keyboard)
+        if (!name.empty()) kept = name;
+        if (team || selected_ == 0) save();
+        else if (name_teammate) name_teammate(selected_, kept);
         queue_state(team ? team_update_info : team_update_teammate);
         events.push_back(std::string("TeamManagement: ") + (team ? "team" : "teammate") + " name '" + name + "' accepted (entry popup)");
     };
@@ -1025,28 +1030,29 @@ bool TeamManagementScreen::on_input(FeInput in) { // ReceiveInput 0x82651EE0
 }
 std::optional<AptValue> TeamManagementScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     if (object == "coremenu" && method == "GetIsMarketingDemo") return AptValue::of(false);
-    if (object == "Game" && method == "ImageRenderer_LoadAsset") { // logos by asset id, the player card's portrait
-        const auto asset = args.empty() ? std::string() : args[0].to_string();
-        const AptValue index = args.size() > 1 ? args[1] : AptValue{};
-        if (asset == "portrait" && !portrait_image.empty()) return invoke(AptValue::of("Game"), "ImageRenderer_Load", std::array{AptValue::of(portrait_image), index});
-        for (const auto& logo : logos_)
-            if (logo.asset == asset) return invoke(AptValue::of("Game"), "ImageRenderer_Load", std::array{AptValue::of("teamlogo:" + asset), index});
+    if (object == "Game" && method == "OnMenuHilight") { // 0x82651E50: from card to card, round the signed ones (menu 1 = the Edit Skater menu)
+        if (mode_ == 0 && static_cast<int>(arg_number(args, 0)) != 1) {
+            const int cards = 1 + static_cast<int>(mates_.size()), card = static_cast<int>(arg_number(args, 1));
+            selected_ = card < 0 ? cards - 1 : card >= cards ? 0 : card;
+            queue_state(team_update_teammate);
+        }
         return AptValue{};
     }
-    if (object == "Game" && method == "OnMenuHilight") { selected_ = static_cast<int>(arg_number(args, 1)) == 0 ? 0 : selected_; return AptValue{}; }
     if (object == "Game" && method == "OnMenuSelect") { // menu 1 = the Edit Skater menu (kEditSkaterMenuId), 0x82651C70
         const auto option = static_cast<int>(arg_number(args, 1));
-        if (option == 0 && edit_skater) edit_skater();
+        if (option == 0 && edit_skater) edit_skater(selected_);
         else if (option == 1) open_name_entry(false); // ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME
-        else if (option == 2 && import_) import_->open(); // state 68 for the selected slot (+744)
+        else if (option == 2 && import_skater) import_skater(selected_); // state 68 for the selected slot (+744)
         return AptValue{};
     }
     if (object != "TeamManagement") return std::nullopt;
-    if (method == "GetTeamData") // 825C36B0: [numTeammates, teamName, teamLogoAssetId, assetIds...] (the movie adds '#')
-        return array({AptValue::of(1), AptValue::of(team_name_), AptValue::of(logo_asset_.empty() ? std::string("0") : logo_asset_),
-                      AptValue::of(portrait_image.empty() ? "0" : "portrait")});
+    if (method == "GetTeamData") { // 825C36B0: [members, team name, logo asset id, a photo per member] (the movie adds '#')
+        std::vector<AptValue> data{AptValue::of(1 + static_cast<int>(mates_.size())), AptValue::of(team_name_), AptValue::of(logo_asset_.empty() ? std::string("0") : logo_asset_)};
+        for (std::size_t slot = 0; slot <= mates_.size(); ++slot) data.push_back(AptValue::of("portrait:" + std::to_string(slot)));
+        return array(std::move(data));
+    }
     if (method == "GetSelectedTeammateData") // 825C38F0
-        return array({AptValue::of(selected_), AptValue::of(player_name)});
+        return array({AptValue::of(selected_), AptValue::of(selected_name())});
     if (method == "GetEditSkaterOptions") // 825C39E8: the option ids at 0x83025ECC
         return array({AptValue::of(3), AptValue::of("ID_CAC_EDITSKATER_TITLE"), AptValue::of("ID_TEAM_MANAGEMENT_CHANGE_NAME"), AptValue::of("ID_TEAM_MANAGEMENT_IMPORT_SKATER")});
     if (method == "GetNumTeamLogos") return AptValue::of(static_cast<int>(logos_.size())); // 825C3BA0
@@ -1070,7 +1076,7 @@ std::optional<AptValue> TeamManagementScreen::native(std::string_view object, st
     return std::nullopt;
 }
 
-// ================================================================ Edit Skaters > Import Skater
+// ================================================================ Import Skater / Preset Skaters
 ImportSkaterScreen::ImportSkaterScreen(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "ImportSkater", {"ImportSkaters", "Game"}) {}
 void ImportSkaterScreen::on_open() { queue_state(10); } // kState_UpdateSkaters
 bool ImportSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x82654270: B pops when nothing is loading
@@ -1080,11 +1086,11 @@ bool ImportSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x82654270: B po
 }
 std::optional<AptValue> ImportSkaterScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     if (object == "Game" && method == "OnMenuSelect") { // (menu, value, text)
-        if (preset_mode && preset_chosen && args.size() > 1) preset_chosen(static_cast<int>(args[1].to_number()));
+        if (const int row = static_cast<int>(arg_number(args, 1)); row >= 1 && row <= 10 && chosen) chosen(row - 1); // (row 0 is the header)
         return AptValue{};
     }
     if (object != "ImportSkaters") return std::nullopt;
-    if (method == "GetSkaters" && preset_mode) { // the Presets group: a header and the ten preset skaters
+    if (method == "GetSkaters") { // [count, names, isHeader]
         std::vector<AptValue> names{AptValue::of("ID_PRESET_LISTING_TITLE")}, header{AptValue::of(true)};
         for (int p = 1; p <= 10; ++p) {
             char id[32];
@@ -1094,7 +1100,6 @@ std::optional<AptValue> ImportSkaterScreen::native(std::string_view object, std:
         }
         return array({AptValue::of(11), array(std::move(names)), array(std::move(header))});
     }
-    if (method == "GetSkaters") return array({AptValue::of(0), array({}), array({})}); // [count, names, isHeader]: no other profiles' skaters
     if (method == "IsPreviewPhotoLoaded") return AptValue::of(false);
     if (method == "GetPreviewPhotoAssetId") return AptValue::of("0");
     return std::nullopt;
@@ -1414,7 +1419,8 @@ bool TextEntryPopup::on_input(FeInput in) {
 std::optional<AptValue> TextEntryPopup::native(std::string_view object, std::string_view method, std::span<const AptValue>) {
     if (object != "Popup") return std::nullopt;
     if (method == "GetDescription") { // one line: the movie spaces its rows by body.maxscroll, 1 for an autosized field here
-        const std::string title = localize ? utf8(localize(title_id)) : title_id;
+        std::string title = localize ? utf8(localize(title_id)) : title_id;
+        while (title.ends_with(':') || title.ends_with(' ')) title.pop_back(); // (some of the titles bring their own)
         return AptValue::of("#" + title + ": " + edit_.display()); // the caret / the selection marked (TextEdit::display)
     }
     if (method == "GetNumOptions") return AptValue::of(1); // one option: the A button reads Continue

@@ -182,6 +182,7 @@ struct CasSession {
     cac::PartDb parts;
     cac::AttribDb attrib;
     cac::Record record, undo;               // the record being edited and the part-undo point (RestoreToLastUndoPoint)
+    cac::Record started_with;               // the player's as it was read (a player who never saved a skater has it nowhere else)
     std::array<float, 21> morph_undo{};     // RestoreMorphsToLastUndoPoint
     // ==== gender switch ==== CACRecord's closet (two outfits, 0 male / 1 female: StoreCurrentOutfitInCloset 0x82DDF3A0,
     // SwitchToOutfit 0x82DDF428): the outfit each gender last wore in this session, as whole records (the switch takes their parts,
@@ -237,7 +238,7 @@ struct CasSession {
     // ==== career story ==== the CAC slot being edited (0 the player, 1..4 the teammates). TU3 FrontEndState_CaC +6004 is the slot
     // and works live on record 0x8309A800 + 23904 x slot (teammate-rows-report.md); the New Teammate screen's Customize row edits
     // slot t. switch_slot reads that slot's record (after ensure_loaded); save_record then writes it back (the readable mirror
-    // record_path and the CAS statistics stay the player's). False when the slot holds no skater.
+    // record_path and the CAS statistics stay the player's). False when a teammate's slot holds no skater.
     int cac_slot = 0;
     bool switch_slot(int s);
     bool saved() const;                     // the player has saved a skater (profile slot 0 or record_path)
@@ -328,6 +329,7 @@ public:
     std::optional<Popup> popup;     // an open StateManagerFrontEnd popup (shown on popup_screen)
     void popup_choice(int option);
     void show_popup(Popup);
+    void save_and_leave(); // Finish once confirmed
 private:
     using Menu = CasSession::FeState::Menu;
     int top() const { return stack_.empty() ? 15 : stack_.back(); } // the movie asks before OnEnter: EditSkaterMain

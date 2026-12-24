@@ -1123,10 +1123,11 @@ bool CasSession::switch_slot(int s) {
     if (s < 0 || s > 4 || !ensure_loaded() || !profile) return false;
     try {
         const auto cac = profile->skaters();
-        if (!cac || !cac->records[static_cast<std::size_t>(s)] || !cac->records[static_cast<std::size_t>(s)]->unparsed.empty()) return false;
+        const bool stored = cac && cac->records[static_cast<std::size_t>(s)] && cac->records[static_cast<std::size_t>(s)]->unparsed.empty();
+        if (!stored && s != 0) return false;
         Record defaults;
         defaults.morphs = default_morphs;
-        record = record_from_save(*cac->records[static_cast<std::size_t>(s)], parts, attrib, defaults);
+        record = stored ? record_from_save(*cac->records[static_cast<std::size_t>(s)], parts, attrib, defaults) : started_with;
         undo = record;
         closet = {};
         preview = -1;
@@ -1405,7 +1406,7 @@ bool CasSession::ensure_loaded() {
     // ==== closet ==== (HOST) the other gender's outfit an earlier run kept (save_closet): the first switch wears it, as TU3's closet in
     // the save does
     load_closet();
-    undo = record;
+    undo = started_with = record;
     morph_undo = record.morphs;
     loaded = true;
     return true;
@@ -2598,14 +2599,16 @@ void CreateSkaterScreen::back() { // 0x825FC768
 }
 void CreateSkaterScreen::finish() { // Finish 0x82603290: ID_CAC_EXIT_CAC_CONFIRMATION, then save and leave
     show_popup(Popup{"ID_COMMON_WARNING_TITLE", "ID_CAC_EXIT_CAC_CONFIRMATION", {"ID_COMMON_YES", "ID_COMMON_NO"}, [this](int choice) {
-        if (choice != 0) return;
-        save_icon::set_central(true); // FrontEndState_CaC::Shutdown 82603358: FrontEndManager+0x1A0 = 1, the save icon is centred
-        s_.save_record();
-        s_.preview = -1;
-        s_.active = false;
-        if (finished) finished();
-        close();
+        if (choice == 0) save_and_leave();
     }});
+}
+void CreateSkaterScreen::save_and_leave() {
+    save_icon::set_central(true); // FrontEndState_CaC::Shutdown 82603358: FrontEndManager+0x1A0 = 1, the save icon is centred
+    s_.save_record();
+    s_.preview = -1;
+    s_.active = false;
+    if (finished) finished();
+    close();
 }
 void CreateSkaterScreen::popup_choice(int option) {
     if (!popup) return;

@@ -3,6 +3,7 @@
 #include "skate3/assets/retail_screen.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 namespace skate3::assets {
 
@@ -197,6 +198,11 @@ AptValue RetailScreen::invoke(const AptValue& object, std::string_view method, s
             if (const auto* texture = textures ? textures(asset) : nullptr) images_[index] = texture;
             else events.push_back("image not available: " + asset);
             return {};
+        }
+        if (method == "ImageRenderer_LoadAsset") { // (asset id, ImageIndex): a team logo by its id, or a picture of the host's ("portrait:1"); "0": there is none
+            const auto asset = arg(0).to_string();
+            if (asset.empty() || asset == "0") return {};
+            return invoke(object, "ImageRenderer_Load", std::array{AptValue::of(asset.find(':') == std::string::npos ? "teamlogo:" + asset : asset), arg(1)});
         }
         if (method == "ImageRenderer_Unload" || method == "ImageRenderer_FreeImageIndex") { images_.erase(AptScript::number_to_string(arg(0).to_number())); return {}; }
         // swatch_renderer.apt -> Game.SwatchRenderer_SetColour(ImageIndex, red, green, blue), TU3 825A6038 (RECOVERED): the index is

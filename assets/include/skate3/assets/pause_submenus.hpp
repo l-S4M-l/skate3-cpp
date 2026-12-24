@@ -241,13 +241,12 @@ private:
 
 // Create > Replay Editor: replay_editor.hpp (ReplayEditorScreen, FE state 12).
 
-// SinglePlayer > Edit Skaters: TeamSkater_Selection/team_management (TeamManagement natives 825C3498). The roster, team name
-// and logos are career-save data; without a save the team is the player alone with the empty team name.
-// TeamManagement is FE state 63 (vtable 0x82305898, OnEnter 0x82651900 opens screen 108, ReceiveInput 0x82651EE0, OnMenuSelect
-// 0x82651C70). X / Change Name push the keyboard state 46 (team name / the selected teammate's name); Y shows the logo grid
-// (SetState 20); Import Skater pushes state 68. HOST: the keyboard's stand-in is the host's TextEntryPopup on popup/sk8popup,
-// drawn over this screen (name_popup, as ExtrasScreen::code_popup); the team name, logo and player name are kept in
-// `save_path` (the port has no career save).
+// SinglePlayer > Edit Skaters: TeamSkater_Selection/team_management (TeamManagement natives 825C3498), FE state 63 (vtable
+// 0x82305898, OnEnter 0x82651900 opens screen 108, ReceiveInput 0x82651EE0, OnMenuHilight 0x82651E50, OnMenuSelect 0x82651C70).
+// A card for the player and one per signed teammate; the menu works on the lit one. X / Change Name push the keyboard state 46
+// (team name / the lit skater's name); Y shows the logo grid (SetState 20); Import Skater pushes state 68. HOST: the keyboard's
+// stand-in is the host's TextEntryPopup on popup/sk8popup, drawn over this screen (name_popup, as ExtrasScreen::code_popup); the
+// team name, logo and player name are also kept in `save_path`.
 class ImportSkaterScreen;
 class TextEntryPopup;
 // The characters TU3's name keyboards take (masks 0 / 1); empty: letters, digits and space.
@@ -255,9 +254,12 @@ std::string keyboard_characters(const std::function<std::u16string(std::string_v
 class TeamManagementScreen final : public RetailScreen {
 public:
     explicit TeamManagementScreen(std::shared_ptr<const AptMovieContext>);
-    std::function<void()> edit_skater;   // "Edit Skater": the host pushes Create-A-Skater
-    // "Import Skater" pushes state 68 over this one; B there pops back here.
-    void set_import(ImportSkaterScreen* screen) { import_ = screen; }
+    // The cards are Create-A-Skater's slots: 0 the player, 1..4 the teammates.
+    std::function<std::vector<std::string>()> teammate_names;                 // the signed ones' names, asked at every opening
+    std::function<void(int slot)> edit_skater, import_skater;                 // the host pushes Create-A-Skater / the preset skaters
+    std::function<void(int teammate, const std::string& name)> name_teammate; // a teammate's new name
+    std::function<void()> nameless;                                           // the page opened for a team without a name (popup 302)
+    void set_import(const ImportSkaterScreen* screen) { import_ = screen; }   // the list over this page, which is not drawn under it
     void close() override;
     bool is_open() const override;
     bool input(FeInput) override;
@@ -268,14 +270,12 @@ public:
     // ==== saves ==== The profile save: when set, the team name / logo come from its Progression::TeamData and the player name
     // from its ProfileData (save_hooks::read_team), and every change is written back there too (save_path stays a mirror).
     ProfileSave* profile = nullptr;
-    // The player card's portrait: TU3 renders each teammate's profile photo (FrontEndState_TeamManagement_Profile_%d.Texture,
-    // 0x82640EB0); HOST: an image the host captures (empty: no portrait).
-    std::string portrait_image;
     // Name entry (RECOVERED: X 0x82652118 / Change Name 0x82651D80.. call Keyboard::SetData 0x826397D8 with the title
     // ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME / ..._TEAMMATE_NAME, the current name as the text, callbacks 0x826521E0 / 0x826522A0,
     // mask 0, length 0x10 and "an empty text is accepted", then PushState(46)). The host's sk8popup entry: the name is typed
     // there, A accepts (HOST: an empty name keeps the old one), B cancels. Null: the name cannot be changed.
     TextEntryPopup* name_popup = nullptr;
+    void open_name_entry(bool team);
     static constexpr std::size_t kMaxName = 16; // the 17-byte name buffers (0x827C7418); the keyboard's length 0x10
 protected:
     void on_prepare() override;
@@ -300,7 +300,7 @@ public:
 private:
     struct Logo { std::string name, asset; };
     void save() const;
-    void open_name_entry(bool team);
+    std::string& selected_name() { return selected_ ? mates_[static_cast<std::size_t>(selected_ - 1)] : player_name; }
     std::vector<Logo> logos_;   // private/menu/teamlogos.txt
     std::string team_name_, logo_asset_;
     std::function<void(const std::string&)> first_logo_;
@@ -308,23 +308,20 @@ public:
     const std::string& team_name() const { return team_name_; }   // ==== career story ==== for the teammate unlock screen
     const std::string& logo_asset() const { return logo_asset_; }
 private:
-    int selected_ = 0;          // dword_83083A04
+    inline static int selected_ = 0; // dword_83083A04: the lit card, kept from visit to visit
+    std::vector<std::string> mates_; // the teammates' names
     int mode_ = 0;              // +68: 0 teammates, 1 logos
-    ImportSkaterScreen* import_ = nullptr;
+    const ImportSkaterScreen* import_ = nullptr;
 };
 
-// Edit Skaters > Import Skater: TeamSkater_Selection/import_skater (FE state 68, vtable 0x82305678, OnEnter 0x82653460 opens screen
-// 114, ReceiveInput 0x82654270). ImportSkaters.GetSkaters (825C3E20) lists the skaters other profiles have saved, grouped under
-// each source's name; the port has no other saves, so the list is empty. B pops.
+// The preset skaters: TeamSkater_Selection/import_skater (FE state 68, vtable 0x82305678, OnEnter 0x82653460 opens screen 114,
+// ReceiveInput 0x82654270), over Edit Skaters (Import Skater, mode 0) and the New Teammate page (Preset Skaters, mode 1). Offline both
+// list the same (GetSkaters 825C3E20): the header ID_PRESET_LISTING_TITLE and ID_TEAMMATE_PRESET_01..10, the
+// data/cacrecipes/SavedRecipe<n>.bin records. B pops. HOST: no picture of the lit skater (TU3's photo service renders it).
 class ImportSkaterScreen final : public RetailScreen {
 public:
     explicit ImportSkaterScreen(std::shared_ptr<const AptMovieContext>);
-    // ==== career story ==== mode 1 (the New Teammate screen's Preset Skaters row, TU3 OnEnter 82653460 with +784 = 1): the list is
-    // the Presets listing group (GetSkaters 825C3E20: header ID_PRESET_LISTING_TITLE + ID_TEAMMATE_PRESET_01..10, the
-    // data/cacrecipes/SavedRecipe<n>.bin records); A reports the row through Game.OnMenuSelect (OnMenuSelect 826536D0). HOST: the
-    // confirm popup 293 is not shown. teammate-rows-report.md.
-    bool preset_mode = false;
-    std::function<void(int row)> preset_chosen; // the list row (0 = the header)
+    std::function<void(int preset)> chosen; // A on preset 0..9 (OnMenuSelect 826536D0); its owner asks first (popups 291 / 293)
 protected:
     void on_open() override;
     bool on_input(FeInput) override;

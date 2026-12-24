@@ -47,7 +47,7 @@ Fixes to the shared Apt runtime found by these movies:
 | Create > skate.Park | (crossbar sub-options) + skatepark/parksetup | 58 | sub-options; parksetup movie | New Park / My Parks / Community / Tutorial (Tutorial only in Career, 0x8261DB48) | see "Not ported" |
 | Create > Replay Editor | replay2/replay_editor2, or replay2/replay_editor3 from the Skate.Create pack when CCF0007 is granted (REPLAY_EDITOR_SKATE_CREATE.md) | 12 | ReplayEditorScreen + host recorder | records the presentation at 30 fps (5400 frames, DataSysMan 82726170), timeline, play / pause (RB), scrub (LT / RT), start / end (D-pad), Pro Edit Menu (cameras, Speed, Shake) or with Skate.Create the channel panels (Y: Camera / Speed / Shake / Brightness / Contrast / Saturate / Tint, X menu, B quit), Follow / Tripod / Game cameras | living-world actors not recorded; markers / clips, free and advanced cameras, shake jitter, photos and export not ported; speed steps HOST |
 | SinglePlayer > Party Play | partyplay/partyplay (DLC data) | 31 | PartyPlayScreen | player count, each player's pro, event (Spot Battle / S.K.A.T.E. / Hall of Meat / 1-Up), location; see "Party Play" | the rounds (GM_PartyPlay challenges, partyplay_start) |
-| SinglePlayer > Edit Skaters | TeamSkater_Selection/team_management (+ import_skater) | 63 (+ 46 keyboard, 68 import) | TeamManagementScreen, ImportSkaterScreen | the team cards (player + 4 locked), team name (X), logo grid (Y), Edit Skater (Create-A-Skater) / Change Name / Import Skater; see "Edit Skaters" | the names are typed in a TextEntryPopup over the screen (the stand-in for the Xbox keyboard, "Text entry" below); no card portraits; Import lists nothing (no other profiles' saves) |
+| SinglePlayer > Edit Skaters | TeamSkater_Selection/team_management (+ import_skater) | 63 (+ 46 keyboard, 68 import) | TeamManagementScreen, ImportSkaterScreen | a card for the player and for each signed teammate (left / right), team name (X), logo grid (Y); Edit Skater (Create-A-Skater) / Change Name / Import Skater for the lit card; see "Edit Skaters" | the names are typed in a TextEntryPopup over the screen (the stand-in for the Xbox keyboard, "Text entry" below); a teammate who was never edited or imported has no picture |
 
 ### Game Settings (V unless marked)
 
@@ -240,8 +240,14 @@ Fixes to the shared Apt runtime found by these movies:
 - The team screen is FE state 63 (vtable 0x82305898; OnEnter 0x82651900 opens screen 108; ReceiveInput 0x82651EE0; OnMenuSelect
   0x82651C70). B in the logo grid returns to the cards (SetState 10, 11); Y (cards) shows the logos (mode 1, SetState 20); X
   (cards) 0x82652118 pushes the keyboard state 46 titled ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME with the current name.
-- Edit Skater menu: 0 Create-A-Skater (state 15); 1 Change Name = the keyboard titled ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME
-  for the selected teammate (index 0 = the profile name +40); 2 Import Skater pushes state 68 for that slot.
+- The cards (V, 2026-12-24): one lit card per member of the team, 827CAEE8 = the TeamData member records with the active byte (the player's
+  among them: a fresh career has 1); the others stay "locked" and cannot be lit. Left / right call OnMenuHilight 0x82651E50, which
+  wraps among the signed ones and keeps the choice (dword_83083A04) from visit to visit. GetTeamData 825C36B0 = [count, team name,
+  logo id, a photo id per member]; GetSelectedTeammateData 825C38F0 = [index, name] (0 the profile's name, t the name of member
+  record t - 1). A team without a name gets popup 302 (`ID_TEAM_MANAGEMENT_EMPTY_TEAM_NAME`, OK) as the page opens, then the
+  keyboard for it (0x82651A48, 0x82652278).
+- Edit Skater menu, for the lit card: 0 Create-A-Skater (state 15) on its CAC slot (0x826520B8); 1 Change Name = the keyboard titled
+  ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME (index 0 = the profile name +40); 2 Import Skater pushes state 68 for that slot.
 - Both keyboards (R, 2026-11-12, dumps symbols/cheatentry/run3): Keyboard::SetData with callbacks (accept 0x826521E0 team /
   0x826522A0 teammate, cancel = the empty stub 0x82B61BB8), mask 0, length 0x10, "an empty text is accepted". Port: the names are
   typed in `TextEntryPopup` over the team screen (`TeamManagementScreen::name_popup`; until 2026-11-12 they were typed in place on
@@ -253,12 +259,16 @@ Fixes to the shared Apt runtime found by these movies:
   `data/fe/cas/logos/logo_object_team_[brand_]logo_<name>_mat.rx2` (INFERRED by name; 49 logos; the current / online entries and
   regular / goofy have none). Export: `private/menu/teamlogos.txt` + `teamlogos/`; the host binds them as `teamlogo:<asset>`
   and answers the movie's ImageRenderer_LoadAsset.
-- Import Skater: state 68 (vtable 0x82305678, OnEnter 0x82653460 opens screen 114, ReceiveInput 0x82654270 pops on B);
-  ImportSkaters.GetSkaters (825C3E20) = [count, names, isHeader] over the skaters other profiles have saved (each source's name
-  as a header). The port has no other saves: the list is empty. It is drawn in place of the team screen and B returns there.
+- Import Skater: state 68 (vtable 0x82305678, OnEnter 0x82653460 opens screen 114, ReceiveInput 0x82654270 pops on B). Offline
+  ImportSkaters.GetSkaters (825C3E20) lists the ten preset skaters, as on the New Teammate page: the header ID_PRESET_LISTING_TITLE and
+  ID_TEAMMATE_PRESET_01..10 (until 2026-12-24 the port took them for other profiles' skaters and listed none). A asks popup 291
+  (`ID_IMPORT_SKATER_CONFIRM_IMPORT`; on the New Teammate page 293, `ID_CONFIRM_USE_PRESET`): No is marked, B does nothing. Yes puts
+  the preset's record (data/cacrecipes/SavedRecipe<n>.bin) into that CAC slot, the player's own too, takes its pictures and pops.
+  Port: the list is an overlay over the team page. HOST: the picture is taken in the character-creator set, so a Yes loads that set,
+  shows nothing of it and comes back; the lit preset's preview, which TU3's photo service renders, is left out.
 - HOST: the Xbox keyboard is the PC keyboard: the name is typed in place (letters, Shift for capitals, digits, space, Backspace,
   Enter accepts, Esc / pad B cancels, 16 characters as the game's name buffers); team name / logo / player name are saved in
-  `private/cas/team.txt` (no career save). Card portraits (rendered skater photos) are still blank.
+  the profile (ProfileData, TeamData; `private/cas/team.txt` mirrors the player's). The cards' pictures: research/CAS_SKATER_PHOTO.md.
 
 ### Data files (`tools/menus/export_menu_data.py`)
 
@@ -276,7 +286,7 @@ the 49-entry table at 0x83027558 (row action jump table 0x8261BD24). Each row on
 | Row (tab) | Offline? | Port |
 |---|---|---|
 | ChallengeMap (SinglePlayer) | yes | excluded by the task (already implemented) |
-| MyCareerTeam (SinglePlayer) | yes | done: team name, logos, Edit Skater (Create-A-Skater), Change Name, Import Skater |
+| MyCareerTeam (SinglePlayer) | yes | done: team name, logos; Edit Skater (Create-A-Skater), Change Name, Import Skater for the player and each signed teammate |
 | SkateProfileOffline (SinglePlayer) | yes | done |
 | SkateWith / Call Skater (SinglePlayer) | yes | done (research/CALL_SKATER.md) |
 | SoloFreeskate, SoloFreeskateOptions, ResumeCareer (SinglePlayer) | yes | Free Play: excluded by the task (already implemented) |

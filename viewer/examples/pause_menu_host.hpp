@@ -225,6 +225,7 @@ public:
     // and the two pictures of the camera question's films, which main.cpp plays
     NewCareerFlow* new_career_flow()const{return new_career_.get();}
     const std::optional<std::array<std::uint32_t,2>>& camera_preview_slots()const{return camera_preview_slots_;}
+    void show_camera_previews(bool on){camera_previews_=on;}
     // Returns null when no core_menu movie is available (the host runs without a menu).
     static std::unique_ptr<PauseMenuHost> load(PauseMenuOptions o) {
         auto big_dir = o.game_big_dir.value_or(resolve_demo_asset("private/game-data/big/fedata.big").parent_path());
@@ -375,6 +376,21 @@ public:
                 for(auto& name:out){const auto comma=rest.find(',');if(name.empty())name=std::string(rest.substr(0,comma));if(comma==std::string_view::npos)break;rest.remove_prefix(comma+1);}}
             std::free(test);}
         return out;}
+    // ==== career story ==== teammate 1..4's name into TeamData member record t - 1: Edit Skaters' Change Name (826522A0) and the name typed on
+    // the New Teammate page (state 66 OnUpdate 8264F750), both only when it differs.
+    static void name_teammate(int t,const std::string& name){
+        using namespace assets;
+        auto& profile=profile_save();
+        if(t<1||t>4||profile.path().empty())return;
+        try{
+            auto& leaf=profile.ensure_component(save_tag::career_group,kSaveTeamDataTag,8);
+            auto team=std::make_unique<SaveTeamData>(leaf.tuples.empty()?SaveTeamData{}:decode_save_team_data(leaf));
+            auto& record=team->members[static_cast<std::size_t>(t-1)].name;
+            if(SaveTeamData::text(record)==name)return;
+            SaveTeamData::set_text(record,name);
+            encode_save_team_data(*team,leaf);profile.mark_dirty();profile.write();
+            std::cout<<"CAREER_TEAM teammate "<<t<<" named '"<<name<<"' (TeamData member record "<<t-1<<")"<<std::endl;
+        }catch(const std::exception& error){std::cout<<"CAREER_TEAM teammate "<<t<<" name not written: "<<error.what()<<std::endl;}}
     // ==== career story ==== the photo picker's shot (0-based) while it is open: the held photo scene shows that shot.
     // (also while the magazine page of that photo is up: the held scene stays behind it)
     std::optional<int> photo_index()const{return end_photo_&&(end_photo_->is_open()||magazine_open())?std::optional<int>(end_photo_->photo_index()):std::nullopt;}
@@ -417,37 +433,35 @@ public:
         if(!milestone_unlock_active())return false;milestone_unlock_->input(input);
         if(milestone_unlock_->done()){milestone_unlock_->close();return true;}return false;}
     assets::MilestoneUnlockScreen* milestone_unlock()const{return milestone_unlock_.get();}
-    // ==== career story ==== the teammate unlock screen (FE state 66), after the milestone pages; A on any row leaves (true then)
-    bool open_teammate_unlock(assets::TeammateUnlockModel model){
+    // ==== career story ==== the teammate unlock screen (FE state 66), after the milestone pages; A on any row leaves (true then). `named`: it is
+    // back after Customize Teammate or Preset Skaters, so A runs the row at once (no keyboard).
+    bool open_teammate_unlock(assets::TeammateUnlockModel model,bool named=false){
         if(!teammate_unlock_)return false;
         if(team_){model.team_name=team_->team_name();model.logo_asset=team_->logo_asset();}
-        teammate_index_=model.index;teammate_named_=false;teammate_row_ran_=false;teammate_name_.reset();
-        teammate_model_=model;
+        teammate_index_=model.index;teammate_named_=teammate_row_ran_=named;teammate_name_.reset();
         teammate_unlock_->setup(std::move(model));teammate_unlock_->open();return true;}
-    // ==== career story ==== back on the New Teammate screen after Preset Skaters (TU3 pops FE 68 back to state 66): the name is
-    // already in the team record, so A runs the row at once (no keyboard).
-    bool reopen_teammate_unlock(){
-        if(!teammate_unlock_)return false;
-        teammate_named_=true;teammate_row_ran_=true;teammate_name_.reset();
-        teammate_unlock_->setup(teammate_model_);teammate_unlock_->open();return true;}
     int teammate_chosen_row()const{return teammate_unlock_?teammate_unlock_->chosen():-1;} // 0 Customize, 1 Preset Skaters, 2 Continue
     int teammate_index()const{return teammate_index_;}
-    // ==== career story ==== Preset Skaters: ImportSkater (FE 68) in its preset mode over the game; take_teammate_preset gives the
-    // chosen preset (0..9) once; teammate_presets_open is false once the list has left (a pick or B)
+    // ==== career story ==== Preset Skaters: ImportSkater (FE 68) over the game; teammate_presets_open is false once the list has left (Yes on a
+    // preset, or B), then take_teammate_preset gives the chosen one (0..9)
     bool open_teammate_presets(){
         if(!import_skater_)return false;
-        import_skater_->preset_mode=true;teammate_preset_.reset();
-        import_skater_->preset_chosen=[this](int row){if(row>=1&&row<=10)teammate_preset_=row-1;};
-        const bool opened=pause_fe->open_screen_alone("ImportSkater");
-        if(opened)pause_fe->pop_to_world(); // leaving it goes back to the game (and the New Teammate screen), not the pause menu
-        teammate_presets_=opened;return opened;}
+        teammate_preset_.reset();
+        teammate_presets_=pause_fe->open_screen_alone("ImportSkater");
+        if(teammate_presets_)ask_preset("ID_CONFIRM_USE_PRESET",[this](int preset){teammate_preset_=preset;});
+        return teammate_presets_;}
     bool teammate_presets_open()const{return teammate_presets_&&import_skater_&&import_skater_->is_open();}
-    bool teammate_preset_picked()const{return teammate_preset_.has_value();}
-    void close_teammate_presets(){if(teammate_presets_open()){pause_fe->pop_to_world();pause_fe->input(assets::FeInput::back);}} // the pick leaves the list as B does (TU3: the install runs, then PopState to 66)
-    // each frame while the list is open: its B goes back to the game (pop_to_world lasts one input, an up / down drops it)
+    // each frame while the list is open: leaving it goes back to the game (pop_to_world lasts one input), not the pause menu
     void keep_presets_over_world(){if(teammate_presets_open())pause_fe->pop_to_world();}
     bool teammate_presets_running()const{return teammate_presets_;}
-    std::optional<int> take_teammate_preset(){teammate_presets_=false;if(import_skater_){import_skater_->preset_mode=false;import_skater_->preset_chosen=nullptr;}return std::exchange(teammate_preset_,std::nullopt);}
+    std::optional<int> take_teammate_preset(){teammate_presets_=false;return std::exchange(teammate_preset_,std::nullopt);}
+    // The list's A asks first (popups 291 / 293: No is marked, B does nothing); Yes leaves the list as B does.
+    void ask_preset(const char* question,std::function<void(int)> taken){
+        import_skater_->chosen=[this,question,taken=std::move(taken)](int preset){
+            const auto take=[this,taken,preset]{if(pause_fe->current_screen()==import_skater_.get())pause_fe->input(assets::FeInput::back);taken(preset);};
+            if(has_park_popup())show_park_popup(question,{"ID_COMMON_NO","ID_COMMON_YES"},0,[take](int i){if(i==1)take();});
+            else deferred_.push_back(take);};}
+    bool team_page_on_top()const{const auto* top=pause_fe->current_screen();return top&&(top==team_||top==import_skater_.get());}
     bool teammate_unlock_active()const{return teammate_unlock_&&teammate_unlock_->is_open();}
     // A result or reward page is up. Each is an FE state of its own: Start opens no pause menu over it, Back no replay editor (825EB998).
     bool result_or_reward_active()const{return end_challenge_active()||throwdown_results_active()||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active();}
@@ -620,10 +634,10 @@ public:
             // ==== skate.Park editor ==== over the TU3 editor (FE state 53 / 55, or its quick menu) the popup is an overlay: the
             // editor's movie stays under it and is the current screen again after the choice, with no pause menu in between (TU3:
             // StateManagerFrontEnd's popup list over the state, E+52 / S+52 = 1 until the callback). Elsewhere (Save Park, My Parks)
-            // it replaces the screen as before. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) or the Challenge Map
+            // it replaces the screen as before. ==== career story ==== Edit Skaters and the preset skaters stay under theirs as well. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) or the Challenge Map
             // it is TU3's popup over that state, which stays drawn under it and is current again after the choice.
             if(pause_fe->push_crossbar_popup("ParkPopup")){}
-            else if(!((park_editor_on_top()||park_editor_under_overlay())&&pause_fe->push_overlay("ParkPopup")))pause_fe->open_screen("ParkPopup");
+            else if(!((park_editor_on_top()||park_editor_under_overlay()||team_page_on_top())&&pause_fe->push_overlay("ParkPopup")))pause_fe->open_screen("ParkPopup");
             std::cout<<"PARK_POPUP "<<description<<(wait.cancelable?" (B cancels)":"")<<'\n';
         });
     }
@@ -721,9 +735,9 @@ public:
     }
     const assets::TrickGuideScreen* trick_guide()const{return trick_guide_;}
     assets::TextEntryPopup* text_entry()const{return save_park_.get();} // Save Park's name
-    // Edit Skaters: the UI slot of the player card's portrait (kPortraitWidth x kPortraitHeight RGBA), filled by the host.
-    static constexpr std::uint32_t kPortraitWidth=128,kPortraitHeight=256;
-    std::optional<std::uint32_t> portrait_slot()const{return portrait_slot_;}
+    // Edit Skaters: the UI slots of the cards' portraits (kPortraitWidth x kPortraitHeight RGBA; member 0 the player), filled by the host.
+    static constexpr std::uint32_t kPortraitWidth=128,kPortraitHeight=256,kTeamSize=5;
+    std::optional<std::uint32_t> portrait_slot(int member=0)const{return portrait_slot_?std::optional(*portrait_slot_+static_cast<std::uint32_t>(member)):std::nullopt;}
     // ==== story movies ==== the movie picture's texture slot and the full-screen overlay that shows it over everything
     // (black, then the picture fitted to the screen by its aspect; HOST stand-in for FrontEndState_MoviePlayer, FE state 24)
     static constexpr std::uint32_t kMovieWidth=1280,kMovieHeight=720;
@@ -778,8 +792,9 @@ public:
     static assets::CasSession& cas_session(){static assets::CasSession s=[]{assets::CasSession c;c.open_sources=[]{return assets::cas_sources();};return c;}();return s;}
     // ==== saves ==== the player's profile, one real SKATER.P (assets/profile_save.hpp); main.cpp opens it once (--profile-dir)
     static assets::ProfileSave& profile_save(){static assets::ProfileSave s;return s;}
-    bool take_cas_enter(){return std::exchange(cas_enter_request_,false);}
-    void request_cas_enter(){cas_enter_request_=true;} // ==== career story ==== the New Teammate screen's Customize Teammate
+    struct CasEnter{int slot;std::optional<int> preset;}; // whose skater (CAC slot: 0 the player, 1..4 the teammates); with a preset (0..9) that one becomes it, and the set only takes its picture
+    std::optional<CasEnter> take_cas_enter(){return std::exchange(cas_enter_request_,std::nullopt);}
+    void request_cas_enter(int slot=0,std::optional<int> preset=std::nullopt){cas_enter_request_=CasEnter{slot,preset};}
     bool take_cas_exit(){return std::exchange(cas_exit_request_,false);}
     // Edit Skater runs as its own FE state (FrontEndState_CaC): no crossbar opens or plays its leave under it (that showed through
     // the createskater intro whenever the set loaded)
@@ -1506,7 +1521,7 @@ public:
                 if(screen&&screen->is_open()){screen->update(dt);if(!(past_title&&screen==boot_press_.get()))screen->render(pause_vertices,pause_batches);}
             if(new_career_&&new_career().running()){
                 new_career_->update(dt);new_career_->render(pause_vertices,pause_batches);
-                if(new_career_->choosing_camera()&&camera_preview_slots_){ // the low and the high camera's film (82609F30), 256 x 144 around (504, 420) and (776, 420)
+                if(new_career_->choosing_camera()&&camera_previews_){ // the low and the high camera's film (82609F30), 256 x 144 around (504, 420) and (776, 420)
                     const float wide=(16.f/9.f)/viewer.render_aspect();
                     for(std::size_t k=0;k<2;++k){
                         const auto first=static_cast<std::uint32_t>(pause_vertices.size());
@@ -2441,22 +2456,26 @@ private:
         if(object_dropper_)pause_fe->add_screen("ObjectDropper",object_dropper_.get());
         if(create_skater_){
             pause_fe->add_screen("CreateSkater",create_skater_.get());
-            if(team_)team_->edit_skater=[this]{team_->close();cas_enter_request_=true;}; // StateCAC: the set loads, then the screen opens
+            if(team_)team_->edit_skater=[this](int slot){team_->close();request_cas_enter(slot);}; // StateCAC: the set loads, then the screen opens
         }
         // Edit Skaters: the team save, the logo art (Game.ImageRenderer_Load "teamlogo:<asset id>") and Import Skater (state 68).
         if(team_){
             team_->save_path=resolve_demo_asset("private/cas")/"team.txt";
             team_->profile=&profile_save(); // ==== saves ==== team name / logo / player name in SKATER.P (TeamData, ProfileData)
-            // ==== skater photo ==== the player card's portrait (FrontEndState_TeamManagement_Profile_0.Texture, 82640EB0 from TeamData
-            // slot 1): a reserved slot the host fills with the saved photo, and with a new one when Edit Skater ends (main.cpp
-            // "skater photo"); blank (transparent) without a photo, as TU3 registers no texture then. A second reserved slot holds the
+            team_->teammate_names=[this]{return teammate_names();};
+            team_->name_teammate=name_teammate;
+            team_->nameless=[this]{show_park_popup("ID_TEAM_MANAGEMENT_EMPTY_TEAM_NAME",{"ID_COMMON_OK"},0,[this](int){team_->open_name_entry(true);});}; // popup 302, then the keyboard (82652278)
+            // ==== skater photo ==== the cards' portraits (FrontEndState_TeamManagement_Profile_<member>.Texture, 82640EB0 from TeamData slot
+            // 2 x member + 1): reserved slots the host fills with the saved photos, and with a new one when Edit Skater ends (main.cpp
+            // "skater photo"); blank (transparent) without a photo, as TU3 registers no texture then. One more reserved slot holds the
             // photo's background while one is taken (research/CAS_SKATER_PHOTO.md).
             portrait_slot_=static_cast<std::uint32_t>(pause_textures.size());
-            fe_images["portrait:player"]={*portrait_slot_,kPortraitWidth,kPortraitHeight};
-            assets::SkateTexture blank;blank.name="portrait:player";blank.width=kPortraitWidth;blank.height=kPortraitHeight;
+            assets::SkateTexture blank;blank.width=kPortraitWidth;blank.height=kPortraitHeight;
             blank.rgba.assign(static_cast<std::size_t>(kPortraitWidth)*kPortraitHeight*4,0);
-            pause_textures.push_back(blank);
-            team_->portrait_image="portrait:player";
+            for(std::uint32_t member=0;member<kTeamSize;++member){
+                blank.name="portrait:"+std::to_string(member);
+                fe_images[blank.name]={*portrait_slot_+member,kPortraitWidth,kPortraitHeight};
+                pause_textures.push_back(blank);}
             photo_backdrop_slot_=static_cast<std::uint32_t>(pause_textures.size());
             blank.name="photo:backdrop";
             pause_textures.push_back(blank);
@@ -2528,7 +2547,8 @@ private:
                 try{
                     import_skater_=std::make_unique<assets::ImportSkaterScreen>(context);configure_screen(*import_skater_);
                     team_->set_import(import_skater_.get());
-                    pause_fe->add_screen("ImportSkater",import_skater_.get()); // ==== career story ==== the New Teammate screen's Preset Skaters (FE 68)
+                    pause_fe->add_screen("ImportSkater",import_skater_.get());
+                    team_->import_skater=[this](int slot){if(pause_fe->push_overlay("ImportSkater"))ask_preset("ID_IMPORT_SKATER_CONFIRM_IMPORT",[this,slot](int preset){team_->close();request_cas_enter(slot,preset);});};
                 }catch(const std::exception& e){std::cerr<<"FE screen ImportSkater unavailable: "<<e.what()<<'\n';}
             }
             if(o.new_career)try{ // ==== career story ==== the pages of a new career's first start: their own copies of the movies, nothing here is saved
@@ -2754,12 +2774,11 @@ private:
     double park_popup_wait_ms_=-1.0;                      // PopupWait::after_ms left while the popup is shown
     std::function<void()> park_popup_elapsed_;            // PopupWait::elapsed (cleared when the popup is chosen / cancelled)
     std::unique_ptr<assets::ImportSkaterScreen> import_skater_;
-    assets::TeammateUnlockModel teammate_model_;        // ==== career story ==== the New Teammate screen's model (reopened after the presets)
     std::optional<int> teammate_preset_;bool teammate_presets_=false;
     std::optional<std::uint32_t> portrait_slot_;
     bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f,challenge_grain_=0.f;bool screen_fade_white_=false;
     std::unique_ptr<BootScreen> boot_legal_,boot_press_;bool boot_black_=false; // ==== startup sequence ====
-    std::unique_ptr<NewCareerFlow> new_career_;std::optional<std::array<std::uint32_t,2>> camera_preview_slots_; // ==== career story ====
+    std::unique_ptr<NewCareerFlow> new_career_;std::optional<std::array<std::uint32_t,2>> camera_preview_slots_;bool camera_previews_=false; // ==== career story ====
     std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;
     std::optional<std::uint32_t> movie_slot_;bool movie_overlay_=false;float movie_aspect_=16.f/9.f,movie_screen_aspect_=16.f/9.f;
     std::unique_ptr<FilmSkipPrompt> film_prompt_;
@@ -2769,7 +2788,7 @@ private:
     std::unique_ptr<assets::ConfirmPopup> cas_popup_;
     assets::TeamManagementScreen* team_=nullptr;
     assets::TrickGuideScreen* trick_guide_=nullptr;bool trick_guide_was_open_=false,keep_crossbar_=false; // ==== trick guide ====
-    bool cas_enter_request_=false,cas_exit_request_=false;
+    std::optional<CasEnter> cas_enter_request_;bool cas_exit_request_=false;
     std::filesystem::path cas_thumb_dir_;
     std::shared_ptr<const assets::BigArchive> cas_fe_big_; // the retail big/fedynamic.big (part thumbnails)
     std::array<assets::AptTextureBinding,40> cas_thumb_bindings_{};

@@ -444,9 +444,7 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
 * FE state 66 (`screens/unlock/unlock_teammate`, "New Teammate!"): shown after the milestone pages when the story signed a
   teammate (the RewardTracker's teammate counter). Natives: `TeamManagement.GetTeamData / Unlock_GetTeammateToEdit /
   GetIsUnlockScreenInTransition`, a global `GetPlatform`. Movie states: 1 (set up, intro), 0 (sign team member), 10 (photo).
-  HOST: its three rows (Customize Teammate, Preset Skaters, Continue) all continue: creating or picking the teammate's
-  skater there is not ported (the Team screen does it), and the teammate's photo is not loaded. Leaving it clears the
-  tracker's saved part (0x827CD150). `--test-teammate 1` shows it (test hook). Seen in the game (run `teammate1`).
+  Its three rows (Customize Teammate, Preset Skaters, Continue): section 48. Leaving it clears the tracker's saved part (0x827CD150). `--test-teammate 1` shows it (test hook). Seen in the game (run `teammate1`).
 
 ## 18. Cutscenes (NIS), stage 1: the scene cameras (2026-11-14 night)
 
@@ -558,8 +556,7 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
 * A NEW TEAMMATE'S SKATER (TU3 state 66, session notes `tu3-teammate-unlock.md`): when the "New Teammate!" screen is ready
   and the teammate's Create-A-Skater slot is empty, TU3 installs a random one of ten presets
   (`data/cacrecipes/SavedRecipe<0..9>.bin` in miscload.big). The port does that when the screen opens and writes SKATER.P.
-  NOT YET: the name keyboard every row opens first, Customize Teammate (Create-A-Skater on slot t), the Preset Skaters list,
-  the portrait.
+  The name keyboard every row opens first: section 23; Customize Teammate and the Preset Skaters list: section 48.
 * FIRST PLAYTEST (the user, PCU Tour `ftl_univ_02`, 2026-11-14 22:30): "Reda's animations are extremely jittery and buggy
   and the distance is completely off; if you go back to the start he bugs out". Found: the challenge code took the DECK as the
   player's position for the follow distance, the leader's rubber band, the trigger volumes and the world view, and the
@@ -599,7 +596,7 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
     the objective box "Team Film Part 01 / Do any trick").
 * THE NEW TEAMMATE'S NAME: every row of the "New Teammate!" screen first opens the keyboard "Enter Skater's Name" (TU3
   OnMenuSelect 8264FB90), the entry popup of the Team Management names; the accepted name goes to the TeamData member record
-  t-1 (OnUpdate 8264F750) and the row then runs (HOST: every row continues). A scripted hidden run is not asked.
+  t-1 (OnUpdate 8264F750) and the row then runs (section 48). A scripted hidden run is not asked.
   FIXED with it: `save_hooks::read_team / collect_team` treated member record 0's name as the player's and wrote the
   player's name there; in TU3 record t-1 is teammate t's name (825C38F0; 146 of 148 real saves, research/CALL_SKATER.md)
   and the player's name is ProfileData's only. The team screen no longer overwrites teammate 1's name.
@@ -1650,8 +1647,7 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
 * Second skater (RECOVERED): photo_univ_02's payout fires milestone_01_complete -> milestone_1: UnlockTeammate, the New Teammate
   screen, ActivateChallenge(photo_anyw_11) + SetAutoSignUp(photo_anyw_11) (Billboard Photo 1, an Anywhere team challenge) and a
   type 8 teleport. The port dropped the auto sign-up (no start locator); now it starts in place after the teleport, as from the
-  Challenge Map. NOT DONE: the New Teammate rows Customize Teammate (FE 15 Create-A-Skater on CAC slot t) and Preset Skaters
-  (FE 68 ImportSkater, ID_TEAMMATE_PRESET_01..10); the port still installs a random preset after the name.
+  Challenge Map. The New Teammate rows: section 48.
 * DIY Skate Park (film_skpk_univ_01; RECOVERED director commands, init 82F905D0): 55 / 56 / 57 Clear / AddAll /
   RemoveObjectDropperInputFilter on E+536 (bits fe.md 6.2), 53 / 54 Show / HideObjectDropperUI, 60 / 61 Disable / Enable, 69
   HideObjectDropperCursor; entering the dropper in a challenge sets E+536 = -1. Port: MissionHost keeps them, ParkEditModel::
@@ -1664,11 +1660,17 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
 * New Teammate (FE 66) rows, reported by the movie through Game.OnMenuSelect: 0 ID_CREATE_CUSTOM_TEAMMATE, 1
   ID_PRESET_LISTING_TITLE, 2 ID_COMMON_CONTINUE (RECOVERED OnMenuSelect 0x8264FB90).
   * Preset Skaters: FE 68 ImportSkater (TeamSkater_Selection/import_skater) in mode 1: the Presets group (header + ID_TEAMMATE_PRESET_01..10);
-    a pick installs data/cacrecipes/SavedRecipe<row-1>.bin in CAC slot t; pick or B returns to the New Teammate screen with no second
-    name prompt. HOST: the confirm popup 293 and the thumbnail / team photo refresh are not done.
+    A asks popup 293 (No is marked, B does nothing), Yes installs data/cacrecipes/SavedRecipe<row-1>.bin in CAC slot t; then, or with B in
+    the list, the New Teammate page is back with no second name prompt. HOST: no picture is taken of the preset (it needs the
+    character-creator set), so the page and the card stay without one until the teammate is edited, or imported, in Edit Skaters.
   * Customize Teammate: CasSession::cac_slot / switch_slot(t) (FrontEndState_CaC +6004 = slot, mode 0); the character-creator set
-    shows the teammate's record; Finish writes slot t (no record.txt mirror, no CAS statistics, no team photo: INFERRED as TU3) and
-    the game resumes as the player (switch_slot(0)). HOST: the New Teammate screen is not shown again after it.
+    shows the teammate's record; Finish takes the photo team_profile_0<t> (825372F8, member = CAS +24084), writes slot t (no record.txt mirror,
+    no CAS statistics) and the New Teammate page is back, the name kept (it pops to state 66).
+  * Continue (0x8264FCF8): ++dword_83025EC8; the next new teammate's page while there are more (t = the active members + that count - the
+    tracker's), else the story goes on. (Until 2026-12-24 the port showed one page for all of them and none after Customize.)
+  * The page's picture is GetTeamData's entry 3 + t (movie state 10, which also ends its loading wheel), its logo the team's.
+  * A player who never saved a skater has none in slot 0: after a teammate's turn in Create-A-Skater the session takes up the
+    skater it had read for the player again (CasSession::started_with), else the next Edit Skater would have written into the teammate's slot.
 * Terrain.IsInVolume (adapter 0x8255D768, RECOVERED): the piece's local AABB as an oriented box by its matrix, in when its world
   centre is inside or it overlaps the volume (Volume::overlaps_box, 15-axis SAT). ObjectDropper.Is*SimilarToSelectedItem: dot > 0.999
   on rows 0 / 1, |dy| < 0.15, distance under arg 3 (default 0.1). With these the DIY ramp (lowered with Elevate onto the outlined pad)
@@ -2045,7 +2047,7 @@ Then the loading screen and play.
 - **The camera question** has two silent films beside it, both at once and looping (82609F30): `cameraLow` / `cameraHigh`, 256 x 144 around (504, 420) and (776, 420) of 1280 x 720.
 - **The first team member** (82650EC0, 826513E8): the first row chosen asks the player's name (`ID_KEYBOARD_PROFILE_NAME_HEADER`, "The Legend", 16 characters; an empty one is asked
   again, 82639890), once per profile (+108 & 4: until then the page shows none, 825A5528). In French the two names offered are the code's own, "La Legende" and
-  "Nouv. Equipe" (82650EC0, 82704DD8). Then row 0 opens Create-A-Skater, row 1 the ten preset skaters (FE 68; A asks popup 293 `ID_CONFIRM_USE_PRESET`), row 2 goes on. The page's menu is shown
+  "Nouv. Equipe" (82650EC0, 82704DD8). Then row 0 opens Create-A-Skater, row 1 the ten preset skaters (FE 68; A asks popup 293 `ID_CONFIRM_USE_PRESET`, which starts on No and which B does not leave), row 2 goes on. The page's menu is shown
   once (82FC8849): whoever comes back to it, with a skater or without, goes on to the film.
 - **Skipping a film** (ReceiveInput 8260B240, IsInterruptible 825E0680): once it has run longer than the threshold, A or Start shows "A Skip / B Cancel"
   (`main/fmv_popup`); then A skips and B puts the prompt away. Start alone never skips. The threshold is `ea_intro`'s 5 s for both films: `FEMoviePlayer::Play` 825E0790 reads a

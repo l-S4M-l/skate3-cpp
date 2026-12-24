@@ -74,10 +74,6 @@ protected:
             return array({AptValue::of(1), AptValue::of(team_name), AptValue::of(logo_asset.empty() ? std::string("0") : logo_asset), AptValue::of(std::string("0"))});
         if (object != "Game") return std::nullopt;
         if (method == "GetProfileName") return AptValue::of("#" + player_name);
-        if (method == "ImageRenderer_LoadAsset" && args.size() > 1) { // a picture by its asset id ("0": there is none yet)
-            if (args[0].to_string() == "0") return AptValue{};
-            return invoke(AptValue::of(std::string("Game")), "ImageRenderer_Load", std::array{AptValue::of("teamlogo:" + args[0].to_string()), args[1]});
-        }
         if (method == "OnMenuSelect" && args.size() > 1) { row = static_cast<int>(args[1].to_number()); return AptValue{}; }
         return std::nullopt;
     }
@@ -124,12 +120,10 @@ public:
         for (auto* page : pages_) host_.configure(*page);
         host_.configure(prompt_);
         logo_.set_logos(host_.logos);
-        presets_.preset_mode = true;
-        presets_.preset_chosen = [this](int row) { picked_ = row; };
-        question_.description_id = "ID_CONFIRM_USE_PRESET"; // popup 293 (HOST: its title and answers)
-        question_.options = {"ID_COMMON_YES", "ID_COMMON_NO"};
-        question_.cancelable = true;
-        question_.chosen = [this](int option) { if (option == 0) new_career().preset = picked_ - 1; };
+        presets_.chosen = [this](int preset) { picked_ = preset; };
+        question_.description_id = "ID_CONFIRM_USE_PRESET"; // popup 293: it starts on No, B does nothing
+        question_.options = {"ID_COMMON_NO", "ID_COMMON_YES"};
+        question_.chosen = [this](int option) { if (option == 1) new_career().preset = picked_; };
     }
     NewCareerFlow(const NewCareerFlow&) = delete;
     NewCareerFlow& operator=(const NewCareerFlow&) = delete;
@@ -162,10 +156,7 @@ public:
             for (const auto& [name, asset] : host_.logos) if (assets::attrib_hash64(name) == career.answers.team_logo) member_.logo_asset = asset;
             member_.open();
             break;
-        case Step::presets:
-            picked_ = 0;
-            presets_.open();
-            break;
+        case Step::presets: presets_.open(); break;
         case Step::coach_frank: coach_.open(); break;
         default: break; // a film, or the end
         }
@@ -223,8 +214,9 @@ public:
             });
             return;
         case Step::presets:
+            picked_.reset();
             if (presets_.input(in)) { host_.sound(kBack); go(Step::first_member); } // HOST: back to the page, as above
-            else if (in == FeInput::select && picked_ > 0) question_.open();
+            else if (picked_) question_.open();
             return;
         case Step::coach_frank:
             coach_.input(in);
@@ -309,7 +301,8 @@ private:
     std::array<assets::RetailScreen*, 6> pages_{&logo_, &member_, &presets_, &coach_, &keyboard_, &question_}; // the popups are drawn last
     Step opened_ = Step::off;
     std::string logo_name_;
-    int row_ = 0, picked_ = 0;
+    int row_ = 0;
+    std::optional<int> picked_;
     double film_seconds_ = 0.;
     bool skip_ = false, customize_ = false;
 };

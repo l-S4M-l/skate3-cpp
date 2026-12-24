@@ -81,9 +81,9 @@ from a traced projection convention. **I**.
 | Lighting | the CAS set's character lighting (`render_locations.cas`, which `cas_photo` inherits). `cas_photo`'s own sun (-5, 1.1, 0) and the camera-relative light rig of `828012D0` are **not** applied. | P |
 | Post | none, as TU3 (portrait frame with bloom / native output off: the raw scene target). Shadows off in the portrait frame. | R / P (shadows) |
 | Crop / resize | crop rect scaled from 1280 x 720 to the capture size, bilinear resize to 128 x 256. | R (filter details of ApplyResizeFilter_Bilinear not traced: P) |
-| When | when Edit Skater finishes (still in the set, with the finished skater), as 825372F8. | R |
+| When | when Edit Skater finishes (still in the set, with the finished skater), as 825372F8, for the player and for a teammate (2026-12-24: member = the CAC slot). A preset taken in Edit Skaters > Import Skater goes through the set for its picture as well, without a frame of it on screen (HOST: TU3 82653460 asks its photo service from the list). | R / P |
 | Target | **off screen** (since branch `cas-photo-offscreen`, 2026-11-11): `VulkanRenderer::draw_offscreen` draws the photo frame into the renderer's own colour + depth (+ the scene's MSAA) images at the internal image's size (the size the photo was captured at before), reads it back and releases them; the swapchain is not acquired, drawn or presented. The frames whose camera / pose are the photo's (the 4-frame pose hold, the photo frame, the frame that saves it) present nothing (`DebugViewer::set_presentation_held`), so the window keeps the last Edit Skater frame until the set is left. Before, the photo frame and those frames were presented (the flash the playtest of 654014 reported). | R (TU3 draws into RenderMan +664 and reads it back, 827E2738 / 827E2C48; that it never reaches the screen: I) |
-| Storage | written to the profile's `TeamData` slot 1 (member 0, 128 x 256 A8R8G8B8, 1 mip) and saved; at start the team card shows the saved slot, as 82640EB0. | R |
+| Storage | written to the profile's `TeamData` slot 2 x member + 1 (128 x 256 A8R8G8B8, 1 mip) and saved; every scene load puts the five members' saved slots on their cards, as 82640EB0. A preset given to a teammate on the New Teammate page empties that slot. | R |
 
 ### Checks (2026-11-11)
 
@@ -124,8 +124,8 @@ from a traced projection convention. **I**.
 
 ## 5. Not done / open
 
-- `828012D0`'s light rig and `cas_photo`'s sun; the team_banner (DXT card) and the `cas_profile` JPEG thumbnail; photos of
-  teammates 1..4 (the port has one active member); the game-skater path of `8278F528` (a photo taken outside Edit Skater).
+- `828012D0`'s light rig and `cas_photo`'s sun; the team_banner (DXT card) and the `cas_profile` JPEG thumbnail; a photo of a
+  teammate whose preset came from the New Teammate page (it needs the character-creator set); the game-skater path of `8278F528` (a photo taken outside Edit Skater).
 ## 6. CAS item thumbnails from fedynamic.big (done 2026-11-11, same branch)
 
 `PauseMenuHost` streams the `fe\cas\...` part thumbnails (GetThumbnailFileName) into its pooled UI slots straight from the retail

@@ -33,6 +33,7 @@ TeammateUnlockScreen::TeammateUnlockScreen(std::shared_ptr<const AptMovieContext
 void TeammateUnlockScreen::on_open() {
     set_state(1); // State_SetUpScreenForNextTeammate: visible, the intro
     set_state(0); // State_SignTeamMember: FillInfoSignTeamMember
+    set_state(10); // the picture (its loading wheel ends)
 }
 bool TeammateUnlockScreen::on_input(FeInput input) {
     if (input == FeInput::select) { // the movie's menu takes A and reports its row (Game.OnMenuSelect, below); the screen then leaves
@@ -50,7 +51,7 @@ std::optional<AptValue> TeammateUnlockScreen::native(std::string_view object, st
         if (method == "Unlock_GetTeammateToEdit") return AptValue::of(model_.index);
         if (method == "GetTeamData") { // 0x825C36B0: [count, team name, logo asset id, one photo asset id per teammate]
             std::vector<AptValue> data{AptValue::of(model_.teammates), AptValue::of(model_.team_name), AptValue::of(model_.logo_asset.empty() ? std::string("0") : model_.logo_asset)};
-            for (int i = 0; i < model_.teammates; ++i) data.push_back(AptValue::of(std::string("0")));
+            for (int i = 0; i < model_.teammates; ++i) data.push_back(AptValue::of("portrait:" + std::to_string(i)));
             return array(std::move(data));
         }
     }
