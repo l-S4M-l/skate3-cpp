@@ -380,31 +380,32 @@ static void career_story_load_discovery(skate3::viewer::host::RetailCareer& care
     try{
         if(const auto* leaf=skate3::viewer::host::PauseMenuHost::profile_save().leaf(save_tag::challenge_group,kSaveChallengeDiscoveryTag)){
             const auto saved=std::make_unique<SaveChallengeDiscovery>(decode_save_challenge_discovery(*leaf));
-            std::vector<std::uint64_t> keys;for(const auto& [key,state]:saved->entries)if(key&&state)keys.push_back(key);
-            career.load_discovery(saved->flag&&!keys.empty(),keys); // (the flag alone is true in a fresh save's section: not taken as "allowed")
-            std::cout<<"CAREER_DISCOVERY loaded: "<<keys.size()<<" discovered spot(s)"<<std::endl;}
+            std::map<std::uint64_t,int> spots;for(const auto& [key,state]:saved->entries)if(key&&state)spots[key]=static_cast<int>(state);
+            std::cout<<"CAREER_DISCOVERY loaded: "<<spots.size()<<" discovered spot(s)"<<std::endl;
+            const bool allowed=saved->flag&&!spots.empty(); // (the flag alone is true in a fresh save's section: not taken as "allowed")
+            career.load_discovery(allowed,std::move(spots));}
     }catch(const std::exception& error){std::cerr<<"CAREER_DISCOVERY not read: "<<error.what()<<std::endl;}
 }
 static void career_story_save_discovery(skate3::viewer::host::RetailCareer& career){
     using namespace skate3::assets;
-    static std::size_t saved_count=static_cast<std::size_t>(-1);static bool saved_flag=false;
-    if(saved_count==static_cast<std::size_t>(-1)){saved_count=career.discovered_keys().size();saved_flag=career.discovery_flag();return;} // the loaded state
-    if(saved_count==career.discovered_keys().size()&&saved_flag==career.discovery_flag())return;
-    saved_count=career.discovered_keys().size();saved_flag=career.discovery_flag();
+    static std::optional<std::map<std::uint64_t,int>> written;static bool written_flag=false;
+    if(written&&*written==career.discovery()&&written_flag==career.discovery_flag())return;
+    const bool loaded=!written;written=career.discovery();written_flag=career.discovery_flag();
+    if(loaded)return; // the first call: what the save holds
     auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
     if(profile.path().empty())return;
     try{
         auto& leaf=profile.ensure_component(save_tag::challenge_group,kSaveChallengeDiscoveryTag,1);
         auto section=std::make_unique<SaveChallengeDiscovery>(leaf.tuples.empty()?SaveChallengeDiscovery{}:decode_save_challenge_discovery(leaf));
         section->flag=true;
-        for(const auto key:career.discovered_keys()){
+        for(const auto& [key,state]:career.discovery()){
             const auto it=std::find_if(section->entries.begin(),section->entries.end(),[&](const auto& entry){return entry.first==key;});
-            if(it==section->entries.end()&&section->entries.size()<512)section->entries.emplace_back(key,1u);
-            else if(it!=section->entries.end()&&it->second==0)it->second=1;}
+            if(it!=section->entries.end())it->second=std::max(it->second,static_cast<std::uint32_t>(state));
+            else if(section->entries.size()<512)section->entries.emplace_back(key,static_cast<std::uint32_t>(state));}
         std::sort(section->entries.begin(),section->entries.end());
         encode_save_challenge_discovery(*section,leaf);
         profile.mark_dirty();profile.write();
-        std::cout<<"CAREER_DISCOVERY written: "<<career.discovered_keys().size()<<" discovered spot(s)"<<std::endl;
+        std::cout<<"CAREER_DISCOVERY written: "<<career.discovery().size()<<" discovered spot(s)"<<std::endl;
     }catch(const std::exception& error){std::cerr<<"CAREER_DISCOVERY not written: "<<error.what()<<std::endl;}
 }
 // ==== career story ==== the progression scripts' own flags (CompletedFirstFTL ...) <-> the save's
@@ -3807,6 +3808,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 return 0x27;};
             if(retail_career)challenge_bridge->completion_type=[](std::string_view id){ // ChallengeStatus level 0 Owned / 1 Killed -> EActivityCompletionType 1 / 2
                 const int level=retail_career->progression().status(assets::attrib_hash64(id));return level==0?1:level==1?2:0;};
+            if(retail_career){ // Own the Spot: which spots' cutscenes this career has seen
+                for(const auto& m:retail_challenges->catalog.missions)if(const int status=m.spot_trigger_volume_id?retail_career->discovery_status(m.id):0)challenge_bridge->managers().discovery[m.id]=status;
+                challenge_bridge->set_discovery_status=[](std::string_view id,int status){retail_career->discover(id,status);};}
         }
         // ==== career story ==== the character AI skater `id` of a challenge is drawn as: the competitor's own (AI slot id = Competitors
         // index + 1), or a teammate's (the chooser's pick for that place, else roster order); empty when none was loaded for him

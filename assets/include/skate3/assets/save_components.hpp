@@ -133,7 +133,7 @@ inline constexpr std::uint32_t kSaveChallengeHullsTag = 0xAD4FAB48u;
 // cChallengeDiscoveryManager 5f4cad58 v1.
 struct SaveChallengeDiscovery : SaveLeafRest {
     bool flag = true;                                // a1+32 (0 in one-skater saves)
-    std::vector<std::pair<std::uint64_t, std::uint32_t>> entries; // capacity 512, sorted by key, padded with (0, 0); I: 2 discovered, 1 seen
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> entries; // capacity 512, sorted by key, padded with (0, 0); 1 Discovered, 2 SeenIntro (eDiscoveryStatus 82838788)
 };
 inline constexpr std::uint32_t kSaveChallengeDiscoveryTag = 0x5F4CAD58u;
 

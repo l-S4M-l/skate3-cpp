@@ -476,7 +476,7 @@ All 148 saves hold n = 1, state 87,400,884. Load: ReadUInt size (non-zero), Read
 |---|---|---|---|
 | 0 | u8 | `flag` | `a1+32`: 1 in 146 saves, 0 in the two one-skater saves |
 | 1 | u32 | `512` | capacity |
-| 2..1025 | (u64 key, u32 state) x512 | `discovered[i]` | challenge/hull id -> state, sorted ascending by key, padded with (0,0) (value 2 = 4,736 entries, 1 = 30 over all saves; I: 2 discovered, 1 seen) |
+| 2..1025 | (u64 key, u32 state) x512 | `discovered[i]` | challenge/hull id -> state, sorted ascending by key, padded with (0,0) (value 2 = 4,736 entries, 1 = 30 over all saves; 1 Discovered, 2 SeenIntro: eDiscoveryStatus 82838788) |
 | 1026 | width 0 | terminator | |
 
 Load keeps only entries with key != 0 (`map[key] = state`, stops at 512).

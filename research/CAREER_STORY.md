@@ -434,7 +434,7 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
 * Save and reload of the whole career (hidden runs `save2`: `--career-complete all` on a new profile, then a second start on
   the same scratch profile): 321 completed challenges, 165 unlocks, 5 team members, the brand tiers, the rewards still to
   show and 24 discovered spots are written to SKATER.P / the career file and load back. The Own the Spot discovery map is
-  the save's own `cChallengeDiscoveryManager` section (0x5F4CAD58: challenge key -> 1 Discovered).
+  the save's own `cChallengeDiscoveryManager` section (0x5F4CAD58: challenge key -> 1 Discovered, 2 SeenIntro: its cutscene is not shown again).
 
 ## 17. The story's popups and the teammate screen in the game (2026-11-14 night)
 

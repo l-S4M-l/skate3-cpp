@@ -118,6 +118,16 @@ int main(int argc, char** argv) try {
     older->begin(saved);
     check(older->story_flags().at("CompletedFirstFTL") && older->story_flags().at("CompletedFirstPhoto") && !older->story_flags().at("CompletedSecondFTL"), "an older save's flags come from what is completed");
 
+    // ---- an Own the Spot's intro is shown once per career
+    auto spots = career_of();
+    spots->begin(saved);
+    spots->discover("ots_univ_01", 2);
+    spots->discover("ots_univ_01");
+    auto later = career_of();
+    later->load_discovery(true, spots->discovery());
+    later->begin(saved);
+    check(later->discovery_status("ots_univ_01") == 2 && later->discovery_status("ots_univ_02") == 0, "a spot whose intro was seen stays so, also after a reload");
+
     std::puts("retail career tests passed");
     return 0;
 } catch (const std::exception& error) {

@@ -196,14 +196,22 @@ public:
     // 2 SeenIntro) in the save's cChallengeDiscoveryManager section: load_discovery / discovery_state carry it. Also (HOST):
     // allowed is derived from photo_anyw_11 being completed, and a completed spot counts as discovered.
     bool discovery_allowed() const { return discovery_allowed_ || completed("photo_anyw_11"); }
-    bool discovered(std::string_view id) const { return discovered_.contains(assets::attrib_hash64(id)) || completed(id); }
-    void discover(std::string_view id) {
-        if (discovered_.insert(assets::attrib_hash64(id)).second) std::cout << "CAREER discovered " << id << " (the player entered its OTSTriggerBoundary)" << std::endl;
+    bool discovered(std::string_view id) const { return discovery_status(id) > 0; }
+    int discovery_status(std::string_view id) const { // 0 none, 1 Discovered, 2 SeenIntro: the graph does not show the spot's cutscene again
+        if (completed(id)) return 2;
+        const auto it = discovered_.find(assets::attrib_hash64(id));
+        return it == discovered_.end() ? 0 : it->second;
     }
-    void load_discovery(bool allowed, const std::vector<std::uint64_t>& keys) { discovery_allowed_ = discovery_allowed_ || allowed; discovered_.insert(keys.begin(), keys.end()); }
+    void discover(std::string_view id, int status = 1) {
+        int& known = discovered_[assets::attrib_hash64(id)];
+        if (status <= known) return;
+        known = status;
+        std::cout << "CAREER " << (status == 1 ? "discovered " : "showed the intro of ") << id << std::endl;
+    }
+    void load_discovery(bool allowed, std::map<std::uint64_t, int> spots) { discovery_allowed_ = discovery_allowed_ || allowed; discovered_.merge(spots); }
     bool discovery_flag() const { return discovery_allowed_; }
     bool take_spot_found() { return std::exchange(spot_found_, false); } // the player has just skated into a new one
-    const std::set<std::uint64_t>& discovered_keys() const { return discovered_; }
+    const std::map<std::uint64_t, int>& discovery() const { return discovered_; }
     // ---- the popups a progression graph waits on (Popup.ShowYesNoPopup -> cMsgHUDYes / cMsgHUDNo; Notifications101.Show101 ->
     // cMsgHUDComplete). With `interactive_popups` the game shows them and reports the answer; without (hidden / scripted runs,
     // the headless tools) they are answered at once: No, and closed.
@@ -370,7 +378,7 @@ private:
     std::vector<std::string> events_, deferred_; // to show now / after the next reward screens
     bool rewards_due_ = false;
     bool discovery_allowed_ = false, spot_found_ = false;
-    std::set<std::uint64_t> discovered_; // attrib_hash64(challenge name)
+    std::map<std::uint64_t, int> discovered_; // attrib_hash64(challenge name) -> status
     std::vector<Popup> popups_;
     std::vector<bool> yes_no_answers_;
     int pending_yes_no_ = 0, pending_101_ = 0, skate101_closed_ = 0;

@@ -88,6 +88,8 @@ public:
 
     // The career's stored completion of a challenge (0 none, 1 Owned, 2 Killed), for Progression.GetChallengeCompletionType.
     std::function<int(std::string_view)> completion_type;
+    // Discovery.SetDiscoveryStatus: an Own the Spot whose cutscene was shown (2); main.cpp loads the known ones into managers().discovery.
+    std::function<void(std::string_view, int)> set_discovery_status;
     // ==== career story ==== ChallengeSpeech.PlaySkaterSpeech: the speech character (eSk8Characters) of skater `index` (0 the player)
     std::function<int(int)> skater_speech_character;
     // The state graphs (by name: "objectives_shared", "tutorials" ...) the bridge runs; empty = every graph.
@@ -290,6 +292,10 @@ public:
         // (the career's street contests turn it on when a round starts); the local player is 0
         if (n == "ChallengeManager.SetManualsAreConnectors") {
             if (r.args.size() < 2 || integer(r, 1) == 0) manuals_connect_ = r.args.empty() || boolean(r, 0);
+            return;
+        }
+        if (n == "Discovery.SetDiscoveryStatus") {
+            if (set_discovery_status) set_discovery_status(text(r, 0), integer(r, 1));
             return;
         }
         if (n == "AI.PinAI") {
