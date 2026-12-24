@@ -48,8 +48,8 @@ void on_skaters(const CacBackEndData&);
 
 // ------------------------------------------------------------------ profile (group 0xE9F3BBB9, SAVE_PROFILE_AND_CONTAINER.md 4.2)
 // ProfileBackEnd::Settings (0xB769659D v13; LoadSettings 0x824FFD10): the Options block. Applied to targets.settings (the
-// pause menu's Game Settings / On Screen Help / Music Player block) except difficulty, which the port takes from the physics
-// mode it was started with (--physics-mode; main.cpp writes that mode back through collect_settings). TU3 also posts the
+// pause menu's Game Settings / On Screen Help / Music Player block) except difficulty: main.cpp reads that itself when a district
+// loads (--physics-mode wins) and writes the mode in use back through collect_settings. TU3 also posts the
 // vibration flag (message 0xB40F549C) and the video calibration (0x1AC27549) after load: no port consumer yet.
 void on_settings(const SaveSettings&, GameSettings* into);
 // ProfileBackEnd::ProfileData (0x900625F7 v5; LoadProfileData 0x82500108): profile name and nickname, the new-profile flag,

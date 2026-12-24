@@ -293,7 +293,7 @@ Audit (Sonnet read of the code, spot-checked by grep; side-session notes bugfix-
 | Hall of Meat mode | wired (free skate) |
 | Camera angle | wired (section 7) |
 | Offboard Y / X axis | wired (this section) |
-| Play Mode (difficulty) | partly: changing it reloads the district with that physics mode, but the saved value is not loaded at start (the port starts in --physics-mode, default Easy) |
+| Play Mode (difficulty) | wired: changing it reloads the district with that physics mode; since 2026-12-23 the game also starts in the saved one (--physics-mode wins; a profile without settings plays Easy) |
 | Subtitles | not wired: no subtitle display exists |
 | Mini-map | not wired: no mini-map exists |
 | Cam-man toggle | not wired (TU3 reader 82801990, a HUD rule for replay / filming; not traced) |

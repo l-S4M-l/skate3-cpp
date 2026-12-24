@@ -739,6 +739,9 @@ public:
     // ==== pause submenus ==== the profile settings block (Game Settings, Music Player, On Screen Help); main.cpp carries it
     // across reloads and applies Play Mode as --physics-mode.
     assets::GameSettings& game_settings(){return settings_;}
+    // The block as the profile keeps it: the player's own Play Mode where this scene only lends another (a party's Normal, a replayed script's).
+    int play_mode=0,own_play_mode=0; // main.cpp: the one in use, the player's own
+    assets::GameSettings profile_settings()const{auto s=settings_;if(s.difficulty==play_mode)s.difficulty=own_play_mode;return s;}
     // ==== skate.Park ==== ParkSetup's A: the park world (WorldStream, e.g. DIST_StartPark) and template the host travels to.
     struct ParkRequest{std::string world_stream,template_name,park_file,spawn;}; // spawn: "x,y,z" (Tutorial), else the park's own
     // ==== skate.Park editor ==== LB + B in a park; the host places / deletes (park_edit()) and reloads once it closes with changes.
@@ -2594,7 +2597,7 @@ private:
         auto before=save_watch_settings_;before.music_song_index=settings_.music_song_index; // (the song moving on by itself is no change)
         if(settings_screen&&!(before==settings_)&&!profile.path().empty()){
             assets::save_icon::set_central(false);
-            try{assets::save_hooks::collect_settings(settings_,profile);profile.write();}catch(const std::exception& e){std::cerr<<"PROFILE_SAVE settings not written: "<<e.what()<<'\n';}
+            try{assets::save_hooks::collect_settings(profile_settings(),profile);profile.write();}catch(const std::exception& e){std::cerr<<"PROFILE_SAVE settings not written: "<<e.what()<<'\n';}
             assets::save_icon::notify_write();
             std::cout<<"AUTOSAVE "<<(left==static_cast<const assets::FeScreen*>(options_)?"Options":"Music Player")<<" left with a change\n";
         }else if(left&&left==static_cast<const assets::FeScreen*>(team_)&&assets::ProfileSave::write_count()!=save_watch_writes_&&!profile.path().empty()){

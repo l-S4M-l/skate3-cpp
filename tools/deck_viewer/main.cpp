@@ -2210,7 +2210,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // the game made from miscload.big, research/DEV_SETUP.md) and db.big (default: the game data folder the renderer uses).
         std::filesystem::path anim_assets = retail_cache?retail_cache->stock_root:std::filesystem::path(".");
         // AnimationProfile physics_mode (Processed2528): the player's difficulty, 0 easy (default), 1 normal, 2 hardcore.
-        std::size_t physics_mode=0;
+        std::size_t physics_mode=0;bool physics_mode_given=false;
         std::optional<std::filesystem::path> anim_db;
         bool action_trace=false; // --action-trace: print the ActionGraph state path when it changes
         unsigned pos_trace=0; // --pos-trace N: print the deck position, velocity and forward every N ticks
@@ -2670,7 +2670,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             else if(arg=="--play-movie") play_movie=argv[++i]; // ==== story movies ==== test hook: this fe_movie record at presented frame 200
             else if(arg=="--test-teammate") test_teammate=argv[++i]; // ==== career story ==== test hook: `1` = the teammate unlock screen at frame 200 (after the milestone page, if any)
             else if(arg=="--test-milestone") test_milestone=argv[++i]; // ==== career story ==== test hook: the milestone unlock page of this progression reward (milestone_01) at frame 200
-            else if(arg=="--physics-mode"){const std::string m=argv[++i];physics_mode=m=="easy"?0u:m=="normal"?1u:m=="hardcore"?2u:99u;
+            else if(arg=="--physics-mode"){const std::string m=argv[++i];physics_mode_given=true;physics_mode=m=="easy"?0u:m=="normal"?1u:m=="hardcore"?2u:99u;
                 if(physics_mode==99u)throw std::invalid_argument("--physics-mode must be easy, normal or hardcore");}
             else if(arg=="--camera-trace") camera_trace_every=std::stoull(argv[++i]);
             else if(arg=="--cameraman"){const std::string v=argv[++i];if(v!="on"&&v!="off")throw std::invalid_argument("--cameraman on|off");cameraman_preset=v=="on";menu_options.settings.cameraman=*cameraman_preset;} // ==== cameraman ==== preset Game Settings > Cameraman
@@ -3526,6 +3526,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // ApplyPlayerAttributes 0x827D8450 copies the profile's Play Mode (ProfileBackEnd +180) into a player's PlayersBackEnd row (+172)
         // only for the profile's own player (row +24 == 1); the party's players keep the row's own value. INFERRED (the user's retail
         // play): that value is TU3's factory Normal. Only this scene: the arguments keep the player's --physics-mode for the way back.
+        // The player's own Play Mode is --physics-mode, else the profile's (its Settings block), else Easy. A replayed script keeps to its
+        // command line.
+        int own_play_mode=static_cast<int>(physics_mode);
+        if(!physics_mode_given)try{
+            const auto& save=viewer::host::PauseMenuHost::profile_save();
+            if(save.leaf(assets::save_tag::profile_group,assets::kSaveSettingsTag))
+                if(const int saved=assets::save_hooks::read_startup_profile(save).difficulty;saved>=0&&saved<=2)own_play_mode=saved;
+        }catch(const std::exception&){} // (another build's layout: apply_profile_save has said so)
+        if(!script_path)physics_mode=static_cast<std::size_t>(own_play_mode);
         if(!party_play_arg.empty())physics_mode=1;
         menu_options.settings.difficulty=static_cast<int>(physics_mode); // ==== pause submenus ==== Play Mode shows the physics in use
         menu_options.goofy=camera_goofy;
@@ -3620,6 +3629,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // Skater leaving the set) leaves the front end closed: the crossbar opens
             else if(open_menu&&menu_enabled&&menu->front_end_closed()) menu->toggle();
             if(menu)menu->set_trick_analyzer_trace(trick_analyzer_trace); // ==== trick analyzer ====
+            if(menu){menu->play_mode=static_cast<int>(physics_mode);menu->own_play_mode=own_play_mode;}
             if(menu)menu->set_called_skaters(lw_skate_with); // ==== Call Skater ==== spawned rows
 #if defined(SKATE3_HAS_MISSIONS)
             if(menu&&!menu->party_play_locations&&options.game_big_dir) // ==== Party Play ==== the setup's locations from the game data
@@ -14834,7 +14844,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!menu->active()&&(!collected||!(*collected==menu->game_settings()))){
                         collected=menu->game_settings();
                         auto& settings_save=viewer::host::PauseMenuHost::profile_save();
-                        if(!settings_save.path().empty())try{assets::save_hooks::collect_settings(*collected,settings_save);settings_save.write();}
+                        if(!settings_save.path().empty())try{assets::save_hooks::collect_settings(menu->profile_settings(),settings_save);settings_save.write();}
                         catch(const std::exception& error){std::cerr<<"PROFILE_SAVE settings not written: "<<error.what()<<'\n';}
                     }
                 }

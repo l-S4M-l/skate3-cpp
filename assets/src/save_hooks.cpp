@@ -37,7 +37,7 @@ void on_skaters(const CacBackEndData& d) {
 
 void on_settings(const SaveSettings& s, GameSettings* into) {
     log("settings", "difficulty " + std::to_string(s.difficulty) + ", camera " + std::to_string(s.camera_height) +
-                        (into ? " (applied; difficulty stays the physics mode in use)" : " (no settings target)"));
+                        (into ? " (applied; the difficulty with the district)" : " (no settings target)"));
     if (!into) return;
     auto& g = *into;
     g.sfx_volume = s.sfx_volume;

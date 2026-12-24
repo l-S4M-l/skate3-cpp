@@ -63,7 +63,8 @@ Fixes to the shared Apt runtime found by these movies:
   the trick display and the On Screen Help overlays in free skate (StartInGame 0x825D99C8 applies it only there); **music
   volume / mode** are shared with the Music Player. Stored only (their consumers are not ported or not traced): SFX / dialog
   volume, camera angle, offboard axes, subtitles, minimap, cameraman, vibration, auto sign-in, Hall of Meat mode, «Feed flags.
-- The Play Mode shown at start is the physics in use (`--physics-mode`, default easy), not TU3's factory Normal.
+- The Play Mode shown at start is the physics in use: `--physics-mode`, else the profile's saved one (since 2026-12-23), else Easy
+  (HOST: TU3's factory value is Normal).
 
 ### On Screen Help and the crossbar sub-options (V)
 
