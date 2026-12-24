@@ -49,16 +49,18 @@ std::string utf8(const std::u16string& s) {
     }
     return out;
 }
+} // namespace
 // The characters TU3's keyboard state takes for masks 0 / 1: the accepted text is checked against the localized
 // ALL_VALID_ALPHANUMERIC_CHARACTERS (0x82639590); a miss shows popup 0x107 (ID_COMMON_WARNING_TITLE /
 // ID_VIRTUALKEYBOARD_ALPHA_NUMERIC_STRING_ERROR / ID_COMMON_OK) and the keyboard again. HOST: the entry popup checks each typed
 // key against the set instead (TextEdit::valid_characters). Empty without that string: letters, digits and space.
-template <class Localize> std::string keyboard_characters(const Localize& localize) {
+std::string keyboard_characters(const std::function<std::u16string(std::string_view)>& localize) {
     constexpr std::string_view id = "ALL_VALID_ALPHANUMERIC_CHARACTERS";
     if (!localize) return {};
     const std::string set = utf8(localize(id));
     return set == id ? std::string() : set;
 }
+namespace {
 // gFETrickGuideGestures (TU3 0x830273C8): the gesture_item symbol suffix per eSk8ControllerGesture; 58/59 map to "".
 constexpr std::array<const char*, 58> kGestures{
     "", "grind_5_0_Grind", "grind_fs_5_0", "grind_fs_bluntslide", "grind_fs_boardslide", "grind_fs_crooks", "grind_fs_lipslide",
@@ -901,12 +903,15 @@ bool VideoCalibrationScreen::on_input(FeInput in) { // ReceiveInput 0x8260E890 (
 // ================================================================ Edit Skaters (team management)
 TeamManagementScreen::TeamManagementScreen(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "MyCareerTeam", {"TeamManagement"}) {}
 namespace {
-constexpr int team_show_teammates = 10, team_update_teammate = 11, team_show_logos = 20, team_update_info = 21; // the movie's State_*
+constexpr int team_show_teammates = 10, team_update_teammate = 11, team_show_logos = 20, team_update_info = 21, team_first_logo = 30; // the movie's State_*
 }
 void TeamManagementScreen::on_prepare() {
     if (logos_.empty())
         for (const auto& r : read_records(data_dir / "teamlogos.txt"))
             if (r[0] == "logo" && r.size() >= 3) logos_.push_back({r[1], r[2]});
+    if (!first_logo_) read_save();
+}
+void TeamManagementScreen::read_save() {
     for (const auto& r : read_records(save_path)) { // the port's team save: name / logo / player
         if (r.size() < 2) continue;
         if (r[0] == "name") team_name_ = r[1];
@@ -942,6 +947,7 @@ void TeamManagementScreen::save() const {
 }
 void TeamManagementScreen::on_open() { // OnEnter 0x82651900: mode 0, ShowTeammates, then UpdateTeammateInfo
     selected_ = mode_ = 0;
+    if (first_logo_) { queue_state(team_first_logo); return; }
     queue_state(team_show_teammates);
     queue_state(team_update_teammate);
 }
@@ -999,6 +1005,7 @@ void TeamManagementScreen::open_name_entry(bool team) {
     events.push_back(std::string("TeamManagement: ") + (team ? "team" : "teammate") + " name entry popup open (keyboard state 46)");
 }
 bool TeamManagementScreen::on_input(FeInput in) { // ReceiveInput 0x82651EE0
+    if (first_logo_ && (in == FeInput::back || in == FeInput::legend || in == FeInput::option)) return false; // the grid and A only
     switch (in) {
     case FeInput::back:
         if (mode_ == 1) { mode_ = 0; queue_state(team_show_teammates); queue_state(team_update_teammate); return false; }
@@ -1047,7 +1054,13 @@ std::optional<AptValue> TeamManagementScreen::native(std::string_view object, st
     }
     if (method == "SelectLogo") { // 825C3C48 -> 0x826524B8: the team takes the logo, UpdateTeamInfo (the grid stays until B)
         const int i = static_cast<int>(arg_number(args, 0));
-        if (i >= 0 && i < static_cast<int>(logos_.size())) { logo_asset_ = logos_[static_cast<std::size_t>(i)].asset; save(); queue_state(team_update_info); }
+        if (i >= 0 && i < static_cast<int>(logos_.size())) {
+            const auto& logo = logos_[static_cast<std::size_t>(i)];
+            logo_asset_ = logo.asset;
+            if (!first_logo_) save();
+            else if (args.size() > 1 && !args[1].to_boolean()) first_logo_(logo.name); // (true: the highlight moved onto it)
+            queue_state(team_update_info);
+        }
         return AptValue{};
     }
     if (method == "Unlock_GetTeammateToEdit") return AptValue{};

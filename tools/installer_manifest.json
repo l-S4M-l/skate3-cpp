@@ -310,6 +310,12 @@
           "used_by": "the Challenge Map details panel's location photo (assets/src/challenge_map.cpp challenge_map_location_image, viewer/examples/pause_menu_host.hpp map_photo; research/CHALLENGE_MAP_PANEL.md)"
         },
         {
+          "path": "data/movies/*_english_ntsc.vp6, named by data/big/db.big class fe_movie (ea_intro, intro_movie, coach_frank_intro, the story's films), and cameraLow / cameraHigh",
+          "status": "retail-direct",
+          "needs": "ffmpeg.exe on PATH for the pictures; without it the films are left out",
+          "used_by": "viewer/src/startup_movie.hpp: the boot, a new career's first start (research/CAREER_STORY.md section 56) and the story's films (tools/deck_viewer/main.cpp)"
+        },
+        {
           "path": "data/big/fedynamic.big (data/fe/source/images/skatepark/*.rx2) and the DLC packs' data/fe/source/images/skatepark",
           "status": "retail-direct",
           "used_by": "the skate.Park > New Park (Park Setup) template pictures, DLC lots included (viewer/examples/pause_menu_host.hpp load_park_setup_pictures; research/PARK_SETUP_PICTURES.md; replaces work/retail-ui/authored/source/images/skatepark)"

@@ -37,6 +37,7 @@ SOFTWARE.
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 namespace skate3::viewer {
@@ -91,27 +92,34 @@ public:
     assets::SkateTexture frame;
     StartupMovie(const StartupMovie&)=delete;StartupMovie& operator=(const StartupMovie&)=delete;
     StartupMovie(const std::filesystem::path& path,bool mute,float volume){try{
-        std::ifstream file(path,std::ios::binary);if(!file)throw std::runtime_error("Missing original EA/Black Box movie: "+path.string());
-        const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
-        if(bytes.size()<32||std::string(bytes.begin(),bytes.begin()+4)!="MVhd")throw std::runtime_error("Expected original EA MVhd movie");
-        width_=le(bytes,12,2);height_=le(bytes,14,2);count_=le(bytes,16);num_=le(bytes,24);den_=le(bytes,28,2);
-        if(!width_||!height_||width_>8192||height_>8192||!count_||!num_||!den_)throw std::runtime_error("Invalid original EA movie dimensions/rate");
-        channels_=1;rate_=48000;std::uint32_t codec=10;std::vector<History> history;unsigned video_chunks=0;
-        for(std::size_t at=0;at<bytes.size();){
-            if(bytes.size()-at<8)throw std::runtime_error("Truncated EA chunk header");
-            const std::string tag(bytes.begin()+static_cast<std::ptrdiff_t>(at),bytes.begin()+static_cast<std::ptrdiff_t>(at+4));const auto size=le(bytes,at+4);
-            if(size<8||size>bytes.size()-at)throw std::runtime_error("Invalid EA chunk size");const auto end=at+size;
-            if(tag=="SHEN"){
-                for(auto p=at+16;p<end;){const auto t=bytes[p++];if(t==0xfc||t==0xfd)continue;if(t==0xff||t==0xfe)break;if(p>=end)throw std::runtime_error("Truncated GSTR tag");
-                    std::size_t n=bytes[p++];if(n==255){n=be(bytes,p);p+=4;}if(n>end-p)throw std::runtime_error("Invalid GSTR tag size");const auto v=n<=4?be(bytes,p,static_cast<unsigned>(n)):0;p+=n;
+        // chunk by chunk: the pictures (most of a 650 MB film) are FFmpeg's to read
+        std::ifstream file(path,std::ios::binary|std::ios::ate);if(!file)throw std::runtime_error("Missing original EA/Black Box movie: "+path.string());
+        auto left=static_cast<std::uint64_t>(file.tellg());file.seekg(0);
+        channels_=1;rate_=48000;std::uint32_t codec=10;std::vector<History> history;unsigned video_chunks=0;std::vector<std::uint8_t> bytes;
+        while(left){
+            if(left<8)throw std::runtime_error("Truncated EA chunk header");
+            bytes.resize(8);file.read(reinterpret_cast<char*>(bytes.data()),8);
+            const std::string tag(bytes.begin(),bytes.begin()+4);const std::uint64_t size=le(bytes,4);
+            if(!width_&&tag!="MVhd")throw std::runtime_error("Expected original EA MVhd movie");
+            if(size<8||size>left)throw std::runtime_error("Invalid EA chunk size");left-=size;
+            if(tag=="MV0K"||tag=="MV0F")++video_chunks;
+            if(tag!="MVhd"&&tag!="SHEN"&&(tag!="SDEN"||mute)){file.seekg(static_cast<std::streamoff>(size-8),std::ios::cur);continue;}
+            bytes.resize(static_cast<std::size_t>(size));file.read(reinterpret_cast<char*>(bytes.data())+8,static_cast<std::streamsize>(size-8));
+            if(!file)throw std::runtime_error("Truncated original EA movie");
+            if(tag=="MVhd"){
+                width_=le(bytes,12,2);height_=le(bytes,14,2);count_=le(bytes,16);num_=le(bytes,24);den_=le(bytes,28,2);
+                if(!width_||!height_||width_>8192||height_>8192||!count_||!num_||!den_)throw std::runtime_error("Invalid original EA movie dimensions/rate");
+            }else if(tag=="SHEN"){
+                for(std::size_t p=16;p<bytes.size();){const auto t=bytes[p++];if(t==0xfc||t==0xfd)continue;if(t==0xff||t==0xfe)break;if(p>=bytes.size())throw std::runtime_error("Truncated GSTR tag");
+                    std::size_t n=bytes[p++];if(n==255){n=be(bytes,p);p+=4;}if(n>bytes.size()-p)throw std::runtime_error("Invalid GSTR tag size");const auto v=n<=4?be(bytes,p,static_cast<unsigned>(n)):0;p+=n;
                     if(t==0x82)channels_=v;else if(t==0x84)rate_=v;else if(t==0xa0)codec=v;
                 }
                 if(codec!=10||!channels_||channels_>8||!rate_)throw std::runtime_error("Unsupported original EA movie audio format");history.resize(channels_);
-            }else if(tag=="SDEN"&&!mute){if(history.empty())throw std::runtime_error("EA audio block before English header");decode_audio(bytes,at+8,end,history,pcm_,volume);}
-            else if(tag=="MV0K"||tag=="MV0F")++video_chunks;
-            at=end;
+                if(!mute)pcm_.reserve(static_cast<std::size_t>((duration()+1.)*rate_)*channels_);
+            }else{if(history.empty())throw std::runtime_error("EA audio block before English header");decode_audio(bytes,8,bytes.size(),history,pcm_,volume);}
         }
-        if(video_chunks!=count_)throw std::runtime_error("EA movie frame count disagrees with MVhd");
+        if(!count_||video_chunks!=count_)throw std::runtime_error("EA movie frame count disagrees with MVhd");
+        static std::mutex starting;std::unique_lock one_at_a_time(starting); // another film's FFmpeg must not inherit this one's pipe
         SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};HANDLE write=nullptr;
         if(!CreatePipe(&output_,&write,&sa,0))throw std::runtime_error("Cannot create FFmpeg video pipe");
         SetHandleInformation(output_,HANDLE_FLAG_INHERIT,0);
@@ -119,7 +127,7 @@ public:
         wchar_t temp[MAX_PATH]{};GetTempPathW(MAX_PATH,temp);const auto log_path=std::filesystem::path(temp)/(L"skate3-startup-ffmpeg-"+std::to_wstring(GetCurrentProcessId())+L".log");
         HANDLE log=CreateFileW(log_path.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
         STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdOutput=write;si.hStdError=log==INVALID_HANDLE_VALUE?GetStdHandle(STD_ERROR_HANDLE):log;si.hStdInput=GetStdHandle(STD_INPUT_HANDLE);PROCESS_INFORMATION pi{};
-        const auto ok=CreateProcessW(nullptr,command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi);CloseHandle(write);if(log!=INVALID_HANDLE_VALUE)CloseHandle(log);
+        const auto ok=CreateProcessW(nullptr,command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi);CloseHandle(write);if(log!=INVALID_HANDLE_VALUE)CloseHandle(log);one_at_a_time.unlock();
         if(!ok)throw std::runtime_error("FFmpeg is required on PATH to decode the original VP6 movie");process_=pi.hProcess;CloseHandle(pi.hThread);
         frame.name="original EA/Black Box movie";frame.width=width_;frame.height=height_;frame.rgba.resize(std::size_t(width_)*height_*4);read_frame();
         if(!mute&&!pcm_.empty()){

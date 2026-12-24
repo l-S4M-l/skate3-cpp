@@ -76,6 +76,13 @@ if(WIN32 AND EXISTS "${SKATE3_REPO_ROOT}/work/retail-ui/authored/source/screens/
   add_test(NAME welcome_setup_authored_ui COMMAND skate3_welcome_setup_tests)
 endif()
 
+if(WIN32 AND EXISTS "${SKATE3_REPO_ROOT}/work/retail-ui/authored/source/screens/bootflow/coachfrank.apt")
+  add_executable(skate3_new_career_flow_tests new_career_flow_tests.cpp)
+  target_link_libraries(skate3_new_career_flow_tests PRIVATE skate3_assets skate3_debug_viewer Xinput winmm) # pause_menu_host.hpp: XInput pads, startup_fe_sound.hpp waveOut
+  target_compile_definitions(skate3_new_career_flow_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN) # pause_menu_host.hpp includes windows.h (viewer headers use std::min / std::max)
+  add_test(NAME new_career_flow_authored_ui COMMAND skate3_new_career_flow_tests)
+endif()
+
 add_executable(skate3_aems_iir2_tests aems_iir2_tests.cpp)
 target_compile_features(skate3_aems_iir2_tests PRIVATE cxx_std_20)
 if(MSVC)

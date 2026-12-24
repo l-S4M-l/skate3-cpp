@@ -1,5 +1,8 @@
 # Handoff: Skate 3 new-career and profile setup
 
+**Closed 2026-12-23:** the game itself has the new career's first start now (`viewer/examples/new_career_flow.hpp`, `research/CAREER_STORY.md` section 56, which also corrects the
+order of the pages and the films' skip rule below). What follows is the history of the separate startup viewer.
+
 Updated: 2026-11-01
 Owner: Codex
 Status: active; the separate startup presentation viewer runs Welcome when no settings component exists, then follows the verified intro movie -> Coach Frank -> team name/logo -> first-member path. Hidden end-to-end coverage now traverses the Play Skate 3 selection, profile-name keyboard adapter, skippable Coach Frank intro and launches the existing Deck/Skater playtest, with zero Vulkan validation messages. The startup window closes on skip instead of holding the movie's last frame. The Play Skate 3 playtest uses `private/board-v4.s3deck` and `private/University.skate`; this is the C++ physics playtest, not full retail gameplay. Customize/Presets still await the skater editor owned by the user's friend. Difficulty/camera, profile name, team name and logo persist in host-only component sidecars. The user wants ordinary PC keyboard text entry (not the Xbox 360 keyboard). Integration into a retail game startup, full profile/career save and board-sales/progression persistence remain incomplete.

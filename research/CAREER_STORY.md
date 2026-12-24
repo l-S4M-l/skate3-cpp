@@ -2014,3 +2014,44 @@ tricks were not looked up in the scorable table), and the DLC contests' stood al
 Check: `skate3_challenge_bridge_check <data> <id> --ride SEED --ground FOLDER` rides a whole challenge on its district's ground and reports who stood, overlapped,
 jumped, floated or went through a wall. All 38 races, contests and 1-Ups with three seeds (2026-12-23): two skaters touch for 1 to 1.8 s in street_mmcn_01, street_mmcp_01,
 street_indu_02 and vert_mmcp_01 (once per contest); put onto a line: race_dwtn_02, race_indu_02 (a canyon between two lines), vert_dwmc_01 (back up the mega ramp), 1up_bbpk_01.
+
+## 56. A new career's first start (2026-12-23, story audit)
+
+Until this a new profile was simply dropped at University's start behind Press Start. The original has a beginning there. RECOVERED: the new-career state's message
+filter 82704A40 and its steps; FE numbers are the front end's own states (table 825E8C40).
+
+| Step | Shown | What it does |
+| --- | --- | --- |
+| 82704BA8 | FE 9 `bootflow/welcomescreen` | Difficulty (state 0: Easy, Normal = preselected, Hardcore; A 82609D38 -> profile +0xB4), then the camera (states 1 low / 2 high: left and right toggle, A 82609BA0 -> +0xBC). No way back |
+| 82704C30 | FE 24, film `intro_movie` | 384 s |
+| 82704D30 | FE 10, the same movie's state 10 | `ID_BOOTFLOW_PICK_TEAM_NAME` ("... Time to pick a name and a logo!"), A goes on |
+| 82704DD8 | FE 46, the keyboard | `ID_WELCOME_NEW_TEAM_HEADER`, text `ID_WELCOME_NEW_TEAM_NAME` ("New Team"), 16 characters; B keeps that name (82705528) |
+| 82704F30 | FE 63 `team_management` in its state 30 | the grid of team logos, A chooses (826524B8) |
+| 82704FD8 | FE 67 `team_management_boot` | the first team member: Customize / Presets / Play Skate 3 |
+| 827051A0 | FE 24, film `coach_frank_intro` | 25 s |
+| 827052C0 | FE 11 `bootflow/coachfrank` | Coach Frank's question (8260A288): Yes = `fe_locations/schoolstart` (Skate School), No = `fe_locations/gamestart` (ftl_univ_02's locator) |
+
+Then the loading screen and play.
+
+- **The camera question** has two silent films beside it, both at once and looping (82609F30): `cameraLow` / `cameraHigh`, 256 x 144 around (504, 420) and (776, 420) of 1280 x 720.
+- **The first team member** (82650EC0, 826513E8): the first row chosen asks the player's name (`ID_KEYBOARD_PROFILE_NAME_HEADER`, "The Legend", 16 characters; an empty one is asked
+  again, 82639890), once per profile (+108 & 4: until then the page shows none, 825A5528). In French the two names offered are the code's own, "La Legende" and
+  "Nouv. Equipe" (82650EC0, 82704DD8). Then row 0 opens Create-A-Skater, row 1 the ten preset skaters (FE 68; A asks popup 293 `ID_CONFIRM_USE_PRESET`), row 2 goes on. The page's menu is shown
+  once (82FC8849): whoever comes back to it, with a skater or without, goes on to the film.
+- **Skipping a film** (ReceiveInput 8260B240, IsInterruptible 825E0680): once it has run longer than the threshold, A or Start shows "A Skip / B Cancel"
+  (`main/fmv_popup`); then A skips and B puts the prompt away. Start alone never skips. The threshold is `ea_intro`'s 5 s for both films: `FEMoviePlayer::Play` 825E0790 reads a
+  record's InterruptTime only when the record's `82D90FC57883ACCB` is 0, and it is set in theirs.
+
+**Port.** `viewer/examples/new_career_flow.hpp`: the pages, the original's own movies (`PauseMenuOptions::new_career`). `tools/deck_viewer/main.cpp`: when (a readable
+save whose `mNewProfile` still stands and that has no team name, no skater of the player's own and no completed challenge, so an older one is not asked), the films, the trip to
+Create-A-Skater and the end (boot stage 20). The answers are written once, when the last page is gone (`write_startup_profile`); a first start that is broken off begins again
+(the save's profile data are written before the first page and mark it).
+
+HOST: B at the player's name and B in the preset list go back to the page (the original goes on to the film without a skater); an empty team name keeps the default (the original: popup
+0x12E); "No" starts at the port's own measured University start, a few steps from `gamestart`; Create-A-Skater asks its ordinary question at the end, not `ID_CAC_CANCEL_BOOTFLOW_WARNING`; the
+preset is built and the district loaded once more at the end. Not in the port: the films' subtitles; Press Start's attract movie; Coach Frank's welcome in the school (`skate_school/onload`).
+
+Two things beside it: the game now starts in the profile's saved Play Mode (`--physics-mode` wins; without a Settings block Easy), and the team's name, logo and the player's
+name are read from the save when the menus load, not when Edit Skaters is first opened.
+
+Check: ctest `new_career_flow_authored_ui` goes through every page of the original movies.

@@ -49,6 +49,7 @@
 #include "skate3/assets/object_dropper.hpp"
 #include "skate3/assets/replay_editor.hpp"
 #include "replay_host.hpp"
+#include "new_career_flow.hpp" // ==== career story ==== the pages of a new career's first start
 #include "skate3/camera_sweep.hpp"
 #include "../src/startup_fe_sound.hpp"
 #include <windows.h>
@@ -121,6 +122,7 @@ struct PauseMenuOptions {
     std::string map_stem;          // ==== pause submenus ==== the loaded map (e.g. IndustrialSkatePark): Save Park's park
     bool setup_resources=false; // Explicit startup/setup host only; no gameplay reload overhead.
     bool boot_screens=false; // ==== startup sequence ==== load bootflow/esrb and bootflow/pressstart (main.cpp's boot before play)
+    bool new_career=false; // ==== career story ==== load the pages of a new career's first start (new_career_flow.hpp)
     bool all_skaters=false; // Explicit content inspection only; never normal new-profile admission.
     std::vector<std::string> unlocked_skater_recipes; // Profile producer supplies genuine later unlocks; empty starts from native seeds.
     std::optional<std::filesystem::path> game_big_dir;
@@ -219,6 +221,10 @@ public:
     void set_boot_wheel(bool on){boot_wheel_on_=on;}                      // EnableLoadingTag: the blue loading wheel, bottom right
     void set_boot_black(bool on){boot_black_=on;}
     bool boot_black()const{return boot_black_;}
+    // ==== career story ==== a new career's pages (PauseMenuOptions::new_career; drawn, and given the pad, while the boot's black is up)
+    // and the two pictures of the camera question's films, which main.cpp plays
+    NewCareerFlow* new_career_flow()const{return new_career_.get();}
+    const std::optional<std::array<std::uint32_t,2>>& camera_preview_slots()const{return camera_preview_slots_;}
     // Returns null when no core_menu movie is available (the host runs without a menu).
     static std::unique_ptr<PauseMenuHost> load(PauseMenuOptions o) {
         auto big_dir = o.game_big_dir.value_or(resolve_demo_asset("private/game-data/big/fedata.big").parent_path());
@@ -677,7 +683,7 @@ public:
     // the one taking keys now (null: none); the host feeds it the window's key queue (TextEntryPopup::key). A new typed entry
     // goes in this list, not into its own key handling.
     assets::TextEntryPopup* typing()const{
-        for(auto* entry:{cheat_entry_.get(),name_entry_.get(),save_park_.get()})if(entry&&entry->entering())return entry;
+        for(auto* entry:{cheat_entry_.get(),name_entry_.get(),save_park_.get(),new_career_?&new_career_->keyboard():nullptr})if(entry&&entry->entering())return entry;
         return nullptr;}
     // Extras > Enter Cheat Code: the accepted text reaches extras_screen()->on_code.
     assets::ExtrasScreen* extras_screen()const{return extras_;}
@@ -1132,8 +1138,9 @@ public:
         if(name_entry_)report(*name_entry_);
         if(import_skater_)report(*import_skater_);
         if(create_skater_)report(*create_skater_);
+        if(new_career_)for(const auto* screen:new_career_->screens())report(*screen);
     }
-    bool can_reuse_for(const PauseMenuOptions& o)const{return (!o.mission_entries||bool(entry_screen))&&roster_unlocks_==o.unlocked_skater_recipes&&roster_all_==o.all_skaters;}
+    bool can_reuse_for(const PauseMenuOptions& o)const{return (!o.mission_entries||bool(entry_screen))&&(!o.new_career||bool(new_career_))&&roster_unlocks_==o.unlocked_skater_recipes&&roster_all_==o.all_skaters;}
     void prepare_mode(std::string_view mode){
         // ==== Call Skater ==== only a stack that is up: a screen still playing its outro (Call Skater leaving the set) left the
         // front end closed, where toggle() would open the crossbar (and the arrival's --menu-open toggle then closed it again)
@@ -1228,6 +1235,11 @@ public:
         const auto directions=fe_directions(buttons,dt);
         const bool tu3_editor=park_editor_on_top(); // FE state 53 or 55 (world spawner)
         const bool editor_overlay=park_editor_under_overlay(); // its quick menu (state 54) or a popup is up: Start is not a pause
+        if(new_career_&&boot_black_&&new_career().running()){ // ==== career story ==== a new career's pages have the pad
+            for(const auto& [button,key]:{std::pair{XINPUT_GAMEPAD_A,FeInput::select},std::pair{XINPUT_GAMEPAD_B,FeInput::back},std::pair{XINPUT_GAMEPAD_START,FeInput::start}})if(pressed(static_cast<WORD>(button)))new_career_->input(key);
+            for(const auto d:directions)new_career_->input(d);
+            previous_buttons=buttons;
+        } else
         if (freeskate_options&&freeskate_options->is_open()&&!pause_fe->active()) { // opened without the pause menu (--freeskate-options): the pad drives only this screen
             if (pressed(XINPUT_GAMEPAD_B)) freeskate_options->input(FeInput::back);
             for (const auto d : directions) freeskate_options->input(d);
@@ -1458,6 +1470,19 @@ public:
             const bool past_title=boot_wheel_on_||(boot_warning_&&boot_warning_->is_open())||(boot_scan_&&boot_scan_->is_open()); // FE 22 popped: its outro is cut
             for(auto* screen:std::initializer_list<assets::RetailScreen*>{boot_language_.get(),boot_legal_.get(),boot_press_.get(),boot_warning_.get(),boot_scan_.get()})
                 if(screen&&screen->is_open()){screen->update(dt);if(!(past_title&&screen==boot_press_.get()))screen->render(pause_vertices,pause_batches);}
+            if(new_career_&&new_career().running()){
+                new_career_->update(dt);new_career_->render(pause_vertices,pause_batches);
+                if(new_career_->choosing_camera()&&camera_preview_slots_){ // the low and the high camera's film (82609F30), 256 x 144 around (504, 420) and (776, 420)
+                    const float wide=(16.f/9.f)/viewer.render_aspect();
+                    for(std::size_t k=0;k<2;++k){
+                        const auto first=static_cast<std::uint32_t>(pause_vertices.size());
+                        constexpr float corners[6][2]={{0.f,0.f},{1.f,0.f},{1.f,1.f},{0.f,0.f},{1.f,1.f},{0.f,1.f}};
+                        for(const auto& c:corners){render::UiVertex v;v.position[0]=(((k?776.f:504.f)-128.f+c[0]*256.f)/640.f-1.f)*wide;v.position[1]=(348.f+c[1]*144.f)/360.f-1.f;
+                            v.uv[0]=c[0];v.uv[1]=c[1];v.colour[0]=v.colour[1]=v.colour[2]=v.colour[3]=1.f;v.texture=(*camera_preview_slots_)[k];pause_vertices.push_back(v);}
+                        pause_batches.push_back(render::UiBatch{first,6u,false});
+                    }
+                }
+            }
             if(boot_wheel_&&boot_wheel_on_){boot_wheel_->update(dt);boot_wheel_->render(pause_vertices,pause_batches);}
         }
         if(movie_overlay_&&movie_slot_){ // ==== story movies ==== last, over the HUD and the menus
@@ -1470,6 +1495,7 @@ public:
             quad(1.f,1.f,0.f); // black behind the picture (its texels are opaque; the colour takes them to black)
             const float fit=movie_screen_aspect_>0.f?movie_aspect_/movie_screen_aspect_:1.f;
             quad(fit<1.f?fit:1.f,fit<1.f?1.f:1.f/fit,1.f);
+            if(new_career_)new_career_->render_prompt(pause_vertices,pause_batches);
         }
         viewer.set_ui_frame(pause_vertices,pause_batches);
         const auto& fe_blur=pause_fe->blur();
@@ -2346,9 +2372,9 @@ private:
                 boot_scan_=std::make_unique<assets::ChoicePopup>(scan);configure_screen(*boot_scan_);
                 boot_scan_->title_id="ID_MAIN_MENU_DOWNLOADABLE_CONTENT";boot_scan_->description_id="ID_DLC_REGISTERING";boot_scan_->options={};boot_scan_->cancelable=false;
             }catch(const std::exception& e){std::cout<<"BOOT DLC scan popup unavailable: "<<e.what()<<'\n';}
-            if(const auto wheel=load_movie("source/controls/autosave"))try{boot_wheel_=std::make_unique<BootWheel>(wheel);}
-                catch(const std::exception& e){std::cout<<"BOOT loading tag unavailable: "<<e.what()<<'\n';}
         }
+        if(o.boot_screens||o.new_career)if(const auto wheel=load_movie("source/controls/autosave"))try{boot_wheel_=std::make_unique<BootWheel>(wheel);}
+            catch(const std::exception& e){std::cout<<"BOOT loading tag unavailable: "<<e.what()<<'\n';}
         if(const auto fso=load_movie("source/screens/main/freeskate_options"))freeskate_options=std::make_unique<assets::FreeSkateOptionsScreen>(fso,freeskate_model);
         if(const auto autosave=load_movie("source/controls/autosave"))try{save_indicator_=std::make_unique<assets::SaveIndicator>(autosave);} // ==== saves ==== the save icon
             catch(const std::exception& error){std::cerr<<"SAVE_ICON "<<error.what()<<'\n';}
@@ -2466,6 +2492,21 @@ private:
                     pause_fe->add_screen("ImportSkater",import_skater_.get()); // ==== career story ==== the New Teammate screen's Preset Skaters (FE 68)
                 }catch(const std::exception& e){std::cerr<<"FE screen ImportSkater unavailable: "<<e.what()<<'\n';}
             }
+            if(o.new_career)try{ // ==== career story ==== the pages of a new career's first start: their own copies of the movies, nothing here is saved
+                const NewCareerFlow::Movies movies{load_movie("source/screens/bootflow/welcomescreen"),load_movie("source/screens/TeamSkater_Selection/team_management"),
+                    load_movie("source/screens/TeamSkater_Selection/team_management_boot"),load_movie("source/screens/TeamSkater_Selection/import_skater"),load_movie("source/screens/popup/sk8popup"),
+                    load_movie("source/screens/bootflow/coachfrank"),load_movie("source/screens/main/fmv_popup")};
+                new_career_=std::make_unique<NewCareerFlow>(movies,NewCareerFlow::Host{[this](assets::RetailScreen& screen){configure_screen(screen);},retail_logos_,
+                    [this](std::string_view name){return fe_image(name);},[this](const std::string& cue){native_sounds_.push_back(cue);},[this](std::uint32_t hash){queue_fe_sound(hash);},
+                    static_cast<int>(crossbar_tables->apt_keys.at("AptUp")),static_cast<int>(crossbar_tables->apt_keys.at("AptDown"))});
+                camera_preview_slots_.emplace();
+                for(auto& slot:*camera_preview_slots_){
+                    slot=static_cast<std::uint32_t>(pause_textures.size());
+                    assets::SkateTexture black;black.name="camera:preview";black.width=256;black.height=144;black.rgba.assign(256u*144u*4u,0);
+                    for(std::size_t texel=3;texel<black.rgba.size();texel+=4)black.rgba[texel]=255;
+                    pause_textures.push_back(std::move(black));
+                }
+            }catch(const std::exception& e){std::cout<<"NEW_CAREER pages unavailable: "<<e.what()<<'\n';new_career_.reset();}
         }
         pause_fe->sub_option_selected=[this](const assets::CrossbarItem& item,int sub){
             if(item.sub_option_kind==0){ // skate.Park (0x8261E564): 0 New Park pushes ParkSetup (state 58); 1 My Parks a browser of saved parks
@@ -2679,6 +2720,7 @@ private:
     std::optional<std::uint32_t> portrait_slot_;
     bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f;bool screen_fade_white_=false;
     std::unique_ptr<BootScreen> boot_legal_,boot_press_;bool boot_black_=false; // ==== startup sequence ====
+    std::unique_ptr<NewCareerFlow> new_career_;std::optional<std::array<std::uint32_t,2>> camera_preview_slots_; // ==== career story ====
     std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;
     std::optional<std::uint32_t> movie_slot_;bool movie_overlay_=false;float movie_aspect_=16.f/9.f,movie_screen_aspect_=16.f/9.f;
     std::optional<std::uint32_t> photo_backdrop_slot_; // ==== skater photo ==== the photo's background (kPortraitWidth x kPortraitHeight)

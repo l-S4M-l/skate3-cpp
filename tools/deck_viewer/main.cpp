@@ -263,7 +263,7 @@ static int teammate_cas_slot=0;
 static void career_story_assign_teammate(const std::optional<std::filesystem::path>& game_big_dir,int t,std::optional<int> chosen=std::nullopt){
     using namespace skate3::assets;
     auto& profile=skate3::viewer::host::PauseMenuHost::profile_save();
-    if(t<1||t>4||!game_big_dir||profile.path().empty())return;
+    if(t<0||t>4||!game_big_dir||profile.path().empty())return; // (0: the player's own skater, a new career's preset)
     try{
         auto cac=profile.skaters().value_or(CacBackEndData{});
         auto& slot=cac.records[static_cast<std::size_t>(t)];
@@ -298,6 +298,17 @@ static void career_story_name_teammate(int t,const std::string& name){
         encode_save_team_data(*team,leaf);profile.mark_dirty();profile.write();
         std::cout<<"CAREER_TEAM teammate "<<t<<" named '"<<name<<"' (TeamData member record "<<t-1<<")"<<std::endl;
     }catch(const std::exception& error){std::cout<<"CAREER_TEAM teammate "<<t<<" name not written: "<<error.what()<<std::endl;}
+}
+static constexpr std::array<float,4> kUniversityStart{308.682f,74.088f,-438.965f,-63.29f}; // x, y, z, heading (University start below)
+static std::optional<std::filesystem::path> build_player_skater(const std::optional<std::filesystem::path>& game_big_dir);
+// ==== career story ==== the two films beside the Welcome page's camera question (TU3 82609F30): 256 x 144, 6.3 s, silent; decoded whole, they loop
+static std::array<std::vector<skate3::assets::SkateTexture>,2> camera_preview_films(const std::filesystem::path& movies){
+    std::array<std::vector<skate3::assets::SkateTexture>,2> frames;
+    for(std::size_t k=0;k<2;++k){
+        skate3::viewer::StartupMovie film(movies/(k?"cameraHigh_english_ntsc.vp6":"cameraLow_english_ntsc.vp6"),true,0.f);
+        for(unsigned n=0;n<film.frame_count();++n){film.advance((n+.5)*film.duration()/film.frame_count());frames[k].push_back(film.frame);}
+    }
+    return frames;
 }
 // ... and back whenever the career changed them (a teammate, a brand tier, a milestone).
 // ==== cutscenes ==== the scene directory (miscboot.big data/scene/scene_000.bin, Sk8::Scene::SceneBinDirectory; big-endian:
@@ -3599,6 +3610,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         const bool boot_wanted=!g_boot_offered&&!arrival&&!scene_picker&&party_play_arg.empty()&&!boot_scripted&&startup_sequence.value_or(boot_default);
         g_boot_offered=true;
         menu_options.boot_screens=boot_wanted;
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== career story ==== a profile no career was begun with: the boot goes on with TU3's new-career pages (new_career_flow.hpp). A save
+        // from before they existed says mNewProfile too: a finished challenge, a team's name or a skater of the player's own tells it apart.
+        if(auto& save=viewer::host::PauseMenuHost::profile_save();boot_wanted&&!save.path().empty()&&save.problem().empty()
+            &&(!session.career_progress||session.career_progress->completed.empty()))try{
+            const auto answers=assets::save_hooks::read_startup_profile(save);
+            const bool own_skater=!save.leaf(assets::save_tag::profile_group,assets::kSaveProfileDataTag)&&viewer::host::PauseMenuHost::cas_session().saved();
+            if(answers.new_profile&&answers.team_name.empty()&&!own_skater){
+                auto& career=viewer::host::new_career();career={};career.step=viewer::host::NewCareer::Step::welcome;
+                assets::save_hooks::write_startup_profile(career.answers,save);save.write(); // ProfileData with mNewProfile: broken off, even after Create-A-Skater, it begins again
+            }
+        }catch(const std::exception& error){std::cout<<"NEW_CAREER not offered: "<<error.what()<<std::endl;}
+        menu_options.new_career=viewer::host::new_career().active()&&!scene_picker; // (Create-A-Skater's set in the middle of it has its own menus)
+#endif
         if(boot_wanted)std::cout<<"BOOT startup sequence on (config.ini [dev] startup_sequence; --no-startup-sequence skips it)\n";
         if(menu_enabled||mission_entries_enabled) {
             if(previous_menu&&arrival&&arrival->scene_swap&&!arrival->cas){ // ==== Create-A-Skater ==== a rebuilt skater reloads the menu host (below): a reused one draws the grid blank
@@ -4007,11 +4032,19 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
         // ==== startup sequence ==== stage 0 ESRB, 1 the EA / Black Box movie, 2 Press Start, 3 its outro (the game held until it ends)
         struct BootSequence{int stage=10;double ms=0,ready_ms=0;WORD buttons=0;bool entered=false,ready=false,outro=false;int row=0;double idle_ms=0; // stage 10: the language select first
-                            std::unique_ptr<viewer::StartupMovie> movie;double interrupt_ms=0;assets::SkateTexture picture;};
+                            std::unique_ptr<viewer::StartupMovie> movie;double interrupt_ms=0;
+                            // ==== career story ==== stage 20, a new career's first start: the film being opened, the camera question's two
+                            std::string film;std::future<std::unique_ptr<viewer::StartupMovie>> loading;
+                            std::future<std::array<std::vector<assets::SkateTexture>,2>> previews;std::array<std::vector<assets::SkateTexture>,2> preview_frames;double preview_ms=0;};
         std::optional<BootSequence> boot_seq;
         bool boot_wait_release=false; // after the boot: the pad reaches the menus once every button is up (the Start that ended it)
         if(boot_wanted)boot_seq.emplace();
-        assets::SkateTexture story_movie_picture;
+#if defined(SKATE3_HAS_CHALLENGE)
+        if(menu_options.new_career){
+            if(!menu||!menu->new_career_flow())viewer::host::new_career().step=viewer::host::NewCareer::Step::off;
+            else if(!boot_seq){boot_seq.emplace();boot_seq->stage=20;} // back from Create-A-Skater
+        }
+#endif
         static bool play_movie_queued=false; // once per process (a world load starts a new scene)
         const bool play_movie_now=!play_movie.empty()&&retail_career&&!std::exchange(play_movie_queued,true);
         if(play_movie_now)retail_career->queue_event_movie(play_movie);
@@ -5000,7 +5033,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // user's own TU3 session tu3-20261115-164145 (research/NATE_POP_TIMING.md 13.2: 308.682, 74.088, -438.965, yaw -63.29). Scripts
         // and test placements keep the map's spawn.
         if(!spawn_override&&!arrival&&mission_inspect.empty()&&!script_path&&!scene_picker&&!spawn_yaw&&last_position_same_map(options.map,"University.skate")){
-            spawn=ground({308.682f,74.088f,-438.965f});spawn_yaw=-63.29f;
+            spawn=ground({kUniversityStart[0],kUniversityStart[1],kUniversityStart[2]});spawn_yaw=kUniversityStart[3];
             std::cout<<"UNIVERSITY start (TU3 measured) at "<<spawn.x<<','<<spawn.y<<','<<spawn.z<<" heading -63.29 deg\n";
         }
         // ==== teleport-respawn ==== a walk-in teleport to another world: TU3 loads the exit world, then StateLoading's SendTeleportMsg
@@ -5012,6 +5045,36 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             arrival_teleport=std::array<float,16>{ca,0.f,-sa,0.f, 0.f,1.f,0.f,0.f, sa,0.f,ca,0.f, spawn.x,spawn.y,spawn.z,1.f};
             arrival_teleport_on_board=true;
         }
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== story movies ==== a film's picture into the menu's movie slot: the retail movies are 1280 x 720 already, another size is fitted (nearest texel)
+        assets::SkateTexture film_picture;
+        const auto show_film=[&](const assets::SkateTexture& frame){
+            if(!menu->movie_slot()||!frame.width||!frame.height)return;
+            auto& out=film_picture;out.name="movie:frame";out.width=viewer::host::PauseMenuHost::kMovieWidth;out.height=viewer::host::PauseMenuHost::kMovieHeight;
+            if(frame.width==out.width&&frame.height==out.height){viewer.update_ui_texture(*menu->movie_slot(),frame);return;}
+            out.rgba.resize(static_cast<std::size_t>(out.width)*out.height*4);
+            for(std::uint32_t y=0;y<out.height;++y){const std::uint32_t sy=y*frame.height/out.height;
+                for(std::uint32_t x=0;x<out.width;++x){const std::uint32_t sx=x*frame.width/out.width;
+                    std::memcpy(&out.rgba[(static_cast<std::size_t>(y)*out.width+x)*4],&frame.rgba[(static_cast<std::size_t>(sy)*frame.width+sx)*4],4);}}
+            viewer.update_ui_texture(*menu->movie_slot(),out);
+        };
+        // ==== career story ==== one of the game's global locators by name, the one of `stream` when several districts have it; and the trip
+        // to it, as a walk-in teleport's (nullopt: its world has no map here)
+        const auto global_locator=[&](std::string_view name,std::string_view stream)->const skate3::challenge::RetailCatalogStats::GlobalLocator*{
+            const skate3::challenge::RetailCatalogStats::GlobalLocator* found=nullptr;
+            if(retail_challenges)for(const auto& locator:retail_challenges->locators)if(viewer::host::MissionHost::iequals(locator.name,name)){
+                if(!found)found=&locator;
+                if(viewer::host::MissionHost::iequals(locator.district,stream))return &locator;}
+            return found;
+        };
+        const auto locator_travel=[&](const skate3::challenge::RetailCatalogStats::GlobalLocator& locator,const std::string& to_world)->std::optional<MapTravelRequest>{
+            MapTravelRequest travel{};travel.map=worlds.map(to_world);travel.teleport=true;travel.world=to_world;
+            if(travel.map.empty()||!viewer::map_available(travel.map,options.game_big_dir))return std::nullopt;
+            const auto& t=locator.arrival;std::ostringstream at;at<<t[12]<<','<<t[13]<<','<<t[14];travel.spawn_at=at.str();
+            travel.spawn_yaw=std::to_string(viewer::host::MissionHost::locator_yaw(t));
+            return travel;
+        };
+#endif
         // ==== living world ==== the test actors: 3 m ahead of the spawn, 1.5 m apart, carried by their clip's root motion.
         std::vector<lw::Pedestrian> lw_pedestrians;std::uint64_t lw_last_tick=0,lw_trace_due=0;bool lw_posed=false; // posed since the last physics tick
         // ==== skater contact ==== each DeckLab external shape's owner: kind 0 a pedestrian, 1 an AI skater, 2 a vehicle, and its slot
@@ -13187,18 +13250,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     try{
                         const double at=story_movie->position(story_movie_seconds);
                         if(at>=story_movie->duration()-0.05)ended=true;
-                        else if(story_movie->advance(at)&&menu->movie_slot()){
-                            // the picture fitted to the slot (nearest texel; the retail movies are 1280 x 720 already)
-                            const auto& frame=story_movie->frame;
-                            if(frame.width==viewer::host::PauseMenuHost::kMovieWidth&&frame.height==viewer::host::PauseMenuHost::kMovieHeight)viewer.update_ui_texture(*menu->movie_slot(),frame);
-                            else if(frame.width&&frame.height){
-                                auto& out=story_movie_picture;out.name="movie:frame";out.width=viewer::host::PauseMenuHost::kMovieWidth;out.height=viewer::host::PauseMenuHost::kMovieHeight;
-                                out.rgba.resize(static_cast<std::size_t>(out.width)*out.height*4);
-                                for(std::uint32_t y=0;y<out.height;++y){const std::uint32_t sy=y*frame.height/out.height;
-                                    for(std::uint32_t x=0;x<out.width;++x){const std::uint32_t sx=x*frame.width/out.width;
-                                        std::memcpy(&out.rgba[(static_cast<std::size_t>(y)*out.width+x)*4],&frame.rgba[(static_cast<std::size_t>(sy)*frame.width+sx)*4],4);}}
-                                viewer.update_ui_texture(*menu->movie_slot(),out);}
-                        }
+                        else if(story_movie->advance(at))show_film(story_movie->frame);
                     }catch(const std::exception& error){std::cout<<"STORY_MOVIE "<<story_movie_name<<" stopped: "<<error.what()<<std::endl;ended=true;}
                     if(ended){
                         std::cout<<"STORY_MOVIE "<<story_movie_name<<(skip?" skipped":" ended")<<" at "<<story_movie_seconds<<" s"<<std::endl;
@@ -13351,10 +13403,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             (retail_career->tail_pending()||!mission_host->pending_auto_signup()||mission_host->is_anywhere(*mission_host->pending_auto_signup()))){
                             const auto* entry=worlds.find(event->world);
                             const std::string stream=entry&&!entry->stream.empty()?entry->stream:event->world;
-                            const skate3::challenge::RetailCatalogStats::GlobalLocator* found=nullptr;
-                            for(const auto& locator:retail_challenges->locators)if(viewer::host::MissionHost::iequals(locator.name,event->locator)){
-                                if(!found)found=&locator;
-                                if(viewer::host::MissionHost::iequals(locator.district,stream)){found=&locator;break;}}
+                            const auto* found=global_locator(event->locator,stream);
                             if(!found)std::cout<<"CAREER_EVENT teleport: no global locator "<<event->locator<<" ("<<event->world<<")\n";
                             else{
                                 const auto& t=found->arrival;
@@ -13363,15 +13412,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     std::cout<<"CAREER_EVENT teleport in place to "<<event->locator<<(location_teleport(t,true)?"":" (no game owner systems: not moved)")<<'\n';
                                     hold_black();graph_continue_frames=1;continue_tail=false;
                                 }else{
-                                    const auto map=worlds.map(event->world);
-                                    if(map.empty()||!viewer::map_available(map,options.game_big_dir))std::cout<<"CAREER_EVENT teleport: no map for "<<event->world<<" ("<<event->locator<<")\n";
+                                    const auto travel=locator_travel(*found,event->world);
+                                    if(!travel)std::cout<<"CAREER_EVENT teleport: no map for "<<event->world<<" ("<<event->locator<<")\n";
                                     else{
                                         carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
-                                        MapTravelRequest travel{};travel.map=map;travel.teleport=true;travel.world=event->world;
-                                        std::ostringstream at;at<<t[12]<<','<<t[13]<<','<<t[14];travel.spawn_at=at.str();
-                                        travel.spawn_yaw=std::to_string(viewer::host::MissionHost::locator_yaw(t));
-                                        next_map=travel;carried_loader=std::move(menu);
-                                        std::cout<<"CAREER_EVENT teleport travelling to "<<event->world<<" ("<<map.string()<<") at "<<event->locator<<'\n';break;
+                                        next_map=*travel;carried_loader=std::move(menu);
+                                        std::cout<<"CAREER_EVENT teleport travelling to "<<event->world<<" ("<<travel->map.string()<<") at "<<event->locator<<'\n';break;
                                     }
                                 }
                             }
@@ -14084,8 +14130,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(menu) {
                 WORD menu_buttons=found_slot>=0?pad_state.Gamepad.wButtons:0;
                 // The menus take the pad only: the keyboard types in the open text entry below and nothing else.
-                if(!menu->active())viewer.set_text_input(false);
-                if(menu->active()) {
+                if(!menu->active()&&!menu->typing())viewer.set_text_input(false);
+                if(menu->active()||menu->typing()) {
                     // ==== text entry ==== Every typed entry is a TextEntryPopup over its screen (Extras' cheat code, Edit Skaters'
                     // team / teammate name, Save Park's name; TU3 pushes the console's keyboard): while one is up it takes the PC
                     // keyboard through the window's key queue, in the order typed and with the system's key repeat (a held key
@@ -14235,6 +14281,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const double step_ms=(options.screenshot?1.0/60.0:frame_seconds)*1000.0;
                     b.ms+=step_ms;
                     const auto next=[&](int stage){b.stage=stage;b.ms=0;b.entered=false;};
+                    struct Film{std::filesystem::path path;float volume=1.f;double interrupt_ms=0;};
+                    const auto fe_movie=[&](const char* record){ // db.big fe_movie <record>
+                        if(!options.game_big_dir||!menu->movie_slot())throw std::runtime_error("no game data / movie slot");
+                        const auto db_shared=assets::shared_attrib_database(*options.game_big_dir/"db.big");const auto& db=*db_shared;
+                        const auto* config=db.find_collection("fe_movie",record);
+                        if(!config)throw std::runtime_error("no such fe_movie record");
+                        const auto field=[&](std::uint64_t key)->const assets::AttribValue&{const auto v=db.resolve_field(*config,key);if(!v||!v->value)throw std::runtime_error("the fe_movie record lacks a field");return *v->value;};
+                        const auto name=field(0x1971fb20f9154669ull).text(),folder=field(0xc4b18d4b2056ccf1ull).text(); // FileName, Folder
+                        return Film{options.game_big_dir->parent_path()/folder/(name+"_english_ntsc.vp6"),
+                                    field(0x4d518fdebf91b7feull).as_float(),field(0x0ac11eda5b6e4e50ull).as_float()}; // volume, InterruptTime
+                    };
+                    WORD flow_buttons=0; // what a new career's pages get of the pad (stage 20)
                     menu->set_boot_black(true);
                     if(b.stage==10){ // ==== startup sequence ==== FE state 47 FrontEndState_LanguageSelect (research/BUGFIX_NOV20B.md, boot): StateBootFlow
                         // pushes it on every boot before the legal screen. ReceiveInput 82639440: up / down wrap over the 6 rows (SetState(row)),
@@ -14262,19 +14320,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(b.stage==1){
                         if(!b.entered){b.entered=true;
                             try{
-                                if(!options.game_big_dir||!menu->movie_slot())throw std::runtime_error("no game data / movie slot");
-                                const auto db_shared=assets::shared_attrib_database(*options.game_big_dir/"db.big");const auto& db=*db_shared;
-                                const auto* config=db.find_collection("fe_movie","ea_intro");
-                                if(!config)throw std::runtime_error("no fe_movie ea_intro");
-                                const auto field=[&](std::uint64_t key)->const assets::AttribValue&{const auto v=db.resolve_field(*config,key);if(!v||!v->value)throw std::runtime_error("ea_intro lacks a field");return *v->value;};
-                                const auto name=field(0x1971fb20f9154669ull).text(),folder=field(0xc4b18d4b2056ccf1ull).text(); // FileName, Folder
-                                const float volume=field(0x4d518fdebf91b7feull).as_float();b.interrupt_ms=field(0x0ac11eda5b6e4e50ull).as_float(); // volume, InterruptTime
-                                const auto path=options.game_big_dir->parent_path()/folder/(name+"_english_ntsc.vp6");
-                                b.movie=std::make_unique<viewer::StartupMovie>(path,menu_options.mute_audio,volume);
+                                const auto film=fe_movie("ea_intro");b.interrupt_ms=film.interrupt_ms;
+                                b.movie=std::make_unique<viewer::StartupMovie>(film.path,menu_options.mute_audio,film.volume);
                                 b.movie->start();
                                 const auto& frame=b.movie->frame;
                                 menu->set_movie_overlay(true,frame.height?static_cast<float>(frame.width)/static_cast<float>(frame.height):16.f/9.f,viewer.render_aspect());
-                                std::cout<<"BOOT_STAGE EA/Black Box "<<path.filename().string()<<" ("<<b.movie->duration()<<" s, skippable after "<<b.interrupt_ms<<" ms)"<<std::endl;
+                                std::cout<<"BOOT_STAGE EA/Black Box "<<film.path.filename().string()<<" ("<<b.movie->duration()<<" s, skippable after "<<b.interrupt_ms<<" ms)"<<std::endl;
                             }catch(const std::exception& error){std::cout<<"BOOT ea_intro not played: "<<error.what()<<std::endl;b.movie.reset();}
                         }
                         bool ended=!b.movie;
@@ -14283,17 +14334,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             try{
                                 const double at=b.movie->position(b.ms/1000.0);
                                 if(skip||at>=b.movie->duration()-0.05)ended=true;
-                                else if(b.movie->advance(at)){
-                                    const auto& frame=b.movie->frame;
-                                    if(frame.width==viewer::host::PauseMenuHost::kMovieWidth&&frame.height==viewer::host::PauseMenuHost::kMovieHeight)viewer.update_ui_texture(*menu->movie_slot(),frame);
-                                    else if(frame.width&&frame.height){ // fitted to the slot (nearest texel), as the story movies are
-                                        auto& out=b.picture;out.name="movie:frame";out.width=viewer::host::PauseMenuHost::kMovieWidth;out.height=viewer::host::PauseMenuHost::kMovieHeight;
-                                        out.rgba.resize(static_cast<std::size_t>(out.width)*out.height*4);
-                                        for(std::uint32_t y=0;y<out.height;++y){const std::uint32_t sy=y*frame.height/out.height;
-                                            for(std::uint32_t x=0;x<out.width;++x){const std::uint32_t sx=x*frame.width/out.width;
-                                                std::memcpy(&out.rgba[(static_cast<std::size_t>(y)*out.width+x)*4],&frame.rgba[(static_cast<std::size_t>(sy)*frame.width+sx)*4],4);}}
-                                        viewer.update_ui_texture(*menu->movie_slot(),out);}
-                                }
+                                else if(b.movie->advance(at))show_film(b.movie->frame);
                             }catch(const std::exception& error){std::cout<<"BOOT ea_intro stopped: "<<error.what()<<std::endl;ended=true;}
                             if(ended)std::cout<<"BOOT ea_intro "<<(skip?"skipped":"ended")<<" at "<<b.ms/1000.0<<" s"<<std::endl;
                         }
@@ -14302,7 +14343,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(b.stage==2){
                         auto* press=menu->boot_screen(true);
                         if(!b.entered){b.entered=true;b.ready=false;if(press)press->open();std::cout<<"BOOT_STAGE Press Start"<<(press?"":" (no movie)")<<std::endl;}
-                        if(!press)next(4);
+                        if(!press)next(viewer::host::new_career().active()?20:4);
                         else{
                             if(!b.ready&&(press->ready()||b.ms>=5000.)){b.ready=true; /* HOST safety: ready after 5 s without IntroComplete */ b.ready_ms=b.ms;menu->queue_fe_record("titlescreen_startfx");press->send_state(1);}
                             if(b.ready&&b.ms-b.ready_ms>=1500.&&(pressed&(XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_A))!=0){
@@ -14333,10 +14374,71 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(b.ms>=400.){if(scan&&scan->is_open())scan->close();next(8);}
                     }
                     if(b.stage==8){
-                        if(b.ms>=400.){menu->set_boot_wheel(false);next(4);}
+                        if(b.ms>=400.){menu->set_boot_wheel(false);next(viewer::host::new_career().active()?20:4);}
+                    }
+                    if(b.stage==20){ // ==== career story ==== a new career's first start: the pages are the menu host's (new_career_flow.hpp); the films, the trip to Create-A-Skater and the end are here
+                        using Step=viewer::host::NewCareer::Step;auto& flow=*menu->new_career_flow();auto& career=viewer::host::new_career();
+                        flow_buttons=raw;
+                        if(menu->typing())flow_buttons|=menu_buttons; // (the entry took Enter / Esc above)
+                        else for(const auto& [key,button]:{std::pair{VK_RETURN,XINPUT_GAMEPAD_A},std::pair{VK_UP,XINPUT_GAMEPAD_DPAD_UP},std::pair{VK_DOWN,XINPUT_GAMEPAD_DPAD_DOWN},
+                                                           std::pair{VK_LEFT,XINPUT_GAMEPAD_DPAD_LEFT},std::pair{VK_RIGHT,XINPUT_GAMEPAD_DPAD_RIGHT}})if(viewer.key_down(key))flow_buttons|=static_cast<WORD>(button);
+                        const auto loaded=[](const auto& f){return f.valid()&&f.wait_for(std::chrono::seconds(0))==std::future_status::ready;};
+                        const auto load_film=[&](const char* record){b.film=record;
+                            try{b.loading=std::async(std::launch::async,[film=fe_movie(record),mute=menu_options.mute_audio]{return std::make_unique<viewer::StartupMovie>(film.path,mute,film.volume);});}
+                            catch(const std::exception& error){std::cout<<"NEW_CAREER "<<record<<" not played: "<<error.what()<<std::endl;}};
+                        if(!b.entered){b.entered=career.started=true;std::cout<<"BOOT_STAGE new career"<<std::endl;
+                            if(career.step==Step::welcome){ // read while the first questions are answered: the first film is 650 MB
+                                load_film("intro_movie");
+                                if(options.game_big_dir)b.previews=std::async(std::launch::async,camera_preview_films,options.game_big_dir->parent_path()/"movies");}}
+                        if(loaded(b.previews))try{b.preview_frames=b.previews.get();}catch(const std::exception& error){std::cout<<"NEW_CAREER camera films: "<<error.what()<<std::endl;}
+                        if(flow.choosing_camera()&&menu->camera_preview_slots()){b.preview_ms+=step_ms;
+                            for(std::size_t k=0;k<2;++k)if(const auto& frames=b.preview_frames[k];!frames.empty())
+                                viewer.update_ui_texture((*menu->camera_preview_slots())[k],frames[static_cast<std::size_t>(b.preview_ms*.02997)%frames.size()]);}
+                        if(flow.take_customize())menu->request_cas_enter(); // taken below in this frame (without the set the film simply follows)
+                        else if(const char* film=flow.film()){
+                            if(b.film!=film)load_film(film);
+                            bool ended=false;
+                            try{
+                                if(b.movie){const double at=b.movie->position(b.ms/1000.);flow.film_time(at);
+                                    ended=flow.take_film_skip()||at>=b.movie->duration()-.05;
+                                    if(!ended&&b.movie->advance(at))show_film(b.movie->frame);}
+                                else if(loaded(b.loading)){b.movie=b.loading.get();b.movie->start();b.ms=0;show_film(b.movie->frame);
+                                    menu->set_movie_overlay(true,static_cast<float>(b.movie->frame.width)/static_cast<float>(b.movie->frame.height),viewer.render_aspect());
+                                    std::cout<<"NEW_CAREER film "<<film<<" ("<<b.movie->duration()<<" s)"<<std::endl;}
+                                else ended=!b.loading.valid();
+                            }catch(const std::exception& error){std::cout<<"NEW_CAREER "<<film<<" stopped: "<<error.what()<<std::endl;ended=true;}
+                            if(ended){std::cout<<"NEW_CAREER film "<<film<<" over at "<<b.ms/1000.<<" s"<<std::endl;b.movie.reset();menu->set_movie_overlay(false);flow.film_over();}
+                        }
+                        menu->set_boot_wheel((flow.film()&&!b.movie)||career.step==Step::done);
+                        if(flow.finished()){
+                            std::optional<MapTravelRequest> travel;
+                            if(career.school&&retail_challenges){ // TU3 8260A288: "Yes" goes to fe_locations/schoolstart
+                                const auto place=retail_challenges->db->find("data/db/skatercollections","fe_locations","schoolstart");
+                                const auto* at=place?retail_challenges->db->field(place,"location"):nullptr; // Sk8::Challenge::tLocationID: {name pointer, ...}
+                                if(at&&at->raw.size()>=4)if(const auto* locator=global_locator(at->heap_string(at->as_u32()),{}))if(const auto* school=worlds.find(locator->district))travel=locator_travel(*locator,school->world);
+                                if(!travel)std::cout<<"NEW_CAREER the Skate School's start was not found"<<std::endl;
+                            }
+                            if(!travel){ // "No", fe_locations/gamestart: the port's University start stands near it
+                                travel.emplace();travel->teleport=true;travel->world="dist_university";travel->map=worlds.map(travel->world);if(travel->map.empty())travel->map=options.map;
+                                std::ostringstream at;at<<kUniversityStart[0]<<','<<kUniversityStart[1]<<','<<kUniversityStart[2];travel->spawn_at=at.str();travel->spawn_yaw=std::to_string(kUniversityStart[3]);
+                            }
+                            if(career.preset)try{
+                                career_story_assign_teammate(options.game_big_dir,0,*career.preset);
+                                auto& cas=viewer::host::PauseMenuHost::cas_session();
+                                if(cas.ensure_loaded()&&cas.switch_slot(0))if(const auto built=build_player_skater(options.game_big_dir))travel->character=*built;
+                            }catch(const std::exception& error){std::cout<<"NEW_CAREER preset skater not built: "<<error.what()<<std::endl;}
+                            static constexpr std::array<const char*,3> modes{"easy","normal","hardcore"};
+                            travel->physics_mode=modes[static_cast<std::size_t>(std::clamp(career.answers.difficulty,0,2))];
+                            career.answers.new_profile=false; // written only now: a first start that was broken off begins again
+                            try{auto& save=viewer::host::PauseMenuHost::profile_save();assets::save_hooks::write_startup_profile(career.answers,save);save.write();}
+                            catch(const std::exception& error){std::cerr<<"NEW_CAREER answers not written: "<<error.what()<<'\n';}
+                            menu->game_settings().camera_angle=career.answers.camera_height;career.step=Step::off;
+                            std::cout<<"NEW_CAREER done: "<<travel->physics_mode<<", camera "<<(career.answers.camera_height?"high":"low")<<", team \""<<career.answers.team_name<<"\", "<<(career.school?"Skate School":"University")<<std::endl;
+                            carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();next_map=*travel;carried_loader=std::move(menu);break;
+                        }
                     }
                     if(b.stage==4){menu->set_boot_black(false);boot_seq.reset();boot_wait_release=true;std::cout<<"BOOT done: play"<<std::endl;}
-                    menu_buttons=0; // nothing reaches the pause menu (Start would open it) during the boot
+                    menu_buttons=flow_buttons; // nothing reaches the pause menu (Start would open it) during the boot
                 }else if(boot_wait_release){if((found_slot>=0?pad_state.Gamepad.wButtons:0)==0)boot_wait_release=false;else menu_buttons=0;}
 #endif
                 if(menu->in_challenge_map()){
@@ -14433,6 +14535,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(test_music_off)gs.music_volume=0.f;
                     music_system->sync_player(gs);
                     music_system->fe_state(menu->replay_active()?viewer::audio::FeMusicState::replay:menu->cas_open()?viewer::audio::FeMusicState::cac
+                                           :menu->boot_black()||menu->movie_overlay()?viewer::audio::FeMusicState::loading // none in the boot; a film pauses it (PauseForMovie 82487F48)
                                            :viewer::audio::FeMusicState::in_game);
                     music_system->set_combo(music_combo_flags,music_combo_score); // the DJ controller's multiplier table, the x3 big moment
                     if(world_emitters)music_system->set_zone(world_emitters->music_zone(),music_speed_kmh,music_bailed,static_cast<float>(frame_seconds));
@@ -14833,7 +14936,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         assets::save_icon::set_central(false);
                         carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
                         // PopState to the state that pushed Edit Skater (the pause menu's Edit Skaters, team management), not gameplay
-                        MapTravelRequest leave{};leave.leave_scene=true;leave.open_crossbar=true;leave.open_screen="MyCareerTeam";if(rc==0)leave.character=std::filesystem::absolute(cas_custom);
+                        MapTravelRequest leave{};leave.leave_scene=true;if(rc==0)leave.character=std::filesystem::absolute(cas_custom);
+                        if(!viewer::host::new_career().active()){leave.open_crossbar=true;leave.open_screen="MyCareerTeam";} // (a new career goes on with its pages)
                         next_map=leave;carried_loader=std::move(menu);
                         std::cout<<"CAS leaving the character-creator set\n";break;
                     }
@@ -17071,6 +17175,11 @@ static std::optional<std::filesystem::path> launch_player_skater(const std::vect
     cas.data_dir=viewer::host::resolve_demo_asset("private/menu/cas");cas.record_path=viewer::host::resolve_demo_asset("private/cas")/"record.txt";
     if((hidden&&!saved)||!cas.saved())return build_default_skater(game_big_dir); // ==== retail direct ==== no saved skater: TU3's default
     if(!cas.ensure_loaded())return std::nullopt;
+    return build_player_skater(game_big_dir);
+}
+// Create-A-Skater's loaded record as private/cas/custom.s3skater (its last build when that was made from the same record).
+static std::optional<std::filesystem::path> build_player_skater(const std::optional<std::filesystem::path>& game_big_dir){
+    auto& cas=viewer::host::PauseMenuHost::cas_session();
     // built_from: the record text of the last build. It used to be private/cas/profile.txt, which is also the default skater
     // (cas_setup.py), so the first build overwrote the default skater with the player's record.
     const std::filesystem::path custom="private/cas/custom.s3skater",built_from="private/cas/custom.profile.txt";
@@ -17319,6 +17428,11 @@ static int deck_viewer_main(int argc,char** argv){
             arguments.insert(arguments.end(),{"--menu-open","0"}); // the default bundle: the park world keeps its mission host (SignUp HUD: park teleporters)
             if(!arrival->spawn_at.empty())arguments.insert(arguments.end(),{"--spawn",arrival->spawn_at}); // skate.Park > Tutorial: the sign-up spot
             arrival.reset();continue;
+        }
+        if(arrival->teleport){ // ==== career story ==== the end of a new career's first start brings its difficulty and its preset skater along
+            for(const auto& [name,value]:{std::pair<std::string,std::string>{"--physics-mode",arrival->physics_mode},{"--character",arrival->character.string()}})if(!value.empty()){
+                for(std::size_t i=3;i+1<arguments.size();){if(arguments[i]==name)arguments.erase(arguments.begin()+i,arguments.begin()+i+2);else ++i;}
+                arguments.insert(arguments.end(),{name,value});}
         }
         if(arrival->teleport){ // ==== worlds ==== a walk-in teleport: the exit world at the exit locator, facing it; the district opens as on arrival
             for(std::size_t i=3;i<arguments.size();){if(arguments[i]=="--spawn"||arguments[i]=="--spawn-yaw"||arguments[i]=="--world"||arguments[i]=="--menu-open"||arguments[i]=="--menu-screen"||arguments[i]=="--menu-input"

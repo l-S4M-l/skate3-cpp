@@ -248,6 +248,8 @@ private:
 // `save_path` (the port has no career save).
 class ImportSkaterScreen;
 class TextEntryPopup;
+// The characters TU3's name keyboards take (masks 0 / 1); empty: letters, digits and space.
+std::string keyboard_characters(const std::function<std::u16string(std::string_view)>& localize);
 class TeamManagementScreen final : public RetailScreen {
 public:
     explicit TeamManagementScreen(std::shared_ptr<const AptMovieContext>);
@@ -289,12 +291,17 @@ public:
         logos_.clear();
         for (const auto& [name, asset] : named_assets) logos_.push_back({name, asset});
     }
+    // ==== career story ==== a new career's "choose your team's logo" page (TU3 82704F30: FE state 63 with the movie's state 30): the
+    // team's name over the logo grid, A gives the logo's name to `chosen`. Nothing is saved from here.
+    void choose_first_logo(std::string team_name, std::function<void(const std::string& logo)> chosen) { team_name_ = std::move(team_name); first_logo_ = std::move(chosen); }
+    void read_save(); // the team's name and logo and the player's name, from the save
 private:
     struct Logo { std::string name, asset; };
     void save() const;
     void open_name_entry(bool team);
     std::vector<Logo> logos_;   // private/menu/teamlogos.txt
     std::string team_name_, logo_asset_;
+    std::function<void(const std::string&)> first_logo_;
 public:
     const std::string& team_name() const { return team_name_; }   // ==== career story ==== for the teammate unlock screen
     const std::string& logo_asset() const { return logo_asset_; }

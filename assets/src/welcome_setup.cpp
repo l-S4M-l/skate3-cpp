@@ -24,7 +24,7 @@ void WelcomeSetupScreen::fit_description(){
     field->set_auto_size("none");field->set_x(-28.f);
 }
 void WelcomeSetupScreen::open(){
-    open_=true;intro_complete_=false;clock_=0;released_={};
+    open_=true;intro_complete_=leaving_=false;clock_=0;released_={};
     state_=model_.welcome_complete?10:0;
     player_->call_method(screen_,"OnLoaded",{});
     player_->root().goto_label("intro",true);player_->flush_actions();present_state(state_);
@@ -46,14 +46,15 @@ bool WelcomeSetupScreen::input(FeInput input){
     } else if(state_==1||state_==2){
         if(input==FeInput::left||input==FeInput::right){state_=state_==1?2:1;present_state(state_);return true;}
         if(input==FeInput::select){model_.camera_height=state_==1?0:1;state_=3;return true;}
-    }
+    } else if(state_==10&&input==FeInput::select){leave();return true;} // FE 10, the new team page: A only
     return false;
 }
+void WelcomeSetupScreen::leave(){leaving_=true;player_->root().goto_label("outro",true);player_->flush_actions();}
 void WelcomeSetupScreen::preview_released(unsigned producer){
     if(producer>=released_.size())throw std::out_of_range("Welcome preview producer outside0..1");
     if(state_!=3)throw std::logic_error("Welcome preview release before confirmation");
     released_[producer]=true;
-    if(released_[0]&&released_[1]){model_.welcome_complete=true;open_=false;}
+    if(released_[0]&&released_[1]){model_.welcome_complete=true;leave();}
 }
 void WelcomeSetupScreen::update(double seconds){
     if(!open_)return;
@@ -84,7 +85,7 @@ AptValue WelcomeSetupScreen::invoke(const AptValue& object,std::string_view meth
     if(object.text=="_global.ScreenManager"){
         if(method=="OnLoaded"){if(args.size()>1)screen_=args[1];return {};}
         if(method=="IntroComplete"){intro_complete_=true;return {};}
-        if(method=="OutroComplete")return {};
+        if(method=="OutroComplete"){if(leaving_)open_=leaving_=false;return {};}
     }
     if(object.text=="_global.TeamManagement"&&method=="GetNewTeamState")return AptValue::of(model_.welcome_complete?10:0);
     if(object.text=="_global.Game"){
@@ -103,7 +104,7 @@ AptValue WelcomeSetupScreen::invoke(const AptValue& object,std::string_view meth
         if(method=="ImageRenderer_LockAspectRatio"||method=="OnMenuHilight")return {};
         if(method=="OnMenuGetItemEnabled")return AptValue::of(true);
     }
-    if(object.text=="_global.Audio")return {}; // Audio delivery belongs to startup host.
+    if(object.text=="_global.Audio"){if(method=="PlaySound"&&sound_sink)sound_sink(arg(0).to_string());return {};}
     if(object.text=="_global.FELanguage"&&method=="GetLanguage")return AptValue::of(apt_language());
     if(object.text=="_global.Game"&&method=="OnMenuGetItemEnabled")return AptValue::of(true); // All three authored welcome answers are enabled.
     if(object.text=="_global.Game"&&(method=="OnMenuHilight"||method=="OnMenuSelect"))return {};

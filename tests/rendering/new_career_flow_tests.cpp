@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// A new career's first start (viewer/examples/new_career_flow.hpp) through the game's own pages; the films are only named here.
+#include "../../viewer/examples/pause_menu_host.hpp"
+#include <iostream>
+#include <stdexcept>
+#include <string_view>
+using namespace skate3;
+using assets::FeInput;
+using Step=viewer::host::NewCareer::Step;
+void check(bool v,const char* message){if(!v)throw std::runtime_error(message);}
+int main(){try{
+    viewer::host::PauseMenuOptions options;options.new_career=true;
+    const auto host=viewer::host::PauseMenuHost::load(options);check(bool(host),"Original frontend missing");
+    auto* flow=host->new_career_flow();check(flow!=nullptr,"The new career's pages were not built");
+    auto& career=viewer::host::new_career();career.step=Step::welcome;
+    const auto run=[&]{for(int i=0;i<125;++i)flow->update(.016);};
+    const auto press=[&](FeInput in){flow->input(in);run();};
+    const auto film=[&](std::string_view name){const char* now=flow->film();return now&&name==now;};
+    const auto drawn=[&]{std::vector<render::UiVertex> v;std::vector<render::UiBatch> b;flow->render(v,b);return !v.empty();};
+
+    run();check(flow->welcome().state()==0&&drawn(),"Welcome does not begin with the difficulty");
+    press(FeInput::back);check(flow->welcome().state()==0,"B left the difficulty question");
+    press(FeInput::select);check(flow->choosing_camera()&&drawn(),"The camera question does not follow");
+    press(FeInput::right);press(FeInput::select);
+    check(career.answers.difficulty==1&&career.answers.camera_height==1,"Normal and the high camera were not taken");
+
+    check(film("intro_movie"),"The opening film does not follow");
+    flow->film_time(4.);press(FeInput::select);check(!flow->prompt_shown(),"The skip prompt came before 5 s");
+    flow->film_time(6.);press(FeInput::start);check(flow->prompt_shown(),"No skip prompt after 5 s");
+    press(FeInput::start);check(!flow->take_film_skip(),"Start skipped the film");
+    press(FeInput::back);check(!flow->prompt_shown()&&!flow->take_film_skip(),"B did not put the prompt away");
+    press(FeInput::select);press(FeInput::select);check(flow->take_film_skip(),"A on the prompt did not skip the film");
+    flow->film_over();run();check(flow->welcome().state()==10&&drawn(),"The new team page does not follow");
+
+    press(FeInput::select);check(flow->keyboard().entering()&&drawn(),"The team's name is not asked");
+    flow->keyboard().type('X');press(FeInput::select);check(career.answers.team_name=="New TeamX","The typed team name was not taken");
+    check(career.step==Step::team_logo&&drawn(),"The logos do not follow");
+    press(FeInput::right);check(!career.answers.team_logo,"Moving over a logo chose it");
+    press(FeInput::select);check(career.answers.team_logo&&career.step==Step::first_member&&drawn(),"A did not choose the logo");
+
+    press(FeInput::down);press(FeInput::select);check(flow->keyboard().entering(),"The player's name is not asked");
+    press(FeInput::back);check(career.step==Step::first_member&&!career.name_given,"B at the name did not go back to the page");
+    using Key=assets::TextKey;
+    press(FeInput::select);flow->keyboard().key({Key::Kind::select_all});flow->keyboard().key({Key::Kind::backspace});press(FeInput::select);
+    check(flow->keyboard().entering()&&flow->keyboard().edit().text()=="The Legend"&&!career.name_given,"An empty name was not asked again");
+    for(int i=0;i<9;++i)flow->keyboard().type('X');
+    press(FeInput::select);
+    check(career.answers.player_name=="The LegendXXXXXX"&&career.step==Step::presets&&drawn(),"The name's default, its 16 characters or the preset skaters are missing");
+    press(FeInput::back);check(career.step==Step::first_member,"B did not leave the preset skaters");
+    press(FeInput::down);press(FeInput::select);check(career.step==Step::presets,"The name was asked twice");
+    press(FeInput::down);press(FeInput::select);press(FeInput::back);check(career.step==Step::presets&&!career.preset,"B took the preset skater");
+    press(FeInput::select);press(FeInput::select);
+    check(career.preset&&*career.preset>0&&*career.preset<10&&film("coach_frank_intro"),"Yes did not take the preset skater");
+
+    flow->film_over();run();check(career.step==Step::coach_frank&&drawn(),"Coach Frank's question does not follow");
+    press(FeInput::back);check(!flow->finished(),"B answered Coach Frank");
+    press(FeInput::down);press(FeInput::select);check(flow->finished()&&!career.school,"No to Coach Frank was not taken");
+
+    career.step=Step::first_member;run();
+    flow->input(FeInput::select);check(!flow->take_customize()&&!flow->film(),"Create-A-Skater came before the page was gone");
+    run();check(!flow->film()&&flow->take_customize()&&film("coach_frank_intro"),"Customize does not lead to Create-A-Skater and on");
+    flow->film_over();run();press(FeInput::up);press(FeInput::select);check(flow->finished()&&career.school,"Yes to Coach Frank was not taken");
+
+    bool missing=false;
+    for(const auto* screen:flow->screens())for(const auto& s:screen->missing()){missing=true;std::cout<<"MISSING "<<s<<'\n';}
+    check(!missing,"The pages ask natives nothing answers");
+    std::cout<<"PASS a new career's pages\n";return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
