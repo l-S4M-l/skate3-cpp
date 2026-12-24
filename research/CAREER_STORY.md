@@ -397,7 +397,8 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   `filmer_end_outro` -> `film_ender_outro` (the final milestone: the ending); `create_stadium_intro` with the Monster contest.
 * The game plays them when the end screen is left, in the order of section 50: the startup viewer's movie reader
   (`viewer/src/startup_movie.hpp`: VP6 through FFmpeg on PATH, EA-XA audio), the picture in a reserved UI texture drawn over
-  everything, A / Start skips. HOST stand-in for the FE movie player state. `--play-movie <fe_movie name>` plays one at
+  everything. After 5 s A or Start brings up the game's "A Skip / B Cancel", A again skips (section 56; HOST: also the films TU3 never lets
+  you skip). HOST stand-in for the FE movie player state. `--play-movie <fe_movie name>` plays one at
   frame 200 (test hook).
 * FE state 65 (`screens/unlock/unlock_milestone`): one page per reward the progression saved with
   `Unlock.UnlockProgressionReward(name, true)` (the board-sales milestones); `FERewardSummary.GetMilestoneUnlockInfo()`
@@ -2046,7 +2047,10 @@ Then the loading screen and play.
   once (82FC8849): whoever comes back to it, with a skater or without, goes on to the film.
 - **Skipping a film** (ReceiveInput 8260B240, IsInterruptible 825E0680): once it has run longer than the threshold, A or Start shows "A Skip / B Cancel"
   (`main/fmv_popup`); then A skips and B puts the prompt away. Start alone never skips. The threshold is `ea_intro`'s 5 s for both films: `FEMoviePlayer::Play` 825E0790 reads a
-  record's InterruptTime only when the record's `82D90FC57883ACCB` is 0, and it is set in theirs.
+  record's InterruptTime only when the record's `82D90FC57883ACCB` is 0, and it is set in theirs. A film without that flag (`ea_intro`, `filmer_end_outro`,
+  `create_plaza_intro`, `create_industrial_intro`, `create_stadium_intro`) is never skipped; it only leaves its InterruptTime behind for the next ones.
+- **No soundtrack** under the boot screens and the films (the film player holds it, 82487F48 / 82487F98; a recording of the retail boot has none up to and
+  including the pages behind Press Start).
 
 **Port.** `viewer/examples/new_career_flow.hpp`: the pages, the original's own movies (`PauseMenuOptions::new_career`). `tools/deck_viewer/main.cpp`: when (a readable
 save whose `mNewProfile` still stands and that has no team name, no skater of the player's own and no completed challenge, so an older one is not asked), the films, the trip to

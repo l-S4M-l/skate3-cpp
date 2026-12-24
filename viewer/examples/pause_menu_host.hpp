@@ -727,8 +727,14 @@ public:
     // (black, then the picture fitted to the screen by its aspect; HOST stand-in for FrontEndState_MoviePlayer, FE state 24)
     static constexpr std::uint32_t kMovieWidth=1280,kMovieHeight=720;
     std::optional<std::uint32_t> movie_slot()const{return movie_slot_;}
-    void set_movie_overlay(bool on,float movie_aspect=16.f/9.f,float screen_aspect=16.f/9.f){movie_overlay_=on;movie_aspect_=movie_aspect;movie_screen_aspect_=screen_aspect;}
+    void set_movie_overlay(bool on,float movie_aspect=16.f/9.f,float screen_aspect=16.f/9.f){
+        movie_overlay_=on;movie_aspect_=movie_aspect;movie_screen_aspect_=screen_aspect;if(film_prompt_)film_prompt_->shown=false;}
     bool movie_overlay()const{return movie_overlay_;}
+    // The newly pressed buttons over a story film that has run `seconds`: true = skip it. HOST: TU3 never lets five of them be skipped (82D90FC57883ACCB = 0).
+    bool film_skip(WORD pressed,double seconds){
+        for(const auto& [button,in]:{std::pair{XINPUT_GAMEPAD_B,assets::FeInput::back},std::pair{XINPUT_GAMEPAD_A,assets::FeInput::select},std::pair{XINPUT_GAMEPAD_START,assets::FeInput::start}})
+            if((pressed&button)!=0&&film_prompt_&&film_prompt_->press(in,seconds)){queue_fe_sound(0xEA167A71u);return true;}
+        return false;}
     // ==== cutscenes ==== while an in-engine cutscene plays the HUD is not drawn (TU3: the Scene takes the HUD; the menus still are)
     void set_cutscene(bool on){cutscene_=on;}
     // ==== cutscenes ==== the black screen fade (TU3 ColorFadeTransitionEffect: a full-screen colour + alpha), 0 = none. Under a story movie.
@@ -1505,6 +1511,7 @@ public:
             const float fit=movie_screen_aspect_>0.f?movie_aspect_/movie_screen_aspect_:1.f;
             quad(fit<1.f?fit:1.f,fit<1.f?1.f:1.f/fit,1.f);
             if(new_career_)new_career_->render_prompt(pause_vertices,pause_batches);
+            if(film_prompt_&&film_prompt_->shown){film_prompt_->update(dt);film_prompt_->render(pause_vertices,pause_batches);}
         }
         viewer.set_ui_frame(pause_vertices,pause_batches);
         const auto& fe_blur=pause_fe->blur();
@@ -2438,6 +2445,7 @@ private:
             blank.rgba.assign(static_cast<std::size_t>(kMovieWidth)*kMovieHeight*4,0);
             for(std::size_t texel=3;texel<blank.rgba.size();texel+=4)blank.rgba[texel]=255; // opaque black: the screen fade draws it before any movie played
             pause_textures.push_back(std::move(blank));
+            if(const auto prompt=load_movie("source/screens/main/fmv_popup")){film_prompt_=std::make_unique<FilmSkipPrompt>(prompt);configure_screen(*film_prompt_);}
             // ==== career story ==== the photo of a magazine cover challenge (the page's picture: MagazinePromo.GetPhotoMemcardAsset)
             {assets::SkateTexture photo;photo.name="photo:career";photo.width=kCareerPhotoWidth;photo.height=kCareerPhotoHeight;
                 photo.rgba.assign(static_cast<std::size_t>(kCareerPhotoWidth)*kCareerPhotoHeight*4,255);
@@ -2732,6 +2740,7 @@ private:
     std::unique_ptr<NewCareerFlow> new_career_;std::optional<std::array<std::uint32_t,2>> camera_preview_slots_; // ==== career story ====
     std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;
     std::optional<std::uint32_t> movie_slot_;bool movie_overlay_=false;float movie_aspect_=16.f/9.f,movie_screen_aspect_=16.f/9.f;
+    std::unique_ptr<FilmSkipPrompt> film_prompt_;
     std::optional<std::uint32_t> photo_backdrop_slot_; // ==== skater photo ==== the photo's background (kPortraitWidth x kPortraitHeight)
     std::unique_ptr<assets::ObjectDropperScreen> object_dropper_;
     std::unique_ptr<assets::CreateSkaterScreen> create_skater_;

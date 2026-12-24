@@ -13070,7 +13070,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     mission_host->map_signup(*deferred_signup);if(deferred_signup_accept)mission_host->accept_selected();
                     std::cout<<"MISSION_ENTRY arrival sign-up "<<*deferred_signup<<" after the presentations"<<std::endl;deferred_signup.reset();}
                 // ==== story movies ==== progression Events type 64 (FMV 822FFF70 -> FE state 24, the movie player): the next
-                // queued movie plays before the rest of the tail; when it ends or is skipped (A / Start, scripted accept) the tail runs again.
+                // queued movie plays before the rest of the tail; when it ends or is skipped (PauseMenuHost::film_skip, scripted accept) the tail runs again.
                 // ==== cutscenes ==== a scene's frame and its cast (TU3 SceneBinDirectory::AddEntities 82823F88): cast entry k of category
                 // `dynamic` is the k-th skater the challenge submitted (`players`: 0 the player, another a rider, -1 nobody: a
                 // celebration's entries are the standings), `current_player` is the player too; everyone else came with the district.
@@ -13270,7 +13270,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }else if(story_movie&&menu){
                     story_movie_seconds+=options.screenshot?1.0/60.0:frame_seconds;
                     const WORD pad=pad_state.Gamepad.wButtons;
-                    const bool skip=story_movie_seconds>0.75&&((((pad&~story_movie_buttons)&(XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_START))!=0)||action=="accept");
+                    const bool skip=menu->film_skip(static_cast<WORD>(pad&~story_movie_buttons),story_movie_seconds)||(story_movie_seconds>0.75&&action=="accept");
                     story_movie_buttons=pad;
                     bool ended=skip;
                     try{
@@ -13316,7 +13316,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             story_movie->start();story_movie_seconds=0;story_movie_buttons=pad_state.Gamepad.wButtons;story_movie_name=*name;
                             const auto& frame=story_movie->frame;
                             menu->set_movie_overlay(true,frame.height?static_cast<float>(frame.width)/static_cast<float>(frame.height):16.f/9.f,viewer.render_aspect());
-                            std::cout<<"STORY_MOVIE "<<*name<<" -> "<<path.filename().string()<<" ("<<frame.width<<"x"<<frame.height<<", "<<story_movie->duration()<<" s; A / Start skips)"<<std::endl;
+                            std::cout<<"STORY_MOVIE "<<*name<<" -> "<<path.filename().string()<<" ("<<frame.width<<"x"<<frame.height<<", "<<story_movie->duration()<<" s; after 5 s A asks, A again skips)"<<std::endl;
                             continue_tail=false;break;
                         }catch(const std::exception& error){std::cout<<"STORY_MOVIE "<<*name<<" not played: "<<error.what()<<std::endl;story_movie.reset();}
                     }
