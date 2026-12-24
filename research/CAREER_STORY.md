@@ -1966,6 +1966,10 @@ jam ones 0x83025D78).
 leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
 without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.
 
+**Outside the boundary.** Off a contest round's `RoundBoundary` or a Hall of Meat's `ChallengeBoundary` the graph starts `Effects.StartEffect(OOB, 5)`:
+every tick (82D5BB80) the share of the time that is gone goes to the noise pass of the session marker's teleport (cMsgOutOfBoundaryAmount ->
+827A9C60 -> 827EDE58), so the picture sinks into static until the skater is back (`ResetEffect`) or the time is over.
+
 **Spot Found.** The first time the player is inside an Own the Spot's `OTSTriggerBoundary` (8255BD38) the next update (8255BC28) shows ID_EVENT_SPOT_FOUND
 as the green banner with the default sound, 100 lower while the sign-up prompt is up.
 

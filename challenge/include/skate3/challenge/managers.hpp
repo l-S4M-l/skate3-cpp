@@ -115,6 +115,7 @@ public:
     void teleport(Request request, float seconds);
     bool transition_running() const { return transition_.running; }
     float fade() const; // how black the screen is, 0 .. 1
+    float out_of_bounds() const; // how much static covers the picture outside the boundary, 0 .. 1
     void reset_screen(); // GameUnload 82D5C080: no effect, no transition
 
     // A presentation event's line (8257C308): the speaker by his eSk8Characters name, Unknown = the activity's AudioCharacterOverride.

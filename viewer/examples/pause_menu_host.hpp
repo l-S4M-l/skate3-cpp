@@ -741,8 +741,9 @@ public:
     // `white`: TU3's BLOOM_TO_WHITE transition (RunReplayNIS 0x8285ECE4 BeginTransition 6 -> presentation 0x82795428: the replay /
     // photo scenes) as a white quad (HOST: TU3 ramps the post-FX bloom); otherwise BLACK_FADE.
     void set_screen_fade(float alpha,bool white=false){screen_fade_=alpha<0.f?0.f:alpha>1.f?1.f:alpha;screen_fade_white_=white;}
-    // ==== career story ==== the running challenge's own black (Managers::fade), a second layer under the cutscenes' fade
-    void set_challenge_fade(float alpha){challenge_fade_=alpha;}
+    // ==== career story ==== the running challenge's own black (Managers::fade), a second layer under the cutscenes' fade, and its
+    // static outside the boundary (Managers::out_of_bounds; cMsgOutOfBoundaryAmount reaches the noise pass as the teleport's does, 827A9C60)
+    void set_challenge_effects(float black,float grain){challenge_fade_=black;challenge_grain_=grain;}
     bool cutscene()const{return cutscene_;}
     // What the running scene has on screen (assets/nis_overlay.hpp; 0: nothing). The old one closes as the new one opens.
     void set_nis_overlay(int id,const std::string& title={},const std::array<std::string,2>& teams={}){
@@ -1523,11 +1524,11 @@ public:
         if(replay_active()||object_dropper_open()||cas_open())screen_blur.enabled=false; // replay editor / park editor / Create-A-Skater: the world shows unblurred
         for(auto& [slot,texture]:cas_thumb_uploads_)viewer.update_ui_texture(slot,texture);
         cas_thumb_uploads_.clear();
-        if(!pause_fe->active()&&teleport_progress>0.f){ // the teleport static (see set_teleport_progress)
+        if(const float grain=(std::max)(teleport_progress,challenge_grain_);!pause_fe->active()&&grain>0.f){ // the teleport static (see set_teleport_progress)
             // TU3's noise pass with no blur: the FE blur passes at radius 0 and tint 1 copy the scene, the last one adds the grain.
             screen_blur=render::ScreenBlur{};
             screen_blur.enabled=true;screen_blur.noise=true;
-            marker_noise(screen_blur,(std::min)(teleport_progress,1.f)); // (std::min): windows.h min macro in the UI tests
+            marker_noise(screen_blur,(std::min)(grain,1.f)); // (std::min): windows.h min macro in the UI tests
         }
         viewer.set_screen_blur(screen_blur);
         const auto& events=crossbar->events();
@@ -2735,7 +2736,7 @@ private:
     assets::TeammateUnlockModel teammate_model_;        // ==== career story ==== the New Teammate screen's model (reopened after the presets)
     std::optional<int> teammate_preset_;bool teammate_presets_=false;
     std::optional<std::uint32_t> portrait_slot_;
-    bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f;bool screen_fade_white_=false;
+    bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f,challenge_grain_=0.f;bool screen_fade_white_=false;
     std::unique_ptr<BootScreen> boot_legal_,boot_press_;bool boot_black_=false; // ==== startup sequence ====
     std::unique_ptr<NewCareerFlow> new_career_;std::optional<std::array<std::uint32_t,2>> camera_preview_slots_; // ==== career story ====
     std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;

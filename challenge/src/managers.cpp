@@ -302,6 +302,11 @@ float Managers::fade() const { // the value 82D5BB80 posts for the slot
     return value;
 }
 
+float Managers::out_of_bounds() const { // cMsgOutOfBoundaryAmount (82D5BB80): the share of the time that is gone, nothing once it is over
+    const auto& slot = effects_[OOB];
+    return slot.active && !slot.resetting && slot.left > 0.f ? std::clamp((slot.total - slot.left) / slot.total, 0.f, 1.f) : 0.f;
+}
+
 // AI.RepositionAI: TeleportPlayer 82D54C90.
 void Managers::teleport(Request request, float seconds) {
     if (seconds <= 0.001f && !transition_.running) return move(request);

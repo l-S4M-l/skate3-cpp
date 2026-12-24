@@ -46,7 +46,7 @@
 //
 // What the challenges do to the world's props (operations, world scripts), one line each, then Connect the Pipes' world script run twice:
 // exit 1 unless it spawns its three props at their places, leaves their handles for the goals and takes the first three away again,
-// and Commuter Calamity's puts its ten people at the bus stop.
+// and Commuter Calamity's puts its ten people at the bus stop, and the static outside a boundary grows with the time and goes.
 #include "../../viewer/examples/challenge_bridge.hpp"
 #include "challenge_ai_lines.hpp"
 #include "challenge_rider.hpp"
@@ -291,7 +291,14 @@ int main(int argc, char** argv) try {
         const auto plays = [&](const char* challenge, std::vector<std::string> names) { const auto* m = catalog.find(challenge); return m && m->scenes == names; };
         const bool scenes = plays("ftl_univ_01", {"07_ProChallenge_Dyrdek"}) && plays("street_univ_01", {"Sk3_Win_Med_3_Stoked"}) && plays("race_indu_01", {"Win_Med_2_SurprisedWin"}) && plays("ots_univ_01", {"ots_univ_01_intro"}) && plays("photo_anyw_11", {});
         std::cout << "CUTSCENES with characters: " << (scenes ? "ok" : "WRONG") << std::endl;
-        return ok && queue && scenes ? 0 : 1;
+        challenge::Managers effects(runtime, nullptr); // Effects.StartEffect(OOB, 5): half static after half the time, none once the player is back
+        effects.start_effect(challenge::Managers::OOB, 5.f);
+        for (int i = 0; i < 150; ++i) effects.update();
+        const float half = effects.out_of_bounds();
+        effects.reset_effect(challenge::Managers::OOB);
+        const bool grain = std::abs(half - .5f) < .01f && effects.out_of_bounds() == 0.f;
+        std::cout << "STATIC outside a boundary: " << (grain ? "ok" : "WRONG") << std::endl;
+        return ok && queue && scenes && grain ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
