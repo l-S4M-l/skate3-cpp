@@ -1694,9 +1694,10 @@ RECOVERED unless marked; the slot rule also from a recording of the real game (p
   With time 0 and no transition: at once, and NO transition message. cMsgSkaterTeleportComplete {PlayerID} follows each move (INFERRED
   sender: the simulation). Any FadeOut that ends while a transition runs moves the line, also the graph's own. The place becomes the
   session marker when asked for, after the move. `AI.ClearTeleports` 82D55E88 drops the line and ends the transition.
-* **The sign-up's own move.** Accepting a challenge calls `OnChallengeSelect` 82D55BF0: the same move to `MapStartLocation`, else
-  `Location`, on the board and with 1 s, so the graph's first `AI.RepositionAI` joins it. Not for ChallengeType 9 (Own the Spot), 35, 37
-  and 39 (anywhere photos and films) and 52 (Own the Lot, which has no graph of its own).
+* **The sign-up's own move.** Signing up calls `OnChallengeSelect` 82D55BF0: the same move to `MapStartLocation`, else `Location`, on the
+  board and with 1 s. Not for ChallengeType 9 (Own the Spot), 35, 37 and 39 (anywhere photos and films) and 52 (Own the Lot, which has no
+  graph of its own). In TU3 that is the D-pad up, before the poster (section 58); the port does it at the accept (HOST), where the graph's
+  first `AI.RepositionAI` joins it.
 * **The effects manager** (82D5BB80, 60 Hz; OOB 0, FadeIn 1, FadeOut 2, FadeOutFadeIn 3): cMsgEffectFinished {Effect} when a FadeOut
   reaches black (it then stays black) and six ticks after the others end. A FadeIn clears a black FadeOut; a FadeOut asked for while the
   screen is black reports at once. The end of the main challenge clears it.
@@ -2076,7 +2077,7 @@ the score boxes use the same formatter. Port: `assets::fe_format` / `fe_number` 
 
 **What a poster and the map list** (8264C9C8 how many, 8264CD98 which, 8264D130 the text): the goals of the `ObjectivesOwned` and
 `ObjectivesKilledIt` groups whose `DisplayInHUD` is true or not authored; a race its own two lines `ID_OBJECTIVE_DEATH_RACE_OWN` / `_KILL` (with
-KilledItTime); an Own the Spot `ID_OBJECTIVE_BEAT_SCORE` with its two scores. Nothing at all for contests, 1-Ups, lots, lessons and the demo
+KilledItTime); an Own the Spot (only on the map, it has no poster) `ID_OBJECTIVE_BEAT_SCORE` with its two scores. Nothing at all for contests, 1-Ups, lots, lessons and the demo
 (global field 858D73CD6085C8EC, `Mission.IsObjectivesEnabled`). Killable (827CDA70) = a race, or a challenge with a Kill It list. Port:
 `MissionHost::goal_rows`, `Mission::poster_goals / own_line / kill_line`.
 
@@ -2104,3 +2105,36 @@ side_mate`. HOST: the pair is drawn after each run instead of at each poster.
 **A skater's name** (`Online.GetSkaterName` 828464C8, filled by `PlayersBackEnd::UpdatePlayerName` 824FF158): the player's profile name; a
 teammate's TeamData name; a pro the text of their `ai_characters` record, field B95F05E301B01FFB ("ID_COMMON_DANNY_WAY"). Port:
 `challenge::Competitor::name`, `ChallengeBridge::competitor_names`.
+
+## 58. Signing up (2026-12-24)
+
+**The manager** (`ChallengeSignUpManager`, update 82D531A0, state at +8472): 2 / 3 the prompt is up and signing up is refused / allowed, 4 / 5
+D-pad up was pressed and the sub-controllers are asked whether they are done, 6 the poster, 8 / 9 accepted, 10 / 11 declined, 12 the challenge
+starts, 13 an auto sign-up waits until it is allowed. The names in the symbol table are off by one function here: SELECT (D-pad up) is
+82D52D68, ACCEPT 82D52B60, DECLINE 82D52C98. An Own the Spot (type 9) has no poster: after the select it is accepted at once (82D5354C).
+
+**When it is refused** (`IsAllowedToSignup` 82D53058: every sub-controller is asked): in a scene (82552A70), while a guard chases the player
+(825616B0, `ChaseIsOn`), in a bail (82568FA8), in a world change. And while a challenge runs there is no sign-up at all. Port:
+`MissionHost::set_signup_allowed` (an arrow in the state "chase" over anybody; WipeoutGround / Teleporting), `nearby_signups()` empty over a
+running challenge. (Before, D-pad up inside any sign-up after a Retry or in an anywhere photo or film opened a poster nobody could see, and
+the game stood still until B.)
+
+**The prompt** (`SignUpHUD` 82665E88, states of the movie `hud2/actionoverlay2`): 1 "Sign up" over the title, or over "Multiple Challenges"; 5
+"Activate Spot" over the title, for one Own the Spot; 2 a walk-in teleport's title alone; 6 "Please Wait" over the title while it is
+refused; 4 a prop to grab. Port: `MissionEntryModel::prompt`. The park's own teleporters use state 2 too (INFERRED).
+
+**Several at one place** (82665DA0, 826660F0): D-pad up asks "Please select a challenge:" with up to four titles; B leaves. In the story that
+is hom_indu_04 / hom_indu_05 (the same place) and film_indu_02 / photo_indu_02, and the edges of a few more zones.
+
+**A walk-in teleport** asks "Are you sure?" under its title (stategraph `teleport`, state wait_for_confirmation; No is the first row).
+
+**What is heard** (`ChallengeAudioManager`, table 82327C6C). D-pad up 82D54738: the `fe` record `challenge_signup`. On the poster, when the
+FadeIn behind it is over (825ED368, about 1.1 s; so not for the types that are not moved): `challenge_screen_amb` and the global record's line
+C1DAC73C643641E5. A or B stops every voice (824A4EA0), then the line A395EE23289D5D92 (accepted, 82D54860) or 7FDD51505C384C8E (declined,
+82D54900). A tSpeechInfo is the character (32 bits) and the line's number (16 bits); character 104 or number 0 says nothing. 22 posters
+speak: the photographers (37 Burnette, 38 Atiba, 26), the camera man (40) at Movin' On Up, DIY Skate Park and the park lessons, a pro at
+film_indu_05 (14) and ftl_indu_02 (25). Turned down: the challenge's own pro or photographer (line 1703), the camera man for a film (801),
+Coach Frank for a lesson (5706). Port: `missions::Mission::{poster_line, accept_line, decline_line}`.
+
+**Not in the port:** the fade to black and the move to the start before the poster opens (82D55BF0 at the D-pad up; so in TU3 a declined
+player stands at the challenge's start). The port moves the player at the accept.

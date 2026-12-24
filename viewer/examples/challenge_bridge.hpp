@@ -1780,11 +1780,10 @@ private:
         }
         host_.set_retail_graph(true);
         adopt();
-        // The sign-up takes him to the start in the dark, on his board (cChallengeTeleportManager::OnChallengeSelect 82D55BF0, 1 s): not at an
-        // Own the Spot (ChallengeType 9), an anywhere photo or film (35, 37, 39) or a lot (52). A move of the graph's joins it.
-        if (const auto* mission = host_.active_mission(); mission && host_.active_spawn_transform())
-            if (const auto type = mission->challenge_type; type != 9 && type != 35 && type != 37 && type != 39 && type != 52)
-                managers_.teleport(challenge::Request{kSelected, {0.f}, {}, activity_}, 1.f);
+        // The sign-up takes the player to the start in the dark, on the board (cChallengeTeleportManager::OnChallengeSelect 82D55BF0, 1 s; HOST:
+        // there it is the D-pad up that does it, before the poster shows). A move of the graph's joins it.
+        if (const auto* mission = host_.active_mission(); mission && host_.active_spawn_transform() && mission->takes_to_start())
+            managers_.teleport(challenge::Request{kSelected, {0.f}, {}, activity_}, 1.f);
         std::cout << "CHALLENGE_HOST " << id << ": retail state graph " << activity_->graph.name << " started" << std::endl;
     }
 

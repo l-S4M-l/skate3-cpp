@@ -155,9 +155,10 @@ private:
     const WorldDirectory* worlds_{}; // ==== worlds ==== every world's map (set by the host; null keeps the University / city-maps lookup)
     // ==== worlds ==== walk-in travel: the `teleports` challenge (ChallengeType 45, Lua stategraph `teleport`) whose TeleporterTrigger
     // volume the skater is in shows the sign-up HUD; D-pad Up posts cMsgTeleporterSignUp (SignUpHUD::UpdateDPadUp 826660F0) and the
-    // Lua's yes/no popup then calls Teleport.ToWorldFileLocation(TeleportExitLocation). The popup is not ported: D-pad Up travels.
+    // Lua's yes/no popup then calls Teleport.ToWorldFileLocation(TeleportExitLocation) (the viewer asks: take_teleport_request).
     const missions::Mission* teleport_nearby_{};
     std::string teleport_request_;
+    bool signup_choice_=false,signup_allowed_=true;
     std::optional<std::array<float,16>> teleport_matrix_; // the last map destination's locator (a location, a challenge start)
 public:
     // ==== skate.Park ==== the park's teleporters (block E slots, 8286D6E8): a `teleports` interaction per slot, labelled
@@ -797,6 +798,16 @@ public:
         std::cout<<"MISSION_ENTRY accept "<<definition().id<<" (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;return true;}
     void map_signup(std::string_view id,int replay=-1){if(freeplay_||!entries_.open(id))throw std::runtime_error("Map challenge has no source-backed signup in this mode");plan_replay(replay);std::cout<<"MISSION_ENTRY map confirmation "<<id<<'\n';}
     bool modal()const{return entries_.state()==missions::EntryController::State::confirmation;}
+    // The player signs up here (D-pad up, 82D52D68): the poster opens. An Own the Spot has none, it starts at once (82D5354C).
+    bool select_signup(std::string_view id){
+        if(!entries_.open(id))return false;
+        std::cout<<"MISSION_ENTRY confirmation "<<definition().id<<'\n';
+        if(definition().challenge_type==9)accept_selected();
+        return true;}
+    // D-pad up where several challenges have their sign-up (once): the player is asked which (826660F0).
+    bool take_signup_choice(){return std::exchange(signup_choice_,false);}
+    // IsAllowedToSignup 82D53058: not in a bail (82568FA8), nor while someone chases the player (825616B0). The prompt says "Please Wait".
+    void set_signup_allowed(bool on){signup_allowed_=on;}
     // The pause menu's Challenge Objectives page: the running challenge's goals and which are done (825BF358: the displayed objectives of
     // the Owned and the Killed group), how far the career has it, and both tiers' board sales.
     assets::MissionEntryModel objectives_page()const{
@@ -854,9 +865,11 @@ public:
             else if(accept)accept_selected();
             return true;
         }
+        if(open)if(const auto here=nearby_signups();!here.empty()&&signup_allowed_){ // (none over a running challenge)
+            if(here.size()>1)signup_choice_=true;else select_signup(here.front()->id);
+            return true;}
         if(open&&park_teleport_nearby_){teleport_matrix_=park_teleports_[*park_teleport_nearby_].end;park_teleport_taken_=true;std::cout<<"TELEPORT park slot "<<*park_teleport_nearby_<<'\n';return true;}
-        if(open&&teleport_nearby_){teleport_request_=teleport_nearby_->id;std::cout<<"TELEPORT sign-up "<<teleport_request_<<" -> "<<teleport_nearby_->teleport->world<<" "<<teleport_nearby_->teleport->locator<<" (the yes/no popup is not ported)\n";return true;}
-        if(open&&entries_.open()){std::cout<<"MISSION_ENTRY confirmation "<<definition().id<<'\n';return true;}
+        if(open&&teleport_nearby_){teleport_request_=teleport_nearby_->id;std::cout<<"TELEPORT sign-up "<<teleport_request_<<" -> "<<teleport_nearby_->teleport->world<<" "<<teleport_nearby_->teleport->locator<<" (asks first)\n";return true;}
         return false;
     }
     // ==== worlds ==== the walk-in teleport the player signed up for (once), and its exit.
@@ -867,12 +880,18 @@ public:
     void fill(assets::MissionEntryModel& model)const{
         model={};if(freeplay_)return;
         const auto* selected=entries_.selected();
-        if(!selected&&park_teleport_nearby_){model.view=assets::MissionEntryModel::View::nearby;model.title="ID_COMMON_TELEPORT";return;}
+        using Prompt=assets::MissionEntryModel::Prompt;
+        if(!selected&&park_teleport_nearby_){model.view=assets::MissionEntryModel::View::nearby;model.prompt=Prompt::teleport;model.title="ID_COMMON_TELEPORT";return;}
         if(runtime_)return;
-        if(!selected&&teleport_nearby_){model.view=assets::MissionEntryModel::View::nearby;model.title=teleport_nearby_->title;model.family=teleport_nearby_->family;return;} // the SignUpHUD's teleport prompt
+        if(!selected&&teleport_nearby_){model.view=assets::MissionEntryModel::View::nearby;model.prompt=Prompt::teleport;model.title=teleport_nearby_->title;model.family=teleport_nearby_->family;return;} // the SignUpHUD's teleport prompt
         if(!selected)return;
         model.view=modal()?assets::MissionEntryModel::View::confirmation:assets::MissionEntryModel::View::nearby;
         model.title=selected->title;model.description=selected->description;model.family=selected->family;model.can_accept=!selected->objectives.empty()||retail_career_.has_value();
+        if(!modal()){
+            if(entries_.nearby().size()>1)model.title="ID_SIGNUP_MULTIPLIESIGNUP_SIGNUPHUD"; // "Multiple Challenges" (82665DA0)
+            else if(selected->challenge_type==9)model.prompt=Prompt::own_the_spot;
+            if(!signup_allowed_)model.prompt=Prompt::wait;
+            return;}
         // ==== career story ==== (user play 2026-11-15: "Killed Its don't exist") both lists, as the game's poster shows them:
         // the Own it rows and, for a killable challenge, the Kill it rows; the movie picks what to show from the standing.
         model.objectives=goal_rows(*selected,false);

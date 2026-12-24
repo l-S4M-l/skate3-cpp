@@ -345,6 +345,30 @@ int main(int argc, char** argv) try {
         };
         const bool replays = call && card(0) == 0 && card(1) == 1;
         std::cout << "OWN IT or KILL IT again: " << (replays ? "ok" : "WRONG") << std::endl;
+        // Signing up: what is said at the poster, on accepting and on declining it; an Own the Spot starts at once; where two challenges have
+        // their sign-up the player is asked which; and over a running challenge (a Retry) D-pad up signs up for nothing.
+        using Line = std::pair<int, int>;
+        const auto says = [&](const char* challenge, Line poster, Line accept, Line decline) {
+            const auto* m = catalog.find(challenge);
+            const auto is = [](const missions::Mission::SpokenLine& line, Line wanted) { return line.character == wanted.first && line.id == wanted.second; };
+            return m && is(m->poster_line, poster) && is(m->accept_line, accept) && is(m->decline_line, decline);
+        };
+        const bool lines_said = says("photo_univ_05", {37, 6837}, {37, 0}, {37, 1703}) && says("film_univ_07", {104, 0}, {40, 0}, {5, 1703}) &&
+                                says("otl_univ_01", {104, 0}, {77, 1704}, {77, 1703}) && says("tut_sksc_01", {104, 0}, {40, 0}, {31, 5706});
+        const auto up_at = [&](const char* challenge, auto&& prepare) {
+            const auto* m = catalog.find(challenge);
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            prepare(host);
+            host.step({(*m->start)[12], (*m->start)[13], (*m->start)[14]}, 1);
+            host.input(XINPUT_GAMEPAD_DPAD_UP, false, false, false);
+            return std::tuple{host.modal(), host.take_signup_choice(), host.active_mission() ? host.active_mission()->id : std::string()};
+        };
+        const auto nothing = [](auto&) {};
+        const bool ups = up_at("film_univ_01", nothing) == std::tuple{true, false, std::string()} && up_at("hom_indu_04", nothing) == std::tuple{false, true, std::string()} &&
+                         up_at("film_univ_01", [](auto& host) { host.select_signup("ots_univ_01"); }) == std::tuple{false, false, std::string("ots_univ_01")} &&
+                         up_at("film_univ_01", [](auto& host) { host.restart("film_univ_01"); }) == std::tuple{false, false, std::string("film_univ_01")} &&
+                         up_at("film_univ_01", [](auto& host) { host.set_signup_allowed(false); }) == std::tuple{false, false, std::string()};
+        std::cout << "SIGNING UP: " << (lines_said && ups ? "ok" : lines_said ? "WRONG (D-pad up)" : "WRONG (the lines)") << std::endl;
         // Goofy vs Regular: two pros of the player's own stance beside them, the three of the other one against them; by their proper names.
         const auto* versus = catalog.find("street_indu_03");
         std::vector<std::string> pros;
@@ -366,7 +390,7 @@ int main(int argc, char** argv) try {
                           lizard = "ID_COMMON_LIZARDKING";
         const bool sides = versus && names(true) == std::vector{lizard, cole, busenitz, kalis, koston} && names(false) == std::vector{koston, busenitz, cole, reynolds, lizard};
         std::cout << "GOOFY VS REGULAR's skaters: " << (sides ? "ok" : "WRONG") << std::endl;
-        return ok && queue && scenes && grain && call && goals && replays && sides ? 0 : 1;
+        return ok && queue && scenes && grain && call && goals && replays && lines_said && ups && sides ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

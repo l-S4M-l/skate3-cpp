@@ -1686,6 +1686,14 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     if (const auto f = model.field(g, k.challenge_type, scope); f && !f.value->array && f.value->raw.size() >= 4) m.challenge_type = be32(f.value->raw, 0);
     m.lists_objectives = number_of(model.field(g, 0x4C807B9C7F6C6F47ull, scope)).is_true();
     m.called_out = number_of(model.field(g, 0xC1FC992A38DB8136ull, scope)).is_true();
+    const auto spoken = [&](std::uint64_t key) { // a tSpeechInfo: the character, then the line's number in 16 bits
+        const auto f = model.field(g, key, scope);
+        if (!f || f.value->array || f.value->raw.size() < 8) return missions::Mission::SpokenLine{};
+        return missions::Mission::SpokenLine{static_cast<int>(be32(f.value->raw, 0)), static_cast<int>(be32(f.value->raw, 4) >> 16)};
+    };
+    m.poster_line = spoken(0xC1DAC73C643641E5ull);
+    m.accept_line = spoken(0xA395EE23289D5D92ull);
+    m.decline_line = spoken(0x7FDD51505C384C8Eull);
     if (const auto f = model.field(g, k.map_tags, scope); f && f.value->array)
         for (const auto raw : f.value->array->items) m.map_tags.push_back(raw.size() >= 4 ? heap_string(f.value->heap, be32(raw, 0)) : std::string());
     {

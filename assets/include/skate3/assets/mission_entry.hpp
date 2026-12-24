@@ -10,6 +10,9 @@ struct MissionEntryModel {
     // the object is on the marker, false] (RECOVERED, side-session notes ce-object-dropper-ida-a.md).
     std::array<bool,5> dmo_params{};
     std::string title,description,family;
+    // The sign-up prompt's looks (hud2/actionoverlay2's states, 82665E88): "Sign up" over the challenge's title, a teleport's title alone,
+    // "Activate Spot", and "Please Wait" while nobody can sign up.
+    enum class Prompt { challenge=1, teleport=2, own_the_spot=5, wait=6 } prompt=Prompt::challenge;
     std::vector<std::string> objectives;
     // ==== career story ==== the Kill It list and the challenge's standing (controls/challenge_info, session notes
     // poster-killit-report.md): HUDComponents.SignUp_GetNumObjectives(killed) / SignUp_GetObjectiveTitle(index, killed),

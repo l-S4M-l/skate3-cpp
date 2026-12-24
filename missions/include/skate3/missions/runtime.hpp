@@ -84,6 +84,13 @@ struct Mission {
     std::uint32_t challenge_type=0xffffffffu;
     bool lists_objectives=true; // challenge_global_data 4C807B9C7F6C6F47: "Challenge Objectives" is in the pause menu while it runs (8261F790)
     bool called_out=false;      // C1FC992A38DB8136: the camera man calls the player over at its sign-up (8255C310); both run-time catalogue only
+    // What is said when its poster stands (C1DAC73C643641E5), on accepting (A395EE23289D5D92) and on declining (7FDD51505C384C8E); character 104
+    // or id 0: nothing. Run-time catalogue only.
+    struct SpokenLine { int character=104,id=0; };
+    SpokenLine poster_line,accept_line,decline_line;
+    // Signing up takes the player to its start (cChallengeTeleportManager::OnChallengeSelect 82D55BF0): not to an Own the Spot (9), for an
+    // anywhere photo or film (35, 37, 39) or for a lot (52).
+    bool takes_to_start()const{return challenge_type!=9&&challenge_type!=35&&challenge_type!=37&&challenge_type!=39&&challenge_type!=52;}
     // What the sign-up poster and the map's details list (8264C9C8, 8264D130; run-time catalogue only): the goals shown in the HUD when the
     // record says so (858D73CD6085C8EC); a race and an Own the Spot have one line of their own for owning it and one for killing it.
     bool poster_goals=true;

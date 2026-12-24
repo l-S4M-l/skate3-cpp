@@ -24,6 +24,11 @@ int main(){try{
     bool black_shadow=false,sharp_foreground=false;
     for(const auto& v:prompt_vertices){if(v.texture==shadow_slot&&v.colour[0]==0.f&&v.colour[1]==0.f&&v.colour[2]==0.f)black_shadow=true;if(v.texture==foreground_slot&&v.colour[0]>.5f)sharp_foreground=true;}
     check(black_shadow&&sharp_foreground,"Futura Shadow lost native black and sharp foreground passes");
+    {using Prompt=assets::MissionEntryModel::Prompt; // the prompt's other looks
+        model.prompt=Prompt::own_the_spot;tick();check(contains(u"Activate Spot")&&contains(u"Mission Entry Test"),"An Own the Spot's prompt is wrong");
+        model.prompt=Prompt::wait;tick();check(contains(u"Please Wait")&&contains(u"Mission Entry Test"),"The prompt of a sign-up that has to wait is wrong");
+        model.prompt=Prompt::teleport;tick();check(contains(u"Mission Entry Test")&&!contains(u"Sign up")&&!contains(u"Please Wait"),"A teleport's prompt is wrong");
+        model.prompt=Prompt::challenge;tick();check(contains(u"Sign up"),"The prompt does not say Sign up");}
     model.view=assets::MissionEntryModel::View::confirmation;tick();check(contains(u"Mission Entry Test"),"Poster title missing");check(contains(u"First objective test")&&contains(u"Second objective test"),"Original poster objective list not populated");check(!contains(u"Reward:"),"Unavailable reward label leaked into runtime");check(!contains(u"1234"),"Authored sample reward leaked into runtime");
     auto* poster=screen->poster_player();auto* description=poster->root().find("mContent.mChallengeInfo.mDescription");auto* objectives=poster->root().find("mContent.mChallengeInfo.mObjectives");
     check(description&&objectives,"Original layout clips missing");auto* text=description->child("labelText");

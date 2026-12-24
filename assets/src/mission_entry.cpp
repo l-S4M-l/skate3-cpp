@@ -52,7 +52,7 @@ struct MissionEntryScreen::Movie : AptHost {
             if(method=="OutroComplete"){closing=false;return {};}
         }
         if(object.text=="_global.Audio"){if(method=="PlaySound"&&sound&&*sound)(*sound)(arg(0).to_string());return {};}
-        if(method=="GetSignUpTitle"||method=="SignUp_GetChallengeTitle"||method=="SignUpHUD_GetChallengeName")return AptValue::of(model.title);
+        if(method=="GetSignUpTitle"||method=="SignUp_GetChallengeTitle"||method=="SignUpHUD_GetChallengeName"||method=="GetTeleportTitle")return AptValue::of(model.title);
         if(method=="GetSignUpDescription")return AptValue::of(model.description);
         if(method=="CanSignUpToChallenge")return AptValue::of(model.can_accept);
         if(method=="IsDescriptionEnabled")return AptValue::of(true);
@@ -137,7 +137,7 @@ void MissionEntryScreen::update(double seconds){
     const auto view=model_.view;
     if(view==MissionEntryModel::View::confirmation&&previous_!=view)poster_->restart();
     if(previous_==MissionEntryModel::View::confirmation&&view!=previous_){poster_->closing=true;poster_->player->root().goto_label("outro",true);poster_->player->flush_actions();}
-    overlay_->update(seconds,view==MissionEntryModel::View::nearby?1:view==MissionEntryModel::View::dmo?4:0); // 4 = kActionOverlayState_DMOGrab
+    overlay_->update(seconds,view==MissionEntryModel::View::nearby?static_cast<int>(model_.prompt):view==MissionEntryModel::View::dmo?4:0); // 4 = kActionOverlayState_DMOGrab
     if(view==MissionEntryModel::View::confirmation||poster_->closing)poster_->update(seconds,model_.picking?30:20); // 30 = mState_Teammate_Selection
     previous_=view;
 }

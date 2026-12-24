@@ -5534,6 +5534,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // sends the graph restartchallenge
         std::string party_pause_row;
         std::string career_pause_row; // ==== career story ==== the same for a running challenge's "RestartChallenge" / "QuitChallenge"
+        std::string signup_chosen,teleport_agreed;double poster_seconds=-1.; // the sign-up popups' answers; how long the poster has been up (-1: it is not)
         bool party_end_open=false;WORD party_buttons=0;
         // the end option waiting for its popup's Yes (0xD5 / 0xD9), and the end options' +61 (OpenContinueRetryDialog's "won")
         std::optional<assets::EndMissionOption> party_end_asked;bool party_end_won=false;int party_stick=0;std::uint64_t party_end_frame=0;
@@ -13571,8 +13572,31 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
 #endif
                 const bool poster_up=mission_host->modal(),not_for_it=end_screen_input_consumed||chooser_input;
+#if defined(SKATE3_HAS_CHALLENGE)
+                {bool chased=false;if(lw_system){std::vector<lw::System::ChaseArrow> angry;lw_system->chase_arrows(angry);for(const auto& who:angry)chased=chased||who.state==2;}
+                 mission_host->set_signup_allowed(!chased&&state!=PS::WipeoutGround&&state!=PS::Teleporting);}
+                const auto* poster_of=poster_up?&mission_host->definition():nullptr;const auto accepts_before=mission_host->accepts();
+                if(const auto chosen=std::exchange(signup_chosen,{});!chosen.empty())mission_host->select_signup(chosen);
+#endif
                 mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),not_for_it?std::string_view{}:std::string_view(signup_action),not_for_it);
                 if(menu&&poster_up&&!mission_host->modal())menu->queue_fe_sound(mission_host->active_mission()?0x7A4DDB99u:0x9FD64A5Eu); // 825ED410: accepted, declined
+#if defined(SKATE3_HAS_CHALLENGE)
+                // ==== career story ==== what a sign-up says (ChallengeAudioManager 82D54738, 82D54860, 82D54900): a sound as it begins; the poster's own
+                // sound and line once the game has faded in behind it (825ED368: half a second in the black, half a second of fade, six ticks);
+                // A or B stops every voice and has its own line.
+                const auto say_line=[&](const missions::Mission::SpokenLine& line){if(challenge_bridge&&line.character!=104&&line.id)challenge_bridge->say(line.character,line.id);};
+                const bool started=mission_host->accepts()!=accepts_before;
+                if(poster_of&&!mission_host->modal()){challenge_speech.reset();spch_line.reset();say_line(started?poster_of->accept_line:poster_of->decline_line);}
+                if(menu&&(mission_host->modal()?poster_seconds<0.:started&&!poster_of))menu->queue_fe_record("challenge_signup");
+                if(!mission_host->modal())poster_seconds=-1.;
+                else{
+                    const double before=(std::max)(poster_seconds,0.);poster_seconds=before+frame_seconds;
+                    if(before<1.1&&poster_seconds>=1.1&&mission_host->definition().takes_to_start()){if(menu)menu->queue_fe_record("challenge_screen_amb");say_line(mission_host->definition().poster_line);}}
+                if(menu&&mission_host->take_signup_choice()){ // 826660F0: several challenges here (at most four are offered)
+                    std::vector<std::string> ids,titles;
+                    for(const auto* m:mission_host->nearby_signups())if(ids.size()<4){ids.push_back(m->id);titles.push_back("#"+m->title);}
+                    menu->show_park_popup("ID_SIGNUP_MULTIPLIESIGNUP",titles,0,[&signup_chosen,ids](int i){signup_chosen=ids.at(static_cast<std::size_t>(i));},"ID_SIGNUP_MULTIPLIESIGNUP_SIGNUPHUD",assets::PopupWait{true});}
+#endif
                 if(mission_host->take_park_teleport())if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))std::cout<<"TELEPORT park: no game owner systems\n";
                 if(const auto* accepted=mission_host->active_mission();accepted&&mission_host->accepts()!=mission_spawn_accepts&&here_world&&here_world->skate_park&&!accepted->world.empty()){
                     // ==== career chain ==== a challenge plays in its own World (challenges.World; objectives_shared / tutorials wait_for_assetload
@@ -15225,8 +15249,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
                 // ==== worlds ==== a walk-in teleport the player signed up for (the `teleports` challenges: University <-> Stadium / PCU Training
                 // / skate.School, Downtown <-> Downtown park, Industrial <-> Team HQ, skate.School "Back to the top"): the exit world at the
-                // exit locator. TU3: Teleport.ToWorldFileLocation 82D5C8F0 -> TeleportLocalToWorldLocation (a load when the world differs).
-                if(mission_host)if(const auto id=mission_host->take_teleport_request();!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
+                // exit locator. TU3: Teleport.ToWorldFileLocation 82D5C8F0 -> TeleportLocalToWorldLocation (a load when the world differs), after
+                // Popup.ShowYesNoPopup(Title, "Are you sure?") (stategraph `teleport`, wait_for_confirmation).
+                if(mission_host)if(const auto id=mission_host->take_teleport_request();!id.empty()){
+                    if(!menu->has_park_popup())teleport_agreed=id;
+                    else if(const auto* m=mission_host->catalog_mission(id))
+                        menu->show_park_popup("ID_PAUSEMENU_CONFIRM",{"ID_COMMON_NO","ID_COMMON_YES"},0,[&teleport_agreed,id](int i){if(i==1)teleport_agreed=id;},"#"+m->title,assets::PopupWait{true});}
+                if(mission_host)if(const auto id=std::exchange(teleport_agreed,{});!id.empty())if(const auto* exit=mission_host->teleport_exit(id)){
                     const auto& t=exit->transform;const float yaw=viewer::host::MissionHost::locator_yaw(t);
                     if(!viewer::host::MissionHost::iequals(exit->stream,mission_host->active_district())){
                         const auto map=worlds.map(exit->world);
@@ -15332,7 +15361,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if (held) {
                 accumulator = 0.0;
 #if defined(SKATE3_HAS_CHALLENGE)
-                if(challenge_bridge&&(challenge_held||reel_shown||map_tutorial_wait))speak_challenge_lines(frame_seconds); // ==== career story ==== what a challenge says over the game it holds, and Reda over the map tutorial
+                if(challenge_bridge&&(challenge_held||reel_shown||map_tutorial_wait||(mission_host&&mission_host->modal())))speak_challenge_lines(frame_seconds); // ==== career story ==== what a challenge says over the game it holds, a sign-up poster, and Reda over the map tutorial
 #endif
             } else if (record_script && !record_dir && script_realtime) {
                 // --script-realtime: the script feeds the pad of each real-time fixed tick (as a player's pad would), so
