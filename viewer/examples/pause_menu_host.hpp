@@ -548,14 +548,13 @@ public:
     // FrontEndState_EndChallengeOptions::OptionSelect 0x825F13F8 (R): Exit Party Play (16) always opens popup 0xD5 and Retry /
     // Rematch (1 / 2) popup 0xD9 when the state's +61 is set (OpenContinueRetryDialog's first argument, the graphs' "won"), both
     // WARNING / description / No, Yes (templates at 0x8302804C + 56 n); only Yes (1) runs the option (sub_825F1B08 / sub_825F1A08),
-    // No closes the popup and the end options stay (the state is not popped). B cancels: I (as the crossbar's confirmations).
+    // No closes the popup and the end options stay (the state is not popped). B does nothing (the templates' +12 is 0).
     bool open_end_popup(std::string description){
         if(!end_popup_)return false;
         end_popup_->title_id="ID_COMMON_WARNING_TITLE";end_popup_->description_id=std::move(description);
-        end_popup_->options={"ID_COMMON_NO","ID_COMMON_YES"};end_popup_->default_option=0;end_popup_->cancelable=true;
+        end_popup_->options={"ID_COMMON_NO","ID_COMMON_YES"};end_popup_->default_option=0;
         end_popup_answer_.reset();
         end_popup_->chosen=[this](int i){end_popup_answer_=i==1;};
-        end_popup_->cancelled=[this]{end_popup_answer_=false;};
         if(end_popup_->is_open())end_popup_->close();
         if(magazine_open())queue_fe_sound(0x4CC8B818u); // (the magazine page's B, 8264EA88)
         end_popup_->open();std::cout<<"END_POPUP "<<end_popup_->description_id<<'\n';return true;}
@@ -643,13 +642,13 @@ public:
     }
     // ==== Party Play ==== a "#Party Play" crossbar row's confirmation (RECOVERED, research/PARTY_PLAY.md section 13): Exit Party Play
     // (row 48, 0x8261C5AC) opens WARNING / ID_QUIT_GAME_MESSAGE_NO_DATA_LOSS, Restart Challenge (row 6, 0x8261C0E4) popup 0x10C WARNING /
-    // ID_OPTIONS_MENU_RETRY_CHALLENGE, both No / Yes over the crossbar. No (or B) closes the popup and the crossbar is back; Yes (option
+    // ID_OPTIONS_MENU_RETRY_CHALLENGE, both No / Yes over the crossbar. No closes the popup and the crossbar is back (B does nothing); Yes (option
     // 1) runs the row's action and then sub_8261AFA0 unpauses and pops the crossbar: here the front end closes, then `yes` runs.
     void confirm_crossbar_row(std::string description,std::function<void()> yes){
         show_park_popup(std::move(description),{"ID_COMMON_NO","ID_COMMON_YES"},0,[this,yes=std::move(yes)](int i){
             if(i!=1)return;
             if(pause_fe->active()&&!pause_fe->closed())pause_fe->toggle();
-            if(yes)yes();},"ID_COMMON_WARNING_TITLE",assets::PopupWait{true});
+            if(yes)yes();});
     }
     // 0x8270A398 event 0: the duplicate-name check, then sub_82511FC0 (new file or overwrite) with TU3's popups.
     void save_park_checked(){

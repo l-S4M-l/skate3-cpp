@@ -530,7 +530,8 @@ mark the spot once the turn runs.
     party's Rematch asks. Only Yes runs the option; No closes the popup and the end options stay (the state is not popped). Port:
     `EndChallengeScreen` / `ThrowdownResultsScreen::option_for` (the option a button picks, unpicked), `PauseMenuHost::open_end_popup`
     (its own sk8popup ChoicePopup drawn over the end screens), main.cpp asks before the choice and applies it on Yes; the end popup moves
-    with the D-pad or the left stick. I: B cancels both (as the crossbar's confirmations); the end screen 1-Up shows after
+    with the D-pad or the left stick. B does nothing in either, nor in the crossbar's confirmations (R, 2026-12-24: the templates' +12, which
+    Popup.IsPopupCancelable 825AA1C8 answers, is 0); the end screen 1-Up shows after
     Online.LeaveGame (no OpenContinueRetryDialog) keeps +61 clear, so its Rematch does not ask.
   - The popup's No / Yes (R, fixed 2026-11-15 after the user's test: the pad could not move): sk8popup's UpdateInput (movie 0x17E3)
     passes every key but a cancelling AptPrevious to `mcPanel.mMenuPicker.UpdateInput`, which moves the highlight and reports the
