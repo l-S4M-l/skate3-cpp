@@ -162,6 +162,7 @@ AptValue RetailScreen::global(std::string_view name) {
     // Screen_Width 1280, Screen_Height 720, LeaderboardHUD_Height 0, DPO_Height 0, PS3_UseCircleEnter false.
     if (name == "Platform_XBOX360" || name == "PlatformCurrent" || name == "LeaderboardHUD_Height" || name == "DPO_Height") return AptValue::of(0);
     if (name == "Platform_PS3") return AptValue::of(1);
+    if (name == "GetPlatform") return AptValue::path("_global.GetPlatform"); // main.apt 0xB3F: returns PlatformCurrent (invoke)
     if (name == "Screen_Width") return AptValue::of(1280);
     if (name == "Screen_Height") return AptValue::of(720);
     if (name == "PS3_UseCircleEnter" || name == "DEMOMode") return AptValue::of(false);
@@ -186,6 +187,7 @@ AptValue RetailScreen::invoke(const AptValue& object, std::string_view method, s
         if (method == "EnableDimmer") return {}; // not defined in TU3 either (options.apt frame 1 calls it): a no-op
     }
     if (auto handled = native(name, method, args)) return *handled;
+    if (method == "GetPlatform") return AptValue::of(0); // Platform_XBOX360: the pages show its loading wheel
     if (name == "Game") { // image_renderer.apt 0x4cf: ImageRenderer_Load(assetName, ImageIndex), the FE image by name
         auto arg = [&](std::size_t i) { return i < args.size() ? args[i] : AptValue{}; };
         if (method == "ImageRenderer_ReserveNextFreeIndex" || method == "SwatchRenderer_ReserveIndex") return AptValue::of(next_image_index_++);

@@ -61,7 +61,7 @@ private:
 
 // ==== career story ==== the teammate unlock screen: screens/unlock/unlock_teammate (FE state 66, screen 112
 // `TeammateUnlock`), shown after the milestone pages when the story signed a teammate (RewardTracker's teammate counter).
-// Natives (object TeamManagement, 0x825C3498): GetPlatform, GetTeamData() -> [count, team name, logo asset id, photo ids...],
+// Natives (object TeamManagement, 0x825C3498): GetTeamData() -> [count, team name, logo asset id, photo ids...],
 // Unlock_GetTeammateToEdit() -> the new teammate's index (active members - counter), GetIsUnlockScreenInTransition().
 // Movie states: 1 = set up for the next teammate (intro), 0 = sign team member (fill the texts), 10 = update the photo.
 // Its menu: create a custom teammate / presets / continue. HOST: creating or picking the teammate's skater is not ported
