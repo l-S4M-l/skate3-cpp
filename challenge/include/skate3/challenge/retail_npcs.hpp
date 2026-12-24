@@ -94,11 +94,13 @@ struct MissionDmo {
 // ==== career story ==== one entry of a challenge's Competitors list (contests, races, 1-Ups, the pro films): the
 // `ai_characters` record it names and that record's character. RECOVERED (session notes contest-opponents-report.md): the
 // record's inherited field 4B60FF565334CCD6 refers to a characters_marquee record, whose `recipe` is the marquee.big
-// recipe; the `_contests` / `_race` suffix of the ai record only selects its skill profile.
+// recipe; the `_contests` / `_race` suffix of the ai record only selects its skill profile. Goofy vs Regular (`IsGVR`) has a
+// list for each stance instead (8256D4F0, 8256D970): index 0-2 are its goofy pros, 3-5 its regular ones.
 struct Competitor {
     std::string challenge;        // the challenge id
     std::uint32_t index{};        // position in the list: the script's AI slot is index + 1
     std::string ai_record;        // puig_contests, reynolds_race ...
+    std::string name;             // the text id of the name the game shows, ID_COMMON_LUCAS_PUIG (824FF158)
     std::string recipe;           // lucas_puig ...; "" when it does not resolve
     std::optional<bool> regular;  // the recipe's natural stance
     std::string district;         // the challenge's world stream

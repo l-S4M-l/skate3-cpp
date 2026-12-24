@@ -350,7 +350,8 @@ AptValue ChallengeMapScreen::invoke(const AptValue& object, std::string_view met
         if(method=="GetSelectedTeammates"||method=="GetAvailableTeammates"){
             std::vector<AptValue> items;const auto add=[&](std::size_t place){if(place<model_.teammates.size())items.push_back(AptValue::of(model_.teammates[place]));};
             const bool selected=method=="GetSelectedTeammates",chosen=picking_||(item&&!item->mission_id.empty()&&model_.team_pick_id==item->mission_id);
-            if(selected&&chosen)for(const int pick:picking_?picks_:model_.team_picks)add(static_cast<std::size_t>(pick));
+            if(selected&&item&&!item->side.empty())for(const auto& name:item->side)items.push_back(AptValue::of(name));
+            else if(selected&&chosen)for(const int pick:picking_?picks_:model_.team_picks)add(static_cast<std::size_t>(pick));
             else for(std::size_t i=0;i<(selected?slots:model_.teammates.size());++i)add(i); // (nobody chosen: the first of the roster)
             items.insert(items.begin(),AptValue::of(static_cast<int>(items.size())));
             return array(std::move(items));}

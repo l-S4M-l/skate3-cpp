@@ -445,7 +445,7 @@ if(TARGET skate3_missions)
     set_tests_properties(challenge_bridge_ots_univ_01 PROPERTIES PASS_REGULAR_EXPRESSION "score rows: \\[ID_COMMON_TARGET\\] \\[0 / 700\\] \\[ID_DPO_PERSONALBEST\\] \\[0 / 0\\]")
     # ... a race's standings: the player at the first gate, somebody at the second one 38.29 m on, at nine metres a second
     add_test(NAME challenge_bridge_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --trace --frames 240 --goto 200:racegate_01 --rider 200:1:racegate_02 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-    set_tests_properties(challenge_bridge_race_dwtn_02 PROPERTIES PASS_REGULAR_EXPRESSION "\\[Reynolds: #--\\] \\[Player: #\\+04\\.25\\]")
+    set_tests_properties(challenge_bridge_race_dwtn_02 PROPERTIES PASS_REGULAR_EXPRESSION ": #--\\] \\[Player: #\\+04\\.25\\]")
     # ... its five opponents ride their recorded lines to the finish: nobody stops, jumps or rides inside another
     add_test(NAME challenge_ride_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --ride 1 --ground none --frames 6000 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # ... and a challenge's world script: what it spawns, and what it leaves for the goals

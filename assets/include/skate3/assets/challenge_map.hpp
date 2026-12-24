@@ -36,6 +36,7 @@ struct ChallengeMapModel {
         bool rewards_shown=false;std::uint32_t owned_reward=0,killed_reward=0; // Mission.AreRewardsShownForChallenge / GetBoardSalesReward
         int teammate_slots=0; // ==== career story ==== a team challenge: the teammates it needs (1 or 2; 0 = not a team challenge)
         bool pick_teammates=false; // and the player may choose them ("Pick Teammates")
+        std::vector<std::string> side; // Goofy vs Regular: the pros who ride along (text ids), named in place of the team's
         // The row's map icon (sub_8264A2A0 AddIcon): its locator through the row world's tMapInfo / Vector2 (sub_8268DB68),
         // as a stage offset from the MapRenderComponent clip; map_icon: fe_map_icons name ("teleport"), empty = cursor only.
         std::optional<std::array<float, 2>> map_offset;

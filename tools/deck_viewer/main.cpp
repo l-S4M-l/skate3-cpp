@@ -4133,13 +4133,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const auto* others=retail_challenges->db->field(records->global_data,"Competitors");
                 if(flag(0x68341E15DD55A179ull)&&others&&others->array)needs={std::clamp(static_cast<int>(others->array->items.size())-1,1,2),!flag(0x16FD5744C575EB3Full)};}
             return known[id]=needs;};
+        // Goofy vs Regular: the two pros of the player's own stance who ride along (text ids); empty for every other challenge
+        const auto side_names=[&](const std::string& id){
+            std::vector<std::string> names;
+            if(const auto needs=team_needs(id);challenge_bridge&&needs.slots>0&&!needs.pick)
+                for(const int place:{0,1})for(const auto& c:npc_tables.competitors)
+                    if(viewer::host::MissionHost::iequals(c.challenge,id)&&static_cast<int>(c.index)==challenge_bridge->side_mate(place))names.push_back(c.name);
+            return names;};
 #endif
         // The Challenge Map's rows of team challenges, and the profile's roster for the info panel and the chooser
         const auto map_teams=[&](assets::ChallengeMapModel& model){
 #if defined(SKATE3_HAS_CHALLENGE)
             if(!menu)return;
             const auto walk=[&](auto& self,std::vector<assets::ChallengeMapModel::Item>& items)->void{
-                for(auto& item:items){if(!item.mission_id.empty()){const auto needs=team_needs(item.mission_id);item.teammate_slots=needs.slots;item.pick_teammates=needs.pick;}self(self,item.children);}};
+                for(auto& item:items){if(!item.mission_id.empty()){const auto needs=team_needs(item.mission_id);item.teammate_slots=needs.slots;item.pick_teammates=needs.pick;item.side=side_names(item.mission_id);}self(self,item.children);}};
             for(auto& listing:model.listings)walk(walk,listing.items);
             walk(walk,model.items); // (the open tab's rows are a copy)
             model.teammates=menu->teammate_names();
@@ -4154,6 +4161,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             std::string out=mission_host->career_standing()+std::to_string(menu->game_settings().units);
             for(const auto& name:menu->teammate_names())out+='\n'+name;
             if(const auto* team=menu->team_screen())out+='\n'+team->team_name();
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(challenge_bridge)for(const int place:{0,1})out+='\n'+std::to_string(challenge_bridge->side_mate(place));
+#endif
             return out;};
         std::string map_seen;bool map_crossbar=false;
         if(mission_host&&menu){fill_map();map_seen=map_facts();}
@@ -13584,7 +13594,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(std::exchange(mission_spawn_accepts,mission_host->accepts())!=mission_host->accepts()){
                     const auto* accepted=mission_host->active_mission();
 #if defined(SKATE3_HAS_CHALLENGE)
-                    if(challenge_bridge)challenge_bridge->watch_accepts();
+                    if(challenge_bridge){
+                        if(menu&&accepted){ // the names its scripts ask for first of all: the teammates who ride along (the chooser's picks), the pros
+                            auto& mates=challenge_bridge->teammate_names;mates=menu->teammate_names();
+                            if(team_choice_id==accepted->id){
+                                std::vector<std::string> chosen;for(const int pick:team_choice)if(pick>=0&&static_cast<std::size_t>(pick)<mates.size())chosen.push_back(mates[static_cast<std::size_t>(pick)]);
+                                if(!chosen.empty())mates=std::move(chosen);}
+                            challenge_bridge->competitor_names.clear();
+                            for(const auto& c:npc_tables.competitors)if(viewer::host::MissionHost::iequals(c.challenge,accepted->id))challenge_bridge->competitor_names.push_back(menu->localize_utf8(c.name));}
+                        challenge_bridge->watch_accepts();}
 #endif
                     if(mission_host->retail_graph())std::cout<<"MISSION_SPAWN left to the retail state graph"<<std::endl; // it moves everyone in the dark
                     else if(const auto start=mission_host->active_spawn_transform()){
@@ -13606,6 +13624,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool enough=poster.teammates.size()>=static_cast<std::size_t>(needs.slots);
                         poster.can_accept=poster.can_accept&&enough;poster.pick_teammates=enough&&needs.pick;
                         poster.picking=team_picking;poster.picks=team_picking?team_picks:team_choice_id==entry_id?team_choice:std::vector<int>{};poster.pick_key=team_pick_key;
+                        if(enough&&!needs.pick)poster.teammates=side_names(entry_id);
                         if(const auto* team=menu->team_screen())poster.team_name=team->team_name();}}
 #endif
                 if(menu){ // ==== career story ==== the photo picker's effects are the renderer's replay look, while the picker is open
@@ -13841,14 +13860,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // standings the graph keeps (contests, races, 1-Ups) instead of text rows in the objective box
                 if(menu)if(auto* standings=menu->contest_leaderboard_screen()){
                     std::optional<assets::LeaderboardHudModel> model;
-                    if(challenge_bridge){challenge_bridge->leaderboard_movie=true;if(const auto* team=menu->team_screen()){challenge_bridge->local_player_name=team->player_name;challenge_bridge->team_name=team->team_name();
-                        static std::uint64_t names_accepts=~0ull; // (the save's teammate names: read once per accept)
-                        if(mission_host&&mission_host->accepts()!=names_accepts){names_accepts=mission_host->accepts();challenge_bridge->teammate_names=menu->teammate_names();
-                            // (the chooser's picks first, in their order: the standings' teammate rows)
-                            if(const auto* accepted=mission_host->active_mission();accepted&&team_choice_id==accepted->id&&!team_choice.empty()){
-                                std::vector<std::string> chosen;const auto roster_names=challenge_bridge->teammate_names;
-                                for(const int pick:team_choice)if(pick>=0&&static_cast<std::size_t>(pick)<roster_names.size())chosen.push_back(roster_names[static_cast<std::size_t>(pick)]);
-                                if(!chosen.empty())challenge_bridge->teammate_names=std::move(chosen);}}}if(challenge_bridge->running())model=challenge_bridge->leaderboard_model();}
+                    if(challenge_bridge){challenge_bridge->leaderboard_movie=true;if(const auto* team=menu->team_screen()){challenge_bridge->local_player_name=team->player_name;challenge_bridge->team_name=team->team_name();}
+                        if(challenge_bridge->running())model=challenge_bridge->leaderboard_model();}
                     if(model){
                         const auto words=[&](const std::string& key){
                             const auto text=menu->localize(key);if(!text)return key;

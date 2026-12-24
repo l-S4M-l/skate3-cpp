@@ -58,6 +58,7 @@
 #include "skate3/assets/world_district.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
+#include "skate3/challenge/retail_npcs.hpp"
 #include "skate3/collision.hpp"
 #include "skate3/viewer/debug_viewer.hpp"
 #include <algorithm>
@@ -168,7 +169,8 @@ int main(int argc, char** argv) try {
     challenge::RetailCatalogOptions catalog_options;
     catalog_options.game_data = data;
     catalog_options.dlc_bigs = packs;
-    const auto catalog = challenge::build_retail_catalog(db, catalog_options);
+    challenge::RetailCatalogStats catalog_stats;
+    const auto catalog = challenge::build_retail_catalog(db, catalog_options, nullptr, &catalog_stats);
     if (id == "--scripts") {
         std::map<std::string, std::set<std::string>> problems; // error -> the scripts
         std::size_t scripts = 0;
@@ -343,7 +345,28 @@ int main(int argc, char** argv) try {
         };
         const bool replays = call && card(0) == 0 && card(1) == 1;
         std::cout << "OWN IT or KILL IT again: " << (replays ? "ok" : "WRONG") << std::endl;
-        return ok && queue && scenes && grain && call && goals && replays ? 0 : 1;
+        // Goofy vs Regular: two pros of the player's own stance beside them, the three of the other one against them; by their proper names.
+        const auto* versus = catalog.find("street_indu_03");
+        std::vector<std::string> pros;
+        for (const auto& c : challenge::build_retail_npcs(db, catalog_stats).competitors)
+            if (c.challenge == "street_indu_03") pros.push_back(c.name);
+        const auto names = [&](bool regular) {
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, versus->id, versus->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            bridge.regular_stance = regular;
+            bridge.side_mates = {2, 0};
+            bridge.competitor_names = pros;
+            host.restart(versus->id);
+            for (int frame = 1; frame <= 60; ++frame) bridge.advance(1.f / 60.f);
+            std::vector<std::string> out;
+            for (int skater = 1; skater <= 5; ++skater) out.push_back(bridge.hud_name(skater));
+            return out;
+        };
+        const std::string busenitz = "ID_COMMON_DENNIS_BUSENITZ", kalis = "ID_COMMON_JOSH_KALIS", koston = "ID_COMMON_ERIC_KOSTON", cole = "ID_COMMON_CHRIS_COLE", reynolds = "ID_COMMON_ANDREW_REYNOLDS",
+                          lizard = "ID_COMMON_LIZARDKING";
+        const bool sides = versus && names(true) == std::vector{lizard, cole, busenitz, kalis, koston} && names(false) == std::vector{koston, busenitz, cole, reynolds, lizard};
+        std::cout << "GOOFY VS REGULAR's skaters: " << (sides ? "ok" : "WRONG") << std::endl;
+        return ok && queue && scenes && grain && call && goals && replays && sides ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

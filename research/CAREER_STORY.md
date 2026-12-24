@@ -643,7 +643,7 @@ Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's d
     SetResultsMenuType / SetColTitle / SetPlayerData / SetPlayerStatus / SetPlayerTime`); a won dialog with two or more rows
     opens `EndChallengeScreen` on the table movie (`set_tables`; Next / Previous page between the round and the final table).
   * A contest's opponents are named after their pros (the 8-byte `Competitors` items are string offsets of `ai_characters`
-    names; HOST: the name without its variant suffix).
+    names; since 2026-12-24 the text their record names, section 57).
   * Test flag: `--challenge-test-sequence FRAME:SCORE[,..]` lands scripted sequences (to win rounds in hidden runs).
 * Seen (hidden runs lbhud1 / lbhud2 / table1, `street_univ_01`): the standings box "Carverton Shredathon / Solo Run" with
   Kalis, Reynolds, Puig and the player; after the round the table "Round Results" (Rank / Name / Score; Player 5,000,
@@ -656,8 +656,7 @@ Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's d
   two rounds each ending on the results table, the win, the celebration `Sk3_Win_Med_3_Stoked` at the definition's
   LocationOverride with the player as the winner, completion with the reward (board sales 10,000). (The results over the
   celebration: section 53.)
-* INFERRED / HOST: the number grouping (commas), the no-variant text, `NumberToDistance` without a unit, the DPO distance
-  text. NOT YET: the 1-Up result screen (24), the team result screen (35), Highlight Reel; paging from the round table to
+* INFERRED / HOST: the no-variant text, `NumberToDistance` without a unit, the DPO distance text (number grouping: section 57). NOT YET: the 1-Up result screen (24), the team result screen (35), Highlight Reel; paging from the round table to
   the final standings was not confirmed by eye.
 
 ## 26. The user's second playtest: eleven reports (2026-11-15, commit db20743)
@@ -715,8 +714,7 @@ checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..m
   `FEChallengeMap` twins) and `Mission.IsChallengeKillable / IsChallengeOwned / IsChallengeKilled`: killable and not owned
   -> the Own it and Kill it lists cross-fade, killable and owned -> the Kill it list. The models now carry both lists and
   the standing; map rows get the `owned` / `killed` icon. Facts: only some challenges are killable (photo 27 of 38, film 25
-  of 38, no follow challenge, no contest; races by time, Own the Spot by score). NOT YET: the reward lines on the poster
-  (`AreRewardsShownForChallenge` + `GetBoardSalesReward`). A completed challenge has no walk-in sign-up (user request
+  of 38, no follow challenge, no contest; races by time, Own the Spot by score). What the two list exactly: section 57. A completed challenge has no walk-in sign-up (user request
   2026-11-11), so a Kill It replay starts from the Challenge Map.
 * **Street contests, the type line (bottom right of the standings box)**: only `LeaderboardHUDSetVariantString` was
   handled. `HUD2.LeaderboardHUDSetVariantType(group, Contest.eContestType, normal)` now gives the string id (RECOVERED TU3
@@ -891,8 +889,7 @@ Session notes: teammate-report.md, photo-picker-rest-report.md.
   Create-A-Skater slot t of the profile and TeamData member t - 1; `Online.SetTeam` puts AI id 1 on the player's side.
   The first two teammates' models are built from their CAC records when the world loads (`call_skater_model`, the Call
   Skater path) and load beside the leader; `ChallengeBridge::teammate_index(id)` gives the rider his model. HOST: two
-  at most; which teammate comes along is always the first (the retail picker `controls/pick_teammate` and its
-  `TeammateSelect.*` natives sit on the poster and the map, their bodies are not decompiled). Team logos are asked only
+  at most (which of them come along: section 57). Team logos are asked only
   by the result screen (`Game.ImageRenderer_LoadTeamLogo`) and exist only as converted files: left out (the
   never-convert rule).
 * **The photo picker's effects are steps of the game's tables.** RECOVERED (TU3 input handler sub_82617458): each
@@ -973,8 +970,7 @@ Session notes: pick-teammate-report.md (the control `controls/pick_teammate` dis
   the teammates needed = `Competitors.Count - 1` (INFERRED: no field holds the number; the native bodies are not
   decompiled); the names are the profile's roster; the ones who come along are the first of it. Seen: the Campus
   Competition poster shows the Teammates block for a profile with one teammate.
-* NOT done: the interactive chooser (which host event sends state 30 / 22, and when the pick is final, are not in the
-  movies), the same natives on the Challenge Map, gating Accept on the count.
+* The chooser and the count that Accept asks for: section 57.
 
 ## 34. The NPC animation review (2026-11-15, after 700e54c)
 
@@ -1017,9 +1013,6 @@ the npc are doing is just really ass".
 
 ### Left open on this branch, and why
 
-* The interactive teammate chooser (poster state 30, map state 22): the natives' shapes are known (section 33), but
-  which host event opens it and when the pick is final are not in the movies, and the natives' bodies are not
-  decompiled. Today the first teammates of the roster come along.
 * Photo picker: depth of field (the port has no depth-of-field pass), the magazine page (`screens/mags_promo/mags_promo`, shown only for cover challenges: the class test and
   the page's data are not recovered).
 * Folding in the party-play branch: the user's decision (that branch waits for his own test).
@@ -1045,17 +1038,12 @@ What comes from the game:
 - Teammate names are the save's TeamData member names; the slot count is the challenge's `Teams` / `Competitors` data
   (section 33).
 
-INFERRED (the movies only react to `SetState`; the native side that drives the state was not traced in TU3):
-
-- When the chooser appears: A on the poster of a team challenge, only when the profile has MORE teammates than the
-  challenge has teammate slots. With as many or fewer there is nothing to choose and A accepts as before.
-- Up / down move the highlight, A picks the highlighted teammate (a teammate cannot be picked twice), B takes the last
-  pick back or, with none, returns to the poster body. When every slot is filled the challenge is accepted.
-- The picks are roster indices. The rider that the graph calls teammate k takes the model of pick k, and the
-  standings' teammate rows take the picked names in pick order.
+When it opens, what A and B do and which teammates come along without it: section 57 (the first version opened it with every A and started
+the challenge with the last pick; the table below is of that version). The picks are roster indices. The rider that the graph calls teammate
+k takes the model of pick k, and the standings' teammate rows take the picked names in pick order.
 
 Host state lives in `tools/deck_viewer/main.cpp` statics (`team_picking`, `team_picks`, `team_choice`, ...), because
-`MissionHost::fill` rebuilds the poster model every frame; the screen's answers (`picked`, `menu_index`) are read at
+`MissionHost::fill` rebuilds the poster model every frame; the screen's answers (`picks`, `menu_option`) are read at
 input time on the next frame.
 
 Test hooks: `--test-teammate N` unlocks N teammates at once; `SKATE3_TEST_TEAMMATE_NAMES=a,b` names unnamed teammates
@@ -1072,10 +1060,6 @@ Checked in hidden runs (street_univ_02, one teammate slot):
 | 1 teammate | A | no chooser, the challenge starts with `teammate_01_...` |
 | 2 teammates, ftl_univ_01 (no team) | A | no chooser, the challenge starts |
 | 3 teammates, race_univ_02 (2 slots) | A, A, A, down, A | first pick 1, the same again is refused, `teammates chosen: 1 2`, riders 1 and 2 are `teammate_01_...` and `teammate_02_...` |
-
-Not done: the Challenge Map's own chooser (state 22, `mMode_ChallengeMap`) is not entered. A challenge picked on the
-map still reaches this poster (the map's sign-up teleports and opens the confirmation: `MissionHost::map_signup`), so
-the poster's chooser applies there too (by reading the code, not seen in a run).
 
 ## 37. The magazine page of a cover photo challenge (2026-11-16, after 0faa67c)
 
@@ -1896,7 +1880,8 @@ unless its bit 4 is set (828235F0). In both only the scene's own cast is there, 
 off in all but the fly-throughs (82823480). A photo's picture leaves out its two photographers, and a sequence photo everybody but the player
 (827F9D40).
 
-**Goofy vs Regular** (street_indu_03) puts the player on the side of his natural stance (`AI.GetIfSkaterIsRegularStance` 8284B910).
+**Goofy vs Regular** (street_indu_03) puts the player on the side of their natural stance (`AI.GetIfSkaterIsRegularStance` 8284B910; the pros
+on both sides: section 57).
 
 **Port.** `assets/nis_overlay.*` (the table and the `nis/` movies), `PauseMenuHost::set_nis_overlay`, the scene loop of main.cpp (`StoryNis`),
 `ChallengeBridge::open_scene_results`, `cast_scene` (the challenge's riders are lent to the scene by `lw::System::lend_rider`; the others are
@@ -2080,3 +2065,42 @@ Two things beside it: the game now starts in the profile's saved Play Mode (`--p
 name are read from the save when the menus load, not when Edit Skaters is first opened.
 
 Check: ctest `new_career_flow_authored_ui` goes through every page of the original movies.
+
+## 57. Posters, map details, teammates and names (2026-12-24)
+
+**A goal's text** is the text id at +12 of its definition, formatted once with the values at +16 (a string, split at commas) when the goal is
+made (`cChallengeObjective` 82C726E8 at 82C73894, formatter 8290C9A0). The types (registered at 824FE054 ff. and 8290BEB8): `d`, `points`
+824FEA28, `f`, `distance` 824FE848 (metres, or times 3.0 and "ft" when the profile's units say so), `time` 824FE900 ("s"), `speed`, `s`; whole
+numbers are grouped as `ID_COMMON_NUMBER_FORMAT` says ("XXX,XXX.XX"). The poster, the map, the central messages, the distance readout and
+the score boxes use the same formatter. Port: `assets::fe_format` / `fe_number` (fe_format.hpp), `missions::Objective::label_args`.
+
+**What a poster and the map list** (8264C9C8 how many, 8264CD98 which, 8264D130 the text): the goals of the `ObjectivesOwned` and
+`ObjectivesKilledIt` groups whose `DisplayInHUD` is true or not authored; a race its own two lines `ID_OBJECTIVE_DEATH_RACE_OWN` / `_KILL` (with
+KilledItTime); an Own the Spot `ID_OBJECTIVE_BEAT_SCORE` with its two scores. Nothing at all for contests, 1-Ups, lots, lessons and the demo
+(global field 858D73CD6085C8EC, `Mission.IsObjectivesEnabled`). Killable (827CDA70) = a race, or a challenge with a Kill It list. Port:
+`MissionHost::goal_rows`, `Mission::poster_goals / own_line / kill_line`.
+
+**The map's details** (rows 82648908 / 82648468, action 82648AB0): "Sign up" (an Own the Spot "Play OTS"), "Teleport" (not for an Own the Spot or
+an anywhere photo or film, 37 / 39), "Pick Teammates" (a challenge with `Teams`, not Goofy vs Regular). A team challenge that needs more
+teammates than are unlocked has only "Teleport"; so has a location. "Sign up" (82648C28, 82649710) goes to the challenge's place and STARTS it
+there, without its poster; only an Own the Lot (52) opens its poster. From the Completed tab a challenge with a Kill It goal first asks
+`ID_OWN_OR_KILL_IT_REPLAY_ATTEMPT` (popup 304): "Try owning it" / "Try killing it"; a race (19) never does and starts to be owned. The answer is
+what `Challenge.IsReplayingChallenge` / `Progression.GetDesiredReplayType` say until the challenge ends, also over a Retry. "Teleport" only
+travels. HOST: the map's lists are made again when the pause menu opens and something in them has changed.
+
+**The poster's menu** (825ED410; rows 825EE890 / 825EEA68, shown only when there is more than one): "Start Challenge" and, under the same rule
+as on the map, "Pick Teammates". A on the first starts, and does nothing without enough teammates (825EE7A8); A on the second opens the
+chooser (state 30, on the map 22). There A takes the highlighted teammate (one already taken is greyed out, 825ED218 / 82646D18), B gives the
+last one back or leaves; with every place filled the poster or the details are back. The challenge does not start by itself. Without a choice
+`teammate_01` and `teammate_02` come along (8256D4F0, set again every time a poster or the details open). Sounds: records challenge_accept,
+challenge_decline, core_a_button, core_b_button. HOST: after the chooser the menu stands on "Start Challenge" again.
+
+**Goofy vs Regular** (`IsGVR`, only street_indu_03) has a list of three pros for each stance instead of `Competitors`: goofy 59256683F52EC31E
+(Busenitz, Kalis, Koston), regular 28A62C38AF3D1420 (Cole, Reynolds, Lizard King). The player's two teammates are drawn from the list of their
+own stance (8256D4F0), the opponents are all three of the other (8256D970); `Competitors` (Szafranski, Barbee, Cole) only says how many ride. It
+still needs two unlocked teammates. Port: `challenge::Competitor` index 0-2 goofy, 3-5 regular, `ChallengeBridge::competitor_index /
+side_mate`. HOST: the pair is drawn after each run instead of at each poster.
+
+**A skater's name** (`Online.GetSkaterName` 828464C8, filled by `PlayersBackEnd::UpdatePlayerName` 824FF158): the player's profile name; a
+teammate's TeamData name; a pro the text of their `ai_characters` record, field B95F05E301B01FFB ("ID_COMMON_DANNY_WAY"). Port:
+`challenge::Competitor::name`, `ChallengeBridge::competitor_names`.

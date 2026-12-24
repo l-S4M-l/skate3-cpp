@@ -169,18 +169,23 @@ RetailNpcs build_retail_npcs(const assets::ChallengeDb& db, const RetailCatalogS
         const Ref& global = records->global_data;
 
         // ---- the competitors: Competitors item = a heap string, the ai_characters record's name
-        if (const auto* list = db.field(global, attrib_hash64("Competitors")); list && list->array) {
-            std::uint32_t index = 0;
+        std::vector<std::uint64_t> lists{attrib_hash64("Competitors")};
+        if (const auto* sides = db.field(global, attrib_hash64("IsGVR")); sides && !sides->raw.empty() && sides->raw[0] != 0) lists = {0x59256683F52EC31Eull, 0x28A62C38AF3D1420ull};
+        std::uint32_t rider = 0;
+        for (const auto key : lists) {
+            const auto* list = db.field(global, key);
+            if (!list || !list->array) continue;
             for (const auto& item : list->array->items) {
                 Competitor c;
                 c.challenge = spot.id;
-                c.index = index++;
+                c.index = rider++;
                 c.district = spot.world_stream;
                 if (item.size() == 8 && be32(item, 0) < list->heap.size()) c.ai_record = list->heap_string(be32(item, 0));
                 for (const std::string& name : {c.ai_record, lower(c.ai_record)}) {
                     if (name.empty() || !c.recipe.empty()) continue;
                     const Ref ai = find_record(db, attrib_hash64("ai_characters"), attrib_hash64(name), global.vault);
                     if (!ai) continue;
+                    c.name = text_field(ai, 0xB95F05E301B01FFBull);
                     if (const auto marquee = reference(chain_field(ai, std::uint64_t{0x4B60FF565334CCD6ull}), attrib_hash64("characters_marquee")))
                         if (const Ref character = find_record(db, marquee->class_key, marquee->key, ai.vault)) {
                             c.recipe = text_field(character, kMarqueeRecipe);

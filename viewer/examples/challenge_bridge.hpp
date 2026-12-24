@@ -36,6 +36,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <string_view>
@@ -776,21 +777,26 @@ public:
         for (const auto& nis : nis_queue_) if (nis.frames) out.push_back(*nis.frames);
         return out;
     }
-    // ==== career story ==== which entry of the challenge's Competitors list AI skater `id` is: id - 1, except in a team
-    // challenge, where the list is the opposing team in id order and the player's teammates are not in it (nullopt).
+    // ==== career story ==== which of the challenge's competitors (challenge::Competitor) AI skater `id` is: id - 1, except in a
+    // team challenge, where they are the opposing team in id order and the player's teammates are not among them (nullopt). In
+    // Goofy vs Regular everybody is: the player's side are two pros of their own stance, the others the three of the other one.
     std::optional<int> competitor_index(int id) const {
         if (id <= 0) return std::nullopt;
-        if (teams_.empty()) return id - 1;
-        const auto mine = teams_.find(0);
-        const int my_team = mine != teams_.end() ? mine->second : 0;
-        const auto its = teams_.find(id);
-        if (its == teams_.end()) return id - 1;
-        if (its->second == my_team) return std::nullopt;
-        int before = 0;
+        if (!teams_.contains(id)) return id - 1;
+        if (const auto mate = teammate_index(id)) return goofy_regular_ && *mate < 2 ? std::optional(side_mate(*mate)) : std::nullopt;
+        int before = goofy_regular_ && !regular_stance.value_or(true) ? 3 : 0;
         for (const auto& [other, team] : teams_)
-            if (other > 0 && other < id && team != my_team) ++before;
+            if (other > 0 && other < id && !teammate_index(other)) ++before;
         return before;
     }
+    // Goofy vs Regular: the competitor who rides along as the player's teammate `place` (0, 1). Two of the three pros of the
+    // player's own stance, drawn anew for every run (8256D4F0).
+    int side_mate(int place) const { return side_mates[static_cast<std::size_t>(place)] + (regular_stance.value_or(true) ? 3 : 0); }
+    static std::array<int, 2> draw_side_mates() {
+        const int out = static_cast<int>(std::random_device{}() % 3u);
+        return {(out + 1) % 3, (out + 2) % 3};
+    }
+    inline static std::array<int, 2> side_mates = draw_side_mates();
     // The additional hulls the graph asked to load (true) / unload (false) since the last call, in order.
     std::vector<std::pair<std::string, bool>> take_hull_requests() { return std::exchange(hull_requests_, {}); }
     // ==== career story ==== the challenge's prop operations are due again: the graph's DMO.RunDMOOperations, a restart that redoes them.
@@ -1005,6 +1011,7 @@ private:
     std::vector<MissionSpeech> speech_requests_;
     std::set<int> reels_played_;                              // the highlight reels whose scenes the game has played
     std::map<int, int> teams_;                                // ==== career story ==== skater id -> team 0 | 1 (Online.SetTeam)
+    bool goofy_regular_ = false;                              // the running challenge is Goofy vs Regular (`IsGVR`)
     struct TeamRow { float value = 0.f; int rank = 1; bool highlight = false; };
     std::array<TeamRow, 2> team_rows_;
     std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
@@ -1054,67 +1061,16 @@ private:
         started_.erase(id);
         if (const auto at = place(r, slot)) ai_teleports_.push_back({id, *at});
     }
-    // The HUD name of a skater: the player; an opponent: the challenge's Competitors entry (the character record's name, e.g.
-    // joey_brezinski), else what the title names ("Joey Brezinski - 1-Up"), else a numbered label.
+    // The HUD name of a skater (Online.GetSkaterName 828464C8): the player, a teammate (TeamData's name for them), a competitor.
     std::string skater_name(int id) const {
         if (id <= 0) return local_player_name.empty() ? std::string("Player") : local_player_name;
-        // ==== career story ==== a team challenge: the Competitors list is the OPPOSING team in id order; the player's own team is
-        // the player and his teammates (TeamData member names; TU3's default "Teammate N")
-        if (!teams_.empty()) {
-            const auto mine = teams_.find(0);
-            const int my_team = mine != teams_.end() ? mine->second : 0;
-            if (const auto its = teams_.find(id); its != teams_.end()) {
-                int before = 0; // skaters of the same side with a lower id (the player not counted)
-                for (const auto& [other, team] : teams_)
-                    if (other > 0 && other < id && (team == my_team) == (its->second == my_team)) ++before;
-                if (its->second == my_team)
-                    return static_cast<std::size_t>(before) < teammate_names.size() && !teammate_names[static_cast<std::size_t>(before)].empty()
-                               ? teammate_names[static_cast<std::size_t>(before)] : "Teammate " + std::to_string(before + 1);
-                id = before + 1; // the k-th opponent = Competitors[k]
-            }
-        }
-        if (activity_)
-            for (const auto* records : {&activity_->records.global_data, &activity_->records.local_data})
-                if (*records)
-                    if (const auto* list = db_.field(*records, assets::attrib_hash64("Competitors")); list && list->array && static_cast<std::size_t>(id - 1) < list->array->items.size()) {
-                        const auto& item = list->array->items[static_cast<std::size_t>(id - 1)];
-                        const auto word = [&](std::size_t at) { return std::uint64_t(item[at]) << 24 | std::uint64_t(item[at + 1]) << 16 | std::uint64_t(item[at + 2]) << 8 | item[at + 3]; };
-                        // A contest's Competitors item is 8 bytes: a string-pool offset of an `ai_characters` record name
-                        // (`puig_contests`, `reynolds_race`: a pro's variant record, session notes tu3-celebration-scenes.md).
-                        // HOST: the pro's name is that name without its variant suffix (TU3 shows the character's own name).
-                        if (item.size() == 8 && word(0) < list->heap.size()) {
-                            const auto* begin = reinterpret_cast<const char*>(list->heap.data()) + word(0);
-                            const auto* end = reinterpret_cast<const char*>(list->heap.data()) + list->heap.size();
-                            std::string name(begin, std::find(begin, end, '\0'));
-                            for (const char* suffix : {"_contests", "_contest", "_race", "_races", "_vert", "_street", "_demo", "_1up"})
-                                if (name.size() > std::strlen(suffix) && name.ends_with(suffix)) { name.resize(name.size() - std::strlen(suffix)); break; }
-                            if (!name.empty() && std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; })) {
-                                bool start = true;
-                                for (auto& c : name) {
-                                    if (c == '_') { c = ' '; start = true; continue; }
-                                    if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                                    start = false;
-                                }
-                                return name;
-                            }
-                        }
-                        const std::size_t at = item.size() >= 24 ? 8 : 0;
-                        if (item.size() >= at + 8 && records->db) {
-                            std::string name = records->db->name(word(at) << 32 | word(at + 4));
-                            if (!name.empty() && !name.starts_with("Hash_")) {
-                                bool start = true;
-                                for (auto& c : name) {
-                                    if (c == '_') { c = ' '; start = true; continue; }
-                                    if (start) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                                    start = false;
-                                }
-                                return name;
-                            }
-                        }
-                    }
-        if (const auto* mission = host_.active_mission())
-            if (const auto dash = mission->title.find(" - "); dash != std::string::npos && dash > 0 && id == 1) return mission->title.substr(0, dash);
-        return "Skater " + std::to_string(id + 1);
+        const auto listed = [](const std::vector<std::string>& names, std::optional<int> at) {
+            return at && static_cast<std::size_t>(*at) < names.size() ? names[static_cast<std::size_t>(*at)] : std::string();
+        };
+        const auto mate = teammate_index(id);
+        if (auto name = listed(competitor_names, competitor_index(id)); !name.empty()) return name;
+        if (auto name = listed(teammate_names, mate); !name.empty()) return name;
+        return mate ? "Teammate " + std::to_string(*mate + 1) : "Skater " + std::to_string(id + 1);
     }
     // The score rows of the objective box: the DPO HUD's title and numbers, then the leaderboard HUD by rank.
 public:
@@ -1194,6 +1150,7 @@ public:
     // order (TeamData member records), and the game's string table for Localize.ConvertText (key -> text, UTF-8)
     std::string team_name;
     std::vector<std::string> teammate_names;
+    std::vector<std::string> competitor_names; // the running challenge's (challenge::Competitor::name, localized), by index
     std::optional<bool> regular_stance; // the player's own stance (Goofy vs Regular picks the sides by it)
     std::function<std::optional<std::string>(const std::string& key)> localize;
     std::optional<assets::LeaderboardHudModel> leaderboard_model() const {
@@ -1784,10 +1741,12 @@ private:
         // Hash_0661A17AA0E5C774 (no name string in the data) puts it in every player's row byte +0x74, the scoring's
         // manuals_are_connectors; one that does not leaves it (true). Own the Spot sets false: a landed trick banks after its
         // landing even into a manual (missions/challenge_data.hpp ChallengeDatabase::manuals_are_connectors).
-        manuals_connect_ = true;
-        if (activity_->records.global_data)
-            if (const auto* v = db_.field(activity_->records.global_data, std::uint64_t{0x0661A17AA0E5C774ull}); v && !v->array && !v->raw.empty())
-                manuals_connect_ = v->raw.front() != 0;
+        const auto flag = [&](std::uint64_t key, bool otherwise) {
+            const auto* v = activity_->records.global_data ? db_.field(activity_->records.global_data, key) : nullptr;
+            return v && !v->array && !v->raw.empty() ? v->raw.front() != 0 : otherwise;
+        };
+        manuals_connect_ = flag(0x0661A17AA0E5C774ull, true);
+        goofy_regular_ = flag(assets::attrib_hash64("IsGVR"), false);
         finished_.reset();
         accumulator_ = 0.f;
         pinned_.clear();
@@ -1848,6 +1807,7 @@ private:
     void stop() {
         running_ = false;
         manuals_connect_ = true; // ==== manuals connect ==== the activity's end (TU3 8256CAB0): every row back to true
+        if (std::exchange(goofy_regular_, false)) side_mates = draw_side_mates();
         release();
         stop_scenes();
         world_scripts_.end();
