@@ -750,7 +750,28 @@ int main(int argc, char** argv) try {
             ended = false;
         }
         std::cout << "END PLACES and fresh parks: " << (ended ? "ok" : "WRONG") << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing && ended ? 0 : 1;
+        // How a challenge counts: whether a manual keeps a line going, away from its spot and inside the volume that is named for it.
+        bool counting = true;
+        for (const auto& [challenge, volume] : std::map<std::string, std::string>{
+                 {"ots_univ_01", ""}, {"ots_indu_01", "ots_indu_01_spotvolume_01"}, {"ots_indu_02", "ots_indu_02_spotvolume_01"}, {"ots_indu_03", "ots_indu_03_scoreboundary_01"},
+                 {"ots_indu_04", "ots_indu_04_scoreboundary_01"}, {"ots_indu_05", "ots_indu_05_scoreboundary_01"}, {"film_dwtn_03", "film_dwtn_cPlaza_01_manspotvolume_04"},
+                 {"otl_indu_02_tag_02", "otl_indu_02_tag_02_volume_010"}}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { counting = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            std::uint64_t tick = 0;
+            const auto at = [&](missions::Point point) { host.step(point, ++tick); bridge.advance(1.f / 60.f); bridge.advance(1.f / 60.f); return bridge.manuals_connect(); };
+            host.restart(m->id);
+            const bool away = at({0.f, 5000.f, 0.f});
+            const auto named_one = std::find_if(m->volumes.begin(), m->volumes.end(), [&](const auto& v) { return v.name == volume; });
+            const bool there_too = named_one != m->volumes.end() && at(named_one->center), gone = at({0.f, 5000.f, 0.f});
+            if (!away && there_too == !volume.empty() && !gone) continue;
+            std::cout << "MANUALS " << challenge << ": connect away " << away << ", in " << (volume.empty() ? "no volume" : volume) << ' ' << there_too << ", away again " << gone << '\n';
+            counting = false;
+        }
+        std::cout << "SCORING rules of a challenge: " << (counting ? "ok" : "WRONG") << std::endl;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

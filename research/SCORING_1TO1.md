@@ -215,6 +215,12 @@ the combo. Skate 3 Community Edition applies it (missions ChallengeDatabase::man
 host, online round host and the career's ChallengeBridge at the challenge's start, back to true at its end; ctests
 manuals_rule_*). skate 3 cpp applies it too (challenge_bridge.hpp, checked 2026-12-22).
 
+RECOVERED 2026-12-25 (story audit): where that Bool (`SetManualAndWalkAsConnector`) is false, the manual connects inside the volumes of the challenge's
+local data `ManualWalkConnectInSpotVolumes` all the same (cSequenceConnectorManager::RunMainActivity 8256C918, AddSpotVolumes 8256C738, then
+AdjustManualConnector 8256CB60 as the skater enters and leaves). They are the Own the Spots and Spot Battles of Industrial (01 .. 05), ots_dwtn_01_ol,
+film_dwtn_03 and otl_indu_02_tag_02; not a contest's (types 8 and 15), whose graph switches it with its own spot volumes. Port: the career's
+`ChallengeBridge::manuals_connect`. Open: Party Play (party_play_host.hpp) has the Bool without the volumes.
+
 ### What the challenge scripts read of a sequence (RECOVERED, 2026-12-22)
 
 | script value | TU3 | before |

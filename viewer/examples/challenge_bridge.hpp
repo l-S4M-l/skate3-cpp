@@ -103,10 +103,15 @@ public:
     void set_driven_graphs(std::set<std::string> names) { driven_ = std::move(names); }
     bool running() const { return running_; }
     // ==== manuals connect ==== whether a manual keeps a skater's combo going while this challenge runs (the scoring's
-    // manuals_are_connectors): the challenge's own rule from its start, changed by ChallengeManager.SetManualsAreConnectors
+    // manuals_are_connectors): the challenge's own rule from its start, changed by ChallengeManager.SetManualsAreConnectors. Where it
+    // says no, a manual still does inside the record's ManualWalkConnectInSpotVolumes (8256C918, 8256CB60): the spots of Industrial.
     bool manuals_connect(int player = 0) const {
-        const auto own = manuals_connect_.find(player);
-        return !running_ || (own == manuals_connect_.end() ? challenge_manuals_connect_ : own->second);
+        if (!running_) return true;
+        if (const auto own = manuals_connect_.find(player); own != manuals_connect_.end()) return own->second;
+        return challenge_manuals_connect_ || std::any_of(connect_volumes_.begin(), connect_volumes_.end(), [&](std::uint64_t volume) {
+            const auto in = inside_.find({player, volume});
+            return in != inside_.end() && in->second;
+        });
     }
     const std::array<bool, scoring::kTrickTypeCount>& trick_types() const { return trick_types_; } // ==== contests ==== the trick types that score
     const std::string& id() const { return id_; }
@@ -983,6 +988,7 @@ private:
     bool running_{};
     bool challenge_manuals_connect_ = true;  // ==== manuals connect ==== every skater's row byte +0x74 at the challenge's start
     std::map<int, bool> manuals_connect_;    // ... and what the graph has made of it
+    std::vector<std::uint64_t> connect_volumes_; // the trigger volumes in which manuals connect whatever the rule says
     std::string id_;
     challenge::Activity* activity_{};
     missions::ObjectiveRuntime* adopted_{};
@@ -1538,6 +1544,18 @@ private:
     // SoloRunAIScoreMin / Max (the script assigns them itself); per second of round time they give a rate per contest family,
     // and a model contestant's round total is rate x RoundTime (best-single rounds: its best sequence). The metric rounds
     // (air height / distance, grind length, metres) have no number in the data: plain plausible ranges.
+    // The trigger volumes a field names (tTriggerVolumeInstanceID: a text, then the id).
+    std::vector<std::uint64_t> trigger_ids(const assets::ChallengeDb::Ref& record, std::string_view field) const {
+        std::vector<std::uint64_t> out;
+        if (const auto* list = db_.field(record, field); list && list->array)
+            for (const auto& item : list->array->items)
+                if (item.size() >= 16) {
+                    std::uint64_t id = 0;
+                    for (std::size_t i = 8; i < 16; ++i) id = id << 8 | item[i];
+                    if (id) out.push_back(id);
+                }
+        return out;
+    }
     struct ContestRound { int variant{}, run_type{}; float time{90.f}, adjust{1.f}; bool cumulative{}; std::vector<std::uint64_t> spots;
         std::vector<std::array<std::uint64_t, 5>> indicators; }; // (size, kind, GUID, class, key) of each VisualIndicators element
     std::optional<ContestRound> contest_round(int number) const { // 1-based: ContestRounds[number] of the challenge's local data
@@ -1564,13 +1582,7 @@ private:
         out.adjust = number_of("AIScoreAdjustment", 1.f);
         if (out.adjust <= 0.f) out.adjust = 1.f;
         if (const auto* v = value("CumulativeScoring")) out.cumulative = std::any_of(v->raw.begin(), v->raw.end(), [](std::uint8_t b) { return b != 0; });
-        if (const auto* spots = db_.field(record, assets::attrib_hash64("SpotVolumes")); spots && spots->array)
-            for (const auto& item : spots->array->items)
-                if (item.size() >= 16) {
-                    std::uint64_t id = 0;
-                    for (std::size_t i = 8; i < 16; ++i) id = id << 8 | item[i];
-                    if (id) out.spots.push_back(id);
-                }
+        out.spots = trigger_ids(record, "SpotVolumes");
         // the round's VisualIndicators (setup_round: VisualIndicators.AddIndicator(group, CurRound.VisualIndicators[i])): the
         // 80-byte tVisualIndicator records as the objectives' (kind, spline GUID at +16, indicator class / key at +32 / +40)
         if (const auto* shown = db_.field(record, assets::attrib_hash64("VisualIndicators")); shown && shown->array)
@@ -1988,6 +2000,9 @@ private:
         };
         challenge_manuals_connect_ = flag(0x0661A17AA0E5C774ull, true);
         manuals_connect_.clear();
+        const auto* record = catalog_.find(id);
+        const bool contest = record && (record->challenge_type == 8 || record->challenge_type == 15); // (a contest's graph does it itself)
+        connect_volumes_ = challenge_manuals_connect_ || contest ? std::vector<std::uint64_t>{} : trigger_ids(activity_->records.local_data, "ManualWalkConnectInSpotVolumes");
         marker_rules_ = {flag(assets::attrib_hash64("AllowSessionMarkersToBeSet"), false, true), flag(0x91506D129D7148B7ull, false, true),
                          flag(0xDD99F44939E70AF9ull, false, true), flag(0x533BAABDFE3B8A70ull, false, true)};
         finished_.reset();
