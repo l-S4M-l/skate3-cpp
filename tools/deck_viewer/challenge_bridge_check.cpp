@@ -402,7 +402,7 @@ int main(int argc, char** argv) try {
         }
         std::cout << "CAMERA MAN at a sign-up, goals in the pause menu: " << (call ? "ok" : "WRONG") << std::endl;
         // What a sign-up poster lists: goals with their numbers and without the hidden ones; a race's and an Own the Spot's own lines; nothing for a lesson.
-        const viewer::host::MissionHost posters(catalog, std::filesystem::path{}, "film_univ_05", "DIST_University", true, false);
+        viewer::host::MissionHost posters(catalog, std::filesystem::path{}, "film_univ_05", "DIST_University", true, false);
         const auto lists = [&](const char* challenge, std::vector<std::string> own, std::vector<std::string> kill) {
             const auto* m = catalog.find(challenge);
             const bool same = m && posters.goal_rows(*m, false) == own && posters.goal_rows(*m, true) == kill && posters.killable(*m) == !kill.empty();
@@ -573,6 +573,8 @@ int main(int argc, char** argv) try {
         // The Challenge Map: its lists in the original's order, the team challenges on top with an empty line under them, the rows in their groups
         // and by name.
         assets::ChallengeMapModel map;
+        const auto worlds = viewer::host::WorldDirectory::from_game_data(data, {});
+        posters.set_worlds(&worlds);
         posters.populate_map(map);
         const auto plain = [](const std::u16string& text) { std::string out; for (const char16_t c : text) out += c < 128 ? static_cast<char>(c) : '?'; return out; };
         const auto rows = [&](const std::vector<assets::ChallengeMapModel::Item>& items) { // a heading in brackets
@@ -601,7 +603,23 @@ int main(int argc, char** argv) try {
                     std::cout << '\n';
                 }
         std::cout << "CHALLENGE MAP's lists: " << (ordered && grouped ? "ok" : ordered ? "WRONG (their rows)" : "WRONG (their order)") << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped ? 0 : 1;
+        // Every row with a place has its challenge's icon; Skate School, the parks and the packs' worlds have their own pictures, a park no icons.
+        const auto drawn = [&](const char* challenge, const char* icon, const char* picture, bool park, const char* world) {
+            for (const auto& tab : map.listings)
+                for (const auto& item : tab.items)
+                    for (const auto& row : item.children)
+                        if (row.mission_id == challenge) return row.map_icon == icon && row.map_texture == picture && row.map_park == park && row.map_world == world && row.map_offset.has_value() == !park;
+            return false;
+        };
+        bool pictured = drawn("photo_univ_05", "mini_spotphoto", "", false, "") && drawn("tut_sksc_01", "mini_tutorial", "map_skateschool", false, "") &&
+                        drawn("film_univ_09", "mini_spotfilm", "map_skatepark_basic", true, "") &&
+                        (no_dlc || drawn("otl_dwmc_01", "mini_activities", "map_danny", false, "dlc_dw_megacompound"));
+        for (const auto& tab : map.listings)
+            for (const auto& item : tab.items)
+                for (const auto& row : item.children)
+                    if (row.map_offset && row.map_icon.empty()) { std::cout << row.mission_id << " has no icon\n"; pictured = false; }
+        std::cout << "CHALLENGE MAP's icons and pictures: " << (pictured ? "ok" : "WRONG") << std::endl;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

@@ -99,6 +99,6 @@ Code:
   from the world's baked light probes (`mUseWorldLightProbes`, INFERRED), and no port code reads `private/maps/*.irradiance`.
 - DLC challenges: in the bundle (95), activated by the packs' starting graphs (INFERRED trigger); their completion chains beyond the single-step
   actions are not ported. DLC frames: done (WorldArchive(WorldStreamLocation)).
-- DLC world map icons (their tMapInfo is not in world-mapinfo.tsv); walk-in teleports ask first (2026-12-24) but keep the HOST drop
+- Walk-in teleports ask first (2026-12-24) but keep the HOST drop
   (1 m above the exit locator, on board) instead of the Actor::Teleport route.
 - Public build: DLC maps are derived from the player's DLC packages, which the playtest bundles (mates-only).

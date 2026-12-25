@@ -1907,17 +1907,18 @@ private:
                 fe_images[key]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
                 pause_textures.push_back(std::move(decoded.front()));
             }
-            // Challenge map icons (fe_map_icons: "teleport" -> images/icons/mini_teleport.rx2), looked up as "map_icon:<name>".
-            for(const char* icon:{"teleport"}) {
-                const auto rx2_path=authored_root/"source/images/icons"/(std::string("mini_")+icon+".rx2");
-                if(!frontend_files.contains(rx2_path.generic_string())) { std::cerr << "Missing map icon " << rx2_path << "\n"; continue; }
-                const auto rx2_bytes=frontend_files.read(rx2_path.generic_string());
-                const auto rx2=assets::parse_rx2(rx2_bytes,rx2_path.string());
-                auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,rx2_path.string());
-                if(decoded.empty()||rx2.textures.empty()) continue;
-                fe_images[std::string("map_icon:")+icon]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
-                pause_textures.push_back(std::move(decoded.front()));
-            }
+            // The icons of the Challenge Map and of the round minimap (fe_map_icons records name them): "map_icon:<name>".
+            const auto icons_path=authored_root/"source/images/icons/minimap.rx2";
+            if(frontend_files.contains(icons_path.generic_string())) {
+                const auto rx2_bytes=frontend_files.read(icons_path.generic_string());
+                const auto rx2=assets::parse_rx2(rx2_bytes,icons_path.string());
+                auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,icons_path.string());
+                for(std::size_t t=0;t<decoded.size()&&t<rx2.textures.size();++t) {
+                    const auto& name=rx2.textures[t].name;
+                    fe_images["map_icon:"+name.substr(0,name.rfind(".Texture"))]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures[t].width,rx2.textures[t].height};
+                    pause_textures.push_back(std::move(decoded[t]));
+                }
+            } else std::cerr << "Missing map icons " << icons_path << "\n";
             // ==== replay editor ==== the timeline marker glyphs (DrawMarkers 0x82509298: fe/source/images/icons/<name>.rx2), "replay:<name>".
             for(const char* icon:{"marker_default","marker_glow","key_default","key_glow"}) {
                 const auto rx2_path=authored_root/"source/images/icons"/(std::string(icon)+".rx2");
@@ -2937,6 +2938,7 @@ private:
     static std::string map_photo_key(std::string_view name){
         std::string key(name);for(auto& c:key)c=c=='\\'?'/':static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return key;
     }
+    static std::string map_picture_key(const std::string& picture){return map_photo_key("fe\\source\\images\\map\\"+picture);}
     bool map_photo_bytes(std::string_view name,std::vector<std::uint8_t>& bytes){
         const auto path="data/"+map_photo_key(name)+".rx2";
         try{
@@ -2960,8 +2962,8 @@ private:
         std::vector<assets::SkateTexture> decoded;
         try{decoded=assets::decode_rx2_ui_textures(bytes,key);}catch(const std::exception& e){std::cout<<"MAP_PHOTO undecodable "<<key<<": "<<e.what()<<'\n';return nullptr;}
         if(decoded.empty())return nullptr;
-        MapPhotoSlot* pick=nullptr;
-        for(auto& s:map_photo_slots_)if(s.binding.width==decoded.front().width&&s.binding.height==decoded.front().height&&(!pick||s.used<pick->used))pick=&s;
+        MapPhotoSlot* pick=nullptr;const auto under=map_picture_key(challenge_map_model.map_texture); // (the world's picture stays on show behind a photo)
+        for(auto& s:map_photo_slots_)if(s.binding.width==decoded.front().width&&s.binding.height==decoded.front().height&&s.name!=under&&(!pick||s.used<pick->used))pick=&s;
         if(!pick){std::cout<<"MAP_PHOTO no slot of "<<decoded.front().width<<'x'<<decoded.front().height<<" for "<<key<<'\n';return nullptr;}
         pick->name=key;pick->used=++cas_thumb_clock_;
         cas_thumb_uploads_.emplace_back(pick->binding.slot,std::move(decoded.front()));
@@ -2974,7 +2976,7 @@ public:
     void prepare_map_images(){
         if(map_photos_prepared_||!challenge_map)return;
         map_photos_prepared_=true;
-        std::set<std::string> names;
+        std::set<std::string> names,pictures; // the rows' photos, the worlds' pictures
         const std::function<void(const std::vector<assets::ChallengeMapModel::Item>&)> walk=[&](const auto& items){
             for(const auto& item:items){
                 const auto name=!item.image.empty()?item.image:challenge_map->location_image?challenge_map->location_image(item.mission_id):std::string{};
@@ -2984,11 +2986,12 @@ public:
         };
         for(const auto& listing:challenge_map_model.listings)walk(listing.items);
         walk(challenge_map_model.items);
-        std::map<std::pair<std::uint32_t,std::uint32_t>,int> sizes;std::size_t found=0;
-        for(const auto& name:names){
+        for(const auto& picture:challenge_map_model.map_textures)if(picture!="map_portcarverton")pictures.insert(map_picture_key(picture));
+        std::map<std::pair<std::uint32_t,std::uint32_t>,int> sizes,picture_sizes;std::size_t found=0;
+        for(const bool photo:{true,false})for(const auto& name:photo?names:pictures){
             std::vector<std::uint8_t> bytes;
             if(!map_photo_bytes(name,bytes)){std::cout<<"MAP_PHOTO not found: data/"<<name<<".rx2\n";continue;}
-            try{const auto rx2=assets::parse_rx2(bytes,name);if(!rx2.textures.empty()){++sizes[{rx2.textures.front().width,rx2.textures.front().height}];++found;}}
+            try{const auto rx2=assets::parse_rx2(bytes,name);if(!rx2.textures.empty()){++(photo?sizes:picture_sizes)[{rx2.textures.front().width,rx2.textures.front().height}];++found;}}
             catch(const std::exception& e){std::cout<<"MAP_PHOTO unreadable "<<name<<": "<<e.what()<<'\n';}
         }
         // ==== career story ==== the reward screens' icons (progression_rewards Icon: "fe\\source\\images\\unlocks\\<name>", read
@@ -3012,13 +3015,15 @@ public:
             for(const auto& [size,count]:icon_sizes)sizes[size]=std::max(sizes[size],std::min(count,2));
             std::cout<<"REWARD_ICONS "<<icons<<" of "<<icon_names.size()<<" reward icons in the retail archives, "<<icon_sizes.size()<<" size(s)\n";
         }
-        for(const auto& [size,count]:sizes)for(int k=0;k<std::min(count,2);++k){
+        for(auto& [size,count]:sizes)count=std::min(count,2);
+        for(const auto& [size,count]:picture_sizes)sizes[size]+=std::min(count,2);
+        for(const auto& [size,count]:sizes)for(int k=0;k<count;++k){
             assets::SkateTexture blank;blank.width=size.first;blank.height=size.second;blank.name="map_photo_"+std::to_string(map_photo_slots_.size());
             blank.rgba.assign(std::size_t(size.first)*size.second*4,0);
             map_photo_slots_.push_back({{static_cast<std::uint32_t>(pause_textures.size()),size.first,size.second},{},0});
             pause_textures.push_back(std::move(blank));
         }
-        std::cout<<"MAP_PHOTO "<<found<<" of "<<names.size()<<" row images in the retail archives, "<<map_photo_slots_.size()<<" slots\n";
+        std::cout<<"MAP_PHOTO "<<found<<" of "<<names.size()+pictures.size()<<" row and world images in the retail archives, "<<map_photo_slots_.size()<<" slots\n";
     }
     // ==== Create-A-Skater ==== a host carried into another scene (a rebuilt skater, the set's reloads): the new scene's UI
     // slots hold their placeholders again while the open screen keeps its slot bindings, so the pooled thumbnails, sponsor

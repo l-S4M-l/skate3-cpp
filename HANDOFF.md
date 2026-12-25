@@ -6507,7 +6507,7 @@ Research by Sonnet subagents in IDA copies (dumps in research/private/tu3/symbol
 - MAP ICONS: the challenge map has no player icon; it draws each row's icon at its locator (sub_8264A2A0) and the cursor ring
   at the highlighted row (RefreshMapIcons 82649CD8, SetState 110). World -> map: sub_8268DB68 with the world's tMapInfo and
   Vector2 (private/mission-data/world-mapinfo.tsv, now in the team pack list). MapRenderComponent hook in apt_renderer.cpp,
-  ChallengeMapScreen::map_icons / refresh_map_cursor, MissionHost::map_offset. Challenge rows get the cursor only.
+  ChallengeMapScreen::map_icons / refresh_map_cursor, MissionHost::map_offset. (Challenges' own icons and the worlds' own pictures: research/CHALLENGE_MAP_PANEL.md 6.)
 - CHECKS: 37 scripts vs the previous exe under the same profile: 36 identical; offboard_air_mount pushes after landing
   (auto push, stick held). ctest: anim_graph_parity_replay (wipeout brace, animation-only) and anim_input_rust_parity fail
   without touching their code (pre-existing); the anim_input_research_gesture tests need build-vulkan-debug (moved out).

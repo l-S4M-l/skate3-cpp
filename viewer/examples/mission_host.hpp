@@ -211,6 +211,15 @@ private:
         if(w==0.f||h==0.f)return std::nullopt;
         return std::array<float,2>{e/w*(x+ox-(b+w*.5f))*.99f,f/h*(z+oy-(d+h*.5f))*.95f};
     }
+    // What the Challenge Map draws for a row of `world`: the world's picture, the place `at` on it (none on a skate park's) and the rows it is
+    // drawn with. ("map_portcarverton" is the map's own picture of the city.)
+    void put_on_map(assets::ChallengeMapModel::Item& row,const std::string& world,const std::string& icon,const std::string& group,const std::array<float,16>* at)const{
+        const auto* w=worlds_?worlds_->find(world):nullptr;
+        if(w){if(w->map_texture!="map_portcarverton")row.map_texture=w->map_texture;row.map_park=w->skate_park;if(!w->package.empty()&&w->package!="-")row.map_world=w->world;}
+        if(at&&!row.map_park)row.map_offset=map_offset(w?w->world:world,(*at)[12],(*at)[14]);
+        if(const auto i=catalog_.map_icons.find(icon);i!=catalog_.map_icons.end())row.map_icon=i->second.picture;
+        row.map_group=group;
+    }
     // A career-start operation that belongs to a DLC pack's starting graph: it activates a challenge of a DLC world (worlds.tsv package
     // column) or an action whose completion challenge is one.
     bool dlc_start_operation(const missions::ProgressionOperation& op)const{
@@ -694,6 +703,7 @@ public:
             if(n)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),out.data(),n);
             return std::u16string(out.begin(),out.end());
         };
+        if(worlds_)for(const auto& w:worlds_->worlds())if(!w.map_texture.empty())model.map_textures.insert(w.map_texture);
         model.items.clear();model.super_categories={u"ID_MAP_FILTER_CHALLENGE_ACTIVE",u"ID_MAP_FILTER_CHALLENGE_COMPLETED",u"ID_MAP_FILTER_LOCATION"};model.listings.assign(3,{});model.super_category=0;
         // The original's order (82647B80): by the rows' groups, never started ones first, then the titles by the place of their letters in the game's
         // own sorting text (SortAsciiStringCompare 8290F0A8; one that is not in it comes last). A group has its heading above it when the list has
@@ -735,7 +745,7 @@ public:
                 const bool fresh=career_fresh(m.id);
                 if(row.killed)row.icon="killed";else if(row.owned)row.icon="owned";else if(fresh)row.icon="new"; // TU3 0x826481B8
                 if(retail_career_&&retail_career_->reward_preview&&!content_browser_){const auto reward=retail_career_->reward_preview(m.id);row.rewards_shown=true;row.owned_reward=reward[0];row.killed_reward=reward[1];}
-                if(m.start)row.map_offset=map_offset(m.start_district(),(*m.start)[12],(*m.start)[14]); // the cursor; its ChallengeIcon is not ported
+                put_on_map(row,m.world.empty()?m.start_district():m.world,m.map_icon,m.map_category.heading,m.start?&*m.start:nullptr);
                 (!content_browser_&&career_completed(m.id)?done_rows:rows).push_back({&m.map_category,!fresh,m.title,std::move(row)});
             }
             category.children=listed(std::move(rows),filter.headed[0]);done_category.children=listed(std::move(done_rows),filter.headed[1]);
@@ -749,9 +759,7 @@ public:
             // show in the details panel (CIC, ChallengeMapScreen::location_image).
             for(const auto& location:d.locations){assets::ChallengeMapModel::Item row;row.mission_id=location.id;row.text=text(location.title);row.description=text(location.description);
                 const auto world=location_world(d,location);row.can_travel=!world.empty()&&(iequals(world,active_district_)||!district_map(world).empty());
-                // A skate.Park row draws no map icon: the icon block is suppressed for IsSkatePark worlds (their rows show a park screenshot).
-                if(!location.id.starts_with("park:"))row.map_offset=map_offset(d.world,location.transform[12],location.transform[14]);
-                row.map_icon="teleport"; // fe_locations.Icon default
+                put_on_map(row,location.id.starts_with("park:")?location.id.substr(5):d.world,"teleport",location.category.heading,&location.transform); // fe_locations.Icon's default
                 rows.push_back({&location.category,true,location.title,std::move(row)});}
             district.children=listed(std::move(rows),false);
             if(!district.children.empty())model.listings[2].items.push_back(std::move(district));

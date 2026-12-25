@@ -80,7 +80,7 @@ void ChallengeMapScreen::open() {
     events_.push_back("ScreenManager.OpenScreen map/challengemap.swf");
     closing_ = destroy_pending_ = intro_complete_ = legend_ = details_ = false;
     provider_ready_=picking_=false;parent_listings_.clear();
-    model_.teleport_request.clear();model_.signup_request=false;model_.replay=-1;
+    model_.teleport_request.clear();model_.signup_request=false;model_.replay=-1;model_.map_texture.clear();
     clock_ = 0.0;
     images_.clear();
     next_image_index_ = 0;
@@ -142,6 +142,7 @@ bool ChallengeMapScreen::input(FeInput input) {
         set_screen_state(update_current_super_tab);
         set_screen_state(update_district_title);
         set_screen_state(model_.sub_listing ? show_stuff_title : hide_stuff_title);
+        refresh_map_picture();
         refresh_map_cursor();
         set_screen_state(update_cursor);
     };
@@ -259,20 +260,33 @@ void ChallengeMapScreen::refresh_map_cursor() {
         for (int k = 0; k < 2; ++k) model_.cursor[k] = (*map_anchor_)[static_cast<std::size_t>(k)] + (*row->map_offset)[static_cast<std::size_t>(k)];
 }
 
-// sub_8264A2A0 per row of the current listing (AddIcon 0x8268D408), the highlighted row's icon added last (on top).
+void ChallengeMapScreen::refresh_map_picture() {
+    const auto* row = model_.selected >= 0 && static_cast<std::size_t>(model_.selected) < model_.items.size()
+                          ? &model_.items[static_cast<std::size_t>(model_.selected)] : nullptr;
+    const auto picture = row ? row->map_texture : std::string();
+    if (picture == model_.map_texture) return;
+    model_.map_texture = picture;
+    model_.map_is_skatepark = row && row->map_park;
+    set_screen_state(refresh_map_texture);
+}
+
+// 82649CD8, sub_8264A2A0 (AddIcon 0x8268D408): the icons of the highlighted row's group, its own last (on top) and alone on its details page.
 std::vector<AptHost::MapIcon> ChallengeMapScreen::map_icons(float anchor_x, float anchor_y) const {
     if (!map_anchor_ || (*map_anchor_)[0] != anchor_x || (*map_anchor_)[1] != anchor_y) {
         map_anchor_ = std::array<float, 2>{anchor_x, anchor_y};
         anchor_moved_ = true;
     }
     std::vector<MapIcon> out;
+    if (!textures_ || model_.selected < 0 || static_cast<std::size_t>(model_.selected) >= model_.items.size()) return out;
     const auto add = [&](const ChallengeMapModel::Item& row) {
-        if (!row.map_offset || row.map_icon.empty() || !textures_) return;
-        out.push_back({textures_("map_icon:" + row.map_icon), anchor_x + (*row.map_offset)[0], anchor_y + (*row.map_offset)[1], 32.f});
+        if (row.map_offset && !row.map_icon.empty())
+            out.push_back({textures_("map_icon:" + row.map_icon), anchor_x + (*row.map_offset)[0], anchor_y + (*row.map_offset)[1], 32.f});
     };
-    for (std::size_t i = 0; i < model_.items.size(); ++i)
-        if (static_cast<int>(i) != model_.selected) add(model_.items[i]);
-    if (model_.selected >= 0 && static_cast<std::size_t>(model_.selected) < model_.items.size()) add(model_.items[static_cast<std::size_t>(model_.selected)]);
+    const auto& on = model_.items[static_cast<std::size_t>(model_.selected)];
+    if (!details_ && !on.map_park)
+        for (const auto& row : model_.items)
+            if (&row != &on && row.map_group == on.map_group && row.map_world == on.map_world) add(row);
+    add(on);
     return out;
 }
 
@@ -488,7 +502,7 @@ AptValue ChallengeMapScreen::game(std::string_view method, std::span<const AptVa
     if(method=="OnMenuHilight"){
         const auto index=static_cast<int>(arg(1).to_number());
         if(!details_&&index>=0&&static_cast<std::size_t>(index)<model_.items.size())model_.selected=index;
-        refresh_map_cursor();set_screen_state(update_cursor); // 826477D8 -> RefreshMapIcons 82649CD8 -> SetScreenState(110)
+        refresh_map_picture();refresh_map_cursor();set_screen_state(update_cursor); // 826477D8 -> RefreshMapIcons 82649CD8 -> SetScreenState(110)
         return {};
     }
     // The teammate chooser's rows: 0 the team's name, then the roster. Neither the first nor one already taken can be chosen (82646D18).

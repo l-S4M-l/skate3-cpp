@@ -104,7 +104,22 @@ unresolved base-XEX / TU3 identity and signature warning still applies). IDA: th
   15 lists in an order of its own (S.K.A.T.E. among them), no team list, no headings, and the rows in the catalogue's order. Checks:
   `skate3_challenge_bridge_check <data> --props` ("CHALLENGE MAP's lists"), ctest `mission_entry_authored_ui`.
 
-## 6. Evidence
+## 6. Icons and pictures
+
+- R 82649FF8, at every change of the highlighted row: the map shows the picture of the row's `World` (tMapInfo 20BBC594CD2FAEF8 +0, a file of
+  `data/fe/source/images/map/`). "map_portcarverton" = the map's own `map1024` (the three city districts, Black Box Park, the Maloof Money Cup).
+  Skate School has `map_skateschool`, the skate parks `map_skatepark_*`, the packs' worlds their own (in the packs). A list of lists has none.
+  Movie state 34 only when it changed; a park's (Bool 0C54AD24155E3220) goes into the frame `mSkatepark` over the city's.
+- R 82649CD8 / 8264A2A0: the icons are those of the rows with the highlighted one's `map_category`, its own last; on a details page only its own;
+  none while the row's world is a skate park; none of another world when one of the two is a DLC world.
+- R the icon = `challenge_global_data.ChallengeIcon` (E616ACDF5A36BFAC: a `fe_map_icons` key at +8), a place's is "teleport"; a record's picture
+  FCFE787CCF2F775E is a texture of `data/fe/source/images/icons/minimap.rx2`. It stands at the row's `Location` (8268DB68 with the row's own world).
+- Port: `MissionHost::put_on_map`, `ChallengeMapScreen::refresh_map_picture / map_icons`, `PauseMenuHost::map_photo` (one slot is never taken from
+  the picture on show). Before, challenges had only the cursor, and Skate School's, the parks' and the packs' stood on the city's picture (the
+  packs' two worlds with a differently spelled stream had no cursor either). Checks: `--props` ("CHALLENGE MAP's icons and pictures"), ctest
+  `challenge_map_panel`.
+
+## 7. Evidence
 
 - `skate3_challenge_map_panel_tests` (ctest `challenge_map_panel`, retail db.big + fedynamic.big): image names for Campus Entrance /
   Tanker / Kube read from db.big; the University helper wraps exactly like the user's retail Locations capture of 2026-10-28

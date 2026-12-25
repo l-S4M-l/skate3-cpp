@@ -320,9 +320,9 @@
           "used_by": "the Replay Editor's Skate.Create variant (TU3 screens 71 / 74): assets::dlc_unlock_granted, the DLC fallback of PauseMenuHost's movie loader, assets/src/replay_editor.cpp (research/REPLAY_EDITOR_SKATE_CREATE.md)"
         },
         {
-          "path": "data/big/db.big (fe_locations field 786A2D24F475342B, with the DLC packs' vaults) and data/big/fedynamic.big (data/fe/source/images/locations/*.rx2), then the DLC packs' data/fe/source/images/locations",
+          "path": "data/big/db.big (fe_locations field 786A2D24F475342B, with the DLC packs' vaults) and data/big/fedynamic.big (data/fe/source/images/{locations,map}/*.rx2), then the DLC packs' data/fe/source/images/{locations,map}",
           "status": "retail-direct",
-          "used_by": "the Challenge Map details panel's location photo (assets/src/challenge_map.cpp challenge_map_location_image, viewer/examples/pause_menu_host.hpp map_photo; research/CHALLENGE_MAP_PANEL.md)"
+          "used_by": "the Challenge Map details panel's location photo and each world's map picture (assets/src/challenge_map.cpp challenge_map_location_image, refresh_map_picture; viewer/examples/pause_menu_host.hpp map_photo; research/CHALLENGE_MAP_PANEL.md)"
         },
         {
           "path": "data/movies/*_english_ntsc.vp6, named by data/big/db.big class fe_movie (ea_intro, intro_movie, coach_frank_intro, the story's films), and cameraLow / cameraHigh",

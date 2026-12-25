@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,9 +39,13 @@ struct ChallengeMapModel {
         bool pick_teammates=false; // and the player may choose them ("Pick Teammates")
         std::vector<std::string> side; // Goofy vs Regular: the pros who ride along (text ids), named in place of the team's
         // The row's map icon (sub_8264A2A0 AddIcon): its locator through the row world's tMapInfo / Vector2 (sub_8268DB68),
-        // as a stage offset from the MapRenderComponent clip; map_icon: fe_map_icons name ("teleport"), empty = cursor only.
+        // as a stage offset from the MapRenderComponent clip; map_icon: a fe_map_icons record's picture ("mini_teleport"), empty = cursor only.
         std::optional<std::array<float, 2>> map_offset;
         std::string map_icon;
+        // What the map shows while the row is highlighted (82649FF8, 82649CD8): its world's picture (fe\source\images\map\<name>; empty = the
+        // city's), without icons for a skate park; and the icons of the rows with the same group, of the same DLC world (empty = no DLC).
+        std::string map_texture, map_group, map_world;
+        bool map_park = false;
         // CIC.GetImage (RefreshData 82640380 -> listing node vt+0xC 82D0D4D8 -> item handler 82648108): an fe_locations row's
         // image field 786A2D24F475342B, e.g. "fe\source\images\locations\campus_entrance"; empty = none (IsImageEnabled false,
         // as for challenges and skate.Park world rows). When empty, ChallengeMapScreen::location_image is asked for the row.
@@ -58,6 +63,7 @@ struct ChallengeMapModel {
     int selected = 0;                             // manager +58856
     std::u16string stuff_title;                   // GetStuffTitleText
     bool sub_listing = false;                     // a listing is pushed (ShowStuffTitle / back pops it)
+    std::set<std::string> map_textures;           // every picture a world of the game has, so that the host keeps room for them
     std::string map_texture;                      // state +236; empty = IsUsingDefaultMap
     bool map_is_rx2 = true, map_is_skatepark = false; // GetMapTexture()[1], [2] (state +240, +241)
     bool cursor_visible = false;                  // state +242
@@ -123,6 +129,7 @@ private:
     // RefreshMapIcons 0x82649CD8: the cursor at the highlighted row's icon (state +242 / +256 / +260), from the map
     // component's stage origin (known once it has rendered; anchor_moved_ re-fires UpdateCursor then).
     void refresh_map_cursor();
+    void refresh_map_picture(); // 82649FF8: the highlighted row's world has a picture of its own
     mutable std::optional<std::array<float, 2>> map_anchor_;
     mutable bool anchor_moved_ = false;
     AptValue fe_challenge_map(std::string_view method, std::span<const AptValue> args);

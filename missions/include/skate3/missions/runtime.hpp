@@ -71,6 +71,8 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
     std::string label_args; };                                      // the numbers of its text ("800" for "Get {0:points} pts over the Gap"), between commas
 // The group a Challenge Map row stands in (its map_category record, 82644228): its place among the groups and the text id of its heading.
 struct MapCategory { int order{}; std::string heading; };
+// A fe_map_icons record: its picture (a texture of minimap.rx2) and how far off the round minimap still shows it, in metres.
+struct MapIcon { std::string picture; float range{}; };
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
@@ -99,6 +101,7 @@ struct Mission {
     std::string own_line,kill_line;
     std::vector<std::string> map_tags;
     MapCategory map_category; bool team_challenge{}, debug_only{}; // (run-time catalogue only)
+    std::string map_icon; // its ChallengeIcon (E616ACDF5A36BFAC): the name of an icon record; run-time catalogue only
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).
@@ -219,6 +222,7 @@ public:
     std::vector<MapLocation> locations;
     std::vector<MapFilter> map_filters;
     std::string sort_order; // the letters in the order the map's rows are sorted by (ID_COMMON_SORTING_FORMAT); empty in a packed bundle
+    std::map<std::string, MapIcon> map_icons; // by name; run-time catalogue only
     std::string location_category_title;
     std::vector<MapDistrict> map_districts; // v8: Locations tab districts in the retail listing order
     std::vector<ProgressionOperation> career_start;

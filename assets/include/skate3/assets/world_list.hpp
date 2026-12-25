@@ -28,6 +28,7 @@ struct WorldRow {
     bool skate_park = false, parks_tab = false;
     std::optional<std::array<float, 16>> start; // row major: x, y, z axes and the position, each with w (0, 0, 0, 1)
     std::optional<std::array<float, 8>> map_info; // tMapInfo A, B, C, D, E, F and the Vector2 offset x, y (MissionHost::map_offset)
+    std::string map_texture;                      // and its picture, a file of data/fe/source/images/map ("map_portcarverton": the city's, map1024)
 };
 
 // `data_dir`: the folder holding big/ and content/. Rows sorted by (package, world). Throws std::runtime_error when db.big is

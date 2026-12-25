@@ -154,6 +154,7 @@ struct Keys {
                   c_group = attrib_hash64("challenge_objectives_group"), c_failure = attrib_hash64("challenge_failure_objective"),
                   c_world = attrib_hash64("world"), c_fe_locations = attrib_hash64("fe_locations"), c_map_listing = attrib_hash64("map_listing"),
                   c_map_filter = attrib_hash64("map_filter"), c_map_category = attrib_hash64("map_category"),
+                  c_map_icons = attrib_hash64("fe_map_icons"),
                   c_ribbon_indicator = attrib_hash64("ribbon_indicator"), c_ribbon_spline = attrib_hash64("ribbon_spline"),
                   c_prog_action = attrib_hash64("progression_action"), c_prog_group = attrib_hash64("progression_group"),
                   c_prog_handler = attrib_hash64("progression_handler"), c_prog_graph = attrib_hash64("progression_stategraph"),
@@ -1722,6 +1723,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.map_category = map_category(model.field(g, Keys::map_category, scope), scope);
     m.team_challenge = number_of(model.field(g, k.teams, scope)).is_true();
     m.debug_only = number_of(model.field(g, k.debug_only, scope)).is_true();
+    if (const auto f = model.field(g, 0xE616ACDF5A36BFACull, scope); f && !f.value->array && f.value->raw.size() >= 16)
+        if (const int icon = model.target(k.c_map_icons, be64(f.value->raw, 8), f.owner, {}, scope); icon >= 0) m.map_icon = model.row_name(icon);
     {
         // 82D54110..44 fetches this field for GenerateLocationActivityBBox; 82BD2884..94 uses 40 when it is not positive
         const auto signup = number_of(model.field(g, Keys::signup_extent, scope));
@@ -2114,6 +2117,11 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
     const auto& k = keys();
     const std::string district_low = lower(district);
     std::vector<std::string> unresolved;
+    for (std::uint32_t r = 0; r < model.base_rows; ++r) {
+        const int row = static_cast<int>(r);
+        if (model.rows[r].c->class_key == k.c_map_icons)
+            catalog.map_icons[model.row_name(row)] = {text_of(model.field(row, 0xFCFE787CCF2F775Eull, -1)), static_cast<float>(number_of(model.field(row, 0x2CF25B33B439DDCDull, -1)).value)};
+    }
     // ---- map teleports: the base game's fe_locations of the district (prepare_district.py:474)
     for (std::uint32_t r = 0; r < model.base_rows; ++r) {
         const int row = static_cast<int>(r);
