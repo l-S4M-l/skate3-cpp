@@ -506,6 +506,40 @@ void test_challenge_hud() {
         require(dpo.missing().empty(), "the score box's natives are answered");
     }
     {
+        HudObjectiveScreen card(load("hudobjective2"));
+        HudObjectiveModel model;
+        const auto goals = [&](std::initializer_list<std::pair<const char*, int>> rows) {
+            model.objectives.clear(), model.states.clear(), model.checkbox_rows.clear(), model.fractions.clear();
+            for (const auto& [text, state] : rows) model.objectives.push_back(text), model.states.push_back(state), model.checkbox_rows.push_back(false), model.fractions.emplace_back();
+        };
+        const auto drawn = [&] {
+            std::vector<skate3::render::UiVertex> vertices;
+            std::vector<skate3::render::UiBatch> batches;
+            card.render(vertices, batches);
+            return vertices.size();
+        };
+        const auto row = [&](int k) { return up(card, "mHUD.mObjectives.mObjective" + std::to_string(k)); };
+        goals({{"#one", 3}, {"#two", 3}, {"#three", 3}, {"#four", 3}});
+        card.set_model(model);
+        run(card, 1.);
+        require(drawn() == 0, "no card before its graph shows it");
+        model.visible = true;
+        card.set_model(model);
+        run(card, 1.);
+        const auto all_four = drawn();
+        require(all_four > 0 && row(0) && row(3), "the card with its four goals");
+        goals({{"#two", 3}, {"#three", 3}});
+        model.set_ups = 1;
+        card.set_model(model);
+        run(card, 1.);
+        require(row(1) && !row(2) && drawn() > 0 && drawn() < all_four, "two goals are left on the card");
+        model.visible = false;
+        card.set_model(model);
+        require(drawn() > 0, "the card leaves with its outro");
+        run(card, 1.);
+        require(drawn() == 0, "the card is gone");
+    }
+    {
         LeaderboardHudScreen board(load("leaderboardhud"));
         LeaderboardHudModel model;
         model.menu_type = 4; // RankNameTime

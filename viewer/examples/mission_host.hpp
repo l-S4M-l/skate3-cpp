@@ -673,34 +673,31 @@ public:
         return runtime_->mission().leader_start;
     }
     std::string active_description()const{return runtime_?runtime_->mission().description:std::string{};}
+    // The goal card, up while the challenge's graph has it up (HUD2.Show(group, ObjectiveHUD, on)). RECOVERED: research/OBJECTIVE_ENGINE.md
     assets::HudObjectiveModel objective_hud_model()const{
         assets::HudObjectiveModel model;
         const auto* mission=active_mission();if(!mission)return model;
-        model.visible=true;model.activity_title=mission->title;
-        model.skatepark_tutorial=mission->family=="tutorial"&&iequals(mission->district,"DIST_StartPark"); // Mission.IsInSkateParkTutorial (INFERRED)
-        const auto group=card_group();const auto& objective_rows=runtime_->group_objectives(group);
-        for(std::size_t place=0;place<objective_rows.size();++place)if(const auto index=objective_rows[place];index<mission->objectives.size()){
-            // challenge_objective DisplayInHUD (accessor 0x8264A850) false: the objective has no row (the 1-Up's "landed sequence",
-            // the tutorials' helper objectives: before this they were empty rows). INFERRED use of the RECOVERED field.
-            if(mission->objectives[index].display_in_hud&&!*mission->objectives[index].display_in_hud)continue;
-            if(mission->graph_group&&mission->objectives[index].label_hint.empty())continue; // a graph-grouped list's unlabeled objective (1up_sequence_anywhere)
-            model.objectives.push_back(goal_text(*mission,mission->objectives[index],runtime_->group_text(group,place)));
+        model.visible=!retail_graph_||graph_card_||!graph_rows_.empty();model.activity_title=mission->title;
+        model.skatepark_tutorial=mission->object_dropper; // Mission.IsInSkateParkTutorial 825C0550
+        const auto group=card_group();const auto& goals=runtime_->group_objectives(group);
+        model.set_ups=runtime_->card_set_ups(group);
+        for(const auto place:runtime_->shown_goals(group,4)){
+            const auto& goal=mission->objectives[goals[place]];
+            model.objectives.push_back(goal_text(*mission,goal,runtime_->group_text(group,place)));
             const auto st=runtime_->group_status(group,place);
-            model.completed.push_back(st==missions::ObjectiveStatus::complete);
             // RECOVERED row states (native row builder, audit 2026-11-10): Disabled 1 -> APT DISABLED 4, Enabled 2 -> INACTIVE 2,
             // Active 4 -> ACTIVE 3, Complete 8 -> SUCCESS 1, Failed 16 -> FAIL 0. A mode-5 objective is Active while its sequence runs.
             model.states.push_back(st==missions::ObjectiveStatus::complete?1:st==missions::ObjectiveStatus::failed?0:st==missions::ObjectiveStatus::active?3:st==missions::ObjectiveStatus::enabled?2:4);
-            model.active_rows.push_back(st==missions::ObjectiveStatus::active);
             // RECOVERED TU3 row type is carried per objective by S3MIS017, directly from the
             // retail Int16 field and constructor default. Do not infer checkbox/fraction layout
             // from FTL, Photo, Film or any mission ID.
-            model.checkbox_rows.push_back(mission->objectives[index].checkbox_row);
-            model.fractions.push_back({runtime_->group_fraction(group,place),mission->objectives[index].fraction_total});
+            model.checkbox_rows.push_back(goal.checkbox_row);
+            model.fractions.push_back({runtime_->group_fraction(group,place),goal.fraction_total});
         }
         // ==== career story ==== the retail graph's score HUD (HUD2 DPO and leaderboard components: the 1-Up's leader / run score and
         // letters, an accumulation target, contest standings) as plain rows of this box until those HUD movies are ported (HOST).
         for(const auto& row:graph_rows_){
-            model.objectives.push_back(row);model.completed.push_back(false);model.states.push_back(3);model.active_rows.push_back(true);model.checkbox_rows.push_back(false);model.fractions.emplace_back();}
+            model.objectives.push_back(row);model.states.push_back(3);model.checkbox_rows.push_back(false);model.fractions.emplace_back();}
         return model;
     }
     assets::HudDistanceModel distance_hud_model()const{
@@ -870,8 +867,8 @@ public:
         const auto& m=runtime_->mission();model.title=m.title;
         const auto list=[&](std::size_t group,std::vector<std::string>& rows,std::vector<bool>& done){
             const auto& goals=runtime_->group_objectives(group);
-            for(std::size_t place=0;place<goals.size();++place)if(const auto index=goals[place];index<m.objectives.size()&&m.objectives[index].display_in_hud.value_or(true)){
-                rows.push_back(goal_text(m,m.objectives[index],runtime_->group_text(group,place)));
+            for(const auto place:runtime_->shown_goals(group,goals.size())){
+                rows.push_back(goal_text(m,m.objectives[goals[place]],runtime_->group_text(group,place)));
                 done.push_back(runtime_->group_status(group,place)==missions::ObjectiveStatus::complete);}};
         list(0,model.objectives,model.done);
         model.killable=!m.killed_it_groups.empty();if(model.killable)list(1,model.killed_objectives,model.killed_done);
@@ -1100,7 +1097,7 @@ public:
         if(!restarted_)runtime_=std::make_unique<missions::ObjectiveRuntime>(m); // (a restart: the graph resets its goals)
         if(!restarted_)replay_=next_replay_;
         next_replay_.reset();
-        kill_it_replay_=(replay_?*replay_==1:career_completed(m.id))&&!m.killed_it_groups.empty();card_group_.reset();
+        kill_it_replay_=(replay_?*replay_==1:career_completed(m.id))&&!m.killed_it_groups.empty();card_group_.reset();graph_card_=false;
         ++accepts_;completed_title_.clear();last_tick_=(std::numeric_limits<std::uint64_t>::max)();
         career_started(m.id);
     }
@@ -1220,6 +1217,7 @@ public:
         std::array<std::int8_t,14> sequence_types{};}; // per Trick.eTrickType
     GraphFeed take_graph_feed(){return std::exchange(graph_feed_,{});}
     void set_graph_distance_meter(bool visible){graph_distance_meter_=visible;} // HUD2.Show(group, DistanceMeter, on) of the retail graph
+    void set_graph_card(bool visible){graph_card_=visible;}                     // ... and the ObjectiveHUD's
     bool wiping()const{return wiping_;}
     std::uint64_t objective_tick()const{return last_tick_;}
     // The graph's HUD timer (HUD2.StartTimer on a ChallengeTimer): what hud2/hudtimer shows.
@@ -1286,7 +1284,7 @@ public:
         leave_challenge();
     }
 private:
-    bool retail_graph_{},leader_arrival_{},graph_distance_meter_{};
+    bool retail_graph_{},leader_arrival_{},graph_distance_meter_{},graph_card_{};
     GraphFeed graph_feed_;
     std::optional<RetailCareer> retail_career_;
     bool graph_flow_{};

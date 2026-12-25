@@ -1733,6 +1733,9 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.editor_exit = location_name(local_field(0x2995EDD8B9A656CCull));
     m.editor_takes_props = number_of(local_field(0x17D8F0E3E507C280ull)).is_true();
     m.object_dropper = number_of(model.field(g, attrib_hash64("EnableObjectDropper"), scope)).is_true();
+    if (const auto f = local_field(0x2837E2DD59106C10ull); f && !f.value->array && f.value->raw.size() >= 4) m.card_states = be32(f.value->raw, 0); // ObjectiveStatusShownOnHUD
+    if (const auto f = local_field(0x291D6D1B65AEFFD2ull); f && !f.value->array && f.value->raw.size() >= 4) m.card_news = be32(f.value->raw, 0); // ObjectiveNotificationShownOnHUD
+    if (const auto f = local_field(0xE82A28BE11734CFAull)) m.card_live_beside_news = number_of(f).is_true();
     {
         // 82D54110..44 fetches this field for GenerateLocationActivityBBox; 82BD2884..94 uses 40 when it is not positive
         const auto signup = number_of(model.field(g, Keys::signup_extent, scope));
@@ -1940,9 +1943,10 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;
     }
-    if (owned_refs.empty() && info.template_name.find("1ups") != std::string::npos) {
+    if (owned_refs.empty() && (info.template_name.find("1ups") != std::string::npos || m.challenge_type == 2)) {
         // ==== career story ==== the 1-Up graph makes one group per skater with Objectives.MakeObjectives(id) over the shared
-        // Objectives list (1up_sequence_anywhere: a landed sequence); the player's group runs these predicates.
+        // Objectives list (1up_sequence_anywhere: a landed sequence); the player's group runs these predicates. A demo (2) has one too, for
+        // its card: "Stoke the crowd", which its script never completes.
         for (const auto key : ref_keys(model.field(g, k.objectives, scope)))
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;

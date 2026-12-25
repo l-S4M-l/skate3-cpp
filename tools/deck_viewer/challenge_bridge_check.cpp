@@ -737,6 +737,43 @@ int main(int argc, char** argv) try {
             pausing = false;
         }
         std::cout << "PAUSE MENU, HUD and MARKER of a challenge: " << (pausing ? "ok" : "WRONG") << std::endl;
+        // The goal card: only up from where its graph shows it, and there the goals the original lists (at most four, steps only when they are due).
+        struct Card { const char *up_from, *state; std::size_t goals; };
+        bool carded = true;
+        for (const auto& [challenge, expected] : std::map<std::string, Card>{
+                 {"film_univ_01", {"countdown", "challenge_running", 1}}, {"photo_univ_08", {"countdown", "challenge_running", 1}}, {"ftl_univ_02", {"countdown", "challenge_running", 1}},
+                 {"ots_univ_01", {"challenge_running", "challenge_running", 1}}, {"otl_univ_01_trick_01", {"countdown", "run_challenge", 4}}, {"hom_univ_04_sp", {"wait_for_assetload", "run_challenge", 1}},
+                 {"hom_indu_03", {"wait_for_assetload", "run_challenge", 4}}, {"tut_skpk_03", {"challenge_running", "challenge_running", 1}}, {"film_skpk_univ_01", {"countdown", "challenge_running", 1}},
+                 {"demo_indu_01", {"nis_overview", "run_round", 1}}, {"race_univ_01", {"", "run_heat", 0}}, {"street_univ_01", {"", "run_round", 0}}, {"1up_dwtn_01", {"", "perform_run", 0}}}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { carded = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            bridge.dpo_movie = bridge.leaderboard_movie = true; // as in the game: the score boxes are movies of their own
+            host.restart(m->id);
+            std::string up_in;
+            int in_state = 0;
+            missions::Point stands{0.f, 5000.f, 0.f};
+            viewer::host::GameplayTelemetry riding; // (the goals' own clocks run with the skater's ticks)
+            riding.on_ground = true;
+            for (int frame = 0; frame < 3600 && in_state < 180; ++frame) { // (a lesson's card waits for the move to its start)
+                bridge.advance(1.f / 60.f);
+                if (const auto move = bridge.take_player_move()) stands = {move->at[12], move->at[13], move->at[14]}, bridge.player_arrived();
+                riding.tick = static_cast<std::uint64_t>(frame) + 1;
+                host.step(stands, riding.tick, &riding);
+                if (up_in.empty() && host.objective_hud_model().visible) up_in = bridge.state();
+                in_state += bridge.state() == expected.state;
+            }
+            const auto model = host.objective_hud_model();
+            const bool park = m->id.starts_with("tut_skpk_") || m->id == "film_skpk_univ_01";
+            std::cout << "CARD " << challenge << ": up from " << (up_in.empty() ? "never" : up_in) << ", in " << bridge.state() << ' ' << model.objectives.size() << " goals";
+            for (const auto& goal : model.objectives) std::cout << " | " << goal;
+            std::cout << '\n';
+            if (in_state == 180 && up_in == expected.up_from && model.visible == (expected.goals > 0) && (!expected.goals || model.objectives.size() == expected.goals) && model.skatepark_tutorial == park) continue;
+            std::cout << "CARD " << challenge << ": WRONG, visible " << model.visible << ", in the park tutorial " << model.skatepark_tutorial << '\n';
+            carded = false;
+        }
+        std::cout << "GOAL CARD of a challenge: " << (carded ? "ok" : "WRONG") << std::endl;
         // Where a challenge's end puts the player, and the park challenges that find the park untouched at a restart or leave it so when given up.
         struct End { const char *world, *locator; bool when_given_up, fresh_world; };
         const char *univ_world = "dist_university", *story_park = "dist_startpark_progression", *lesson_park = "dist_startpark_tutorialsignup";
@@ -851,7 +888,7 @@ int main(int argc, char** argv) try {
             counting = false;
         }
         std::cout << "SCORING rules of a challenge: " << (counting ? "ok" : "WRONG") << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && ended && counting ? 0 : 1;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

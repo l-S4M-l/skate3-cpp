@@ -112,10 +112,41 @@ things jumped over are off (`HUD2.ShowTrickDisplayContext(false)` 0x82852A20: by
 
 ## The objective card (HUD filler 0x82664CC8, `HudObjectiveScreen`)
 
-At most 4 rows (`GetDisplayedObjectives` 0x82C6D5E8: authored order, `DisplayInHUD`, not the points objective). Per row: `#n/N` for a fraction row
+**Which goals** (`cChallengeObjectiveGroup::GetDisplayedObjectives` 0x82C6D5E8 = `ObjectiveRuntime::shown_goals`). RECOVERED. Three fields of the challenge's
+local data go into its goal groups (MakeObjectives 0x82C60700, MakeSpecificObjectives 0x82C60B18), the first two as bits of eObjectiveStatus (disabled 1,
+enabled 2, active 4, complete 8, failed 16; no value = all):
+
+| key | field | meaning |
+|---|---|---|
+| 2837E2DD59106C10 | ObjectiveStatusShownOnHUD (0x82C5FDE0) | goals with such a status stay on the card |
+| 291D6D1B65AEFFD2 | ObjectiveNotificationShownOnHUD (0x82C5FD60) | a goal that has just changed to such a status is news: shown for 60 updates (+1276 `mNotifyWindow`) |
+| E82A28BE11734CFA | Bool | false: while there is news, the enabled and active goals are not shown |
+
+In authored order, at the most four; never one with `DisplayInHUD` false nor the points objective. The pause menu's objectives page (0x825BF358) uses the same
+rule without a limit. The window opens at every change of a status (0x82C73FC8, also those by a reset and by the flow) and runs down once per update, whether the
+goals are evaluated or not (0x82C75D30).
+
+| status, news | challenges |
+|---|---|
+| 30, 30 | films, photos, follow challenges: a step that is not due is not shown |
+| 22, 30 | the Halls of Meat, film_indu_02: a goal that is done leaves a second later |
+| 6, 8 | Own the Lot's trick lists (8 to 10 tricks): the same, and the next trick moves up |
+| 30, 0 | Own the Spot |
+| 14, 14 (or 14, 15; 6, 14), Bool false | the Skate School and park lessons: what was done is shown alone for a second, then the next step |
+| all, 0 | everything else |
+
+**When** it is up: while the graph has it switched on (`HUD2.Show(group, ObjectiveHUD, on)`): from `countdown` on in films, photos, follow challenges; from
+`challenge_running` in lessons; from the HUD's loading in a Hall of Meat; from `display_hud` in an Own the Spot, not while the player is away from the spot;
+from `setup_challenge` in Own the Lot's games; in contests only in the demos (their own list `Objectives`: "Stoke the crowd"); never in a 1-Up, nor in a race
+(only in one of the kind FollowMe, and no record is). It is on screen over the park editor too (CAREER_STORY.md 51).
+
+**The rows.** Per row: `#n/N` for a fraction row
 (`ObjectiveGameInfo.SetFractionValue` over the authored Int16; a step of exactly one plays the menu sound 0x1B560B43), the
-state (Disabled 4, Enabled 2, Active 3, Complete 1, Failed 0). A row whose state changed gets movie state `4 + row` (animation and
-sound), then the movie gets 3 (every row's text), or 100 (everything from the start) after a reset.
+state (Disabled 4, Enabled 2, Active 3, Complete 1, Failed 0). A row whose state is not the one it showed last gets movie state `4 + row` (animation and
+sound), then the movie gets 3 (every row's text), or 100 (every row from the start, silent) when the group's byte +538 is set: by a reset, and when a goal's
+window has run out. OnShow (0x82664C70) adds state 1, the intro; OnHide (0x82666FF0), or no goal left to show, state 2, the outro.
+`Mission.IsInSkateParkTutorial` (0x825C0550; the card stands 56 units higher) = the running challenge has `EnableObjectDropper`.
+The strip with the kind of lot game (`HUD2.SetupObjectiveHUDData`'s 4th argument) is only asked for with more than one skater: never offline.
 
 ## Guide lines (`VisualIndicators` of a goal)
 

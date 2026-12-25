@@ -1774,6 +1774,10 @@ RECOVERED (82C0FDD0 FixupActiveComponents, 82C0F870 HUDManager2::Update, 828501E
 * A bail's score (`hud2/homscoring`, component 13) belongs to the group the graph names with `SetHOMHudGroup` (8284FD30; `hom_challenge`
   names its own at `hudloaded` and takes the name back in `cleanup_challenge_specific`): a bail shows it there and hides that group's
   minimap. When it shows: PARTY_PLAY.md section 22.
+* The whole HUD is off while one of HUDManager2's bits (+24) is set: 1 the front end, 4 a cutscene, 8 a challenge's fade, 0x10 / 0x20 loading, 0x40 the results
+  (827CFBA8 / 827CFC58). The front end's bit goes with its state table (83026088, 24 bytes a state, +8): on in every page but the object dropper's and the park
+  editor's (states 53, 54), and those switch it on themselves only without a running challenge (825C79E0). So a park lesson's goals and the minimap stay on
+  screen while the player builds.
 
 ## 52. Replays: the highlight at a challenge's end, the photos, the `Replay` event (2026-12-22, story audit)
 

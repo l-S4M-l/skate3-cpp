@@ -97,14 +97,14 @@ private:
 // bottom-right challenge card shown during gameplay).
 struct HudObjectiveModel {
     bool visible{};
-    std::string activity_title, activity_type;
-    std::vector<std::string> objectives;
-    std::vector<bool> completed;
-    std::vector<bool> active_rows;
+    unsigned set_ups{}; // how often the rows were set up anew (ObjectiveRuntime::card_set_ups)
+    std::string activity_title;
+    std::vector<std::string> objectives; // four at the most
     std::vector<bool> checkbox_rows;
     std::vector<std::pair<int, int>> fractions; // n and N of an "n/N" row; N 0: none
-    std::vector<int> states;      // ==== career chain ==== per row: the APT kObjective_* value (SUCCESS 1, INACTIVE 2, ACTIVE 3, DISABLED 4, FAIL 0); empty = derive
+    std::vector<int> states;      // ==== career chain ==== per row: the APT kObjective_* value (SUCCESS 1, INACTIVE 2, ACTIVE 3, DISABLED 4, FAIL 0)
     bool skatepark_tutorial{};    // Mission.IsInSkateParkTutorial
+    bool operator==(const HudObjectiveModel&) const = default;
 };
 class HudObjectiveScreen final : public AptHost {
 public:
@@ -115,6 +115,7 @@ public:
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     AptValue global(std::string_view) override;
     AptValue get(const AptValue&, std::string_view) override;
+    AptPlayer* player() const { return player_.get(); }
     std::vector<std::string> sounds;                 // Audio.PlaySound names (objective ticks), drained by the host
     AptValue invoke(const AptValue&, std::string_view, std::span<const AptValue>) override;
 private:
@@ -123,7 +124,8 @@ private:
     std::unique_ptr<AptPlayer> player_;
     AptValue screen_;
     HudObjectiveModel model_;
-    bool initialized_{};
+    std::array<int, 4> sent_{};  // per row: the state its movie has shown last
+    bool up_{}, loaded_{};
     double clock_{};
     std::set<std::string> missing_;
 };

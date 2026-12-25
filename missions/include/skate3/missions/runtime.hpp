@@ -114,6 +114,10 @@ struct Mission {
     std::string editor_exit;
     bool editor_takes_props{};
     bool object_dropper{}; // the LB quick menu's object dropper opens while it runs (EnableObjectDropper, 82668EB8)
+    // The goal card (GetDisplayedObjectives 82C6D5E8), in ObjectiveStatus bits: the goals that stay on it, those that are news for a second when
+    // they have just changed to it, and whether the live goals stay beside such news.
+    std::uint32_t card_states=~0u,card_news=~0u;
+    bool card_live_beside_news=true;
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).
@@ -199,7 +203,7 @@ struct Mission {
     // field 9233A3E52805D3FC).
     std::vector<std::uint64_t> lot_activity_keys;
     std::uint64_t lot_parent_key{};
-    // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups),
+    // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups, demos),
     // not an ObjectivesOwned group: only the retail graph can run such a challenge.
     bool graph_group{};
     // ==== career story ==== an Own the Spot's OTSTriggerBoundary (C2A054ABF59E414C): the trigger volume whose first visit
@@ -392,6 +396,10 @@ public:
     void set_group_point_requirement(std::size_t group, std::uint32_t points); // Objectives.ChangeObjectivePointsRequirement
     bool set_group_text(std::size_t group, std::size_t index, std::string text); // Objectives.ChangeObjectiveText 0x82C61010
     std::string group_text(std::size_t group, std::size_t index) const;          // the text id its row shows: that one, or the record's
+    // The goal card: the places in the group of the goals it shows, `most` at the most (GetDisplayedObjectives 0x82C6D5E8), and how often its
+    // rows were set up anew (+538: by a reset, and a second after a goal has changed)
+    std::vector<std::size_t> shown_goals(std::size_t group, std::size_t most) const;
+    unsigned card_set_ups(std::size_t group) const;
     std::string failure_text(std::size_t group, std::size_t index, std::size_t failed_index) const; // Objectives.GetObjectiveFailureHALText
     std::size_t add_unique_trick(std::size_t group);         // Objectives.AddLastUniqueTrickToList 0x82C61900: the tricks counted so far
     std::vector<std::string> unique_tricks(std::size_t group) const; // ... their names, first to last

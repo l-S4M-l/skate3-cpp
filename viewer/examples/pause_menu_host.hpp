@@ -1395,13 +1395,15 @@ public:
         // leaderboard behind "Player 2 ready!" though spot_battle never hides it) Party Play's ready screen, FE state 32.
         // The end-of-challenge result too (FrontEnd.OpenContinueRetryDialog -> PushState(4) FrontEndState_EndChallengeOptions, OnEnter
         // 825F0CE8 clears the central HUD; the retail capture has no objective card, timer or trick display under the card).
-        const bool hud_off=pause_fe->active()||(party_start_&&party_start_->is_open())||std::exchange(party_nis_,false)||end_challenge_active()||challenge_no_hud_;
+        // The object dropper / park editor and its quick menu leave the HUD on in a challenge: the park lessons' goals (FE states 53 / 54, 825C79E0).
+        const bool building=object_dropper_open()&&park_edit_.in_challenge;
+        const bool hud_off=(pause_fe->active()&&!building)||(party_start_&&party_start_->is_open())||std::exchange(party_nis_,false)||end_challenge_active()||challenge_no_hud_;
         if(!loading_outro){party_black(party_fade_[0]);party_black(challenge_fade_);} // the challenge effect fade, under the HUD (set_party_fade, set_challenge_effects)
         if(trick_display&&hud&&!hud_off&&!loading_outro){trick_display->update(dt);if(!trick_display_hidden_)trick_display->render(pause_vertices,pause_batches);} // (hidden, it still runs: no old trick when it is back)
         if(hud_central&&!hud_off&&!loading_outro){hud_central->update(dt);hud_central->render(pause_vertices,pause_batches);} // central challenge messages
         if(killed_it_&&!hud_off&&!loading_outro){killed_it_->update(dt);killed_it_->render(pause_vertices,pause_batches);} // ==== career chain ==== KILLED IT stamp
         if(owned_it_&&!hud_off&&!loading_outro){owned_it_->update(dt);owned_it_->render(pause_vertices,pause_batches);} // ==== career story ==== OWNED crest
-        if(hud_objective&&!hud_off&&!loading_outro){hud_objective->update(dt);hud_objective->render(pause_vertices,pause_batches);} // original bottom-right challenge objective card
+        if(hud_objective&&!loading_outro){hud_objective->update(dt);if(!hud_off)hud_objective->render(pause_vertices,pause_batches);} // original bottom-right challenge objective card
         if(hud_distance&&!hud_off&&!loading_outro){hud_distance->update(dt);hud_distance->render(pause_vertices,pause_batches);} // original distance meter movie
         if(hud_timer_){if(!hud_off&&!loading_outro){hud_timer_->update(dt);hud_timer_->render(pause_vertices,pause_batches);} // original challenge timer movie
             for(const auto& cue:std::exchange(hud_timer_->sounds,{}))dispatch_sound(cue);}
@@ -1418,7 +1420,7 @@ public:
             for(const auto& cue:std::exchange(hud_countdown_->sounds,{}))dispatch_sound(cue);}
         if(hud_spotfound_){if(!pause_fe->active()&&!loading_outro){hud_spotfound_->update(dt);hud_spotfound_->render(pause_vertices,pause_batches);} // ==== Party Play ==== spot intro banner
             for(const auto& cue:std::exchange(hud_spotfound_->sounds,{}))dispatch_sound(cue);}
-        if(hud_tutorial_&&!hud_off&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);} // ==== career chain ==== tutorial callout
+        if(hud_tutorial_&&!hud_off&&!building&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);} // ==== career chain ==== tutorial callout
         if(!hud_off&&!loading_outro)for(const auto& a:chase_arrows_){ // ==== peds ==== ChaseArrowMan: RenderOnScreenArrow 825E31F8 / RenderOffScreenArrow 825E2DF0
             // the quad hangs below its anchor, its corners turned by pi (RotatePoint): the picture upside down (uv turned over)
             const float hw=a.size*.5f,h=a.size,c=std::cos(a.angle),s=std::sin(a.angle);
@@ -1495,9 +1497,9 @@ public:
                 for(const auto& m:map_tutorial_->missing())std::cout<<"MAP_TUTORIAL native not answered: "<<m<<std::endl;
                 map_tutorial_->hide();map_tutorial_on_=false;if(!pause_fe->active())pause_fe->release_pause_blur();}}
         pause_fe->render(pause_vertices,pause_batches);
-        // ==== career story ==== a challenge's tutorial callout stays up over the object dropper (DIY Skate Park: "Create a new ramp",
+        // ==== career story ==== a challenge's tutorial callout is over the object dropper's own screen (DIY Skate Park: "Create a new ramp",
         // "Select the ramp" with the button glyphs while the dropper's own legend is hidden; user play 2026-11-25)
-        if(hud_tutorial_&&hud_off&&object_dropper_open()&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);}
+        if(hud_tutorial_&&building&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);}
         if(chyron&&!loading_outro){chyron->update(dt);chyron->render(pause_vertices,pause_batches);} // ==== music ==== now playing, over the menus too
         watch_save_screens();
         update_save_indicator(dt);

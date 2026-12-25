@@ -116,6 +116,35 @@ int main(int argc, char** argv){try{
         require(r.group_complete()&&events.size()==3&&events[0].kind==Kind::presentation&&events[0].source=="complete"&&events[1].kind==Kind::complete&&events[1].index==0&&
                 events[2].kind==Kind::all_complete,"the master objective did not complete its group");
     }
+    { // the goal card: four goals of a list, what is done leaves a second later and the next one moves up (Own the Lot's tricks: 6, 8)
+        auto m=synthetic("return Wipeout.IsWipingOut()");
+        for(const char* name:{"b","c","d","e","f"})m.objectives.push_back({name,name,"","return false","synthetic"});
+        m.objectives[1].display_in_hud=false;
+        m.owned_objectives={0,1,2,3,4,5};
+        m.card_states=6;m.card_news=8;
+        using Places=std::vector<std::size_t>;
+        ObjectiveRuntime r(m);auto f=known();r.update(f);
+        require(r.shown_goals(0,4)==Places{0,2,3,4}&&r.shown_goals(0,9)==Places{0,2,3,4,5},"the first four goals");
+        for(int i=0;i<60;++i)r.update(f);
+        const auto set_ups=r.card_set_ups(0);
+        f.wiping_out=true;r.update(f);f.wiping_out=false;
+        require(r.status(0)==ObjectiveStatus::complete&&r.shown_goals(0,4)==Places{0,2,3,4},"a goal that is done is not seen done");
+        for(int i=0;i<59;++i)r.update(f);
+        require(r.shown_goals(0,4)==Places{0,2,3,4}&&r.card_set_ups(0)==set_ups,"it left the card at once");
+        r.update(f);
+        require(r.shown_goals(0,4)==Places{2,3,4,5}&&r.card_set_ups(0)==set_ups+1,"the next goal did not move up");
+        m.card_states=m.card_news=30;m.flow_type=1; // a film: the steps that are not due are not shown
+        ObjectiveRuntime film(m);film.update(f);
+        require(film.shown_goals(0,4)==Places{0},"a step that is not due is shown");
+        m.card_states=m.card_news=14;m.card_live_beside_news=false; // a lesson: what was done is seen alone, then the next step
+        m.objectives[1].display_in_hud.reset();
+        ObjectiveRuntime lesson(m);
+        for(int i=0;i<60;++i)lesson.update(f);
+        f.wiping_out=true;lesson.update(f);f.wiping_out=false;
+        require(lesson.shown_goals(0,4)==Places{0},"the step that is done is not shown alone");
+        for(int i=0;i<60;++i)lesson.update(f);
+        require(lesson.shown_goals(0,4)==Places{0,1},"the next step did not come up");
+    }
     { // a film that counts different tricks of a group (film_dwtn_03, film_indu_03): the graph adds each to the list as a goal completes
         Mission m;m.id="film";m.district="DIST_Test";m.unique_trick_group="grinds";m.flow_type=1;
         for(const char* name:{"a","b"}){

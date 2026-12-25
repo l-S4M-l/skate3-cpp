@@ -983,7 +983,7 @@ private:
     static constexpr float kStep = 1.f / 60.f;
     static constexpr const char* kSelected = "TeleportManager.OnChallengeSelect";
     static constexpr int kDpoHud = 15, kLeaderboardHud = 10, kTrickDisplayHud = 8, kAbdHud = 14;
-    static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kMiniMapHud = 6, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
+    static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kObjectiveHud = 5, kMiniMapHud = 6, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
 
     const assets::ChallengeDb& db_;
     const missions::Catalog& catalog_;
@@ -2207,6 +2207,7 @@ private:
             host_.set_graph_rows(std::move(rows));
         }
         host_.set_graph_distance_meter(component_visible(kDistanceMeter));
+        host_.set_graph_card(component_visible(kObjectiveHud));
         if (finished_) {
             const int type = *finished_;
             managers_.adopt(*activity_, nullptr);

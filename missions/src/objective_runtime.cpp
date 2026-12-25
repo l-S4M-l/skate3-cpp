@@ -241,6 +241,7 @@ struct Row {
     std::unique_ptr<Script> script;
     std::uint32_t triggers{}, mode{};
     ObjectiveStatus status{ObjectiveStatus::disabled};
+    int news{}; // mNotifyWindow: for how many more updates its status is news for the goal card
     // What the objective saw while it was Active; ResetObjectiveData 0x82C73EB8 clears it.
     struct Record {
         std::vector<std::uint64_t> volumes, splines; // entered volumes; ground splines (the first 6)
@@ -275,6 +276,7 @@ struct Group {
     std::string unique_trick;               // AddLastUniqueTrickToList's: the landed sequence's first trick the film has not counted
     std::vector<std::string> unique_tricks;
     std::optional<int> follow_indicator;
+    unsigned card_set_ups{};
     std::vector<RuntimeEvent> events;
     std::vector<PredicateResult> results;
     std::vector<std::pair<std::string, std::vector<NativeValue>>> requests;
@@ -330,6 +332,7 @@ struct Group {
     }
     // SetObjectiveStatus 0x82C73FC8
     void set_status(std::size_t i, ObjectiveStatus status) {
+        if (rows[i].status != status) rows[i].news = 60;
         rows[i].status = status;
         if (!rows[i].objective) return;
         if (status == ObjectiveStatus::active) present(i, "activate", rows[i].objective->activation_events);
@@ -350,7 +353,7 @@ struct Group {
             else if (mission.flow_type == 2) {
                 if (i < count) activate(i);
             } else if (live < count) live += activate(i);
-            else if (rows[i].status == ObjectiveStatus::active || rows[i].status == ObjectiveStatus::enabled) rows[i].status = ObjectiveStatus::disabled;
+            else if (rows[i].status == ObjectiveStatus::active || rows[i].status == ObjectiveStatus::enabled) set_status(i, ObjectiveStatus::disabled);
         }
     }
     // Objectives.ActivateChallengeStartObjectives 0x82C61158: mode 1, whatever the status
@@ -368,13 +371,14 @@ struct Group {
         if (row.script) row.script->forget_vars = true;
     }
     void reset(bool cumulative) { // ResetObjectives 0x82C6F430
-        for (auto& row : rows) {
-            forget(row, cumulative);
-            row.status = ObjectiveStatus::disabled;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            forget(rows[i], cumulative);
+            set_status(i, ObjectiveStatus::disabled);
         }
         unique_trick.clear();
         unique_tricks.clear();
         activate_objectives();
+        ++card_set_ups;
     }
     void reset_one(std::size_t i, bool cumulative, bool status) { // ResetObjective 0x82C6F4D0: the vars stay
         if (i >= rows.size()) return;
@@ -395,7 +399,11 @@ struct Group {
         evaluate = true;
         sequence_tricks.clear();
         events.clear();
-        for (auto& row : rows) row.text.clear();
+        for (auto& row : rows) {
+            row.text.clear();
+            row.status = ObjectiveStatus::disabled;
+            row.news = 0;
+        }
         reset(true);
     }
 
@@ -510,6 +518,8 @@ struct Group {
     }
     void update(const Tick& t) {
         tick = &t;
+        for (auto& row : rows)
+            if (row.news > 0 && --row.news == 0) ++card_set_ups; // cChallengeObjective::Update 0x82C75D30
         const Frame& f = t.frame;
         const bool used_marker = f.used_session_marker.value_or(false), set_marker = f.set_session_marker.value_or(false);
         const bool reset_on_marker = used_marker && mission.reset_objectives_on_session_marker, reset_on_bail = t.bail_over && mission.reset_objectives_on_wipeout;
@@ -739,8 +749,9 @@ const Native natives[]{
     {"Flow", "ActivateObjective", [](lua_State* l) { return S::flag(l, S::self(l).group.activate(place(l))); }},
     {"Flow", "DeactivateObjective",
      [](lua_State* l) {
-         auto& status = S::self(l).group.rows[place(l)].status;
-         if (status == ObjectiveStatus::active || status == ObjectiveStatus::enabled) status = ObjectiveStatus::disabled;
+         auto& group = S::self(l).group;
+         const auto i = place(l);
+         if (group.rows[i].status == ObjectiveStatus::active || group.rows[i].status == ObjectiveStatus::enabled) group.set_status(i, ObjectiveStatus::disabled);
          return 0;
      }},
     {"Flow", "ResetObjective",
@@ -755,8 +766,9 @@ const Native natives[]{
      }},
     {"Reset", "FailAllObjectives", // FailAllObjectiveStatus 0x82C6F540
      [](lua_State* l) {
-         for (auto& r : S::self(l).group.rows)
-             if (r.status != ObjectiveStatus::disabled) r.status = ObjectiveStatus::failed;
+         auto& group = S::self(l).group;
+         for (std::size_t i = 0; i < group.rows.size(); ++i)
+             if (group.rows[i].status != ObjectiveStatus::disabled) group.set_status(i, ObjectiveStatus::failed);
          return 0;
      }},
     // DMOs / WorldScripting.CreateGuid("decimal"): the GUID token itself (HOST). DMOs.InvalidTesterID (0x82C649F0): the sentinel is HOST.
@@ -1008,6 +1020,25 @@ bool ObjectiveRuntime::set_group_text(std::size_t group, std::size_t index, std:
     if (!g || index >= g->rows.size() || text.empty()) return false;
     g->rows[index].text = std::move(text);
     return true;
+}
+std::vector<std::size_t> ObjectiveRuntime::shown_goals(std::size_t group, std::size_t most) const {
+    std::vector<std::size_t> out;
+    const auto* g = impl_->at(group);
+    if (!g) return out;
+    const auto in = [](std::uint32_t states, const Row& row) { return (states & static_cast<std::uint32_t>(row.status)) != 0; };
+    const auto displayed = [](const Row& row) { return !row.objective || row.objective->display_in_hud.value_or(true); };
+    const auto news = [&](const Row& row) { return row.news > 0 && in(g->mission.card_news, row); };
+    const bool alone = !g->mission.card_live_beside_news && std::any_of(g->rows.begin(), g->rows.end(), [&](const Row& row) { return displayed(row) && news(row); });
+    for (std::size_t i = 0; i < g->members.size() && out.size() < most; ++i) { // (the points objective, the last row, has no line)
+        const auto& row = g->rows[i];
+        if (alone && (row.status == ObjectiveStatus::enabled || row.status == ObjectiveStatus::active)) continue;
+        if (displayed(row) && (in(g->mission.card_states, row) || news(row))) out.push_back(i);
+    }
+    return out;
+}
+unsigned ObjectiveRuntime::card_set_ups(std::size_t group) const {
+    const auto* g = impl_->at(group);
+    return g ? g->card_set_ups : 0;
 }
 std::string ObjectiveRuntime::group_text(std::size_t group, std::size_t index) const {
     const auto* g = impl_->at(group);

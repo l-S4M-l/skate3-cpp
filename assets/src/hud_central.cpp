@@ -210,32 +210,24 @@ void HudObjectiveScreen::state(int n) {
     player_->flush_actions();
 }
 void HudObjectiveScreen::set_model(HudObjectiveModel model) {
-    const bool changed = model.visible != model_.visible || model.activity_title != model_.activity_title ||
-        model.activity_type != model_.activity_type || model.objectives != model_.objectives ||
-        model.completed != model_.completed || model.active_rows != model_.active_rows ||
-        model.checkbox_rows != model_.checkbox_rows || model.states != model_.states || model.fractions != model_.fractions ||
-        model.skatepark_tutorial != model_.skatepark_tutorial;
+    if (model == model_) return;
     const auto before = std::exchange(model_, std::move(model));
-    if (!changed) return;
-    if (!model_.visible) {
-        if (initialized_) state(2); // movie-owned outro
-        initialized_ = false;
-    } else {
-        if (!initialized_) state(1); // retail introCycle: the screen manager sends this on entry.
-        if (!initialized_ || model_.objectives != before.objectives) state(100); // Show + SetupObjectives: every row from the start
-        else { // the filler 0x82664CC8: 4 + row for a row whose state changed (its animation and sound), then every row's text
-            const auto row = [](const HudObjectiveModel& m, std::size_t i) {
-                return std::tuple(i < m.states.size() ? m.states[i] : -1, i < m.completed.size() && m.completed[i], i < m.active_rows.size() && m.active_rows[i]);
-            };
-            for (std::size_t i = 0; i < model_.objectives.size() && i < 4; ++i) {
-                if (i < model_.fractions.size() && i < before.fractions.size() && model_.fractions[i].first == before.fractions[i].first + 1)
-                    sounds.push_back("FE sound 0x1B560B43"); // PlayMenuSound: the count went up by one
-                if (row(model_, i) != row(before, i)) state(4 + static_cast<int>(i));
-            }
-            state(3);
+    const bool up = model_.visible && !model_.objectives.empty();
+    if (up) { // the filler 0x82664CC8: 4 + row for a row whose state changed (its animation and sound), then the whole card
+        for (std::size_t i = 0; i < model_.objectives.size() && i < sent_.size(); ++i) {
+            const auto count = [&](const HudObjectiveModel& m) { return i < m.fractions.size() && i < m.objectives.size() ? m.fractions[i].first : 0; };
+            if (i < before.objectives.size() && before.objectives[i] == model_.objectives[i] && count(model_) == count(before) + 1)
+                sounds.push_back("FE sound 0x1B560B43"); // PlayMenuSound: the count went up by one
+            if (std::exchange(sent_[i], model_.states[i]) != model_.states[i]) state(4 + static_cast<int>(i));
         }
-        initialized_ = true;
+        state(!loaded_ || model_.set_ups != before.set_ups ? 100 : 3); // every row from the start, or the texts
+        if (!up_) state(1); // OnShow 0x82664C70: its intro
+        loaded_ = true;
+    } else if (up_) {
+        state(2);                     // OnHide 0x82666FF0: the movie's own outro
+        if (model_.visible) state(3); // no goal is left to show: its parts are gone at once
     }
+    up_ = up;
 }
 void HudObjectiveScreen::update(double seconds) {
     const auto step = std::max(1u, player_->milliseconds_per_frame()) / 1000.;
@@ -243,7 +235,7 @@ void HudObjectiveScreen::update(double seconds) {
     for (int n = 0; clock_ >= step && n < 16; ++n) { clock_ -= step; player_->advance(); }
 }
 void HudObjectiveScreen::render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const {
-    if (initialized_) player_->render(v,b);
+    if (loaded_) player_->render(v,b); // (after its outro the movie hides itself)
 }
 AptValue HudObjectiveScreen::global(std::string_view name) {
     for (const char* object : {"ScreenManager", "HUDComponents", "FELanguage", "Mission", "Audio"})
@@ -275,23 +267,12 @@ AptValue HudObjectiveScreen::invoke(const AptValue& object, std::string_view met
         if (method == "Objective_GetNumObjectives") return AptValue::of(static_cast<double>(model_.objectives.size()));
         if (method == "Objective_GetActivityTitle") return AptValue::of(model_.activity_title);
         if (method == "Objective_GetActivityNameVisibility") return AptValue::of(!model_.activity_title.empty());
-        if (method == "Objective_GetActivityType") return AptValue::of(model_.activity_type);
+        // The strip with a lot game's kind (HUD2.SetupObjectiveHUDData's 4th argument, 82851C48): only with more than one skater.
+        if (method == "Objective_GetActivityType") return AptValue::of("");
         if (method == "Objective_GetActivityTypeVisibility") return AptValue::of(false);
         const auto index = static_cast<int>(arg(0).to_number());
         if (method == "Objective_GetObjectiveState") {
-            if (index >= 0 && static_cast<std::size_t>(index) < model_.states.size()) return AptValue::of(model_.states[static_cast<std::size_t>(index)]);
-            const auto hud = player_->global_member("hudobjective2");
-            if (hud.object) {
-                const auto row = static_cast<std::size_t>((std::max)(index, 0));
-                const auto key = index >= 0 && row < model_.completed.size() && model_.completed[row]
-                    ? "kObjective_SUCCESS"
-                    : index >= 0 && row < model_.active_rows.size() && !model_.active_rows[row]
-                        ? "kObjective_INACTIVE" : "kObjective_ACTIVE";
-                if (const auto it = hud.object->props.find(key); it != hud.object->props.end()) return it->second;
-            }
-            if (index >= 0 && static_cast<std::size_t>(index) < model_.active_rows.size() && !model_.active_rows[static_cast<std::size_t>(index)])
-                return AptValue::of(2); // RECOVERED hudobjective2 action constants: kObjective_INACTIVE = 2.
-            return AptValue::of(3); // RECOVERED hudobjective2 action constants: kObjective_ACTIVE = 3.
+            return AptValue::of(index >= 0 && static_cast<std::size_t>(index) < model_.states.size() ? model_.states[static_cast<std::size_t>(index)] : 3);
         }
         if (method == "Objective_GetObjectiveTitle")
             return AptValue::of(index >= 0 && static_cast<std::size_t>(index) < model_.objectives.size()
