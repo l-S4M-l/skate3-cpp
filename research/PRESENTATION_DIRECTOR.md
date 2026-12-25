@@ -123,6 +123,10 @@ Connect the Pipes, the ten people at the bus stop of Commuter Calamity.
 * `Spline.GetTransform(spline, t)` 828A7988: t is a percentage of the spline (0 .. 100).
 * Used by: hom_indu_02 (start / stop), tut_skpk_02 (spawndmos; its `removedmos` is never sent), hom_dwtn_05 and hom_dwtn_09 (`_sp`: not in the
   story). tut_sksc_11 has an instance without graphs.
+* **A district's own stream** holds one instance in the whole game and its packs: Skate School's 3202084649600094851. `onload` (unless a
+  challenge runs) puts the entity `skate_coach` (Coach Frank, board in hand, model coach_frank) at the locator `tut_sksc_coach_frank`;
+  `startmainactivity` takes the coach away and `shutdownmainactivity` brings the coach back: 82D03118 sends both words to every instance when a main activity
+  starts (828A85D8) and when one is shut down (828A8610). Port: a row of the sign-up characters without a challenge (`retail_npcs.cpp`).
 * Port: `challenge/src/world_scripts.cpp` runs them; `Dmo.Spawn / Unspawn` go to the live props, `Pedestrian.*` to the living world
   (`living_world_system.hpp` add_scripted_pedestrian / spawn_scripted). HOST: a second command takes away what the first one placed; the people
   are loaded with the district, also with the living world off: as many as the scripts of its open challenges put out, of the kinds that live

@@ -2063,7 +2063,7 @@ Create-A-Skater and the end (boot stage 20). The answers are written once, when 
 
 HOST: B at the player's name and B in the preset list go back to the page (the original goes on to the film without a skater); an empty team name keeps the default (the original: popup
 0x12E); "No" starts at the port's own measured University start, a few steps from `gamestart`; Create-A-Skater asks its ordinary question at the end, not `ID_CAC_CANCEL_BOOTFLOW_WARNING`; the
-preset is built and the district loaded once more at the end. Not in the port: the films' subtitles; Press Start's attract movie; Coach Frank's welcome in the school (`skate_school/onload`).
+preset is built and the district loaded once more at the end. Not in the port: the films' subtitles; Press Start's attract movie.
 
 Two things beside it: the game now starts in the profile's saved Play Mode (`--physics-mode` wins; without a Settings block Easy), and the team's name, logo and the player's
 name are read from the save when the menus load, not when Edit Skaters is first opened.

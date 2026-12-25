@@ -16507,7 +16507,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             // ==== career story ==== by default read from the retail vaults (challenge_local_data Bool 16E7E79B28332502,
                             // mission_npcs.hpp); the converted list only with --mission-bundle
                             const std::set<std::string>& keep_others=mission_npc_tables(options.game_big_dir,mission_bundle_explicit).keep_others;
-                            lw_system->update_signups(dt,{f(d[4]),f(d[5]),f(d[6])},[&](const std::string& id){return mission_host->challenge_signup_shown(id);},running?running->id:std::string{},
+                            lw_system->update_signups(dt,{f(d[4]),f(d[5]),f(d[6])},[&](const std::string& id){return id.empty()||mission_host->challenge_signup_shown(id);},running?running->id:std::string{},
                                 [&](float x,float y,float z,float depth)->std::optional<float>{if(const auto hit=viewer.collision().debug_raycast({x,y,z},{0.f,-1.f,0.f},depth))return hit->point.y;return std::nullopt;},
                                 running&&keep_others.contains(running->id));}
 #endif

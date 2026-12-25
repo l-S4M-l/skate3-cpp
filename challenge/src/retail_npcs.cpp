@@ -192,6 +192,41 @@ RetailNpcs build_retail_npcs(const assets::ChallengeDb& db, const RetailCatalogS
     });
     if (!db.vault(kSkaterCollections)) out.warnings.push_back("db.big has no data/db/skatercollections vault: no entity resolves");
     const auto ai_records = ai_characters(db);
+    const auto describe = [&](SpawnCharacter& c, const Ref& entity) { // from its livingworld_entities record
+        c.entity = text_field(entity, attrib_hash64("Name"));
+        if (c.entity.empty()) c.entity = names.of(entity);
+        if (const auto anim = reference(chain_field(entity, kEntityAnimation), attrib_hash64("livingworld_entity_animation"))) {
+            const Ref animation = find_record(db, anim->class_key, anim->key, entity.vault);
+            c.anim_set = names.of(animation, kAnimSets);
+            if (const auto* idles = chain_field(animation, attrib_hash64("IdleBasicCyc"))) {
+                const auto add = [&](Bytes attributes) {
+                    if (attributes.size() >= 4)
+                        if (const auto pointer = be32(attributes, 0)) c.idle_clips.push_back(idles->heap_string(pointer));
+                };
+                if (idles->array)
+                    for (const auto& element : idles->array->items) add(element);
+                else
+                    add(idles->raw);
+            }
+        }
+        if (c.anim_set.empty()) c.anim_set = "-";
+        if (const auto model_ref = reference(chain_field(entity, kEntityModel), attrib_hash64("livingworld_models"))) {
+            if (const Ref model = find_record(db, model_ref->class_key, model_ref->key, entity.vault)) {
+                c.recipe = text_field(model, kModelRecipe);
+                const std::string marquee_name = c.entity + "_marquee";
+                const std::array<std::string_view, 3> model_names{c.entity, c.recipe, marquee_name};
+                c.model = names.of(model, model_names);
+                // RECOVERED: the category is the model's own or its parents' (class inheritance; every marquee model
+                // inherits 1 from livingworld_models `marquee`). export_signup_characters.py walks parents by key across
+                // classes (INFERRED there) and so lands on `default`'s 5 for most of them.
+                if (const auto* category = chain_field(model, kModelCategory); category && category->raw.size() >= 4)
+                    c.model_category = be32(category->raw, 0);
+            } else {
+                out.warnings.push_back(c.challenge + "/" + std::to_string(c.index) + ": " + c.entity + "'s livingworld_models record does not resolve");
+            }
+        }
+        if (const auto stance = regular_of.find(c.recipe); stance != regular_of.end()) c.regular = stance->second;
+    };
 
     std::unordered_set<std::string> seen;
     for (const auto& spot : spatial.spots) {
@@ -277,39 +312,7 @@ RetailNpcs build_retail_npcs(const assets::ChallengeDb& db, const RetailCatalogS
                     out.characters.push_back(std::move(c));
                     continue;
                 }
-                c.entity = text_field(entity, attrib_hash64("Name"));
-                if (c.entity.empty()) c.entity = names.of(entity);
-                if (const auto anim = reference(chain_field(entity, kEntityAnimation), attrib_hash64("livingworld_entity_animation"))) {
-                    const Ref animation = find_record(db, anim->class_key, anim->key, entity.vault);
-                    c.anim_set = names.of(animation, kAnimSets);
-                    if (const auto* idles = chain_field(animation, attrib_hash64("IdleBasicCyc"))) {
-                        const auto add = [&](Bytes attributes) {
-                            if (attributes.size() >= 4)
-                                if (const auto pointer = be32(attributes, 0)) c.idle_clips.push_back(idles->heap_string(pointer));
-                        };
-                        if (idles->array)
-                            for (const auto& element : idles->array->items) add(element);
-                        else
-                            add(idles->raw);
-                    }
-                }
-                if (c.anim_set.empty()) c.anim_set = "-";
-                if (const auto model_ref = reference(chain_field(entity, kEntityModel), attrib_hash64("livingworld_models"))) {
-                    if (const Ref model = find_record(db, model_ref->class_key, model_ref->key, entity.vault)) {
-                        c.recipe = text_field(model, kModelRecipe);
-                        const std::string marquee_name = c.entity + "_marquee";
-                        const std::array<std::string_view, 3> model_names{c.entity, c.recipe, marquee_name};
-                        c.model = names.of(model, model_names);
-                        // RECOVERED: the category is the model's own or its parents' (class inheritance; every marquee model
-                        // inherits 1 from livingworld_models `marquee`). export_signup_characters.py walks parents by key across
-                        // classes (INFERRED there) and so lands on `default`'s 5 for most of them.
-                        if (const auto* category = chain_field(model, kModelCategory); category && category->raw.size() >= 4)
-                            c.model_category = be32(category->raw, 0);
-                    } else {
-                        out.warnings.push_back(spot.id + "/" + std::to_string(c.index) + ": " + c.entity + "'s livingworld_models record does not resolve");
-                    }
-                }
-                if (const auto stance = regular_of.find(c.recipe); stance != regular_of.end()) c.regular = stance->second;
+                describe(c, entity);
                 out.characters.push_back(std::move(c));
             }
         }
@@ -365,6 +368,19 @@ RetailNpcs build_retail_npcs(const assets::ChallengeDb& db, const RetailCatalogS
         for (std::size_t k = 0; k < 16; ++k) row.matrix[k] = static_cast<float>(locator.matrix[k]);
         out.indicators.push_back(std::move(row));
     }
+    // ---- the only world script in a district's own stream (DIST_SkateSchool): Coach Frank stands at this locator while no challenge
+    // runs (skate_school/onload, /oncommand_shutdownmainactivity: 828A8610; gone with /oncommand_startmainactivity: 828A85D8)
+    if (const auto found = locators_by_name.find("tut_sksc_coach_frank"); found != locators_by_name.end())
+        if (const Ref entity = find_record(db, kClassEntities, attrib_hash64("skate_coach"), {})) {
+            const auto& l = spatial.locators[found->second.front()];
+            SpawnCharacter c;
+            c.district = l.district;
+            c.locator = l.name;
+            c.located = c.unique = true;
+            for (std::size_t k = 0; k < 16; ++k) c.matrix[k] = static_cast<float>(l.matrix[k]);
+            describe(c, entity);
+            out.characters.push_back(std::move(c));
+        }
     std::stable_sort(out.leaders.begin(), out.leaders.end(),
                      [](const SpawnCharacter& a, const SpawnCharacter& b) { return std::tie(a.challenge, a.index) < std::tie(b.challenge, b.index); });
     return out;

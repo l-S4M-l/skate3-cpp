@@ -48,7 +48,7 @@ namespace skate3::challenge {
 
 // One tGlobalSpawnCharacterInfo record of a challenge (a row of signup-characters.tsv when `located`).
 struct SpawnCharacter {
-    std::string challenge;            // the challenge id
+    std::string challenge;            // the challenge id; "" for Coach Frank in Skate School, who stands there between the challenges
     std::uint32_t index{};            // element of the challenge's record array
     std::string entity;               // livingworld_entities Name (giovanni_reda, drehobl, skate_ambassador_otl ...)
     std::uint32_t on_start_type{};    // 0 Remove, 1 Keep, 2 AlternateLocation
