@@ -117,6 +117,16 @@ At most 4 rows (`GetDisplayedObjectives` 0x82C6D5E8: authored order, `DisplayInH
 state (Disabled 4, Enabled 2, Active 3, Complete 1, Failed 0). A row whose state changed gets movie state `4 + row` (animation and
 sound), then the movie gets 3 (every row's text), or 100 (everything from the start) after a reset.
 
+## Guide lines (`VisualIndicators` of a goal)
+
+`SetObjectiveStatus` 0x82C73FC8 puts a goal's lines up when it becomes Enabled or Active and takes them away in every other state. A goal has
+lines at all only when its group was made with them: argument 5 of `MakeObjectivesFromGroup` (0x82C60CC0 -> `AddObjective` 0x82C6D070 ->
+byte +3977 of the goal), true by default; every other native passes true. `objectives_shared`, `photo_skate2` and `hom_challenge` pass false
+for the group that is not on the card (the Kill It goals of a first play, the Own It goals when it is played again to kill it: 43 challenges
+have lines in both). So a film or a lesson with steps (`ObjectiveFlow`) shows the lines of the step that is due, not of all of them. The
+challenge's hulls are always loaded by then (`IsChallengeAcceptOperationDone` 0x82DD5920). `VisualIndicatorMode` Manual (dominations alone)
+leaves them to `VisualIndicators.SetObjectiveVisualIndicator` 0x82D508B0: not in the port.
+
 ## Volumes
 
 `ObjectiveTrigger.IsInVolume(id, label)` looks at the id alone. An id without a trigger record is a volume nobody is ever in

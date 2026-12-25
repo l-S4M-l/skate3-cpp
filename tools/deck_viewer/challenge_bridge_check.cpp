@@ -399,22 +399,39 @@ int main(int argc, char** argv) try {
         const bool goals = race && spot && hides && follow && smack && lesson_goals;
         std::cout << "GOALS on the sign-up poster: " << (goals ? "ok" : "WRONG") << std::endl;
         // A finished challenge from the Challenge Map again: to own it the card has the Own It goals, to kill it the Kill It goals.
-        const auto card = [&](int replay) -> std::size_t {
-            viewer::host::MissionHost host(catalog, std::filesystem::path{}, film->id, film->district, true, false);
+        // A goal's guide lines are up while it is live: those of the goals on the card, of a film with steps the step's alone.
+        using Goals = std::set<std::string>;
+        const auto card = [&](const missions::Mission* m, int replay, int finished = 0) {
+            std::pair<std::size_t, Goals> out{99, {}};
+            if (!m || !m->start) return out;
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
-            host.map_signup(film->id, replay);
+            host.map_signup(m->id, replay);
             host.accept_selected();
             viewer::host::GameplayTelemetry telemetry;
             telemetry.on_ground = true;
             for (int frame = 1; frame <= 1800 && bridge.state() != "challenge_running"; ++frame) {
                 telemetry.tick = static_cast<std::uint64_t>(frame);
-                host.step({(*film->start)[12], (*film->start)[13], (*film->start)[14]}, telemetry.tick, &telemetry);
+                host.step({(*m->start)[12], (*m->start)[13], (*m->start)[14]}, telemetry.tick, &telemetry);
                 bridge.advance(1.f / 60.f);
             }
-            return bridge.state() == "challenge_running" ? host.card_group() : 99;
+            if (bridge.state() != "challenge_running") return out;
+            while (finished-- > 0) host.objective_runtime()->force_next();
+            out.first = host.card_group();
+            for (const auto& guide : m->spline_indicators)
+                if (host.guides_up(guide.objective)) out.second.insert(m->objectives[guide.objective].name);
+            return out;
         };
-        const bool replays = call && card(0) == 0 && card(1) == 1;
+        const auto to_own = card(film, 0), to_kill = card(film, 1);
+        const bool replays = to_own.first == 0 && to_kill.first == 1;
         std::cout << "OWN IT or KILL IT again: " << (replays ? "ok" : "WRONG") << std::endl;
+        const auto* moving = catalog.find("film_univ_09");
+        const std::vector<Goals> glowing{to_own.second, to_kill.second, card(moving, -1).second, card(moving, -1, 1).second, card(moving, -1, 3).second};
+        const bool guided = glowing == std::vector<Goals>{{"film_univ_01_1", "film_univ_01_2", "film_univ_01_3", "film_univ_01_4", "film_univ_01_4b"},
+                                                          {"film_univ_01_6", "film_univ_01_7", "film_univ_01_8", "film_univ_01_9", "film_univ_01_9b"}, {}, {"tut_univ_01_0"}, {"tut_univ_01_1"}};
+        for (std::size_t i = 0; !guided && i < glowing.size(); ++i)
+            for (const auto& goal : glowing[i]) std::cout << "guide lines, case " << i << ": " << goal << '\n';
+        std::cout << "GUIDE LINES of the live goals: " << (guided ? "ok" : "WRONG") << std::endl;
         // A film that wants different tricks lists the ones that counted, and the trick display's lines about big airs are off meanwhile.
         const auto counted = [&]() -> std::vector<std::string> {
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, film->id, film->district, true, false);
@@ -447,7 +464,8 @@ int main(int argc, char** argv) try {
             for (int frame = 1; frame <= 120; ++frame) { bridge.advance(1.f / 60.f); times += bridge.take_reset_scoring(); }
             return times;
         };
-        std::cout << "OWN THE SPOT starts with a clean line: " << (drops("ots_univ_01") == 1 && drops("film_univ_01") == 0 ? "ok" : "WRONG") << std::endl;
+        const bool clean = drops("ots_univ_01") == 1 && drops("film_univ_01") == 0;
+        std::cout << "OWN THE SPOT starts with a clean line: " << (clean ? "ok" : "WRONG") << std::endl;
         // A 1-Up: whoever does not beat the score to beat gets a letter.
         const auto letter = [&] {
             const auto* m = catalog.find("1up_sksc_01");
@@ -460,8 +478,9 @@ int main(int argc, char** argv) try {
             }
             return false;
         };
-        std::cout << "LETTERS of a 1-Up: " << (letter() ? "ok" : "WRONG") << std::endl;
-        std::cout << "TRICKS a film has counted: " << (call && counted() == std::vector<std::string>{"boardslide"} ? "ok" : "WRONG") << std::endl;
+        const bool spelled = letter(), listed = call && counted() == std::vector<std::string>{"boardslide"};
+        std::cout << "LETTERS of a 1-Up: " << (spelled ? "ok" : "WRONG") << std::endl;
+        std::cout << "TRICKS a film has counted: " << (listed ? "ok" : "WRONG") << std::endl;
         // Signing up: what is said at the poster, on accepting and on declining it; an Own the Spot starts at once; where two challenges have
         // their sign-up the player is asked which; and over a running challenge (a Retry) D-pad up signs up for nothing.
         using Line = std::pair<int, int>;
@@ -566,7 +585,7 @@ int main(int argc, char** argv) try {
                     std::cout << '\n';
                 }
         std::cout << "CHALLENGE MAP's lists: " << (ordered && grouped ? "ok" : ordered ? "WRONG (their rows)" : "WRONG (their order)") << std::endl;
-        return ok && queue && scenes && grain && call && goals && replays && lines_said && ups && sides && first_signups && ordered && grouped ? 0 : 1;
+        return ok && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

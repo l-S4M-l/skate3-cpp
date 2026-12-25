@@ -446,9 +446,9 @@ public:
     // or the leader's arrival until the challenge has its result (the graph's win / loss; INFERRED: retail's challenge asset group, which holds
     // the indicator, goes with the challenge's end), and never after the challenge ended.
     bool finish_arrow_shown()const{return runtime_&&!result_in_&&(leader_end_volume_reached_||endpoint_event_);}
-    bool follow_active()const{return runtime_!=nullptr;}
-    // An objective of the running challenge already latched complete (its spline indicator stops glowing).
-    bool objective_latched(std::size_t index)const{if(!runtime_)return true;const auto& o=runtime_->mission().objectives;return index>=o.size()||latched_.contains(o[index].name);} // a challenge is running (its endpoint indicator is up)
+    bool follow_active()const{return runtime_!=nullptr;} // a challenge is running (its endpoint indicator is up)
+    // The guide lines (VisualIndicators) of one of the running challenge's goals are up.
+    bool guides_up(std::size_t objective)const{return runtime_&&runtime_->guides_up(objective);}
     bool leader_inside_end_volume(const missions::Point& position)const{
         const auto* mission=active_mission();if(!mission||!mission->follow_end_volume_id)return false;
         for(const auto& volume:mission->volumes)if(volume.id==*mission->follow_end_volume_id)return volume.contains(position);

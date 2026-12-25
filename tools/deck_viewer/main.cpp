@@ -14237,11 +14237,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     }
                     // ==== missions ==== S3MIS016 objective spline VisualIndicators (the glowing grind spline of
                     // film_univ_05): the same retail ribbon_spline data and strip as the FTL endpoint, drawn while the
-                    // objective is open. HOST: the SplineIndicator draw path (827B1B70) is not ported; style = trail.
+                    // objective is live (82C73FC8). HOST: the SplineIndicator draw path (827B1B70) is not ported; style = trail.
                     if(mission_host->follow_active()&&options.game_big_dir){
                         static std::map<std::uint64_t,std::optional<std::vector<viewer::IndicatorCubic>>> spline_cache;
                         const auto& md=mission_host->definition();
-                        {static std::string logged;if(logged!=md.id){logged=md.id;std::cout<<"MISSION_INDICATOR "<<md.id<<" has "<<md.spline_indicators.size()<<" spline indicators:";for(const auto& v:md.spline_indicators)std::cout<<" [obj "<<v.objective<<" src "<<v.source<<" latched "<<mission_host->objective_latched(v.objective)<<"]";std::cout<<std::endl;}}
+                        {static std::string logged;if(logged!=md.id){logged=md.id;std::cout<<"MISSION_INDICATOR "<<md.id<<" has "<<md.spline_indicators.size()<<" spline indicators:";for(const auto& v:md.spline_indicators)std::cout<<" [obj "<<v.objective<<" src "<<v.source<<(mission_host->guides_up(v.objective)?" up]":"]");std::cout<<std::endl;}}
                         for(const auto& vi:md.spline_indicators){
                             if(vi.objective==missions::Mission::kChallengeIndicator){ // ==== career story ==== the challenge's own: while its graph has them up
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -14258,7 +14258,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 continue;
 #endif
                             }else
-                            if(mission_host->objective_latched(vi.objective))continue;
+                            if(!mission_host->guides_up(vi.objective))continue;
                             if(md.endpoint_indicator&&md.endpoint_indicator->spline_guid==vi.spline_guid)continue; // drawn above
                             auto found=spline_cache.find(vi.spline_guid);
                             if(found==spline_cache.end()){

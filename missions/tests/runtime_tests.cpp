@@ -243,6 +243,7 @@ int main(int argc, char** argv){try{
         m.objectives.back().activation_events.push_back({20,"","ID_ACTIVATE_B"});
         m.owned_objectives={0,1};
         ObjectiveRuntime r(m);require(r.status(0)==ObjectiveStatus::active&&r.status(1)==ObjectiveStatus::disabled,"flow 1 activated more than one objective");
+        require(r.guides_up(0)&&!r.guides_up(1)&&!r.guides_up(2),"guide lines of a goal whose turn it is not");
         auto f=known();bool dropper=false,grab=false;
         f.host=[&](std::string_view api,const std::vector<NativeValue>&)->std::optional<NativeValue>{
             if(api=="ObjectDropper.IsInDropper")return NativeValue{dropper};if(api=="DMOs.IsGrabbingDMO")return NativeValue{grab};return std::nullopt;};
@@ -250,10 +251,12 @@ int main(int argc, char** argv){try{
         require(ev.size()==1&&ev[0].source=="h2"&&ev[0].events[0].type==21,"hint order / first-true rule broken");
         dropper=true;r.update(f); // h1 fires (sets vars.hint) before the completion predicate (hints_first): a completes this tick
         require(r.status(0)==ObjectiveStatus::complete&&r.status(1)==ObjectiveStatus::active,"hint vars not shared or flow not advanced");
+        require(!r.guides_up(0)&&r.guides_up(1),"the guide lines did not go on to the next goal");
         ev=only(r.take_events(),Kind::presentation);require(ev.size()==2&&ev[0].events[0].arg2=="ID_HINT_ONE"&&ev[1].events[0].arg2=="ID_ACTIVATE_B","presentation events lost");
         require(!r.group_complete(),"group complete early");grab=true;r.update(f);require(r.group_complete(),"table vars / host native failed");
         f.host=nullptr;ObjectiveRuntime missing(m);missing.update(f);require(missing.status(0)==ObjectiveStatus::active,"missing host native guessed");
         ObjectiveRuntime forced(m);require(forced.force_next()&&forced.status(1)==ObjectiveStatus::active&&forced.force_next()&&forced.group_complete()&&!forced.force_next(),"force_next broken");
+        forced.make_group(0,true,false);require(forced.status(0)==ObjectiveStatus::active&&!forced.guides_up(0),"a group made without guide lines has them");
     }
     { // FailureObjectives (EvaluateFailureObjectives 0x82C75490): the first true handler is reported, the ones with events of their own
       // first; the objective stays live, its graph decides

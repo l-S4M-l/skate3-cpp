@@ -268,7 +268,7 @@ struct Group {
     std::vector<std::uint32_t> members; // the Mission::objectives, authored order (a repeated goal has its own copy there)
     std::vector<Row> rows;              // the members, then the points objective
     std::uint32_t requirement{};
-    bool evaluate{true}, show_hints{true};
+    bool evaluate{true}, show_hints{true}, show_guides{true};
     const Tick* tick{};
     std::vector<std::size_t> newly; // what the last pass completed
     std::vector<Frame::Trick> sequence_tricks;
@@ -389,8 +389,9 @@ struct Group {
         for (auto& row : rows)
             if (row.status == ObjectiveStatus::active) forget(row, true);
     }
-    void make(bool hints) {
+    void make(bool hints, bool guides = true) {
         show_hints = hints;
+        show_guides = guides;
         evaluate = true;
         sequence_tricks.clear();
         events.clear();
@@ -965,8 +966,16 @@ void ObjectiveRuntime::close_groups() {
         for (auto& row : group->rows) row.status = ObjectiveStatus::disabled;
     }
 }
-void ObjectiveRuntime::make_group(std::size_t group, bool hints) {
-    if (auto* g = impl_->at(group)) g->make(hints);
+void ObjectiveRuntime::make_group(std::size_t group, bool hints, bool guides) {
+    if (auto* g = impl_->at(group)) g->make(hints, guides);
+}
+bool ObjectiveRuntime::guides_up(std::size_t objective) const {
+    if (objective >= impl_->definition.objectives.size()) return false;
+    return std::any_of(impl_->groups.begin(), impl_->groups.end(), [&](const auto& group) {
+        return group->show_guides && std::any_of(group->rows.begin(), group->rows.end(), [&](const Row& row) {
+            return row.objective == &impl_->definition.objectives[objective] && (row.status == ObjectiveStatus::active || row.status == ObjectiveStatus::enabled);
+        });
+    });
 }
 void ObjectiveRuntime::start_group(std::size_t group) {
     if (auto* g = impl_->at(group)) g->start();

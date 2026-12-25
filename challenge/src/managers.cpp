@@ -650,7 +650,7 @@ void Managers::bind_objectives() {
         activate(*group);
         return call.push(LightPointer{group});
     });
-    // Objectives.MakeObjectivesFromGroup(player = -1, index (1-based), attribName, displayMask = 0, flag5 = true, hints = true)
+    // Objectives.MakeObjectivesFromGroup(player = -1, index (1-based), attribName, displayMask = 0, guide lines = true, hints = true)
     // 0x82C60CC0: element `index` of the array `attribName` (ObjectivesOwned / ObjectivesKilledIt) references a
     // challenge_objectives_group whose Objectives are added; always a new group.
     runtime_.bind("Objectives", "MakeObjectivesFromGroup", [this, new_group, add_objectives, add_points](Call& call) {
@@ -668,7 +668,7 @@ void Managers::bind_objectives() {
             // The group's PointRequirement (the Owned / Kill It score target): INFERRED field name (research/CAREER_CHAIN.md 11).
             if (const auto* points = runtime_.db().field(record, assets::attrib_hash64("PointRequirement")); points && !points->array) add_points(*group, points->as_int32());
         }
-        if (group->runtime) group->runtime->make_group(group->runtime_group, call.boolean(6, true));
+        if (group->runtime) group->runtime->make_group(group->runtime_group, call.boolean(6, true), call.boolean(5, true));
         activate(*group);
         return call.push(LightPointer{group});
     });

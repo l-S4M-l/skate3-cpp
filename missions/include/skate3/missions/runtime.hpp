@@ -361,7 +361,8 @@ public:
     void set_group_status(std::size_t group, std::size_t index, ObjectiveStatus status);
     // The graph makes its groups itself: none is evaluated until it does.
     void close_groups();
-    void make_group(std::size_t group, bool hints);          // Objectives.MakeObjectives / MakeObjectivesFromGroup: a fresh group
+    void make_group(std::size_t group, bool hints, bool guides = true); // Objectives.MakeObjectives / MakeObjectivesFromGroup: a fresh group
+    bool guides_up(std::size_t objective) const;             // its VisualIndicators: it is Enabled or Active in a group made with them (0x82C73FC8)
     void start_group(std::size_t group);                     // Objectives.ActivateChallengeStartObjectives 0x82C61158
     void reset_group(std::size_t group, bool cumulative = true); // cChallengeObjectiveGroup::ResetObjectives 0x82C6F430
     void reset_objective(std::size_t group, std::size_t index, bool cumulative = true, bool status = true); // ResetObjective 0x82C6F4D0
