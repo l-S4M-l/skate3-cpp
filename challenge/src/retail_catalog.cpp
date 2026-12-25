@@ -564,6 +564,7 @@ struct MissionSpline {
 struct Locator {
     std::string district, name;
     Matrix matrix{};
+    std::optional<Matrix> slot; // spawn slot 0, where an arrival at this place stands
     bool rx2 = true;
 };
 struct ArenaDictEntry {
@@ -860,11 +861,12 @@ std::vector<Locator> parse_loc_xml(std::string_view xml, const std::string& dist
 std::vector<Locator> rx2_locators(Bytes arena, const std::string& district) {
     std::vector<Locator> out;
     if (!is_arena(arena)) return out;
-    arena_locations(arena, arena_dictionary(arena), [&](std::string name, const std::array<float, 16>& matrix, std::vector<std::array<float, 16>>) {
+    arena_locations(arena, arena_dictionary(arena), [&](std::string name, const std::array<float, 16>& matrix, std::vector<std::array<float, 16>> slots) {
         Locator l;
         l.district = district;
         l.name = std::move(name);
-        for (std::size_t i = 0; i < 16; ++i) l.matrix[i] = matrix[i];
+        std::copy(matrix.begin(), matrix.end(), l.matrix.begin());
+        if (!slots.empty()) std::copy(slots[0].begin(), slots[0].end(), l.slot.emplace().begin());
         out.push_back(std::move(l));
     });
     return out;
@@ -1680,7 +1682,9 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             exit.world = world;
             exit.stream = stream;
             exit.locator = locator;
-            exit.transform = to_floats(found->matrix);
+            // TU3 arrives on the exit's spawn slot (TeleportLocalToWorldLocation 82864628 -> GetSpawnLocation 82910EB0, slot = the local
+            // player's 0). The locator is the way back's own spot: the Skate School's four lie under the ground.
+            exit.transform = to_floats(found->slot ? *found->slot : found->matrix);
             exit.volume = volume;
             if (const auto title = model.field(g, k.title, scope); is_text(title)) exit.title_id = text_of(title);
             m.teleport = std::move(exit);

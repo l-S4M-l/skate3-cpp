@@ -24,6 +24,11 @@ int main(int argc, char** argv) try {
     options.dlc_bigs = packs;
     const auto catalog = challenge::build_retail_catalog(db, options);
     int failures = 0, races = 0;
+    // a walk-in teleport lands on its exit's spawn slot: by the exit's own point these four dropped the skater under the Skate School
+    for (const char* id : {"tele_sksc_01", "tele_sksc_02", "tele_sksc_03", "tele_sksc_04"}) {
+        const auto* lift = catalog.find(id);
+        if (!lift || !lift->teleport || lift->teleport->transform[13] < 0.f || lift->teleport->transform[12] > -20.f) { std::printf("FAIL %s does not lead back to the top\n", id); ++failures; }
+    }
     for (const char* id : {"race_dwtn_01", "race_dwtn_02", "race_dwtn_03", "race_indu_01", "race_indu_02", "race_indu_03",
                            "race_univ_01", "race_univ_02", "race_univ_03", "race_univ_04"}) {
         const auto* mission = catalog.find(id);

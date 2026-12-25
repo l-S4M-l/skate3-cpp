@@ -66,10 +66,10 @@ int main(){try{
         auto host=viewer::host::PauseMenuHost::load({});check(host->has_park_popup(),"The game's popup is unavailable");
         const auto wait=[&](int frames){for(int i=0;i<frames;++i)host->update_for_test(.016);};
         int told=-1;
-        host->show_park_popup("#Go in?",{"ID_COMMON_NO","ID_COMMON_YES"},1,[&](int option){told=option;},"#Door",assets::PopupWait{true,[&]{told=5;}});
+        host->show_park_popup("#Go in?",{"ID_COMMON_NO","ID_COMMON_YES"},0,[&](int option){told=option;},"#Door",assets::PopupWait{true,[&]{told=5;}});
         wait(90);check(host->active(),"A question did not come up in play");
         host->input(answered?assets::FeInput::select:assets::FeInput::back);wait(300);
-        check(told==(answered?1:5)&&!host->active(),"A question answered in play, or left with B, must go back to play");
+        check(told==(answered?0:5)&&!host->active(),"A question answered in play, or left with B, must go back to play");
     }
     { // Career pause menu: Free Play row -> skater picker (spawnskater) -> options -> back -> back
         auto host=viewer::host::PauseMenuHost::load({});host->toggle();for(int i=0;i<90;++i)host->update_for_test(.016);

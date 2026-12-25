@@ -1,9 +1,12 @@
-THE PAUSE MENU OPENED AFTER A TELEPORTER'S QUESTION (2026-12-25, branch `question-back-to-play` on top of main dc315445, with the Community
-  Edition's `old-city-doors`, where the hidden run of the doors showed it; not merged, not pushed)
+WALK-IN TELEPORTERS: THE RIGHT ARRIVAL SPOT, AND NO PAUSE MENU AFTER THE QUESTION (2026-12-25, branch `question-back-to-play` on top of main
+  dc315445, with the Community Edition's `old-city-doors`, where the hidden runs of the doors showed both; not merged, not pushed)
+- He arrived on the exit's own point, not on its spawn slot as in the game (research/WORLDS.md). The Skate School's four "Back to the top" points lie
+  10 to 20 m under the ground, so he fell out of the world; the other doors were 1.5 to 24 m off, back at the door he came from.
 - A question asked while skating (a walk-in teleporter's "Are you sure?", a career popup) opened as a page of the pause menu, so its answer left
   the pause menu open. `show_park_popup` notes that nothing was up and closes back to play (`pop_to_world`), as the game's own popups do.
-- Checked: ctest `freeskate_options_authored_ui` (a question in play on the game's real movies, answered and left with B).
-- NOT checked: in a running game (the Community Edition's same code was: Skate 3's School, PCU Training and Stadium doors).
+- Checked: Release build 0 warnings, ctest 254 / 254 (`race_routes_finish`: the School's four lead back to the top; `freeskate_options_authored_ui`: a
+  question in play on the game's real movies, answered and left with B).
+- NOT checked: in a running game (the Community Edition's same code was, hidden).
 
 MY PARKS LOCKED THE GAME AFTER A QUESTION (2026-12-24, branch `popup-over-menus` on top of main 6ed73f19, with the Community Edition's
   `reel-replays`, where a player got stuck in skate.Reel; merged into cpp main, not pushed, in no playtest or release)
