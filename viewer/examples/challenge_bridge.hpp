@@ -226,8 +226,13 @@ public:
     // ==== career story ==== SessionMarker.Disable / EnableSetSessionMarker and Disable / EnableUseSessionMarker (0x82D4E4E0 / 488,
     // 0x82D4E590 / 538, RECOVERED: the challenge teleport manager's per-activity overrides: while one is on the player can not set /
     // use a marker); SetSessionMarker (0x82D4E3D8: a marker at the player as he stands) and ClearSessionMarker (0x82D4E400).
-    bool marker_set_allowed() const { return !running_ || !marker_set_blocked_; }
-    bool marker_use_allowed() const { return !running_ || !marker_use_blocked_; }
+    // The challenge's own record comes first (8289BA10, 8289BAE0; research/CAREER_STORY.md section 64).
+    bool marker_set_allowed() const { return !running_ || (marker_rules_.set && !marker_set_blocked_); }
+    bool marker_use_allowed() const { return !running_ || (marker_rules_.use && !marker_use_blocked_ && (marker_rules_.use_in_bail || !host_.wiping())); }
+    // 82668BD8: the LB quick menu stays shut with the pause menu, under an OWNED / KILLED crest and while the 3-2-1-GO counts.
+    bool quick_menu_allowed() const {
+        return pause_menu_enabled() && !component_visible(kOwnedItHud) && !component_visible(kKilledItHud) && !(countdown() && countdown_seconds().value_or(0.f) > 0.f);
+    }
     bool take_marker_set() { return std::exchange(marker_set_request_, false); }
     // AI.RepositionAI(local player, ..., repositionMarker = true): the marker goes to the challenge start once the player stands there.
     bool take_marker_spawn() { return std::exchange(marker_spawn_request_, false); }
@@ -1195,6 +1200,7 @@ private:
     std::array<TeamRow, 2> team_rows_;
     std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
     bool marker_set_blocked_ = false, marker_use_blocked_ = false, marker_set_request_ = false, marker_clear_request_ = false; // SessionMarker.*
+    struct { bool set{}, use{}, use_in_bail{}, gone_at_the_end{}; } marker_rules_; // the running challenge's
     bool marker_spawn_request_ = false, marker_return_request_ = false, marker_on_arrival_ = false, player_moving_ = false;
     std::optional<PlayerMove> player_move_;
     std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
@@ -1942,7 +1948,7 @@ public:
 
 private:
     void start(const std::string& id) {
-        marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = marker_clear_request_ = false; // (the overrides are the activity's)
+        marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = false; // (the overrides are the activity's)
         indicator_groups_.clear();
         trigger_indicators_.clear();
         race_marks_.clear();
@@ -1966,12 +1972,15 @@ private:
         // Hash_0661A17AA0E5C774 (no name string in the data) puts it in every player's row byte +0x74, the scoring's
         // manuals_are_connectors; one that does not leaves it (true). Own the Spot sets false: a landed trick banks after its
         // landing even into a manual (missions/challenge_data.hpp ChallengeDatabase::manuals_are_connectors).
-        const auto flag = [&](std::uint64_t key, bool otherwise) {
-            const auto* v = activity_->records.global_data ? db_.field(activity_->records.global_data, key) : nullptr;
+        const auto flag = [&](std::uint64_t key, bool otherwise, bool local = false) {
+            const auto& record = local ? activity_->records.local_data : activity_->records.global_data;
+            const auto* v = record ? db_.field(record, key) : nullptr;
             return v && !v->array && !v->raw.empty() ? v->raw.front() != 0 : otherwise;
         };
         challenge_manuals_connect_ = flag(0x0661A17AA0E5C774ull, true);
         manuals_connect_.clear();
+        marker_rules_ = {flag(assets::attrib_hash64("AllowSessionMarkersToBeSet"), false, true), flag(0x91506D129D7148B7ull, false, true),
+                         flag(0xDD99F44939E70AF9ull, false, true), flag(0x533BAABDFE3B8A70ull, false, true)};
         finished_.reset();
         accumulator_ = 0.f;
         pinned_.clear();
@@ -2041,6 +2050,7 @@ private:
 
     void stop() {
         trick_types_.fill(true); // ==== contests ==== the activity's end: every type scores again (82D5B5C8)
+        if (std::exchange(marker_rules_, {}).gone_at_the_end) marker_clear_request_ = true; // CompleteChallenge 82D573D8
         running_ = false;
         if (std::exchange(goofy_vs_regular_, false)) side_mates = draw_side_mates();
         release();

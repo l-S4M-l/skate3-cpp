@@ -11954,6 +11954,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 marker_teleport_fired_at.reset();
                 if(marker_return&&respawn&&wipeout&&graph&&lab.skater())send_marker_teleport();
             }
+            bool can_place=true;
 #if defined(SKATE3_HAS_CHALLENGE)
             bool spawn_mark=false; // ==== career story ==== the challenge start as the marker (AI.RepositionAI repositionMarker)
             const bool graph_runs=challenge_bridge&&challenge_bridge->running();
@@ -11965,10 +11966,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 static int spawn_mark_wait=0; // marker steps to go (the accept's respawn restarts the tick count, so steps, not ticks)
                 if(challenge_bridge->take_marker_spawn()){spawn_mark_wait=3;std::cout<<"MARKER the challenge start asked for (AI.RepositionAI repositionMarker) at tick "<<lab.ticks()<<std::endl;}
                 if(spawn_mark_wait>0&&--spawn_mark_wait==0)spawn_mark=true;
-                if(set&&!spawn_mark&&!challenge_bridge->marker_set_allowed()){set=false;static std::uint64_t told=0;if(told!=lab.ticks()/600){told=lab.ticks()/600;std::cout<<"MARKER set refused: the challenge disables it (DisableSetSessionMarker)"<<std::endl;}}
+                if(set&&!challenge_bridge->marker_set_allowed()){can_place=false;std::cout<<"MARKER set refused by the challenge"<<std::endl;}
                 if(use&&!challenge_bridge->marker_use_allowed())use=false;
-                if(challenge_bridge->take_marker_clear()){session_marker.clear();std::cout<<"MARKER cleared by the challenge (ClearSessionMarker)"<<std::endl;}
-                if(challenge_bridge->take_marker_set()){set=true;std::cout<<"MARKER set by the challenge (SetSessionMarker)"<<std::endl;}
+                if(challenge_bridge->take_marker_set()){set=can_place=true;std::cout<<"MARKER set by the challenge (SetSessionMarker)"<<std::endl;}
             }
 #endif
             const bool off_board=rf::state_category(state)==500u;
@@ -11981,8 +11981,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // Wipeout300 Fill's copy of wipeoutState+569, set by ShouldTeleport 82D3E980 with the 0.5 s fade-out timer). A bail
             // still flailing / sliding may return; once it has settled into its auto respawn it may not (RECOVERED).
             const bool safe=spawn_mark||(state!=PS::Teleporting&&!wipeout_teleport_pending&&!(publication.state_59&&wipeout_reset_armed_604));
-            if(spawn_mark){set=true;use=false;} // force 1 (PlayerUI::ReceiveSetSessionMarkerMsg 0x82899E08): no refusal
-            const auto r=session_marker.tick(set,use,here,safe);
+            if(spawn_mark){set=can_place=true;use=false;} // force 1 (PlayerUI::ReceiveSetSessionMarkerMsg 0x82899E08): no refusal
+            const auto r=session_marker.tick(set,use,here,safe,can_place);
             if(menu){ // UpdateSessionMarker 82898FC8 -> GlobalFEPlaySound: fe cellphone_place_marker / cellphone_marker_error / cellphone_goto_marker
                 using E=viewer::marker::SessionMarker::Event;
                 if(r.event==E::placed)menu->queue_fe_sound(0xB91C828Fu);
@@ -12053,6 +12053,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                      <<" (Actor::Teleport -> Teleporting 702 -> "<<(on_board?"100":"500")<<")\n";
             return true;
         };
+        // cMsgSetSessionMarker: a marker the game puts at a place itself (force 1: never refused; on the board).
+        const auto mark_at=[&](const std::array<float,16>& at){
+            viewer::marker::Mark m=rf::kIdentity;for(unsigned c=0;c<4;++c)m[c]={at[4*c],at[4*c+1],at[4*c+2],c==3?1.f:0.f};
+            (void)session_marker.tick(true,false,m,true);marker_return=MarkerReturn{m,graph?graph->natural_checkpoint_stance():0u,true};
+            return m;};
         // The spot the local skater is on, for what puts him back there: the deck's pose; on foot his own (the board hangs from his hand); once
         // a fall has thrown him off it, the ground under him (past 30 m the board is hidden 1000 m above him, local_skater: Edit Skater's way
         // back came out in the sky).
@@ -12097,6 +12102,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             marker_return=MarkerReturn{k.mark,k.stance,k.on_board};
             std::cout<<"MARKER kept from the last run of this map at "<<k.mark[3][0]<<','<<k.mark[3][1]<<','<<k.mark[3][2]<<(k.on_board?" on board":" off board")<<'\n';
         }
+        if(arrival_teleport)(void)mark_at(*arrival_teleport); // (82649958, PlayerUI::ResetPlayer 8289A5E8: the marker is where the player arrives)
         if(marker_preset){ // --marker-preset: an off-board mark as SetSessionMarker stores it (HOST test placement for recorded marker returns)
             const auto& p=*marker_preset;const float a=p[3]*0.017453292519943295f,sn=std::sin(a),cs=std::cos(a);
             viewer::marker::Mark m=rf::kIdentity;m[0]={cs,0.f,-sn,0.f};m[2]={sn,0.f,cs,0.f};m[3]={p[0],p[1],p[2],1.f}; // Ri, Up, At, translation
@@ -14081,6 +14087,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // (its clock is the simulation's, also in slow motion; real time only while the simulation is held)
                     if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f,
                         found_slot>=0&&frame_pads[static_cast<std::size_t>(found_slot)]?pad_telemetry(*frame_pads[static_cast<std::size_t>(found_slot)]):viewer::host::GameplayTelemetry::Pad{});
+                    if(challenge_bridge->take_marker_clear()){session_marker.clear();marker_props.clear();std::cout<<"MARKER cleared by the challenge (cMsgClearSessionMarker)"<<std::endl;}
                     if(menu)for(const auto& sound:challenge_bridge->take_ui_sounds())menu->queue_fe_sound(static_cast<std::uint32_t>(assets::attrib_hash64(sound)>>32)); // 8257C490 -> PlayMenuSound
                     if(menu)for(const auto meter:challenge_bridge->take_meters())menu->show_meter(meter);
                     if(const auto move=challenge_bridge->take_player_move()){ // AI.RepositionAI of the player
@@ -15572,8 +15579,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             std::cout<<"MISSION_MAP loading "<<district<<" destination="<<request<<'\n';break;
                         }else{
                             const auto p=mission_host->teleport_to(request);spawn={p[0],p[1],p[2]};
-                            if(const auto m=mission_host->take_teleport_matrix();!m||!location_teleport(*m))
-                                teleport_here(m?std::optional<float>(viewer::host::MissionHost::locator_yaw(*m)):std::nullopt);
+                            const auto m=mission_host->take_teleport_matrix();
+                            if(!m||!location_teleport(*m))teleport_here(m?std::optional<float>(viewer::host::MissionHost::locator_yaw(*m)):std::nullopt);
+                            if(m)(void)mark_at(*m); // (82649958)
                             if(menu->active())menu->toggle(); // (the test hook above asks without the map)
                             if(signup){mission_host->map_signup(request,replay);if(starts)mission_host->accept_selected();}
                         }
@@ -15782,9 +15790,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const bool test_place=marker_test&&tick_now>=marker_test->first&&tick_now<marker_test->first+30;
                 const bool test_use=marker_test&&tick_now>=marker_test->second&&tick_now<marker_test->second+120;
                 const bool lb=!menu_open&&!(menu&&menu->result_or_reward_active())&&((marker_buttons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0||test_place||test_use);
-                bool phone=lb; // the quick menu and its rows, which go with the pause menu (825EBFF8); the marker has switches of its own
+                bool phone=lb; // the quick menu and its rows; the marker has switches of its own
 #if defined(SKATE3_HAS_CHALLENGE)
-                if(challenge_bridge&&!challenge_bridge->pause_menu_enabled())phone=false;
+                if(challenge_bridge&&!challenge_bridge->quick_menu_allowed())phone=false;
 #endif
                 const bool down=(marker_buttons&XINPUT_GAMEPAD_DPAD_DOWN)!=0||test_place;
                 const bool up=(marker_buttons&XINPUT_GAMEPAD_DPAD_UP)!=0||test_use;
@@ -16061,8 +16069,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(menu){
                     auto& model=menu->phone_list_model();
                     if(auto* quick=menu->phone_list_screen()){
-                        const bool can_use=session_marker.mark().has_value();
-                        if(model.can_use_marker!=can_use){model.can_use_marker=can_use;quick->refresh();}
+                        bool can_use=session_marker.mark().has_value(),can_place=true;
+#if defined(SKATE3_HAS_CHALLENGE)
+                        if(challenge_bridge){can_use=can_use&&challenge_bridge->marker_use_allowed();can_place=challenge_bridge->marker_set_allowed();}
+#endif
+                        if(model.can_use_marker!=can_use||model.can_place_marker!=can_place){model.can_use_marker=can_use;model.can_place_marker=can_place;quick->refresh();}
                         // ==== LB quick menu ==== the music rows (GetPhoneListCanShowMusicOption 826611A8): Restart Song / Next Track
                         const bool music_rows=music_system&&music_system->quick_menu_music_available(menu->game_settings().music_volume);
                         if(model.music!=music_rows){model.music=music_rows;quick->refresh();std::cout<<"QUICK_MENU music rows "<<(music_rows?"on":"off")<<'\n';}
@@ -16890,10 +16901,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     viewer.set_ribbon_splines({});
                     viewer.set_park_gizmo({});       // and the axis gizmo (0x8277F838's gate, mailbox +40, ends with G.Leave)
                     viewer.set_park_labels({});      // and the ribbon labels (0x82869488, drawn inside the same gate)
-                    viewer::marker::Mark m=rf::kIdentity;for(unsigned c=0;c<4;++c)m[c]={marker[4*c],marker[4*c+1],marker[4*c+2],c==3?1.f:0.f};
-                    (void)session_marker.tick(true,false,m,true); // cMsgSetSessionMarker (force: VerifyPosition skipped)
-                    const auto foot=graph?graph->natural_checkpoint_stance():0u; // the new Actor's own stance: nothing asks him for another
-                    marker_return=MarkerReturn{m,foot,true};
+                    const auto m=mark_at(marker);
+                    const auto foot=marker_return->stance; // the new Actor's own stance: nothing asks him for another
                     // E.OnLeave 825C8278 (entry_exit.md 3.6, RECOVERED): cMsgSpawnPlayerAtPosition 0x04AE9407 with E+624 -> PlayerUI 82899730 ->
                     // SkaterManager::OnCommand 82597A70 case 3: AdjustSpawnPosition 82598428 (0.75 m up, 500 m down, hit + 0.15 m), SpawnPlayer
                     // 82598748: a new skater ON BOARD, state 100, no SpawnFootForwardStance (his natural stance). HOST: through the respawn reply.

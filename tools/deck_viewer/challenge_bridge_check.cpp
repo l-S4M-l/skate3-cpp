@@ -668,28 +668,44 @@ int main(int argc, char** argv) try {
         for (const auto& m : catalog.missions)
             if (m.skaters_on_map != (m.challenge_type == 19 || m.challenge_type == 23)) { std::cout << m.id << ": other skaters on the minimap\n"; dials = false; }
         std::cout << "MINIMAP: " << (dials ? "ok" : "WRONG") << " (" << around.size() << " icons in University)" << std::endl;
-        // The pause menu is off while a challenge sets up and fades, and there with the HUD where the player skates, in every kind of graph.
+        // The pause menu is off while a challenge sets up and fades, and there with the HUD where the player skates, in every kind of graph. There the
+        // session marker follows the challenge's record, and at the end it goes or stays.
+        struct Play { const char* state; bool set, use, use_in_bail, gone_at_the_end; };
         bool pausing = true;
-        for (const auto& [challenge, state] : std::map<std::string, std::string>{{"film_univ_01", "challenge_running"}, {"photo_univ_08", "challenge_running"}, {"ftl_univ_02", "challenge_running"},
-                                                                                 {"tut_sksc_01", "challenge_running"}, {"ots_univ_01", "challenge_running"}, {"street_univ_01", "run_round"},
-                                                                                 {"race_univ_01", "run_heat"}, {"hom_univ_02_sp", "run_challenge"}, {"1up_dwtn_01", "perform_run"}}) {
+        for (const auto& [challenge, play] : std::map<std::string, Play>{
+                 {"film_univ_01", {"challenge_running", true, true, false, false}}, {"photo_univ_08", {"challenge_running", true, true, true, true}},
+                 {"ftl_univ_02", {"challenge_running", false, false, false, true}}, {"tut_sksc_01", {"challenge_running", false, false, false, false}},
+                 {"tut_sksc_04", {"challenge_running", true, false, false, false}}, /* its first goal locks the use until one is set */ {"ots_univ_01", {"challenge_running", true, true, true, true}},
+                 {"street_univ_01", {"run_round", true, true, true, true}}, {"race_univ_01", {"run_heat", false, false, false, true}},
+                 {"hom_univ_02_sp", {"run_challenge", true, true, true, true}}, {"1up_dwtn_01", {"perform_run", false, false, false, true}}}) {
             const auto* m = catalog.find(challenge);
             if (!m) { pausing = false; continue; }
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
             host.restart(m->id);
-            int off = 0, open = 0;
+            int off = 0, open = 0, too_soon = 0;
             for (int frame = 0; frame < 3600 && open < 60; ++frame) {
                 bridge.advance(1.f / 60.f);
                 if (bridge.take_player_move()) bridge.player_arrived();
                 off += !bridge.pause_menu_enabled();
-                open = bridge.state() == state && bridge.pause_menu_enabled() && !bridge.hud_hidden() ? open + 1 : 0;
+                too_soon += bridge.countdown() && bridge.countdown_seconds().value_or(0.f) > 0.f && bridge.quick_menu_allowed();
+                open = bridge.state() == play.state && bridge.pause_menu_enabled() && !bridge.hud_hidden() ? open + 1 : 0;
             }
-            if (open == 60 && off) continue;
-            std::cout << "PAUSE MENU " << challenge << ": off for " << off << " ticks, state " << bridge.state() << (bridge.pause_menu_enabled() ? "" : ", still off") << (bridge.hud_hidden() ? ", no HUD" : "") << '\n';
+            const bool set = bridge.marker_set_allowed(), use = bridge.marker_use_allowed(), phone = bridge.quick_menu_allowed();
+            viewer::host::GameplayTelemetry bail;
+            bail.wiping_out = true;
+            host.step({}, 1, &bail);
+            const bool use_in_bail = bridge.marker_use_allowed();
+            (void)bridge.take_marker_clear();
+            bridge.quit();
+            for (int frame = 0; frame < 600 && bridge.running(); ++frame) bridge.advance(1.f / 60.f);
+            const bool gone = bridge.take_marker_clear();
+            if (open == 60 && off && phone && !too_soon && set == play.set && use == play.use && use_in_bail == play.use_in_bail && gone == play.gone_at_the_end) continue;
+            std::cout << "PAUSE MENU " << challenge << ": off for " << off << " ticks, state " << bridge.state() << ", quick menu " << phone << ", in the countdown " << too_soon
+                      << "; marker set " << set << " use " << use << " in a bail " << use_in_bail << " gone at the end " << gone << (bridge.running() ? ", still running" : "") << '\n';
             pausing = false;
         }
-        std::cout << "PAUSE MENU and HUD during a fade: " << (pausing ? "ok" : "WRONG") << std::endl;
+        std::cout << "PAUSE MENU, HUD and MARKER of a challenge: " << (pausing ? "ok" : "WRONG") << std::endl;
         return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing ? 0 : 1;
     }
     if (id == "--all") {

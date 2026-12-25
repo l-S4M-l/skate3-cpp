@@ -2298,3 +2298,22 @@ HOST: the middle is the board's place, the original takes the drawn skater's hip
 
 Port: `Mission::teammate`, main.cpp `skate_as`, `MissionHost::populate_map`. HOST: a load of the same place each way (as Resume Career's), the
 way back before the story goes on.
+
+## 64. The session marker and the LB quick menu in a challenge (2026-12-25, story audit)
+
+RECOVERED (SessionMarker::Update 8289B358 every tick, PlayerUI::UpdateSessionMarker 82898FC8; the keys are `challenge_local_data`'s, inherited, a
+missing one counts as false):
+
+* Setting. 8289BA10: `AllowSessionMarkersToBeSet` of the running challenge, and no `DisableSetSessionMarker` of its graph or its events. False
+  for the 1-Ups, races, follow challenges, dominations, film_indu_01..06, six Hall of Meats and every Skate School lesson but 04 and 07. The
+  refusal has a sound (B602918C), the same as in free roam.
+* Using. 8289BAE0: 91506D129D7148B7 (false for the 1-Ups, races, follow challenges, dominations and those lessons), no graph override, and
+  DD99F44939E70AF9 or no wipeout: in the films nobody gets out of a bail by the marker. A refused use is silent.
+* The end. CompleteChallenge 82D573D8, finished or left: with 533BAABDFE3B8A70 (false for films, lessons, gotos and the park challenges) the
+  marker is gone, by the message of `SessionMarker.ClearSessionMarker`. It empties the replay buffer as well; HOST: the port keeps it, so the
+  finished run can still be opened in the replay editor.
+* The Challenge Map's teleport and "Sign up" (82649958) put a new marker where the player arrives.
+* The LB quick menu (82668BD8; input gate 825EBFF8, the byte of section 49): shut under the OWNED / KILLED crest, while the 3-2-1-GO has time left,
+  while a sign-up is answered, and whenever the pause menu is off. Its two marker rows go grey with the rules above (82667F90).
+
+Port: `ChallengeBridge::marker_set_allowed / marker_use_allowed / quick_menu_allowed`, main.cpp `marker_step`, `mark_at`.
