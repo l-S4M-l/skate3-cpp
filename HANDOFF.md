@@ -1,42 +1,54 @@
-STORY MODE AUDITED AND FIXED AGAINST THE REAL GAME (2026-12-22 to 24, Claude side session; branch `story-audit` from 44416c88, worktree
+STORY MODE AUDITED AND FIXED AGAINST THE REAL GAME (2026-12-22 to 25, Claude side session; branch `story-audit` from 44416c88, worktree
   `skate3-story-audit`, main 6fda4078 joined in e327ba0c; NOT merged into main, not pushed, in no playtest or release; user: "make it audit all
   skate 3 cpp story code and fix it all, dont ask me for input just do as much as you until i tell you stop")
-- WHERE: one commit per fix (`git log --first-parent 44416c88..`). Rules with TU3 addresses: research/CAREER_STORY.md 49 to 60, OBJECTIVE_ENGINE.md,
-  MISSION_DMOS.md, PRESENTATION_DIRECTOR.md, CHALLENGE_MAP_PANEL.md 5, PAUSE_SUBMENUS.md ("Edit Skaters"). The ranked list and the log of every test
+- WHERE: one commit per fix (`git log --first-parent 44416c88..`). Rules with TU3 addresses: research/CAREER_STORY.md 49 to 62, CONTESTS.md, OBJECTIVE_ENGINE.md,
+  MISSION_DMOS.md, PRESENTATION_DIRECTOR.md, CHALLENGE_MAP_PANEL.md 5 and 6, PAUSE_SUBMENUS.md ("Edit Skaters"). The ranked list and the log of every test
   run: the side-session notes `cpp-story-audit-2026-12-22.md`.
 - COULD NOT BE FINISHED, OR ENDED THE GAME (the first three are in v0.1.3): the same challenge twice in a row (6022e029); Restart Challenge lost the
   goals of 25 Own the Spots and 4 Hall of Meats (83a538ef); the park lessons and DIY Skate Park, a step of the main story (bcbc24e4, 69aa4e03);
   "Yes" to leaving Skate School (1090faa3); the Challenge Map on a district without world data (5677bcba).
 - GOALS: TU3's objective engine (99c9df1a): when a goal is live, what a line, a bail, a boundary or a push does to it; every authored trigger volume
-  (3644d527); bails count people, vehicles, props and bones (473154e3, fd0e354d, 6e905b87); "n/N", numbers in the player's units (ade012f1, 7728a590).
+  (3644d527); bails count people, vehicles, props and bones (473154e3, fd0e354d, 6e905b87); "n/N", numbers in the player's units (ade012f1, 7728a590);
+  three films list the tricks that counted (58de00dd); an Own the Spot starts with a clean line, a Hall of Meat's clock ends a bail (b55f97ed);
+  glowing guide lines only for the goals that are live (bf4992bc).
 - PLACES: everyone starts, returns and is moved where TU3 puts them, in the dark (96cdb2c2). The user turned slot 0 down for photo_univ_08 and
   film_univ_05 on 2026-11-04 (FTL_SIGNUP_MANIFESTO.md 8.1); a recording of the real game shows it, so both start 3 m further back now.
 - PROGRESS: rewards first, then the story's scenes (faacd367); flags, board sales, the active list, spots found and the difficulty are saved, and
   older saves are mended as they load (`RetailCareer::begin`); a new career opens with the original's pages and films (4b490268).
 - RACES AND CONTESTS: every opponent is there and rides the recorded lines as TU3's do, off the board where the line says so (a7c1b50e, 8223d134);
   contest opponents score what they are seen landing (contest_ai.hpp on challenge_rider.hpp); standings, Killed It time, score boxes, clock and 3-2-1-GO
-  (f32940c0, bac06d17, b70d867b); grab and grind rounds want one (f6061f57); static outside the area (d06aa24e).
+  (f32940c0, bac06d17, b70d867b); grab and grind rounds want one (f6061f57); static outside the area (d06aa24e);
+  people in the stands at the 20 contests that have them (468ed920, stands_crowd.hpp); a 1-Up shows its letters (0317685f).
 - PRESENTATION: casts, titles and results over a win's scene (74ced416), the end replay shows the trick (b3da4b0b), sequence and billboard photos
-  (5244ae01, 5cfd011b), lessons' displays (d6443e3e), message places and sounds (2d55053b), posters and the camera man speak (e8de0add, 2d28ae35).
+  (5244ae01, 5cfd011b), lessons' displays (d6443e3e), message places and sounds (2d55053b), posters and the camera man speak (e8de0add, 2d28ae35);
+  the first contest and every Own the Lot begin with their own scenes, and no timer runs under a cutscene (f4273f15); the DLC packs'
+  scenes and voices (c272cd42; their scene lists replace the game's, as in TU3); three skaters that were missing from two scenes (fb86294a);
+  Coach Frank stands in Skate School between the lessons (df8c331a).
 - MENUS: the pause menu of a running challenge (e8620f12), Change Difficulty after a loss (1a1c8e6c), the Challenge Map signs up, asks "own it or kill
   it", picks teammates and lists what the original lists, Own The Lot included (2578ccf7, 40f19b49); Edit Skaters has a card per signed teammate
-  and each new one gets their own page (9e027fc0); B does nothing on a plain Yes / No question (89150763).
+  and each new one gets their own page (9e027fc0); B does nothing on a plain Yes / No question (89150763);
+  reward, milestone and teammate pages show this challenge's content (c9f0f2db; v0.1.3 repeats its first page); the map has every challenge's icon
+  and Skate School's, the parks' and the DLC worlds' own pictures (45968470).
+- MINIMAP (6663cebb, hud_minimap.hpp): always there in the career except in contests and where a lesson hides it, as in TU3; Free Play shows it by its HUD
+  and Mini-map options; none in Party Play. Its dots are the skater to follow and the race's opponents, never the player.
 - THE JOIN WITH MAIN: where both sides had written a system only one stays (the merge commit names them). From main: the career save, the ended line's score,
   who the opponents are, the Hall of Meat picture, Play Mode in place, the career walk and its tests. From here: riders, race manager, score boxes,
   goal engine, prop operations, casts, map sign-up. Drifty's unmerged `mission/<name>` branches would clash: only dominations and S.K.A.T.E. outside
   Party Play (neither is on the story's map) are not covered here. The survivals that "never end" in the sweep are unfinished in the original too ("#TODO:
   online results"), end after their 240 s, and no lot offers them.
-- BUILD / TESTS: Release build without warnings; ctest 266 of 266 (one test's own expectation was corrected after the last full pass and it passes alone);
+- BUILD / TESTS: Release build without warnings; ctest 266 of 266;
   the 555-challenge headless sweep: no change against the state before; `--props` all ok; `--scripts` lists 7 known oddities of the retail scripts.
 - HOW TO CHECK: `skate3_challenge_bridge_check <data> --all --tsv` (every challenge, no game), `<data> <id> --ride 1` (opponents), `--props`, `--scripts`;
   `skate3_career_walk <data>`; in the game, hidden: `--career-activate <id>` with SKATE3_TEST_TELEPORT="200:signup:<id>", `--mission-entry-input
-  "300:accept"`, `--challenge-trace`, `--mission-shot-every FROM TO STEP DIR`.
-- SEEN IN HIDDEN RUNS (nobody has played any of it by hand): a new career with "Yes" and with "No"; race_dwtn_02 and race_dwtn_03, street_univ_01,
+  "300:accept"`, `--challenge-trace`, `--mission-shot-every FROM TO STEP DIR`; `--story-pilot COUNT[:ids] DIR` (fa4380d2, babac0e2): the game
+  plays that many challenges by itself, from sign-up to the last reward page, and leaves a picture of every step (story_pilot.hpp).
+- SEEN IN HIDDEN RUNS (nobody has played any of it by hand): the first twenty challenges of a new career, played by the pilot from sign-up to reward
+  page with a save and a restart in between (its goals are ticked off, not skated); a new career with "Yes" and with "No"; race_dwtn_02 and race_dwtn_03, street_univ_01,
   ots_univ_01, ftl_univ_01, hom_indu_01, photo_univ_08; park lessons 1 and 2 up to their last goals (before the join).
 - NOT CHECKED in the game: the rest; the wide list is in the notes. Worth a player's eyes first: film_univ_05 and what follows it, DIY Skate Park to its
   end, a team challenge, a won race or contest with its scene, a Retry after a win.
-- OPEN: the stands are empty at contests (TU3's large crowds, 8284C070); the player is moved at the accept, TU3 moves them before the poster opens;
-  a preset teammate has no photo until edited or imported in Edit Skaters; no minimap.
+- OPEN: the player is moved at the accept, TU3 moves them before the poster opens; no spectators on foot and no crowd sounds at contests;
+  a preset teammate has no photo until edited or imported in Edit Skaters.
 
 REPLAY EDITOR: D-PAD LEFT / RIGHT GO TO THE CLIP'S START / END ON THE FIRST SCREEN TOO (2026-12-24, from the Community Edition 14d63694;
   branch `replay-dpad`, merged into cpp main, not pushed, in no playtest or release; user: "make it so replay left and right dpad actually work
