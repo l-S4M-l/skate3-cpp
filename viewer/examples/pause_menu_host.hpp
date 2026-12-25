@@ -588,8 +588,11 @@ public:
             if(!park_popup_){if(chosen)chosen(default_option);return;}
             park_popup_->title_id=title;park_popup_->description_id=description;park_popup_->options=options;park_popup_->default_option=default_option;
             park_popup_->cancelable=wait.cancelable;
-            park_popup_->chosen=[this,chosen](int i){park_popup_elapsed_=nullptr;if(chosen)deferred_.push_back([chosen,i]{chosen(i);});};
-            park_popup_->cancelled=[this,cancelled=wait.cancelled]{park_popup_elapsed_=nullptr;if(cancelled)deferred_.push_back(cancelled);};
+            // Asked in play (no screen up): play goes on after it, no pause menu (TU3: a popup over the world pops back to the world).
+            const bool from_play=pause_fe->closed()||(park_popup_from_play_&&pause_fe->current_screen()==park_popup_.get()); // (or in such a one's place)
+            park_popup_from_play_=from_play;
+            park_popup_->chosen=[this,chosen,from_play](int i){if(from_play)pause_fe->pop_to_world();park_popup_elapsed_=nullptr;if(chosen)deferred_.push_back([chosen,i]{chosen(i);});};
+            park_popup_->cancelled=[this,cancelled=wait.cancelled,from_play]{if(from_play)pause_fe->pop_to_world();park_popup_elapsed_=nullptr;if(cancelled)deferred_.push_back(cancelled);};
             park_popup_wait_ms_=wait.after_ms;park_popup_elapsed_=wait.elapsed;
             // ==== skate.Park editor ==== over the TU3 editor (FE state 53 / 55, or its quick menu) the popup is an overlay: the
             // editor's movie stays under it and is the current screen again after the choice, with no pause menu in between (TU3:
@@ -2660,6 +2663,7 @@ private:
     std::vector<std::function<void()>> deferred_;         // run at the next frame (a popup chained from another popup's choice)
     void run_deferred(){if(deferred_.empty())return;auto run=std::move(deferred_);deferred_.clear();for(auto& f:run)f();}
     int park_popups_queued_=0;                            // show_park_popup calls whose popup has not opened yet (open_object_dropper waits)
+    bool park_popup_from_play_=false;                     // the popup up was asked in play: its close goes back to play
     double park_popup_wait_ms_=-1.0;                      // PopupWait::after_ms left while the popup is shown
     std::function<void()> park_popup_elapsed_;            // PopupWait::elapsed (cleared when the popup is chosen / cancelled)
     std::unique_ptr<assets::ImportSkaterScreen> import_skater_;

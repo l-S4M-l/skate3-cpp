@@ -1,3 +1,10 @@
+THE PAUSE MENU OPENED AFTER A TELEPORTER'S QUESTION (2026-12-25, branch `question-back-to-play` on top of main dc315445, with the Community
+  Edition's `old-city-doors`, where the hidden run of the doors showed it; not merged, not pushed)
+- A question asked while skating (a walk-in teleporter's "Are you sure?", a career popup) opened as a page of the pause menu, so its answer left
+  the pause menu open. `show_park_popup` notes that nothing was up and closes back to play (`pop_to_world`), as the game's own popups do.
+- Checked: ctest `freeskate_options_authored_ui` (a question in play on the game's real movies, answered and left with B).
+- NOT checked: in a running game (the Community Edition's same code was: Skate 3's School, PCU Training and Stadium doors).
+
 MY PARKS LOCKED THE GAME AFTER A QUESTION (2026-12-24, branch `popup-over-menus` on top of main 6ed73f19, with the Community Edition's
   `reel-replays`, where a player got stuck in skate.Reel; merged into cpp main, not pushed, in no playtest or release)
 - My Parks' questions (delete a park, load another one from inside a park) took the place of the list without closing it: after the answer the list

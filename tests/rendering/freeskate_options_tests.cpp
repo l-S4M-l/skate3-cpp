@@ -62,6 +62,15 @@ int main(){try{
     screen->close();for(int i=0;i<60;++i)screen->update(.016);screen->open();for(int i=0;i<60;++i)screen->update(.016);
     check(assets::FreeSkateOptionsScreen::displayed_bars(screen->editing().traffic)==6,"Non-Back screen teardown incorrectly committed edits");
     for(int i=0;i<10;++i)screen->update(.016);dump();
+    for(const bool answered:{true,false}){ // a question asked in play (a walk-in teleporter's) opened the pause menu once it was answered
+        auto host=viewer::host::PauseMenuHost::load({});check(host->has_park_popup(),"The game's popup is unavailable");
+        const auto wait=[&](int frames){for(int i=0;i<frames;++i)host->update_for_test(.016);};
+        int told=-1;
+        host->show_park_popup("#Go in?",{"ID_COMMON_NO","ID_COMMON_YES"},1,[&](int option){told=option;},"#Door",assets::PopupWait{true,[&]{told=5;}});
+        wait(90);check(host->active(),"A question did not come up in play");
+        host->input(answered?assets::FeInput::select:assets::FeInput::back);wait(300);
+        check(told==(answered?1:5)&&!host->active(),"A question answered in play, or left with B, must go back to play");
+    }
     { // Career pause menu: Free Play row -> skater picker (spawnskater) -> options -> back -> back
         auto host=viewer::host::PauseMenuHost::load({});host->toggle();for(int i=0;i<90;++i)host->update_for_test(.016);
         for(int row=0;row<8&&host->selected_crossbar_item()!="SoloFreeskate";++row){host->input(assets::FeInput::down);for(int i=0;i<20;++i)host->update_for_test(.016);}
