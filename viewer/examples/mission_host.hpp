@@ -867,7 +867,8 @@ public:
         const auto* was=teleport_nearby_;teleport_nearby_=nullptr;
         if(!runtime_&&!modal())for(const auto& m:catalog_.missions){
             if(!m.teleport||!iequals(m.district,active_district_)||!(content_browser_||career_available(m.id)))continue;
-            for(const auto& v:m.volumes)if(v.id==m.teleport->volume&&v.supported&&v.contains(point))teleport_nearby_=&m;
+            // (any part of him, as the challenges' triggers: the Mega Compound's first box hangs 1.2 m above the ground)
+            for(const auto& v:m.volumes)if(v.id==m.teleport->volume&&v.supported&&v.overlaps(point,point,0.3f,0.5f,1.74f))teleport_nearby_=&m;
         }
         if(teleport_nearby_!=was&&teleport_nearby_)std::cout<<"TELEPORT nearby "<<teleport_nearby_->id<<" ("<<teleport_nearby_->title<<")\n";
         const auto park_was=park_teleport_nearby_;park_teleport_nearby_.reset();

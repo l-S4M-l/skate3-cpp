@@ -75,5 +75,12 @@ int main(){try{
   }
  }
  for(const auto& location:catalog.locations){const auto point=host.teleport_to(location.id);require(point==missions::Point{location.transform[12],location.transform[13],location.transform[14]},"Wrong FE teleport locator");require(!host.modal(),"Teleport opened a challenge signup");}
+ {// a walk-in teleporter's box that hangs over the ground, as the Mega Compound's first: his upper body is in it
+  missions::Catalog one;one.format_version=21;auto& door=one.missions.emplace_back();door.id="tele_test";door.title="ID_TOP";door.district="DIST_University";
+  missions::Volume box;box.id=9;box.supported=true;box.half={2.f,2.f,2.f};box.axes={{{1.f,0.f,0.f},{0.f,1.f,0.f},{0.f,0.f,1.f}}};door.volumes={box};door.teleport.emplace().volume=9;
+  viewer::host::MissionHost door_host(std::move(one),{},"","DIST_University",true);assets::MissionEntryModel prompt;
+  door_host.step({0.f,-3.f,0.f},1);door_host.fill(prompt);require(prompt.title=="ID_TOP","No prompt in a teleporter's box that his feet do not reach");
+  door_host.step({0.f,-4.5f,0.f},2);door_host.fill(prompt);require(prompt.title.empty(),"A teleporter's prompt under its box");
+ }
  std::cout<<"PASS: "<<spots<<" career spots, 10 University FE locations, original destinations and supported map signup/accept\n";return 0;
 }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}}

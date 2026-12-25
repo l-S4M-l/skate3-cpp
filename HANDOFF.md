@@ -1,11 +1,13 @@
-WALK-IN TELEPORTERS: THE RIGHT ARRIVAL SPOT, AND NO PAUSE MENU AFTER THE QUESTION (2026-12-25, branch `question-back-to-play` on top of main
+WALK-IN TELEPORTERS: THE RIGHT ARRIVAL SPOT, THE WHOLE BODY, NO PAUSE MENU AFTER THE QUESTION (2026-12-25, branch `question-back-to-play` on top of main
   dc315445, with the Community Edition's `old-city-doors`, where the hidden runs of the doors showed both; not merged, not pushed)
 - He arrived on the exit's own point, not on its spawn slot as in the game (research/WORLDS.md). The Skate School's four "Back to the top" points lie
   10 to 20 m under the ground, so he fell out of the world; the other doors were 1.5 to 24 m off, back at the door he came from.
+- The Danny Way Mega Compound's first teleporter never offered itself: its box hangs 1.2 m above the ground and only his feet were tested. Any part of
+  him counts now, as for the challenges' triggers.
 - A question asked while skating (a walk-in teleporter's "Are you sure?", a career popup) opened as a page of the pause menu, so its answer left
   the pause menu open. `show_park_popup` notes that nothing was up and closes back to play (`pop_to_world`), as the game's own popups do.
 - Checked: Release build 0 warnings, ctest 254 / 254 (`race_routes_finish`: the School's four lead back to the top; `freeskate_options_authored_ui`: a
-  question in play on the game's real movies, answered and left with B).
+  question in play on the game's real movies, answered and left with B; `mission_map_catalog`: a box his feet do not reach).
 - NOT checked: in a running game (the Community Edition's same code was, hidden).
 
 MY PARKS LOCKED THE GAME AFTER A QUESTION (2026-12-24, branch `popup-over-menus` on top of main 6ed73f19, with the Community Edition's

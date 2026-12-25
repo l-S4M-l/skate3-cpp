@@ -57,6 +57,8 @@ texels), Back Lot the default day `DIST_skybox`. A `night` render-location flag 
   Downtown park; Industrial <-> Team HQ; skate.School "Back to the top" (same world). University, Downtown and Industrial are joined only by the map.
 - `TeleportExitLocation` item (32 bytes): world RefSpec (class, key, extra), then the exit locator name as a byte offset into the challenge's own
   `challenge_local_data/<id>.bin` string pool. `TeleporterTrigger` (16 bytes): pool offset of `"<stream>|<volume>|0x<id>"`, 0, volume instance id.
+- The TeleporterTrigger box counts any part of the skater (TriggerEnterMsg 82C74290 comes from the physics trigger, not from a point): the Mega
+  Compound's first box hangs 1.2 m above the ground. The port tests his body (`Volume::overlaps`); until 2026-12-25 it tested his feet.
 - Where he arrives: the exit locator's spawn slot 0, not the locator (TeleportLocalToWorldLocation 82864628 calls the location manager's vt+4,
   GetSpawnLocation 82910DC0, with the local player's index). The locator is the way back's own spot. The slot lies 1.5 to 24 m from it, and for the
   Skate School's four at the top of the school: until 2026-12-25 the port used the locator, 10 to 20 m under the ground there, and he fell.
