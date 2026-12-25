@@ -3496,6 +3496,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // 82503B60: the profile record's mIsNew (a DLC grant's record is never new: Unlock 82503C30 writes 0 for the DLC set)
         park_editor::unlock_new_query=[&session](std::uint32_t category,std::string_view name){
             return session.saved_unlocks.is_new(category,assets::native_unlock_name_hash(name));};
+        {auto& given=viewer::host::PauseMenuHost::cas_session().career_unlocks;if(session.active)given.reset();else given=session.saved_unlocks;} // Edit Skater's locks and "new" marks
         // Loading presentation. A placeholder viewer owns the window and animates the original loading screen (screens/main/tiploader) while this
         // district loads: on a reload the previous district's menu keeps the loading screen alive; on first launch the freshly loaded menu does.
         std::unique_ptr<viewer::host::PauseMenuHost> previous_menu=std::move(carried_loader);
@@ -15344,8 +15345,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         cas_shown_revision=cas.revision;cas.shown_revision=cas.revision; // FECASCallback: Edit Skater takes input again
                     }
                     // ==== career story ==== an imported preset is on show: Finish, for its picture (TU3 82653460's pick asks the photo service)
+                    const bool photo_only=cas_photo_trip;
                     if(cas_photo_trip&&!cas.swapping()&&scene_root_frozen&&menu->create_skater()){cas_photo_trip=false;menu->create_skater()->save_and_leave();}
                     if(menu->take_cas_exit()){ // ==== skater photo ==== Finish: 825372F8 requests the skater's team photo first
+                        // FrontEndState_CaC::Shutdown 82603358: the "new" clothes have been seen (written with the next load's profile write)
+                        if(cas.career_unlocks&&!photo_only&&session.saved_unlocks.clear_new(assets::unlock_clothing)+session.saved_unlocks.clear_new(assets::unlock_clothing_sponsor)>0)
+                            session.unlock_component_dirty=true;
                         auto& job=cas_photo();job=CasPhotoJob{};job.exit_after=true;job.member=teammate_cas_slot;
                         try{
                             if(!menu->portrait_slot()||!menu->photo_backdrop_slot())throw std::runtime_error("no Edit Skaters card slot");

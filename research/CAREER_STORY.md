@@ -2368,6 +2368,8 @@ then the original's pause menu inside a park is the career's, not the park's own
 
 ## 67. The places the story opens (2026-12-25, story audit)
 
+(The clothes it opens in Edit Skater: `research/CREATE_A_SKATER.md`, "Locks and new marks".)
+
 RECOVERED. Two pages ask what the player has been given (`UnlockablesBackEnd` 82503AE0: the profile's own unlocks, then the packs'):
 
 * skate.Park > New Park (825D2B18): a lot whose `Unlock` {WORLDS, id} is missing shows a lock in place of its picture; A opens popup 0xBA ("The park

@@ -1235,10 +1235,20 @@ bool CasSession::unlocked(std::uint32_t category, std::string_view name) const {
     if (category == unlock_clothing_sponsor && cac::port_code_gated_unlock(name)) return true; // PORT POLICY (cas_unlock_policy.hpp)
     const auto hash = native_unlock_name_hash(name);
     if (sources && sources->dlc_granted(category, hash)) return true; // a DLC's data/unlocks/*.unlock (LoadUnlocksFromFiles)
+    if (career_unlocks) return career_unlocks->contains(category, hash);
     if (profile) try {
         if (const auto granted = profile->unlocks()) return granted->contains(category, hash);
     } catch (const std::exception&) {}
     return false;
+}
+
+bool CasSession::locked(const Part& p) const { // either of a part's two names opens it
+    const auto &name = parts.text(p, unlock), &sponsor = parts.text(p, sponsor_unlock);
+    return career_unlocks && !(name.empty() && sponsor.empty()) && !unlocked(unlock_clothing, name) && !unlocked(unlock_clothing_sponsor, sponsor);
+}
+bool CasSession::is_new(const Part& p) const { // 0x82503B60: the profile record's byte; what a pack gives is never new
+    return career_unlocks && (career_unlocks->is_new(unlock_clothing, native_unlock_name_hash(parts.text(p, unlock))) ||
+                              career_unlocks->is_new(unlock_clothing_sponsor, native_unlock_name_hash(parts.text(p, sponsor_unlock))));
 }
 
 bool CasSession::ensure_loaded() {
@@ -1719,9 +1729,9 @@ bool CreateSkaterScreen::accept(int f, const Part& p) const {
         return !(s_.record.male && field(eyebrow_style) == "style7");
     }
     case f_skin_normal: return cur && p.fields[skin_tone] == cur->fields[skin_tone];
-    case f_new: return false;    // NewFilter: nothing is new without a career save (HOST)
-    case f_owned: return true;   // OwnedFilter: costs are not charged (every unlocked part is owned, HOST)
-    case f_locked: return false; // LockedFilter: every progression unlock is unlocked (HOST)
+    case f_new: return s_.is_new(p);
+    case f_owned: return !s_.locked(p); // OwnedFilter: costs are not charged (every unlocked part is owned, HOST)
+    case f_locked: return s_.locked(p);
     case f_dlc: return field(dlc_id) != "";
     case f_brands: return p.fields[manufacturer_id] == s_.fe.brand; // the brand filter: ManufacturerID == the sponsor's name
     default: return !p.flag(is_used_in_game); // the slot filters 0x825F3230
@@ -1914,10 +1924,12 @@ void CreateSkaterScreen::set_screen_state(int menu) { // SetScreenState 0x82600A
         }
         { // ==== DLC ==== what the list holds (scripted checks): DLC parts and the PORT POLICY code-gated ones, by list position
             std::ostringstream dlc, code;
-            std::size_t n_dlc = 0, n_code = 0;
+            std::size_t n_dlc = 0, n_code = 0, n_locked = 0, n_new = 0;
             for (std::size_t k = 0; k < parts_.size(); ++k) {
                 if (parts_[k] < 0) continue;
                 const auto& p = s_.parts.parts[static_cast<std::size_t>(parts_[k])];
+                n_locked += s_.locked(p);
+                n_new += s_.is_new(p);
                 if (!s_.parts.text(p, dlc_id).empty()) { if (n_dlc++ < 12) dlc << ' ' << k; }
                 if (port_code_gated_unlock(s_.parts.text(p, sponsor_unlock))) {
                     ++n_code;
@@ -1925,7 +1937,8 @@ void CreateSkaterScreen::set_screen_state(int menu) { // SetScreenState 0x82600A
                 }
             }
             std::cout << "CAS_LIST " << (thumbs_title_ ? thumbs_title_ : "") << ": " << parts_.size() << " entries; " << n_dlc << " DLC (at" << dlc.str()
-                      << (n_dlc > 12 ? " ..." : "") << "); " << n_code << " PORT POLICY code-gated (at" << code.str() << ")\n";
+                      << (n_dlc > 12 ? " ..." : "") << "); " << n_code << " PORT POLICY code-gated (at" << code.str() << "); " << n_locked << " locked, "
+                      << n_new << " new\n";
         }
         preview_pending_ = false;
         preview_timer_ = 0.0;
@@ -2308,6 +2321,7 @@ void CreateSkaterScreen::step_value(int o, int dir) { // ReceiveInput 0x825FC7E8
 void CreateSkaterScreen::select(int index) { // OnMenuSelect 0x825FE3C0
     const int menu = top();
     const int o = option_at(menu, index);
+    if ((kMenus[menu].layout == 2 || kMenus[menu].layout == 3) && o != 47 && o != 48) play_sound("FE sound 0xEA167A71"); // (a list's picker plays its own)
     menus_[static_cast<std::size_t>(menu)].current = index;
     if (menu == m_filters && o >= 105 && o <= 110 && kOptions[o].sub < 0) { extra_filter_ = kOptions[o].filter; pop(); return; }
     if (menu == m_brand_filters) { // 0x825FE4EC: the brand filter takes the sponsor's name, then PopToScreenState(part thumbnails)
@@ -2421,6 +2435,9 @@ void CreateSkaterScreen::select(int index) { // OnMenuSelect 0x825FE3C0
     }
 }
 void CreateSkaterScreen::select_thumbnail(int index) { // CAC_OnThumbnailSelect 0x825FD9F0
+    const bool refused = option_type(index) == "locked"; // (what is worn stays open: GetPartStatus)
+    play_sound(refused ? "FE sound 0x2F2CAED4" : "FE sound 0xEA167A71");
+    if (refused) return;
     if (stamp_menu(top())) { // a stamp: ApplyStamp (the character reloads), then the op-completion handler sub_825FAAF0
         const int menu = top();
         const int p = index >= 0 && static_cast<std::size_t>(index) < stamps_.size() ? stamps_[static_cast<std::size_t>(index)] : -1;
@@ -2594,6 +2611,7 @@ void CreateSkaterScreen::toggle_pants() { // sub_825FB8C8: the white retro short
         wear(p->index);
 }
 void CreateSkaterScreen::back() { // 0x825FC768
+    play_sound("FE sound 0x4CC8B818");
     if (stack_.size() <= 1) finish();
     else pop();
 }
@@ -2739,6 +2757,10 @@ std::optional<AptValue> CreateSkaterScreen::native(std::string_view object, std:
     const auto arg = [&](std::size_t i) { return i < args.size() ? static_cast<int>(args[i].to_number()) : 0; };
     const int menu = top();
     auto& rec = menus_[static_cast<std::size_t>(menu)];
+    const auto thumb = [&](std::size_t i) { // the part of a thumbnail, none for the remove entry
+        const auto at = static_cast<std::size_t>(std::max(0, arg(i)));
+        return menu == m_part_thumbs && at < parts_.size() && parts_[at] >= 0 ? &s_.parts.parts[static_cast<std::size_t>(parts_[at])] : nullptr;
+    };
     if (method == "CAC_GetTitleText") {
         if (menu == m_part_thumbs) return AptValue::of(thumbs_title_);
         if (menu == m_wear_styles && current_part_ >= 0 && s_.parts.parts[static_cast<std::size_t>(current_part_)].slot == skate_board) return AptValue::of("ID_CUSTOM_EDITDECK");
@@ -2756,7 +2778,11 @@ std::optional<AptValue> CreateSkaterScreen::native(std::string_view object, std:
     if (method == "CAC_UpdateMenuIndices") { rec.current = arg(0); rec.window = arg(1); return AptValue{}; }
     if (method == "CAC_GetItemText") return AptValue::of(item_text(arg(0)));
     if (method == "CAC_GetDescriptionText") return AptValue::of(description(arg(0)));
-    if (method == "CAC_GetItemUnlockHALID") return AptValue::of("#");
+    if (method == "CAC_GetItemUnlockHALID") { // 0x825FF3E0: what gives it ("Sell 25,000 boards")
+        const auto* part = thumb(0);
+        const auto name = !part ? std::string() : s_.parts.text(*part, unlock).empty() ? s_.parts.text(*part, sponsor_unlock) : s_.parts.text(*part, unlock);
+        return AptValue::of(name.empty() ? std::string("#") : halify("ID_" + name + "_UNLOCK"));
+    }
     if (method == "CAC_GetInfoPanelType") { // 0x825A74F0
         if (banner_ == 1) return AptValue::of("petes");
         if (banner_ == 2) return AptValue::of("blurb");
@@ -2768,7 +2794,7 @@ std::optional<AptValue> CreateSkaterScreen::native(std::string_view object, std:
         return AptValue::of("noblurb");
     }
     if (method == "CAC_GetOptionType") return AptValue::of(option_type(arg(0)));
-    if (method == "CAC_IsPartNew") return AptValue::of(false);
+    if (method == "CAC_IsPartNew") return AptValue::of(thumb(0) && s_.is_new(*thumb(0))); // 0x825A7600
     if (method == "CAC_GetThumbnailFileName") return AptValue::of(thumbnail(arg(0)));
     if (method == "CAC_GetSponsorLogoFileName") { // 0x825FFA38: the brand's sponsor logo
         if (menu != m_part_thumbs) return AptValue::of("no_image");

@@ -4,6 +4,7 @@
 // cas/createskater movie, with the part database, record, filters and menu tables it uses. Evidence and addresses:
 // research/CREATE_A_SKATER.md. Data, read at run time: the part database (createacharacter.big + DLC, cas_sources.hpp) and the
 // Attrib collections (db.big, AttribDb below); the thumbnails private/menu/cas/thumbs/ (tools/cas/cas_export.py).
+#include "skate3/assets/native_unlock_save.hpp"
 #include "skate3/assets/retail_screen.hpp"
 #include "skate3/assets/save_cac.hpp"
 #include <array>
@@ -233,6 +234,11 @@ struct CasSession {
     // UnlockablesBackEndCore::IsUnlocked 0x82503AE0 for Edit Skater's unlock filters: the PORT POLICY code-gated unlocks
     // (cas_unlock_policy.hpp), the DLC's .unlock grants, then the profile's granted unlocks (SKATER.P 0xDC90B828).
     bool unlocked(std::uint32_t category, std::string_view name) const;
+    // ==== career story ==== what the profile has been given so far: with it the clothes the story has not given yet are locked and
+    // the ones it gave since the last visit are "new". HOST: the host sets it for the career only, Free Play has everything.
+    std::optional<NativeUnlockChunk> career_unlocks;
+    bool locked(const cac::Part&) const; // LockedFilter 0x825F46C8
+    bool is_new(const cac::Part&) const; // NewFilter 0x825F4160
     bool from_save = false;                 // the record was read from the profile's CAC slot 0
     bool ensure_loaded();                   // parts + attrib + record (above)
     // ==== career story ==== the CAC slot being edited (0 the player, 1..4 the teammates). TU3 FrontEndState_CaC +6004 is the slot
