@@ -74,13 +74,19 @@ public:
         frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
         rest_ = named_pose(rest_pose);
     }
-    // The same from a bank file's bytes (a cutscene actor's clip file inside scene.big).
-    ClipBank(std::vector<std::uint8_t> bytes, std::string name, std::string_view rest_pose) {
+    // The same from a cutscene actor's clip file inside scene.big. Such a file has one Pose record, that of the skater it was made with, which
+    // need not be the actor's (07_StreetTranny_Ai61.abin holds AI_SKATER_05 for ai_skater_06).
+    ClipBank(std::vector<std::uint8_t> bytes, std::string name) {
         auto bank = std::make_shared<anim::abin::Bank>(anim::abin::Bank::parse(std::move(bytes)));
+        const auto& records = bank->records();
+        const auto pose = std::find_if(records.begin(), records.end(), [](const auto& record) { return std::holds_alternative<anim::abin::Pose>(record.data); });
+        if (pose == records.end()) throw std::runtime_error("no pose in " + name);
+        pose_name_ = pose->header.name;
         banks_ = std::make_unique<anim::AnimationBanks>(anim::AnimationBanks{{bank}, {std::move(name)}});
         frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
-        rest_ = named_pose(rest_pose);
+        rest_ = named_pose(pose_name_);
     }
+    const std::string& pose_name() const { return pose_name_; } // (a cutscene's clip file)
     const std::vector<anim::Sqt>& rest_locals() const { return rest_; }
     const std::vector<std::string>& bone_names() const { return frames_->bone_names; }
     const std::vector<std::int32_t>& parents() const { return frames_->parents; }
@@ -275,6 +281,7 @@ private:
     std::unique_ptr<anim::AnimationBanks> banks_;
     std::unique_ptr<anim::AnimationFrames> frames_;
     std::vector<anim::Sqt> rest_;
+    std::string pose_name_;
     bool lateral_x_ = true;
     mutable std::unordered_map<const anim::ClipFrames*, Loop> loops_;
     mutable std::vector<std::size_t> legs_;
