@@ -15816,6 +15816,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 { // ==== skate.Park ==== LB + B in a park opens the editor (the LB quick menu's "Edit Park", PhonelistHUD B row)
                     static bool dropper_b_held=false;
                     const bool b=(marker_buttons&XINPUT_GAMEPAD_B)!=0;
+                    bool dropper_blocked=false; // ==== career story ==== the running challenge, or the story so far, keeps the dropper shut
+#if defined(SKATE3_HAS_MISSIONS)
+                    dropper_blocked=mission_host&&!mission_host->dropper_allowed();
+                    if(menu)menu->set_skate_park_locked(dropper_blocked);
+#endif
                     // ==== object dropper ==== open world too: the catalogue comes from the retail recipe when no park export exists
                     if(!dropper_live_test.empty()&&viewer.presented_frames()==60)dropper_live_test_place();
                     { // ==== object dropper ==== Reset All Props (ID_PHONELIST_RESET_ALL_OBJECTS: the LB quick menu's and the dropper HUD's
@@ -15835,8 +15840,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             // park world's (offline), whether props are down or not; never in the open world, where the music rows
                             // follow the B row. AreWeInSkatePark names the B row "Edit Park" there (LB + B opens the editor).
                             const bool park=menu->in_park_world;
-                            if(!quick.object_dropper||quick.reset_all_objects!=park||quick.in_skate_park!=park){
-                                quick.object_dropper=true;quick.reset_all_objects=park;quick.in_skate_park=park;if(auto* q=menu->phone_list_screen())q->refresh();}}
+                            if(quick.object_dropper==dropper_blocked||quick.reset_all_objects!=park||quick.in_skate_park!=park){
+                                quick.object_dropper=!dropper_blocked;quick.reset_all_objects=park;quick.in_skate_park=park;if(auto* q=menu->phone_list_screen())q->refresh();}}
                     }
                     { // ==== object dropper ==== hold RB as the skater to drag a prop (HOST: --host-prop-drag / --drag-test only)
                         // host_drag: this block started the drag. The retail grab (PhysState_OffBoard_Pushing, pushing_state_update) also
@@ -15988,9 +15993,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const bool test_open=!test_opened&&dropper_open_at&&viewer.presented_frames()==*dropper_open_at;test_opened|=test_open;
                     if(!script_path)park_commit_due(viewer.presented_frames()); // ==== park grinds ==== --park-commit-test at a presented frame
                     bool place_photographer=false;
-                    bool dropper_blocked=false; // ==== career story ==== the running challenge disabled the dropper (event 60)
 #if defined(SKATE3_HAS_MISSIONS)
-                    dropper_blocked=mission_host&&mission_host->dropper_enabled()==false;
                     if(menu){ // ==== Anywhere photos ==== the quick menu's photographer row (hudphonelist B row: ID_PHONELIST_PLACE_PHOTOGRAPHER)
                         auto& quick=menu->phone_list_model();const bool want=mission_host&&mission_host->photographer_option();
                         if(quick.photographer!=want){quick.photographer=want;if(auto* q=menu->phone_list_screen())q->refresh();}}
@@ -15999,11 +16002,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto& d=lab.body();mission_host->place_photographer({f(d[4]),f(d[5]),f(d[6])},std::atan2(f(d[24]),f(d[26])));}
 #endif
                     if(place_photographer){}
+                    else if(((phone&&b&&!dropper_b_held)||test_open)&&menu&&dropper_blocked)
+                        std::cout<<"DROPPER not opened: the challenge or the story does not allow it"<<'\n';
                     else if(((phone&&b&&!dropper_b_held)||test_open)&&menu&&menu->park_edit().world_spawner&&menu->park_edit().sim){
                         menu->queue_fe_sound(0xF338B735u); // the phone's edit entry (826682B0 mask 64) sounds first (user 2026-12-20: "theres a sound when you open object dropper thats missing")
                         world_spawner::request_entry();} // ==== world spawner ==== the phone's edit entry outside a park: flow message 122 (8270A5F0)
-                    else if(((phone&&b&&!dropper_b_held)||test_open)&&menu&&dropper_blocked)
-                        std::cout<<"DROPPER not opened: the challenge disabled it (DisableObjectDropper)"<<'\n'; // ==== career story ==== events 60 / 61
                     else if(((phone&&b&&!dropper_b_held)||test_open)&&menu){
                         // a skate.Park with the editor keeps the catalogue set_park_catalog built at load (FE state 53 over the GodHand,
                         // flow 121 -> PushState(53), fe.md 7); the DMO catalogue is the HOST object dropper's, for a park without the editor

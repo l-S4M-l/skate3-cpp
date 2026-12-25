@@ -758,6 +758,23 @@ int main(int argc, char** argv) try {
             std::cout << "EDITOR " << challenge << ": back at '" << (m ? m->editor_exit : std::string("?")) << "', props " << (m && m->editor_takes_props) << '\n';
             ended = false;
         }
+        // The object dropper opens in the challenges about parks only.
+        for (const auto& m : catalog.missions) {
+            const bool parks = m.id.starts_with("tut_skpk_") || m.id == "film_skpk_univ_01";
+            if (m.object_dropper == parks) continue;
+            std::cout << "EDITOR " << m.id << ": the object dropper opens " << m.object_dropper << '\n';
+            ended = false;
+        }
+        for (const char* challenge : {"tut_skpk_01", "ots_univ_01"}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { ended = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            const bool before = host.dropper_allowed();
+            host.restart(m->id);
+            if (before && host.dropper_allowed() == m->object_dropper) continue;
+            std::cout << "EDITOR " << challenge << ": the object dropper opens " << before << ", in the challenge " << host.dropper_allowed() << '\n';
+            ended = false;
+        }
         std::cout << "END PLACES and fresh parks: " << (ended ? "ok" : "WRONG") << std::endl;
         // How a challenge counts: whether a manual keeps a line going, away from its spot and inside the volume that is named for it.
         bool counting = true;

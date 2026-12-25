@@ -2355,3 +2355,13 @@ RECOVERED (825C79E0 entering, 825CB440 leaving; `research/park_editor/entry_exit
   never at the spot under the editor's view. The park's start is not rewritten.
 
 Port: `Mission::editor_exit / editor_takes_props`, `MissionHost::dropper_exit / dropper_takes_props`, main.cpp's enter and leave of the editor.
+
+* Who may open it (82668EB8; the LB quick menu's B row is grey and does nothing otherwise). A running challenge only when its global data say
+  `EnableObjectDropper`, and not between its events 60 and 61: DIY Skate Park and the park lessons. The career without a challenge once DIY Skate Park
+  (film_skpk_univ_01) is completed, or at once with the store product CCF0003 (827CE400). Free Play always. The pause menu's Create > skate.Park row
+  asks the same question (8261F850).
+* CCF0003 stands in no pack's unlock files; its offer is the one shown for what the story still locks ("ed_prg"). INFERRED: "Time is Money"; the port
+  takes that pack's `unlockall_00000000.big` for it.
+
+Port: `Mission::object_dropper`, `MissionHost::dropper_allowed`, `RetailCareer::object_dropper`, `CrossbarFacts::skate_park_locked`. Not ported: until
+then the original's pause menu inside a park is the career's, not the park's own (8261B1F0).

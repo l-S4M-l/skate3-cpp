@@ -113,6 +113,7 @@ struct Mission {
     // park's start), and whether its cursor takes props as well.
     std::string editor_exit;
     bool editor_takes_props{};
+    bool object_dropper{}; // the LB quick menu's object dropper opens while it runs (EnableObjectDropper, 82668EB8)
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).

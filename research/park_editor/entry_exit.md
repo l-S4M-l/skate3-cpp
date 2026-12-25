@@ -417,8 +417,8 @@ inChallengeMode = (sGameInfo.gameMode == 1)     // (cntlzw(gameMode - 1) test)
 challenge = VisualTransitionMan[13].userCallback->vt[+0x10]()
 if (gameMode == GM_OnlineChallenge || gameMode == GM_OnlineFreeSkate) return false;
 if (!inChallengeMode) return true;
-if (challenge != 0) { c = VisualTransitionMan[18].userCallback ->..->vt[+0x10]() ; if (c) { attr = c.collection(+0x14)[0]; if (attr 0x3EC8C297 (1053344407) != 0) return !(presentation object byte +13 /*Disable/EnableObjectDropper*/); } return false; }
-if (LivingWorld::Manager->IsPedestrianInvolvedInChallenges()) return 827CE400(mLivingMan);   else return true;
+if (challenge != 0) { c = VisualTransitionMan[18].userCallback ->..->vt[+0x10]() ; if (c) { attr = c.collection(+0x14)[0]; if (attr 0E2592003EC8C297 EnableObjectDropper != 0) return !(presentation object byte +13 /*Disable/EnableObjectDropper*/); } return false; }
+if (the career is on) return 827CE400();   else return true;   // the dump misnames both (it is the progression manager): 827CE400 = CCF0003 owned, or film_skpk_univ_01 completed
 ```
 (R for the structure; the meaning of `gameMode == 1` is I: the career / free-skate mode.) `DisableObjectDropper` / `EnableObjectDropper` flow-script commands set the `+13` byte.
 

@@ -35,6 +35,7 @@ public:
     RetailCareer(const assets::ChallengeDb& db, const std::vector<std::filesystem::path>& dlc_bigs) : db_(db), progression_(db, this) {
         progression_.log = [](std::string_view text) { std::cout << "CAREER " << text << std::endl; };
         const auto files = challenge::load_dlc_unlocks(progression_, dlc_bigs);
+        time_is_money_ = std::any_of(dlc_bigs.begin(), dlc_bigs.end(), [](const auto& big) { return big.filename() == "unlockall_00000000.big"; });
         for (const auto& id : challenge::challenge_ids(db)) names_.challenge.emplace(assets::attrib_hash64(id), id);
         const auto action_class = assets::attrib_hash64("progression_action");
         for (const auto& info : db.vaults()) {
@@ -92,6 +93,9 @@ public:
     }
 
     bool completed(std::string_view id) const { return progression_.status(assets::attrib_hash64(id)) != challenge::Progression::kNotCompleted; }
+    // The object dropper and the pause menu's skate.Park (827CE400): DIY Skate Park teaches them, and the store's CCF0003 gives them at once
+    // (INFERRED: the pack that lifts the story's locks, "Time is Money").
+    bool object_dropper() const { return time_is_money_ || completed("film_skpk_univ_01"); }
     // What the host may start: an active challenge, or a completed one (replayed from the Challenge Map).
     bool available(std::string_view id) const { return progression_.active_challenges.contains(assets::attrib_hash64(id)) || completed(id); }
     // A completion (0x827CDB10). True when the career advanced: a first completion, or the first Killed It.
@@ -261,6 +265,7 @@ public:
         h.discover = [this](std::string_view id) { discover(id); spot_found_ = true; };
         h.started = [this](std::string_view id) { progression_.challenge_started(id); };
         h.fresh = [this](std::string_view id) { return progression_.new_challenges.contains(assets::attrib_hash64(id)); };
+        h.object_dropper = [this] { return object_dropper(); };
         return h;
     }
 
@@ -354,7 +359,7 @@ private:
     const assets::ChallengeDb& db_;
     challenge::Progression progression_;
     CareerNames names_;
-    bool begun_{};
+    bool begun_{}, time_is_money_{};
     std::optional<std::string> auto_signup_;
     std::vector<std::string> events_, deferred_; // to show now / after the next reward screens
     std::optional<EventTeleport> end_place_; // where the challenge that has just ended puts the player

@@ -72,6 +72,7 @@ struct CrossbarFacts {
     // On Screen Help labels (GetSubOptionName 0x8261DE88 swaps ON -> OFF): settings +0x9F / +0xA1.
     bool trick_analyzer = false, manual_meter = false;
     bool challenge_active = false; // a career challenge runs: the pause menu is the challenge's own (the hub's selector 8261B1F0)
+    bool skate_park_locked = false; // the story has not given the player skate.Park yet: its row is off (8261F850, 827CE400)
 };
 
 class CrossbarMenuModel {

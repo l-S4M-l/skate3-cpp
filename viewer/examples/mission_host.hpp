@@ -309,6 +309,7 @@ public:
         std::function<void(std::string_view)> discover;
         std::function<void(std::string_view)> started; // a challenge begins: it is no longer "new" on the Challenge Map (TU3 0x827CD038)
         std::function<bool(std::string_view)> fresh;   // offered and never started
+        std::function<bool()> object_dropper;          // the story has given the player the object dropper and skate.Park
     };
     void set_retail_career(RetailCareer career){
         retail_career_=std::move(career);
@@ -643,7 +644,11 @@ public:
     std::optional<std::array<float,16>> dropper_exit()const{ // nullopt: the park's start
         if(!runtime_||runtime_->mission().editor_exit.empty())return std::nullopt;
         return catalog_.place(runtime_->mission(),runtime_->mission().editor_exit);}
-    std::optional<bool> dropper_enabled()const{return runtime_?dropper_enabled_:std::nullopt;} // nullopt: the challenge does not gate it
+    // The LB quick menu's object dropper (82668EB8): in a challenge that allows it, unless its events have switched it off (60 / 61);
+    // in the career once the story has given it (827CE400).
+    bool dropper_allowed()const{
+        if(runtime_)return runtime_->mission().object_dropper&&dropper_enabled_!=false;
+        return freeplay_||!retail_career_||!retail_career_->object_dropper||retail_career_->object_dropper();}
     bool dropper_ui()const{return !runtime_||dropper_ui_;}
     bool dropper_cursor()const{return !runtime_||dropper_cursor_;}
     std::vector<std::pair<std::string,std::vector<missions::NativeValue>>> take_requests(){return std::exchange(requests_,{});}

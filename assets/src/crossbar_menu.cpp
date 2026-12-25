@@ -521,6 +521,7 @@ bool CrossbarMenuModel::item_enabled(int option, int menu) const {
     const bool park = mode_->key == "CareerPark" || mode_->key == "FreePlayPark";
     const auto& name = r[static_cast<std::size_t>(option)]->name;
     if (park && (name == "SkateReel" || name == "SkateWith")) return false;
+    if (facts.skate_park_locked && name == "EnterSkatePark") return false;
     return true;
 }
 int CrossbarMenuModel::current_option_index() const { return option_.empty() ? 0 : option_[static_cast<std::size_t>(menu_)]; }

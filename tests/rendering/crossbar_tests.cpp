@@ -238,6 +238,17 @@ void test_retail_flow() {
     require(!screen.is_open() && has("Game.OnScreenOutroComplete"), "CloseScreen -> outro -> OutroComplete -> DestroyScreen");
     require(!screen.blur().enabled && screen.blur().radius[0] == 0.f && screen.blur().tint[2] == 255, "FE blur runs back out after close");
 
+    // The career's skate.Park row waits for the story.
+    CrossbarMenuModel locked(tables, loc.get(), "Career");
+    int off = 0, park_rows = 0;
+    for (const bool lock : {true, false}) {
+        locked.facts.skate_park_locked = lock;
+        for (int tab = 0; tab < static_cast<int>(career->tabs.size()); ++tab)
+            for (int row = 0; row < locked.num_options(tab); ++row) off += !locked.item_enabled(row, tab);
+        if (lock) park_rows = off;
+    }
+    require(park_rows == 1 && off == 1, "only skate.Park is off, and only while it is locked");
+
     // The pause menu of a running challenge, and its page of goals.
     CrossbarMenuModel running(tables, loc.get(), "Career");
     const auto rows = [&] {

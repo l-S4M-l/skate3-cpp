@@ -51,6 +51,7 @@ int main(int argc, char** argv) try {
     story->begin(std::nullopt);
     answer(*story, false);
     check(!story->tail_pending(), "a new career starts with nothing to show");
+    check(!story->object_dropper() && RetailCareer(db, {"unlockall_00000000.big"}).object_dropper(), "without Time is Money it starts without the object dropper");
     check(flag(*story, "CompletedFirstFTL") == false, "a new career's flags are there and off");
     for (const char* id : {"ftl_univ_02", "photo_univ_08", "film_univ_05"}) {
         story->complete(id, false);
@@ -80,6 +81,7 @@ int main(int argc, char** argv) try {
         answer(*story, false);
         skip_scenes();
     }
+    check(story->object_dropper(), "DIY Skate Park brings the object dropper");
     check(story->pending_auto_signup() == "photo_anyw_11", "the first milestone leads to the billboard photo");
     story->complete("photo_anyw_11", false);
     answer(*story, false);

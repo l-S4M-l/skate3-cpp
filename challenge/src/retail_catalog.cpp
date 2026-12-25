@@ -1730,6 +1730,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.teammate = static_cast<int>(number_of(model.field(g, 0x0AF3F024F18EAB9Dull, scope)).value); // 8255B238
     m.editor_exit = location_name(local_field(0x2995EDD8B9A656CCull));
     m.editor_takes_props = number_of(local_field(0x17D8F0E3E507C280ull)).is_true();
+    m.object_dropper = number_of(model.field(g, attrib_hash64("EnableObjectDropper"), scope)).is_true();
     {
         // 82D54110..44 fetches this field for GenerateLocationActivityBBox; 82BD2884..94 uses 40 when it is not positive
         const auto signup = number_of(model.field(g, Keys::signup_extent, scope));
