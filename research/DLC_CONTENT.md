@@ -134,7 +134,8 @@ char kind[16], char path[132]} (e.g. `current_player`, `marquee`, `scene/anim/00
 The base `big/miscboot.big` `scene_000.bin` has the same form (503 scenes); each pack's file keeps all base scenes and every earlier
 pack's scenes and adds its own (Maloof 519 = +16, Danny Way 540, After Dark / Skate.Create 546, San Van 560; e.g. `DLC_Maloof_1up_mmcn_01`,
 `DLC_DWay_demo_dwmc_01`, `1up_artg_01`; the Maloof file already names `DLC_DWay_Test_ChalIntro_1`). Resource records: base 1282, every pack
-1285 (the base set plus three `DLC_TEST_*` actor / anim entries: `DLC_TEST_Player1`, `DLC_TEST_Danny1`, `DLC_TEST_Reda1`). Number fields are kept as words / floats without roles. `ice_00N.bin` (base twin `big/scene.big` `ice_000.bin`) is raw.
+1285 (the base set plus three `DLC_TEST_*` actor / anim entries: `DLC_TEST_Player1`, `DLC_TEST_Danny1`, `DLC_TEST_Reda1`). Number fields are kept as words / floats without roles. `ice_00N.bin` (base twin `big/scene.big` `ice_000.bin`) holds
+the camera takes. The game reads one file of each kind, the one with the highest number on any mounted device (CAREER_STORY.md section 18).
 
 ### 4.5 Audio (RECOVERED containers; PCM not decoded)
 `.ems` = reference `audio_formats.ems_emitters` (count + 72-byte records): DLC_Maloof 45, dlc_party 197, dlc_zenplaza 67, DLC_sanitarium
@@ -237,6 +238,6 @@ because the spot test is `template == 'own_the_spots'`. A scratch copy with `spo
   vgmstream), mission prop cells (`cPres_` / `cTex_`), AI paths, the `DIST_AGParkProxy` stream (no map built).
 - Not in the data: the stream of `dist_dannywaydlc` (22 challenges), textures of the DlcID 1 parts, the consumers of the WORLDS / ENTITLEMENTS /
   REPLAY names and of `cac_dlc_unlock_clothing_miraclewhip`; the three DLC render locations noted in maps-world-inventory.
-- Needs TU3: which cas_db / scene / spa the game mounts when several packs are owned (INFERRED: the highest sequence), what each unlock
+- Needs TU3: which cas_db / spa the game mounts when several packs are owned (INFERRED: the highest sequence), what each unlock
   category does, the DLC ownership gate in CAS.
 - Out of scope here: `.park` templates and park objects (`research/PARK_TEMPLATES.md`).

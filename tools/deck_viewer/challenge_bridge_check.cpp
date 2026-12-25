@@ -65,6 +65,7 @@
 #include "npc_intents.hpp"
 #include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/rx2_world.hpp"
+#include "skate3/assets/trick_guide.hpp"
 #include "skate3/assets/world_district.hpp"
 #include "skate3/challenge/graph_data.hpp"
 #include "skate3/challenge/retail_catalog.hpp"
@@ -328,6 +329,21 @@ int main(int argc, char** argv) try {
             for (const auto& s : m.scenes) std::cout << m.id << "\tscene " << s << '\n';
             for (const auto& s : m.signup_scenes) std::cout << m.id << "\tfirst sign-up " << s << '\n';
         }
+        bool there = true; // every cutscene a challenge names is in the scene directory, the DLC packs' with them (some records hold an empty or a dummy name)
+        {
+            const auto& directory = assets::trick_guide::scene_file(data / "big" / "miscboot.big", "scene");
+            const auto word = [&](std::size_t at) { return std::uint32_t(directory[at]) << 24 | std::uint32_t(directory[at + 1]) << 16 | std::uint32_t(directory[at + 2]) << 8 | directory[at + 3]; };
+            std::set<std::uint32_t> known;
+            for (std::size_t i = 0; i < word(8); ++i) known.insert(word(16 + i * 104));
+            for (const auto& m : catalog.missions)
+                for (const auto* list : {&m.scenes, &m.signup_scenes})
+                    for (const auto& s : *list)
+                        if (!known.contains(assets::trick_guide::scene_hash(s)) && !s.starts_with('#') && !s.starts_with("No NIS")) {
+                            std::cout << m.id << " names a scene that is not there: " << s << '\n';
+                            there = false;
+                        }
+            std::cout << "SCENES of every challenge: " << (there ? "ok" : "WRONG") << std::endl;
+        }
         const auto* lesson = catalog.find("tut_skpk_02");
         if (!lesson) return 1;
         challenge::Runtime runtime(db);
@@ -585,7 +601,7 @@ int main(int argc, char** argv) try {
                     std::cout << '\n';
                 }
         std::cout << "CHALLENGE MAP's lists: " << (ordered && grouped ? "ok" : ordered ? "WRONG (their rows)" : "WRONG (their order)") << std::endl;
-        return ok && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped ? 0 : 1;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

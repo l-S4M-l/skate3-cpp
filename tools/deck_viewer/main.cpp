@@ -287,7 +287,7 @@ static std::array<std::vector<skate3::assets::SkateTexture>,2> camera_preview_fi
     }
     return frames;
 }
-// ==== cutscenes ==== the scene directory (miscboot.big data/scene/scene_000.bin, Sk8::Scene::SceneBinDirectory; big-endian:
+// ==== cutscenes ==== the scene directory (miscboot.big or the newest DLC pack, data/scene/scene_NNN.bin, Sk8::Scene::SceneBinDirectory; big-endian:
 // "scen", version, scene count, cast entry count, then 104-byte SceneBinProperties_t: +0 name hash, +4 type, +5 flags (4 = the
 // props stay), +6 the scene shows a replay, +0x20 length, +0x24 cast count; session notes nis-survey.md 1.2): what a scene is
 // and whether it has a cast.
@@ -305,28 +305,25 @@ static std::optional<CareerStorySceneInfo> career_story_scene_info(const std::fi
     static std::map<std::uint32_t,CareerStorySceneInfo> scenes;static bool loaded=false;
     if(!loaded){loaded=true;
         try{
-            const skate3::assets::BigArchive big(big_dir/"miscboot.big");
-            if(const auto* entry=big.find("data/scene/scene_000.bin")){
-                const auto bytes=big.read(*entry);
-                const auto be32=[&](std::size_t at){return std::uint32_t(bytes[at])<<24|std::uint32_t(bytes[at+1])<<16|std::uint32_t(bytes[at+2])<<8|bytes[at+3];};
-                if(bytes.size()>=16&&bytes[0]=='s'&&bytes[1]=='c'&&bytes[2]=='e'&&bytes[3]=='n'){
-                    const std::size_t count=be32(8);
-                    for(std::size_t i=0;i<count&&16+(i+1)*104<=bytes.size();++i){
-                        const std::size_t at=16+i*104;CareerStorySceneInfo info;info.type=bytes[at+4];info.flags=bytes[at+5];info.replay=bytes[at+6]!=0;
-                        const std::uint32_t bits=be32(at+0x20);std::memcpy(&info.length,&bits,4);
-                        info.cast=static_cast<std::uint16_t>(bytes[at+0x24]<<8|bytes[at+0x25]);
-                        const auto f32_at=[&](std::size_t o){const std::uint32_t w=be32(o);float f;std::memcpy(&f,&w,4);return f;};
-                        const auto text_at=[&](std::size_t o,std::size_t n){std::string out;for(std::size_t k=0;k<n&&bytes[o+k];++k)out.push_back(static_cast<char>(bytes[o+k]));return out;};
-                        info.location={f32_at(at+8),f32_at(at+12),f32_at(at+16)};
-                        const std::size_t first=static_cast<std::size_t>(bytes[at+0x26])<<8|bytes[at+0x27];
-                        for(std::size_t k=0;k<info.cast;++k){
-                            const std::size_t c=16+count*104+(first+k)*180;
-                            if(c+180>bytes.size())break;
-                            info.entries.push_back({text_at(c,32),text_at(c+32,16),text_at(c+48,64),text_at(c+112,36),{f32_at(c+148),f32_at(c+152),f32_at(c+156)},f32_at(c+172),{f32_at(c+160),f32_at(c+164),f32_at(c+168)},be32(c+176)!=0});}
-                        scenes.emplace(be32(at),info);}
-                }
+            const auto& bytes=skate3::assets::trick_guide::scene_file(big_dir/"miscboot.big","scene");
+            const auto be32=[&](std::size_t at){return std::uint32_t(bytes[at])<<24|std::uint32_t(bytes[at+1])<<16|std::uint32_t(bytes[at+2])<<8|bytes[at+3];};
+            if(bytes.size()>=16&&bytes[0]=='s'&&bytes[1]=='c'&&bytes[2]=='e'&&bytes[3]=='n'){
+                const std::size_t count=be32(8);
+                for(std::size_t i=0;i<count&&16+(i+1)*104<=bytes.size();++i){
+                    const std::size_t at=16+i*104;CareerStorySceneInfo info;info.type=bytes[at+4];info.flags=bytes[at+5];info.replay=bytes[at+6]!=0;
+                    const std::uint32_t bits=be32(at+0x20);std::memcpy(&info.length,&bits,4);
+                    info.cast=static_cast<std::uint16_t>(bytes[at+0x24]<<8|bytes[at+0x25]);
+                    const auto f32_at=[&](std::size_t o){const std::uint32_t w=be32(o);float f;std::memcpy(&f,&w,4);return f;};
+                    const auto text_at=[&](std::size_t o,std::size_t n){std::string out;for(std::size_t k=0;k<n&&bytes[o+k];++k)out.push_back(static_cast<char>(bytes[o+k]));return out;};
+                    info.location={f32_at(at+8),f32_at(at+12),f32_at(at+16)};
+                    const std::size_t first=static_cast<std::size_t>(bytes[at+0x26])<<8|bytes[at+0x27];
+                    for(std::size_t k=0;k<info.cast;++k){
+                        const std::size_t c=16+count*104+(first+k)*180;
+                        if(c+180>bytes.size())break;
+                        info.entries.push_back({text_at(c,32),text_at(c+32,16),text_at(c+48,64),text_at(c+112,36),{f32_at(c+148),f32_at(c+152),f32_at(c+156)},f32_at(c+172),{f32_at(c+160),f32_at(c+164),f32_at(c+168)},be32(c+176)!=0});}
+                    scenes.emplace(be32(at),info);}
             }
-            std::cout<<"STORY_NIS scene directory: "<<scenes.size()<<" scenes (miscboot.big scene_000.bin)"<<std::endl;
+            std::cout<<"STORY_NIS scene directory: "<<scenes.size()<<" scenes"<<std::endl;
         }catch(const std::exception& error){std::cout<<"STORY_NIS scene directory not read: "<<error.what()<<std::endl;}
     }
     const auto it=scenes.find(hash);
@@ -9795,7 +9792,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(challenge_speech||story_nis){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<" dropped: a line is playing"<<std::endl;continue;}
                 if(!nis_speech_tried){nis_speech_tried=true;
                     try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big");
-                        std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids in audio/english/nis.big"<<std::endl;}
+                        std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids"<<std::endl;}
                     catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}}
                 if(!nis_speech_bank||!nis_speech_bank->has(line.id)){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": no stream in nis.big (silent, as in the game)"<<std::endl;continue;}
                 challenge_speech=std::make_unique<viewer::nis_speech::Scene>(nis_speech_bank,"challenge line "+std::to_string(line.character)+"/"+std::to_string(line.id),
@@ -13452,7 +13449,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(!menu_options.mute_audio&&options.game_big_dir&&viewer::audio::rwac::AudioEngine::enabled()){
                             if(!nis_speech_tried){nis_speech_tried=true;
                                 try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big"); // beside the big folder, as audiofiles.big
-                                    std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids in audio/english/nis.big"<<std::endl;}
+                                    std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids"<<std::endl;}
                                 catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}}
                             std::vector<viewer::nis_speech::Scene::Event> events;
                             // one line per speech id: a Queue (1) and a Play (2) of the same id are the same line (queued, then
@@ -13582,7 +13579,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             std::vector<std::string> notes;
                             auto tracks=assets::trick_guide::load_camera_tracks(*options.game_big_dir/"scene.big",assets::trick_guide::scene_hash(scene),&notes);
                             if(tracks.empty()||tracks.front().length<=0.){
-                                std::cout<<"STORY_NIS "<<scene<<": no camera take in ice_000.bin, not played";for(const auto& note:notes)std::cout<<" | "<<note;std::cout<<std::endl;continue;}
+                                std::cout<<"STORY_NIS "<<scene<<": no camera take, not played";for(const auto& note:notes)std::cout<<" | "<<note;std::cout<<std::endl;continue;}
                             std::cout<<"STORY_NIS "<<scene<<" (scene 0x"<<std::hex<<assets::trick_guide::scene_hash(scene)<<std::dec<<", "<<tracks.front().length<<" s, A skips after 2 s)"<<std::endl;
                             story_nis=StoryNis{scene,std::move(tracks),0.,pad_state.Gamepad.wButtons};
                             if(const auto info=career_story_scene_info(*options.game_big_dir,assets::trick_guide::scene_hash(scene))){

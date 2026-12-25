@@ -84,7 +84,11 @@ struct CameraTrack {
     std::vector<std::array<double, 2>> stands;
     std::optional<std::array<double, 2>> jump;
 };
-// The camera tracks of `scene` in data/scene/ice_000.bin (index = trickbook_camera_tracks number). Empty when unreadable.
+// ==== cutscenes ==== data/scene/<kind>_NNN.bin with the highest number among `base` and the DLC packs, which is the one the game reads:
+// "scene" (the directory, miscboot.big; TU3 FindSceneDataFile 0x82823898) or "ice" (the camera takes, scene.big; FindICEDataFile
+// 0x82827DE8). A pack's file holds the base game's and every earlier pack's scenes too. Read once; throws when there is none.
+const std::vector<std::uint8_t>& scene_file(const std::filesystem::path& base, const std::string& kind);
+// The camera tracks of `scene` in that camera file (index = trickbook_camera_tracks number). Empty when unreadable.
 std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_big, std::uint32_t scene = kViewScene,
                                             std::vector<std::string>* notes = nullptr);
 

@@ -4,12 +4,16 @@
 #include "skate3/assets/trick_guide.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/world_district.hpp"
 #include "skate3/assets/xenos_texture.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <stdexcept>
 
 namespace skate3::assets::trick_guide {
@@ -248,20 +252,39 @@ std::array<float, 3> ice_tint_rgb(float x, float y, float z) {
     default: return {v, t, p};
     }
 }
+const std::vector<std::uint8_t>& scene_file(const std::filesystem::path& base, const std::string& kind) {
+    static std::mutex mutex;
+    static std::map<std::pair<std::filesystem::path, std::string>, std::vector<std::uint8_t>> files;
+    const std::lock_guard lock(mutex);
+    auto& file = files[{base, kind}];
+    if (!file.empty()) return file;
+    const auto prefix = "data/scene/" + kind + '_';
+    int newest = -1;
+    const auto look = [&](const std::filesystem::path& path) {
+        const BigArchive big(path);
+        for (const auto& e : big.entries()) {
+            if (!e.path.starts_with(prefix)) continue;
+            const int number = std::atoi(e.path.c_str() + prefix.size());
+            if (number > newest) { file = big.read(e); newest = number; }
+        }
+    };
+    look(base);
+    for (const auto& pack : find_dlc_bigs()) try { look(pack); } catch (const std::exception&) {} // (a pack that cannot be read)
+    if (file.empty()) throw std::runtime_error("no " + prefix + "NNN.bin");
+    return file;
+}
 std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_big, std::uint32_t scene, std::vector<std::string>* notes) {
     std::vector<CameraTrack> tracks;
-    std::vector<std::uint8_t> d;
+    const std::vector<std::uint8_t>* file = nullptr;
     try {
-        const BigArchive big(scene_big);
-        const auto* e = big.find("data/scene/ice_000.bin");
-        if (!e) { if (notes) notes->push_back("no data/scene/ice_000.bin in " + scene_big.string()); return tracks; }
-        d = big.read(*e);
+        file = &scene_file(scene_big, "ice");
     } catch (const std::exception& ex) {
         if (notes) notes->push_back(ex.what());
         return tracks;
     }
+    const auto& d = *file;
     const auto u32 = [&](std::size_t o) -> std::uint32_t {
-        if (o + 4 > d.size()) throw std::runtime_error("ice_000.bin: truncated");
+        if (o + 4 > d.size()) throw std::runtime_error("truncated");
         return d[o] | d[o + 1] << 8 | d[o + 2] << 16 | static_cast<std::uint32_t>(d[o + 3]) << 24;
     };
     const Quantised dutch(0.f, -.25f, .25f, 10), tangent(1.f, 0.f, 8.f, 6), lens(24.f, 10.f, 500.f, 9);
@@ -373,9 +396,9 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
             }
             pos += 8 + size;
         }
-        if (notes) notes->push_back("scene " + std::to_string(scene) + " not in ice_000.bin");
+        if (notes) notes->push_back("scene " + std::to_string(scene) + " not among the camera takes");
     } catch (const std::exception& ex) {
-        if (notes) notes->push_back(std::string("ice_000.bin: ") + ex.what());
+        if (notes) notes->push_back(std::string("camera takes: ") + ex.what());
         tracks.clear();
     }
     return tracks;

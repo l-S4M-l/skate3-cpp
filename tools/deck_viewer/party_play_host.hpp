@@ -529,9 +529,9 @@ private:
     struct Delayed { int frames; std::string message; V fields; };
     // ---- NIS (research/PARTY_PLAY.md 8). RECOVERED: NISManager::RunBasicNIS 0x8285E968 starts a black NIS load screen
     // (TRANSITION_TYPE_NISLOADSCREEN), SceneManagerImpl::UpdateNIS 0x8281FB00 runs the scene's ICE take (scene.big
-    // data/scene/ice_000.bin, the camera of channel 0, the overlay ids of channel 7), StopNIS 0x82820978 starts a BLACK_FADE and its
+    // data/scene/ice_NNN.bin, the camera of channel 0, the overlay ids of channel 7), StopNIS 0x82820978 starts a BLACK_FADE and its
     // callbacks (0x82820828 / 0x828208F0) restore the game and send the completion once faded back in. The scene directory (miscboot.big
-    // data/scene/scene_000.bin, 104-byte records: +0 hash, +4 type, +0x20 length, +0x24 entity count, +0x28 name) says whether the
+    // data/scene/scene_NNN.bin, 104-byte records: +0 hash, +4 type, +0x20 length, +0x24 entity count, +0x28 name) says whether the
     // scene has characters. INFERRED: the load black and each half of the BLACK_FADE last 0.5 s (not traced; the retail capture
     // shows about 1 s of black before the fly-through and under 1 s from the banner to the game); scenes with characters (1-Up's
     // 02_ProChallenge_Cardiel, the teams' dom_intro) are not played (they complete at once); the take's audio is not played (its grade,
@@ -550,14 +550,11 @@ private:
     SceneInfo scene_info(const std::string& name) const {
         SceneInfo info;
         try {
-            const sa::BigArchive boot(big_dir_ / "miscboot.big");
-            const auto* e = boot.find("data/scene/scene_000.bin");
-            if (!e) return info;
-            const auto d = boot.read(*e);
+            const auto& d = sa::trick_guide::scene_file(big_dir_ / "miscboot.big", "scene");
             const auto be32 = [&](std::size_t o) { return std::uint32_t{d[o]} << 24 | std::uint32_t{d[o + 1]} << 16 | std::uint32_t{d[o + 2]} << 8 | d[o + 3]; };
             if (d.size() < 16 || d[0] != 's' || d[1] != 'c' || d[2] != 'e' || d[3] != 'n') return info;
             const auto hash = sa::trick_guide::scene_hash(name);
-            const std::size_t count = be32(12);
+            const std::size_t count = be32(8);
             for (std::size_t k = 0; k < count && 16 + (k + 1) * 104 <= d.size(); ++k) {
                 const std::size_t r = 16 + k * 104;
                 if (be32(r) != hash) continue;

@@ -344,7 +344,7 @@
           "used_by": "mission UI movies: hud2/actionoverlay2 and challenge/challenge_signup (required mission entry), hud2/trickdisplay2, hudcentral, hudobjective2, huddistance, hudtimer, and hudComponents/endchallenge_small/challengefailed_small (results)"
         },
         {
-          "path": "Learn > Trick Guide: data/big/db.big (scoring_trickcategory / scoring_tricksubcategory / scoring_trick, trickbook_camera_tracks), data/big/miscload.big (data/content/world/models/DIST_TrickGuide.rx2 + _Textures.rx2), data/big/scene.big (data/scene/ice_000.bin ViewScene camera takes, data/scene/trickguide/*.abin clips)",
+          "path": "Learn > Trick Guide: data/big/db.big (scoring_trickcategory / scoring_tricksubcategory / scoring_trick, trickbook_camera_tracks), data/big/miscload.big (data/content/world/models/DIST_TrickGuide.rx2 + _Textures.rx2), data/big/scene.big (data/scene/ice_NNN.bin ViewScene camera takes, data/scene/trickguide/*.abin clips)",
           "status": "retail-direct",
           "used_by": "assets/src/pause_submenus.cpp (TrickGuideScreen: the menu, clips and camera tracks; private/menu/trickguide.txt is only the HOST fallback without db.big), assets/src/trick_guide.cpp (the stage, the camera tracks), tools/deck_viewer/main.cpp (the demonstration on the stage). research/TRICK_GUIDE.md",
           "verification": "skate3_trick_guide_tests: 21 ViewScene tracks (lens, TIME_SCALE, TrickGuideLoop boundaries, selectors), the stage (7 materials, 1122 triangles), the clip entries"
@@ -412,6 +412,12 @@
           "path": "data/big/db.big class characters_marquee (every leaf record: layout byte +9 Hash_9A19F602E62EC9E0 = usable as an ambient AI skater, Hash_46437782A3CDBAEA teammate, Hash_31A41CDD1EE6C5AC community skater, recipe 6C9F05D8DBE7A492, Hash_A43E91B7F8380244 regular stance) + data/content/marquee.big (the cast's recipes, part models, textures, boards)",
           "status": "retail-direct",
           "used_by": "the living world's ambient AI skaters and Call Skater's pros (research/LIVING_WORLD.md \"Third request 2026-11-12c\"): tools/deck_viewer/main.cpp ambient_skater_pool reads the pool at startup (31 pros, Cuz, Seb), marquee_recipe_model builds a cast of 5 through tools/deck_viewer/marquee_skater.hpp into the cache private/cas/marquee/<recipe>.* (model, native banks, own board); viewer/src/debug_viewer.cpp attaches each built skater's own maps. Replaces private/livingworld/aiskaters (tools/livingworld/convert_aiskaters.py), which only the --lw-test-ai test flag still reads; without db.big or marquee.big no ambient AI skater spawns (logged)."
+        },
+        {
+          "path": "Cutscenes: data/scene/scene_NNN.bin (which scenes there are: data/big/miscboot.big) and data/scene/ice_NNN.bin (their camera takes: data/big/scene.big), each from the DLC pack with the highest number instead when packs are installed; data/audio/english/nis.big and the packs' data/audio/english/*_resident.big + *.sns (what is said in them)",
+          "status": "retail-direct",
+          "used_by": "assets/src/trick_guide.cpp scene_file / load_camera_tracks, tools/deck_viewer/main.cpp career_story_scene_info, tools/deck_viewer/party_play_host.hpp, tools/deck_viewer/nis_speech.hpp Bank. research/CAREER_STORY.md section 18",
+          "verification": "skate3_trick_guide_tests <data>; skate3_challenge_bridge_check <data> --props prints 'SCENES of every challenge: ok'"
         },
         {
           "path": "data/big/scene.big",

@@ -7,6 +7,7 @@
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/game_data.hpp"
 #include "skate3/assets/pause_submenus.hpp"
 #include "skate3/assets/trick_guide.hpp"
@@ -98,6 +99,15 @@ int main(int argc, char** argv) {
         const auto won = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("Win_Med_2_SurprisedWin"));
         if (won.empty() || !won[0].stands.empty() || !won[0].jump || !near((*won[0].jump)[0], 26.79, 0.01) || !near((*won[0].jump)[1], 410. / 30., 1e-6) || !shows(won[0], 17))
             fail("Win_Med_2_SurprisedWin: results and loop");
+    }
+
+    // the scene files are the newest of the game's and its packs' (the Maloof pack's has 16 scenes more than the game's 503)
+    {
+        const auto& directory = trick_guide::scene_file(big / "miscboot.big", "scene");
+        const auto packs = find_dlc_bigs();
+        const bool maloof = std::ranges::any_of(packs, [](const auto& p) { return p.filename().string().starts_with("maloof"); });
+        if (directory.size() < 16 || (directory[10] << 8 | directory[11]) < (maloof ? 519 : 503)) fail("the scene directory is not the newest one");
+        if (maloof && trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("DLC_Maloof_overview_01")).size() != 1) fail("no camera take for the Maloof pack's scene");
     }
 
     // the clips' entries

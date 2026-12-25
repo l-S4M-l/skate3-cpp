@@ -456,6 +456,12 @@ flow, a staged plan).
   cast entries of 180 bytes with the character, its category and its clip); `scene.big data/scene/ice_000.bin` holds each
   scene's camera take and its effect / audio channels by scene hash (`h = -1; h = h * 33 + c`); `scene.big scene/anim/*.abin`
   the actors' clips. A challenge's `tNISPlaybackDefinition` starts with the scene name.
+* RECOVERED: with DLC packs both files are the newest pack's. `FindSceneDataFile` 82823898 and `FindICEDataFile` 82827DE8 list
+  `data\scene\scene_*` / `ice_*` on every mounted device and take the highest number: 002 Maloof, 003 Danny Way, 004 After Dark,
+  005 Skate.Create, 006 San Van. Each holds the base game's scenes unchanged and those of the packs before it; the 57 new ones are
+  camera flights: the intros of the packs' challenges and one before every round of their contests. Their speech (Cuz 9001 to 9007,
+  Danny Way 9009 to 9023) is in the packs too: streams in `data/audio/english/`, headers in `dlc_*_resident.big` beside them.
+  Port: `trick_guide::scene_file`, `nis_speech::Bank`.
 * The story's cutscenes (progression Events type 5; TU3 `RunBasicNIS` 0x8285E968): `02_Reda_Passes_Baton` (9 cast),
   `03_Reda_Leaves_Shingo` (3), `Create_start_intro` (0), `04_Meet_Photographers` (8), `billboard_1..5` (0),
   `06_Coach_Frank_Intro` (2). Challenge graphs ask for theirs with `NIS.EnterNISUsingDefinition` or as event type 5 of a

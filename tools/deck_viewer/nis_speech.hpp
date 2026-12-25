@@ -18,6 +18,7 @@
 // use the same order); a mono line plays in the centre.
 
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/cas_sources.hpp"
 #include "../../viewer/src/rwac/audio_engine.hpp"
 #include "../../viewer/src/rwac/decoder.hpp"
 #include "../../viewer/src/rwac/formats/snr.hpp"
@@ -49,36 +50,24 @@ struct Clip {
     float peak = 0.f;
 };
 
-// The speech streams of one language's nis.big, by id.
+// The speech streams of one language's nis.big, by id, and of the DLC packs (Cuz at the Maloof Money Cup, Danny Way in the mega compound):
+// a pack has its streams in data/audio/<language>/ and their headers in a <name>_resident.big beside them.
 class Bank {
 public:
-    explicit Bank(const std::filesystem::path& nis_big) : archive_(nis_big) {
-        const auto* resident = archive_.find("nisresident.big");
+    explicit Bank(const std::filesystem::path& nis_big) {
+        archives_.emplace_back(nis_big);
+        const auto* resident = archives_.back().find("nisresident.big");
         if (!resident) throw std::runtime_error("nis.big: no nisresident.big");
-        const auto bytes = archive_.read(*resident);
-        // The nested EB BIG (version 3), as assets::BigArchive reads one from a file.
-        const auto u8 = [&](std::size_t at) -> std::uint32_t { return at < bytes.size() ? bytes[at] : 0u; };
-        const auto u16 = [&](std::size_t at) { return (u8(at) << 8) | u8(at + 1); };
-        const auto u32 = [&](std::size_t at) { return (u16(at) << 16) | u16(at + 2); };
-        if (bytes.size() < 48 || u16(0) != 0x4542 || u16(2) != 3) throw std::runtime_error("nisresident.big: not an EB BIG v3");
-        const std::size_t count = u32(4), flags = u16(8), shift = u8(10), index_size = u32(12);
-        const std::size_t name_record = u8(20), entry_size = (flags & 1) ? 20 : 16;
-        if (name_record < 3 || count > 100000) throw std::runtime_error("nisresident.big: bad index");
-        for (std::size_t i = 0; i < count; ++i) {
-            const std::size_t eo = 48 + i * entry_size, offset = static_cast<std::size_t>(u32(eo)) << shift;
-            std::size_t stored = u32(eo + 4);
-            if (stored == 0) stored = u32(eo + 8);
-            const std::size_t nr = index_size + i * name_record;
-            std::string name;
-            for (std::size_t k = nr + 2; k < nr + name_record && k < bytes.size() && bytes[k]; ++k) name.push_back(static_cast<char>(bytes[k]));
-            if (name.size() < 8 || !lower(name).ends_with(".snr") || stored < 8 || offset + 8 > bytes.size()) continue;
-            if (!std::isdigit(static_cast<unsigned char>(name[3]))) continue; // TT_IIII_...
-            const int id = std::atoi(name.substr(3, 4).c_str());
-            Variant v;
-            v.stem = name.substr(0, name.size() - 4);
-            v.header.assign(bytes.begin() + static_cast<std::ptrdiff_t>(offset), bytes.begin() + static_cast<std::ptrdiff_t>(offset + 8));
-            if (archive_.find(v.stem + ".sns")) streams_[id].variants.push_back(std::move(v));
-        }
+        add(archives_.back().read(*resident));
+        const auto folder = "data/audio/" + nis_big.parent_path().filename().string() + '/';
+        for (const auto& path : assets::find_dlc_bigs()) try {
+            assets::BigArchive pack(path);
+            const auto headers = std::find_if(pack.entries().begin(), pack.entries().end(), [&](const auto& e) { return e.path.starts_with(folder) && e.path.ends_with("_resident.big"); });
+            if (headers == pack.entries().end()) continue;
+            const auto bytes = pack.read(*headers);
+            archives_.push_back(std::move(pack));
+            add(bytes);
+        } catch (const std::exception& error) { std::cout << "NIS_SPEECH a DLC pack's lines not read: " << error.what() << '\n'; }
         for (auto& [id, s] : streams_)
             std::sort(s.variants.begin(), s.variants.end(), [](const Variant& a, const Variant& b) { return a.stem < b.stem; });
     }
@@ -91,7 +80,8 @@ public:
         auto& stream = found->second;
         const Variant& v = stream.variants[stream.next];
         stream.next = (stream.next + 1) % stream.variants.size(); // the variants are cycled (TU3 sub_82482130)
-        const auto* entry = archive_.find(v.stem + ".sns");
+        const auto& archive = archives_[v.archive];
+        const auto* entry = archive.find(v.stem + ".sns");
         if (!entry) return std::nullopt;
         const auto info = rwac::file_info(v.header);
         const unsigned version = v.header[0] >> 4;
@@ -104,7 +94,7 @@ public:
         rwac::XmaContextPool pool;
         auto decoder = rwac::CodecDecoder::create(info.codec, pool, info.channels, 20);
         if (!decoder) { std::cout << "NIS_SPEECH " << v.stem << ": codec " << static_cast<int>(info.codec) << " is not decodable\n"; return std::nullopt; }
-        const auto data = std::make_shared<const std::vector<std::uint8_t>>(archive_.read(*entry));
+        const auto data = std::make_shared<const std::vector<std::uint8_t>>(archive.read(*entry));
         rwac::DataRef chunk{data, 0};
         std::int64_t fed = 0;
         std::vector<std::uint8_t> queue;
@@ -138,9 +128,35 @@ public:
 
 private:
     static std::string lower(std::string s) { for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
-    struct Variant { std::string stem; std::vector<std::uint8_t> header; };
+    struct Variant { std::string stem; std::vector<std::uint8_t> header; std::size_t archive = 0; };
     struct Stream { std::vector<Variant> variants; std::size_t next = 0; };
-    assets::BigArchive archive_;
+    // The headers of the archive opened last: a nested EB BIG (version 3), as assets::BigArchive reads one from a file.
+    void add(const std::vector<std::uint8_t>& bytes) {
+        const auto u8 = [&](std::size_t at) -> std::uint32_t { return at < bytes.size() ? bytes[at] : 0u; };
+        const auto u16 = [&](std::size_t at) { return (u8(at) << 8) | u8(at + 1); };
+        const auto u32 = [&](std::size_t at) { return (u16(at) << 16) | u16(at + 2); };
+        if (bytes.size() < 48 || u16(0) != 0x4542 || u16(2) != 3) throw std::runtime_error("speech headers: not an EB BIG v3");
+        const std::size_t count = u32(4), flags = u16(8), shift = u8(10), index_size = u32(12);
+        const std::size_t name_record = u8(20), entry_size = (flags & 1) ? 20 : 16;
+        if (name_record < 3 || count > 100000) throw std::runtime_error("speech headers: bad index");
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::size_t eo = 48 + i * entry_size, offset = static_cast<std::size_t>(u32(eo)) << shift;
+            std::size_t stored = u32(eo + 4);
+            if (stored == 0) stored = u32(eo + 8);
+            const std::size_t nr = index_size + i * name_record;
+            std::string name;
+            for (std::size_t k = nr + 2; k < nr + name_record && k < bytes.size() && bytes[k]; ++k) name.push_back(static_cast<char>(bytes[k]));
+            if (name.size() < 8 || !lower(name).ends_with(".snr") || stored < 8 || offset + 8 > bytes.size()) continue;
+            if (!std::isdigit(static_cast<unsigned char>(name[3]))) continue; // TT_IIII_...
+            const int id = std::atoi(name.substr(3, 4).c_str());
+            Variant v;
+            v.stem = name.substr(0, name.size() - 4);
+            v.header.assign(bytes.begin() + static_cast<std::ptrdiff_t>(offset), bytes.begin() + static_cast<std::ptrdiff_t>(offset + 8));
+            v.archive = archives_.size() - 1;
+            if (archives_.back().find(v.stem + ".sns")) streams_[id].variants.push_back(std::move(v));
+        }
+    }
+    std::vector<assets::BigArchive> archives_;
     std::map<int, Stream> streams_;
 };
 
