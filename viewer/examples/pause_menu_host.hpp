@@ -757,9 +757,10 @@ public:
     // `white`: TU3's BLOOM_TO_WHITE transition (RunReplayNIS 0x8285ECE4 BeginTransition 6 -> presentation 0x82795428: the replay /
     // photo scenes) as a white quad (HOST: TU3 ramps the post-FX bloom); otherwise BLACK_FADE.
     void set_screen_fade(float alpha,bool white=false){screen_fade_=alpha<0.f?0.f:alpha>1.f?1.f:alpha;screen_fade_white_=white;}
-    // ==== career story ==== the running challenge's own black (Managers::fade), a second layer under the cutscenes' fade, and its
-    // static outside the boundary (Managers::out_of_bounds; cMsgOutOfBoundaryAmount reaches the noise pass as the teleport's does, 827A9C60)
-    void set_challenge_effects(float black,float grain){challenge_fade_=black;challenge_grain_=grain;}
+    // ==== career story ==== the running challenge's own black (Managers::fade), its static outside the boundary (Managers::out_of_bounds;
+    // cMsgOutOfBoundaryAmount reaches the noise pass as the teleport's does, 827A9C60) and whether a fade has taken the HUD away. The black is a
+    // grade of the game's picture (827F6150): it stands under everything 2D, and a cutscene's own grade takes its place (827F3D20).
+    void set_challenge_effects(float black,float grain,bool no_hud){challenge_fade_=black;challenge_grain_=grain;challenge_no_hud_=no_hud;}
     bool cutscene()const{return cutscene_;}
     // What the running scene has on screen (assets/nis_overlay.hpp; 0: nothing). The old one closes as the new one opens.
     void set_nis_overlay(int id,const std::string& title={},const std::array<std::string,2>& teams={}){
@@ -1391,8 +1392,8 @@ public:
         // leaderboard behind "Player 2 ready!" though spot_battle never hides it) Party Play's ready screen, FE state 32.
         // The end-of-challenge result too (FrontEnd.OpenContinueRetryDialog -> PushState(4) FrontEndState_EndChallengeOptions, OnEnter
         // 825F0CE8 clears the central HUD; the retail capture has no objective card, timer or trick display under the card).
-        const bool hud_off=pause_fe->active()||(party_start_&&party_start_->is_open())||std::exchange(party_nis_,false)||end_challenge_active();
-        if(!loading_outro)party_black(party_fade_[0]); // ==== Party Play ==== the challenge effect fade, under the HUD (set_party_fade)
+        const bool hud_off=pause_fe->active()||(party_start_&&party_start_->is_open())||std::exchange(party_nis_,false)||end_challenge_active()||challenge_no_hud_;
+        if(!loading_outro){party_black(party_fade_[0]);party_black(challenge_fade_);} // the challenge effect fade, under the HUD (set_party_fade, set_challenge_effects)
         if(trick_display&&hud&&!hud_off&&!loading_outro){trick_display->update(dt);if(!trick_display_hidden_)trick_display->render(pause_vertices,pause_batches);} // (hidden, it still runs: no old trick when it is back)
         if(hud_central&&!hud_off&&!loading_outro){hud_central->update(dt);hud_central->render(pause_vertices,pause_batches);} // central challenge messages
         if(killed_it_&&!hud_off&&!loading_outro){killed_it_->update(dt);killed_it_->render(pause_vertices,pause_batches);} // ==== career chain ==== KILLED IT stamp
@@ -1464,11 +1465,11 @@ public:
             const bool flag=overlay==manual_meter_.get()?settings_.manual_meter:settings_.trick_analyzer;
             if(overlay==manual_meter_.get())manual_meter_->set_enabled(flag&&hud);else trick_analyzer_->set_enabled(flag&&hud);
             overlay->update(dt);
-            if(!pause_fe->active()&&!loading_outro&&flag&&hud)overlay->render(pause_vertices,pause_batches);
+            if(!pause_fe->active()&&!loading_outro&&flag&&hud&&!challenge_no_hud_)overlay->render(pause_vertices,pause_batches);
         }
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
         // (the sign-up prompt stays under the reward screens: not drawn while one is open)
-        if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&!teammate_unlock_active())entry_screen->render(pause_vertices,pause_batches);}
+        if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&!teammate_unlock_active()&&!challenge_no_hud_)entry_screen->render(pause_vertices,pause_batches);}
         if(cutscene_){ // ==== cutscenes ==== nothing of the HUD above but what the scene itself has put up: a spot's title, its results
             pause_vertices.clear();pause_batches.clear();
             if(!pause_fe->active()&&!loading_outro){
@@ -1502,8 +1503,8 @@ public:
             else{loading_screen->update(dt);loading_screen->render(pause_vertices,pause_batches);if(loading_screen->outro_complete())loading_outro=false;}
         }
         render_save_indicator();save_icon_shot_frame(viewer);
-        // ==== cutscenes ==== the black fades over the HUD and the menus
-        for(const auto& [alpha,white]:{std::pair{challenge_fade_,false},std::pair{screen_fade_,screen_fade_white_}})if(alpha>0.f&&movie_slot_){
+        // ==== cutscenes ==== the black fade over the HUD and the menus
+        if(const float alpha=screen_fade_;alpha>0.f&&movie_slot_){const bool white=screen_fade_white_;
             const auto first=static_cast<std::uint32_t>(pause_vertices.size());
             const float corners[6][2]={{-1.f,-1.f},{1.f,-1.f},{1.f,1.f},{-1.f,-1.f},{1.f,1.f},{-1.f,1.f}};
             for(const auto& c:corners){render::UiVertex v;v.position[0]=c[0];v.position[1]=c[1];v.uv[0]=v.uv[1]=.5f;
@@ -2782,7 +2783,7 @@ private:
     std::unique_ptr<assets::ImportSkaterScreen> import_skater_;
     std::optional<int> teammate_preset_;bool teammate_presets_=false;
     std::optional<std::uint32_t> portrait_slot_;
-    bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f,challenge_grain_=0.f;bool screen_fade_white_=false;
+    bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f,challenge_grain_=0.f;bool screen_fade_white_=false,challenge_no_hud_=false;
     std::unique_ptr<BootScreen> boot_legal_,boot_press_;bool boot_black_=false; // ==== startup sequence ====
     std::unique_ptr<NewCareerFlow> new_career_;std::optional<std::array<std::uint32_t,2>> camera_preview_slots_;bool camera_previews_=false; // ==== career story ====
     std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;

@@ -243,6 +243,7 @@ public:
     }
     float fade() const { return running_ ? managers_.fade() : 0.f; } // the challenge's black screen, 0 .. 1
     float out_of_bounds() const { return running_ ? managers_.out_of_bounds() : 0.f; } // its static outside the boundary, 0 .. 1
+    bool hud_hidden() const { return running_ && managers_.hud_hidden(); }             // no HUD while it fades
     bool take_marker_clear() { return std::exchange(marker_clear_request_, false); }
     bool component_visible(int component) const { // HUD2.Show (HUD2.eHUDComponent)
         const auto it = components_.find(component);

@@ -668,7 +668,29 @@ int main(int argc, char** argv) try {
         for (const auto& m : catalog.missions)
             if (m.skaters_on_map != (m.challenge_type == 19 || m.challenge_type == 23)) { std::cout << m.id << ": other skaters on the minimap\n"; dials = false; }
         std::cout << "MINIMAP: " << (dials ? "ok" : "WRONG") << " (" << around.size() << " icons in University)" << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials ? 0 : 1;
+        // The pause menu is off while a challenge sets up and fades, and there with the HUD where the player skates, in every kind of graph.
+        bool pausing = true;
+        for (const auto& [challenge, state] : std::map<std::string, std::string>{{"film_univ_01", "challenge_running"}, {"photo_univ_08", "challenge_running"}, {"ftl_univ_02", "challenge_running"},
+                                                                                 {"tut_sksc_01", "challenge_running"}, {"ots_univ_01", "challenge_running"}, {"street_univ_01", "run_round"},
+                                                                                 {"race_univ_01", "run_heat"}, {"hom_univ_02_sp", "run_challenge"}, {"1up_dwtn_01", "perform_run"}}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { pausing = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            int off = 0, open = 0;
+            for (int frame = 0; frame < 3600 && open < 60; ++frame) {
+                bridge.advance(1.f / 60.f);
+                if (bridge.take_player_move()) bridge.player_arrived();
+                off += !bridge.pause_menu_enabled();
+                open = bridge.state() == state && bridge.pause_menu_enabled() && !bridge.hud_hidden() ? open + 1 : 0;
+            }
+            if (open == 60 && off) continue;
+            std::cout << "PAUSE MENU " << challenge << ": off for " << off << " ticks, state " << bridge.state() << (bridge.pause_menu_enabled() ? "" : ", still off") << (bridge.hud_hidden() ? ", no HUD" : "") << '\n';
+            pausing = false;
+        }
+        std::cout << "PAUSE MENU and HUD during a fade: " << (pausing ? "ok" : "WRONG") << std::endl;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

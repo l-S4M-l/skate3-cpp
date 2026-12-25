@@ -1711,6 +1711,14 @@ RECOVERED unless marked; the slot rule also from a recording of the real game (p
 * **The effects manager** (82D5BB80, 60 Hz; OOB 0, FadeIn 1, FadeOut 2, FadeOutFadeIn 3): cMsgEffectFinished {Effect} when a FadeOut
   reaches black (it then stays black) and six ticks after the others end. A FadeIn clears a black FadeOut; a FadeOut asked for while the
   screen is black reports at once. The end of the main challenge clears it.
+* **What a fade covers.** Its value goes with the tick's recorded data (859AECE8 -> VDManager 827A9CA0 -> VDWriter 827AAF10 -> VDReader
+  827AB790) to `PostFX::VisualFX_Animation` 827F6150, which blends the picture's colour matrices to black: under the HUD, the menus and the
+  cutscenes' own transitions. While a cutscene plays, `PostFX::SetParameters` 827F3D20 writes the take's colours over them, so a scene is seen
+  although the graph holds the black (every contest's `cleanup_round` fades out, the next round's scene follows, the FadeIn comes after it).
+* **What it switches off.** `StartEffect` 82D5BEB0 of any effect but OOB hides the whole HUD (HUDManager2 +24, bit 8) and sets
+  StateManagerFrontEnd +130, the byte of `Pause.DisablePauseMenuAndBackpack`: no Start, no Back (825EB998), no quick menu (825EBFF8). The
+  effect's end (82D5BFB0) clears both, whoever set the byte. `1up/setup_code` switches the pause menu off and nothing in that graph
+  switches it on: the end of `setup_run`'s FadeIn does.
 * Port: `Managers::{teleport, start_effect, update_screen, fade}`; the bridge resolves the places (`place`, `place_ai`), the main loop
   moves the player (`take_player_move`, `place_player`) and says when he stands there (`player_arrived`). HOST: the black lasts until he
   does. The leader and the riders go where the graph puts them and start with its `AI.StartPath`. Restart and Retry move nobody

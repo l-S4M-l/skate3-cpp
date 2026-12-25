@@ -122,6 +122,7 @@ public:
     bool transition_running() const { return transition_.running; }
     float fade() const; // how black the screen is, 0 .. 1
     float out_of_bounds() const; // how much static covers the picture outside the boundary, 0 .. 1
+    bool hud_hidden() const { return hud_hidden_; } // a fade runs, or its black stands
     void reset_screen(); // GameUnload 82D5C080: no effect, no transition
 
     // A presentation event's line (8257C308): the speaker by his eSk8Characters name, Unknown = the activity's AudioCharacterOverride.
@@ -199,6 +200,8 @@ private:
     // `linger` = the 5 ticks the other effects stay after their end.
     struct EffectSlot { bool active{}, resetting{}, held{}; float left{}, total{}; int linger{}; };
     std::array<EffectSlot, 4> effects_{};
+    bool hud_hidden_{};
+    void hide_hud(bool on);
     struct Transition { bool running{}; float half{}; int black{}; std::vector<Request> waiting; std::vector<int> ended; } transition_; // (`ended`: the effects that ended last tick)
     void effect_finished(int effect);
     void update_screen();

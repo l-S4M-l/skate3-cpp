@@ -14647,6 +14647,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== cutscenes ==== a scene or a story movie has the pad (TU3 pins the player and the pause is off during a NIS):
                 // no pause menu, no quick menu, no replay / marker shortcuts until gameplay has faded back up. (A skips: read above.)
                 if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.)menu_buttons=0;
+                // ==== career story ==== the same byte (825EB998: Start and Back) while the career's graphs set up, end or fade
+                if(challenge_bridge&&!challenge_bridge->pause_menu_enabled()&&!menu->active())menu_buttons&=static_cast<WORD>(~(XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_BACK));
                 if(boot_seq&&menu){ // ==== startup sequence ==== (research/BUGFIX_NOV20.md 6) TU3's StateBootFlow before play, as the startup
                     // viewer (viewer/src/startup_preview.cpp) recovered it: the ESRB screen bootflow/esrb for 4 s, the EA / Black Box movie
                     // (db.big fe_movie ea_intro: FileName, Folder, volume; A / Start skips it after its InterruptTime), then Press Start
@@ -14862,7 +14864,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                  menu->set_challenge_active(running!=nullptr,!running||running->challenge_type!=9,!running||running->lists_objectives);
                  if(running&&menu->in_crossbar())menu->challenge_objectives_model()=mission_host->objectives_page();}
 #if defined(SKATE3_HAS_CHALLENGE)
-                menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f);
+                menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f,challenge_bridge&&challenge_bridge->hud_hidden());
 #endif
                 {const skate3::viewer::frame_profile::Scope profile_hud(skate3::viewer::frame_profile::hud);menu->frame(viewer,menu_buttons,options.screenshot?1.0/60.0:frame_seconds);} // HOST diagnostic scope
                 if(pad_trace){ // ==== pad poll rate ==== each button press the menus got (their `pressed`: down now, up last frame)
@@ -15780,6 +15782,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const bool test_place=marker_test&&tick_now>=marker_test->first&&tick_now<marker_test->first+30;
                 const bool test_use=marker_test&&tick_now>=marker_test->second&&tick_now<marker_test->second+120;
                 const bool lb=!menu_open&&!(menu&&menu->result_or_reward_active())&&((marker_buttons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0||test_place||test_use);
+                bool phone=lb; // the quick menu and its rows, which go with the pause menu (825EBFF8); the marker has switches of its own
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(challenge_bridge&&!challenge_bridge->pause_menu_enabled())phone=false;
+#endif
                 const bool down=(marker_buttons&XINPUT_GAMEPAD_DPAD_DOWN)!=0||test_place;
                 const bool up=(marker_buttons&XINPUT_GAMEPAD_DPAD_UP)!=0||test_use;
                 if(lb&&down&&!marker_down_held)marker_set_pending=true;
@@ -15792,7 +15798,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     { // ==== object dropper ==== Reset All Props (ID_PHONELIST_RESET_ALL_OBJECTS: the LB quick menu's and the dropper HUD's
                       // Back-button row): Back while LB is held or the dropper is open.
                         static bool reset_held=false;
-                        const bool back=(found_slot>=0&&(pad_state.Gamepad.wButtons&XINPUT_GAMEPAD_BACK)!=0)&&(lb||(menu&&menu->object_dropper_open()&&!menu->park_edit().sim)); // FE 53 / 55: Back is theirs (55: 825C6548)
+                        const bool back=(found_slot>=0&&(pad_state.Gamepad.wButtons&XINPUT_GAMEPAD_BACK)!=0)&&(phone||(menu&&menu->object_dropper_open()&&!menu->park_edit().sim)); // FE 53 / 55: Back is theirs (55: 825C6548)
                         const bool reset=back||(dropper_reset_at&&viewer.presented_frames()==*dropper_reset_at);
                         const auto stem=options.map.stem().string();auto& live=dropper_live::drops[stem];
                         if(reset&&!reset_held&&!live.empty()){std::cout<<"DROPPER reset all props ("<<live.size()<<")\n";
@@ -15965,17 +15971,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(menu){ // ==== Anywhere photos ==== the quick menu's photographer row (hudphonelist B row: ID_PHONELIST_PLACE_PHOTOGRAPHER)
                         auto& quick=menu->phone_list_model();const bool want=mission_host&&mission_host->photographer_option();
                         if(quick.photographer!=want){quick.photographer=want;if(auto* q=menu->phone_list_screen())q->refresh();}}
-                    place_photographer=mission_host&&mission_host->photographer_option()&&((lb&&b&&!dropper_b_held)||(photographer_test_at&&viewer.presented_frames()==*photographer_test_at));
+                    place_photographer=mission_host&&mission_host->photographer_option()&&((phone&&b&&!dropper_b_held)||(photographer_test_at&&viewer.presented_frames()==*photographer_test_at));
                     if(place_photographer){
                         const auto& d=lab.body();mission_host->place_photographer({f(d[4]),f(d[5]),f(d[6])},std::atan2(f(d[24]),f(d[26])));}
 #endif
                     if(place_photographer){}
-                    else if(((lb&&b&&!dropper_b_held)||test_open)&&menu&&menu->park_edit().world_spawner&&menu->park_edit().sim){
+                    else if(((phone&&b&&!dropper_b_held)||test_open)&&menu&&menu->park_edit().world_spawner&&menu->park_edit().sim){
                         menu->queue_fe_sound(0xF338B735u); // the phone's edit entry (826682B0 mask 64) sounds first (user 2026-12-20: "theres a sound when you open object dropper thats missing")
                         world_spawner::request_entry();} // ==== world spawner ==== the phone's edit entry outside a park: flow message 122 (8270A5F0)
-                    else if(((lb&&b&&!dropper_b_held)||test_open)&&menu&&dropper_blocked)
+                    else if(((phone&&b&&!dropper_b_held)||test_open)&&menu&&dropper_blocked)
                         std::cout<<"DROPPER not opened: the challenge disabled it (DisableObjectDropper)"<<'\n'; // ==== career story ==== events 60 / 61
-                    else if(((lb&&b&&!dropper_b_held)||test_open)&&menu){
+                    else if(((phone&&b&&!dropper_b_held)||test_open)&&menu){
                         // a skate.Park with the editor keeps the catalogue set_park_catalog built at load (FE state 53 over the GodHand,
                         // flow 121 -> PushState(53), fe.md 7); the DMO catalogue is the HOST object dropper's, for a park without the editor
                         if(!park_session::live)menu->set_dropper_catalog(dropper_catalog_store);
@@ -16061,7 +16067,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool music_rows=music_system&&music_system->quick_menu_music_available(menu->game_settings().music_volume);
                         if(model.music!=music_rows){model.music=music_rows;quick->refresh();std::cout<<"QUICK_MENU music rows "<<(music_rows?"on":"off")<<'\n';}
                         static int restart_ticks=-1,next_ticks=-1;
-                        if(lb&&!menu->active()&&!dmo_hud_up){ // (==== object dropper ==== 82773788 hides "phonelist" while the object HUD is up)
+                        if(phone&&!menu->active()&&!dmo_hud_up){ // (==== object dropper ==== 82773788 hides "phonelist" while the object HUD is up)
                             if(!quick->is_open())menu->queue_fe_sound(0x61F19941u); // PhoneList ReceiveInput 826682B0: fe cellphone_activate on opening
                             quick->open();
                             // D-pad Left / Right while it is open (PhonelistHUD::ReceiveInput 826682B0: AptDLeft / AptDRight, the

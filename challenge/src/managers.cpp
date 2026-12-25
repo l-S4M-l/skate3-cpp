@@ -242,8 +242,16 @@ void Managers::effect_finished(int effect) {
     transition_.ended.push_back(effect);
 }
 
+// From a fade's start to its end no HUD is drawn (HUDManager2 +24, bit 8) and the pause menu is off. That byte is the one of the graphs' own
+// Pause natives, so the end of a fade also undoes a graph's DisablePauseMenuAndBackpack: the 1-Up counts on it.
+void Managers::hide_hud(bool on) {
+    hud_hidden_ = on;
+    host().request({on ? "Pause.DisablePauseMenuAndBackpack" : "Pause.EnablePauseMenuAndBackpack", {}, {}, nullptr});
+}
+
 // StartEffect 82D5BEB0
 void Managers::start_effect(Effect effect, float seconds) {
+    if (effect != OOB) hide_hud(true);
     if (effects_[FadeOut].held) { // the screen is already black
         if (effect == FadeOut) effect_finished(FadeOut);
         else if (effect != OOB) effects_[FadeOut] = {};
@@ -254,11 +262,13 @@ void Managers::start_effect(Effect effect, float seconds) {
 }
 
 void Managers::reset_effect(Effect effect) { // 82D5BFB0
+    if (effect != OOB) hide_hud(false);
     if (effects_[effect].active) effects_[effect].resetting = true;
 }
 
 void Managers::reset_screen() {
     effects_ = {};
+    hud_hidden_ = false;
     transition_ = {};
     teleports_pending_.clear();
 }
@@ -352,7 +362,7 @@ void Managers::update_screen() {
             slot = {};
             effect_finished(effect);
         } else if (slot.active && slot.linger > 0) {
-            if (--slot.linger == 0) slot.resetting = true;
+            if (--slot.linger == 0) reset_effect(static_cast<Effect>(effect));
         } else if (slot.active) {
             slot.left -= 1.f / 60.f;
             if (slot.left > 0.f) continue;
