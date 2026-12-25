@@ -13206,23 +13206,23 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     static const std::set<std::string> play{"challenge_running","run_challenge","run_round","run_heat","perform_run"};
                     const bool playing=running&&bridge.running()&&play.contains(bridge.state())&&(!bridge.pinned(0)||bridge.hold().pinned),scene=story_nis&&!story_nis->held;
                     const auto on_show=[&]()->std::string{
-                        if(menu->end_challenge_active())return (end_screen_lost?"lost ":menu->magazine_open()?"magazine ":menu->photo_index()?"photos ":"end ")+(running?running->id:std::string{});
+                        if(menu->end_challenge_active())return (end_screen_lost?"lost ":menu->magazine_open()?"magazine ":menu->photo_index()?"photos ":"end ")+(running?running->id:std::string{})+(scene?" over "+story_nis->name:std::string{});
                         if(story_movie)return "film "+story_movie_name;
                         if(scene)return "scene "+story_nis->name;
                         if(menu->reward_summary_active())return "rewards";
                         if(menu->milestone_unlock_active())return "milestone";
                         if(menu->teammate_unlock_active())return "teammate "+std::to_string(menu->teammate_index());
                         if(mission_host->modal())return "poster "+mission_host->definition().id;
-                        if(running)return "run "+running->id+' '+bridge.state();
+                        if(running)return "run "+running->id+' '+bridge.state()+(bridge.pinned(0)&&!bridge.hold().pinned?" held":""); // (held: before a round, and at its end)
                         return map_tutorial_wait?"map tutorial":retail_career->tail_pending()||retail_career->progression().busy()||graph_continue_frames>0||deferred_signup||mission_host->pending_auto_signup()?"tail":"free";};
-                    if(const auto picture=pilot.follow(on_show(),frame_seconds,scene?2.5:playing?1.2:.8))viewer.request_screenshot(*picture);
+                    if(const auto picture=pilot.follow(on_show(),frame_seconds,scene?2.5:playing?1.2:1.6))viewer.request_screenshot(*picture);
                     if(pilot.seconds()>200.||(pilot.seconds()>80.&&!playing)){
                         std::cout<<"STORY_PILOT stuck: "<<pilot.step()<<std::endl;
                         if(bridge.running())bridge.quit();else replay_test_quit=true;
-                    }else if(menu->end_challenge_active()){if(pilot.due(1.6,2.))action=end_screen_lost?"decline":"accept";}
+                    }else if(menu->end_challenge_active()){if(pilot.due(scene?4.:2.2,2.))action=end_screen_lost?"decline":"accept";}
                     else if(story_movie||scene){if(pilot.due(4.,2.))action="accept";}
-                    else if(menu->reward_summary_active()||menu->milestone_unlock_active()){if(pilot.due(1.6,1.5))action="accept";}
-                    else if(menu->teammate_unlock_active()){if(pilot.due(1.6,.7))action=pilot.turns()<3?"down":"accept";} // (Continue is the third row)
+                    else if(menu->reward_summary_active()||menu->milestone_unlock_active()){if(pilot.due(2.2,1.5))action="accept";}
+                    else if(menu->teammate_unlock_active()){if(pilot.due(2.2,.7))action=pilot.turns()<3?"down":"accept";} // (Continue is the third row)
                     else if(mission_host->modal()){
                         if(pilot.due(2.4,3.)){
                             const bool counted=!pilot.played.insert(mission_host->definition().id).second;
@@ -13239,8 +13239,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(contest&&pilot.turns()%4==1)bridge.test_sequence(60000.f);
                         }else if(contest){if(pilot.due(4.,4.))bridge.test_sequence(60000.f);}
                         else if(pilot.due(3.,1.5)){
-                            if(kind.starts_with("1up")||kind.find("accumulation")!=std::string::npos||running->family.find("own_the_lots")!=std::string::npos)bridge.test_sequence(20000.f);
-                            action="force_complete";}
+                            const missions::Volume* spot=nullptr; // a photo is taken where its goal is: in the smallest volume
+                            const auto size=[](const missions::Volume& v){return v.half[0]*v.half[1]*v.half[2];};
+                            if(kind=="photo_skate2"&&pilot.turns()==1)for(const auto& v:running->volumes)if(v.supported&&(!spot||size(v)<size(*spot)))spot=&v;
+                            if(spot)location_teleport({1,0,0,0,0,1,0,0,0,0,1,0,spot->center[0],spot->center[1],spot->center[2],1},true);
+                            else{
+                                if(kind.starts_with("1up")||kind.find("accumulation")!=std::string::npos||running->family.find("own_the_lots")!=std::string::npos)bridge.test_sequence(20000.f);
+                                action="force_complete";}}
                     }else if(!running&&pilot.step()=="free"&&pilot.due(2.,8.)){
                         std::string next;
                         for(const auto& id:pilot.wanted)if(next.empty()&&!pilot.played.contains(id))next=id;
