@@ -55,7 +55,7 @@ struct MissionEntryScreen::Movie : AptHost {
         if(method=="GetSignUpTitle"||method=="SignUp_GetChallengeTitle"||method=="SignUpHUD_GetChallengeName"||method=="GetTeleportTitle")return AptValue::of(model.title);
         if(method=="GetSignUpDescription")return AptValue::of(model.description);
         if(method=="CanSignUpToChallenge")return AptValue::of(model.can_accept);
-        if(method=="IsDescriptionEnabled")return AptValue::of(true);
+        if(method=="IsDescriptionEnabled")return AptValue::of(!model.description.empty()); // 825BED88 (a race has none: its goals move up)
         if(method=="DMO_GetParams"){std::vector<AptValue> items;for(const bool b:model.dmo_params)items.push_back(AptValue::of(b));return AptValue::of(AptScript::make_array(std::move(items)));}
         if(method=="IsObjectivesEnabled")return AptValue::of(!model.objectives.empty());
         if(method=="SignUp_GetNumObjectives")return AptValue::of(static_cast<double>((arg(0).to_boolean()?model.killed_objectives:model.objectives).size()));
