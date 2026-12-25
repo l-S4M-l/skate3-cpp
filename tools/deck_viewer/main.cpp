@@ -15478,13 +15478,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"PARK_EDIT reloading the park with its layout\n";break;
                 }
                 if(auto park=menu->take_park_request()){ // ==== skate.Park ==== ParkSetup's A: travel to the park world (DIST_<stem> -> <stem>.skate)
-                    if(park->spawn.starts_with("locator:")){ // ==== retail direct ==== skate.Park > Tutorial: a global locator of the park's world
+                    if(park->spawn.starts_with("locator:")){ // skate.Park > Tutorial (8261E68C): the park lessons' own world, at the first one's sign-up
                         const auto name=park->spawn.substr(8);park->spawn.clear();
-                        const auto same=[](std::string_view a,std::string_view b){return std::equal(a.begin(),a.end(),b.begin(),b.end(),[](char x,char y){return std::tolower(static_cast<unsigned char>(x))==std::tolower(static_cast<unsigned char>(y));});};
-                        if(const auto* data=retail_challenge_data(options.game_big_dir))
-                            for(const auto& l:data->locators)if(same(l.name,name)&&same(l.district,park->world_stream)){
-                                std::ostringstream at;at<<std::fixed<<std::setprecision(3)<<l.matrix[12]<<','<<l.matrix[13]<<','<<l.matrix[14];park->spawn=at.str();break;}
-                        std::cout<<"SKATE_PARK Tutorial locator "<<name<<(park->spawn.empty()?" not among the global locators: the park's own start":" at "+park->spawn)<<'\n';
+#if defined(SKATE3_HAS_CHALLENGE)
+                        const auto* found=global_locator(name,park->world_stream);
+                        if(const auto travel=found?locator_travel(*found,"dist_startpark_tutorialsignup"):std::nullopt){
+                            carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();next_map=*travel;carried_loader=std::move(menu);
+                            std::cout<<"SKATE_PARK Tutorial: travelling to "<<name<<" in "<<travel->world<<'\n';break;}
+#endif
+                        std::cout<<"SKATE_PARK Tutorial: no way to "<<name<<": the park's own start\n";
                     }
                     const auto stem=park->world_stream.starts_with("DIST_")?park->world_stream.substr(5):park->world_stream;
                     auto map=worlds.map(park->world_stream); // ==== worlds ==== (DLC parks live in private/maps)

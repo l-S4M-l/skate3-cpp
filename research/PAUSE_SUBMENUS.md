@@ -148,8 +148,7 @@ Fixes to the shared Apt runtime found by these movies:
   provider's vt+24 is not traced).
 - Tutorial (sub 3, 0x8261E68C, Career only): hashes `dist_startpark_tutorialsignup`, asks the locator
   `tut_park_01_challengelocator_01` (the tut_skpk_01 "Fun-in-a-box" sign-up in DIST_StartPark), teleports there (Simulation +264
-  vt+68) and closes the menu (0x8261AFA0). Port: StartPark reloads with `--spawn` at that locator (parks.txt `tutorial` record
-  from locators.json). The sign-up itself is the challenge, which StartPark does not host in the port (no mission bundle there).
+  vt+68) and closes the menu (0x8261AFA0). Port: the trip of the story's other teleports (main.cpp `locator_travel`), into that world.
 
 ### skate.Park editor (object dropper, FE state 53)
 
@@ -356,7 +355,7 @@ an empty name (the port keeps the old name), characters outside ASCII.
 
 ## Not ported (each is its own subsystem)
 
-- **skate.Park**: Community is online; the Tutorial's sign-up challenge; park thumbnails; the full templates' object lists, undo,
+- **skate.Park**: Community is online; park thumbnails; the full templates' object lists, undo,
   object budget and the editor's camera rig are not ported.
 - **Replay Editor extras**: clip markers, free / advanced cameras, camera shake, photos, export (render to web).
 - **Party Play rounds**: the hot-seat rounds are GM_PartyPlay challenges (turns, scoring, partyplay_start's round / ready

@@ -783,7 +783,7 @@ public:
     int play_mode=0,own_play_mode=0; // main.cpp: the one in use, the player's own
     assets::GameSettings profile_settings()const{auto s=settings_;if(s.difficulty==play_mode)s.difficulty=own_play_mode;return s;}
     // ==== skate.Park ==== ParkSetup's A: the park world (WorldStream, e.g. DIST_StartPark) and template the host travels to.
-    struct ParkRequest{std::string world_stream,template_name,park_file,spawn;}; // spawn: "x,y,z" (Tutorial), else the park's own
+    struct ParkRequest{std::string world_stream,template_name,park_file,spawn;}; // spawn: "locator:NAME" (Tutorial), else the park's own
     // ==== skate.Park editor ==== LB + B in a park; the host places / deletes (park_edit()) and reloads once it closes with changes.
     // ==== Create-A-Skater ==== (FE state 15, assets/create_skater.hpp). Edit Skaters > Edit Skater asks main.cpp to carry the
     // window to the character-creator set (take_cas_enter); there open_cas runs the screen, cas_analog feeds OnUpdate's held
@@ -2581,15 +2581,7 @@ private:
                 if(sub==0&&park_setup_){pause_fe->open_screen("ParkSetup");return false;}
                 if(sub==1&&my_parks_){my_parks_->set_content(assets::CommonBrowserScreen::Content::parks);pause_fe->open_screen("CommonBrowser");return false;}
                 if(sub==3){ // 0x8261E68C: teleport to tut_park_01_challengelocator_01 (the tut_skpk_01 sign-up in StartPark), close the menu
-                    skate3::io::ifstream parks(resolve_demo_asset("private/menu/parks.txt"));
-                    for(std::string line;std::getline(parks,line);)if(line.starts_with("tutorial\t")){
-                        const auto a=line.find('\t',9);
-                        if(a!=std::string::npos)park_request_=ParkRequest{line.substr(9,a-9),"","",line.substr(a+1)};
-                    }
-                    // ==== retail direct ==== no converted record: the locator itself, which the host finds among the game's global
-                    // locators (content/global_locators, read with the challenge catalogue)
-                    if(!park_request_)park_request_=ParkRequest{"DIST_StartPark","","","locator:tut_park_01_challengelocator_01"};
-                    std::cout<<"SKATE_PARK Tutorial: to the tut_skpk_01 sign-up in StartPark ("<<park_request_->spawn<<")\n";
+                    park_request_=ParkRequest{"DIST_StartPark","","","locator:tut_park_01_challengelocator_01"};
                     return false;
                 }
                 std::cout<<"SKATE_PARK sub-option "<<sub<<" Community Parks: online\n";
