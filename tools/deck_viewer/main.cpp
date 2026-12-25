@@ -14891,6 +14891,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                  if(running&&menu->in_crossbar())menu->challenge_objectives_model()=mission_host->objectives_page();}
 #if defined(SKATE3_HAS_CHALLENGE)
                 menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f,challenge_bridge&&challenge_bridge->hud_hidden());
+                if(challenge_bridge)menu->set_party_fade(0.f,challenge_bridge->loading_fade());
 #endif
                 {const skate3::viewer::frame_profile::Scope profile_hud(skate3::viewer::frame_profile::hud);menu->frame(viewer,menu_buttons,options.screenshot?1.0/60.0:frame_seconds);} // HOST diagnostic scope
                 if(pad_trace){ // ==== pad poll rate ==== each button press the menus got (their `pressed`: down now, up last frame)

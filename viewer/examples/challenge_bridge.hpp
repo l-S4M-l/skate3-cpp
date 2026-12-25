@@ -29,6 +29,7 @@
 #include "skate3/assets/end_challenge.hpp"
 #include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/hud_timer.hpp"
+#include "skate3/missions/challenge_natives.hpp"
 #include <array>
 #include <bit>
 #include <cstring>
@@ -255,6 +256,7 @@ public:
         if (std::exchange(marker_on_arrival_, false)) marker_spawn_request_ = true;
     }
     float fade() const { return running_ ? managers_.fade() : 0.f; } // the challenge's black screen, 0 .. 1
+    float loading_fade() const { return running_ ? loading_.loading_alpha() : 0.f; } // the front end's own black, over the HUD too (a lesson's restart)
     float out_of_bounds() const { return running_ ? managers_.out_of_bounds() : 0.f; } // its static outside the boundary, 0 .. 1
     bool hud_hidden() const { return running_ && managers_.hud_hidden(); }             // no HUD while it fades
     bool take_marker_clear() { return std::exchange(marker_clear_request_, false); }
@@ -787,6 +789,8 @@ public:
         if (n == "Pause.UnpauseSimulation") { sim_paused_ = false; return; }
         if (n == "Pause.DisablePauseMenuAndBackpack") { pause_menu_ = false; return; }
         if (n == "Pause.EnablePauseMenuAndBackpack") { pause_menu_ = true; return; }
+        if (n == "Challenge.OpenLoadingScreen") { loading_.loading_screen(true, boolean(r, 0)); return; }
+        if (n == "Challenge.CloseLoadingScreen") { loading_.loading_screen(false, false); return; }
         if (n == "Objectives.PresentationGroup") { // (objective, source, then type, arg1, arg2 per event): what an objective started
             std::vector<missions::PresentationEvent> events;
             for (std::size_t at = 2; at + 2 < r.args.size(); at += 3) events.push_back({static_cast<std::uint32_t>(integer(r, at)), text(r, at + 1), text(r, at + 2)});
@@ -1223,6 +1227,7 @@ private:
     std::optional<PlayerMove> player_move_;
     std::optional<missions::Mission::EndPlace> end_place_;
     bool fresh_world_ = false;
+    missions::ChallengeFades loading_;                        // only its loading fader: the Managers fade the challenge
     std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
@@ -2101,6 +2106,7 @@ private:
         sim_paused_ = false;
         pause_menu_ = true;
         player_moving_ = fresh_world_ = false;
+        loading_ = {};
         managers_.reset_screen();
     }
 
@@ -2108,6 +2114,7 @@ private:
         if (!activity_) return stop();
         if (host_.objective_runtime() != adopted_) adopt();
         host_.update_presentation(kStep);
+        loading_.update({});
         if (hold_.paused && hold_.evaluate) host_.evaluate_held(pad_);
         // ---- the game's messages ----
         // The player's scoring events (the simulation's messages; fields as the exporters name them). cMsgSequenceComplete's

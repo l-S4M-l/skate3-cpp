@@ -1719,6 +1719,9 @@ RECOVERED unless marked; the slot rule also from a recording of the real game (p
   StateManagerFrontEnd +130, the byte of `Pause.DisablePauseMenuAndBackpack`: no Start, no Back (825EB998), no quick menu (825EBFF8). The
   effect's end (82D5BFB0) clears both, whoever set the byte. `1up/setup_code` switches the pause menu off and nothing in that graph
   switches it on: the end of `setup_run`'s FadeIn does.
+* **A lesson's restart is black over everything.** `Challenge.OpenLoadingScreen` 82840578 / `CloseLoadingScreen` 82840460 run the front end's
+  loading fader (0.04 per 30 Hz update, so 0.83 s each way). In the story only `tutorials/restarted` opens it, and `challenge_running` closes it
+  when the player's move is over; every other graph only closes it. Port: `ChallengeBridge::loading_fade`, Party Play's fader (PARTY_PLAY.md 7).
 * Port: `Managers::{teleport, start_effect, update_screen, fade}`; the bridge resolves the places (`place`, `place_ai`), the main loop
   moves the player (`take_player_move`, `place_player`) and says when he stands there (`player_arrived`). HOST: the black lasts until he
   does. The leader and the riders go where the graph puts them and start with its `AI.StartPath`. Restart and Retry move nobody

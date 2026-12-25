@@ -801,19 +801,21 @@ int main(int argc, char** argv) try {
             if (!m) { ended = false; continue; }
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
-            const auto play = [&](int frames) { for (int frame = 0; frame < frames && (frame == 0 || bridge.running()); ++frame) { bridge.advance(1.f / 60.f); if (bridge.take_player_move()) bridge.player_arrived(); } };
+            float dark = 0.f; // a lesson's restart is black over everything until the player is back
+            const auto play = [&](int frames) { for (int frame = 0; frame < frames && (frame == 0 || bridge.running()); ++frame) { bridge.advance(1.f / 60.f); dark = (std::max)(dark, bridge.loading_fade()); if (bridge.take_player_move()) bridge.player_arrived(); } };
             host.restart(m->id);
             play(120);
             const bool at_first = bridge.take_fresh_world();
             host.restart(m->id);
             play(1);
             const bool anew = bridge.take_fresh_world();
-            play(120);
+            play(180);
+            const bool faded = dark == (m->id.starts_with("tut_") ? 1.f : 0.f) && bridge.loading_fade() == 0.f;
             bridge.quit();
             play(600);
             const auto end = bridge.take_end_place();
-            if (!at_first && anew == m->fresh_world_on_restart && end.has_value() == m->end_place->when_given_up && (!end || end->fresh_world == m->end_place->fresh_world)) continue;
-            std::cout << "END " << challenge << ": world anew " << at_first << ' ' << anew << ", given up " << (end ? end->locator : std::string("nowhere")) << (bridge.running() ? ", still running" : "") << '\n';
+            if (faded && !at_first && anew == m->fresh_world_on_restart && end.has_value() == m->end_place->when_given_up && (!end || end->fresh_world == m->end_place->fresh_world)) continue;
+            std::cout << "END " << challenge << ": world anew " << at_first << ' ' << anew << ", black " << dark << ", given up " << (end ? end->locator : std::string("nowhere")) << (bridge.running() ? ", still running" : "") << '\n';
             ended = false;
         }
         // ... and where the park editor puts the player back, with props for its cursor only in "Connect the Pipes".
