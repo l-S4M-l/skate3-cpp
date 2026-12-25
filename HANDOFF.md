@@ -1,5 +1,6 @@
 WALK-IN TELEPORTERS: THE RIGHT ARRIVAL SPOT, THE WHOLE BODY, NO PAUSE MENU AFTER THE QUESTION (2026-12-25, branch `question-back-to-play` on top of main
-  dc315445, with the Community Edition's `old-city-doors`, where the hidden runs of the doors showed both; not merged, not pushed)
+  dc315445, with the Community Edition's `old-city-doors`, where the hidden runs of the doors showed both; merged into cpp main, not pushed, in no
+  playtest or release)
 - He arrived on the exit's own point, not on its spawn slot as in the game (research/WORLDS.md). The Skate School's four "Back to the top" points lie
   10 to 20 m under the ground, so he fell out of the world; the other doors were 1.5 to 24 m off, back at the door he came from.
 - The Danny Way Mega Compound's first teleporter never offered itself: its box hangs 1.2 m above the ground and only his feet were tested. Any part of
