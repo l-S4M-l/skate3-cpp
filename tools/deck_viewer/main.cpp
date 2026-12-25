@@ -12704,6 +12704,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
             if(menu&&party_play_arg.empty())menu->set_trick_display_hidden(challenge_bridge&&challenge_bridge->trick_display_hidden());
             if(menu)if(auto* tricks=menu->trick_display_screen())tricks->set_minimal(challenge_bridge&&challenge_bridge->hold().minimal_score);
+            if(menu&&challenge_bridge)if(const auto letters=challenge_bridge->take_letters())if(auto* movie=menu->hud_throwmes_screen()){ // a 1-Up's letters
+                if(const auto cue=movie->message(letters->count,letters->skate,letters->local))menu->queue_fe_sound(cue);
+                std::cout<<"MISSION letters "<<letters->count<<(letters->local?" (the player)":"")<<'\n';}
             if(menu&&party_play_arg.empty())if(auto* abd=menu->hud_abd_screen()){ // a film that wants different tricks: the ones that counted, at the left (S.K.A.T.E.'s column)
                 const auto* counted=challenge_bridge?challenge_bridge->film_tricks():nullptr;
                 if(counted){std::vector<assets::HudAbdScreen::Trick> rows;for(const auto& name:*counted)rows.push_back({score_feed.trick_hal(name)});abd->set_list(std::move(rows));}
