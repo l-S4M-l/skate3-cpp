@@ -113,20 +113,21 @@ public:
     // ---- The story's presentations, one after the other. TU3's order after a completion (827CF570, 827CD298, 827C5B68): when the
     // graphs are idle, what they executed (Events.ExecuteEvents, Teleport.TeleportLocalToWorld), then the reward screens, then what they
     // deferred (Events.DeferEvents), then the auto sign-up. What is deferred without a completion waits for the next one.
-    bool tail_pending() const { return rewards_due_ || !events_.empty(); }
+    bool tail_pending() const { return end_place_ || rewards_due_ || !events_.empty(); }
     bool rewards_due() const { return rewards_due_; } // a completion's reward screens have not been shown yet
     // The next one: an Events type 64 movie (fe_movie record name), a type 5 cutscene ("nis:<scene>") or the map tutorial ("mapt:").
     // None when a teleport comes first.
     std::optional<std::string> take_event_movie() {
-        if (events_.empty() || events_.front().starts_with("tp:")) return std::nullopt;
+        if (end_place_ || events_.empty() || events_.front().starts_with("tp:")) return std::nullopt;
         auto name = std::move(events_.front());
         events_.erase(events_.begin());
         return name;
     }
     // Type 8: where the story puts the player (a locator name and a world collection name), when that comes next; the last of a run of them.
-    struct EventTeleport { std::string locator, world; };
+    struct EventTeleport { std::string locator, world; bool on_board = true, fresh_world = false; }; // `fresh_world`: loaded anew
+    void end_at(EventTeleport place) { end_place_ = std::move(place); } // the finished challenge's own end place comes before all of it (82D554E8)
     std::optional<EventTeleport> take_event_teleport() {
-        std::optional<EventTeleport> out;
+        auto out = std::exchange(end_place_, std::nullopt);
         while (!events_.empty() && events_.front().starts_with("tp:")) {
             const auto entry = events_.front().substr(3);
             events_.erase(events_.begin());
@@ -356,6 +357,7 @@ private:
     bool begun_{};
     std::optional<std::string> auto_signup_;
     std::vector<std::string> events_, deferred_; // to show now / after the next reward screens
+    std::optional<EventTeleport> end_place_; // where the challenge that has just ended puts the player
     bool rewards_due_ = false;
     bool discovery_allowed_ = false, spot_found_ = false;
     std::map<std::uint64_t, int> discovered_; // attrib_hash64(challenge name) -> status

@@ -1800,6 +1800,12 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             m.teleport = std::move(exit);
         }();
     }
+    // ---- where its end puts the player (82D55300, 82D553B0), and whether a restart loads the world anew (82C5FF68)
+    const auto says = [&](std::uint64_t key) { return number_of(model.field(g, key, scope)).is_true(); };
+    if (const auto end = model.field(g, 0x89ADD2C42D6D58AEull, scope); says(attrib_hash64("EndTeleport")) && end && !end.value->array && end.value->raw.size() >= 28)
+        if (const auto wr = world_rows.find(be64(end.value->raw, 8)); wr != world_rows.end())
+            m.end_place = missions::Mission::EndPlace{model.row_name(wr->second), heap_string(end.value->heap, be32(end.value->raw, 24)), says(0xBD75A7E5CE4A6560ull), says(0xE9FB885383E71486ull)};
+    m.fresh_world_on_restart = says(0x14B9CB1A659C5417ull);
     // ---- the sign-up start: the Location locator in the challenge's world stream, when there is exactly one
     {
         std::vector<const Locator*> located;

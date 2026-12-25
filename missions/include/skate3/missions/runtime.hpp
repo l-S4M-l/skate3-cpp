@@ -104,6 +104,11 @@ struct Mission {
     std::string map_icon; // its ChallengeIcon (E616ACDF5A36BFAC): the name of an icon record; run-time catalogue only
     bool skaters_on_map{}; int map_marks{}; // the round minimap: its AI skaters are dots; how many of its marks show, the nearest (0: all)
     int teammate{}; // the teammate (1..4) a team photo or film is of: skated as them, named in its texts; 0: the player (run-time catalogue only)
+    // Where its end puts the player, on foot (EndTeleport, 82D553B0; run-time catalogue only): a locator of that world (a world collection's name);
+    // `when_given_up`: also when it was left or lost, and with `fresh_world` that world is then loaded anew.
+    struct EndPlace { std::string world,locator; bool when_given_up{},fresh_world{}; };
+    std::optional<EndPlace> end_place;
+    bool fresh_world_on_restart{}; // 14B9CB1A659C5417, 82D55548: a restart or a retry loads the world anew, its park is as the game has it
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).

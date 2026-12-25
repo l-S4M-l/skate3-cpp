@@ -2317,3 +2317,28 @@ missing one counts as false):
   while a sign-up is answered, and whenever the pause menu is off. Its two marker rows go grey with the rules above (82667F90).
 
 Port: `ChallengeBridge::marker_set_allowed / marker_use_allowed / quick_menu_allowed`, main.cpp `marker_step`, `mark_at`.
+
+## 65. Where a challenge's end puts the player, and a park that is as it was (2026-12-25, story audit)
+
+RECOVERED (`cChallengeTeleportManager`, vtable 823279D8; the fields are `challenge_global_data`'s, inherited):
+
+* The end place. CompleteChallenge 82D554E8 -> 82D553B0: with `EndTeleport` the player goes to the place 89ADD2C42D6D58AE (a world's collection and a
+  locator), on foot (82864628), when the challenge was won, and with BD75A7E5CE4A6560 also when it was lost or given up. That is before the rewards and
+  the story's own teleports. A loading screen only when the place's surroundings are not loaded (82864C40), else at once.
+* The world loaded anew. With E9FB885383E71486 giving the challenge up loads its world again (82864DF8), with 14B9CB1A659C5417 every restart and retry
+  does (82D55548, `restarted` of the graph follows): every piece the player moved, placed or removed is back.
+
+Thirteen challenges have an end place, no pack's:
+
+| challenge | world | locator | also given up | world anew |
+|---|---|---|---|---|
+| ftl_univ_02, photo_univ_08, photo_univ_09, film_univ_05, film_univ_06 | dist_university | `<id>_end_locator_01` | no | no |
+| vert_skp5_01 (the Stadium contest) | dist_university | `vert_skp5_01_end_locator_01` | yes | no |
+| film_univ_09 | dist_startpark_progression | `tut_univ_01_end_locator_01` | no | at a restart |
+| film_skpk_univ_01 | dist_startpark_progression | `tut_skpk_univ_01_challengelocator_01` | yes | given up, at a restart |
+| tut_skpk_01 .. 05 | dist_startpark_tutorialsignup | `tut_park_0N_challengelocator_0N` | yes | given up, at a restart |
+
+Port: `Mission::end_place`, `Mission::fresh_world_on_restart`, `ChallengeBridge::take_end_place / take_fresh_world`, `RetailCareer::end_at` (the first
+step of what follows a challenge), main.cpp `fresh_park`: the park's own layout again, in place and in the dark, with its locks and undo history gone.
+HOST: a second of black for the move in place; the way back from the Stadium is an ordinary trip and ends on the board; the session marker stays where
+the original clears it with a loading screen.

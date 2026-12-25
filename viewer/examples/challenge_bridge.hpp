@@ -322,6 +322,9 @@ public:
     // The challenge ended through the graph's `complete` state since the last call: 1 Owned, 2 Killed, 0 Abandoned
     // (Challenge.EActivityCompletionType).
     std::optional<int> take_finished() { return std::exchange(reported_, std::nullopt); }
+    // Where the challenge that is over puts the player (82D553B0); `fresh_world` there: that world is loaded anew.
+    std::optional<missions::Mission::EndPlace> take_end_place() { return std::exchange(end_place_, std::nullopt); }
+    bool take_fresh_world() { return std::exchange(fresh_world_, false); } // a restart: the same with the player's move back to the start (82D55548)
     // The check tool's stand-in for the player's scoring feed: the score Trick.GetCompletedSequenceScore(0) answers next.
     void test_sequence(float score) {
         last_sequence_score_ = score;
@@ -1203,6 +1206,8 @@ private:
     struct { bool set{}, use{}, use_in_bail{}, gone_at_the_end{}; } marker_rules_; // the running challenge's
     bool marker_spawn_request_ = false, marker_return_request_ = false, marker_on_arrival_ = false, player_moving_ = false;
     std::optional<PlayerMove> player_move_;
+    std::optional<missions::Mission::EndPlace> end_place_;
+    bool fresh_world_ = false;
     std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
@@ -1904,8 +1909,12 @@ private:
         }
         end_dialog_ = std::move(dialog);
     }
-    void redo_props() { // RestartChallenge 8255E9E0
-        if (const auto* mission = catalog_.find(id_); mission && mission->redo_props_on_restart) prop_operations_ = true;
+    void redo_props() { // RestartChallenge 8255E9E0, 82D55548
+        const auto* mission = catalog_.find(id_);
+        if (mission && mission->redo_props_on_restart) prop_operations_ = true;
+        if (!mission || !mission->fresh_world_on_restart) return;
+        fresh_world_ = true;
+        world_scripts_.begin(catalog_, *mission); // (what its scripts have put there goes with the world)
     }
     void new_attempt() {
         release();
@@ -2066,7 +2075,7 @@ private:
         ++crowd_changes_;
         sim_paused_ = false;
         pause_menu_ = true;
-        player_moving_ = false;
+        player_moving_ = fresh_world_ = false;
         managers_.reset_screen();
     }
 
@@ -2183,6 +2192,10 @@ private:
                 host_.graph_abandoned();
             }
             reported_ = type;
+            if (const auto* over = catalog_.find(id_); over && over->end_place && (type != 0 || over->end_place->when_given_up)) {
+                end_place_ = over->end_place;
+                end_place_->fresh_world = end_place_->fresh_world && type == 0;
+            }
             std::cout << "CHALLENGE_HOST " << id_ << ": Challenge.CompleteChallenge " << (type == 2 ? "Killed" : type == 1 ? "Owned" : "Abandoned") << std::endl;
             stop();
             runtime_.update(); // the pending reset: left to the next start, it would take a new run of this challenge with it

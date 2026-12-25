@@ -113,6 +113,15 @@ int main(int argc, char** argv) try {
     school(*staying, false);
     check(!staying->take_event_teleport(), "No stays in Skate School");
 
+    // ---- a challenge's own end place comes before all of it
+    auto moved = career_of();
+    moved->begin(std::nullopt);
+    answer(*moved, false);
+    moved->end_at({"vert_skp5_01_end_locator_01", "dist_university", false});
+    check(moved->tail_pending() && !moved->take_event_movie(), "the player is moved first");
+    const auto place = moved->take_event_teleport();
+    check(place && place->locator == "vert_skp5_01_end_locator_01" && !place->on_board && !moved->tail_pending(), "to the challenge's own end place, on foot");
+
     // ---- the story's flags come back with the save
     auto loaded = career_of();
     for (const auto& [name, value] : flags) loaded->progression().set_shared_var(name, value); // (as career_profile.hpp reads them)

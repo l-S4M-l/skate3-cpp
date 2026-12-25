@@ -240,7 +240,8 @@ int main(int argc, char** argv) try {
     challenge::RetailCatalogOptions catalog_options;
     catalog_options.game_data = data;
     catalog_options.dlc_bigs = packs;
-    const auto catalog = challenge::build_retail_catalog(db, catalog_options);
+    challenge::RetailCatalogStats stats;
+    const auto catalog = challenge::build_retail_catalog(db, catalog_options, nullptr, &stats);
     if (id == "--scripts") {
         std::map<std::string, std::set<std::string>> problems; // error -> the scripts
         std::size_t scripts = 0;
@@ -706,7 +707,50 @@ int main(int argc, char** argv) try {
             pausing = false;
         }
         std::cout << "PAUSE MENU, HUD and MARKER of a challenge: " << (pausing ? "ok" : "WRONG") << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing ? 0 : 1;
+        // Where a challenge's end puts the player, and the park challenges that find the park untouched at a restart or leave it so when given up.
+        struct End { const char *world, *locator; bool when_given_up, fresh_world; };
+        const char *univ_world = "dist_university", *story_park = "dist_startpark_progression", *lesson_park = "dist_startpark_tutorialsignup";
+        const std::map<std::string, End> ends{
+            {"ftl_univ_02", {univ_world, "ftl_univ_02_end_locator_01", false, false}}, {"photo_univ_08", {univ_world, "photo_univ_08_end_locator_01", false, false}},
+            {"photo_univ_09", {univ_world, "photo_univ_09_end_locator_01", false, false}}, {"film_univ_05", {univ_world, "film_univ_05_end_locator_01", false, false}},
+            {"film_univ_06", {univ_world, "film_univ_06_end_locator_01", false, false}}, {"vert_skp5_01", {univ_world, "vert_skp5_01_end_locator_01", true, false}},
+            {"film_univ_09", {story_park, "tut_univ_01_end_locator_01", false, true}}, {"film_skpk_univ_01", {story_park, "tut_skpk_univ_01_challengelocator_01", true, true}},
+            {"tut_skpk_01", {lesson_park, "tut_park_01_challengelocator_01", true, true}}, {"tut_skpk_02", {lesson_park, "tut_park_02_challengelocator_02", true, true}},
+            {"tut_skpk_03", {lesson_park, "tut_park_03_challengelocator_03", true, true}}, {"tut_skpk_04", {lesson_park, "tut_park_04_challengelocator_04", true, true}},
+            {"tut_skpk_05", {lesson_park, "tut_park_05_challengelocator_05", true, true}}};
+        bool ended = true;
+        for (const auto& m : catalog.missions) {
+            const auto row = ends.find(m.id);
+            const auto* end = m.end_place ? &*m.end_place : nullptr;
+            const bool right = row == ends.end() ? !end : end && end->world == row->second.world && end->locator == row->second.locator && end->when_given_up == row->second.when_given_up &&
+                                                              end->fresh_world == row->second.fresh_world && std::any_of(stats.locators.begin(), stats.locators.end(), [&](const auto& l) { return viewer::host::MissionHost::iequals(l.name, end->locator); });
+            if (right && m.fresh_world_on_restart == (row != ends.end() && row->second.fresh_world)) continue;
+            std::cout << "END " << m.id << ": " << (end ? end->locator + " in " + end->world : std::string("no place")) << (end && end->when_given_up ? ", also given up" : "")
+                      << (end && end->fresh_world ? ", world anew" : "") << (m.fresh_world_on_restart ? ", world anew at a restart" : "") << '\n';
+            ended = false;
+        }
+        for (const char* challenge : {"tut_skpk_01", "vert_skp5_01", "ftl_univ_02"}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { ended = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const auto play = [&](int frames) { for (int frame = 0; frame < frames && (frame == 0 || bridge.running()); ++frame) { bridge.advance(1.f / 60.f); if (bridge.take_player_move()) bridge.player_arrived(); } };
+            host.restart(m->id);
+            play(120);
+            const bool at_first = bridge.take_fresh_world();
+            host.restart(m->id);
+            play(1);
+            const bool anew = bridge.take_fresh_world();
+            play(120);
+            bridge.quit();
+            play(600);
+            const auto end = bridge.take_end_place();
+            if (!at_first && anew == m->fresh_world_on_restart && end.has_value() == m->end_place->when_given_up && (!end || end->fresh_world == m->end_place->fresh_world)) continue;
+            std::cout << "END " << challenge << ": world anew " << at_first << ' ' << anew << ", given up " << (end ? end->locator : std::string("nowhere")) << (bridge.running() ? ", still running" : "") << '\n';
+            ended = false;
+        }
+        std::cout << "END PLACES and fresh parks: " << (ended ? "ok" : "WRONG") << std::endl;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing && ended ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

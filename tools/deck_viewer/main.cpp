@@ -4469,6 +4469,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_MISSIONS)
         // ==== career story ==== a challenge changes the live park: drawn at once, the terrain solid when the fuser job is done
         const auto upload_park=[]{park_session::park.dirty=true;(void)park_session::request_collision();if(park_editor::rebuild)park_editor::rebuild(true);};
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== career story ==== the world loaded anew (82864DF8: a park challenge starts again or is given up), in place: its park is as the game has it
+        const auto fresh_park=[&options,here_world]{
+            const auto t=park_session::live?park_session::load_template(options.game_big_dir,here_world->park):std::nullopt;if(!t)return;
+            park_editor::reset_history();park_editor::locked.clear();dropper_live::drop_park_bodies();
+            const auto id=park_session::park.template_id;park_session::park=assets::ParkState::from_saved(*t);park_session::park.template_id=id;
+            park_session::rebuild_collision();if(park_editor::rebuild)park_editor::rebuild(true);
+            std::cout<<"PARK "<<here_world->world<<" as the game has it: "<<park_session::park.pieces.size()<<" pieces, "<<park_session::park.objects.size()<<" objects"<<std::endl;};
+#endif
         // ==== career story ==== one prop operation of a challenge (cChallengeDMOManager 8255EBE0, research/MISSION_DMOS.md) on the props in a
         // volume: 0 Reset = back to where the world has them, else (1 Clear, 2 Save, the event ClearDMOs) gone, the world's own until the
         // challenge ends. True when the live props changed: the caller uploads them.
@@ -13766,8 +13775,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             else{
                                 const auto& t=found->arrival;
                                 if(viewer::host::MissionHost::iequals(stream,mission_host->active_district())){
-                                    spawn={t[12],t[13],t[14]};
-                                    std::cout<<"CAREER_EVENT teleport in place to "<<event->locator<<(location_teleport(t,true)?"":" (no game owner systems: not moved)")<<'\n';
+                                    spawn={t[12],t[13],t[14]};if(event->fresh_world)fresh_park();
+                                    std::cout<<"CAREER_EVENT teleport in place to "<<event->locator<<(location_teleport(t,event->on_board)?"":" (no game owner systems: not moved)")<<'\n';
                                     hold_black();graph_continue_frames=1;continue_tail=false;
                                 }else{
                                     const auto travel=locator_travel(*found,event->world);
@@ -14091,6 +14100,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(menu)for(const auto& sound:challenge_bridge->take_ui_sounds())menu->queue_fe_sound(static_cast<std::uint32_t>(assets::attrib_hash64(sound)>>32)); // 8257C490 -> PlayMenuSound
                     if(menu)for(const auto meter:challenge_bridge->take_meters())menu->show_meter(meter);
                     if(const auto move=challenge_bridge->take_player_move()){ // AI.RepositionAI of the player
+                        if(challenge_bridge->take_fresh_world())fresh_park();
                         place_player(move->at,move->on_board);
                         std::cout<<"CHALLENGE_HOST the player goes to "<<move->at[12]<<','<<move->at[13]<<','<<move->at[14]<<(move->on_board?" (on board)":" (off board)")<<" at tick "<<lab.ticks()<<std::endl;
                     }else if(challenge_bridge->player_moving()&&!teleport_reply_pending&&state!=PS::Teleporting)challenge_bridge->player_arrived();
@@ -14128,7 +14138,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         career_story_store_high_score(name,value);}
                     if(const auto finished=challenge_bridge->take_finished()){ // Challenge.CompleteChallenge: 1 Owned, 2 Killed, 0 Abandoned
                         central_failures=mission_host->failures();
-                        if(*finished!=0)graph_continue_frames=2;}
+                        const auto end=challenge_bridge->take_end_place();
+                        if(end&&retail_career)retail_career->end_at({end->locator,end->world,false,end->fresh_world});
+                        if(*finished!=0||end)graph_continue_frames=2;}
                 }
                 const bool host_flow=!challenge_bridge; // (the retail graphs open their own end screens: here a message that is over is just that)
 #else
