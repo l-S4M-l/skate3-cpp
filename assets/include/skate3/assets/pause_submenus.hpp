@@ -334,10 +334,13 @@ class ParkSetupScreen final : public RetailScreen {
 public:
     explicit ParkSetupScreen(std::shared_ptr<const AptMovieContext>);
     struct Template { std::string name, title, thumbnail, park_file; };
-    struct Lot { std::string name, title, world_stream; std::vector<Template> templates; };
+    struct Lot { std::string name, title, world_stream; std::vector<Template> templates; std::uint32_t unlock = 0; };
     // A on an unlocked park: the host travels there (TU3 0x825D26C8 posts the world travel for the template).
     std::function<void(const Lot&, const Template&)> start_park;
-    // lot / template records ("lot", name, title, stream) / ("template", lot, name, title, thumbnail, park file), as the game's world
+    // Whether the lot's `Unlock` (a WORLDS unlockable) has been given (825D2B18; unset: all of them), and A on one that has not.
+    std::function<bool(const Lot&)> unlocked;
+    std::function<void()> locked_chosen;
+    // lot / template records ("lot", name, title, stream, unlock) / ("template", lot, name, title, thumbnail, park file), as the game's world
     // collections give them (OnEnter 0x825D1BF8); unset: the exported private/menu/parks.txt.
     std::function<std::vector<std::vector<std::string>>()> records;
 protected:

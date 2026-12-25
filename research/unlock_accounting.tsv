@@ -1,6 +1,6 @@
 category	unlock name	where the game data references it	granted-by (career step / DLC pack file / never)	notes	class	label
 LOCATIONS	dist_blackboxpark	fe_locations record with Unlocked=False	DLC file: Black Box Distribution: presell.unlock		c	INFERRED
-LOCATIONS	dist_maloof_street	progression_rewards record 'maloof_street' (base db.big); fe_locations record with Unlocked=False	career story: photo_univ_08 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	INFERRED
+LOCATIONS	dist_maloof_street	progression_rewards record 'maloof_street' (base db.big); fe_locations record with Unlocked=False	career story: milestone_3 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	INFERRED
 LOCATIONS	dist_maloof_vert	progression_rewards record 'maloof_vert' (base db.big); fe_locations record with Unlocked=False	DLC file: Time is Money: unlckall_attrib.unlock	reward record maloof_vert exists; no Lua literal / reward block grants it (only Time is Money). RECOVERED reference, INFERRED gap	c	INFERRED
 LOCATIONS	dist_skateschool	fe_locations record with Unlocked=False	never	fe_locations Unlocked=False; map filter asks Unlock.IsLocationUnlocked(CollectionKey); nothing grants it. INFERRED: start-of-career location handled by TU3 code or not gated in practice	e	INFERRED
 LOCATIONS	dist_stadium_monster	fe_locations record with Unlocked=False	never	fe_locations Unlocked=False; nothing grants it (Monster Mega Park location). INFERRED as above	e	INFERRED
@@ -246,8 +246,8 @@ ENTITLEMENTS	ETNIES_SHOE_UNLOCK	TU3 Extras shoe code flow 0x82701578	DLC file: T
 ENTITLEMENTS	SKATE_SHARE_PACK	TU3 Project10 row gate (code); port crossbar project10_unlocked never set	DLC file: Skate Share Pack: project10.unlock	granted by the pack file; the port's crossbar Project10 row flag is never set	c	INFERRED
 WORLDS	backlotpark_dlc	DLC world record 'Unlock' field (FNV-1 of the name matches)	DLC file: Skate.Create Upgrade: creator.unlock		c	RECOVERED
 WORLDS	downtownnight_dlc	DLC world record 'Unlock' field (FNV-1 of the name matches)	DLC file: Skate.Create Upgrade: creator.unlock		c	RECOVERED
-WORLDS	downtownpark	progression_rewards record 'downtownpark' (base db.big); db.big world record 'Unlock' field (FNV-1 of the name matches) + fe_locations	career story: photo_univ_08 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	RECOVERED
-WORLDS	industrialpark	progression_rewards record 'industrialpark' (base db.big); db.big world record 'Unlock' field (FNV-1 of the name matches) + fe_locations	career story: photo_univ_08 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	RECOVERED
+WORLDS	downtownpark	progression_rewards record 'downtownpark' (base db.big); db.big world record 'Unlock' field (FNV-1 of the name matches) + fe_locations	career story: milestone_4 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	RECOVERED
+WORLDS	industrialpark	progression_rewards record 'industrialpark' (base db.big); db.big world record 'Unlock' field (FNV-1 of the name matches) + fe_locations	career story: milestone_2 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	RECOVERED
 WORLDS	megapark	progression_rewards record 'stadium' (base db.big); db.big world record 'Unlock' field (FNV-1 of the name matches) + fe_locations	career story: vert_skp5_01 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	RECOVERED
 WORLDS	startpark	progression_rewards record 'startpark' (base db.big); db.big world record 'Unlock' field (FNV-1 of the name matches) + fe_locations	career story: film_skpk_univ_01 | DLC file: Time is Money: unlckall_attrib.unlock		a,c	RECOVERED
 WORLDS	zenplazapark_dlc	DLC world record 'Unlock' field (FNV-1 of the name matches)	DLC file: San Van Party Pack: play.unlock		c	RECOVERED

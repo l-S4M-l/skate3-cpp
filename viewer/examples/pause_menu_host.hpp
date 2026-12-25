@@ -611,6 +611,7 @@ public:
     int park_quick_menu_sub()const{return quick_menu_&&quick_menu_->is_open()?quick_menu_->submenu():-1;}
     // ==== skate.Park ==== set by the host each world load / once
     bool in_park_world=false;                                                                  // sub_82511168(world)
+    std::function<bool(std::uint32_t unlock)> park_unlocked;                                   // a lot's Unlock (WORLDS) has been given
     const assets::AttribDatabase* park_db=nullptr;                                             // db.big + the DLC vaults (park_session::database)
     std::array<BYTE,2> pad_triggers{};                                                         // left / right trigger (0..255), set before frame()
     std::function<std::pair<std::string,std::string>(std::uint64_t)> park_world_lookup;       // template id -> (world stream, title id)
@@ -638,7 +639,8 @@ public:
             // it replaces the screen as before. ==== career story ==== Edit Skaters and the preset skaters stay under theirs as well. ==== Party Play ==== over the crossbar (a "#Party Play" row's confirmation) or the Challenge Map
             // it is TU3's popup over that state, which stays drawn under it and is current again after the choice.
             if(pause_fe->push_crossbar_popup("ParkPopup")){}
-            else if(!((park_editor_on_top()||park_editor_under_overlay()||team_page_on_top())&&pause_fe->push_overlay("ParkPopup")))pause_fe->open_screen("ParkPopup");
+            else if(!((park_editor_on_top()||park_editor_under_overlay()||team_page_on_top()||(park_setup_&&pause_fe->current_screen()==park_setup_.get()))&&pause_fe->push_overlay("ParkPopup")))
+                pause_fe->open_screen("ParkPopup");
             std::cout<<"PARK_POPUP "<<description<<(wait.cancelable?" (B cancels)":"")<<'\n';
         });
     }
@@ -2172,9 +2174,12 @@ private:
                         std::stable_sort(v.begin(),v.end(),[](const auto& a,const auto& b){return a.first<b.first;});
                         return v;};
                     const auto stream=[&](const assets::AttribCollection& c){const auto r=db_->resolve_field(c,"WorldStream");return r&&r->value?r->value->text():std::string();};
+                    const auto unlock=[&](const assets::AttribCollection& c){ // Unlock {category 9, id}
+                        std::uint32_t id=0;if(const auto r=db_->resolve_field(c,0x3A3029D4DCA2E714ull);r&&r->value&&r->value->raw.size()>=8)for(std::size_t i=4;i<8;++i)id=id<<8|r->value->raw[i];
+                        return std::to_string(id);};
                     for(const auto& [ls,lot]:children(assets::attrib_hash64("default_skateparks"),0x0C54AD24155E3220ull)){
                         const auto lot_name=db_->name(lot->key);
-                        out.push_back({"lot",lot_name,text(*lot,0x095E1D9778F0C6F4ull),stream(*lot)});
+                        out.push_back({"lot",lot_name,text(*lot,0x095E1D9778F0C6F4ull),stream(*lot),unlock(*lot)});
                         for(const auto& [ts,t]:children(lot->key,0xFC96AC5110FA08F6ull))
                             out.push_back({"template",lot_name,db_->name(t->key),text(*t,0x095E1D9778F0C6F4ull),text(*t,0x6327D79EE89200D8ull),text(*t,0x79B248E8469DC5DAull)});
                     }
@@ -2191,6 +2196,9 @@ private:
                     park_request_=ParkRequest{lot.world_stream,t.name,t.park_file};
                     std::cout<<"PARK_SETUP start "<<lot.name<<" / "<<t.name<<" (world "<<lot.world_stream<<", "<<t.park_file<<")\n";
                 };
+                park_setup_->unlocked=[this](const assets::ParkSetupScreen::Lot& lot){return !lot.unlock||!park_unlocked||park_unlocked(lot.unlock);};
+                park_setup_->locked_chosen=[this]{ // popup 0xBA (0xBB for a lot of a pack that is not there never comes up: the pack brings the lot)
+                    show_park_popup("ID_SKATEPARK_NEWPARK_PROGRESSION_LOCKED",{"ID_COMMON_YES","ID_COMMON_NO"},0,{},"ID_ERROR_SKATE_PARK");}; // YES is the store: HOST nothing
                 load_park_setup_pictures(o.game_big_dir);
             }catch(const std::exception& e){std::cerr<<"FE screen ParkSetup unavailable: "<<e.what()<<'\n';}
         }

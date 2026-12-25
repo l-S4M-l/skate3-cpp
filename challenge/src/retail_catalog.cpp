@@ -16,8 +16,10 @@
 #include "skate3/assets/apt_localization.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/cas_sources.hpp"
 #include "skate3/assets/fe_format.hpp"
 #include "skate3/assets/hud_party.hpp"
+#include "skate3/assets/native_unlock_save.hpp"
 #include "skate3/assets/rx2_world.hpp"
 #include "skate3/assets/world_district.hpp"
 #include "skate3/io/long_path.hpp"
@@ -204,7 +206,7 @@ struct Keys {
         camera_fov = 0x9BAF23F097645AB2ull, objective_flow = 0xCE53161A0E754F51ull, // tObjectiveFlow {type, count}, getter 82C5FEE0
         ribbon_spline_ref = 0x8D090C8B5931547Aull, ribbon_guid = 0x1AFE1B981FB92727ull, local_data = 0xD7BB2B160CAF8ED6ull,
         w_stream = 0x2A655E8A29C1F642ull, w_render = 0x7E23D10785C43717ull, w_start = 0x3735C5C12E8E7AE1ull, w_is_park = 0x0C54AD24155E3220ull,
-        w_parks_tab = 0x887AB7600B7FA9A0ull, w_title = 0x095E1D9778F0C6F4ull, w_park_file = 0x79B248E8469DC5DAull,
+        w_parks_tab = 0x887AB7600B7FA9A0ull, w_title = 0x095E1D9778F0C6F4ull, w_park_file = 0x79B248E8469DC5DAull, w_unlock = 0x3A3029D4DCA2E714ull,
         fe_world = 0x7565CD2A80E93A5Eull, fe_loc = 0x61422BD0D7AC4BF6ull, fe_title = 0x174B301910A902C9ull, fe_description = 0x6B0BD2BAE508B742ull,
         listing = 0xE0762EA3F90C9EEBull, listing_order = 0x982BD1EAE2334504ull, filter_source = 0x5604268225257009ull,
         filter_label = 0x6766EFD84D74F4F0ull, filter_helper = 0x5FBB2C3F59FC6F1Aull, category_title = 0x465698DD3CC73CA2ull,
@@ -2072,6 +2074,7 @@ struct World {
     std::string name, package_name, stream, start_locator, title;
     int package = -1;
     bool skate_park = false, parks_tab = false;
+    std::uint32_t unlock = 0; // the unlockable (WORLDS) that opens a park
     missions::MapCategory category;
     std::optional<std::array<float, 16>> start;
 };
@@ -2095,6 +2098,7 @@ std::map<std::string, World> build_worlds(const Builder& b) {
         w.start_locator = b.world_text(row, Keys::w_start);
         w.skate_park = number_of(b.world_field(row, Keys::w_is_park)).is_true();
         w.parks_tab = number_of(b.world_field(row, Keys::w_parks_tab)).is_true();
+        if (const auto f = b.world_field(row, Keys::w_unlock); f && f.value->raw.size() >= 8) w.unlock = be32(f.value->raw, 4); // {category, id}
         w.category = b.map_category(b.world_field(row, Keys::map_category), w.package);
         const std::string title = b.world_text(row, Keys::w_title);
         w.title = title.empty() ? std::string() : b.language.localized(title); // some world titles have no English string
@@ -2229,6 +2233,15 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
         if (catalog.location_category_title.empty()) catalog.location_category_title = b.language.localized(value, &unresolved);
         break;
     }
+    // IsLocationUnlocked (82839C38): a row that is `Unlocked`, or whose name has been unlocked. Skate School's own row never is: TU3 lists its open
+    // copy `schoolstart`, a child of it with the same place.
+    const auto open_from_the_start = [&](int row) {
+        const auto says = [&](int r) { return number_of(model.field(r, assets::attrib_hash64("Unlocked"), model.package_of(r))).is_true(); };
+        if (says(row)) return true;
+        for (std::uint32_t r = 0; r < model.rows.size(); ++r)
+            if (model.rows[r].c->class_key == k.c_fe_locations && model.rows[r].c->parent == model.col(row).key && says(static_cast<int>(r))) return true;
+        return false;
+    };
     // ---- v8: the Locations tab districts in the retail listing order (progression_locations_* map_listings, order field
     // 982BD1EAE2334504), base and DLC. Each is a map_filter: label, helper, members = the fe_locations whose World is the world
     // its Lua filter names (IsLocationInWorld); the skate.Park group's filter runs over the world records.
@@ -2288,6 +2301,8 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
                 location.locator = w->start_locator;
                 location.transform = *w->start;
                 location.category = w->category;
+                location.unlock_category = assets::unlock_worlds;
+                location.unlock = w->unlock;
                 out.locations.push_back(std::move(location));
             }
             catalog.map_districts.push_back(std::move(out));
@@ -2317,6 +2332,7 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
             location.description = b.language.localized(text_of(model.own(row, Keys::fe_description)), &unresolved);
             location.locator = name;
             location.transform = arrival(*matches[0]);
+            if (!open_from_the_start(row)) location.unlock = assets::native_unlock_name_hash(model.row_name(row)); // (category LOCATIONS)
             if (out.locations.empty()) member_district = matches[0]->district;
             out.locations.push_back(std::move(location));
         }

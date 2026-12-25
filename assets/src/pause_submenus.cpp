@@ -1111,7 +1111,7 @@ void ParkSetupScreen::on_prepare() {
     if (!lots_.empty() && !records) return;
     lots_.clear(); // the host's records are read again (the DLC packs' lots join once their vaults are loaded)
     for (const auto& r : records ? records() : read_records(data_dir / "parks.txt")) {
-        if (r[0] == "lot" && r.size() >= 4) lots_.push_back({r[1], r[2], r[3], {}});
+        if (r[0] == "lot" && r.size() >= 4) lots_.push_back({r[1], r[2], r[3], {}, r.size() >= 5 ? static_cast<std::uint32_t>(std::stoul(r[4])) : 0});
         else if (r[0] == "template" && r.size() >= 6 && !lots_.empty()) lots_.back().templates.push_back({r[2], r[3], r[4], r[5]});
     }
     if (lots_.empty()) events.push_back("ParkSetup: no private/menu/parks.txt (run tools/menus/export_menu_data.py)");
@@ -1130,9 +1130,10 @@ bool ParkSetupScreen::on_input(FeInput in) { // ReceiveInput 0x825D28C0 (the mov
         break; // INFERRED: the refresh (vt+52) clamps the indices
     }
     case FeInput::select:
-        // IsSelectedParkUnlocked 0x825D2B18 asks the unlock manager for the world's Unlock (type 9); there is no career save, so
-        // every park is open (HOST). 0x825D2588 first asks to discard an unsaved park (ID_SKATEPARK_DIRTY_*): none is edited here.
-        if (lots && templates && start_park) start_park(lots_[static_cast<std::size_t>(lot_)], lots_[static_cast<std::size_t>(lot_)].templates[static_cast<std::size_t>(template_)]);
+        // 0x825D2588 first asks to discard an unsaved park (ID_SKATEPARK_DIRTY_*): not asked here.
+        if (!lots || !templates) return false;
+        if (const auto& lot = lots_[static_cast<std::size_t>(lot_)]; unlocked && !unlocked(lot)) { if (locked_chosen) locked_chosen(); }
+        else if (start_park) start_park(lot, lot.templates[static_cast<std::size_t>(template_)]);
         return false;
     default: return false;
     }
@@ -1151,7 +1152,7 @@ std::optional<AptValue> ParkSetupScreen::native(std::string_view object, std::st
     }
     if (method == "ParkSetup_GetSelectedThumbnail") return AptValue::of(tmpl ? "fe\\source\\images\\skatepark\\" + tmpl->thumbnail : std::string()); // 0x825D2CC0
     if (method == "ParkSetup_GetSelectedBar") return AptValue::of(bar_);
-    if (method == "ParkSetup_IsSelectedParkUnlocked") return AptValue::of(true);
+    if (method == "ParkSetup_IsSelectedParkUnlocked") return AptValue::of(!lot || !unlocked || unlocked(*lot));
     if (method == "AreWeInSkatePark") return AptValue::of(false);
     return std::nullopt;
 }

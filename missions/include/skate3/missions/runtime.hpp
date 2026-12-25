@@ -212,7 +212,10 @@ struct Locator { std::string scope; bool global{}; std::array<float,16> matrix{}
 // One list of the Challenge Map. `headed`: headings even over a single group, on the Active and on the Completed tab. Without a `source` it is
 // the empty line under the team challenges.
 struct MapFilter { std::string id,label,helper,source; std::array<bool,2> headed{}; };
-struct MapLocation { std::string id,title,description,locator; std::array<float,16> transform{}; MapCategory category; };
+struct MapLocation {
+    std::string id,title,description,locator; std::array<float,16> transform{}; MapCategory category;
+    std::uint32_t unlock_category{},unlock{}; // the unlockable that puts it on the map; 0: there from the start
+};
 struct MapDistrict { std::string world,title,helper; std::vector<MapLocation> locations; };
 struct ProgressionOperation { std::string method,target; };
 // Observatory::tObservatoryTrigger (RECOVERED 82C1CA48; research/SAVE_CAREER.md 3.1): kind 2 = challenge ids[0] completed at any tier,

@@ -64,6 +64,7 @@
 #include "living_world_nav.hpp"
 #include "npc_intents.hpp"
 #include "skate3/assets/cas_sources.hpp"
+#include "skate3/assets/native_unlock_save.hpp"
 #include "skate3/assets/rx2_world.hpp"
 #include "skate3/assets/trick_guide.hpp"
 #include "skate3/assets/world_district.hpp"
@@ -621,6 +622,35 @@ int main(int argc, char** argv) try {
                 for (const auto& row : item.children)
                     if (row.map_offset && row.map_icon.empty()) { std::cout << row.mission_id << " has no icon\n"; pictured = false; }
         std::cout << "CHALLENGE MAP's icons and pictures: " << (pictured ? "ok" : "WRONG") << std::endl;
+        // The Locations tab leaves out what the career has not opened yet: the parks, the Maloof courses and the Black Box park; never Skate School.
+        std::set<std::uint32_t> given;
+        viewer::host::MissionHost newcomer(catalog, std::filesystem::path{}, "", "DIST_University", false, false);
+        newcomer.set_worlds(&worlds);
+        newcomer.unlock_query = [&](std::uint32_t, std::uint32_t item) { return given.contains(item); };
+        const auto places = [&] {
+            assets::ChallengeMapModel tabs;
+            newcomer.populate_map(tabs);
+            std::set<std::string> out;
+            for (const auto& item : tabs.listings.back().items) for (const auto& row : item.children) if (!row.header) out.insert(row.mission_id);
+            return out;
+        };
+        const auto standing = newcomer.career_standing();
+        const auto offered = places();
+        for (const char* name : {"startpark", "industrialpark", "downtownpark", "megapark", "dist_maloof_street", "dist_maloof_vert", "dist_blackboxpark"}) given.insert(assets::native_unlock_name_hash(name));
+        const auto later = places();
+        std::vector<std::string> opened;
+        for (const auto& map_row : later) if (!offered.contains(map_row)) opened.push_back(map_row);
+        const bool locks = opened == std::vector<std::string>{"fe:dist_blackboxpark", "fe:dist_maloof_street", "fe:dist_maloof_vert", "park:dist_downtownpark_full", "park:dist_industrialpark_full",
+                                                              "park:dist_megapark_full", "park:dist_startpark_full", "park:dist_startpark_progression"} &&
+                           offered.contains("fe:dist_skateschool") && offered.contains("fe:dist_university_library") && newcomer.career_standing() != standing;
+        if (!locks) {
+            std::cout << "at first:";
+            for (const auto& map_row : offered) std::cout << ' ' << map_row;
+            std::cout << "\nopened:";
+            for (const auto& map_row : opened) std::cout << ' ' << map_row;
+            std::cout << '\n';
+        }
+        std::cout << "CHALLENGE MAP's locked places: " << (locks ? "ok" : "WRONG") << std::endl;
         // The team's photos and films: four of each teammate, skated as them and naming them.
         std::map<int, int> starring;
         bool named = true;
@@ -821,7 +851,7 @@ int main(int argc, char** argv) try {
             counting = false;
         }
         std::cout << "SCORING rules of a challenge: " << (counting ? "ok" : "WRONG") << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing && ended && counting ? 0 : 1;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

@@ -3488,11 +3488,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
         // ==== skate.Park editor ==== the catalogue's UnlockablesBackEndCore::IsUnlocked 0x82503AE0 (fromDLC 1): the profile's granted
         // set (SKATER.P 0xDC90B828, this run's chunk), then the DLC packs' data/unlocks/*.unlock grants (park_editor_host.hpp)
-        park_editor::unlock_query=[&session](std::uint32_t category,std::string_view name){
-            const auto id=assets::native_unlock_name_hash(name);
+        const auto unlocked=[&session](std::uint32_t category,std::uint32_t id){
             if(session.saved_unlocks.contains(category,id))return true;
             const auto sources=assets::cas_sources();
             return sources&&sources->dlc_granted(category,id);};
+        park_editor::unlock_query=[unlocked](std::uint32_t category,std::string_view name){return unlocked(category,assets::native_unlock_name_hash(name));};
         // 82503B60: the profile record's mIsNew (a DLC grant's record is never new: Unlock 82503C30 writes 0 for the DLC set)
         park_editor::unlock_new_query=[&session](std::uint32_t category,std::string_view name){
             return session.saved_unlocks.is_new(category,assets::native_unlock_name_hash(name));};
@@ -3741,7 +3741,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     career_test_tail=true;
                 }
             }
-            mission_host->set_retail_career(retail_career->hooks());}
+            mission_host->set_retail_career(retail_career->hooks());mission_host->unlock_query=unlocked;}
         if(mission_host&&retail_challenges&&!mission_bundle_explicit&&!legacy_challenge_flow){
             challenge_bridge=std::make_unique<viewer::host::ChallengeBridge>(*retail_challenges->db,retail_challenges->catalog,*mission_host,challenge_trace);
             challenge_bridge->presents_nis=true; // ==== cutscenes ==== the game plays the graphs' camera-only cutscenes
@@ -4525,6 +4525,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
         if(menu){ // ==== skate.Park ==== the park flows' host hooks (park_session.hpp; pause_menu_host.hpp save_park_checked / My Parks)
             menu->in_park_world=here_world&&here_world->skate_park;
+#if defined(SKATE3_HAS_MISSIONS)
+            menu->park_unlocked=[&mission_host](std::uint32_t id){return !mission_host||mission_host->unlocked(assets::unlock_worlds,id);};
+#endif
             menu->park_db=park_session::database(options.game_big_dir); // ==== skate.Park ==== db.big + DLC vaults
             menu->park_edit().world_spawner=false; // ==== world spawner ==== (set below for the open world's FE state 55)
             if(park_session::live){ // ==== skate.Park editor ==== FE state 53 over the GodHand (park_editor_host.hpp)

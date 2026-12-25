@@ -26,7 +26,7 @@ Read-only survey, 2026-11-14, worktree `skate3-career-story`. Labels: **RECOVERE
 | TU3 new-profile reset routine 0x825046B0..0x82504FFC (call sites of `Unlock` 0x82503C30 decoded from `tu3-mapped.bin`) | 7 characters + 36 gestures seeded at profile creation (the 37th gesture site 0x82504FC4 has no recovered name, INFERRED `gesture_yardsale`) | 43 |
 | Free Play roster (`freeplay-roster.txt`, 41 marquee recipes) | CHARACTERS consumers | 41 |
 
-Consumers in the port (grep of `is_unlocked` / `unlocked(` / `unlock_query`): CLOTHING_* in `CasSession::unlocked` (profile + DLC + port policy); SKATEPARK_SET in the park editor `unlock_state`; CHARACTERS via the roster `add_unlocked_skater` (career grants only, `main.cpp` CAREER_UNLOCK); GESTURES: Edit Skater lists all 37 unconditionally (HOST policy); WORLDS / LOCATIONS: the map opens every district regardless (`mission_host.hpp` comment); REPLAY `filmpack`: `IsFilmDLCInstalled` hard-coded false; ENTITLEMENT `SKATE_SHARE_PACK`: `project10_unlocked` never set. The last four mean those unlocks are granted but not consulted (INFERRED from code reading, no run).
+Consumers in the port (grep of `is_unlocked` / `unlocked(` / `unlock_query`): CLOTHING_* in `CasSession::unlocked` (profile + DLC + port policy); SKATEPARK_SET in the park editor `unlock_state`; CHARACTERS via the roster `add_unlocked_skater` (career grants only, `main.cpp` CAREER_UNLOCK); GESTURES: Edit Skater lists all 37 unconditionally (HOST policy); WORLDS / LOCATIONS: since 2026-12-25 the career's Locations tab and New Park (CAREER_STORY.md section 67); REPLAY `filmpack`: `IsFilmDLCInstalled` hard-coded false; ENTITLEMENT `SKATE_SHARE_PACK`: `project10_unlocked` never set. The last two mean those unlocks are granted but not consulted (INFERRED from code reading, no run).
 
 ## 3. Counts per category and class
 
@@ -113,7 +113,7 @@ Gotcha (RECOVERED): `cac_shoe_emerica_promo` is granted by the career as **CLOTH
 
 | Item | Referenced by | Note |
 |---|---|---|
-| LOCATIONS:dist_skateschool | fe_locations record with Unlocked=False | fe_locations Unlocked=False; map filter asks Unlock.IsLocationUnlocked(CollectionKey); nothing grants it. INFERRED: start-of-career location handled by TU3 code or not gated in practice |
+| LOCATIONS:dist_skateschool | fe_locations record with Unlocked=False | fe_locations Unlocked=False; map filter asks Unlock.IsLocationUnlocked(CollectionKey); nothing grants it. TU3 lists its child `schoolstart` (Unlocked=True, the same place) instead |
 | LOCATIONS:dist_stadium_monster | fe_locations record with Unlocked=False | fe_locations Unlocked=False; nothing grants it (Monster Mega Park location). INFERRED as above |
 | LOCATIONS:gamestart | fe_locations record with Unlocked=False | fe_locations Unlocked=False (start-game location, parent dist_university_library); nothing grants it |
 | LOCATIONS:startpark_progression | fe_locations record with Unlocked=False | fe_locations Unlocked=False but World IsSkatePark: the map filter uses the world Unlock (startpark) for it, so likely not an own gate |
@@ -159,7 +159,7 @@ Five cheat gestures (`gesture_spock/peace/shaka/airguitar/raisetheroof`) and `ca
 - INFERRED, not proved: why `otl_complete`, `tutorial_unlock_complete` and `branding_level_10_complete` stay unfired in the port (no ActivateAction literal found for the first two; a 250000-cash kind-5 trigger for the third). I did not trace TU3 to see whether native code activates them, so the three rewards (skate_ambassador, cac_path_tutorial, tier 10) may be a port gap or a retail dead end.
 - The new-profile seed list is a call-site scan (43 `Unlock` calls in 0x825046B0..0x82504FFC). Other TU3 callers of `Unlock` (0x82656258.., 0x827003C4..0x8270206C, 0x825050F8, 0x8250549C, and the wrapper callers 0x827CDF2C, 0x827CE030, 0x82839A34, 0x82839C14) pass pre-hashed values, so their names are not recoverable from literals. Cheat / promo / entitlement sites match the notes in `CHEAT_CODES.md` and `cas_unlock_policy.hpp`; the others (`0x8270206C` LOCATIONS, `0x82701A0C` CHARACTERS, `0x827003C4` ENTITLEMENTS, `0x82839C14` REPLAY) were not traced. If they grant a name no table references, it is missing from this accounting.
 - Gesture names: the 37-gesture list lives in TU3 code, not db.big; I only know the 36 literals the reset seeds.
-- Which `fe_locations` Unlocked=False entries really gate anything (`dist_skateschool`, `dist_stadium_monster`, `gamestart`) is INFERRED from the map filter Lua; the port ignores location locks.
+- Which `fe_locations` Unlocked=False entries really gate anything (`dist_skateschool`, `dist_stadium_monster`, `gamestart`) follows from the map filter Lua: none of the three is ever listed.
 - Park-piece tags for DLC packs come from the newest cumulative static/dynamic db XML in each pack; `cap_*_dwgh_dlc_test` and `skatepark_unlock_dlc_1` look like test tags (INFERRED).
 - DLC challenge reward blocks: resolved by actually running the tool over all 375 non-story ids (only `otl_mmcp_01` pays an item); but non-story challenges whose graphs would grant via Lua were not run because their graphs are inactive (a challenge's graph only runs when the challenge is active).
 - 545 vs 679 challenge count: not reconciled.

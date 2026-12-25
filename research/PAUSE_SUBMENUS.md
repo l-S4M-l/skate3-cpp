@@ -119,7 +119,8 @@ Fixes to the shared Apt runtime found by these movies:
   `_empty` / `_full`. Export: `private/menu/parks.txt`.
 - Natives: ParkSetup_GetSelectedName(0 / 1) = the lot / template title (Hash_095E1D9778F0C6F4, 0x825C5808),
   ParkSetup_GetSelectedThumbnail = `fe\source\images\skatepark\` + Hash_6327D79EE89200D8 of the template, GetSelectedBar = +92,
-  IsSelectedParkUnlocked = the world's `Unlock` (type 9) through the unlock manager (0x825D2B18; HOST: all open, no career save).
+  IsSelectedParkUnlocked = the world's `Unlock` (type 9) through the unlock manager (0x825D2B18); what opens them, and HOST: only in the career:
+  CAREER_STORY.md section 67.
 - Picture: `data\fe\source\images\skatepark\<name>.rx2` through the asset manager (FETextureData::Load 825E37F0), from
   big/fedynamic.big or, for a DLC lot (Zen Plaza, Downtown Night Park, Back Lot Park), its DLC pack; the port reads both at run
   time (research/PARK_SETUP_PICTURES.md).

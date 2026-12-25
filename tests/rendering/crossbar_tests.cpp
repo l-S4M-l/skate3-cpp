@@ -12,6 +12,7 @@
 #include "skate3/assets/hud_timer.hpp"
 #include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/nis_overlay.hpp"
+#include "skate3/assets/pause_submenus.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
 #include <functional>
@@ -439,6 +440,38 @@ void test_cutscene_overlays() {
     require(shown == 28 && nis_overlay_spot_found(2) && !nis_overlay(2) && !nis_overlay(kNisOverlayResults) && !nis_overlay(22), "the overlays with a movie of their own");
 }
 
+// skate.Park > New Park: a lot the career has not opened yet shows its lock in place of the picture, and A does not travel to it.
+void test_locked_lot() {
+    const auto authored = std::filesystem::path(SKATE3_RETAIL_UI_DIR) / "authored";
+    if (!std::filesystem::exists(authored / "source/screens/skatepark/parksetup.apt")) {
+        std::cout << "SKIP New Park (extracted front end not present)\n";
+        return;
+    }
+    std::vector<SkateTexture> textures;
+    std::map<std::string, AptFontBinding> fonts;
+    std::map<std::string, std::shared_ptr<AptMovieContext>> cache;
+    ParkSetupScreen screen(movie(authored, "source/screens/skatepark/parksetup", textures, fonts, nullptr, cache));
+    screen.records = [] {
+        return std::vector<std::vector<std::string>>{{"lot", "a", "#A", "DIST_A", "7"}, {"template", "a", "a_full", "#Full", "a", "a.park"}, {"lot", "b", "#B", "DIST_B", "9"}, {"template", "b", "b_full", "#Full", "b", "b.park"}};
+    };
+    std::vector<std::string> started;
+    int refused = 0;
+    screen.unlocked = [](const ParkSetupScreen::Lot& lot) { return lot.unlock == 7; };
+    screen.start_park = [&](const ParkSetupScreen::Lot& lot, const ParkSetupScreen::Template&) { started.push_back(lot.name); };
+    screen.locked_chosen = [&] { ++refused; };
+    const auto run = [&] { for (int i = 0; i < 30; ++i) screen.update(1. / 60.); };
+    const auto up = [&](const char* clip) { const auto* found = screen.player()->root().find(std::string("mParkSetup.mContent.") + clip); return found && found->visible(); };
+    screen.open();
+    run();
+    require(up("mImage") && !up("mLocked"), "an open lot shows its picture");
+    screen.input(FeInput::select);
+    screen.input(FeInput::right);
+    run();
+    require(!up("mImage") && up("mLocked"), "a locked lot shows its lock");
+    screen.input(FeInput::select);
+    require(started == std::vector<std::string>{"a"} && refused == 1, "A travels to the open lot only");
+}
+
 // The boxes and messages a challenge's graph puts up, in the game's own movies.
 void test_challenge_hud() {
     const std::filesystem::path ui = SKATE3_RETAIL_UI_DIR;
@@ -738,6 +771,7 @@ unsigned run_crossbar_tests() {
     test_save_icon();
     test_challenge_map_flow();
     test_cutscene_overlays();
+    test_locked_lot();
     test_challenge_hud();
     return checks;
 }

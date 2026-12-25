@@ -324,6 +324,9 @@ public:
         std::cout<<"MISSION_ENTRY career: the retail progression graphs (initial="<<(initial_?initial_->id:std::string("-"))<<")"<<std::endl;
     }
     bool retail_career()const{return retail_career_.has_value();}
+    // What the profile or a pack has unlocked (UnlockablesBackEnd 82503AE0). HOST: only the career keeps its places locked, Free Play has them all.
+    std::function<bool(std::uint32_t category,std::uint32_t id)> unlock_query;
+    bool unlocked(std::uint32_t category,std::uint32_t id)const{return !id||content_browser_||freeplay_||!unlock_query||unlock_query(category,id);}
     static bool graph_startable(const missions::Mission& m){
         // (no rule on the `_ol` names: race_dwtn_03_ol is a member of the career's `race` group, the last race needs it; the
         // other online variants are never made available by the career)
@@ -346,7 +349,9 @@ public:
     bool career_killed(std::string_view id)const{return retail_career_&&retail_career_->killed&&retail_career_->killed(id);}
     bool career_fresh(std::string_view id)const{return !content_browser_&&retail_career_&&retail_career_->fresh&&retail_career_->fresh(id);}
     // Every challenge's standing in one string: another one, and the Challenge Map's rows are out of date.
-    std::string career_standing()const{std::string out;for(const auto& m:catalog_.missions)out+=static_cast<char>('0'+career_available(m.id)+2*career_completed(m.id)+4*career_killed(m.id)+8*career_fresh(m.id));return out;}
+    std::string career_standing()const{std::string out;for(const auto& m:catalog_.missions)out+=static_cast<char>('0'+career_available(m.id)+2*career_completed(m.id)+4*career_killed(m.id)+8*career_fresh(m.id));
+        for(const auto& d:catalog_.map_districts)for(const auto& l:d.locations)if(l.unlock)out+=unlocked(l.unlock_category,l.unlock)?'+':'-';
+        return out;}
     // The Challenge Map asks how a finished challenge is to be played again (82648C28: one with a Kill It list, not a race).
     bool asks_replay(std::string_view id)const{const auto* m=catalog_.find(id);return m&&career_completed(id)&&m->challenge_type!=19&&!m->killed_it_groups.empty();}
     std::optional<int> replay_type()const{return runtime_?replay_:std::nullopt;} // Challenge.IsReplayingChallenge, Progression.GetDesiredReplayType
@@ -771,7 +776,8 @@ public:
             assets::ChallengeMapModel::Item district;district.text=text(d.title);district.helper=text(d.helper);std::vector<Row> rows;
             // A location row has no helper text (HasHelper 826485A0: map_filter / map_listing only); its description and photo
             // show in the details panel (CIC, ChallengeMapScreen::location_image).
-            for(const auto& location:d.locations){assets::ChallengeMapModel::Item row;row.mission_id=location.id;row.text=text(location.title);row.description=text(location.description);
+            for(const auto& location:d.locations){if(!unlocked(location.unlock_category,location.unlock))continue;
+                assets::ChallengeMapModel::Item row;row.mission_id=location.id;row.text=text(location.title);row.description=text(location.description);
                 const auto world=location_world(d,location);row.can_travel=!world.empty()&&(iequals(world,active_district_)||!district_map(world).empty());
                 put_on_map(row,location.id.starts_with("park:")?location.id.substr(5):d.world,"teleport",location.category.heading,&location.transform); // fe_locations.Icon's default
                 rows.push_back({&location.category,true,location.title,std::move(row)});}

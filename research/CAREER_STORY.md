@@ -2365,3 +2365,26 @@ Port: `Mission::editor_exit / editor_takes_props`, `MissionHost::dropper_exit / 
 
 Port: `Mission::object_dropper`, `MissionHost::dropper_allowed`, `RetailCareer::object_dropper`, `CrossbarFacts::skate_park_locked`. Not ported: until
 then the original's pause menu inside a park is the career's, not the park's own (8261B1F0).
+
+## 67. The places the story opens (2026-12-25, story audit)
+
+RECOVERED. Two pages ask what the player has been given (`UnlockablesBackEnd` 82503AE0: the profile's own unlocks, then the packs'):
+
+* skate.Park > New Park (825D2B18): a lot whose `Unlock` {WORLDS, id} is missing shows a lock in place of its picture; A opens popup 0xBA ("The park
+  you're trying to access has not yet been unlocked in your career ...", 0xBB when a pack that is there offers it), whose Yes is the store.
+* The Challenge Map's Locations tab (map_filter `location`): a place is listed when its `fe_locations` record is `Unlocked` or its name is an unlocked
+  LOCATIONS item (82839C38), a park when the `Unlock` of its world has been given (82839E50). Skate School's own record is never open; TU3 lists its open
+  child `schoolstart`, the same place under the same name. `gamestart` (a second "PCU Library") is never listed.
+
+| given by | New Park | Locations tab |
+|---|---|---|
+| film_skpk_univ_01 "DIY Skate Park" | Start Park | its two parks |
+| milestone 2 (50,000 board sales) | Team HQ | Team HQ |
+| milestone 3 (100,000) | | Maloof Money Cup, street course |
+| milestone 4 (300,000) | Downtown Park | Downtown Park |
+| vert_skp5_01, the Stadium contest | Mega Park | Mega Park |
+| Time is Money | all four | all of these and the Maloof vert course, which the story never opens |
+| the Black Box pack | | Black Box Skate Park |
+
+Port: `MapLocation::unlock`, `MissionHost::unlocked`, `ParkSetupScreen::unlocked`; main.cpp asks the save's unlocks, then the packs'. HOST: only the career
+keeps them locked, Free Play has them all (in TU3 the lock is the profile's, whatever the mode); the store does not open.
