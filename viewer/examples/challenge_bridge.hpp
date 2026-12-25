@@ -256,6 +256,7 @@ public:
     // A film that wants different tricks (IsTrackedUniqueTrickGroup): the ones that counted, while the graph has their column up.
     const std::vector<std::string>* film_tricks() const { return running_ && component_visible(kAbdHud) ? &film_tricks_ : nullptr; }
     bool trick_context() const { return !running_ || trick_context_; } // HUD2.ShowTrickDisplayContext: the trick display's "BIG AIR" lines
+    bool take_reset_scoring() { return std::exchange(reset_scoring_, false); } // the running line is dropped
     // ChallengeHOMManager +0x2C (82569450): a bail shows its score and a broken bone slows the camera. HOM.EnableHOMVisuals.
     bool hom_visuals() const { return running_ && hom_visuals_; }
     // The 3-2-1-GO (HUD2.StartCountdown): its ChallengeTimer and the seconds left there.
@@ -506,6 +507,9 @@ public:
             return;
         }
         if (n == "HUD2.ShowTrickDisplayContext") { trick_context_ = boolean(r, 0); return; }
+        // (on, player) 82844648: the player's row byte +118, one external reset of the scorer (RunPhysicsJobs 8275F6A4). An Own the Spot's
+        // set-up: what was begun before the sign-up does not count there.
+        if (n == "ChallengeManager.SetResetScoring") { reset_scoring_ = boolean(r, 0); return; }
         if (n == "HUD2.SetupObjectiveHUDData") { host_.set_card_group(static_cast<std::size_t>(integer(r, 0))); return; } // (Managers: the group's number)
         if (n == "HUD2.CreateGroup") {
             for (std::size_t i = 0; i < r.list.size() && static_cast<int>(i) < integer(r, 1); ++i) components_.try_emplace(static_cast<int>(r.list[i]), false);
@@ -757,6 +761,7 @@ public:
             const auto it = ai_sequence_score_.find(skater);
             return challenge::Value{it == ai_sequence_score_.end() ? 0.f : it->second};
         }
+        if (r.name == "Trick.IsWipingOut") return challenge::Value{integer(r, 0) == 0 && host_.wiping()}; // 8283CB38 (a Hall of Meat's time is up: a bail ends at the start)
         if (r.name == "Trick.GetHOMScore") return challenge::Value{integer(r, 0) == 0 ? bail_score_ : 0.f}; // 8283DDE0
         if (r.name == "Trick.GetCompletedSequenceGrindDistance") return challenge::Value{last_sequence_grind_};
         if (r.name == "Random.Value" && random_) return challenge::Value{static_cast<float>((*random_)())};
@@ -935,7 +940,7 @@ private:
     AiFilter ai_filter_;
     std::map<int, bool> components_;
     std::vector<std::string> film_tricks_;
-    bool trick_context_ = true;
+    bool trick_context_ = true, reset_scoring_ = false;
     bool hom_visuals_{};
     float bail_score_{}; // the last bail's
     std::optional<int> hud_timer_, hud_countdown_;

@@ -9332,6 +9332,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                         score_feed.show_grind_length=challenge_bridge&&challenge_bridge->hold().grind_length;
                         score_feed.trick_context=!challenge_bridge||challenge_bridge->trick_context();
+                        if(challenge_bridge&&challenge_bridge->take_reset_scoring())frame.reset=true;
 #endif
                     }
                     score_feed.reward_delay_extra=0;score_feed.multiplier_active=score_multiplier; // ==== score parity ==== config.ini score_multiplier

@@ -2170,6 +2170,10 @@ RECOVERED from the graph `ownthespot_shared_mlui`, the 25 records and TU3; "was"
   always Active) could tell. `ots_ind_01` is an unplaced leftover without volumes.
 * Check: `skate3_challenge_bridge_check <data> --all --only ots_` (ctest challenge_bridge_own_the_spots).
 
+**Its first line is a clean one.** The set-up (`ownthespot_shared_mlui/setup`) calls `ChallengeManager.SetResetScoring(true, player)`
+82844648: byte +118 of the player's scoring row, which `RunPhysicsJobs` 8275F1E8 hands to the scorer once as the external reset bit
+0x02000000. A line begun before the sign-up does not count. RECOVERED; no other graph calls it.
+
 ## 60. The whole career walked without the game (2026-12-22): what stopped the story, what the save lost, what was never paid
 
 `skate3_career_walk <data>` (tools/deck_viewer/career_walk.cpp, ctests career_walk_*) plays one career from the first action to the

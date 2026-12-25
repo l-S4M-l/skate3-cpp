@@ -437,6 +437,17 @@ int main(int argc, char** argv) try {
             }
             return {};
         };
+        // An Own the Spot's set-up drops the line the player is in, once.
+        const auto drops = [&](const char* challenge) {
+            const auto* m = catalog.find(challenge);
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            int times = 0;
+            for (int frame = 1; frame <= 120; ++frame) { bridge.advance(1.f / 60.f); times += bridge.take_reset_scoring(); }
+            return times;
+        };
+        std::cout << "OWN THE SPOT starts with a clean line: " << (drops("ots_univ_01") == 1 && drops("film_univ_01") == 0 ? "ok" : "WRONG") << std::endl;
         std::cout << "TRICKS a film has counted: " << (call && counted() == std::vector<std::string>{"boardslide"} ? "ok" : "WRONG") << std::endl;
         // Signing up: what is said at the poster, on accepting and on declining it; an Own the Spot starts at once; where two challenges have
         // their sign-up the player is asked which; and over a running challenge (a Retry) D-pad up signs up for nothing.
