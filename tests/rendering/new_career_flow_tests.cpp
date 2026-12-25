@@ -80,6 +80,21 @@ int main(){try{
     on_team({FeInput::right,FeInput::select});check(edited==0,"Right of the last teammate is not the player");
     team->close();
 
+    // A reward or milestone page shows this challenge's numbers and texts, not the ones of the page before.
+    const auto shown=[](auto* page,auto model,const char* field){
+        check(page!=nullptr,"A reward page was not built");
+        page->setup(std::move(model));page->open();for(int i=0;i<125;++i)page->update(.016);
+        const auto* text=page->player()->root().find(field);check(text!=nullptr,"A reward page's text is missing");
+        const auto words=text->text();
+        page->close();for(int i=0;i<250&&page->is_open();++i)page->update(.016);
+        check(!page->is_open(),"A reward page did not close");return words;};
+    const auto next_milestone=[&](std::uint32_t sold){assets::RewardSummaryModel model;model.total_before=sold;model.owned_reward=7500;
+        return shown(host->reward_summary(),std::move(model),"mHolder.main_mc.mBoardBar.boardsText.totalText");};
+    const auto milestone=[&](const char* name){assets::MilestoneUnlockModel model;model.names={name};return shown(host->milestone_unlock(),std::move(model),"mContent.unlock_txt");};
+    const auto has=[](const std::u16string& words,const char16_t* part){return words.find(part)!=std::u16string::npos;};
+    check(has(next_milestone(0),u"15,000")&&has(next_milestone(15000),u"50,000"),"The second reward page shows the first one's milestone");
+    check(has(milestone("#First"),u"First")&&has(milestone("#Second"),u"Second"),"The second milestone page shows the first one's text");
+
     bool missing=false;
     for(const auto* screen:flow->screens())for(const auto& s:screen->missing()){missing=true;std::cout<<"MISSING "<<s<<'\n';}
     check(!missing,"The pages ask natives nothing answers");

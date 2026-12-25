@@ -1731,7 +1731,9 @@ RECOVERED (827CF570, the progression manager's update; 827CD298, the end of the 
 1. The completion's progression graphs run, one after the other. Nothing else happens while one runs or waits (a yes / no question, a
    Skate 101 note). What a graph gives to `Events.ExecuteEvents*` plays at once. In the whole career that is only the unveiling of the
    five billboards (`photo_anyw_01 / 11 / 21 / 31 / 41`: a teleport, then the cutscene `billboard_N`).
-2. The reward screens: the overlay (FE state 64), the milestone pages (65), a new teammate (66).
+2. The reward screens: the overlay (FE state 64), the milestone pages (65), a new teammate (66). The three movies read their numbers and texts
+   while they are built, and TU3's screen manager loads a movie at every opening; the port kept the first one until 2026-12-25, so every
+   later page of the same scene showed the first challenge's rewards again.
 3. What the graphs gave to `Events.DeferEvents`, one group after the other: every other story cutscene, movie and teleport.
 4. The auto sign-up (`SignUp.SetAutoSignUp`), and the autosave.
 

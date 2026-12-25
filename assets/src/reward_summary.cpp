@@ -6,7 +6,7 @@
 
 namespace skate3::assets {
 MilestoneUnlockScreen::MilestoneUnlockScreen(std::shared_ptr<const AptMovieContext> movie)
-    : RetailScreen(std::move(movie), "UnlockMilestone", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) {}
+    : RetailScreen(std::move(movie), "UnlockMilestone", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) { rebuild_each_open_ = true; } // (all three read what they show while the movie is built)
 void MilestoneUnlockScreen::on_open() { set_state(1); } // INFERRED entry, as the rewards overlay
 bool MilestoneUnlockScreen::on_input(FeInput input) {
     if (input != FeInput::select) return true; // the screen only has Continue
@@ -29,7 +29,7 @@ std::optional<AptValue> MilestoneUnlockScreen::native(std::string_view object, s
 }
 
 TeammateUnlockScreen::TeammateUnlockScreen(std::shared_ptr<const AptMovieContext> movie)
-    : RetailScreen(std::move(movie), "UnlockTeammate", {"TeamManagement", "FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage", "Game"}) {}
+    : RetailScreen(std::move(movie), "UnlockTeammate", {"TeamManagement", "FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage", "Game"}) { rebuild_each_open_ = true; }
 void TeammateUnlockScreen::on_open() {
     set_state(1); // State_SetUpScreenForNextTeammate: visible, the intro
     set_state(0); // State_SignTeamMember: FillInfoSignTeamMember
@@ -66,7 +66,7 @@ std::optional<AptValue> TeammateUnlockScreen::native(std::string_view object, st
 }
 
 RewardSummaryScreen::RewardSummaryScreen(std::shared_ptr<const AptMovieContext> movie)
-    : RetailScreen(std::move(movie), "UnlockOverlay", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) {}
+    : RetailScreen(std::move(movie), "UnlockOverlay", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) { rebuild_each_open_ = true; }
 void RewardSummaryScreen::on_open() {
     // INFERRED entry: the screen manager's SetState(1) (the intro) as for the other single-state overlays; the movie then runs its own
     // bar / bonus / unlock animation chain (NextAnimation).
