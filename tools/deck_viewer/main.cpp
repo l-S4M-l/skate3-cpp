@@ -9341,6 +9341,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
                     }
                     score_feed.reward_delay_extra=0;score_feed.multiplier_active=score_multiplier; // ==== score parity ==== config.ini score_multiplier
+#if defined(SKATE3_HAS_CHALLENGE)
+                    if(challenge_bridge&&!challenge_bridge->multiplier_active())score_feed.multiplier_active=false; // (an Own the Spot, a photo, a 1-Up ...)
+#endif
                     if(score_feed.tick(out,frame,hud_input,events))menu->trick_display_screen()->publish(hud_input,events);
                     if(hom_bonus){ // ==== Party Play ==== Hall of Meat's bail bonus, once per game tick (WipeoutScorer::Update 82DAE4F0)
                         const auto& in=score_feed.last_input();

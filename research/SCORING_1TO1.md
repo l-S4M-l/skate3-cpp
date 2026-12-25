@@ -189,7 +189,7 @@ raw = ((pending + air) + seq) -> scale < 1 ? raw x scale : raw -> meters -> EndS
 | below-hips / below-deck probes | Ground +0x90..+0x140 | collision ray straight down from the hips part 23 (or 0.9 m above the deck) and the deck; raw triangle surface word | HOST |
 | landing half turns | Ground +0x138 | not published (hippy-jump spin points stay 0) | MISSING |
 | context entities | GlobalMetrics context groups (unique ids, hips/deck over-under tests) | living-world group bits under the deck | HOST |
-| external input | ExternalInput +0x74.. / +0xAE4 | no challenge: all trick types enabled, multiplier active, manuals ARE connectors, skaters not scored | INFERRED defaults |
+| external input | ExternalInput +0x74.. / +0xAE4 | no challenge: all trick types enabled, multiplier active (RECOVERED, below), manuals ARE connectors, skaters not scored | INFERRED defaults |
 
 manuals_are_connectors (ExternalInput +0xAE4 bit 30) comes from the per-player row byte +116 (`dword_83067068 + 168 *
 player + 116`), written by Lua `ChallengeManager.SetManualsAreConnectors` (828443F8) and the sequence-connector spot
@@ -220,6 +220,15 @@ local data `ManualWalkConnectInSpotVolumes` all the same (cSequenceConnectorMana
 AdjustManualConnector 8256CB60 as the skater enters and leaves). They are the Own the Spots and Spot Battles of Industrial (01 .. 05), ots_dwtn_01_ol,
 film_dwtn_03 and otl_indu_02_tag_02; not a contest's (types 8 and 15), whose graph switches it with its own spot volumes. Port: the career's
 `ChallengeBridge::manuals_connect`. Open: Party Play (party_play_host.hpp) has the Bool without the volumes.
+
+Whether the multiplier counts (ExternalInput +0xAE4 bit 26; IsScoringMultiplierActive 82761548, one answer for every skater, written by 8275F1E8).
+RECOVERED 2026-12-25 (story audit; Wispp's engine reads the same): yes with no challenge running. In a demo or a contest (types 2, 8, 15) the current
+round's `CumulativeScoring` (DD21D0F4E716D82F; before the first `SequenceConnector.SetContestRound`: no). In every other challenge its local data's Bool
+CB837EEF50958FBB, inherited: true from `main`; false for own_the_spots, own_the_spots_battles, photos, 1ups, dominations and s_k_a_t_e, and in every
+pack's own families of these names (true again for photo_dwmc_02). Without it every sequence counts x1 and nothing goes into the line, so a target of an
+Own the Spot, a photo or a 1-Up, or a best-trick round, is met by the tricks alone. Port: the career's `ChallengeBridge::multiplier_active`, for the
+player (main.cpp) and a contest's riders (contest_ai.hpp); before that it always counted. Open: Party Play's Spot Battles, 1-Ups, S.K.A.T.E. games and
+dominations still count with it.
 
 ### What the challenge scripts read of a sequence (RECOVERED, 2026-12-22)
 

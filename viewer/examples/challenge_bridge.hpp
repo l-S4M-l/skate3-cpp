@@ -113,6 +113,9 @@ public:
             return in != inside_.end() && in->second;
         });
     }
+    // Whether the x1.5 / x2 / x3 multiplier (and the line that comes with it) counts, for every skater (82761548): not in an Own the Spot, a photo,
+    // a 1-Up or a domination; in a contest in the rounds that add up, not in those for the best single run of tricks.
+    bool multiplier_active() const { return !running_ || multiplier_active_; }
     const std::array<bool, scoring::kTrickTypeCount>& trick_types() const { return trick_types_; } // ==== contests ==== the trick types that score
     const std::string& id() const { return id_; }
     std::string state() const { return activity_ ? activity_->graph.state_name() : std::string{}; }
@@ -374,7 +377,12 @@ public:
             if (const int type = integer(r, 0); type >= 0 && type < scoring::kTrickTypeCount) trick_types_[static_cast<std::size_t>(type)] = true;
             return;
         }
-        if (n == "SequenceConnector.SetContestRound") { contest_round_ = integer(r, 0); return; } // setup_round: the round every solo run of it plays
+        if (n == "SequenceConnector.SetContestRound") { // setup_round: the round every solo run of it plays
+            contest_round_ = integer(r, 0);
+            const auto round = contest_round(contest_round_);
+            multiplier_active_ = round && round->cumulative;
+            return;
+        }
         if (n == "AI.PinAI") {
             pinned_.insert(integer(r, 0));
             if (pro_run_ && pro_run_->id == integer(r, 0)) pro_run_.reset(); // end_run pins the skater whose turn it was
@@ -989,6 +997,7 @@ private:
     bool challenge_manuals_connect_ = true;  // ==== manuals connect ==== every skater's row byte +0x74 at the challenge's start
     std::map<int, bool> manuals_connect_;    // ... and what the graph has made of it
     std::vector<std::uint64_t> connect_volumes_; // the trigger volumes in which manuals connect whatever the rule says
+    bool multiplier_active_ = true;
     std::string id_;
     challenge::Activity* activity_{};
     missions::ObjectiveRuntime* adopted_{};
@@ -1176,7 +1185,7 @@ public:
             contest_ai_.erase(id); // (his score model)
         }
         if (at_node) it->second.passed(track);
-        else it->second.ride(track, dt, {trick_types_, manuals_connect(id), contest_respawn_at_start_}, [&](const contest_ai::Event& e) { contest_event(id, e); });
+        else it->second.ride(track, dt, {trick_types_, manuals_connect(id), multiplier_active_, contest_respawn_at_start_}, [&](const contest_ai::Event& e) { contest_event(id, e); });
     }
     // The first spot volume of the running round (null: it has none, everywhere inside its boundary counts).
     const missions::Volume* contest_spot() const {
@@ -2003,6 +2012,7 @@ private:
         const auto* record = catalog_.find(id);
         const bool contest = record && (record->challenge_type == 8 || record->challenge_type == 15); // (a contest's graph does it itself)
         connect_volumes_ = challenge_manuals_connect_ || contest ? std::vector<std::uint64_t>{} : trigger_ids(activity_->records.local_data, "ManualWalkConnectInSpotVolumes");
+        multiplier_active_ = !contest && !(record && record->challenge_type == 2) && flag(0xCB837EEF50958FBBull, false, true); // (a demo is a contest here)
         marker_rules_ = {flag(assets::attrib_hash64("AllowSessionMarkersToBeSet"), false, true), flag(0x91506D129D7148B7ull, false, true),
                          flag(0xDD99F44939E70AF9ull, false, true), flag(0x533BAABDFE3B8A70ull, false, true)};
         finished_.reset();

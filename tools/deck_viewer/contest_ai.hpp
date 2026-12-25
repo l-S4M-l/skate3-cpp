@@ -72,6 +72,7 @@ public:
     struct Rules {
         std::array<bool, scoring::kTrickTypeCount> trick_types = scoring::FrameInput{}.trick_type_enabled; // the types that score
         bool manuals_connect = false;  // ChallengeManager.SetManualsAreConnectors: setup_round turns it off, a spot volume on
+        bool multiplier = true;        // 82761548: the round adds up
         bool respawn_at_start = false; // AI.SetAIRespawnBehaviour(true, StartLocation)
     };
     Contestant(const RetailScoring& data, const Profile& profile, std::uint32_t seed)
@@ -128,6 +129,7 @@ private:
         scoring::FrameInput in;
         in.trick_type_enabled = rules.trick_types;
         in.manuals_are_connectors = rules.manuals_connect;
+        in.multiplier_active = rules.multiplier;
         if (rider.down()) {
             in.filtered = FS::wipeout;
             in.physical_state = 500;

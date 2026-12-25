@@ -770,6 +770,30 @@ int main(int argc, char** argv) try {
             std::cout << "MANUALS " << challenge << ": connect away " << away << ", in " << (volume.empty() ? "no volume" : volume) << ' ' << there_too << ", away again " << gone << '\n';
             counting = false;
         }
+        // ... and whether the multiplier counts: before a contest's first round, in each of its rounds, or in the whole challenge.
+        for (const auto& [challenge, wanted] : std::map<std::string, std::vector<bool>>{
+                 {"ots_univ_01", {false}}, {"photo_univ_08", {false}}, {"1up_univ_01", {false}}, {"film_univ_01", {true}}, {"ftl_univ_02", {true}}, {"tut_sksc_01", {true}},
+                 {"hom_univ_02_sp", {true}}, {"otl_univ_01_accu_01", {true}}, {"race_univ_01", {true}}, {"street_univ_01", {false, true, true}},
+                 {"street_univ_02", {false, true, true, false}}, {"demo_indu_01", {false, true}}, {"vert_univ_04", {false, true}}, {"1up_mmcn_01", {false}}, {"photo_dwmc_02", {true}}}) {
+            const auto* m = catalog.find(challenge);
+            if (!m && no_dlc && (challenge == "1up_mmcn_01" || challenge == "photo_dwmc_02")) continue;
+            if (!m) { counting = false; std::cout << "MULTIPLIER " << challenge << ": not in the catalogue\n"; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const bool free = bridge.multiplier_active();
+            host.restart(m->id);
+            bridge.advance(1.f / 60.f);
+            std::vector<bool> active{bridge.multiplier_active()};
+            for (std::size_t round = 1; round < wanted.size(); ++round) {
+                bridge.request({"SequenceConnector.SetContestRound", {static_cast<float>(round)}});
+                active.push_back(bridge.multiplier_active());
+            }
+            if (free && active == wanted) continue;
+            std::cout << "MULTIPLIER " << challenge << ": free skate " << free << ", then";
+            for (const bool now_active : active) std::cout << ' ' << now_active;
+            std::cout << '\n';
+            counting = false;
+        }
         std::cout << "SCORING rules of a challenge: " << (counting ? "ok" : "WRONG") << std::endl;
         return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials && pausing && ended && counting ? 0 : 1;
     }
