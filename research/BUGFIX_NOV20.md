@@ -288,14 +288,14 @@ Audit (Sonnet read of the code, spot-checked by grep; side-session notes bugfix-
 | SFX / dialogue / music volume | wired, live |
 | Music mode / Music Player playlist | wired (shuffle is not saved) |
 | Trick analyzer, manual meter (On Screen Help) | wired, live |
-| HUD | wired: hides the trick display and On Screen Help in Free Play (the port has no other HUD) |
+| HUD | wired: hides the trick display, On Screen Help and the round minimap in Free Play |
 | Units | wired (score feed, Hall of Meat live; statistics / loading stats when shown) |
 | Hall of Meat mode | wired (free skate) |
 | Camera angle | wired (section 7) |
 | Offboard Y / X axis | wired (this section) |
 | Play Mode (difficulty) | wired: changing it reloads the district with that physics mode; since 2026-12-23 the game also starts in the saved one (--physics-mode wins; a profile without settings plays Easy) |
 | Subtitles | not wired: no subtitle display exists |
-| Mini-map | not wired: no mini-map exists |
+| Mini-map | wired (2026-12-25): the round minimap in Free Play; the career always has it, Party Play never (CAREER_STORY.md 62) |
 | Cam-man toggle | not wired (TU3 reader 82801990, a HUD rule for replay / filming; not traced) |
 | Vibration | not wired: the port sends no rumble at all |
 | Auto sign-in | not wired: no online sign-in |

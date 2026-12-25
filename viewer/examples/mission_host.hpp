@@ -5,6 +5,7 @@
 #include "skate3/assets/fe_format.hpp"
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/hud_central.hpp"
+#include "skate3/assets/hud_minimap.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/viewer/debug_viewer.hpp"
 #include "presentation_director.hpp"
@@ -251,6 +252,7 @@ private:
     std::optional<float> follow_remaining_;
     bool leader_end_volume_reached_{};
     bool endpoint_event_{}; // presentation event 66 ran (the finish indicator is shown)
+    std::map<std::string,std::string> event_icons_;bool minimap_=true; // what events 66 / 67 have on the round minimap (place, icon record), 15 / 16
     bool result_in_{};      // ==== career story ==== the graph showed its result (won / lost): the challenge's indicators are gone
     std::uint64_t failures_{};
     std::string last_failed_id_,failed_message_;
@@ -1067,7 +1069,7 @@ public:
     // Nothing of the last attempt stays: its presentation, its result, what the graph has not been told yet.
     void new_attempt(){
         dropper_filter_=0;dropper_enabled_.reset();dropper_ui_=dropper_cursor_=true;
-        endpoint_event_=result_in_=leader_end_volume_reached_=false;follow_remaining_.reset();owned_pending_tick_.reset();
+        endpoint_event_=result_in_=leader_end_volume_reached_=false;event_icons_.clear();minimap_=true;follow_remaining_.reset();owned_pending_tick_.reset();
         director_.clear();callout_.reset();results_.clear();latched_.clear();error_.clear();
         graph_feed_={};wiping_=sequence_active_=false;flown_over_.clear();grind_splines_.clear();
     }
@@ -1123,6 +1125,7 @@ public:
             return [left=static_cast<float>(std::atof(ev.arg1.c_str()))](float seconds)mutable{left-=seconds;return left<=0.f;};
         case 20u: // Show / HideTutorialCalloutHUD (hud2/hudtutorial)
             callout_picture_=ev.arg1;callout_=ev.arg2;told("MISSION_CALLOUT show "+*callout_+(callout_picture_.empty()?"":" with "+callout_picture_));return {};
+        case 15u:case 16u:minimap_=ev.type==15u;told(std::string("MISSION_MINIMAP ")+(minimap_?"shown":"hidden"));return {};
         case 21u:
             if(callout_)told("MISSION_CALLOUT hide");
             callout_.reset();return {};
@@ -1141,9 +1144,9 @@ public:
             return {};
         case 60u:case 61u:dropper_enabled_=ev.type==61u;told(std::string("MISSION_DROPPER ")+(*dropper_enabled_?"enabled":"disabled"));return {};
         case 69u:dropper_cursor_=false;told("MISSION_DROPPER cursor hidden");return {};
-        // ==== career story ==== Add / RemoveIcon: a visual indicator (arg1 its style, e.g. race_final; arg2 its name). A follow challenge
+        // ==== career story ==== Add / RemoveIcon: a round minimap icon (arg1 its record, e.g. race_final; arg2 its place). A follow challenge
         // has its finish arrow up from its first objective's activation until that is complete (the user's retail clip, 2026-11-16).
-        case 66u:case 67u:endpoint_event_=ev.type==66u;told(std::string("MISSION_ENDPOINT ")+(endpoint_event_?"shown ":"removed ")+ev.arg1+' '+ev.arg2);return {};
+        case 66u:case 67u:endpoint_event_=ev.type==66u;if(endpoint_event_)event_icons_[ev.arg2]=ev.arg1;else event_icons_.erase(ev.arg2);told(std::string("MISSION_ENDPOINT ")+(endpoint_event_?"shown ":"removed ")+ev.arg1+' '+ev.arg2);return {};
         default:break;
         }
         if(event_player_)if(auto wait=event_player_(ev))return std::move(*wait);
@@ -1168,6 +1171,25 @@ public:
     void set_event_player(std::function<std::optional<PresentationDirector::Wait>(const missions::PresentationEvent&)> player){event_player_=std::move(player);}
     void start_presentation(std::string name,std::vector<missions::PresentationEvent> events){if(!events.empty())director_.start({std::move(name),std::move(events)});}
     bool presenting(std::string_view name)const{return director_.has(name);}
+    // ==== career story ==== the round minimap (research/CAREER_STORY.md section 62): whether the presentation events leave it on, and the icons
+    // they put there; an icon record's picture at a place.
+    bool minimap()const{return minimap_;}
+    const std::map<std::string,std::string>& event_icons()const{return event_icons_;}
+    void add_minimap_icon(std::vector<assets::MiniMapIcon>& out,const std::string& icon,float x,float z,const std::array<float,3>& colour={1.f,1.f,1.f})const{
+        if(const auto i=catalog_.map_icons.find(icon);i!=catalog_.map_icons.end())out.push_back({i->second.picture,x,z,i->second.range>0.f?i->second.range:1000.f,colour});
+    }
+    // Between challenges: the sign-ups and teleports of this world (8254DF70), the spots that were found (8255BAB8).
+    std::vector<assets::MiniMapIcon> minimap_icons()const{
+        std::vector<assets::MiniMapIcon> out;
+        if(freeplay_||runtime_)return out;
+        const auto put=[&](const missions::Mission& m){if(m.start)add_minimap_icon(out,m.map_icon,(*m.start)[12],(*m.start)[14]);};
+        for(const auto* m:entries_.signups()){
+            const auto type=m->challenge_type;const auto tagged=[&](std::string_view tag){return std::find(m->map_tags.begin(),m->map_tags.end(),tag)!=m->map_tags.end();};
+            if(type!=4&&type!=9&&type!=42&&type!=51&&(type!=32||tagged("Pro")||tagged("Map")))put(*m);
+        }
+        for(const auto& m:catalog_.missions)if(iequals(m.district,active_district_)&&(m.teleport?content_browser_||career_available(m.id):m.challenge_type==9&&retail_career_&&retail_career_->discovered&&retail_career_->discovered(m.id)))put(m);
+        return out;
+    }
     void update_presentation(float seconds){director_.update(seconds);}
     void clear_presentation(){director_.clear();callout_.reset();}
     // The goals' scripts while a presentation holds the simulation: nothing happens there, but the pad is read live.

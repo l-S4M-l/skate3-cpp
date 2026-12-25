@@ -1725,6 +1725,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.debug_only = number_of(model.field(g, k.debug_only, scope)).is_true();
     if (const auto f = model.field(g, 0xE616ACDF5A36BFACull, scope); f && !f.value->array && f.value->raw.size() >= 16)
         if (const int icon = model.target(k.c_map_icons, be64(f.value->raw, 8), f.owner, {}, scope); icon >= 0) m.map_icon = model.row_name(icon);
+    m.skaters_on_map = number_of(model.field(g, 0xB7D4C1528E49806Dull, scope)).is_true(); // 8284A248
+    m.map_marks = static_cast<int>(number_of(local_field(attrib_hash64("MaxMiniMapIcons"))).value);
     {
         // 82D54110..44 fetches this field for GenerateLocationActivityBBox; 82BD2884..94 uses 40 when it is not positive
         const auto signup = number_of(model.field(g, Keys::signup_extent, scope));

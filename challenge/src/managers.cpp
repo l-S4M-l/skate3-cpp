@@ -1344,8 +1344,10 @@ void Managers::bind_misc() {
         const auto full = std::string(module) + "." + name;
         runtime_.bind(module, name, [this, full](Call& call) {
             auto request = make_request(full, call);
+            const LightPointer made{make_handle(kHud, request.activity)};
+            request.args.emplace_back(made); // (the last one: what the script will name it by)
             host().request(request);
-            return call.push(LightPointer{make_handle(kHud, request.activity)});
+            return call.push(made);
         });
     }
     // The rest of HUD2 and Callouts only tell the HUD what to show: forwarded as they are.

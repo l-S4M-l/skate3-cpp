@@ -8,6 +8,7 @@
 #include "skate3/assets/hud_countdown.hpp"
 #include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/hud_leaderboard_contest.hpp"
+#include "skate3/assets/hud_minimap.hpp"
 #include "skate3/assets/hud_timer.hpp"
 #include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/nis_overlay.hpp"
@@ -555,6 +556,42 @@ void test_challenge_hud() {
             }
         for (const auto& m : central.missing()) std::cout << "  hudcentral native not answered: " << m << '\n';
         require(central.missing().empty(), "the messages' natives are answered");
+    }
+    {
+        const auto close = [](float a, float b) { return std::abs(a - b) < .002f; };
+        const std::array<float, 2> east{1.f, 0.f};
+        const auto top = minimap_spot(east, 10.f, 0.f, 1000.f), right = minimap_spot(east, 0.f, 10.f, 1000.f), rim = minimap_spot(east, 0.f, -118.f, 1000.f);
+        require(close(top.x, 0.f) && close(top.y, -10.f) && top.alpha == 1.f && close(right.x, 10.f) && close(right.y, 0.f), "the minimap's top is ahead, its right on the right");
+        require(close(rim.x, -71.2811f) && close(rim.y, 0.f) && close(rim.alpha, .8f) && minimap_spot(east, 0.f, 118.f, 100.f).alpha == 0.f && minimap_spot(east, 400.f, 0.f, 1000.f).alpha == 0.f,
+                "what is past the rim stays there and fades");
+        HudMiniMapScreen dial(load("hudminimap"));
+        const AptTextureBinding needle{998, 16, 128}, picture{999, 32, 32};
+        dial.textures = [&](std::string_view name) { return name == "map_icon:north_pointer" ? &needle : name == "map_icon:mini_spotphoto" ? &picture : nullptr; };
+        dial.open();
+        dial.icons = {{"mini_spotphoto", 110.f, 50.f}, {"mini_spotphoto", 500.f, 50.f}};
+        for (int k = 0; k < 90; ++k) dial.follow({100.f, 0.f, 50.f}, {5.f, 0.f, 0.f}, {0.f, 0.f, 1.f}, false, 1.f / 30.f);
+        const auto drawn = [&] { // the middles of the needle and of the icons, in pixels of 1280 x 720; the needle's top first
+            std::vector<skate3::render::UiVertex> v;
+            std::vector<skate3::render::UiBatch> b;
+            dial.render(v, b);
+            std::vector<std::array<float, 2>> out;
+            for (std::size_t k = 0; k + 6 <= v.size(); ++k) {
+                if (v[k].texture != needle.slot && v[k].texture != picture.slot) continue;
+                const auto pixel = [&](std::size_t a, std::size_t c) { return std::array<float, 2>{((v[a].position[0] + v[c].position[0]) * .5f + 1.f) * 640.f, ((v[a].position[1] + v[c].position[1]) * .5f + 1.f) * 360.f}; };
+                if (v[k].texture == needle.slot) out.push_back(pixel(k, k + 1));
+                out.push_back(pixel(k, k + 2));
+                k += 5;
+            }
+            return out;
+        };
+        require(drawn().empty(), "the minimap is hidden at first");
+        dial.show(true);
+        run(dial, .5);
+        const auto marks = drawn();
+        const auto at = [&](std::size_t k, float x, float y) { return k < marks.size() && std::abs(marks[k][0] - x) < .2f && std::abs(marks[k][1] - y) < .2f; };
+        require(marks.size() == 3 && at(1, 1128.f, 110.f) && at(0, 1128.f - 62.9f, 110.f) && at(2, 1128.f, 110.f - 6.29f), "riding east: north on the left, the photo spot ahead, nothing of one 400 m off");
+        dial.show(false);
+        require(drawn().empty() && dial.missing().empty(), "the minimap goes, its natives are answered");
     }
 }
 

@@ -102,6 +102,7 @@ struct Mission {
     std::vector<std::string> map_tags;
     MapCategory map_category; bool team_challenge{}, debug_only{}; // (run-time catalogue only)
     std::string map_icon; // its ChallengeIcon (E616ACDF5A36BFAC): the name of an icon record; run-time catalogue only
+    bool skaters_on_map{}; int map_marks{}; // the round minimap: its AI skaters are dots; how many of its marks show, the nearest (0: all)
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).

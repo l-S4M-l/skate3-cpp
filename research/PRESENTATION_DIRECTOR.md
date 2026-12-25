@@ -36,7 +36,7 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 | 8 TeleportLocalPlayer | place arg1 (world arg2): the teleport manager with 0.5 s (CAREER_STORY.md 49) | until the screen is back |
 | 9 / 10 Show / HideHUD | the whole HUD | no |
 | 11 - 14 | Enable / Disable SetSessionMarker (11 / 12), Enable / Disable UseSessionMarker (13 / 14) | no |
-| 15 / 16 Show / HideMiniMap | the minimap | no |
+| 15 / 16 Show / HideMiniMap | the round minimap (CAREER_STORY.md 62) | no |
 | 17 / 18 Enable / DisableHOMEffect | the Hall of Meat look | no |
 | 19 Replay | the last arg1 seconds again, seen by scene arg2; can be skipped | yes |
 | 20 / 21 Show / HideTutorialCalloutHUD | the callout: picture arg1 (a trick or a tutorial key), text arg2 | no |
@@ -55,7 +55,7 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 | 58 / 59 WorldScriptCommand(AndWait) | tells world script arg1 the word arg2 (section 5) | 59 |
 | 62 / 63, 64 | a progression graph, a movie (progression only) | 64 |
 | 65 SFX | `PlayMenuSound(arg1)` | no |
-| 66 / 67 Add / RemoveIcon | a visual indicator: style arg1, name arg2 | no |
+| 66 / 67 Add / RemoveIcon | an icon on the round minimap: `fe_map_icons` record arg1, at the place arg2 | no |
 | 68 ShowMapTutorial | (progression only) | yes |
 | 70, 71 | ForceGrindLengthDisplay (a big trick entry with the grind's length runs along while he grinds), ForceBailTimeDisplay (the bail score's time row shows below its threshold too): arg1 "True" | no |
 
@@ -63,9 +63,9 @@ Handler bodies: 82577400 - 8257CB00. A speaker is found by GetHashValue32 of his
 eSk8Characters table, and the entry found is not compared: the misspelt `skatecoach` and `Slappy` name somebody else. Nothing changes by
 that, their lines have ids from 5000 on, which are found by the id alone. `Unknown` is the challenge's `AudioCharacterOverride`.
 
-In the port: `MissionHost::present_event` (speech, waits, callouts, the object dropper, the icons) and `ChallengeBridge::present` (the rest).
-Not presented: 9, 10, 17, 18, 22, 24, 25, 39, 40, 62, 63 (nowhere in the challenges' data), 15 / 16 (there is no minimap), 31 (one test
-challenge), 66 / 67 (the map's icons).
+In the port: `MissionHost::present_event` (speech, waits, callouts, the object dropper, the minimap and its icons) and `ChallengeBridge::present` (the rest).
+Not presented: 9, 10, 17, 18, 22, 24, 25, 39, 40, 62, 63 (nowhere in the challenges' data), 31 (one test
+challenge).
 
 The lessons' displays (82579FD0, 82578A80, 82500EB0): `HUD2.SetTrickAnalyzerEnabled` / `SetManualMeterEnabled` (828532C0 / 82853328) write one byte
 of the same setting, and the `tutorials` graph calls both with `false` in its last state: every Skate School and park lesson leaves the

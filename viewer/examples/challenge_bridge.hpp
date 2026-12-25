@@ -25,6 +25,7 @@
 #include <algorithm>
 #include "skate3/assets/hud_leaderboard.hpp"
 #include "skate3/assets/hud_dpo.hpp"
+#include "skate3/assets/hud_minimap.hpp"
 #include "skate3/assets/end_challenge.hpp"
 #include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/hud_timer.hpp"
@@ -252,6 +253,40 @@ public:
     bool trick_display_hidden() const {
         const auto it = components_.find(kTrickDisplayHud);
         return it != components_.end() && !it->second;
+    }
+    // The round minimap (research/CAREER_STORY.md section 62): a HUD group that has it decides, else it is on but where a lesson hides it.
+    bool minimap_shown() const {
+        const auto it = components_.find(kMiniMapHud);
+        return it != components_.end() ? it->second : host_.minimap();
+    }
+    // What is on it. In a challenge: the skater to follow (`leader`) or the opponents in their colours, and the challenge's own marks.
+    std::vector<assets::MiniMapIcon> minimap_icons(const std::optional<missions::Point>& leader) const {
+        const auto* mission = host_.active_mission();
+        if (!running_ || !mission) return host_.minimap_icons();
+        std::vector<assets::MiniMapIcon> out, marks;
+        if (mission->skaters_on_map) { // 8254E540, 824FF8A8: the team's colour, else the skater's own
+            static constexpr std::array<std::array<float, 3>, 6> kColours{{{.502f, 0.f, 0.f}, {0.f, .325f, .651f}, {.875f, .639f, 0.f}, {.188f, .518f, .086f}, {.29f, 0.f, .502f}, {.89f, .439f, 0.f}}};
+            auto skaters = riders_;
+            if (leader) skaters[1] = *leader;
+            for (const auto& [id, at] : skaters) {
+                const auto team = teams_.find(id);
+                const auto colour = static_cast<std::size_t>(!mission->team_challenge ? id : team != teams_.end() ? team->second : 0);
+                if (colour < kColours.size()) host_.add_minimap_icon(out, "skater", at[0], at[2], kColours[colour]);
+            }
+        }
+        for (const auto& [name, icon] : host_.event_icons())
+            if (const auto* locator = catalog_.locator(*mission, name)) host_.add_minimap_icon(marks, icon, locator->matrix[12], locator->matrix[14]);
+        for (const auto& [handle, mark] : race_marks_)
+            if (const auto volume = std::find_if(mission->volumes.begin(), mission->volumes.end(), [&](const auto& v) { return v.id == mark.volume; }); mark.visible && volume != mission->volumes.end())
+                host_.add_minimap_icon(marks, mark.icon, volume->center[0], volume->center[2]);
+        if (const auto most = static_cast<std::size_t>((std::max)(mission->map_marks, 0)); most && marks.size() > most) { // 8268DF68: the nearest ones
+            const auto me = host_.last_point();
+            const auto far_off = [&](const assets::MiniMapIcon& icon) { return std::hypot(icon.x - me[0], icon.z - me[2]); };
+            std::stable_sort(marks.begin(), marks.end(), [&](const auto& a, const auto& b) { return far_off(a) < far_off(b); });
+            marks.resize(most);
+        }
+        out.insert(out.end(), marks.begin(), marks.end());
+        return out;
     }
     // A film that wants different tricks (IsTrackedUniqueTrickGroup): the ones that counted, while the graph has their column up.
     const std::vector<std::string>* film_tricks() const { return running_ && component_visible(kAbdHud) ? &film_tricks_ : nullptr; }
@@ -597,13 +632,22 @@ public:
             music_triggers_.push_back({integer(r, 0), r.activity && r.activity->graph.name == "race_shared"});
             return;
         }
+        const auto pointer = [&](std::size_t i) -> const void* {
+            if (i < r.args.size()) if (const auto* p = std::get_if<challenge::LightPointer>(&r.args[i])) return p->pointer;
+            return nullptr; };
+        const auto volume = [&](std::size_t i) -> std::uint64_t {
+            if (i < r.args.size()) if (const auto* v = std::get_if<challenge::U64>(&r.args[i])) return v->value;
+            return 0; };
+        // A race on the round minimap: its gates (82849B78, the icon unless the graph names another), the split or the finish it ends at. The
+        // last argument is the mark's handle (Managers).
+        if (n.starts_with("Map.AddRace")) {
+            const auto named = text(r, 1);
+            race_marks_[pointer(r.args.size() - 1)] = {volume(0), !named.empty() ? named : n == "Map.AddRaceGate" ? "race_gate" : n == "Map.AddRaceFinish" ? "race_final" : "race_spotgate"};
+            return;
+        }
+        if (n == "Map.RemoveRaceObject") { race_marks_.erase(pointer(0)); return; }
+        if (n == "Icon.SetVisibility") { if (const auto mark = race_marks_.find(pointer(0)); mark != race_marks_.end()) mark->second.visible = boolean(r, 1); return; }
         if (n.starts_with("VisualIndicators.")) {
-            const auto pointer = [&](std::size_t i) -> const void* {
-                if (i < r.args.size()) if (const auto* p = std::get_if<challenge::LightPointer>(&r.args[i])) return p->pointer;
-                return nullptr; };
-            const auto volume = [&](std::size_t i) -> std::uint64_t {
-                if (i < r.args.size()) if (const auto* v = std::get_if<challenge::U64>(&r.args[i])) return v->value;
-                return 0; };
             const void* group = pointer(0);
             if (n == "VisualIndicators.AddIndicator") { indicator_groups_[group] = true; return; }
             if (n == "VisualIndicators.AddTriggerIndicator") { if (const auto id = volume(1)) trigger_indicators_[id] = {group, integer(r, 2)}; return; }
@@ -917,7 +961,7 @@ private:
     static constexpr float kStep = 1.f / 60.f;
     static constexpr const char* kSelected = "TeleportManager.OnChallengeSelect";
     static constexpr int kDpoHud = 15, kLeaderboardHud = 10, kTrickDisplayHud = 8, kAbdHud = 14;
-    static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
+    static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kMiniMapHud = 6, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
 
     const assets::ChallengeDb& db_;
     const missions::Catalog& catalog_;
@@ -1155,6 +1199,8 @@ private:
     std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
+    struct RaceMark { std::uint64_t volume{}; std::string icon; bool visible = true; };
+    std::map<const void*, RaceMark> race_marks_;              // a race's gates and finish on the round minimap, by handle
     bool board_teams_ = false;
     std::vector<std::string> shown_rows_;
     std::map<int, missions::Point> riders_;                    // challenge AI skaters
@@ -1898,6 +1944,7 @@ private:
         marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = marker_clear_request_ = false; // (the overrides are the activity's)
         indicator_groups_.clear();
         trigger_indicators_.clear();
+        race_marks_.clear();
         // The graph families the game can answer so far (set_driven_graphs): the others stop where they wait for a message
         // nothing sends yet (a photo's NIS, a race's gates, contest rounds ...), so the host's own flow keeps running them.
         if (const auto* candidate = runtime_.activity(id); candidate && !driven_.empty() && !driven_.contains(candidate->graph.name)) {

@@ -12710,6 +12710,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(counted&&!abd->showing()){abd->set_gestures_visible(false);abd->set_set_trick({});abd->set_copy_trick({});abd->set_list_visible(true);}
                 abd->show(counted!=nullptr);
             }
+            if(menu&&party_play_arg.empty())if(auto* dial=menu->hud_minimap_screen()){ // the round minimap (Party Play has none)
+                const auto spot=skater_spot();
+                dial->follow({spot[3][0],spot[3][1],spot[3][2]},local_skater(lab).velocity,{spot[2][0],spot[2][1],spot[2][2]},party_bail_on,static_cast<float>(frame_seconds));
+                if(challenge_bridge)dial->icons=challenge_bridge->minimap_icons(lw_system?lw_system->leader_position():std::nullopt);
+                dial->show(!party_bail_on&&!scene_picker&&!boot_seq&&!story_movie&&!(mission_host&&mission_host->modal())&&(!challenge_bridge||challenge_bridge->minimap_shown()));
+            }
 #endif
             if(menu&&!party_play_arg.empty()){ // ==== Party Play ==== (party_play_host.hpp)
                 if(!party&&viewer.presented_frames()>=30&&options.game_big_dir&&(!party_prepared.valid()||party_prepared.wait_for(std::chrono::seconds(0))==std::future_status::ready)){ // the scene has settled (the arrival's own teleport is done) and its data is read

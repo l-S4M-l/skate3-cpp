@@ -29,6 +29,7 @@
 #include "skate3/assets/hud_abd.hpp"
 #include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/hud_dpo.hpp" // ==== career story ==== DpoHudScreen (contest_dpo_)
+#include "skate3/assets/hud_minimap.hpp"
 #include "skate3/assets/freeskate_options.hpp"
 #include "park_session.hpp" // ==== skate.Park ==== the park backend (SPARK_SKATER saves)
 #include "skate3/assets/jpeg.hpp"
@@ -497,6 +498,7 @@ public:
     assets::HudAbdScreen* hud_abd_screen()const{return hud_abd_.get();} // ==== Party Play ==== S.K.A.T.E.'s already-been-done / set / copy column
     assets::HudThrowMesScreen* hud_throwmes_screen()const{return hud_throwmes_.get();} // ==== Party Play ==== S.K.A.T.E. / 1-Up letters
     assets::HudDpoScreen* hud_dpo_screen()const{return hud_dpo_.get();} // ==== Party Play ==== 1-Up's score to beat, Session Spot's score
+    assets::HudMiniMapScreen* hud_minimap_screen()const{return hud_minimap_.get();} // ==== career story ==== the round minimap
     assets::HudHomScoringScreen* hud_homscoring_screen()const{return hud_homscoring_.get();} // ==== Party Play ==== Hall of Meat's bail score
     // ==== Party Play ==== HUD2.Show('main', TrickDisplayHUD, on): S.K.A.T.E. hides the trick display (trick text, score, multiplier)
     // for the whole game; its movie neither updates nor draws while hidden (the component's update stops, research/PARTY_PLAY.md 14)
@@ -1384,7 +1386,7 @@ public:
         if(teammate_unlock_){for(const auto& cue:teammate_unlock_->sounds)dispatch_sound(cue);teammate_unlock_->sounds.clear();}
         pause_vertices.clear(); pause_batches.clear();
         // Game Settings > HUD (+0xA4): free skate hides the trick display (StartInGame 0x825D99C8 / 0x825DA2A0); other modes always show it.
-        const bool hud=settings_.hud||!crossbar_model->mode().key.starts_with("FreePlay");
+        const bool free_play=crossbar_model->mode().key.starts_with("FreePlay"),hud=settings_.hud||!free_play;
         // The in-game HUD is off while an FE state is up over the game: the pause stack, and (INFERRED from the retail capture: no
         // leaderboard behind "Player 2 ready!" though spot_battle never hides it) Party Play's ready screen, FE state 32.
         // The end-of-challenge result too (FrontEnd.OpenContinueRetryDialog -> PushState(4) FrontEndState_EndChallengeOptions, OnEnter
@@ -1402,6 +1404,8 @@ public:
         if(hud_leaderboard_&&!hud_off&&!loading_outro){hud_leaderboard_->update(dt);hud_leaderboard_->render(pause_vertices,pause_batches);} // ==== Party Play ==== leaderboard
         if(contest_leaderboard_&&!hud_off&&!loading_outro){contest_leaderboard_->update(dt);contest_leaderboard_->render(pause_vertices,pause_batches);} // ==== career story ==== the standings box
         if(contest_dpo_&&!hud_off&&!loading_outro){contest_dpo_->update(dt);contest_dpo_->render(pause_vertices,pause_batches);} // ==== career story ==== the DPO box
+        // the round minimap: in Free Play by Game Settings > Mini-map (+0x9E) too; no front-end page has it
+        if(hud_minimap_&&hud_minimap_->showing()&&hud&&(settings_.minimap||!free_play)&&!hud_off&&!loading_outro&&!result_or_reward_active()&&!map_tutorial_on_){hud_minimap_->update(dt);hud_minimap_->render(pause_vertices,pause_batches);}
         if(hud_abd_&&hud_abd_->showing()&&!hud_off&&!loading_outro){hud_abd_->update(dt);hud_abd_->render(pause_vertices,pause_batches);} // ==== Party Play ==== S.K.A.T.E. column
         if(hud_dpo_&&hud_dpo_->showing()&&!hud_off&&!loading_outro){hud_dpo_->update(dt);hud_dpo_->render(pause_vertices,pause_batches);} // ==== Party Play ==== DPO bar
         if(hud_homscoring_&&!hud_off&&!loading_outro){hud_homscoring_->update(dt);hud_homscoring_->render(pause_vertices,pause_batches);} // ==== Party Play ==== HoM score (plays its outro)
@@ -2067,6 +2071,8 @@ private:
             catch(const std::exception& e){std::cerr<<"HUD DPO unavailable: "<<e.what()<<std::endl;}
         if(const auto m=load_movie("source/screens/hud2/homscoring"))try{hud_homscoring_=std::make_unique<assets::HudHomScoringScreen>(m);configure_screen(*hud_homscoring_);hud_homscoring_->open();}
             catch(const std::exception& e){std::cerr<<"HUD HOMScoring unavailable: "<<e.what()<<std::endl;}
+        if(const auto m=load_movie("source/screens/hud2/hudminimap"))try{hud_minimap_=std::make_unique<assets::HudMiniMapScreen>(m);configure_screen(*hud_minimap_);hud_minimap_->open();} // ==== career story ====
+            catch(const std::exception& e){std::cerr<<"HUD MiniMap unavailable: "<<e.what()<<std::endl;}
         if(const auto countdown=load_movie("source/screens/hud2/hudcountdown"))try{hud_countdown_=std::make_unique<assets::HudCountdownScreen>(countdown);} // ==== Party Play ====
             catch(const std::exception& e){std::cerr<<"HUD Countdown unavailable: "<<e.what()<<std::endl;}
         if(const auto banner=load_movie("source/screens/challenge/spotfound"))try{hud_spotfound_=std::make_unique<assets::HudSpotFoundScreen>(banner);} // ==== Party Play ====
@@ -3088,6 +3094,7 @@ private:
     std::unique_ptr<assets::HudAbdScreen> hud_abd_;              // ==== Party Play ==== hud2/hudabd
     std::unique_ptr<assets::HudThrowMesScreen> hud_throwmes_;    // ==== Party Play ==== hud2/hudthrowmes
     std::unique_ptr<assets::HudDpoScreen> hud_dpo_;              // ==== Party Play ==== hud2/dpo
+    std::unique_ptr<assets::HudMiniMapScreen> hud_minimap_;      // ==== career story ==== hud2/hudminimap
     std::unique_ptr<assets::HudHomScoringScreen> hud_homscoring_; // ==== Party Play ==== hud2/homscoring
     bool trick_display_hidden_=false;                            // ==== Party Play ==== HUD2.Show('main', TrickDisplayHUD, false)
     std::map<std::string,std::string,std::less<>> trick_gestures_; // ==== Party Play ==== trick_gesture's cache

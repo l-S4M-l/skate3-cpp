@@ -1342,14 +1342,14 @@ for natives whose effect the player would see. These are now acted on (each chec
   Every ribbon_spline_colour texture pair is read from miscboot.big vitextures.rx2 (8 load; the finish is red).
   race_univ_02: 10 gates + the finish drawn (blue gate frames across the ditch, the red finish), 8 chevrons.
   HOST / not ported: SplineIndicator::Update's own distance cull; what flag bits 29 / 30 (gate / finish) change in
-  the renderer; the minimap race icons (`Map.AddRaceGate` / `AddRaceCheckPoint`).
+  the renderer. The minimap's race icons: section 62.
 
 Checked and not a bug: in leader-cam runs a racer 700 m from the player seems to crouch with no board. The world
 there is drawn at the far LOD (streaming centres on the player) whose ground lies above the real surface; telemetry
 has him riding (BTREE_RIDING, flags 0 / 2) the whole time.
 
 Still not acted on in a race (no visible effect yet, or a larger task): `ChallengeMusic.PlayMusic` (race music),
-`Map.AddRaceGate` / `AddRaceCheckPoint` (minimap), `HUD2.DPO*` icon / colour, `HUD2.LeaderboardHUDSetShowPlayers`,
+`HUD2.DPO*` icon / colour, `HUD2.LeaderboardHUDSetShowPlayers`,
 `NIS.PreloadNIS` / player indexes, `ChallengeReplay.ResetReplayBuffer`, `AI.FilterPaths` / `StartLapPaths`.
 
 ## 42. Challenge music from the graphs; race music on game.mpf (2026-11-17, 80275ee)
@@ -2242,3 +2242,32 @@ sign-up of a challenge. RECOVERED:
 Port: `Managers` binds both natives (they were always answered "no", so none of these scenes was ever shown), `Mission::signup_scenes`
 lets the district load the cast while a scene is still due, and `Runtime::timers_held` stops the graphs' timers under every cutscene of a
 challenge, as TU3 does. HOST: in a career saved before this, a finished lot or first contest counts as shown.
+
+## 62. The round minimap (2026-12-25, story audit)
+
+`hud2/hudminimap` is the glass dial at the top right (1128, 110 of 1280 x 720); its script only shows and hides it (SetState 1 / 2; its
+labels "hudintro" / "hudoutro" are asked for by nobody). The game draws into its clip of the type MiniMapComponent. RECOVERED unless marked:
+
+* When. 826652B8: always in the career, never in Party Play, by Game Settings > Mini-map (+0x9E) in every other mode, in Free Play also by
+  > HUD (+0xA4). A bail takes it away (StartWipeout 82774E88) until scoring is back (ReactivateScoring 82774648). A challenge whose HUD group
+  has the component (6) decides over it (section 51): `contest_shared` hides it, `hom_challenge` shows it; the others leave main's, which the
+  presentation events 16 / 15 hide and show (the lessons, at the goal that needs the screen). Not under a poster, a result card or a page.
+* The middle is the skater; the top is what is ahead (82665388, once a picture, 30 a second): above 1 m/s its way over the ground,
+  ahead = normalised(0.85 ahead + 0.15 way), else 0.85 ahead + 0.15 look (the board's nose, off it the hips'), not during a bail. The needle
+  `north_pointer` (32 x 200 units) goes after that with the same smoothing once more (82665848) and points north.
+* Icons (8268CB40): a metre is a unit, 0.629 of a pixel of 1280 x 720; 32 units wide. More than 71.2811 m away one stands on the rim, alpha
+  1 - (distance - 60) / 290, and beyond its record's range (`fe_map_icons` 2CF25B33B439DDCD, 0 = 1000 m) it is not shown. The picture
+  FCFE787CCF2F775E is a texture of `images/icons/minimap.rx2`.
+* Between challenges: the ChallengeIcon of every sign-up and teleport of the world that can be used (8254DF70), but not of S.K.A.T.E., Own the
+  Spot, freeskate activities, dominations, nor of a 1-Up without the map tag "Pro" or "Map"; and of every Own the Spot that was found
+  (8255BAB8; owned ones too).
+* In a challenge those are gone. The other skaters of a race and the one to follow are dots (8254E540; AI.SpawnAIAtLocation 8284A248 marks them
+  by the challenge's global field B7D4C1528E49806D, true in the templates `races` and `follow_the_leaders` alone; the player never is one): icon
+  "skater" in the skater's colour (824FF8A8), a team's in a team challenge. Presentation events 66 / 67 add and remove a named icon at a named
+  place (the follow challenges' finish, "race_final"). A race adds its gates (`Map.AddRaceGate(volume, icon = "race_gate")` 82849B78, the one
+  after next grey), the split it ends at (AddRaceCheckPoint, "race_spotgate") or the finish (AddRaceFinish, "race_final"), hides all but the
+  next ones with `Icon.SetVisibility`, and the challenge's group draws the nearest `MaxMiniMapIcons` of the visible ones (local data, races 3;
+  8254DB30, 8268DF68).
+
+Port: `assets/src/hud_minimap.cpp` (the dial), `MissionHost::minimap_icons`, `ChallengeBridge::minimap_icons` / `minimap_shown`, main.cpp.
+HOST: the middle is the board's place, the original takes the drawn skater's hips.

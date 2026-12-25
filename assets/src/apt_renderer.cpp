@@ -1010,8 +1010,8 @@ void AptPlayer::emit(const AptInstance& inst, const AptMatrix& parent_matrix, co
     // drawn by the FE render manager instead of their placeholder FillQuad (component hashes
     // registered at 0x825BB850, dispatched at 0x825BC364..). ImageRenderComponent draws the image
     // bound to the index in its name (sub_825C9888); CustomButton draws "button_%s.Texture"
-    // (INFERRED: %s is the owning Button Item's mButtonImage). The others (MapRenderComponent,
-    // MiniMap, Picture, Swatch, ...) draw native content that is not ported, so nothing.
+    // (INFERRED: %s is the owning Button Item's mButtonImage). The others draw what the host has
+    // for them (the map's icons, the trick analyzer, the minimap ...: custom_control), else nothing.
     if (inst.script) {
         const auto type = inst.script->props.find("_type");
         if (type != inst.script->props.end() && type->second.kind == AptValue::Kind::string) {

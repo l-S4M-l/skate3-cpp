@@ -619,7 +619,40 @@ int main(int argc, char** argv) try {
                 for (const auto& row : item.children)
                     if (row.map_offset && row.map_icon.empty()) { std::cout << row.mission_id << " has no icon\n"; pictured = false; }
         std::cout << "CHALLENGE MAP's icons and pictures: " << (pictured ? "ok" : "WRONG") << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured ? 0 : 1;
+        // The round minimap: between challenges what can be started around here; in a race and a follow challenge the other skaters, the next gates or
+        // the finish. A contest has none, a lesson hides it while it needs the screen.
+        struct Dial { bool shown{}; std::vector<std::string> pictures; };
+        const auto dial = [&](const char* challenge, std::string_view state) {
+            Dial out;
+            const auto* m = catalog.find(challenge);
+            if (!m) return out;
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            const auto play = [&] { bridge.advance(1.f / 60.f); if (bridge.take_player_move()) bridge.player_arrived(); };
+            for (int frame = 0; frame < 2400 && bridge.state() != state; ++frame) play();
+            for (int frame = 0; frame < 10; ++frame) play();
+            const auto type = m->challenge_type;
+            if (type == 19) bridge.set_rider(1, {});
+            out.shown = bridge.state() == state && bridge.minimap_shown();
+            for (const auto& icon : bridge.minimap_icons(type == 23 ? std::optional(missions::Point{}) : std::nullopt)) out.pictures.push_back(icon.picture);
+            std::cout << "MINIMAP " << challenge << ' ' << bridge.state() << (out.shown ? " shown" : " hidden");
+            for (const auto& picture : out.pictures) std::cout << ' ' << picture;
+            std::cout << '\n';
+            return out;
+        };
+        posters.step({}, 1);
+        const auto around = posters.minimap_icons();
+        const auto has = [&](std::string_view picture) { return std::any_of(around.begin(), around.end(), [&](const auto& icon) { return icon.picture == picture; }); };
+        const auto race_dial = dial("race_univ_01", "run_heat"), follow_dial = dial("ftl_univ_02", "challenge_running"), contest_dial = dial("street_univ_01", "run_round"),
+                   bail_dial = dial("hom_univ_02_sp", "run_challenge"), film_dial = dial("film_univ_05", "challenge_running");
+        bool dials = has("mini_spotphoto") && has("mini_teleport") && !has("mini_spotfound") && !has("") && race_dial.shown && race_dial.pictures.size() == 4 && race_dial.pictures.front() == "mini_skater" &&
+                     race_dial.pictures[1].starts_with("mini_gate") && follow_dial.shown && follow_dial.pictures == std::vector<std::string>{"mini_skater", "mini_gate_final"} && !contest_dial.shown &&
+                     bail_dial.shown && bail_dial.pictures.empty() && film_dial.shown && film_dial.pictures.empty();
+        for (const auto& m : catalog.missions)
+            if (m.skaters_on_map != (m.challenge_type == 19 || m.challenge_type == 23)) { std::cout << m.id << ": other skaters on the minimap\n"; dials = false; }
+        std::cout << "MINIMAP: " << (dials ? "ok" : "WRONG") << " (" << around.size() << " icons in University)" << std::endl;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && dials ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

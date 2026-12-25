@@ -25,12 +25,13 @@ public:
     State state()const{return state_;}
     const Mission* selected()const{return selected_;}
     const std::vector<const Mission*>& nearby()const{return nearby_;}
+    const std::vector<const Mission*>& signups()const{return signups_;} // every one that can be walked into in the district (roaming)
 private:
     const Catalog& catalog_;
     std::string district_;
     State state_=State::roaming;
     const Mission* selected_{};
-    std::vector<const Mission*> nearby_;
+    std::vector<const Mission*> nearby_,signups_;
     std::function<bool(std::string_view)> admission_;
     std::function<bool(std::string_view)> walk_in_;
     std::function<bool(const Mission&)> startable_;
