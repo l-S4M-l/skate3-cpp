@@ -374,6 +374,7 @@ public:
     std::string group_text(std::size_t group, std::size_t index) const;          // the text id its row shows: that one, or the record's
     std::string failure_text(std::size_t group, std::size_t index, std::size_t failed_index) const; // Objectives.GetObjectiveFailureHALText
     std::size_t add_unique_trick(std::size_t group);         // Objectives.AddLastUniqueTrickToList 0x82C61900: the tricks counted so far
+    std::vector<std::string> unique_tricks(std::size_t group) const; // ... their names, first to last
     std::vector<RuntimeEvent> take_group_events(std::size_t group);
 private:
     struct Impl;

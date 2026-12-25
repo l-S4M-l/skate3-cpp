@@ -1016,6 +1016,10 @@ std::size_t ObjectiveRuntime::add_unique_trick(std::size_t group) {
     if (!g->unique_trick.empty()) g->unique_tricks.push_back(std::exchange(g->unique_trick, {}));
     return g->unique_tricks.size();
 }
+std::vector<std::string> ObjectiveRuntime::unique_tricks(std::size_t group) const {
+    const auto* g = impl_->at(group);
+    return g ? g->unique_tricks : std::vector<std::string>{};
+}
 std::vector<RuntimeEvent> ObjectiveRuntime::take_group_events(std::size_t group) {
     auto* g = impl_->at(group);
     return g ? std::exchange(g->events, {}) : std::vector<RuntimeEvent>{};

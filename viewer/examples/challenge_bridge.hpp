@@ -253,6 +253,9 @@ public:
         const auto it = components_.find(kTrickDisplayHud);
         return it != components_.end() && !it->second;
     }
+    // A film that wants different tricks (IsTrackedUniqueTrickGroup): the ones that counted, while the graph has their column up.
+    const std::vector<std::string>* film_tricks() const { return running_ && component_visible(kAbdHud) ? &film_tricks_ : nullptr; }
+    bool trick_context() const { return !running_ || trick_context_; } // HUD2.ShowTrickDisplayContext: the trick display's "BIG AIR" lines
     // ChallengeHOMManager +0x2C (82569450): a bail shows its score and a broken bone slows the camera. HOM.EnableHOMVisuals.
     bool hom_visuals() const { return running_ && hom_visuals_; }
     // The 3-2-1-GO (HUD2.StartCountdown): its ChallengeTimer and the seconds left there.
@@ -492,7 +495,17 @@ public:
             return;
         }
         if (n == "Teleport.TeleportLocalPlayerToSessionMarker") { marker_return_request_ = true; return; } // an anywhere challenge starts over
-        if (n == "HUD2.SetActiveGroup" || n == "HUD2.SetHOMHudGroup" || n == "HUD2.SetupDistanceHUDData") return;
+        if (n == "HUD2.SetActiveGroup" || n == "HUD2.SetHOMHudGroup" || n == "HUD2.SetupDistanceHUDData" || n == "HUD2.SetABDGestureVisible") return; // (a film's column never has gestures)
+        if (n == "HUD2.ABDHUDClearList") { film_tricks_.clear(); return; }
+        if (n == "HUD2.ABDHUDRefreshFilmTrickList") { // (Managers: the counted tricks)
+            film_tricks_.clear();
+            for (std::size_t i = 0; i < r.args.size(); ++i) film_tricks_.push_back(text(r, i));
+            std::cout << "CHALLENGE_BRIDGE tricks that counted:";
+            for (const auto& trick : film_tricks_) std::cout << ' ' << trick;
+            std::cout << std::endl;
+            return;
+        }
+        if (n == "HUD2.ShowTrickDisplayContext") { trick_context_ = boolean(r, 0); return; }
         if (n == "HUD2.SetupObjectiveHUDData") { host_.set_card_group(static_cast<std::size_t>(integer(r, 0))); return; } // (Managers: the group's number)
         if (n == "HUD2.CreateGroup") {
             for (std::size_t i = 0; i < r.list.size() && static_cast<int>(i) < integer(r, 1); ++i) components_.try_emplace(static_cast<int>(r.list[i]), false);
@@ -894,7 +907,7 @@ public:
 private:
     static constexpr float kStep = 1.f / 60.f;
     static constexpr const char* kSelected = "TeleportManager.OnChallengeSelect";
-    static constexpr int kDpoHud = 15, kLeaderboardHud = 10, kTrickDisplayHud = 8;
+    static constexpr int kDpoHud = 15, kLeaderboardHud = 10, kTrickDisplayHud = 8, kAbdHud = 14;
     static constexpr int kTimerHud = 0, kDistanceMeter = 3, kCountdownHud = 4, kOwnedItHud = 24, kKilledItHud = 25; // HUD2.eHUDComponent
 
     const assets::ChallengeDb& db_;
@@ -921,6 +934,8 @@ private:
     std::set<int> pinned_, spawned_, started_;
     AiFilter ai_filter_;
     std::map<int, bool> components_;
+    std::vector<std::string> film_tricks_;
+    bool trick_context_ = true;
     bool hom_visuals_{};
     float bail_score_{}; // the last bail's
     std::optional<int> hud_timer_, hud_countdown_;
@@ -1918,6 +1933,8 @@ private:
             std::shuffle(competitor_order_.begin(), competitor_order_.end(), std::mt19937(random_ ? static_cast<std::uint32_t>((*random_)()) : pro_seed_));
         }
         components_.clear();
+        film_tricks_.clear();
+        trick_context_ = true;
         hud_timer_.reset();
         hud_countdown_.reset();
         pause_menu_ = true;

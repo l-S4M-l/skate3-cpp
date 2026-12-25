@@ -415,6 +415,29 @@ int main(int argc, char** argv) try {
         };
         const bool replays = call && card(0) == 0 && card(1) == 1;
         std::cout << "OWN IT or KILL IT again: " << (replays ? "ok" : "WRONG") << std::endl;
+        // A film that wants different tricks lists the ones that counted, and the trick display's lines about big airs are off meanwhile.
+        const auto counted = [&]() -> std::vector<std::string> {
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, film->id, film->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const auto rail = std::find_if(film->volumes.begin(), film->volumes.end(), [](const auto& volume) { return volume.id == 2415451017807622ull; });
+            if (rail == film->volumes.end() || bridge.film_tricks() || !bridge.trick_context()) return {};
+            host.restart(film->id);
+            viewer::host::GameplayTelemetry telemetry;
+            telemetry.on_ground = true;
+            for (int frame = 1, played = 0; frame <= 2400; ++frame) {
+                telemetry.tick = static_cast<std::uint64_t>(frame);
+                telemetry.events = {};
+                if (bridge.state() == "challenge_running") ++played;
+                if (played == 80) return bridge.film_tricks() && !bridge.trick_context() ? *bridge.film_tricks() : std::vector<std::string>{};
+                telemetry.in_sequence = telemetry.grinding = played >= 10 && played < 40;
+                if (played == 30) telemetry.events.tricks = {{"boardslide", {"grinds"}}};
+                telemetry.events.sequence_ended = telemetry.events.sequence_completed = played == 40;
+                host.step(rail->center, telemetry.tick, &telemetry);
+                bridge.advance(1.f / 60.f);
+            }
+            return {};
+        };
+        std::cout << "TRICKS a film has counted: " << (call && counted() == std::vector<std::string>{"boardslide"} ? "ok" : "WRONG") << std::endl;
         // Signing up: what is said at the poster, on accepting and on declining it; an Own the Spot starts at once; where two challenges have
         // their sign-up the player is asked which; and over a running challenge (a Retry) D-pad up signs up for nothing.
         using Line = std::pair<int, int>;

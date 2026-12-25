@@ -138,6 +138,7 @@ public:
     // manual links two tricks into one line. True outside a challenge.
     bool manuals_are_connectors = true;
     bool show_grind_length = false; // a challenge's ForceGrindLengthDisplay (TricksBackEnd +541)
+    bool trick_context = true; // the "trickdisplay" HUD instance's +140 byte (HUD2.ShowTrickDisplayContext): the big and the context tricks' lines
     std::array<bool, scoring::kTrickTypeCount> trick_types = scoring::FrameInput{}.trick_type_enabled; // ==== contests ==== the types that score (all outside a challenge)
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
     const viewer::RetailScoring& retail() const { return *retail_; } // (loaded() only)
@@ -145,9 +146,11 @@ public:
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
     std::string trick_hal(int scorable) const {
         const auto* info = retail_ ? retail_->catalog.info(scorable) : nullptr;
-        if (!info) return {};
-        if (const auto* t = retail_->tricks.find(info->name); t && !t->label.empty()) return t->label;
-        return "##" + trick_label(info->name);
+        return info ? trick_hal(info->name) : std::string();
+    }
+    std::string trick_hal(const std::string& collection) const {
+        const auto* t = retail_ ? retail_->tricks.find(collection) : nullptr;
+        return t && !t->label.empty() ? t->label : "##" + trick_label(collection);
     }
     std::string trick_collection(int scorable) const { const auto* info = retail_ ? retail_->catalog.info(scorable) : nullptr; return info ? info->name : std::string(); }
     const std::string& last_log() const { return log_; }
@@ -495,9 +498,9 @@ private:
         }
     }
     // Sk8::Physics::BigTrickUpdate 82773418 (PhysOutModule_Hud::Update, every tick): for each type, the highest reached
-    // level (huge 1, big 0) adds or refreshes its entry with this tick's value. TU3 also requires the "trickdisplay" HUD
-    // instance's +140 byte; INFERRED always set while the trick display runs.
+    // level (huge 1, big 0) adds or refreshes its entry with this tick's value. (UpdateAirContextData 82773548 asks `trick_context` too.)
     void big_trick_update() {
+        if (!trick_context) return;
         for (int i = 0; i < 15; ++i) {
             const auto& t = thresholds_[static_cast<std::size_t>(i)];
             const int level = t.reached[1] ? 1 : t.reached[0] ? 0 : -1;
@@ -522,7 +525,7 @@ private:
     // TricksBackEnd::UpdateContextTrickLanded 82501B90 (isEntity, eTrickContextTrickType_Over): one entry per entity group,
     // at most 3 up (+0xFC); landing over the same group again restarts its 2000 ms.
     void context_trick_landed(int group, std::string label) {
-        if (num_context_ >= 3) return;
+        if (num_context_ >= 3 || !trick_context) return;
         bool found = false;
         for (auto& d : list_)
             if (d.full && d.type == 1 && d.index == group) { found = true; d.timer_ms = 2000; }

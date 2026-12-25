@@ -132,6 +132,7 @@ int main(int argc, char** argv){try{
         require(!r.group_complete(),"the same grind counted twice");
         land("boardslide","grinds");
         require(r.group_complete()&&r.add_unique_trick(0)==2,"the second grind did not count");
+        require(r.unique_tricks(0)==std::vector<std::string>{"fifty_fifty","boardslide"}&&r.unique_tricks(9).empty(),"the counted tricks' names");
     }
     { // the story's Hall of Meat (ChallengeType 31): mode 4 lives for a bail, ContinuousWipeout runs while it is scored, and its score
       // counts when it is over: at the respawn, not when the skater is up again

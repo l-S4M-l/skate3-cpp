@@ -869,10 +869,20 @@ void Managers::bind_hud() {
         host().request(make_request("HUD2.DeleteGroup", call));
         return 0;
     });
-    for (const char* name : {"ABDHUDClearList", "ABDHUDRefreshFilmTrickList", "DPOSetIcon", "DPOSetParams", "SetABDGestureVisible", "SetActiveGroup", "SetupDistanceHUDData",
+    for (const char* name : {"ABDHUDClearList", "DPOSetIcon", "DPOSetParams", "SetABDGestureVisible", "SetActiveGroup", "SetupDistanceHUDData",
                              "Show", "ShowCentralMessage", "ShowCustomCentralMessage", "ShowModifiedCentralMessage", "ShowTrickDisplayContext",
                              "StartCountdown", "StartTimer"})
         forward("HUD2", name);
+    // (HUD group's name, goal group) 0x82852730: the first five tricks the film has counted; the host gets their scoring_trick names
+    runtime_.bind("HUD2", "ABDHUDRefreshFilmTrickList", [this](Call& call) {
+        const auto* g = group(call.pointer(2));
+        if (!g || !g->runtime) return 0;
+        Request request{"HUD2.ABDHUDRefreshFilmTrickList", {}, {}, g->activity};
+        for (const auto& trick : g->runtime->unique_tricks(g->runtime_group))
+            if (request.args.size() < 5) request.args.emplace_back(trick);
+        host().request(request);
+        return 0;
+    });
     // (activity, goal group, HUD group's name) 0x82851C48: the goals the objective card lists; the host gets the runtime's group
     runtime_.bind("HUD2", "SetupObjectiveHUDData", [this](Call& call) {
         if (const auto* g = group(call.pointer(2)); g && g->runtime) host().request(Request{"HUD2.SetupObjectiveHUDData", {static_cast<float>(g->runtime_group)}, {}, g->activity});

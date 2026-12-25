@@ -104,6 +104,12 @@ countdown ends and while the skater is put back.
 each landing the first trick of the line in that group that the film has not counted yet becomes pending;
 `Objectives.AddLastUniqueTrickToList` adds it (32 at most).
 
+While such a film runs the graph shows S.K.A.T.E.'s column at the left edge (component ABDHUD, movie `hud2/hudabd`) with its list alone,
+moved up ("Already been done:"): `ABDHUDRefreshFilmTrickList` 0x82852730 puts the first five of the group's counted tricks there at
+every completed goal, a bail, the session marker and a restart empty it. Meanwhile the trick display's lines for big tricks and for
+things jumped over are off (`HUD2.ShowTrickDisplayContext(false)` 0x82852A20: byte +140 of its HUD instance, asked by 0x82773418 and
+0x82773548).
+
 ## The objective card (HUD filler 0x82664CC8, `HudObjectiveScreen`)
 
 At most 4 rows (`GetDisplayedObjectives` 0x82C6D5E8: authored order, `DisplayInHUD`, not the points objective). Per row: `#n/N` for a fraction row

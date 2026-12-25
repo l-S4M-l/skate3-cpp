@@ -9331,6 +9331,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         score_feed.manuals_are_connectors=manuals;
 #if defined(SKATE3_HAS_CHALLENGE)
                         score_feed.show_grind_length=challenge_bridge&&challenge_bridge->hold().grind_length;
+                        score_feed.trick_context=!challenge_bridge||challenge_bridge->trick_context();
 #endif
                     }
                     score_feed.reward_delay_extra=0;score_feed.multiplier_active=score_multiplier; // ==== score parity ==== config.ini score_multiplier
@@ -12702,6 +12703,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
             if(menu&&party_play_arg.empty())menu->set_trick_display_hidden(challenge_bridge&&challenge_bridge->trick_display_hidden());
             if(menu)if(auto* tricks=menu->trick_display_screen())tricks->set_minimal(challenge_bridge&&challenge_bridge->hold().minimal_score);
+            if(menu&&party_play_arg.empty())if(auto* abd=menu->hud_abd_screen()){ // a film that wants different tricks: the ones that counted, at the left (S.K.A.T.E.'s column)
+                const auto* counted=challenge_bridge?challenge_bridge->film_tricks():nullptr;
+                if(counted){std::vector<assets::HudAbdScreen::Trick> rows;for(const auto& name:*counted)rows.push_back({score_feed.trick_hal(name)});abd->set_list(std::move(rows));}
+                if(counted&&!abd->showing()){abd->set_gestures_visible(false);abd->set_set_trick({});abd->set_copy_trick({});abd->set_list_visible(true);}
+                abd->show(counted!=nullptr);
+            }
 #endif
             if(menu&&!party_play_arg.empty()){ // ==== Party Play ==== (party_play_host.hpp)
                 if(!party&&viewer.presented_frames()>=30&&options.game_big_dir&&(!party_prepared.valid()||party_prepared.wait_for(std::chrono::seconds(0))==std::future_status::ready)){ // the scene has settled (the arrival's own teleport is done) and its data is read
@@ -12852,7 +12859,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         bool on=false;for(const auto& [name,group]:ctx.hud.groups)if(const auto it=group.shown.find(14);it!=group.shown.end()&&it->second)on=true;
                         if(on&&!abd->showing()){ // OnShow reads everything again: bring the data up to date first
                             std::vector<assets::HudAbdScreen::Trick> rows;for(const auto& t:a.list)rows.push_back(conv(t));
-                            abd->set_list(std::move(rows));abd->set_set_trick(conv(a.set));abd->set_copy_trick(conv(a.copy));abd->set_list_visible(a.list_visible);
+                            abd->set_gestures_visible(true);abd->set_list(std::move(rows));abd->set_set_trick(conv(a.set));abd->set_copy_trick(conv(a.copy));abd->set_list_visible(a.list_visible);
                             party_abd_serials={a.list_serial,a.set_serial,a.copy_serial,a.visible_serial};}
                         if(on!=abd->showing()){abd->show(on);if(on)party_shot("abd",40);std::cout<<"PARTY_PLAY ABD column "<<(on?"shown":"hidden")<<"\n";}
                         if(a.list_serial!=party_abd_serials[0]){party_abd_serials[0]=a.list_serial;std::vector<assets::HudAbdScreen::Trick> rows;for(const auto& t:a.list)rows.push_back(conv(t));abd->set_list(std::move(rows));
