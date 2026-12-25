@@ -2342,3 +2342,16 @@ Port: `Mission::end_place`, `Mission::fresh_world_on_restart`, `ChallengeBridge:
 step of what follows a challenge), main.cpp `fresh_park`: the park's own layout again, in place and in the dark, with its locks and undo history gone.
 HOST: a second of black for the move in place; the way back from the Stadium is an ordinary trip and ends on the board; the session marker stays where
 the original clears it with a loading screen.
+
+## 66. The park editor and the object dropper in a challenge (2026-12-25, story audit)
+
+RECOVERED (825C79E0 entering, 825CB440 leaving; `research/park_editor/entry_exit.md` 2.6 and 3.3):
+
+* Entering the editor while a challenge runs puts no start marker piece into the park, opens the catalogue on its sub categories and leaves the
+  buttons to the challenge's own filter (events 55-57). The cursor passes loose props by, unless the challenge's local data say 17D8F0E3E507C280:
+  only tut_skpk_02 "Connect the Pipes" does.
+* Leaving it puts the player and the session marker at the challenge's own place, the location 2995EDD8B9A656CC of its local data (tut_skpk_01
+  `tut_park_01_spawn_indicator`, 02 .. 05 `tut_park_0N_spawnpoint`, film_skpk_univ_01 `tut_skpk_univ_01_spawnpoint`), without one at the park's start;
+  never at the spot under the editor's view. The park's start is not rewritten.
+
+Port: `Mission::editor_exit / editor_takes_props`, `MissionHost::dropper_exit / dropper_takes_props`, main.cpp's enter and leave of the editor.

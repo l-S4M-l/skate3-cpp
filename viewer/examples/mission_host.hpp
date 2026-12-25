@@ -639,6 +639,10 @@ public:
     void dropper_entered(){if(runtime_){dropper_filter_=~0ull;std::cout<<"MISSION_DROPPER entered in a challenge: every input filtered (E+536 = -1)\n";}} // FE state 53 OnEnter
     std::uint64_t dropper_filter()const{return runtime_?dropper_filter_:0;}
     bool dropper_in_challenge()const{return runtime_!=nullptr;}
+    bool dropper_takes_props()const{return !runtime_||runtime_->mission().editor_takes_props;}
+    std::optional<std::array<float,16>> dropper_exit()const{ // nullopt: the park's start
+        if(!runtime_||runtime_->mission().editor_exit.empty())return std::nullopt;
+        return catalog_.place(runtime_->mission(),runtime_->mission().editor_exit);}
     std::optional<bool> dropper_enabled()const{return runtime_?dropper_enabled_:std::nullopt;} // nullopt: the challenge does not gate it
     bool dropper_ui()const{return !runtime_||dropper_ui_;}
     bool dropper_cursor()const{return !runtime_||dropper_cursor_;}

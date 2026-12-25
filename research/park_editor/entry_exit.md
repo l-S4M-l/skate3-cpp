@@ -180,7 +180,7 @@ Order of the relevant steps (non-trivial fields only; E+... = state offsets):
    Call: `8288B708(G, &pos, streamFocus=1, &volumes, &startVec(copy of P1+0xBF0), a6 = 1, fixedCam = 0, f1 = cursorHeight, a29 = 1, a31 = &identity3, a33 = 0, a35 = &zero)`.
 6. `E+624..687 = ws[0x1F0/4]->vt[+8](out, locationMgr, &ws+0x1C0 /*"skatepark_spawnpoint" name*/, 0)` = the current spawn-location matrix (used on leave).
 7. Challenge branch (`VisualTransitionMan[13].userCallback->vt[+0xC]() != 0`): `E+719 = 1; E+536 = -1 (all input filters blocked); G+6000 = -1`; if the challenge attribute
-   `0x17D8F0E3E507C280` (bool) is false `G+5712.. |= 1`; options from `P2+0x28C/0x290` OR 0xC0. Non-challenge branch: FE flags `+24 |= 1`; creates the START MARKER piece:
+   `0x17D8F0E3E507C280` (bool; true only for tut_skpk_02) is false `G+5712.. |= 1` (`C+512`, the item providers the cursor skips while nothing is held, read at 82887BC4: bit 0 = loose props); options from `P2+0x28C/0x290` OR 0xC0. Non-challenge branch: FE flags `+24 |= 1`; creates the START MARKER piece:
    `TM+0x3B58 = AddPiece(828662B8)(TM, assetId = *(u64)(Simulation+0x110+0xD0) /*static "Spawner" piece*/, matrix = ws[24..27] (4 rows, the park start matrix), pos = unk_830BD5C0, 0)`,
    clears bit 2 of `piece+0xE8` on every piece of the manager, `828671C0(TM)`; options `G+6060 = P2+0x28C (u32) | 0xC0 (snap + collision on)`, `G+6064 = P2+0x290`.
 8. `(*(E vtable + 0x38))(E, 103, 0)` = show screen 103 (objectdropper movie).
@@ -258,7 +258,7 @@ else if (pop) PopState()
   7. `if (!ok) M = V` (the spawn location).  `P2+0x28C = G+0x17AC (flags u32); P2+0x290 = G+0x17B0 (cursor speed float)` (the editor options persist to the profile).
   `E+624 = M` is what the SetSessionMarker message carries.
 * **Challenge active (tutorial / scripted)**: `E+624 = V` (the location matrix of `ws+0x1C0`); then if the challenge collection attribute
-  `0xB9A656CC2995EDD8` (u32 location id; reached through `challenge->+0x18 -> **`) is non-zero, `E+624 = dataSys->GetLocationMatrix(id)` (`dword_83083BCC->mDataSysMan` vt call, the
+  `0x2995EDD8B9A656CC` (tLocationID in the local data; reached through `challenge->+0x18 -> **`; the park lessons' and DIY Skate Park's spawn points, `research/CAREER_STORY.md` 66) is non-zero, `E+624 = dataSys->GetLocationMatrix(id)` (`dword_83083BCC->mDataSysMan` vt call, the
   same call 82511828 uses with `ws[122]`); the park start matrix is NOT rewritten and `P2` is not updated. (The G cursor matrix is not used.)
 
 ### 3.4 What happens to the skater (R / NF)
@@ -1205,7 +1205,7 @@ Every run `SHUTDOWN clean ... validation_messages=0`, exit 0.
 ## 6. Open / not found
 1. NF: the call that respawns the skater after the editor (3.4): `PlayerUI::OnReset` (8289A468, vtable slot at 0x8234EEE0) sets `this+197`; its caller after flow 119 is unknown. `app+0x98` object identity (vt +0x4C pause, +0x50 resume, +0x60(2)).
 2. NF: English text of the popup strings (4.4); the world attribute behind `82511168` (assumed "IsSkatePark"), `sGameInfo.locationName[27]`.
-3. I: meaning of `r+0` of a cast result (position), `S+72` (LT), `DmoSim+0x1920`, the camera-start fallback quirks (2.7), the challenge attributes `0xB9A656CC2995EDD8`, `0x17D8F0E3E507C280`, `0x3EC8C297`.
+3. I: meaning of `r+0` of a cast result (position), `S+72` (LT), `DmoSim+0x1920`, the camera-start fallback quirks (2.7).
 4. I: `S+64` aliasing `E+80`; no state-55 category filter was found in the code read (5.7).
 5. NF: constructor of S (not in the 825C5A80..825D3300 range dump), the exact object behind `NISMan[25].handle->vt[+8]` besides "LWDynamicObjectLocatorMan".
 6. 8286E308 purpose (session marker snapping) is deduced from its casts only.

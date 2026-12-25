@@ -1334,9 +1334,9 @@ inline sa::ParkRows start_rows() { // workspace[24..27]: x, y, z axes and positi
     return sa::ParkRows{m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10], m[12], m[13], m[14]};
 }
 // 0x825C79E0 step 7 (not in a challenge): the static "Spawner" piece at the park start matrix, tint 0.
-inline void place_spawner() {
+inline void place_spawner(bool in_challenge = false) {
     spawner_serial.reset();
-    if (const auto id = park_session::spawner_id()) {
+    if (const auto id = in_challenge ? std::nullopt : park_session::spawner_id()) {
         spawner_serial = park_session::park.add_piece(*id, start_rows(), {0.f, 0.f, 0.f});
         std::cout << "PARK_EDITOR start marker (SkatePark_Spawner) at " << start_rows()[3][0] << ',' << start_rows()[3][1] << ',' << start_rows()[3][2] << '\n';
     }

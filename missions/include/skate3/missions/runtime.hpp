@@ -109,6 +109,10 @@ struct Mission {
     struct EndPlace { std::string world,locator; bool when_given_up{},fresh_world{}; };
     std::optional<EndPlace> end_place;
     bool fresh_world_on_restart{}; // 14B9CB1A659C5417, 82D55548: a restart or a retry loads the world anew, its park is as the game has it
+    // ==== career story ==== the park editor while it runs (825C79E0, 825CB440): the place where leaving it puts the player (empty: the
+    // park's start), and whether its cursor takes props as well.
+    std::string editor_exit;
+    bool editor_takes_props{};
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).

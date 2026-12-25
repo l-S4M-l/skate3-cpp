@@ -749,6 +749,15 @@ int main(int argc, char** argv) try {
             std::cout << "END " << challenge << ": world anew " << at_first << ' ' << anew << ", given up " << (end ? end->locator : std::string("nowhere")) << (bridge.running() ? ", still running" : "") << '\n';
             ended = false;
         }
+        // ... and where the park editor puts the player back, with props for its cursor only in "Connect the Pipes".
+        for (const auto& [challenge, back_at] : std::map<std::string, std::string>{
+                 {"tut_skpk_01", "tut_park_01_spawn_indicator"}, {"tut_skpk_02", "tut_park_02_spawnpoint"}, {"tut_skpk_03", "tut_park_03_spawnpoint"}, {"tut_skpk_04", "tut_park_04_spawnpoint"},
+                 {"tut_skpk_05", "tut_park_05_spawnpoint"}, {"film_skpk_univ_01", "tut_skpk_univ_01_spawnpoint"}, {"film_univ_09", ""}}) {
+            const auto* m = catalog.find(challenge);
+            if (m && m->editor_exit == back_at && m->editor_takes_props == (challenge == "tut_skpk_02") && (back_at.empty() || catalog.place(*m, back_at))) continue;
+            std::cout << "EDITOR " << challenge << ": back at '" << (m ? m->editor_exit : std::string("?")) << "', props " << (m && m->editor_takes_props) << '\n';
+            ended = false;
+        }
         std::cout << "END PLACES and fresh parks: " << (ended ? "ok" : "WRONG") << std::endl;
         // How a challenge counts: whether a manual keeps a line going, away from its spot and inside the volume that is named for it.
         bool counting = true;

@@ -16891,11 +16891,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     enter.volumes=park_editor::volumes;
                     enter.camera_ceiling=true;enter.camera_ceiling_y=park_editor::camera_ceiling; // a6 = 1, f1 = world DDCCAD53668817DD (G+5866 / G+5860)
                     editor_clock=0.0;editor_pulses={};editor_shown_valid=false;
-                    editing_highlight_init=false;park_editor::place_spawner();{const bool collision_now=park_session::request_collision();if(park_editor::rebuild)park_editor::rebuild(collision_now);} // the marker's Add: the fuserJob
+                    bool in_challenge=false,takes_props=true;
+#if defined(SKATE3_HAS_MISSIONS)
+                    // ==== career story ==== in a challenge: no start marker, the catalogue on its categories, and props stay where they are
+                    // unless the challenge says otherwise (825C79E0: E+719 = 1, cursor+512 |= 1)
+                    if(mission_host&&mission_host->dropper_in_challenge()){in_challenge=true;menu->park_edit().selecting_sub=true;takes_props=mission_host->dropper_takes_props();}
+#endif
+                    editing_highlight_init=false;park_editor::place_spawner(in_challenge);{const bool collision_now=park_session::request_collision();if(park_editor::rebuild)park_editor::rebuild(collision_now);} // the marker's Add: the fuserJob
                     park_editor::load_budget(park_session::database(options.game_big_dir)); // the world's memory limits
                     menu->park_edit().options|=0xC0;
                     park_editor::hand->set_options(menu->park_edit().options,menu->park_edit().cursor_speed);
                     park_editor::hand->enter(enter);
+                    park_editor::hand->set_provider_mask(takes_props?0u:1u);
 #if defined(SKATE3_HAS_MISSIONS)
                     if(mission_host)mission_host->dropper_entered(); // ==== career story ==== FE state 53 OnEnter in a challenge: E+536 = -1
                     menu->park_edit().ui_enabled=true; // (the movie starts with its UI: a challenge's hide is sent again)
@@ -16907,7 +16914,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                     if(challenge_bridge)challenge_bridge->unpin_player(); // ==== career story ==== cMsgPinPlayer 0 (entry_exit.md 3.6): a lesson pinned him until he had been here
 #endif
-                    const auto marker=park_editor::leave_editor(viewer);
+                    std::optional<std::array<float,16>> spot; // ==== career story ==== a challenge puts the player at its own place, else at the park's start
+#if defined(SKATE3_HAS_MISSIONS)
+                    if(mission_host&&mission_host->dropper_in_challenge())spot=mission_host->dropper_exit().value_or(park_session::park.start_matrix);
+#endif
+                    const auto marker=spot?*spot:park_editor::leave_editor(viewer);
                     park_editor::hand->leave();dropper_live::park_ghosts.clear();
                     park_session::item_techniques.clear();park_session::ghost_technique=park_session::ItemTechnique::normal;
                     viewer.set_park_items({}); // 0x8288DF10: leaving the editor clears RenderMan+0xDDF (no edge pass)
