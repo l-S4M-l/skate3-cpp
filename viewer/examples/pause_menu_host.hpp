@@ -1399,6 +1399,7 @@ public:
         const bool building=object_dropper_open()&&park_edit_.in_challenge;
         const bool hud_off=(pause_fe->active()&&!building)||(party_start_&&party_start_->is_open())||std::exchange(party_nis_,false)||end_challenge_active()||challenge_no_hud_;
         if(!loading_outro){party_black(party_fade_[0]);party_black(challenge_fade_);} // the challenge effect fade, under the HUD (set_party_fade, set_challenge_effects)
+        const auto hud_vertices=static_cast<std::ptrdiff_t>(pause_vertices.size()),hud_batches=static_cast<std::ptrdiff_t>(pause_batches.size());
         if(trick_display&&hud&&!hud_off&&!loading_outro){trick_display->update(dt);if(!trick_display_hidden_)trick_display->render(pause_vertices,pause_batches);} // (hidden, it still runs: no old trick when it is back)
         if(hud_central&&!hud_off&&!loading_outro){hud_central->update(dt);hud_central->render(pause_vertices,pause_batches);} // central challenge messages
         if(killed_it_&&!hud_off&&!loading_outro){killed_it_->update(dt);killed_it_->render(pause_vertices,pause_batches);} // ==== career chain ==== KILLED IT stamp
@@ -1421,6 +1422,9 @@ public:
         if(hud_spotfound_){if(!pause_fe->active()&&!loading_outro){hud_spotfound_->update(dt);hud_spotfound_->render(pause_vertices,pause_batches);} // ==== Party Play ==== spot intro banner
             for(const auto& cue:std::exchange(hud_spotfound_->sounds,{}))dispatch_sound(cue);}
         if(hud_tutorial_&&!hud_off&&!building&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);} // ==== career chain ==== tutorial callout
+        // Nothing else of the HUD beside the open LB quick menu (82668A40: HUDManager2's group filter, +796 = "phonelist"); it all runs on.
+        const bool quick_menu=phone_list&&phone_list->is_open();
+        if(quick_menu){pause_vertices.erase(pause_vertices.begin()+hud_vertices,pause_vertices.end());pause_batches.erase(pause_batches.begin()+hud_batches,pause_batches.end());}
         if(!hud_off&&!loading_outro)for(const auto& a:chase_arrows_){ // ==== peds ==== ChaseArrowMan: RenderOnScreenArrow 825E31F8 / RenderOffScreenArrow 825E2DF0
             // the quad hangs below its anchor, its corners turned by pi (RotatePoint): the picture upside down (uv turned over)
             const float hw=a.size*.5f,h=a.size,c=std::cos(a.angle),s=std::sin(a.angle);
@@ -1470,11 +1474,11 @@ public:
             const bool flag=overlay==manual_meter_.get()?settings_.manual_meter:settings_.trick_analyzer;
             if(overlay==manual_meter_.get())manual_meter_->set_enabled(flag&&hud);else trick_analyzer_->set_enabled(flag&&hud);
             overlay->update(dt);
-            if(!pause_fe->active()&&!loading_outro&&flag&&hud&&!challenge_no_hud_)overlay->render(pause_vertices,pause_batches);
+            if(!pause_fe->active()&&!loading_outro&&flag&&hud&&!challenge_no_hud_&&!quick_menu)overlay->render(pause_vertices,pause_batches);
         }
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
         // (the sign-up prompt stays under the reward screens: not drawn while one is open)
-        if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&!teammate_unlock_active()&&!challenge_no_hud_)entry_screen->render(pause_vertices,pause_batches);}
+        if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&!teammate_unlock_active()&&!challenge_no_hud_&&!quick_menu)entry_screen->render(pause_vertices,pause_batches);}
         if(cutscene_){ // ==== cutscenes ==== nothing of the HUD above but what the scene itself has put up: a spot's title, its results
             pause_vertices.clear();pause_batches.clear();
             if(!pause_fe->active()&&!loading_outro){

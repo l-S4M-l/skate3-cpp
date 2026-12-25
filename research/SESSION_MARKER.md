@@ -135,11 +135,11 @@ except:
 
 **Open** (`sub_82668A40`):
 - reads the three flags;
-- sets the FE focus to "phonelist";
+- sets the HUD's group filter (HUDManager2 +796) to "phonelist": the rest of the HUD goes while the menu is open;
 - sends JuiceToFE 1;
 - sets the state to 3.
 
-**Close** (`sub_82668998`): sends JuiceToFE 0, clears the focus, sets the state to 2.
+**Close** (`sub_82668998`): sends JuiceToFE 0, clears the filter (the HUD is back), sets the state to 2.
 
 **Buttons while open** (`sub_826682B0`):
 
