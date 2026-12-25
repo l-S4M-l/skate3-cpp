@@ -103,6 +103,10 @@ struct DebugViewerOptions {
     // (set_extra_actor_poses). Instances of one bundle share its materials and textures; an
     // instance without a pose this frame is hidden. Needs the skinned character.
     std::vector<std::filesystem::path> extra_actor_models;
+    // ==== contests ==== the people in the stands: more instances after those (index extra_actor_count() and up, which does not count
+    // them: a replay does not record them). Instances of one model with the same `colours` (1 and up) share a look, all share its textures.
+    struct CrowdActor { std::filesystem::path model; int colours = 1; };
+    std::vector<CrowdActor> crowd_actors;
     // Optional S3MATX01 normal/roughness maps (tools/material_maps.py); when set,
     // the articulated board and skinned character use the dynamically lit path.
     std::optional<std::filesystem::path> material_maps;

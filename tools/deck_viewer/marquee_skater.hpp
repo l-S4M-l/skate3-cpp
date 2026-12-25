@@ -169,8 +169,9 @@ inline std::string marquee_id_path(std::string_view folder, std::uint64_t id) {
 // root, "marquee" (marquee.big) or "livingworld" (livingworld.big: pedestrians and the cutscene props, zprop_*; TU3
 // Character::GetRecipeFileName 82C21F40 builds data/content/recipe/<category>/<name>, the same composite-asset layout).
 // `shared`: a second archive for what the first does not hold (a DLC character's pack leaves the common textures in marquee.big).
+// `lod`: the level of detail (a pedestrian recipe has 0 and 2, with the same materials); a part without it comes in full.
 inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std::string_view recipe, const assets::CasBankContext& banks,
-                                          std::string_view category = "marquee", const assets::BigArchive* shared = nullptr) {
+                                          std::string_view category = "marquee", const assets::BigArchive* shared = nullptr, int lod = 0) {
     const std::string root = "data/content/" + std::string(category) + "/";
     const auto find = [&](const std::string& path) -> std::optional<std::vector<std::uint8_t>> {
         for (const auto* archive : {&marquee, shared})
@@ -195,10 +196,12 @@ inline MarqueeSkater build_marquee_skater(const assets::BigArchive& marquee, std
     std::stable_sort(order.begin(), order.end(), [&](std::uint64_t a, std::uint64_t b) { return db.models.at(a).slot < db.models.at(b).slot; });
     for (const auto asset : order) {
         const auto& m = db.models.at(asset);
-        if (!m.lod0_arena) continue;
+        const auto level = std::find_if(m.lods.begin(), m.lods.end(), [&](const auto& l) { return l.index == lod; });
+        const auto arena = level == m.lods.end() ? m.lod0_arena : level->arena;
+        if (!arena) continue;
         const std::string folder = root + "model/" + std::string(recipe) + "/" + m.slot + "/";
         assets::CasPartGeometry g;
-        try { g = assets::read_cas_part_geometry(read(marquee_id_path(folder, m.lod0_arena)), m.slot, false, true); }
+        try { g = assets::read_cas_part_geometry(read(marquee_id_path(folder, arena)), m.slot, false, true); }
         catch (const std::exception& e) { out.notes.push_back(m.slot + ": " + e.what()); continue; }
         g.morphs.clear();
         const assets::CasDbMaterial* material = nullptr;
@@ -286,10 +289,11 @@ inline std::filesystem::path character_archive(const std::string& recipe, const 
 template <class Banks>
 std::optional<std::filesystem::path> marquee_skater_cached(const std::string& recipe, const std::filesystem::path& marquee_big, Banks&& banks,
                                                            const std::filesystem::path& dir, const std::optional<std::array<float, 4>>& board_settings,
-                                                           std::string_view category = "marquee", const std::filesystem::path& shared_big = {}) {
+                                                           std::string_view category = "marquee", const std::filesystem::path& shared_big = {}, int lod = 0) {
     std::error_code ec;
-    const auto model = dir / (recipe + ".s3skater");
-    const auto base = (dir / recipe).string();
+    const auto name = lod ? recipe + ".lod" + std::to_string(lod) : recipe;
+    const auto model = dir / (name + ".s3skater");
+    const auto base = (dir / name).string();
     std::ostringstream key;
     key << "marquee_skater 4\n" << std::filesystem::absolute(marquee_big, ec).string() << '\n' << skate3::io::file_size(marquee_big, ec) << '\n'
         << skate3::io::last_write_time(marquee_big, ec).time_since_epoch().count() << '\n' << (board_settings ? "board\n" : "no board\n");
@@ -309,7 +313,7 @@ std::optional<std::filesystem::path> marquee_skater_cached(const std::string& re
         const assets::BigArchive big(marquee_big);
         std::optional<assets::BigArchive> shared;
         if (!shared_big.empty() && shared_big != marquee_big) shared.emplace(shared_big);
-        const auto built = build_marquee_skater(big, recipe, *context, category, shared ? &*shared : nullptr);
+        const auto built = build_marquee_skater(big, recipe, *context, category, shared ? &*shared : nullptr, lod);
         skate3::io::create_directories(dir, ec);
         assets::save_skater_model(built.model, model);
         assets::ropa::save_cloth_sidecar(built.model, model); // ==== cloth / hair ==== its ROPA parts (ropa.hpp)
@@ -323,14 +327,14 @@ std::optional<std::filesystem::path> marquee_skater_cached(const std::string& re
             board = "board " + std::to_string(b.vertices.size()) + " vertices on 7 bodies";
         } catch (const std::exception& e) { board = std::string("board not built: ") + e.what(); skate3::io::remove(base + ".board.s3skater", ec); }
         skate3::io::ofstream(base + ".key", std::ios::binary) << key.str();
-        std::cout << "MARQUEE_SKATER " << recipe << " built from " << marquee_big.string() << ": " << built.parts << " parts, "
+        std::cout << "MARQUEE_SKATER " << name << " built from " << marquee_big.string() << ": " << built.parts << " parts, "
                   << built.model.skin->joint_names.size() << " joints, " << built.banks << " native banks, " << board << " in "
                   << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms";
         for (const auto& n : built.notes) std::cout << " | " << n;
         std::cout << '\n';
         return model;
     } catch (const std::exception& e) {
-        std::cout << "MARQUEE_SKATER " << recipe << " not built: " << e.what() << '\n';
+        std::cout << "MARQUEE_SKATER " << name << " not built: " << e.what() << '\n';
         return std::nullopt;
     }
 }

@@ -1843,18 +1843,23 @@ struct DebugViewer::Impl {
                 std::cout << "SKINNED_CHARACTER vertices=" << character->vertices.size() << " triangles=" << character->indices.size() / 3
                           << " joints=" << character->skin->joint_names.size() << '\n';
             }
-            if (!options.extra_actor_models.empty()) {
+            if (!options.extra_actor_models.empty() || !options.crowd_actors.empty()) {
                 if (!character) throw std::invalid_argument("Living world actors need the skinned character");
                 // Same merge as the character: each bundle's materials and textures once, each instance's
                 // vertices and indices after it. The uploaded copy starts collapsed (hidden) because the
                 // static actor range is drawn whenever the stream is not used.
-                std::unordered_map<std::string, std::shared_ptr<assets::SkaterModel>> loaded;
+                std::vector<DebugViewerOptions::CrowdActor> wanted; // the actors' models in their one look (0), then the crowd's
+                for (const auto& path : options.extra_actor_models) wanted.push_back({path, 0});
+                wanted.insert(wanted.end(), options.crowd_actors.begin(), options.crowd_actors.end());
+                std::map<std::pair<std::string, int>, std::shared_ptr<assets::SkaterModel>> loaded;
+                struct Read { std::shared_ptr<assets::SkaterModel> model; std::uint32_t material_first = 0, texture_first = 0; };
+                std::unordered_map<std::string, Read> first_looks; // a model's first bundle: another look of it takes its textures
                 std::unordered_map<const assets::SkaterModel*, std::uint32_t> slots;
                 std::size_t vertices = 0;
                 // Every distinct bundle read in one offload, in parallel (one loading-screen wait instead of one per bundle), with
                 // ==== world streaming ==== its textures matched to the game's originals (pros, AI skaters, pedestrians, vehicles).
                 std::vector<std::filesystem::path> unique_paths;
-                for (const auto& path : options.extra_actor_models)
+                for (const auto& [path, colours] : wanted)
                     if (std::none_of(unique_paths.begin(), unique_paths.end(), [&](const auto& p) { return p.generic_string() == path.generic_string(); }))
                         unique_paths.push_back(path);
                 auto read_bundles = offload([&] {
@@ -1884,7 +1889,7 @@ struct DebugViewer::Impl {
                                     return std::none_of(m.materials.begin(), m.materials.end(), [&](const auto& mat) { return mat.name == map.material; }); });
                             }
                             if (originals) {
-                                const auto st = assets::attach_archive_originals(archives, has_own ? built.filename().string() : character_name(unique_paths[i]), &m,
+                                const auto st = assets::attach_archive_originals(archives, character_name(has_own ? std::filesystem::path(built) += ".s3skater" : unique_paths[i]), &m,
                                                                                  has_own ? &own_maps : nullptr);
                                 bool board = false;
                                 for (const auto& mat : m.materials) board = board || mat.name.starts_with("Retail_Skate");
@@ -1908,12 +1913,14 @@ struct DebugViewer::Impl {
                         if (!errors[i].empty()) throw std::runtime_error(unique_paths[i].string() + ": " + errors[i]);
                     return out;
                 });
-                for (const auto& path : options.extra_actor_models) {
-                    auto& shared = loaded[path.generic_string()];
+                for (const auto& [path, colours] : wanted) {
+                    auto& shared = loaded[{path.generic_string(), colours}];
                     if (!shared) {
                         const auto at = static_cast<std::size_t>(std::find_if(unique_paths.begin(), unique_paths.end(), [&](const auto& p) {
                             return p.generic_string() == path.generic_string(); }) - unique_paths.begin());
-                        auto model = std::move(*read_bundles.at(at));
+                        auto& first = first_looks[path.generic_string()];
+                        const bool again = first.model != nullptr;
+                        auto model = again ? *first.model : std::move(*read_bundles.at(at));
                         // Skinned (pedestrians, vehicles, AI skaters) or rigid (an AI skater's board: one pose per body).
                         if (!model.skin && model.rigid_bodies.size() != model.vertices.size())
                             throw std::invalid_argument("Living world actor needs a skinned or rigid bundle: " + path.string());
@@ -1923,11 +1930,11 @@ struct DebugViewer::Impl {
                         own.replace_extension(".s3matx");
                         if (!skate3::io::exists(own) && own.stem().extension() == ".lod2") own = own.parent_path() / (own.stem().stem().string() + ".s3matx");
                         // A skater built at run time got its own maps in the read above (with their originals).
-                        if (skate3::io::exists(built_skater_base(path).string() + ".native.s3matx")) {}
+                        if (again || skate3::io::exists(built_skater_base(path).string() + ".native.s3matx")) {}
                         else if (skate3::io::exists(own)) assets::attach_material_maps(model, assets::load_material_maps(own));
                         else if (!maps.empty()) assets::attach_material_maps(model, maps);
                         const auto material_base = static_cast<std::uint32_t>(skater->materials.size());
-                        const auto texture_base = static_cast<std::uint32_t>(skater->textures.size());
+                        const auto texture_base = again ? first.texture_first : static_cast<std::uint32_t>(skater->textures.size());
                         // A look slot per bundle; the pedestrian body (pedestrian_high_stamp -> livingworld_stamp) and the
                         // vehicle body (vehicle_chassis -> vehicle) carry the colourise mask (tools/livingworld material names:
                         // '<slot>:<type>' for pedestrians, '<type>' for vehicles).
@@ -1949,8 +1956,9 @@ struct DebugViewer::Impl {
                         }
                         skater->textures.insert(skater->textures.end(), std::make_move_iterator(model.textures.begin()), std::make_move_iterator(model.textures.end()));
                         model.textures.clear();
-                        for (auto& v : model.vertices) v.material += material_base;
+                        for (auto& v : model.vertices) v.material += material_base - first.material_first;
                         shared = std::make_shared<assets::SkaterModel>(std::move(model));
+                        if (!again) first = {shared, material_base, texture_base};
                         slots[shared.get()] = bundle.slot;
                         if (options.live_character && options.swap_with_extra_actors) {
                             source.model = shared;
@@ -3451,7 +3459,7 @@ void DebugViewer::set_character_joint_poses(std::vector<Mat4> poses) {
     impl_->character_poses = std::move(poses);
 }
 void DebugViewer::set_character_hand_curl(float radians) { impl_->character_hand_curl = radians; }
-std::size_t DebugViewer::extra_actor_count() const { return impl_->extra_actors.size(); }
+std::size_t DebugViewer::extra_actor_count() const { return impl_->extra_actors.size() - impl_->options.crowd_actors.size(); }
 // Rigid bundles report one pose slot per body ("body0".."bodyN", no parents, identity binds).
 std::vector<std::string> DebugViewer::extra_actor_joint_names(std::size_t i) const {
     const auto& model = *impl_->extra_actors.at(i).model;

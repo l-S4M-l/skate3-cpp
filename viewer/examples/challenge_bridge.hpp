@@ -29,6 +29,7 @@
 #include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/hud_timer.hpp"
 #include <array>
+#include <bit>
 #include <cstring>
 #include <cstdint>
 #include <cstdio>
@@ -425,6 +426,21 @@ public:
                     if (trace_) std::cout << "CHALLENGE_BRIDGE " << (load ? "load" : "unload") << " additional hull " << group << std::endl;
                     hull_requests_.push_back({std::move(group), load});
                 }
+            return;
+        }
+        // ==== contests ==== the people in the stands (contest_shared setup_round / cleanup_round; 8284C070, 8284C118): a tLargeCrowd names a
+        // trigger volume and how dense a crowd stands in it.
+        if (n == "Crowd.LoadLargeCrowd" || n == "Crowd.UnloadLargeCrowd") {
+            const auto* pointer = r.args.empty() ? nullptr : std::get_if<challenge::LightPointer>(&r.args[0]);
+            const auto element = pointer ? runtime_.element(pointer->pointer) : challenge::Runtime::Element{};
+            const auto* mission = host_.active_mission();
+            if (!mission || element.bytes.size() < 20) return;
+            const auto id = std::uint64_t(word(element, 8)) << 32 | word(element, 12);
+            if (n == "Crowd.UnloadLargeCrowd") std::erase_if(crowds_, [&](const auto& crowd) { return crowd.first.id == id; });
+            else
+                for (const auto& volume : mission->volumes)
+                    if (volume.id == id && volume.supported) { crowds_.emplace_back(volume, std::bit_cast<float>(word(element, 16))); break; }
+            ++crowd_changes_;
             return;
         }
         // ==== career story ==== ChallengePresentation.StartPresentation(group id, event...): each event is a
@@ -834,6 +850,9 @@ public:
     bool player_regular = true; // the local skater's natural stance (the game sets it before a challenge starts)
     // The additional hulls the graph asked to load (true) / unload (false) since the last call, in order.
     std::vector<std::pair<std::string, bool>> take_hull_requests() { return std::exchange(hull_requests_, {}); }
+    // ==== contests ==== the crowds in the stands now: a trigger volume and the density in it; the count goes up at every change.
+    const std::vector<std::pair<missions::Volume, float>>& crowds() const { return crowds_; }
+    int crowd_changes() const { return crowd_changes_; }
     // ==== career story ==== the challenge's prop operations are due again: the graph's DMO.RunDMOOperations, a restart that redoes them.
     bool take_prop_operations() { return std::exchange(prop_operations_, false); }
     std::function<void(std::uint64_t volume)> clear_props; // the event ClearDMOsWithinVolume (8255F3A0): the props in that trigger volume go
@@ -955,6 +974,8 @@ private:
     int race_ticks_ = 0; // since the race's rows were last written
     std::string board_variant_;
     std::vector<std::pair<std::string, bool>> hull_requests_; // (group, load) in call order
+    std::vector<std::pair<missions::Volume, float>> crowds_;
+    int crowd_changes_ = 0;
     bool prop_operations_ = false;
 public:
     struct AiTeleport { int id{}; std::array<float, 16> at{}; }; // AI.SpawnAIAtLocation / RepositionAI: he stands there until AI.StartPath
@@ -1956,6 +1977,8 @@ private:
         host_.set_retail_graph(false);
         pinned_.clear();
         components_.clear();
+        crowds_.clear();
+        ++crowd_changes_;
         sim_paused_ = false;
         pause_menu_ = true;
         player_moving_ = false;

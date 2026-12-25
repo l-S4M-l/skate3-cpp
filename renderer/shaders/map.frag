@@ -44,7 +44,7 @@ layout(set = 1, binding = 0, std140) uniform ShadowFrame { // set 1: the frame b
     vec4 water_pca[7];
     vec4 water_time;
     // Living world look slots (FrameParams::actor_looks): i_colorize_red, i_colorize_blue, (opacity, 0, 0, 0).
-    vec4 actor_look[3 * 128];
+    vec4 actor_look[3 * 154];
     // Create-A-Skater live stamp placement (FrameParams::cas_graphics): per zone (a, b, c, live), (d, e, f, 0).
     vec4 cas_graphic[10];
     // skate.Park item state 1 (`highlight` technique 0xBD398D6F): i_params[1] = skatepark_presentation selection[1] rgb, 0x82869008.

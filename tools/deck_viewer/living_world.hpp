@@ -746,6 +746,10 @@ inline Mat4 pose_matrix(const std::array<float, 4>& q, const std::array<float, 3
     s.translation = {t[0], t[1], t[2], 1.f};
     return to_mat4(anim::sqt_to_matrix(s));
 }
+inline Mat4 yaw_matrix(float heading, float x, float y, float z) {
+    const float c = std::cos(heading), s = std::sin(heading);
+    return {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1};
+}
 
 // The district census (world-painter layers livingworld_npc_census / livingworld_vehicle_census resolved through
 // tLWCensusEntry -> group -> categories -> entities -> recipes; research/LIVING_WORLD.md "Data"; packed by

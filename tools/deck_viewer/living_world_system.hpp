@@ -299,10 +299,6 @@ inline std::string archetype_of(std::string_view recipe) {
     if (name.starts_with("female")) return "FEM";
     return "NPC";
 }
-inline Mat4 yaw_matrix(float heading, float x, float y, float z) {
-    const float c = std::cos(heading), s = std::sin(heading);
-    return {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1};
-}
 // The Free Skate slider as the CensusMan scale (826B7010): slider / 10 clamped to 0..1; values below 0.09 are 0.
 inline float slider_scale(int slider) {
     const float v = std::clamp(static_cast<float>(slider) / 10.f, 0.f, 1.f);

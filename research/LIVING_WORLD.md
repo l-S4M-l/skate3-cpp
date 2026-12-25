@@ -1263,7 +1263,7 @@ is still the dynamic-lit stand-in.
   `opacity_high`, `model_category`; `pack_population.py` writes them as S3CENSUS2 `model` lines (the loader reads S3CENSUS1
   too, without them; an exe before 2026-10-31 rejects S3CENSUS2). The viewer gives each living-world bundle a look slot
   (material flags bits 16..23, colourise bit 9 on `*:pedestrian_high_stamp` / `vehicle_chassis`), the colours and opacity
-  per slot go to map.frag in the frame uniform (`FrameParams::actor_looks`, 128 slots).
+  per slot go to map.frag in the frame uniform (`FrameParams::actor_looks`, 154 slots; a contest's crowd takes 24 of them).
 
 **Verified (hidden, University).** Retail pedestrians walk their archetype cycles with root motion; vehicles drive the
 Daly Estates road in lane with turning wheels; AI skaters ride recorded lines on a retail board; at the default spawn 7

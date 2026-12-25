@@ -31,7 +31,7 @@ enum class FilterKind : std::uint32_t { none, surface, group, mesh };
 // Visual map debug views. `lit` is a BASIC approximation (albedo x lightmap x exposure).
 enum class MapView : std::uint32_t { lit, albedo, lightmap, material, decal };
 inline constexpr std::uint32_t no_pick = 0xffffffffu;
-inline constexpr std::size_t max_actor_looks = 128; // FrameParams::actor_looks (map.frag ShadowFrame actor_look)
+inline constexpr std::size_t max_actor_looks = 154; // FrameParams::actor_looks (map.frag ShadowFrame actor_look)
 
 // skate.Park editor item-state techniques of the dynamic props (0x82869008 / 0x827C1188 -> 0x827A5A78, research/park_editor/remaining.md
 // 6.2): index ranges after the default ones, each up to the next: [highlight_first, outline_first) `highlight` (no culling),

@@ -1650,6 +1650,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             ++number;
             if (!record) { warn(m.id + ": contest round " + std::to_string(number) + " record not found; its indicators are not shown"); continue; }
             indicator_lists.push_back({indicators_in(model.cdb->field(record, k.visual_indicators)), missions::Mission::kRoundIndicator + number});
+            if (const auto* crowds = model.cdb->field(record, "LargeCrowdData"); crowds && crowds->array && !crowds->array->items.empty())
+                if (const auto people = local_field(0xDCC1CC2CEFBD33BEull)) m.crowd_people = ref_key(*people.value, people.value->raw); // 82D5B258
         }
     }
     // ==== career story ==== the cutscenes with characters: the introduction's presentation events (type 5: a pro's own challenge) and

@@ -70,6 +70,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "presentation_helpers.hpp" // ==== helpers ====
 #include "living_world.hpp" // ==== living world ====
 #include "living_world_system.hpp"
+#include "stands_crowd.hpp" // ==== contests ==== the people in the stands
 #include "physical_leader.hpp" // ==== career story ==== the physical follow leader
 #include "world_dmos.hpp"
 #include "discord_presence.hpp" // ==== discord ==== the Discord status
@@ -1617,25 +1618,25 @@ static std::optional<std::filesystem::path> marquee_recipe_model(const std::stri
 // part skinned to its ZPROP_* rig), the same run-time build as a marquee character (cached beside the marquee builds, private/cas/marquee/<recipe>.s3skater: zprop_* names are not marquee recipes)
 // ==== retail direct ==== `category` "vehicle": a car of the same archive (recipe/vehicle/<name>.xml, content root vehicle/).
 static std::optional<std::filesystem::path> livingworld_recipe_model(const std::string& recipe,const std::optional<std::filesystem::path>& game_big_dir,
-                                                                     std::string_view category="livingworld"){
+                                                                     std::string_view category="livingworld",int lod=0){
     const auto marquee=marquee_big_path(game_big_dir);
     std::error_code ec;
     const auto big=marquee.empty()?std::filesystem::path():marquee.parent_path()/"livingworld.big";
     if(big.empty()||!skate3::io::exists(big,ec)){std::cout<<"LIVINGWORLD_RECIPE no content/livingworld.big: "<<recipe<<" is not built\n";return std::nullopt;}
     const auto built=viewer::host::marquee_skater_cached(recipe,big,
         [&]()->const assets::CasBankContext*{return open_cas_live(game_big_dir)?cas_live_skater().banks():nullptr;},
-        std::filesystem::path("private/cas/marquee"),std::nullopt,category);
+        std::filesystem::path("private/cas/marquee"),std::nullopt,category,{},lod);
     if(built)std::cout<<"LIVINGWORLD_RECIPE "<<recipe<<" from livingworld.big ("<<built->string()<<")\n";
     return built;
 }
 // ==== retail direct ==== a living-world pedestrian (male_adult_2 ...) or vehicle (taxi_sedan_01 ...): a checkout's converted bundle
 // (private/livingworld/peds|vehicles, tools/livingworld/convert_peds.py / convert_vehicles.py) when it has one, else the recipe built
 // from livingworld.big at run time (livingworld_recipe_model; the material names carry the recipe type for the colourised
-// clothes and paint). Empty when neither is there.
-static std::filesystem::path living_world_model(const std::string& recipe,bool vehicle,const std::optional<std::filesystem::path>& game_big_dir){
-    const auto converted=std::filesystem::path(vehicle?"private/livingworld/vehicles":"private/livingworld/peds")/(recipe+".s3skater");
+// clothes and paint). Empty when neither is there. `lod` 2: the low-detail model.
+static std::filesystem::path living_world_model(const std::string& recipe,bool vehicle,const std::optional<std::filesystem::path>& game_big_dir,int lod=0){
+    const auto converted=std::filesystem::path(vehicle?"private/livingworld/vehicles":"private/livingworld/peds")/(recipe+(lod?".lod"+std::to_string(lod):std::string())+".s3skater");
     if(skate3::io::exists(converted))return converted;
-    if(const auto built=livingworld_recipe_model(recipe,game_big_dir,vehicle?"vehicle":"livingworld"))return *built;
+    if(const auto built=livingworld_recipe_model(recipe,game_big_dir,vehicle?"vehicle":"livingworld",lod))return *built;
     return {};
 }
 // ==== retail direct ==== a world's living-world file (<world>.s3census / .s3rain / .s3navmesh / .s3roads / .s3aipath): a checkout's
@@ -2964,11 +2965,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // of one of them wants a car hit (Free Ride). HOST: with the living world off they are loaded with the district as long as the career has
         // the challenge open (all of them on the process's first scene, as below).
         std::vector<std::array<float,16>> lw_script_people;bool lw_cars_wanted=false;
+        std::uint64_t lw_crowd_people=0; // ==== contests ==== who stands in the stands here: what the district's first contest with a crowd says
         const auto goal_wants_cars=[](const missions::Mission& m){
             return std::any_of(m.objectives.begin(),m.objectives.end(),[](const missions::Objective& o){return o.source.find("GetNumVehiclesHit")!=std::string::npos;});};
 #if defined(SKATE3_HAS_CHALLENGE)
         if(npc_tables.retail&&!scene_picker)if(const auto* data=retail_challenge_data(options.game_big_dir))for(const auto& m:data->catalog.missions)
-            if(viewer::host::MissionHost::iequals(m.district,npc_district)&&(!retail_career||retail_career->available(m.id))){
+            if(viewer::host::MissionHost::iequals(m.district,npc_district)){
+                if(!lw_crowd_people&&party_play_arg.empty())lw_crowd_people=m.crowd_people;
+                if(retail_career&&!retail_career->available(m.id))continue;
                 lw_cars_wanted=lw_cars_wanted||goal_wants_cars(m);
                 if(auto people=challenge::WorldScripts::people(*data->db,data->catalog,m);people.size()>lw_script_people.size())lw_script_people=std::move(people);}
 #endif
@@ -3054,12 +3058,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             }catch(const std::exception& error){std::cout<<"MISSION_TEAMMATE models not built: "<<error.what()<<"\n";}
         }
 #else
-        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::vector<std::array<float,16>> lw_script_people;const bool lw_cars_wanted=false;const std::unordered_map<std::string,bool> lw_mission_regular;
+        const bool lw_signups_here=false;const std::vector<std::filesystem::path> lw_other_leaders;const std::vector<std::array<float,16>> lw_script_people;const bool lw_cars_wanted=false;const std::uint64_t lw_crowd_people=0;const std::unordered_map<std::string,bool> lw_mission_regular;
 #endif
         // ==== Call Skater ==== the character-creator set is a loose world over the paused game (StateCAC 82706138: PauseMan::Push,
         // the DIST_CreateSakter assets): no living world there; the scene keeps --lw-skate-with only to mark the called rows.
         if(scene_picker)lw_enabled=false;
-        const bool lw_called_only=!scene_picker&&!lw_enabled&&(!lw_skate_with.empty()||!lw_leader_model.empty()||lw_signups_here||!lw_script_people.empty()||lw_cars_wanted); // ==== Call Skater ==== only the called pros (and a mission leader / ==== career story ==== what the district's challenges need: sign-up characters, people, cars), no population
+        const bool lw_called_only=!scene_picker&&!lw_enabled&&(!lw_skate_with.empty()||!lw_leader_model.empty()||lw_signups_here||!lw_script_people.empty()||lw_cars_wanted||lw_crowd_people); // ==== Call Skater ==== only the called pros (and a mission leader / ==== career story ==== what the district's challenges need: sign-up characters, people, cars, the stands' people), no population
         if(lw_called_only)lw_enabled=true;
         std::optional<lw::ClipBank> lw_peds;
         if(lw_enabled){
@@ -3954,6 +3958,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             for(std::size_t k=0;k<photo_copies;++k){options.extra_actor_models.push_back(*options.skinned_character_model);options.extra_actor_models.push_back(board_model);}
             if(photo_copies)std::cout<<"STORY_NIS "<<photo_copies<<" copies of the skater for the sequence photos of "<<npc_district<<std::endl;
         }
+        viewer::stands_crowd::Stands stands;viewer::stands_crowd::Random stands_random{std::random_device{}()}; // ==== contests ====
+        int stands_changes=0;std::vector<std::string> stands_hulls; // the crowds and the challenge's hulls they were filled for
+        if(lw_crowd_people&&lw_peds&&options.game_big_dir&&options.skinned_character_model)try{
+            options.crowd_actors=stands.load(*assets::shared_attrib_database(*options.game_big_dir/"db.big"),lw_crowd_people,stands_random,
+                [&](const std::string& recipe){return living_world_model(recipe,false,options.game_big_dir,2);});
+        }catch(const std::exception& e){std::cout<<"STANDS unavailable: "<<e.what()<<'\n';}
         std::unique_ptr<viewer::StartupMovie> story_movie;double story_movie_seconds=0;WORD story_movie_buttons=0;std::string story_movie_name;
         bool map_tutorial_wait=false; // ==== career story ==== the story tail waits for the map tutorial screen (Events type 68)
         // ==== career story ==== SetCatalogFilter acts on the open catalogue (82C62CC8 hands the id list over at once; INFERRED live):
@@ -5170,6 +5180,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                      <<" joints on bank bones, rest "<<p.binding.rest<<", alignment error "<<p.binding.alignment_error<<'\n';
             lw_pedestrians.push_back(std::move(p));
         }catch(const std::exception& e){std::cout<<"LIVING_WORLD test actor "<<k<<" unavailable: "<<e.what()<<'\n';}
+#if defined(SKATE3_HAS_CHALLENGE)
+        if(!options.crowd_actors.empty())try{stands.bind(viewer,*lw_peds);} // ==== contests ====
+        catch(const std::exception& e){std::cout<<"STANDS unavailable: "<<e.what()<<'\n';options.crowd_actors.clear();}
+#endif
 #if defined(SKATE3_HAS_MISSIONS)
         struct PartyGhost{int player=-1;lw::Pedestrian actor;bool shown=false;std::array<float,6> board_bounds{}; // the board bundle's bind-space box
             std::vector<std::string> joint_names;std::vector<std::int32_t> joint_parents; // the body bundle's joints (skin ancestry repaired)
@@ -16742,6 +16756,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 for(unsigned k=0;k<actor_test_copies&&k<viewer.extra_actor_count();++k){ // --actor-test: the same pose, 1.5 m apart along world x
                     auto copy=joints;for(auto& m:copy)m[12]+=1.5f*static_cast<float>(k+1);viewer.set_extra_actor_poses(k,std::move(copy));}
 #if defined(SKATE3_HAS_CHALLENGE)
+                if(challenge_bridge&&!options.crowd_actors.empty()){ // ==== contests ==== the people in the stands, on the round's props too
+                    if(stands_changes!=challenge_bridge->crowd_changes()||stands_hulls!=dropper_live::active_hulls){
+                        stands_changes=challenge_bridge->crowd_changes();stands_hulls=dropper_live::active_hulls;
+                        stands.fill(viewer,challenge_bridge->crowds(),stands_random,[&](const viewer::stands_crowd::Place& place)->std::optional<missions::Point>{
+                            const Vec3 top{place.top[0],place.top[1],place.top[2]},way=Vec3{place.bottom[0],place.bottom[1],place.bottom[2]}-top;
+                            const float length=std::sqrt(way.x*way.x+way.y*way.y+way.z*way.z);if(length<=0.f)return std::nullopt;
+                            if(const auto hit=viewer.collision().debug_raycast(top,way*(1.f/length),length))return missions::Point{hit->point.x,hit->point.y,hit->point.z};
+                            return std::nullopt;});}
+                    stands.update(viewer,(static_cast<double>(lab.ticks())+alpha)*step);}
                 if(reel_sample){ // ==== career story ==== a replay's scene: the recorded skater, people and cars (and no recording of the playback)
                     joints=reel_sample->joints;
                     if(!reel_live_actors)reel_live_actors=viewer::host::ReplayRecorder::record_actors(viewer);

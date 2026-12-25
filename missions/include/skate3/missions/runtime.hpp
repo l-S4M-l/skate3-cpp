@@ -175,6 +175,8 @@ struct Mission {
     // The cutscenes with characters it can start, by scene name (run-time catalogue only): the ones of its introduction (a pro's own
     // challenge) and the celebration of its win. The district loads their characters.
     std::vector<std::string> scenes;
+    // ==== contests ==== a contest with people in its stands (run-time catalogue only): the livingworld_categorygroups record they come from; 0 none.
+    std::uint64_t crowd_people{};
     std::uint32_t flow_type{0}, flow_count{1};
     // ==== career story ==== Own the Lot (run-time catalogue only, not serialized): a lot's OnlineFreeSkateActivities (the keys of
     // its activities' `challenges` records, the hash of their ids, in the lot's order) and an activity's parent lot (global

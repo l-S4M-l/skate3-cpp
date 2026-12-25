@@ -106,3 +106,28 @@ is used). The recorded tricks are scored also in a round whose skaters swap thei
 `--contest 60000` wins all 29 contests of the graph but `vert_univ_04`, which needs `--goto 3000:spotvolume_010` (its path end), and `--contest 100`
 loses all but `street_univ_03` and `vert_univ_03`: those two have no competitors in the data and are never activated by the career.
 `vert_mmcp_01 --contest 1760` is second, then first, ties at 9 points and wins. Seven of these runs are ctests (`challenge_bridge_*_won / _lost / _tie`).
+
+## 8. The people in the stands
+
+`Crowd.LoadLargeCrowd` 8284C070 / `UnloadLargeCrowd` 8284C118: `setup_round` calls the first for every `LargeCrowdData` entry of its round,
+`cleanup_round` (and the script's restart and abandon handlers) the second, so the stands are full from a round's countdown to the end of its replay and
+empty during the scenes. An entry is a `tLargeCrowd` of 24 bytes: name, +8 trigger volume, +16 density, +20 generator (1 = the grid; the only one in
+the data). 20 contests have entries. R (cChallengeCrowdManager 82D59000 to 82D5B500, the impostor manager 827B33A0 to 827B6A08):
+
+* **Places** (82D5A458, cGridPositionGenerator 82D5A910): a density above 1.2 is in per cent. The volume less 0.25 m on every side is cut into
+  cells of 0.88 m / density, at least one each way, stretched to fill it; one person per cell, up to a quarter of a cell off its middle. A line from
+  the volume's top to its bottom finds the ground (82D5A2F8); no ground, nobody. The first 200 places of all the round's crowds are taken
+  (cCrowdPositionBuffer 8256D030). An unload takes every entry of that volume out; a load does not look for doubles (`street_mmcp_01` round 3 names
+  one volume three times: three times the people).
+* **People** (CreateCrowdImposterEntity 827B3CA8): at most six different ones, a model with a clip each; the rest are copies of those six in other
+  colours. Model: a category of the contest's group by weight, one of its entities, that entity's model or one of its kinds (827B4BE0); clip: one of
+  `NPC_SPECT_CRWD01` to `06_N_0_CYC` (827B3F80); clothes: a random entry of `Colors1` and of `Colors2` each (827B4170).
+* **The group** (82D5B258): the challenge's field DCC1CC2CEFBD33BE. The Industrial contests, `street_univ_02` and `vert_ind_01` name `medium_contest`
+  (teenagers, skaters, tourists); all others inherit a record the game does not have, and the crowd keeps `challenge_spectators` (all sorts).
+* **Drawn** as flat pictures of the model that always face the camera (827B5688).
+
+The port (`tools/deck_viewer/stands_crowd.hpp`, the bridge's `crowds()`): the same places and people. HOST: the people themselves instead of
+their pictures, as their low-detail models turned to the camera, a third of them posed in each frame; the six are drawn when the district loads, for the
+first of its contests with a crowd; each of the six comes in four sets of colours. Not in the port: the two to six spectators who stand somewhere
+on foot in a few contests (`SpectatorWaypoints`, 82BFF7B0) and the crowd's sounds. `vert_mmcp_01` and `vert_skp5_01` name volumes of the University:
+nobody stands there in the original either.
