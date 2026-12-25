@@ -103,6 +103,7 @@ struct Mission {
     MapCategory map_category; bool team_challenge{}, debug_only{}; // (run-time catalogue only)
     std::string map_icon; // its ChallengeIcon (E616ACDF5A36BFAC): the name of an icon record; run-time catalogue only
     bool skaters_on_map{}; int map_marks{}; // the round minimap: its AI skaters are dots; how many of its marks show, the nearest (0: all)
+    int teammate{}; // the teammate (1..4) a team photo or film is of: skated as them, named in its texts; 0: the player (run-time catalogue only)
     struct SpotRequirements { float own{},kill{}; };
     std::optional<SpotRequirements> spot;
     float signup_half_extent{}; // Original global field8022BA64CB8E431D (native bbox generation).

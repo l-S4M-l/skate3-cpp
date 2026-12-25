@@ -575,7 +575,8 @@ int main(int argc, char** argv) try {
         assets::ChallengeMapModel map;
         const auto worlds = viewer::host::WorldDirectory::from_game_data(data, {});
         posters.set_worlds(&worlds);
-        posters.populate_map(map);
+        const std::vector<std::string> mates{"Ann", "Bob", "Cem", "Dee"};
+        posters.populate_map(map, mates);
         const auto plain = [](const std::u16string& text) { std::string out; for (const char16_t c : text) out += c < 128 ? static_cast<char>(c) : '?'; return out; };
         const auto rows = [&](const std::vector<assets::ChallengeMapModel::Item>& items) { // a heading in brackets
             std::vector<std::string> out;
@@ -619,6 +620,21 @@ int main(int argc, char** argv) try {
                 for (const auto& row : item.children)
                     if (row.map_offset && row.map_icon.empty()) { std::cout << row.mission_id << " has no icon\n"; pictured = false; }
         std::cout << "CHALLENGE MAP's icons and pictures: " << (pictured ? "ok" : "WRONG") << std::endl;
+        // The team's photos and films: four of each teammate, skated as them and naming them.
+        std::map<int, int> starring;
+        bool named = true;
+        for (const auto& m : catalog.missions) ++starring[m.teammate];
+        for (const auto& tab : map.listings)
+            for (const auto& item : tab.items)
+                for (const auto& row : item.children)
+                    if (const auto* m = catalog.find(row.mission_id); m && m->teammate)
+                        if (const auto words = plain(row.description); words.find('{') != std::string::npos || words.find(mates.at(static_cast<std::size_t>(m->teammate - 1))) == std::string::npos) {
+                            std::cout << m->id << ": " << words << '\n';
+                            named = false;
+                        }
+        starring.erase(0);
+        const bool team = named && starring == std::map<int, int>{{1, 4}, {2, 4}, {3, 4}, {4, 4}};
+        std::cout << "PHOTOS AND FILMS of the team: " << (team ? "ok" : "WRONG") << std::endl;
         // The round minimap: between challenges what can be started around here; in a race and a follow challenge the other skaters, the next gates or
         // the finish. A contest has none, a lesson hides it while it needs the screen.
         struct Dial { bool shown{}; std::vector<std::string> pictures; };
@@ -652,7 +668,7 @@ int main(int argc, char** argv) try {
         for (const auto& m : catalog.missions)
             if (m.skaters_on_map != (m.challenge_type == 19 || m.challenge_type == 23)) { std::cout << m.id << ": other skaters on the minimap\n"; dials = false; }
         std::cout << "MINIMAP: " << (dials ? "ok" : "WRONG") << " (" << around.size() << " icons in University)" << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && dials ? 0 : 1;
+        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && team && dials ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

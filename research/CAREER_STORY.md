@@ -2271,3 +2271,22 @@ labels "hudintro" / "hudoutro" are asked for by nobody). The game draws into its
 
 Port: `assets/src/hud_minimap.cpp` (the dial), `MissionHost::minimap_icons`, `ChallengeBridge::minimap_icons` / `minimap_shown`, main.cpp.
 HOST: the middle is the board's place, the original takes the drawn skater's hips.
+
+## 63. The team's photos and films are skated as the teammate (2026-12-25, story audit)
+
+`challenge_global_data` 0AF3F024F18EAB9D (Int8, 8255B238) is the teammate a challenge is about: photo_anyw_N1 / N2 and film_anyw_N1 / N2 = N
+(1..4), the four photo_anyw_0x / film_anyw_0x = 0, the player; no other challenge and no pack has it. RECOVERED:
+
+* The skater. A sub controller of its own (vtable 822FF828, built at 825503BC). Accepted (82568660): with N the player is unloaded
+  (Character::PlayerLoaderImpl::Unload 827D8BE0) and loaded again from Create-A-Skater record N (827D8810, loader +32 = 1, +104 = N); a slot
+  without a skater gives a stock one. The challenge's state graph waits for it (ready? 825686F8, asked by 82BD0E98). ApplyPlayerAttributes(N)
+  827D8450 brings that record's trucks, wheels, stance, style, posture and gestures. A Restart keeps the teammate (RestartMainChallenge 82BD2008
+  has no such step). When the challenge ends, finished or left, the same way back to record 0 (82568740), the pause menu and the backpack off
+  (StateManagerFrontEnd +130) until the player is themselves again.
+* The texts. FEBackEnd::Init 824FDFC0 registers the localizer type TEAMMATE (824FEAB8): the name of teammate N in the team's record, the text
+  "ID_COMMON_UNKNOWN" for 0 or a teammate who is not signed. It stands in exactly these 16 descriptions ("Get a photo of {0:TEAMMATE} and Reda
+  will get it put up."), which are formatted with N alone (825C2018, 825BC368, 826448D8). FormatString 8290C9A0 hands its arguments to the indices
+  a text uses in rising order: "{3:TEAMMATE}" takes the first and only one.
+
+Port: `Mission::teammate`, main.cpp `skate_as`, `MissionHost::populate_map`. HOST: a load of the same place each way (as Resume Career's), the
+way back before the story goes on.

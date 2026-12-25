@@ -698,7 +698,8 @@ public:
         return model;
     }
     void set_units(int units){units_=units;}
-    void populate_map(assets::ChallengeMapModel& model)const{
+    // `teammates`: the team's names, for the texts of a teammate's photos and films ("Get a photo of {0:TEAMMATE}", 824FEAB8).
+    void populate_map(assets::ChallengeMapModel& model,const std::vector<std::string>& teammates={})const{
         const auto text=[](const std::string& value){
             const int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0);
             std::wstring out(static_cast<std::size_t>(n),L'\0');
@@ -737,7 +738,9 @@ public:
                 if(!match.error.empty())throw std::runtime_error("Original map filter "+filter.id+" failed: "+match.error);
                 if(!match.value.value_or(false))continue;
                 // No helper text: TU3's HasHelper (826485A0) is true only for map_filter / map_listing rows (the category above).
-                assets::ChallengeMapModel::Item row;row.mission_id=m.id;row.text=text(m.title);row.description=text(m.description);
+                assets::ChallengeMapModel::Item row;row.mission_id=m.id;row.text=text(m.title);
+                const auto mate=static_cast<std::size_t>(m.teammate);
+                row.description=text(mate?assets::fe_format(m.description,std::vector<std::string>(4,mate<=teammates.size()&&!teammates[mate-1].empty()?teammates[mate-1]:"Teammate")):m.description);
                 const bool reachable=anywhere(m)||m.start_district()==active_district_||!district_map(m.start_district()).empty(),spot=m.challenge_type==9;
                 row.can_sign_up=reachable&&entries_.startable(m);row.can_travel=reachable&&!anywhere(m)&&!spot;if(spot)row.sign_up_label="ID_CIC_PLAY_OTS";
                 for(const auto& line:goal_rows(m,false))row.objectives.push_back(text(line));

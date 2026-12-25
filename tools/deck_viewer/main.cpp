@@ -4123,7 +4123,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             (void)model;
 #endif
         };
-        const auto fill_map=[&]{mission_host->set_units(menu->game_settings().units);mission_host->populate_map(menu->mission_map_model());map_teams(menu->mission_map_model());};
+        const auto fill_map=[&]{mission_host->set_units(menu->game_settings().units);mission_host->populate_map(menu->mission_map_model(),menu->teammate_names());map_teams(menu->mission_map_model());};
         // What its rows are made of: the career's standing (with the spots found), the units, the team.
         const auto map_facts=[&]{
             std::string out=mission_host->career_standing()+std::to_string(menu->game_settings().units);
@@ -4306,6 +4306,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // ==== world streaming ==== the first frame's blocking texture load at the host's start point (TU3 sub_828A3708)
         if(fixed_camera_at)options.stream_focus=std::array<float,3>{fixed_camera_at->x,fixed_camera_at->y,fixed_camera_at->z};
         else if(!stream_path.empty())options.stream_focus=std::array<float,3>{stream_path.front()[0],0.f,stream_path.front()[1]};
+        else if(const auto* back=arrival&&arrival->resume_career?&session.career_transform:arrival&&arrival->leave_scene?&session.picker_transform:nullptr;back&&*back) // (FREEPLAY_RESTORE)
+            options.stream_focus=std::array<float,3>{(**back)[3][0],(**back)[3][1],(**back)[3][2]};
         else if(spawn_override)options.stream_focus=std::array<float,3>{spawn_override->x,spawn_override->y,spawn_override->z};
 #if defined(SKATE3_HAS_MISSIONS)
         else if(mission_host&&(mission_inspect.starts_with("fe:")||mission_inspect.starts_with("park:"))&&mission_inspect!="fe:party_play") // a Challenge Map arrival
@@ -5282,12 +5284,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
         presentations_first=retail_career&&retail_career->tail_pending();
 #endif
+        const auto open_arrival=[&](const std::string& id,int replay,bool accept){
+            if(mission_host->is_anywhere(id)){mission_host->start_anywhere(id,replay);return;} // no location, no poster: it starts here
+            mission_host->map_signup(id,replay);
+            if(accept)mission_host->accept_selected();}; // ==== career chain ==== the switched world's challenge starts
         if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;deferred_signup_replay=arrival->replay;
             std::cout<<"MISSION_ENTRY arrival sign-up "<<arrival->id<<" waits for the story's presentations"<<std::endl;}
-        else{
-        if(arrival&&arrival->signup&&mission_host)mission_host->map_signup(arrival->id,arrival->replay);
-        if(arrival&&arrival->signup&&arrival->accept&&mission_host)mission_host->accept_selected(); // ==== career chain ==== the switched world's challenge starts
-        }
+        else if(arrival&&arrival->signup&&mission_host)open_arrival(arrival->id,arrival->replay,arrival->accept);
 #endif
 #if defined(SKATE3_HAS_SKATER_DRIVES)
         if(physical_skater){
@@ -5441,7 +5444,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::optional<std::array<float,2>> cas_equipment;
         bool cas_custom_skater=false;int cas_applied_posture=-1;int cas_test_posture=-1; // ==== skate3-phys ==== the riding posture follows the record
         if(!scene_picker){auto& cas=viewer::host::PauseMenuHost::cas_session();
-            if(cas.saved()&&cas.ensure_loaded()){ // a skater saved in SKATER.P or private/cas/record.txt
+            if((cas.saved()||cas.cac_slot>0)&&cas.ensure_loaded()){ // a skater saved in SKATER.P or private/cas/record.txt (cac_slot: the teammate the player skates as)
                 cas_equipment={cas.record.truck,cas.record.wheel};
                 const bool custom=!(session.active&&session.regular_stance)&&party_initial_recipe.empty(); // ==== Party Play ==== a party's skater is a pro
                 // ==== nate pop ==== the record's riding style (+8212: 0 Normal, 1 Loose, 2 Gonzo, 3 Aggressive) names the skater for the
@@ -12062,6 +12065,31 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const rf::V4 body{spot[3][0],spot[3][1]+.9f,spot[3][2],0.f}; // his centre of mass, over the floor he lies on (his "feet" are under it)
                 if(trajectory_world)if(const auto hit=trajectory_world->thin_line_hit(body,{body[0],body[1]-500.f,body[2],0.f}))spot[3][1]=hit->position[1]+.1f;}
             return spot;};
+        // ==== Edit Skater return ==== (user 2026-12-09: "another bug that can still happen is spawning in the sky after exiting edit skater")
+        // that spot put on the ground HERE, by the same ray as the way back (0.75 m up, 500 m down, + 0.15 m), where the world's collision
+        // around the player is surely in: the way back's ray runs on the arrival, before the district has streamed its collision back in, and
+        // on a miss kept the deck's height, the air the menu was opened in (an ollie, a bail, the board flung).
+        const auto grounded_spot=[&]{
+            auto spot=skater_spot();
+            if(const auto hit=viewer.collision().debug_raycast({spot[3][0],spot[3][1]+0.75f,spot[3][2]},{0.f,-1.f,0.f},500.f)){
+                const float grounded_y=spot[3][1]+0.75f-hit->distance+0.15f;
+                if(std::abs(grounded_y-spot[3][1])>0.05f)std::cout<<"CAS return spot grounded: "<<spot[3][1]<<" -> "<<grounded_y<<"\n";
+                spot[3][1]=grounded_y;}
+            return spot;};
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== career story ==== (CAREER_STORY.md 63) the player skates as teammate `slot`, or as themselves again (0). HOST: a load of this
+        // place, as Resume Career's; TU3 swaps the skater where it stands. False: there is no such skater, everything stays.
+        const auto skate_as=[&](int slot,MapTravelRequest trip){
+            auto& cas=viewer::host::PauseMenuHost::cas_session();
+            if(cas.cac_slot==0)session.career_character=character_model;
+            if(slot>0)career_story_assign_teammate(options.game_big_dir,slot); // (an empty slot gets a preset, as on the New Teammate page)
+            trip.character=slot>0?call_skater_model("teammate_0"+std::to_string(slot),slot,options.game_big_dir):session.career_character;
+            if(trip.character.empty()||!cas.switch_slot(slot))return false;
+            trip.map=session.career_map=options.map;trip.resume_career=true;session.career_transform=grounded_spot();
+            std::cout<<"CAREER_TEAM the player skates as "<<(slot?"teammate "+std::to_string(slot):std::string("themselves again"))<<" ("<<trip.character.filename().string()<<")"<<std::endl;
+            carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();next_map=std::move(trip);carried_loader=std::move(menu);
+            return true;};
+#endif
         if(arrival_teleport&&!location_teleport(*arrival_teleport,arrival_teleport_on_board))std::cout<<"WORLD location teleport: no game owner systems, the HOST drop stays\n";
         if(!marker_preset&&!scene_picker&&session.kept_marker&&last_position_same_map(session.kept_marker->map,options.map)){ // ==== session marker ==== (FreePlaySession::kept_marker)
             const auto& k=*session.kept_marker;
@@ -13342,6 +13370,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         teammate_page_left=teammate_after_milestones=true;}
                 }
 #endif
+#if defined(SKATE3_HAS_CHALLENGE)
+                // ==== career story ==== a teammate's photo or film is over, finished or left: the player's own skater is back before anything else (82568740)
+                if(viewer::host::PauseMenuHost::cas_session().cac_slot>0&&!scene_picker&&!mission_host->active_mission()&&!challenge_bridge->running()&&!deferred_signup&&!story_nis&&!story_movie
+                   &&menu&&!menu->active()&&!menu->end_challenge_active()&&!(retail_career&&retail_career->progression().busy())&&skate_as(0,{}))break;
+#endif
                 // ==== career story ==== the Continue tail (rewards overlay, auto sign-up): at the end screen's Continue on the host's own flow;
                 // with a retail state graph two frames after the graph reached `complete` (TU3 completes the challenge after the dialog).
                 bool continue_tail=false;
@@ -13362,7 +13395,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== career story ==== the arrival's sign-up poster, once the presentations are over and gameplay has faded up
                 if(!boot_seq&&deferred_signup&&mission_host&&!(retail_career&&retail_career->tail_pending())&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis&&nis_fade_out<=0.
                    &&menu&&!menu->reward_summary_active()&&!menu->milestone_unlock_active()&&!menu->teammate_unlock_active()){
-                    mission_host->map_signup(*deferred_signup,deferred_signup_replay);if(deferred_signup_accept)mission_host->accept_selected();
+                    open_arrival(*deferred_signup,deferred_signup_replay,deferred_signup_accept);
                     std::cout<<"MISSION_ENTRY arrival sign-up "<<*deferred_signup<<" after the presentations"<<std::endl;deferred_signup.reset();}
                 // ==== story movies ==== progression Events type 64 (FMV 822FFF70 -> FE state 24, the movie player): the next
                 // queued movie plays before the rest of the tail; when it ends or is skipped (PauseMenuHost::film_skip, scripted accept) the tail runs again.
@@ -13877,6 +13910,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     }
                 }
 #if defined(SKATE3_HAS_CHALLENGE)
+                // ==== career story ==== a teammate's photo or film: their skater is there before its scripts begin (82568660), and stays for a Restart
+                if(const auto* accepted=mission_host->active_mission();accepted&&mission_host->accepts()!=mission_spawn_accepts&&accepted->teammate!=viewer::host::PauseMenuHost::cas_session().cac_slot){
+                    MapTravelRequest trip{accepted->id,accepted->district,{},true};trip.accept=true;trip.replay=mission_host->replay_type().value_or(-1);
+                    if(skate_as(accepted->teammate,std::move(trip)))break;
+                }
                 if(challenge_bridge&&graph)challenge_bridge->player_regular=graph->natural_checkpoint_stance()==1; // ==== mission characters ==== (Goofy vs Regular: its scripts ask at once, the posters name the sides)
 #endif
                 // ==== missions ==== accepting a challenge places the player at its retail-authored start locator
@@ -13961,16 +13999,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(const auto logo=menu->player_team_logo();!logo.empty())if(const auto* pixels=menu->fe_image_pixels(logo))
                                 sources.looked_up=viewer::magazine::Picture{pixels->width,pixels->height,pixels->rgba};
                             // type 6: the team name; type 7: a skater's name, the profile's or teammate N's by the challenge's
-                            // challenge_global_data Int8 0AF3F024F18EAB9D (TU3 827C7330 / 827C7418; 82616EC0 sends the index)
+                            // Mission::teammate (TU3 827C7330 / 827C7418; 82616EC0 sends the index)
                             const auto wide=[](std::string_view utf8){std::u32string out;
                                 for(std::size_t i=0;i<utf8.size();){const auto c=static_cast<unsigned char>(utf8[i]);
                                     const std::size_t n=c<0x80?1u:c<0xE0?2u:c<0xF0?3u:4u;char32_t code=n==1?c:c&(0xFFu>>(n+1));
                                     for(std::size_t k=1;k<n&&i+k<utf8.size();++k)code=code<<6|(static_cast<unsigned char>(utf8[i+k])&0x3Fu);
                                     out.push_back(code);i+=n;}
                                 return out;};
-                            int name_index=0;
-                            if(const auto* shot_of=mission_host->active_mission())if(const auto records=challenge::find_challenge(*retail_challenges->db,shot_of->id);records&&records->global_data)
-                                if(const auto* who=retail_challenges->db->field(records->global_data,0x0AF3F024F18EAB9Dull);who&&!who->raw.empty())name_index=static_cast<std::int8_t>(who->raw.front()); // (an inline Int8 is the first byte)
+                            const auto* shot_of=mission_host->active_mission();const int name_index=shot_of?shot_of->teammate:0;
                             if(const auto* team=menu->team_screen()){sources.text6=wide(team->team_name());if(name_index<=0)sources.text7=wide(team->player_name);}
                             if(name_index>0){const auto mates=menu->teammate_names();
                                 sources.text7=wide(static_cast<std::size_t>(name_index)<=mates.size()&&!mates[static_cast<std::size_t>(name_index-1)].empty()?mates[static_cast<std::size_t>(name_index-1)]:std::string("Teammate"));}
@@ -15186,17 +15222,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // ground there), as the Free Play picker, Call Skater and Swap Skater keep it on their way to the set (user 2026-11-29:
                         // "closing edit skater doesnt take me back to where i was in the map"). Not from inside the set (the body there is the set's).
                         if(!scene_picker){
-                            session.picker_transform=skater_spot();
-                            // ==== Edit Skater return ==== (user 2026-12-09: "another bug that can still happen is spawning in the sky after
-                            // exiting edit skater") the spot is put on the ground HERE, by the same ray as the way back (0.75 m up, 500 m
-                            // down, + 0.15 m), where the world's collision around the player is surely in: the way back's ray runs on the
-                            // arrival, before the district has streamed its collision back in, and on a miss kept the deck's height, the
-                            // air the menu was opened in (an ollie, a bail, the board flung).
-                            {auto& t=*session.picker_transform;
-                                if(const auto hit=viewer.collision().debug_raycast({t[3][0],t[3][1]+0.75f,t[3][2]},{0.f,-1.f,0.f},500.f)){
-                                    const float grounded_y=t[3][1]+0.75f-hit->distance+0.15f;
-                                    if(std::abs(grounded_y-t[3][1])>0.05f)std::cout<<"CAS return spot grounded: "<<t[3][1]<<" -> "<<grounded_y<<"\n";
-                                    t[3][1]=grounded_y;}}
+                            session.picker_transform=grounded_spot();
                             if(!session.active){session.career_map=options.map;session.career_character=character_model;session.career_transform=session.picker_transform;}
                             const auto& t=*session.picker_transform;std::cout<<"CAS return spot "<<t[3][0]<<','<<t[3][1]<<','<<t[3][2]<<'\n';
                         }
@@ -15512,7 +15538,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(id=="list"){std::cout<<"TEST_TELEPORT locations:";for(const auto& l:mission_host->location_ids())std::cout<<' '<<l;std::cout<<'\n';}
                     else{std::cout<<"TEST_TELEPORT frame "<<viewer.presented_frames()<<" -> "<<id<<'\n';menu->mission_map_model().teleport_request=id;}
                 }
-                if(mission_host&&anywhere_start_at&&viewer.presented_frames()==*anywhere_start_at&&!mission_host->start_anywhere(anywhere_test))
+                if(static bool tested=false;mission_host&&anywhere_start_at&&viewer.presented_frames()==*anywhere_start_at&&!std::exchange(tested,true)&&!mission_host->start_anywhere(anywhere_test)) // (once: the teammate's skater comes with a load)
                     std::cout<<"ANYWHERE_PHOTO test: "<<anywhere_test<<" not startable (locked or not an Anywhere photo)"<<'\n';
                 if(mission_host){const WORD pb=found_slot>=0?pad_state.Gamepad.wButtons:0;mission_host->set_bumpers((pb&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0,(pb&XINPUT_GAMEPAD_RIGHT_SHOULDER)!=0);}
                 if(mission_host&&!menu->mission_map_model().teleport_request.empty()){
