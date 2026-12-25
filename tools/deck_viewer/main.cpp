@@ -80,6 +80,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
 #include "indicator_spline.hpp"
 #include "follow_trail.hpp" // ==== missions ==== the follow trail ribbon
+#include "story_pilot.hpp" // ==== career story ==== test hook
 #include "skate3/assets/rx2_ui_textures.hpp"
 #include "skate3/assets/big_archive.hpp"
 #include "skate3/assets/game_data.hpp" // ==== missions ==== ai_skater rubber-band fields
@@ -246,6 +247,7 @@ static int teammate_cas_slot=0;
 static bool cas_photo_trip=false;     // the slot has just been given a preset (Import Skater): the set takes its picture and is left again
 static int teammates_shown=0;         // New Teammate pages left with Continue since the rewards came (dword_83025EC8)
 static bool teammate_page_left=false; // Customize Teammate / Preset Skaters left that page: it comes back, the name kept
+static std::optional<skate3::viewer::StoryPilot> story_pilot; // --story-pilot: one for the whole run
 // `chosen`: the Preset Skaters list's pick (0..9; ImportSkater mode 1 installs it over the slot's skater), else a random preset
 // into an empty slot.
 static void career_story_assign_teammate(const std::optional<std::filesystem::path>& game_big_dir,int t,std::optional<int> chosen=std::nullopt){
@@ -2621,6 +2623,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const auto from=std::stoull(argv[++i]),to=std::stoull(argv[++i]),step=std::max<std::uint64_t>(1,std::stoull(argv[++i]));const std::filesystem::path dir=argv[++i];
                 skate3::io::create_directories(dir);std::size_t k=0;
                 for(auto frame=from;frame<=to;frame+=step){char name[32];std::snprintf(name,sizeof name,"f%05zu.png",k++);mission_shots.emplace_back(frame,dir/name);}}
+            else if(arg=="--story-pilot"&&i+2<argc){ // ==== career story ==== test hook (story_pilot.hpp)
+                const std::string spec=argv[++i];const std::filesystem::path dir=argv[++i];
+                if(!story_pilot){skate3::io::create_directories(dir);story_pilot.emplace(spec,dir);}}
             else if(arg=="--mission-complete-shot") mission_complete_shot=argv[++i]; // ==== missions ==== PNG 1 s after the challenge-complete message
             else if(arg=="--mission-follow-diag") mission_follow_diag=std::stof(argv[++i]); // ==== missions ==== HOST diagnostic: stand in for a following player
             else if(arg=="--profile-dir") native_profile_dir=argv[++i];
@@ -13166,6 +13171,60 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(mission_host){
                 std::string action;std::istringstream commands(mission_entry_inputs);std::string token;
                 while(std::getline(commands,token,',')){const auto colon=token.find(':');if(colon!=std::string::npos&&std::stoull(token.substr(0,colon))==viewer.presented_frames())action=token.substr(colon+1);}
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(story_pilot&&menu&&challenge_bridge&&retail_career&&!boot_seq&&!scene_picker){ // ==== career story ==== test hook (story_pilot.hpp)
+                    auto& pilot=*story_pilot;auto& bridge=*challenge_bridge;
+                    const auto* running=mission_host->active_mission();
+                    static const std::set<std::string> play{"challenge_running","run_challenge","run_round","run_heat","perform_run"};
+                    const bool playing=running&&bridge.running()&&play.contains(bridge.state())&&(!bridge.pinned(0)||bridge.hold().pinned),scene=story_nis&&!story_nis->held;
+                    const auto on_show=[&]()->std::string{
+                        if(menu->end_challenge_active())return (end_screen_lost?"lost ":menu->magazine_open()?"magazine ":menu->photo_index()?"photos ":"end ")+(running?running->id:std::string{});
+                        if(story_movie)return "film "+story_movie_name;
+                        if(scene)return "scene "+story_nis->name;
+                        if(menu->reward_summary_active())return "rewards";
+                        if(menu->milestone_unlock_active())return "milestone";
+                        if(menu->teammate_unlock_active())return "teammate "+std::to_string(menu->teammate_index());
+                        if(mission_host->modal())return "poster "+mission_host->definition().id;
+                        if(running)return "run "+running->id+' '+bridge.state();
+                        return map_tutorial_wait?"map tutorial":retail_career->tail_pending()||retail_career->progression().busy()||graph_continue_frames>0||deferred_signup||mission_host->pending_auto_signup()?"tail":"free";};
+                    if(const auto picture=pilot.follow(on_show(),frame_seconds,scene?2.5:playing?1.2:.8))viewer.request_screenshot(*picture);
+                    if(pilot.seconds()>200.||(pilot.seconds()>80.&&!playing)){
+                        std::cout<<"STORY_PILOT stuck: "<<pilot.step()<<std::endl;
+                        if(bridge.running())bridge.quit();else replay_test_quit=true;
+                    }else if(menu->end_challenge_active()){if(pilot.due(1.6,2.))action=end_screen_lost?"decline":"accept";}
+                    else if(story_movie||scene){if(pilot.due(4.,2.))action="accept";}
+                    else if(menu->reward_summary_active()||menu->milestone_unlock_active()){if(pilot.due(1.6,1.5))action="accept";}
+                    else if(menu->teammate_unlock_active()){if(pilot.due(1.6,.7))action=pilot.turns()<3?"down":"accept";} // (Continue is the third row)
+                    else if(mission_host->modal()){
+                        if(pilot.due(2.4,3.)){
+                            const bool counted=!pilot.played.insert(mission_host->definition().id).second;
+                            if(!counted&&--pilot.left<0)replay_test_quit=true;else action="accept";}
+                    }else if(playing){ // (what challenge_bridge_check's sweep does, at a player's pace)
+                        const auto* activity=bridge.runtime().activity(running->id);const std::string kind=activity?activity->graph.name:std::string{};
+                        const bool contest=kind=="contest_shared",timed=contest&&bridge.contest_run_type()>=3;
+                        if(kind=="race_shared"||timed){
+                            if(pilot.due(timed?20.:4.,1.)){
+                                if(pilot.route.empty()){
+                                    if(timed){for(const auto& volume:running->volumes)if(volume.supported)pilot.route.push_back(volume.center);}
+                                    else for(const auto* list:{"Gates","SplitTimeTriggers"})for(const auto& leg:bridge.race_points(list))pilot.route.insert(pilot.route.end(),leg.begin(),leg.end());}
+                                if(pilot.place<pilot.route.size()){const auto& p=pilot.route[pilot.place++];location_teleport({1,0,0,0,0,1,0,0,0,0,1,0,p[0],p[1],p[2],1},true);}}
+                            if(contest&&pilot.turns()%4==1)bridge.test_sequence(60000.f);
+                        }else if(contest){if(pilot.due(4.,4.))bridge.test_sequence(60000.f);}
+                        else if(pilot.due(3.,1.5)){
+                            if(kind.starts_with("1up")||kind.find("accumulation")!=std::string::npos||running->family.find("own_the_lots")!=std::string::npos)bridge.test_sequence(20000.f);
+                            action="force_complete";}
+                    }else if(!running&&pilot.step()=="free"&&pilot.due(2.,8.)){
+                        std::string next;
+                        for(const auto& id:pilot.wanted)if(next.empty()&&!pilot.played.contains(id))next=id;
+                        if(pilot.wanted.empty())for(const auto& id:retail_career->snapshot().available)if(const auto* m=mission_host->catalog_mission(id);m&&!pilot.played.contains(id)&&!retail_career->completed(id)
+                            &&viewer::host::MissionHost::graph_startable(*m)&&(m->start||mission_host->is_anywhere(id))&&(next.empty()||(viewer::host::MissionHost::iequals(m->district,mission_host->active_district())
+                            &&!viewer::host::MissionHost::iequals(mission_host->catalog_mission(next)->district,mission_host->active_district()))))next=id; // (one of this district first)
+                        if(next.empty()||--pilot.left<0)replay_test_quit=true;
+                        else{pilot.played.insert(next);std::cout<<"STORY_PILOT signs up for "<<next<<std::endl;
+                            menu->mission_map_model().signup_request=true;menu->mission_map_model().teleport_request=next;}
+                    }
+                }
+#endif
                 bool end_screen_input_consumed=false;
                 // Deterministic frontend smoke inputs; normal pad/key routes stay above/below.
                 if(menu){
