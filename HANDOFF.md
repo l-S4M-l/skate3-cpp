@@ -9,7 +9,9 @@ WALK-IN TELEPORTERS: THE RIGHT ARRIVAL SPOT, THE WHOLE BODY, NO PAUSE MENU AFTER
   the pause menu open. `show_park_popup` notes that nothing was up and closes back to play (`pop_to_world`), as the game's own popups do.
 - Checked: Release build 0 warnings, ctest 254 / 254 (`race_routes_finish`: the School's four lead back to the top; `freeskate_options_authored_ui`: a
   question in play on the game's real movies, answered and left with B; `mission_map_catalog`: a box his feet do not reach).
-- NOT checked: in a running game (the Community Edition's same code was, hidden).
+- Checked in the running game too (hidden, pictures looked at): the School's first "Back to the top" and the Mega Compound's first teleporter, each
+  with its question answered Yes: he stands on the exit's spot and plays on.
+- NOT checked: with a pad by hand.
 
 MY PARKS LOCKED THE GAME AFTER A QUESTION (2026-12-24, branch `popup-over-menus` on top of main 6ed73f19, with the Community Edition's
   `reel-replays`, where a player got stuck in skate.Reel; merged into cpp main, not pushed, in no playtest or release)
