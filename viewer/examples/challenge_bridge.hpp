@@ -2068,6 +2068,7 @@ private:
         show_race();
         tick_pro_run();
         tick_contest_ai();
+        runtime_.timers_held = !nis_queue_.empty(); // (an Own the Lot's game goes on to its start and waits there for the scenes of its lot)
         runtime_.update();
         watch_contest_round();
         if (state_logged_ != activity_->graph.current) {

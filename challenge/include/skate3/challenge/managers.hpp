@@ -43,6 +43,12 @@ public:
     virtual bool finished(std::string_view) { return true; }
 };
 
+// The name under which Discovery keeps that the scenes of a challenge's first sign-up were shown: its own; the career's first two contests
+// share one (8255CAA8).
+inline std::string_view signup_intro_name(std::string_view challenge) {
+    return challenge == "street_univ_01" || challenge == "vert_univ_01" ? "contest_intro" : challenge;
+}
+
 // Flow.eObjectiveStatus
 enum class ObjectiveState : int { disabled = 1, enabled = 2, active = 4, complete = 8, failed = 16 };
 

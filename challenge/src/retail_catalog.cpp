@@ -1665,6 +1665,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         const auto heats = listed("RaceHeats");
         for (const auto& heat : heats) if (heat) add(named(model.cdb->field(heat, "NISOutroDefinition")));
         if (const auto outro = local_field(attrib_hash64("OutroNIS")); outro && heats.empty()) add(named(outro.value));
+        for (const auto& event : events(model.field(g, 0x96A46E5F831631C6ull, scope))) if (event.type == 5) m.signup_scenes.push_back(event.arg1);
     }
     // ==== career story ==== the challenge's own VisualIndicators (a race's chevrons along its line: race_shared setup_heat adds
     // self.VisualIndicators[i] to its group, the graph's `self` field being the local data's, else the global data's)

@@ -326,6 +326,7 @@ int main(int argc, char** argv) try {
                           << (m.redo_props_on_restart ? "\tagain on a restart" : "") << '\n';
             for (const auto& s : m.world_scripts) std::cout << m.id << "\tscript " << s.id << '\t' << s.commands.size() << " commands, " << s.splines.size() << " splines\n";
             for (const auto& s : m.scenes) std::cout << m.id << "\tscene " << s << '\n';
+            for (const auto& s : m.signup_scenes) std::cout << m.id << "\tfirst sign-up " << s << '\n';
         }
         const auto* lesson = catalog.find("tut_skpk_02");
         if (!lesson) return 1;
@@ -456,6 +457,37 @@ int main(int argc, char** argv) try {
                           lizard = "ID_COMMON_LIZARDKING";
         const bool sides = versus && names(true) == std::vector{lizard, cole, busenitz, kalis, koston} && names(false) == std::vector{koston, busenitz, cole, reynolds, lizard};
         std::cout << "GOOFY VS REGULAR's skaters: " << (sides ? "ok" : "WRONG") << std::endl;
+        // The scenes of a first sign-up: the career's first two contests share one, an Own the Lot's come with its first game, which waits for
+        // them at its start; no second time.
+        std::map<std::string, int, std::less<>> seen;
+        bool waited = true;
+        const auto introduced = [&](const missions::Mission* m) {
+            std::vector<std::string> shown;
+            if (!m) return shown;
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            bridge.presents_nis = true;
+            bridge.managers().discovery = seen;
+            host.restart(m->id);
+            for (int frame = 0, left = 0; frame < 900; ++frame) {
+                bridge.advance(1.f / 60.f);
+                if (bridge.take_player_move()) bridge.player_arrived();
+                if (left > 0 && --left == 0) bridge.nis_finished();
+                waited = waited && (left == 0 || (bridge.state() != "setup_challenge" && bridge.state() != "wait_for_load" && bridge.state() != "countdown"));
+                if (left > 0) continue;
+                if (const auto nis = bridge.take_nis_request()) { shown.push_back(nis->scene); left = 200; }
+            }
+            seen = bridge.managers().discovery;
+            return shown;
+        };
+        const auto lot_game = std::find_if(catalog.missions.begin(), catalog.missions.end(), [](const auto& m) { return m.lot_parent_key == assets::attrib_hash64("otl_univ_01"); });
+        const auto first_contest = introduced(catalog.find("street_univ_01")), second_contest = introduced(catalog.find("vert_univ_01"));
+        const auto* game = lot_game == catalog.missions.end() ? nullptr : &*lot_game;
+        const auto first_game = introduced(game), second_game = introduced(game);
+        const std::string series = "07_Street_Tranny_Series";
+        const bool first_signups = std::count(first_contest.begin(), first_contest.end(), series) == 1 && std::count(second_contest.begin(), second_contest.end(), series) == 0 && waited &&
+                                   first_game == std::vector<std::string>{"05_Meet_OTL_Ambassador", "otl_univ_01_intro"} && second_game.empty();
+        std::cout << "SCENES of a first sign-up: " << (first_signups ? "ok" : waited ? "WRONG" : "WRONG (the game does not wait)") << std::endl;
         // The Challenge Map: its lists in the original's order, the team challenges on top with an empty line under them, the rows in their groups
         // and by name.
         assets::ChallengeMapModel map;
@@ -487,7 +519,7 @@ int main(int argc, char** argv) try {
                     std::cout << '\n';
                 }
         std::cout << "CHALLENGE MAP's lists: " << (ordered && grouped ? "ok" : ordered ? "WRONG (their rows)" : "WRONG (their order)") << std::endl;
-        return ok && queue && scenes && grain && call && goals && replays && lines_said && ups && sides && ordered && grouped ? 0 : 1;
+        return ok && queue && scenes && grain && call && goals && replays && lines_said && ups && sides && first_signups && ordered && grouped ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

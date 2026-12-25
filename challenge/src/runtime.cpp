@@ -626,7 +626,7 @@ void Runtime::update() { // sub_82BD0E98 (manager update) then the queue-6 dispa
         pending_restart_ = false;
         if (!restart_no_message_) deliver(main_->graph, Message{kMsgRestartChallenge, {}}); // synchronous, current state + global
     }
-    update_timers();
+    if (!timers_held) update_timers();
     dispatch();
 }
 

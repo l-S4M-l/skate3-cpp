@@ -2209,3 +2209,24 @@ with a career that never was), `--rewards` (every challenge's payments against i
   online feed), Progression.HideScreen / UnhideScreen (0x82838628: the fader held black around the billboard cutscenes),
   Discovery.SetDiscoveryStatus (only dwgh_starting_stategraph, which nothing starts). The brand tiers are kept and saved; the
   world's billboards by tier are not drawn.
+
+## 61. The scenes of a first sign-up (2026-12-24): the Own the Lot ambassador, the contest series, every lot's own
+
+`challenge_global_data` field 96A46E5F831631C6 is a list of presentation events (all of type 5, a cutscene) that belong to the first
+sign-up of a challenge. RECOVERED:
+
+* ChallengePresentation.ActivityHasSignupPresentationEvents(self) 82856F70 -> 8255CAA8: the list is not empty and Discovery does not have
+  the challenge's name as SeenIntro (2). street_univ_01 and vert_univ_01 share ONE name, "contest_intro" (its hash C816E7143CB9F8E3 stands
+  in the code beside the two challenges' own), so whichever is played first shows the scene.
+* AddSignupPresentationEventsToGroup(self, group) 82856FE0 -> 8255CB68: the events go into the group, the name is set to SeenIntro. The
+  career's save keeps it with the spots' (cChallengeDiscoveryManager).
+* Who asks: contest_shared setup_code (single player; before the contest's own introduction, nis_overview waits for the group) and
+  freeskate_ol* show_nis, for the PARENT lot: the lot's first game shows them and goes on at once. In TU3 the cutscene has the game
+  paused, so that game's one second at the start does not count down before the scene is over.
+* Data: street_univ_01, vert_univ_01 "07_Street_Tranny_Series" (Cuz, Seb, two skaters, 29.5 s); otl_univ_01 "05_Meet_OTL_Ambassador"
+  (42.2 s), then "otl_univ_01_intro"; every other lot a flight over it with its own name (otl_mmcp_01 "maloof_otl", otl_bbx_01
+  "blackbox_otl"); a lot without one inherits "dom_intro" from own_the_lots. DLC contests and lots have theirs too.
+
+Port: `Managers` binds both natives (they were always answered "no", so none of these scenes was ever shown), `Mission::signup_scenes`
+lets the district load the cast while a scene is still due, and `Runtime::timers_held` stops the graphs' timers under every cutscene of a
+challenge, as TU3 does. HOST: in a career saved before this, a finished lot or first contest counts as shown.

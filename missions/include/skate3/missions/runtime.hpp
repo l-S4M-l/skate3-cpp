@@ -175,6 +175,7 @@ struct Mission {
     // The cutscenes with characters it can start, by scene name (run-time catalogue only): the ones of its introduction (a pro's own
     // challenge) and the celebration of its win. The district loads their characters.
     std::vector<std::string> scenes;
+    std::vector<std::string> signup_scenes; // the cutscenes of its first sign-up (96A46E5F831631C6), shown once in a career; run-time catalogue only
     // ==== contests ==== a contest with people in its stands (run-time catalogue only): the livingworld_categorygroups record they come from; 0 none.
     std::uint64_t crowd_people{};
     std::uint32_t flow_type{0}, flow_count{1};

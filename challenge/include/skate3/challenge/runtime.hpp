@@ -190,6 +190,7 @@ public:
 
     // ---- timers (Lua module ChallengeTimer, 0x82327808) ---------------------------------------------------------
     const std::map<int, Timer>& timers() const { return timers_; }
+    bool timers_held{}; // a cutscene has the game paused: cChallengeTimerManager::Update 82D57960 does not run (the messages do)
 
     // ---- data providers --------------------------------------------------------------------------------------------
     // Pushes `value` (an attribute of `owner`) as TU3's cLuaAttributes::PushAttributeValue does; `element` >= 0 selects an

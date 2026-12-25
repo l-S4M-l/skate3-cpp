@@ -3775,8 +3775,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 return 0x27;};
             if(retail_career)challenge_bridge->completion_type=[](std::string_view id){ // ChallengeStatus level 0 Owned / 1 Killed -> EActivityCompletionType 1 / 2
                 const int level=retail_career->progression().status(assets::attrib_hash64(id));return level==0?1:level==1?2:0;};
-            if(retail_career){ // Own the Spot: which spots' cutscenes this career has seen
-                for(const auto& m:retail_challenges->catalog.missions)if(const int status=m.spot_trigger_volume_id?retail_career->discovery_status(m.id):0)challenge_bridge->managers().discovery[m.id]=status;
+            if(retail_career){ // which spots' cutscenes, and which first sign-ups' scenes, this career has seen
+                for(const auto& m:retail_challenges->catalog.missions)if(m.spot_trigger_volume_id||!m.signup_scenes.empty()){
+                    const std::string name(challenge::signup_intro_name(m.id));auto& status=challenge_bridge->managers().discovery[name];
+                    status=(std::max)({status,retail_career->discovery_status(name),retail_career->discovery_status(m.id)});}
                 challenge_bridge->set_discovery_status=[](std::string_view id,int status){retail_career->discover(id,status);};}
         }
         // ==== career story ==== the character AI skater `id` of a challenge is drawn as: the competitor's own, or a teammate's (the
@@ -3896,8 +3898,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(!retail_career->completed(challenge)&&std::find(scenes.begin(),scenes.end(),scene)==scenes.end())scenes.push_back(scene);
             {std::string district=options.map.stem().string();for(auto& c:district)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
              if(district=="skateschool"&&std::find(scenes.begin(),scenes.end(),"06_Coach_Frank_Intro")==scenes.end())scenes.push_back("06_Coach_Frank_Intro");}
-            if(retail_challenges)for(const auto& m:retail_challenges->catalog.missions)if(viewer::host::MissionHost::iequals(m.district,npc_district))
-                for(const auto& scene:m.scenes)if(std::find(scenes.begin(),scenes.end(),scene)==scenes.end())scenes.push_back(scene);
+            if(retail_challenges)for(const auto& m:retail_challenges->catalog.missions)if(viewer::host::MissionHost::iequals(m.district,npc_district)){
+                auto shows=m.scenes; // ... and those of a first sign-up it still has to show
+                if(challenge_bridge&&challenge_bridge->managers().discovery[std::string(challenge::signup_intro_name(m.id))]!=2)shows.insert(shows.end(),m.signup_scenes.begin(),m.signup_scenes.end());
+                for(const auto& scene:shows)if(std::find(scenes.begin(),scenes.end(),scene)==scenes.end())scenes.push_back(scene);}
             std::map<std::string,std::size_t> instances,boards;std::size_t built=0,board_models=0,peds=0;
             std::map<std::string,std::array<int,4>> census; // scene -> {cast entries, placed characters, boards, not placed}
             const auto upper_of=[](std::string text){for(auto& c:text)c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));return text;};

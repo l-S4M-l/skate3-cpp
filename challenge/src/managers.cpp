@@ -1290,8 +1290,37 @@ void Managers::bind_misc() {
     for (const char* name : {"LoadLargeCrowd", "UnloadLargeCrowd"}) forward("Crowd", name);
     forward("ChallengeStatus", "ActivateChallenge");
     forward("Trigger", "ResetTriggerVolumeState");
-    ask("ChallengePresentation", "ActivityHasSignupPresentationEvents", false);
-    forward("ChallengePresentation", "AddSignupPresentationEventsToGroup");
+    // The scenes of a challenge's FIRST sign-up (global data 96A46E5F831631C6: the career's first contest, every Own the Lot):
+    // ActivityHasSignupPresentationEvents(self) 0x82856F70 (8255CAA8) until Discovery has them as SeenIntro (2);
+    // AddSignupPresentationEventsToGroup(self, group) 0x82856FE0 (8255CB68) puts them into the group and marks them seen.
+    const auto signup_scenes = [this](const Activity* activity, assets::ChallengeDb::Ref& owner) -> const assets::AttribValue* {
+        if (!activity || !activity->records.global_data) return nullptr;
+        const auto* events = runtime_.db().field(activity->records.global_data, std::uint64_t{0x96A46E5F831631C6ull}, &owner);
+        return events && events->array && !events->array->items.empty() ? events : nullptr;
+    };
+    runtime_.bind("ChallengePresentation", "ActivityHasSignupPresentationEvents", [this, signup_scenes](Call& call) {
+        assets::ChallengeDb::Ref owner;
+        const auto* activity = call.activity(1);
+        if (!signup_scenes(activity, owner)) return call.push(false);
+        const auto known = discovery.find(signup_intro_name(activity->id));
+        return call.push(known == discovery.end() || known->second != 2);
+    });
+    runtime_.bind("ChallengePresentation", "AddSignupPresentationEventsToGroup", [this, signup_scenes](Call& call) {
+        assets::ChallengeDb::Ref owner;
+        auto* activity = call.activity(1);
+        auto* group = handle(call.pointer(2), kPresentation);
+        const auto* events = signup_scenes(activity, owner);
+        if (!group || !events) return 0;
+        for (std::size_t i = 0; i < events->array->items.size() && group->events.size() < 16; ++i) {
+            runtime_.push_attribute(owner, *events, static_cast<int>(i)); // (a pointer to the event, as the scripts pass those of an introduction)
+            group->events.push_back(lua_touserdata(call.lua(), -1));
+            lua_pop(call.lua(), 1);
+        }
+        const std::string name(signup_intro_name(activity->id));
+        discovery[name] = 2;
+        host().request(Request{"Discovery.SetDiscoveryStatus", {name, 2.f}, {}, activity});
+        return 0;
+    });
     // Localize.ConvertText(key, ...) -> the localised, formatted string (the game's string tables); without them: the key.
     for (const char* name : {"ConvertText", "ConvertTextNoHash"}) {
         const auto full = std::string("Localize.") + name;
