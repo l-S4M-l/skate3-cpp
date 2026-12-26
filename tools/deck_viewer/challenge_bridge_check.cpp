@@ -523,6 +523,40 @@ int main(int argc, char** argv) try {
                          up_at("film_univ_01", [](auto& host) { host.restart("film_univ_01"); }) == std::tuple{false, false, std::string("film_univ_01")} &&
                          up_at("film_univ_01", [](auto& host) { host.set_signup_allowed(false); }) == std::tuple{false, false, std::string()};
         std::cout << "SIGNING UP: " << (lines_said && ups ? "ok" : lines_said ? "WRONG (D-pad up)" : "WRONG (the lines)") << std::endl;
+        // An Own the Lot's sign: the list of its games by kind; A brings a game's own poster, B the list again, and A on the poster starts the game.
+        bool chosen = false;
+        if (const auto* lot = catalog.find("otl_univ_01")) {
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, "", lot->district, true, false);
+            viewer::host::MissionHost::RetailCareer career;
+            career.available = career.discovered = [](std::string_view) { return true; };
+            career.completed = [](std::string_view id) { return id == "otl_univ_01_gap_01"; };
+            host.set_retail_career(std::move(career));
+            host.set_graph_flow(true);
+            host.map_signup(lot->id);
+            assets::MissionEntryModel poster;
+            const auto press = [&](WORD button) {
+                host.input(button, false, false, false);
+                host.input(0, false, false, false);
+                host.fill(poster);
+            };
+            const auto called = [&](const char* game) { return catalog.find(game)->title; };
+            const std::vector<std::pair<std::string, int>> all{{"ID_CHALLENGE_TYPE_ACCUMULATION", 2}, {'#' + called("otl_univ_01_accu_02"), 0}, {"ID_CHALLENGE_TYPE_GAP", 2}, {'#' + called("otl_univ_01_gap_01"), 1},
+                                                               {"ID_CHALLENGE_TYPE_TAG", 2}, {'#' + called("otl_univ_01_tag_01"), 0}, {'#' + called("otl_univ_01_tag_02"), 0}, {"ID_OTL_OFFLINE_SIMULPLAY", 2},
+                                                               {'#' + called("otl_univ_01_simul_01"), 0}, {"ID_CHALLENGE_TYPE_GROUPTRICKLIST", 2}, {'#' + called("otl_univ_01_trick_01"), 0}};
+            press(0);
+            const bool listed_all = poster.title == lot->title && poster.lot_games == all;
+            host.lot_row = 6;
+            press(XINPUT_GAMEPAD_A);
+            const bool shown_one = host.modal() && poster.title == called("otl_univ_01_tag_02") && poster.lot_games.empty();
+            press(XINPUT_GAMEPAD_B);
+            const bool back = host.modal() && poster.title == lot->title && poster.lot_games == all;
+            host.lot_row = 6;
+            press(XINPUT_GAMEPAD_A);
+            press(XINPUT_GAMEPAD_A);
+            chosen = listed_all && shown_one && back && !host.modal() && host.active_mission() && host.active_mission()->id == "otl_univ_01_tag_02";
+            if (!chosen) std::cout << "GAMES list " << listed_all << ", a poster " << shown_one << ", back " << back << ", started " << (host.active_mission() ? host.active_mission()->id : "-") << '\n';
+        }
+        std::cout << "GAMES of an Own the Lot: " << (chosen ? "ok" : "WRONG") << std::endl;
         // Goofy vs Regular: two pros of the player's own stance beside them, the three of the other one against them; by their proper names.
         const auto* versus = catalog.find("street_indu_03");
         const auto names = [&](bool regular) {
@@ -1126,7 +1160,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return paged && scored && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

@@ -13354,7 +13354,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(menu->reward_summary_active())return "rewards";
                         if(menu->milestone_unlock_active())return "milestone";
                         if(menu->teammate_unlock_active())return "teammate "+std::to_string(menu->teammate_index());
-                        if(mission_host->modal())return "poster "+mission_host->definition().id;
+                        if(mission_host->modal())return "poster "+mission_host->definition().id+(mission_host->lot_game()?' '+mission_host->lot_game()->id:std::string{});
                         if(running)return "run "+running->id+' '+bridge.state()+(bridge.pinned(0)&&!bridge.hold().pinned?" held":""); // (held: before a round, and at its end)
                         return map_tutorial_wait?"map tutorial":retail_career->tail_pending()||retail_career->progression().busy()||graph_continue_frames>0||deferred_signup||mission_host->pending_auto_signup()?"tail":"free";};
                     if(const auto picture=pilot.follow(on_show(),frame_seconds,scene?2.5:playing?1.2:1.6))viewer.request_screenshot(*picture);
@@ -13368,7 +13368,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     else if(mission_host->modal()){
                         if(pilot.due(2.4,3.)){
                             const bool counted=!pilot.played.insert(mission_host->definition().id).second;
-                            if(!counted&&--pilot.left<0)replay_test_quit=true;else action="accept";}
+                            const auto* game=mission_host->lot_choice(); // (a lot's list: down to the next one to do)
+                            if(!counted&&--pilot.left<0)replay_test_quit=true;else action=game&&game!=mission_host->next_lot_activity(mission_host->definition())?"down":"accept";}
                     }else if(playing){ // (what challenge_bridge_check's sweep does, at a player's pace)
                         const auto* activity=bridge.runtime().activity(running->id);const std::string kind=activity?activity->graph.name:std::string{};
                         const bool contest=kind=="contest_shared",timed=contest&&bridge.contest_run_type()>=3;
@@ -13962,11 +13963,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const std::string team_poster=confirming&&poster.pick_teammates?mission_host->definition().id:std::string{};
                     if(team_poster!=team_pick_id){team_pick_id=team_poster;team_picking=false;team_row=0;if(!team_poster.empty())team_choice_id.clear();} // (8256D4F0: every poster starts anew)
                     const WORD pick_pad=pad_state.Gamepad.wButtons;const auto pressed=[&](WORD bit){return (pick_pad&bit)&&!(team_pick_buttons&bit);};
-                    team_pick_key=0;
+                    team_pick_key=action=="up"||action=="down"?menu->apt_key(action=="up"?"AptUp":"AptDown"):0u; // (a script's; the pad's come in PauseMenuHost::frame)
+                    if(confirming&&poster.lot_row>0)mission_host->lot_row=static_cast<std::size_t>(poster.lot_row); // (an Own the Lot's list)
                     if(!team_poster.empty()&&!end_screen_input_consumed&&!menu->active()){
                         const bool a=pressed(XINPUT_GAMEPAD_A)||action=="accept",b=pressed(XINPUT_GAMEPAD_B)||action=="decline";
-                        const bool up=pressed(XINPUT_GAMEPAD_DPAD_UP)||action=="up",down=pressed(XINPUT_GAMEPAD_DPAD_DOWN)||action=="down";
-                        if(up||down)team_pick_key=menu->apt_key(up?"AptUp":"AptDown");
                         if(team_picking){
                             team_picks=poster.picks;chooser_input=true;
                             if(team_picks.size()>=static_cast<std::size_t>(poster.teammate_slots)){
@@ -13990,18 +13990,19 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 {bool chased=false;if(lw_system){std::vector<lw::System::ChaseArrow> angry;lw_system->chase_arrows(angry);for(const auto& who:angry)chased=chased||who.state==2;}
                  mission_host->set_signup_allowed(!chased&&state!=PS::WipeoutGround&&state!=PS::Teleporting);}
-                const auto* poster_of=poster_up?&mission_host->definition():nullptr;const auto accepts_before=mission_host->accepts();
+                const auto* poster_of=poster_up?&mission_host->definition():nullptr;const auto* lot_game=mission_host->lot_game();const auto accepts_before=mission_host->accepts();
                 if(const auto chosen=std::exchange(signup_chosen,{});!chosen.empty())mission_host->select_signup(chosen);
 #endif
                 mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),not_for_it?std::string_view{}:std::string_view(signup_action),not_for_it);
                 if(menu&&poster_up&&!mission_host->modal())menu->queue_fe_sound(mission_host->active_mission()?0x7A4DDB99u:0x9FD64A5Eu); // 825ED410: accepted, declined
 #if defined(SKATE3_HAS_CHALLENGE)
+                if(menu&&poster_up&&mission_host->modal()&&mission_host->lot_game()!=lot_game)menu->queue_fe_sound(mission_host->lot_game()?0xEA167A71u:0x4CC8B818u); // (from a lot's list to a game, and back)
                 // ==== career story ==== what a sign-up says (ChallengeAudioManager 82D54738, 82D54860, 82D54900): a sound as it begins; the poster's own
                 // sound and line once the game has faded in behind it (825ED368: half a second in the black, half a second of fade, six ticks);
                 // A or B stops every voice and has its own line.
                 const auto say_line=[&](const missions::Mission::SpokenLine& line){if(challenge_bridge&&line.character!=104&&line.id)challenge_bridge->say(line.character,line.id);};
                 const bool started=mission_host->accepts()!=accepts_before;
-                if(poster_of&&!mission_host->modal()){challenge_speech.reset();spch_voices={};say_line(started?poster_of->accept_line:poster_of->decline_line);}
+                if(poster_of&&!mission_host->modal()){challenge_speech.reset();spch_voices={};say_line(started?mission_host->definition().accept_line:poster_of->decline_line);} // (a lot's game has its own)
                 if(menu&&(mission_host->modal()?poster_seconds<0.:started&&!poster_of))menu->queue_fe_record("challenge_signup");
                 if(!mission_host->modal())poster_seconds=-1.;
                 else{
@@ -14069,12 +14070,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 // ==== career story ==== the poster of a team challenge: its teammates (mission_entry.hpp)
                 if(menu)if(auto& poster=menu->mission_entry_model();poster.view==assets::MissionEntryModel::View::confirmation){
+                    poster.pick_key=team_pick_key;
                     const auto& entry_id=mission_host->definition().id;
                     if(const auto needs=team_needs(entry_id);needs.slots>0){
                         poster.team_challenge=true;poster.teammate_slots=needs.slots;poster.teammates=menu->teammate_names();
                         const bool enough=poster.teammates.size()>=static_cast<std::size_t>(needs.slots);
                         poster.can_accept=poster.can_accept&&enough;poster.pick_teammates=enough&&needs.pick;
-                        poster.picking=team_picking;poster.picks=team_picking?team_picks:team_choice_id==entry_id?team_choice:std::vector<int>{};poster.pick_key=team_pick_key;
+                        poster.picking=team_picking;poster.picks=team_picking?team_picks:team_choice_id==entry_id?team_choice:std::vector<int>{};
                         if(enough&&!needs.pick)poster.teammates=side_names(entry_id);
                         if(const auto* team=menu->team_screen())poster.team_name=team->team_name();}}
 #endif

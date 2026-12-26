@@ -200,9 +200,10 @@ struct Mission {
     std::uint32_t flow_type{0}, flow_count{1};
     // ==== career story ==== Own the Lot (run-time catalogue only, not serialized): a lot's OnlineFreeSkateActivities (the keys of
     // its activities' `challenges` records, the hash of their ids, in the lot's order) and an activity's parent lot (global
-    // field 9233A3E52805D3FC).
+    // field 9233A3E52805D3FC) and kind (85D6B2C6AE61DD8B: 0 accumulation, 1 gaps, 2 tag, 3 solo shot, 4 survival, 5 trick list).
     std::vector<std::uint64_t> lot_activity_keys;
     std::uint64_t lot_parent_key{};
+    std::uint32_t lot_activity_kind{};
     // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups, demos),
     // not an ObjectivesOwned group: only the retail graph can run such a challenge.
     bool graph_group{};

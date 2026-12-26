@@ -37,8 +37,8 @@ int main(){try{
     std::vector<render::UiVertex> vertices;std::vector<render::UiBatch> batches;screen->render(vertices,batches);check(vertices.size()>100&&!batches.empty(),"Original poster geometry empty");
     model.view=assets::MissionEntryModel::View::nearby;tick();check(contains(u"Mission Entry Test"),"Decline did not return to signup prompt");
     model.view=assets::MissionEntryModel::View::confirmation;tick();check(contains(u"Second objective test"),"Reopening poster lost data");
+    const auto key=[&](std::string_view name){model.pick_key=resources->apt_key(name);screen->update(1./60.);model.pick_key=0;tick();};
     { // ==== career story ==== a team challenge's poster: its menu, and the teammate chooser it opens
-        const auto key=[&](std::string_view name){model.pick_key=resources->apt_key(name);screen->update(1./60.);model.pick_key=0;tick();};
         model.team_challenge=model.pick_teammates=true;model.teammate_slots=2;model.team_name="Test Team";model.teammates={"Zed One","Zed Two","Zed Three"};
         model.view=assets::MissionEntryModel::View::nearby;tick();model.view=assets::MissionEntryModel::View::confirmation;tick();
         check(contains(u"Zed One")&&contains(u"Zed Two")&&!contains(u"Zed Three"),"The poster does not name the first two teammates");
@@ -49,6 +49,19 @@ int main(){try{
         model.picks={2,0};model.picking=false;tick();check(contains(u"Zed Three")&&contains(u"Zed One")&&!contains(u"Zed Two"),"The poster does not name the chosen teammates");
         key("AptPrevious");check(model.menu_option==0,"The menu is not on Start Challenge after the choice");
         model.team_challenge=model.pick_teammates=false;model.teammate_slots=0;model.teammates.clear();model.picks.clear();
+    }
+    { // ==== career story ==== an Own the Lot's sign: the list of its games, the poster of the one picked, the list again
+        const decltype(model.lot_games) games{{"ID_CHALLENGE_TYPE_ACCUMULATION",2},{"#Game One",1},{"ID_CHALLENGE_TYPE_GROUPTRICKLIST",2},{"#Game Two",0}};
+        model.lot_games=games;model.view=assets::MissionEntryModel::View::nearby;tick();model.view=assets::MissionEntryModel::View::confirmation;tick();
+        check(contains(u"Accumulation")&&contains(u"Game One")&&contains(u"Trick List")&&contains(u"Game Two")&&!contains(u"First objective test"),"The lot's list does not show its games");
+        check(model.lot_row==1,"The list does not begin on its first game");
+        key("AptDown");check(model.lot_row==3,"Down does not go past the heading");
+        key("AptDown");check(model.lot_row==3,"The list goes on after its last game");
+        key("AptUp");check(model.lot_row==1,"Up does not go back past the heading");
+        key("AptUp");check(model.lot_row==1,"The list stands on a heading");
+        model.lot_games.clear();tick();check(contains(u"First objective test")&&!contains(u"Game One"),"The picked game has no poster of its own");
+        model.lot_games=games;tick();check(contains(u"Game One")&&!contains(u"First objective test")&&model.lot_row==1,"The list does not come back");
+        model.lot_games.clear();
     }
     model.view=assets::MissionEntryModel::View::hidden;tick();vertices.clear();batches.clear();screen->render(vertices,batches);check(vertices.empty(),"Accepted poster did not finish its authored outro");
     auto& map_model=resources->mission_map_model();assets::ChallengeMapModel::Item row;row.text=u"First map mission";row.mission_id="first";row.can_sign_up=true;row.description=u"Map description test";row.objectives={u"Map objective test"};map_model.items.push_back(row);

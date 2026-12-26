@@ -1301,6 +1301,11 @@ public:
         }
         const auto pressed=[&](WORD b){return (buttons&b)!=0&&(previous_buttons&b)==0;};
         const auto directions=fe_directions(buttons,dt);
+        // The sign-up page (FE state 27) takes the D-pad and the stick as every page does; HOST: not the D-pad up that opened it.
+        if(entry_model.view!=assets::MissionEntryModel::View::confirmation)poster_input_=false;
+        else if((buttons&(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN))==0)poster_input_=true;
+        if(poster_input_&&!entry_model.pick_key)
+            for(const auto d:directions)if(d==FeInput::up||d==FeInput::down)entry_model.pick_key=apt_key(d==FeInput::up?"AptUp":"AptDown");
         const bool tu3_editor=park_editor_on_top(); // FE state 53 or 55 (world spawner)
         const bool editor_overlay=park_editor_under_overlay(); // its quick menu (state 54) or a popup is up: Start is not a pause
         if(new_career_&&boot_black_&&new_career().running()){ // ==== career story ==== a new career's pages have the pad
@@ -2710,7 +2715,7 @@ private:
                   << movie_cache.size() << " textures=" << pause_textures.size() << (challenge_map?" challenge map ready":"") << "\n";
     }
 
-    assets::MissionEntryModel entry_model;
+    assets::MissionEntryModel entry_model;bool poster_input_=false;
     std::shared_ptr<assets::AptLocalization> pause_localization;
     std::vector<assets::SkateTexture> pause_textures;
     std::map<std::string,assets::AptFontBinding> pause_fonts;

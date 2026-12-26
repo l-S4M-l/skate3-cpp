@@ -325,9 +325,8 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   `ID_CHALLENGE_OTL_ACTIVITY_PROGRESS` n / count, the More Activities option) and `Trick.GetCompletedSequenceScore(0)` /
   `GetCompletedSequenceGrindDistance(0)` while handling the objective message of a completed sequence (accumulation,
   simultaneous trick): the bridge answers from the career and from the player's last sequence.
-* INFERRED (TU3's activity list UI is not traced): the lot's sign-up starts its next not-completed activity (the first when
-  all are done). The end screen's More Activities (option 18, 825F13F8) is the Continue path plus
-  `SignUp.SetAutoSignUp(<lot>)`: the lot's sign-up opens again.
+* The lot's sign is the list of its activities, the player picks one: section 58. The end screen's More Activities (option 18, 825F13F8) is the
+  Continue path plus `SignUp.SetAutoSignUp(<lot>)`: the list opens again.
 * RECOVERED from the packs: a DLC record's parent template is in one of its pack's own vaults
   (`data/db/dlc_mmcn_local_data_framework`, `data/db/dlc_dwgh_local_data_framework`,
   `data/db/challenge_local_data/dlc_play_freeskate_activities_*`, the packs' banks). `ChallengeDb::parent` searched only the
@@ -2169,6 +2168,14 @@ refused; 4 a prop to grab. Port: `MissionEntryModel::prompt`. The park's own tel
 is hom_indu_04 / hom_indu_05 (the same place) and film_indu_02 / photo_indu_02, and the edges of a few more zones.
 
 **A walk-in teleport** asks "Are you sure?" under its title (stategraph `teleport`, state wait_for_confirmation; No is the first row).
+
+**An Own the Lot's sign** (type 52, 825EE270) is a list of its games: the poster's state 10. 825EED48 sorts the lot's `OnlineFreeSkateActivities` by
+kind (global data 85D6B2C6AE61DD8B; the lot's own order within one kind) and puts a heading in front of each: Accumulation, Gap Challenge, Tag the
+Spots, Solo Shot, Survival, Trick List (825EE3E0, table 8302CAB8). A game that is owned has the "owned" icon; the menu always begins on the first
+game, done or not. A (825ED410) brings the game's own poster with its goals and rewards (state 20), B there goes back to the list, and A there
+starts it: the lot's sign-up is given up for the game's (825EE188, 82D52B60). B in the list declines, with the lot's own line. Port:
+`MissionHost::lot_rows`, `lot_choice`, `MissionEntryModel::lot_games`. HOST: `accept_selected` without a pick (the headless checks) and `restart` of a lot
+take its next game to do. The page's menus take the D-pad and the left stick with their repeat, as every front-end page (input.cfg).
 
 **What is heard** (`ChallengeAudioManager`, table 82327C6C). D-pad up 82D54738: the `fe` record `challenge_signup`. On the poster, when the
 FadeIn behind it is over (825ED368, about 1.1 s; so not for the types that are not moved): `challenge_screen_amb` and the global record's line

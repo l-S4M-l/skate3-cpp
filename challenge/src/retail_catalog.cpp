@@ -2036,6 +2036,8 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.lot_activity_keys = ref_keys(model.field(g, attrib_hash64("OnlineFreeSkateActivities"), scope));
     if (const auto parent = model.field(g, std::uint64_t{0x9233A3E52805D3FCull}, scope); parent && !parent.value->array)
         m.lot_parent_key = ref_key(*parent.value, parent.value->raw);
+    if (const auto kind = model.field(g, std::uint64_t{0x85D6B2C6AE61DD8Bull}, scope); kind && !kind.value->array && kind.value->raw.size() >= 4)
+        m.lot_activity_kind = std::min(be32(kind.value->raw, 0), 5u);
     m.owned_point_requirement = owned_groups.empty() ? 0u : owned_groups.front().points;
     for (const auto& group : killed_it_groups) m.killed_it_groups.push_back({group.members, group.points});
     m.poster_goals = number_of(model.field(g, 0x858D73CD6085C8ECull, scope)).is_true();

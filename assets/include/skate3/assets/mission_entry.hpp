@@ -36,6 +36,10 @@ struct MissionEntryModel {
     // `teammates` chosen so far (the movie's Game.OnMenuSelect adds one), `pick_key` is an Apt key code to hand the movie this
     // frame (UpdateInput), for the poster's menu too.
     bool picking=false;std::vector<int> picks;std::uint32_t pick_key=0;
+    // An Own the Lot's sign: the list of its games (the poster's state 10, controls/challenge_info in mode 6) while this is filled. The rows'
+    // texts and kinds are SignUpPoster.GetOTLActivitiesChunk's: 2 a heading, 1 an owned game, 0 one to do. `lot_row` is the row its menu
+    // stands on (SetSortedOTLActivityIndex); 0: not said since the last fill.
+    std::vector<std::pair<std::string,int>> lot_games;int lot_row=0;
     // ChallengeObjectivesScreen: which goals of both lists are done, and whether the challenge is replayed from the map to kill it.
     std::vector<bool> done,killed_done;bool kill_replay=false;
 };

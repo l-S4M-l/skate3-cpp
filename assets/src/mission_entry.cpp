@@ -92,6 +92,11 @@ struct MissionEntryScreen::Movie : AptHost {
         if(method=="GetTeammateSelectionIndex")return AptValue::of(static_cast<int>(model.picks.size()));
         if(method=="SetTeammateMenuIndex"||method=="OnMenuHilight")return AptValue{};
         if(method=="SetCICMenuOptionIndex"){model.menu_option=static_cast<int>(arg(0).to_number());return AptValue{};}
+        if(method=="GetOTLActivitiesChunk"){ // 825C19A8
+            std::vector<AptValue> names,kinds;
+            for(const auto& [name,kind]:model.lot_games){names.push_back(AptValue::of(name));kinds.push_back(AptValue::of(kind));}
+            return AptValue::of(AptScript::make_array({AptValue::of(AptScript::make_array(std::move(names))),AptValue::of(AptScript::make_array(std::move(kinds)))}));}
+        if(method=="SetSortedOTLActivityIndex"){model.lot_row=static_cast<int>(arg(0).to_number());return AptValue{};}
         if(method=="GetCICMenuOptions"&&model.pick_teammates)return AptValue::of(AptScript::make_array({AptValue::of("ID_ONLINE_HUB_START_CHALLENGE"),AptValue::of("ID_COMMON_PICK_TEAMMATES")}));
         if(method=="GetCICMenuOptions"||method=="GetCompetitors")return AptValue::of(AptScript::make_array({}));
         // These optional data services are not supplied by the local entry test.
@@ -110,7 +115,7 @@ struct MissionEntryScreen::Movie : AptHost {
             // InitDMOHUD itself when they change, which keeps the intro from starting again every frame (HOST)
             player->call_method(screen,"InitDMOHUD",{});player->flush_actions();shown_params=model.dmo_params;
         }
-        if(!is_overlay&&ready&&!closing&&model.pick_key&&(model.picking?state==30:state==20&&model.pick_teammates)){ // the chooser's or the menu's input: UpdateInput(key, controller)
+        if(!is_overlay&&ready&&!closing&&model.pick_key&&(state==10||(model.picking?state==30:state==20&&model.pick_teammates))){ // the list's, the chooser's or the menu's input: UpdateInput(key, controller)
             const AptValue pick_args[]={AptValue::of(static_cast<int>(model.pick_key)),AptValue::of(0)};player->call_method(screen,"UpdateInput",pick_args);player->flush_actions();}
         // The movie's reward sample text is not live career data. Keep this
         // optional authored section disabled until the reward provider exists.
@@ -138,7 +143,7 @@ void MissionEntryScreen::update(double seconds){
     if(view==MissionEntryModel::View::confirmation&&previous_!=view)poster_->restart();
     if(previous_==MissionEntryModel::View::confirmation&&view!=previous_){poster_->closing=true;poster_->player->root().goto_label("outro",true);poster_->player->flush_actions();}
     overlay_->update(seconds,view==MissionEntryModel::View::nearby?static_cast<int>(model_.prompt):view==MissionEntryModel::View::dmo?4:0); // 4 = kActionOverlayState_DMOGrab
-    if(view==MissionEntryModel::View::confirmation||poster_->closing)poster_->update(seconds,model_.picking?30:20); // 30 = mState_Teammate_Selection
+    if(view==MissionEntryModel::View::confirmation||poster_->closing)poster_->update(seconds,model_.picking?30:model_.lot_games.empty()?20:10); // mState_Teammate_Selection, _Normal_Sign_Up, _OTL_Sign_Up
     previous_=view;
 }
 void MissionEntryScreen::render(std::vector<render::UiVertex>& vertices,std::vector<render::UiBatch>& batches)const{

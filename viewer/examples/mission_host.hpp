@@ -161,6 +161,8 @@ private:
     const missions::Mission* teleport_nearby_{};
     std::string teleport_request_;
     bool signup_choice_=false,signup_allowed_=true;
+    const missions::Mission* lot_game_{}; // the game picked from an Own the Lot's list: its own poster is up
+    bool open_poster(std::string_view id){lot_game_=nullptr;lot_row=1;return entries_.open(id);}
     std::optional<std::array<float,16>> teleport_matrix_; // the last map destination's locator (a location, a challenge start)
 public:
     // ==== skate.Park ==== the park's teleporters (block E slots, 8286D6E8): a `teleports` interaction per slot, labelled
@@ -419,6 +421,19 @@ public:
         const auto* m=catalog_.find(activity);if(!m||!m->lot_parent_key)return nullptr;
         for(const auto& lot:catalog_.missions)if(assets::attrib_hash64(lot.id)==m->lot_parent_key)return &lot;
         return nullptr;}
+    // The list an Own the Lot's sign shows (825EED48): its games by kind, in the lot's order within one, with an empty place for the heading in
+    // front of each kind. Nothing for any other challenge.
+    std::vector<const missions::Mission*> lot_rows(const missions::Mission& lot)const{
+        auto games=graph_flow_?lot_activities(lot):std::vector<const missions::Mission*>{};
+        std::stable_sort(games.begin(),games.end(),[](const auto* a,const auto* b){return a->lot_activity_kind<b->lot_activity_kind;});
+        std::vector<const missions::Mission*> rows;
+        for(const auto* game:games){if(rows.empty()||rows.back()->lot_activity_kind!=game->lot_activity_kind)rows.push_back(nullptr);rows.push_back(game);}
+        return rows;}
+    std::size_t lot_row=1; // where the list's menu stands (the movie says it; it begins on the first game, under a heading)
+    const missions::Mission* lot_game()const{return lot_game_;}
+    const missions::Mission* lot_choice()const{ // the game under it; none while anything but a list is up
+        if(!modal()||lot_game_)return nullptr;
+        const auto rows=lot_rows(definition());return lot_row<rows.size()?rows[lot_row]:nullptr;}
     // ==== loading times ==== the Challenge Map's location rows as "id=world" (SKATE3_TEST_TELEPORT list)
     std::vector<std::string> location_ids()const{
         std::vector<std::string> out;
@@ -842,18 +857,18 @@ public:
     // The open sign-up poster's challenge starts (the A press; also a world-switch arrival).
     bool accept_selected(){
         if(!modal()||!entries_.selected())return false;
-        // ==== career story ==== an Own the Lot sign-up starts the lot's next activity (the lot's own graph is empty; INFERRED from
-        // the end screen's More Activities, which re-opens the lot's sign-up: research/CAREER_STORY.md).
+        // ==== career story ==== an Own the Lot starts one of its games (its own graph is empty): the one picked from its list; HOST: the next
+        // one to do when nobody was asked (the headless checks).
         const auto* chosen=entries_.selected();
-        if(const auto* activity=graph_flow_?next_lot_activity(*chosen):nullptr){
+        if(const auto* activity=lot_game_?lot_game_:graph_flow_?next_lot_activity(*chosen):nullptr){
             std::cout<<"MISSION_ENTRY Own the Lot "<<chosen->id<<" starts its activity "<<activity->id<<std::endl;chosen=activity;}
         start_run(*chosen);entries_.accept();
         std::cout<<"MISSION_ENTRY accept "<<definition().id<<" (objective card: "<<(kill_it_replay_?"Kill It":"Own It")<<" group)"<<std::endl;return true;}
-    void map_signup(std::string_view id,int replay=-1){if(freeplay_||!entries_.open(id))throw std::runtime_error("Map challenge has no source-backed signup in this mode");plan_replay(replay);std::cout<<"MISSION_ENTRY map confirmation "<<id<<'\n';}
+    void map_signup(std::string_view id,int replay=-1){if(freeplay_||!open_poster(id))throw std::runtime_error("Map challenge has no source-backed signup in this mode");plan_replay(replay);std::cout<<"MISSION_ENTRY map confirmation "<<id<<'\n';}
     bool modal()const{return entries_.state()==missions::EntryController::State::confirmation;}
     // The player signs up here (D-pad up, 82D52D68): the poster opens. An Own the Spot has none, it starts at once (82D5354C).
     bool select_signup(std::string_view id){
-        if(!entries_.open(id))return false;
+        if(!open_poster(id))return false;
         std::cout<<"MISSION_ENTRY confirmation "<<definition().id<<'\n';
         if(definition().challenge_type==9)accept_selected();
         return true;}
@@ -913,8 +928,11 @@ public:
                 if(!retail_graph_)take_presentation(); // with the retail state graph its managers take the events and it decides the result
             }while(scripted!="force_objective"&&!(killed_it?runtime_->killed_it_complete():runtime_->group_complete()));
             if(!retail_graph_)check_completion();return true;}
-        if(modal()){
-            if(decline){std::cout<<"MISSION_ENTRY decline "<<definition().id<<'\n';entries_.decline();next_replay_.reset();}
+        if(modal()){ // 825ED410: A in an Own the Lot's list brings the game's own poster, B there the list again
+            const auto* game=lot_choice();
+            if(decline&&lot_game_){lot_game_=nullptr;lot_row=1;}
+            else if(accept&&!decline&&game){lot_game_=game;std::cout<<"MISSION_ENTRY Own the Lot "<<definition().id<<" shows "<<game->id<<'\n';}
+            else if(decline){std::cout<<"MISSION_ENTRY decline "<<definition().id<<'\n';entries_.decline();next_replay_.reset();}
             else if(accept)accept_selected();
             return true;
         }
@@ -939,11 +957,19 @@ public:
         if(!selected&&teleport_nearby_){model.view=assets::MissionEntryModel::View::nearby;model.prompt=Prompt::teleport;model.title=teleport_nearby_->title;model.family=teleport_nearby_->family;return;} // the SignUpHUD's teleport prompt
         if(!selected)return;
         model.view=modal()?assets::MissionEntryModel::View::confirmation:assets::MissionEntryModel::View::nearby;
+        if(modal()&&lot_game_)selected=lot_game_;
         model.title=selected->title;model.description=selected->description;model.family=selected->family;model.can_accept=!selected->objectives.empty()||retail_career_.has_value();
         if(!modal()){
             if(entries_.nearby().size()>1)model.title="ID_SIGNUP_MULTIPLIESIGNUP_SIGNUPHUD"; // "Multiple Challenges" (82665DA0)
             else if(selected->challenge_type==9)model.prompt=Prompt::own_the_spot;
             if(!signup_allowed_)model.prompt=Prompt::wait;
+            return;}
+        if(!lot_game_)if(const auto rows=lot_rows(*selected);!rows.empty()){ // ==== career story ==== an Own the Lot: the list of its games
+            static constexpr std::array kinds{"ID_CHALLENGE_TYPE_ACCUMULATION","ID_CHALLENGE_TYPE_GAP","ID_CHALLENGE_TYPE_TAG","ID_OTL_OFFLINE_SIMULPLAY",
+                                              "ID_CHALLENGE_TYPE_SURVIVAL","ID_CHALLENGE_TYPE_GROUPTRICKLIST"}; // 8302CAB8, their names offline
+            for(std::size_t i=0;i<rows.size();++i)
+                if(rows[i])model.lot_games.emplace_back("#"+rows[i]->title,career_completed(rows[i]->id)?1:0);
+                else model.lot_games.emplace_back(kinds[rows[i+1]->lot_activity_kind],2);
             return;}
         // ==== career story ==== (user play 2026-11-15: "Killed Its don't exist") both lists, as the game's poster shows them:
         // the Own it rows and, for a killable challenge, the Kill it rows; the movie picks what to show from the standing.
@@ -952,13 +978,6 @@ public:
         model.killable=killable(*selected);model.owned=career_completed(selected->id);model.killed=career_killed(selected->id);
         if(retail_career_&&retail_career_->reward_preview&&!content_browser_){ // the reward lines (InitRewards): the career's board sales
             const auto reward=retail_career_->reward_preview(selected->id);model.rewards_shown=true;model.owned_reward=reward[0];model.killed_reward=reward[1];}
-        // ==== career story ==== an Own the Lot's poster lists its activities (HOST: TU3's activity list is not traced); the one the
-        // accept starts is marked, the completed ones too.
-        if(graph_flow_&&model.objectives.empty()){
-            const auto* next=next_lot_activity(*selected);
-            for(const auto* activity:lot_activities(*selected))
-                model.objectives.push_back((activity==next&&!career_completed(activity->id)?"> ":"")+activity->title+(career_completed(activity->id)?" (done)":""));
-        }
     }
     // ==== career story ==== called at the top of the first step after an accept (before any objective is evaluated): the
     // ChallengeBridge starts the challenge's retail state graph there, so the host's own flow never runs a tick of it.
