@@ -180,7 +180,7 @@ class Skate3ComboEmphasis {
 
 public:
     // `flags`: the game's combo multiplier word (game + 0x2F0D0): 0x8000 = x1.5, 0x4000 = x2, 0x2000 = x3.
-    // HOST: sub_824898C8's two other terms (an AudioSystem flag pair and audio state 8) are states the port lacks.
+    // sub_824898C8's other terms: audio state 8, a lesson's slowed time, is MainMixObjects's; HOST: a challenge's replay on show (the port's has no recorded sounds).
     template <class SetInput> void update(const Vault& vault, std::uint32_t flags, float dt, SetInput&& set_input) {
         const bool x3 = (flags & 0x2000u) != 0;
         set_input(3, x3 ? 0x7FFF : 0);

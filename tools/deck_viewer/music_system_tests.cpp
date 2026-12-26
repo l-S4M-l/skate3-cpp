@@ -2,6 +2,7 @@
 // Music Player and Off make of it.
 #include "../../viewer/src/mixmap_runtime.hpp"
 #include "../../viewer/src/music_system.hpp"
+#include "../../viewer/src/story_mix.hpp"
 #include "retail_tu3.hpp"
 
 #include <cmath>
@@ -147,6 +148,35 @@ int main(int argc, char** argv) {
         }
         std::cout << '\n';
 
+        // what the story does to the mixer (story_mix.hpp, research/CAREER_STORY.md 71)
+        mixer.set_input(audio::mixmap_keys::master, 1, 32767);
+        const auto settle = [&](const audio::StoryMix& mix) {
+            audio::story_inputs(mix, [&](std::uint32_t key, std::size_t input, std::int32_t value) { mixer.set_input(key, input, value); });
+            for (int i = 0; i < 300; ++i) mixer.tick(1.f / 60.f);
+        };
+        const auto decibels = [&](std::uint32_t slot, std::uint32_t which, std::size_t output) {
+            return 20.f * std::log10(static_cast<float>((std::max)(1, mixer.level(audio::mixmap_keys::obj(slot, which), output))) / 32767.f);
+        };
+        const auto about = [&](float value, float wanted, const char* what) { if (std::abs(value - wanted) > 0.15f) std::cout << what << ": " << value << " for " << wanted << '\n'; expect(std::abs(value - wanted) <= 0.15f, what); };
+        settle({});
+        about(decibels(0, 0, 2), -9.f, "an announcer");
+        about(decibels(0, 6, 0), -4.f, "a recording");
+        about(decibels(0, 6, 11), -5.f, "a pro's line");
+        constexpr std::array<float, 12> tracks{-6.f, -6.f, -7.f, -4.f, -3.f, -3.f, -6.f, -6.f, -4.f, -6.f, -5.f, -3.f};
+        for (std::size_t kind = 0; kind < tracks.size(); ++kind) about(decibels(0, 6, audio::kNisTrackOutput[kind]), tracks[kind], "a scene's sound track");
+        const float outside = decibels(0, 2, 0), contest_songs = decibels(0, 1, 5), board = decibels(1, 1, 7);
+        const std::int32_t pitch = mixer.pitch_4096(audio::mixmap_keys::obj(1, 0), 3);
+        settle({.announcer = true, .contest = true});
+        about(decibels(0, 2, 0), outside - 3.f, "the world while an announcer speaks");
+        about(decibels(0, 1, 5), contest_songs - 3.f, "the Music Player in a contest");
+        settle({.scene = audio::nis_kind(18, false, 55)});
+        expect(board > -10.f && decibels(1, 1, 7) < -60.f && decibels(0, 1, 5) < -60.f, "a story scene silences the board and the Music Player");
+        settle({.lesson_time = 1, .speed = 0.5f});
+        expect(std::abs(mixer.pitch_4096(audio::mixmap_keys::obj(1, 0), 3) - pitch * 0.7071f) < pitch / 100.f, "half the speed, half an octave lower");
+        settle({});
+        expect(mixer.pitch_4096(audio::mixmap_keys::obj(1, 0), 3) == pitch && std::abs(decibels(1, 1, 7) - board) < 0.1f, "and everything as before");
+        expect(audio::nis_kind(4, true, 7) == 7 && audio::nis_kind(4, true, 8) == 6 && audio::nis_kind(4, true, 31) == 1 && audio::nis_kind(25, true, 8) == 6 && audio::nis_kind(25, false, 8) == 3
+                   && audio::nis_kind(27, false, 19) == 10 && audio::nis_kind(1, false, 55) == 11, "the kinds of cutscenes");
         std::cout << "music around a challenge: " << (ok ? "ok" : "WRONG") << std::endl;
         return ok ? 0 : 1;
     } catch (const std::exception& e) {

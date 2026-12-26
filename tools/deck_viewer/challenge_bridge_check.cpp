@@ -960,6 +960,19 @@ int main(int argc, char** argv) try {
             std::cout << "VOICES " << challenge << ": introduction " << intro.first << '/' << intro.second << ", another line " << other.first << '/' << other.second << ", in a scene " << cast[0] << ' ' << cast[1] << ' ' << cast[2] << '\n';
             voiced = false;
         }
+        for (const auto& [challenge, wanted] : std::map<std::string, std::array<bool, 2>>{{"street_mmcp_01", {true, true}}, {"vert_skp5_01", {true, false}}, {"street_univ_01", {false, false}}}) { // where they fill a big park
+            const auto* m = catalog.find(challenge);
+            if (!m) { voiced = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const int before = bridge.sound().type;
+            host.restart(m->id);
+            bridge.advance(1.f / 60.f);
+            const auto& sound = bridge.sound();
+            if (before == 55 && sound.type == static_cast<int>(m->challenge_type) && sound.big_park == wanted[0] && sound.maloof == wanted[1] && sound.lesson_time == 0) continue;
+            std::cout << "VOICES " << challenge << ": type " << before << " / " << sound.type << ", a big park " << sound.big_park << ", Maloof " << sound.maloof << '\n';
+            voiced = false;
+        }
         std::cout << "VOICES of a challenge: " << (voiced ? "ok" : "WRONG") << std::endl;
         // What plays in a challenge: the music type, whether it is a photo, whether a Restart brings another song; the run's start and the end page's Continue reach the music.
         bool tuned = true;

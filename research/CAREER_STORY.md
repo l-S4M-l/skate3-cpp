@@ -2534,3 +2534,36 @@ Port: `nis_speech::Bank` / `Scene`, `ChallengeBridge::scene_line` and `say_in_sc
 --reactions` (ctest `challenge_voice_lines`), the VOICES row of `challenge_bridge_check --props`, ctest `challenge_music`.
 HOST: the recordings fade out with the picture; a contest's first scene leaves the world's music out until the contest has its own; no subtitles. INFERRED: the order of 3 and 6
 channels (L, C, R, Ls, Rs, LFE). Not done: Party Play's own scenes are still without their tracks (its host plays them, PARTY_PLAY.md).
+
+## 71. How loud (2026-12-26, story audit)
+
+Every spoken line, every cutscene and every lesson played at full level into the mix, with nothing but the Dialogue slider on it, and none of the other sounds made room.
+
+RECOVERED. In TU3 the voices and the music each have a sub mix of their own that goes at full level into the final one, so the volumes below are the balance one hears.
+The first factor is an output of the game's mixer file (MixMapSK8.mxb, MAIN state), the second belongs to who speaks (UpdateVoiceInfo 824A7FA0):
+
+| voice | mixer output | factor |
+|---|---|---|
+| announcers | SFXObj_Announcer 2: -9 dB | aud_speech `49AE841BE63F9EB7`: Cuz 1.1, Cyrus 1.25; at the contests of the Maloof park and the Mega Park (local data `F819DAE74AA347B5`) `60E0221FD3D6F04B`: 0.9, 1.0 (other languages have lists of their own) |
+| the camera man's lines | SFXObj_CameraMan 2: about -5 dB, up with loud music | aud_speech `F0B826200D2E52A4`: the camera man 1.2, Reda 1.1, Coach Frank 1.0 |
+| recordings (ids from 5000) | SFXObj_NIS 0: -4 dB | aud_characteristics `80EFBB04F0A8114F` of the speaker: Coach Frank 0.85, Terry Kennedy 0.43 ... 1.15 |
+| the pros' lines (main cast) | SFXObj_NIS 11: -5 dB | aud_characteristics `D82E565ACD00AF80` |
+| the street voices' | SFXObj_NIS 10: -12.2 dB | aud_characteristics `2087A3290483BB4F` |
+| a cutscene's sound track | SFXObj_NIS, by the kind of scene (GetNISType 824E1950, GetNISVol 824E1868): story and Own the Spot -3, fly-through and a lesson's start -4, a win and a team's introduction -5, a race's start and end -7, the rest -6 dB | none |
+
+All of them follow the Dialogue slider in a straight line. So the announcers were 7 to 8 dB too loud, the camera man 3 to 5, Terry Kennedy 11.
+
+* **Who makes room.** While an announcer speaks the world's sounds go down 3 dB (Announcer input 0). A story scene, a pro's introduction, a race's start and end, a
+  fly-through, a lesson's introduction, a win and a team's introduction silence the board (NIS inputs 0, 4, 5, 10, 13), all but the last also the Music Player's
+  songs; a photo's scene takes 20 dB off the board, a film's 2 to 4 dB, a contest's best moments 2 dB off its song and 6 off the crowd, Own the Spot 3 off the
+  ambience. In a contest the Music Player's songs and the ambience are 3 dB lower (Challenge input 1); the Maloof park's two have the announcers 2 and the songs 1.5 dB
+  louder (input 6, local data `F80366582AB8737F`).
+* **Slow motion is heard.** The Master object has the game's speed (input 4, from the rate of SetSimRate: 82DBDE48): at half the speed every sound of the world is half an octave
+  lower and the emitters lose 6 dB. That holds for the lessons (30 and 45 Hz) and for the slow motion over the mega ramp.
+* **The SFX tutorial_slowmo, _freeze, _pause and _off** of the lessons' presentations are no sounds: they set the audio state 8, 9, 10 and 7 (+1060, 82495B78), which takes 4.5, 5 and
+  4 dB off the lesson's song and the ambience (Challenge inputs 7 to 9); in state 8 the board also gets the weight it has in a x3 line (Music input 3).
+
+Port: `viewer/src/story_mix.hpp` (`nis_kind`, `story_inputs`), `spch_speech::VoiceLevels`, `ChallengeBridge::sound`; main.cpp `loudness` and the block before the volume sliders
+(log line STORY_MIX). Tests: ctest `challenge_music` (the real mixer file), `challenge_voice_lines` (the factors), the VOICES row of `challenge_bridge_check --props`.
+HOST: a pro's line is always a voice-over (TU3 lets some of them, 901 and 1201 to 1231 among them, come from where the skater is, and drops them when nobody of that name is there). Not
+ported: the announcers' echo (output 5 of their object is the send to the reverb), the inputs of the replay editor.

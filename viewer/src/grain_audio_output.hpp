@@ -1071,6 +1071,11 @@ public:
         std::lock_guard lock(mutex_);
         return mixmap_ ? mixmap_->level(mixmap_keys::obj(0, 1, 0), mixmap_keys::MUSIC_VOLUME.at(vol_type)) : 32767;
     }
+    // The volume of a voice or of a cutscene's sound track (story_mix.hpp), 0..1; full without the game's mixer file, as the music.
+    float story_volume(std::uint32_t object, std::size_t output) {
+        std::lock_guard lock(mutex_);
+        return mixmap_ ? static_cast<float>(mixmap_->level(mixmap_keys::obj(0, object), output)) / 32767.f : 1.f;
+    }
     // Any MixMap object's current outputs (SFXObj GetVolumeFromMixer / GetAzimuthFromMixer / GetPitchFromMixer).
     // AudioSurfaceMap word `word` (0..17) of a material (0..142; the table's last row past 94).
     std::int32_t surface_map_word(std::uint32_t material, std::size_t word) const {

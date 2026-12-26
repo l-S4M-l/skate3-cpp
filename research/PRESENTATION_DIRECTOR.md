@@ -54,7 +54,7 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
 | 53 - 57, 60, 61, 69 | the object dropper (CAREER_STORY.md 47). 56 "add all" leaves General_Pan and General_Elevate allowed | no |
 | 58 / 59 WorldScriptCommand(AndWait) | tells world script arg1 the word arg2 (section 5) | 59 |
 | 62 / 63, 64 | a progression graph, a movie (progression only) | 64 |
-| 65 SFX | `PlayMenuSound(arg1)` | no |
+| 65 SFX | `PlayMenuSound(arg1)`; `tutorial_slowmo`, `_freeze`, `_pause` and `_off` make no sound but change the mix (CAREER_STORY.md 71) | no |
 | 66 / 67 Add / RemoveIcon | an icon on the round minimap: `fe_map_icons` record arg1, at the place arg2 | no |
 | 68 ShowMapTutorial | (progression only) | yes |
 | 70, 71 | ForceGrindLengthDisplay (a big trick entry with the grind's length runs along while he grinds), ForceBailTimeDisplay (the bail score's time row shows below its threshold too): arg1 "True" | no |

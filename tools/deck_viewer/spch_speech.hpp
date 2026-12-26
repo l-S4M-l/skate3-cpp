@@ -420,6 +420,48 @@ private:
     std::map<std::pair<int, std::uint32_t>, Tuning> rows_;
 };
 
+// ==== career story ==== how loud each voice is to be: the factor on the mixer's volume (UpdateVoiceInfo 824A7FA0; research/CAREER_STORY.md 71). The camera man's and the announcers' are
+// lists of aud_speech/default (824A8250, 824A83C8), everybody else has them in the aud_characteristics record whose `Character` it is (824A9778).
+class VoiceLevels {
+public:
+    explicit VoiceLevels(const assets::AttribDatabase& db) {
+        const auto real = [](std::span<const std::uint8_t> raw) {
+            return std::bit_cast<float>(std::uint32_t(raw[0]) << 24 | std::uint32_t(raw[1]) << 16 | std::uint32_t(raw[2]) << 8 | std::uint32_t(raw[3]));
+        };
+        static constexpr std::uint64_t kLists[3] = {0xF0B826200D2E52A4ull, 0x49AE841BE63F9EB7ull, 0x60E0221FD3D6F04Bull}; // the camera man's, the announcers' (English) and in a big park
+        if (const auto* speech = db.find_collection("aud_speech", "default"))
+            for (std::size_t k = 0; k < lists_.size(); ++k)
+                if (const auto list = db.resolve_field(*speech, kLists[k]); list && list->value && list->value->array)
+                    for (const auto& item : list->value->array->items) if (item.size() >= 4) lists_[k].push_back(real(item));
+        static constexpr std::uint64_t kClass = 0xD3B2C1F36DA3B433ull, kCharacter = 0xEF9605D206F68DBDull;
+        static constexpr std::uint64_t kFactors[3] = {0xD82E565ACD00AF80ull, 0x2087A3290483BB4Full, 0x80EFBB04F0A8114Full}; // main cast, living world, recordings
+        for (const auto& record : db.collections()) {
+            if (record.class_key != kClass) continue;
+            const auto who = db.resolve_field(record, kCharacter);
+            if (!who || !who->value || who->value->raw.size() < 4 || who->value->as_u32() == 104) continue; // (104: a family of voices, nobody's)
+            auto& factors = voices_[static_cast<int>(who->value->as_u32())];
+            factors.fill(1.f);
+            for (std::size_t k = 0; k < factors.size(); ++k)
+                if (const auto factor = db.resolve_field(record, kFactors[k]); factor && factor->value && factor->value->raw.size() >= 4) factors[k] = real(factor->value->raw);
+        }
+    }
+    std::size_t size() const { return voices_.size(); }
+    // `kind`: 0 main cast, 1 living world, 2 camera man, 3 announcer, 4 a recording; `speaker`: an eSk8Characters number; `big_park`: the announcers' list of the Maloof and Mega Park contests.
+    float of(std::size_t kind, int speaker, bool big_park = false) const {
+        if (kind == 2 || kind == 3) {
+            const auto& list = lists_[kind == 2 ? 0 : big_park ? 2 : 1];
+            const std::size_t at = speaker == 31 ? 2 : speaker == (kind == 2 ? 30 : 36) ? 1 : 0;
+            return at < list.size() ? list[at] : 1.f;
+        }
+        const auto found = voices_.find(speaker);
+        return found == voices_.end() ? 1.f : found->second[kind == 4 ? 2 : kind];
+    }
+
+private:
+    std::array<std::vector<float>, 3> lists_;
+    std::map<int, std::array<float, 3>> voices_;
+};
+
 // ==== career story ==== what the gates look at (TU3's AudioSystem +892 .. +996): the challenge's type (55 none), the seconds of its clock gone and
 // left, the player's speed, what kind of contest it is, a replay on show.
 struct Scene { int type = 55; float gone = 0.f, left = 0.f, kmh = 0.f; bool team = false, solo_run = false, target = false, replay = false; };
@@ -494,7 +536,7 @@ public:
             return std::make_shared<const nis_speech::Clip>(std::move(joined));
         });
     }
-    // `gain`: the Dialogue slider. Starts the voice once the samples are decoded.
+    // `gain`: how loud it is now. Starts the voice once the samples are decoded.
     void update(float gain) {
         if (voice_) { voice_->set_gain(gain); voice_->set_pan(left_, right_); return; }
         if (failed_ || !clip_.valid() || clip_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;

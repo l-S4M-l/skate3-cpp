@@ -21,7 +21,8 @@ class MainMixObjects {
 public:
     // `music_vu`: the Music Master VuMeter's RMS averaged over channels 0..4 (MusicStream::vu), 0 with no music.
     // `combo_flags`: the game's combo multiplier word (0x8000 = x1.5, 0x4000 = x2, 0x2000 = x3; 0 with no multiplier).
-    void update(BoardRollingAudio& mixer, float dt, float music_vu, std::uint32_t combo_flags) {
+    // `lesson_slowed`: a lesson's slowed time gives the board the weight of a x3 line (824898C8: audio state 8).
+    void update(BoardRollingAudio& mixer, float dt, float music_vu, std::uint32_t combo_flags, bool lesson_slowed = false) {
         if (!rwac::AudioEngine::enabled()) return;
         pending_dt_ += dt > 0.f ? dt : 0.f;
         if (!(static_cast<double>(dt) > 0.02)) {
@@ -44,7 +45,7 @@ public:
             e.jitter.update(e.rng, [&](std::int32_t index, std::int32_t value) {
                 if (index >= 0 && static_cast<std::size_t>(index) < jitter.size()) jitter[static_cast<std::size_t>(index)] = value;
             });
-            // HOST: the speech master's VU is 0 (no speech system in the port).
+            // HOST: the speech master's VU is 0 (the voices are host sources); input 1 changes no output of the retail MixMap.
             e.vu.update(e.vault, music_vu, 0.f, [&](std::int32_t index, std::int32_t value) { vu[static_cast<std::size_t>(index)] = value; });
             e.combo.update(e.vault, combo_flags, group_dt, [&](std::int32_t index, std::int32_t value) { music[static_cast<std::size_t>(index)] = value; });
         }
@@ -54,7 +55,7 @@ public:
         mixer.mix_input(vu_object, 0, vu[0]);
         mixer.mix_input(vu_object, 1, vu[1]);
         constexpr auto music_object = mixmap_keys::obj(0, 1);
-        mixer.mix_input(music_object, 3, music[3]);
+        mixer.mix_input(music_object, 3, lesson_slowed ? 32767 : music[3]);
         mixer.mix_input(music_object, 6, music[6]);
     }
 };

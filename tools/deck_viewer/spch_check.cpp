@@ -10,10 +10,12 @@
 
 #include "skate3/assets/challenge_db.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -93,6 +95,11 @@ int check_reactions(const std::filesystem::path& data) {
         expect(clip && clip->channels == channels && clip->peak > .01f, "the sound track " + std::to_string(track) + " does not play");
         if (clip) std::printf("  sound track %s: %u channels, %.1f s, peak %.2f\n", clip->name.c_str(), clip->channels, clip->frames() / static_cast<double>(clip->rate), clip->peak);
     }
+    // how loud each voice is to be
+    const spch_speech::VoiceLevels levels(*db);
+    for (const auto& [kind, who, park, wanted] : {std::tuple{3u, 35, false, 1.1f}, {3u, 36, false, 1.25f}, {3u, 35, true, .9f}, {3u, 36, true, 1.f}, {2u, 40, false, 1.2f}, {2u, 30, false, 1.1f}, {2u, 31, false, 1.f},
+             {4u, 31, false, .85f}, {4u, 14, false, .43f}, {4u, 36, false, 1.15f}, {0u, 14, false, .68f}, {0u, 1, false, .75f}, {4u, 104, false, 1.f}})
+        expect(std::abs(levels.of(kind, who, park) - wanted) < 1e-4f, "voice " + std::to_string(who) + " of kind " + std::to_string(kind) + ": " + std::to_string(levels.of(kind, who, park)));
     // the gates' own words: the round's result is not said after solo rounds, "watch this replay" is said in one, a trick's praise in a film but not in free skate
     const spch_speech::TuningTable tuning(*db);
     const auto tune = [&](int type, const spch_speech::Project& project, int id) { const auto events = project.events_of(id); return events.empty() ? spch_speech::Tuning{} : tuning.get(type, events.front()); };

@@ -110,6 +110,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include <cstring>
 #include "../../viewer/src/rwac/engine_reverb.hpp"
 #include "../../viewer/src/main_mix_objects.hpp"
+#include "../../viewer/src/story_mix.hpp"
 #include "skate3/assets/object_dropper.hpp"
 #include "../../viewer/src/collision_audio_output.hpp"
 #include "../../viewer/src/aems_flip_audio.hpp"
@@ -3877,10 +3878,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::unique_ptr<viewer::nis_speech::Scene> challenge_speech;double challenge_speech_clock=0.;
         // The lower ids are events of the four speech projects (spch_speech.hpp). Each project says one line at a time (TU3 has a SpeechInstance for each).
         std::map<std::string,std::shared_ptr<viewer::spch_speech::Project>> spch_projects;
-        struct SpchVoice{std::unique_ptr<viewer::spch_speech::Line> line;double clock=0.,delay=0.;std::uint32_t priority=0;bool own=false;}; // own: no script asked for it
+        struct SpchVoice{std::unique_ptr<viewer::spch_speech::Line> line;double clock=0.,delay=0.;std::uint32_t priority=0;bool own=false;int speaker=0;}; // own: no script asked for it
         std::array<SpchVoice,4> spch_voices; // main cast, living world, camera man, announcers
         std::mt19937 spch_random{std::random_device{}()};double spch_time=0.;
         std::unique_ptr<viewer::spch_speech::TuningTable> spch_tuning;viewer::spch_speech::Gate spch_gate;
+        std::unique_ptr<viewer::spch_speech::VoiceLevels> voice_levels;
         std::unique_ptr<viewer::reactions::Reactions> speech_reactions;viewer::reactions::Challenge speech_facts;
         std::vector<viewer::reactions::Line> speech_reacted;std::map<std::string,viewer::reactions::Trick> speech_tricks;
         std::int32_t speech_score_tick=-1; // the last tick of the scoring module they have looked at
@@ -9762,6 +9764,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" recordings"<<std::endl;}
                 catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}
             return nis_speech_bank;};
+        // How loud a voice is before the Dialogue slider (research/CAREER_STORY.md 71): the mixer's volume for its kind (story_mix.hpp kVoiceOutput) times its speaker's factor.
+        const auto loudness=[&](std::size_t kind,int speaker){
+            const auto [object,output]=viewer::audio::kVoiceOutput[kind];
+            return (board_audio?board_audio->story_volume(object,output):1.f)*(voice_levels?voice_levels->of(kind,speaker,challenge_bridge&&challenge_bridge->sound().big_park):1.f);};
+        const auto scene_kind=[&]{ // the cutscene on show, for the mixer (nis_kind; 11 none)
+            return story_nis&&story_nis->lead<=0.?viewer::audio::nis_kind(story_nis->type,story_nis->replay.has_value(),challenge_bridge?challenge_bridge->sound().type:55):11;};
         const auto look_at_challenge=[&]{ // the running challenge and the career as the audio system has them
             const std::string before=std::exchange(speech_facts,challenge_bridge->speech_facts()).id;
             std::tie(speech_facts.fallen,speech_facts.fallen_at)=challenge_bridge->take_fallen();
@@ -9773,7 +9781,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(!speech_reactions){
                 const auto* records=speech_records();
                 speech_reactions=std::make_unique<viewer::reactions::Reactions>(records?viewer::reactions::read_limits(*records):std::nullopt);
-                if(records)spch_tuning=std::make_unique<viewer::spch_speech::TuningTable>(*records);
+                if(records){spch_tuning=std::make_unique<viewer::spch_speech::TuningTable>(*records);voice_levels=std::make_unique<viewer::spch_speech::VoiceLevels>(*records);}
                 std::cout<<"SPCH_SPEECH tuning: "<<(spch_tuning?spch_tuning->size():0)<<" event records (aud_speecheventtuning)"<<std::endl;
                 speech_project("cameraman");}
             if(speech_facts.id!=before){ // (read in the dark of the accept)
@@ -9866,20 +9874,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(line.own)speech_reactions->spoken(line.id);
                     static constexpr std::array<const char*,4> projects{"maincast","livingworld","cameraman","announcer"};
                     voice={std::make_unique<viewer::spch_speech::Line>(project,std::move(samples),std::string(projects[static_cast<std::size_t>(type)])+" line "+std::to_string(line.id)+(line.own?" (by itself)":""),
-                                                                       0x53504300u+static_cast<std::uint32_t>(type)),0.,(std::clamp)(tune.delay,0.f,3.f),tune.priority,line.own}; // (+0: a start delay, INFERRED)
+                                                                       0x53504300u+static_cast<std::uint32_t>(type)),0.,(std::clamp)(tune.delay,0.f,3.f),tune.priority,line.own,speaker}; // (+0: a start delay, INFERRED)
                     continue;}
                 if(challenge_speech||story_nis){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<" dropped: a line is playing"<<std::endl;continue;}
                 if(!nis_bank()||!nis_speech_bank->has(line.character,line.id)){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": no recording by this speaker (silent, as in the game)"<<std::endl;continue;}
                 challenge_speech=std::make_unique<viewer::nis_speech::Scene>(nis_speech_bank,"challenge line "+std::to_string(line.character)+"/"+std::to_string(line.id),
                     std::vector<viewer::nis_speech::Scene::Event>{{0.,line.character,line.id}});
                 challenge_speech_clock=0.;}
-            for(auto& voice:spch_voices)if(voice.line){
+            for(std::size_t kind=0;kind<spch_voices.size();++kind)if(auto& voice=spch_voices[kind];voice.line){
                 voice.clock+=seconds;
-                if(voice.clock>=voice.delay)voice.line->update(volume);
+                if(voice.clock>=voice.delay)voice.line->update(volume*loudness(kind,voice.speaker));
                 if(voice.line->finished()||voice.clock>30.)voice={};}
             if(challenge_speech){
                 challenge_speech_clock+=seconds;
-                challenge_speech->update(challenge_speech_clock,[volume](int){return volume;});
+                challenge_speech->update(challenge_speech_clock,[&](int speaker){return volume*loudness(4,speaker);});
                 if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
             if(mission_host)mission_host->set_speaking(challenge_speech||std::any_of(spch_voices.begin(),spch_voices.end(),[](const SpchVoice& voice){return voice.line&&!voice.own;})); // (a presentation event may wait for its line)
         };
@@ -11010,7 +11018,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 music_combo_flags=audio_combo_flags;music_combo_score=hud_input.available?hud_input.sequence_score:0; // ==== music ==== (MusicSystem::set_combo)
                 if(board_audio){ // TU3's MAIN mixer objects SFXObj_Jitter / SFXObj_VU / the Music combo inputs, before the MixMap tick
                     static viewer::audio::MainMixObjects main_mix_objects;
-                    main_mix_objects.update(*board_audio,lab.timestep(),music_system?music_system->vu():0.f,audio_combo_flags);
+                    bool lesson_slowed=false;
+#if defined(SKATE3_HAS_CHALLENGE)
+                    lesson_slowed=challenge_bridge&&challenge_bridge->sound().lesson_time==1;
+#endif
+                    main_mix_objects.update(*board_audio,lab.timestep(),music_system?music_system->vu():0.f,audio_combo_flags,lesson_slowed);
                 }
                 if(board_audio)board_audio->update(audio_surfaces,wheel_contact,rf::length(ground_velocity),lab.timestep(),spatial,air==Air::grind);
                 if(foot_drag_audio){
@@ -13577,9 +13589,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(recordings&&!events.empty())nis_speech=std::make_unique<viewer::nis_speech::Scene>(recordings,story_nis->name,events);
                             std::cout<<"NIS_SPEECH "<<story_nis->name<<": "<<(nis_speech?nis_speech->lines():0)<<" of "<<events.size()<<" recordings, "<<story_nis->talk.size()<<" spoken line(s)"<<std::endl;}}
                     if(story_nis->lead<=0.){ // (they start with the scene's clock)
-                        // the Dialogue slider (TU3: the Master object's DMix input 3)
+                        // the Dialogue slider (TU3: the Master object's DMix input 3); the scene's own sound track (speaker 99) has the volume of its kind of scene
                         const float loud=std::clamp(menu->game_settings().dialog_volume,0.f,1.f)*(story_nis->ending>=0.?static_cast<float>((std::max)(0.,story_nis->ending)):1.f);
-                        if(nis_speech)nis_speech->update(story_nis->time,[loud](int){return loud;});
+                        const float own_track=board_audio?board_audio->story_volume(6,viewer::audio::kNisTrackOutput[static_cast<std::size_t>(scene_kind())]):1.f;
+                        if(nis_speech)nis_speech->update(story_nis->time,[&](int speaker){return loud*(speaker==99?own_track:loudness(4,speaker));});
                         if(challenge_bridge)std::erase_if(story_nis->talk,[&](const auto& said){
                             if(story_nis->time<said.start)return false;
                             challenge_bridge->say_in_scene(said.speaker,said.id,story_nis->players);
@@ -14996,6 +15009,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(board_slide_audio)board_slide_audio->set_user_gain(object_gain);
                 if(ambience_audio)ambience_audio->set_user_gain(ambience_audio->on_engine()?object_gain:sfx_gain); // on the engine it reads the game's MixMap
                 if(world_emitters)world_emitters->set_user_gain(object_gain);
+#if defined(SKATE3_HAS_CHALLENGE)
+                if(board_audio&&challenge_bridge){ // ==== career story ==== who is speaking, which cutscene is on show, how fast the time runs: the other sounds make room (story_mix.hpp)
+                    const auto& sound=challenge_bridge->sound();
+                    const auto speaks=[&](std::size_t kind){return spch_voices[kind].line&&spch_voices[kind].line->started();};
+                    const viewer::audio::StoryMix story_mix{scene_kind(),speaks(3),speaks(2),sound.type==2||sound.type==8||sound.type==15,sound.maloof,sound.lesson_time,static_cast<float>(sim_rate.speed())};
+                    static viewer::audio::StoryMix story_mix_said;
+                    if(story_mix!=story_mix_said){story_mix_said=story_mix;
+                        std::cout<<"STORY_MIX scene "<<story_mix.scene<<" announcer "<<story_mix.announcer<<" camera man "<<story_mix.camera_man<<" contest "<<story_mix.contest<<" maloof "<<story_mix.maloof
+                                 <<" lesson time "<<story_mix.lesson_time<<" speed "<<story_mix.speed<<std::endl;}
+                    viewer::audio::story_inputs(story_mix,[&](std::uint32_t object,std::size_t input,std::int32_t value){board_audio->mix_input(object,input,value);});}
+#endif
                 // ==== volume sliders ==== while the game is held (pause menu, menus) no game tick runs, and the MixMap only ticked in
                 // the game tick: the Options sliders (Master inputs 1 / 2) reached the music and the ambience only after the menu
                 // closed. TU3's AudioSystem::Update 0x82485190 runs every frame whatever the game is doing, so its sliders act at once:

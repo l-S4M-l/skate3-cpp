@@ -1130,6 +1130,10 @@ public:
     // What plays while the challenge runs (MusicSystem::mission_music, CAREER_STORY.md 69): the record's music type, whether it is a photo, and
     // whether a Restart in the pause menu brings another song (the Skate School's lessons).
     struct Music { int kind{}; bool photo{}, restarts{}; };
+    // ==== career story ==== what the mixer has to know of the running challenge (AudioSystem +892, +1044, +1054, +1060; story_mix.hpp): its type (55 none), whether the announcers have a big
+    // park to fill, whether it is one of the Maloof park's, and how a lesson holds the time (0 it runs, 1 slowed, 2 frozen, 3 paused).
+    struct Sound { int type = 55; bool big_park = false, maloof = false; int lesson_time = 0; };
+    const Sound& sound() const { return sound_; }
     Music music() const { return running_ ? music_ : Music{}; }
     struct TriggerIndicator { const void* group{}; int mode{}; };
     // A race gate's ribbon (Sk8::Challenge::tSplineBankObject: a ribbon_indicator RefSpec, key +8, and a ribbon_spline_colour
@@ -1325,6 +1329,7 @@ private:
     std::map<const void*, std::set<const void*>> indicator_groups_; // VisualIndicators groups and what the graph has put in them
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic and the game's own
     Music music_;
+    Sound sound_;
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
     struct RaceMark { std::uint64_t volume{}; std::string icon; bool visible = true; };
     std::map<const void*, RaceMark> race_marks_;              // a race's gates and finish on the round minimap, by handle
@@ -1996,7 +2001,12 @@ private:
             if (event.type == 58) return at_once;
             return [this, script](float) { return !world_scripts_.running(script); };
         }
-        case 65: ui_sounds_.push_back(event.arg1); return at_once; // SFX
+        case 65: { // SFX; four of them make no sound, they tell the mixer how a lesson holds the time (82495B78)
+            static constexpr std::array<std::string_view, 4> kTimes{"tutorial_off", "tutorial_slowmo", "tutorial_freeze", "tutorial_pause"};
+            if (const auto time = std::find(kTimes.begin(), kTimes.end(), event.arg1); time != kTimes.end()) sound_.lesson_time = static_cast<int>(time - kTimes.begin());
+            else ui_sounds_.push_back(event.arg1);
+            return at_once;
+        }
         case 70: hold_.grind_length = yes; return at_once;         // ForceGrindLengthDisplay
         case 71: hold_.bail_time = yes; return at_once;            // ForceBailTimeDisplay
         default: return std::nullopt;
@@ -2136,6 +2146,7 @@ private:
         speech_.team = flag(0x68341E15DD55A179ull, false);
         speech_.team_bits = {bit(!sides ? 1 : player_regular ? 10 : 9), bit(!sides ? rival : player_regular ? 9 : 10)};
         intro_line_ = number(0xE217420CB92B15D8ull, 0);
+        sound_ = {speech_.type, flag(0xF819DAE74AA347B5ull, false, true), flag(0xF80366582AB8737Full, false, true)};
         music_ = {number(0x44754347A934FDCDull, 0), speech_.type == 37 || speech_.type == 38, flag(0xBEAFE2539CC67A68ull, false, true)};
         if (const auto first = contest_round(1); first && first->cumulative && speech_.type == 2) speech_.target = first->target;
         speech_parts_.clear();
@@ -2214,6 +2225,7 @@ private:
         if (std::exchange(marker_rules_, {}).gone_at_the_end) marker_clear_request_ = true; // CompleteChallenge 82D573D8
         running_ = false;
         speech_ = {};
+        sound_ = {};
         intro_line_ = 0;
         if (std::exchange(goofy_vs_regular_, false)) side_mates = draw_side_mates();
         release();
