@@ -1942,7 +1942,8 @@ two numbers, +300 title) and at +840 whether the second one is used. Every sette
 `DPOUseSecondDPO` 828530B8, `DPOSetHighlight` 82853138, `DPOSetTeamColour` 828531F0 (red 4, blue 5, else 1). With two, the second takes the first one's
 place and the first moves up 70. The movie localizes the titles itself, and hides the first number of the box titled ID_CHALLENGE_RACE_KILLED_IT_TIME.
 Own the Spot: 0 = Target (the Owned score while the best one is below it, then the Killed one, then the best one itself), 1 = Personal Best. A race:
-0 = Killed It Time, 1 = Position (teams only).
+0 = Killed It Time, 1 = Position (teams only). A Hall of Meat whose goal wants points (hom_dwtn_06, hom_indu_03, hom_univ_03, hom_univ_07; hom_dwtn_03 once
+it is owned): what its bails have brought over the target, from `cMsgObjectivePointsAdded` (OBJECTIVE_ENGINE.md).
 
 **The clock** (component 0, `HUD2.StartTimer(name, timer)` 82850540; movie `hud2/hudtimer`; `TimerHUD::UpdateTime` 82663940, every 5th update). The
 whole seconds left, rounded up; a timer that is gone reads 00 until the graph puts the clock away (`cChallengeTimerManager::GetTime` 82D57DE0 gives -1).

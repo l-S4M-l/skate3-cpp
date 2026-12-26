@@ -83,6 +83,8 @@ completed, trick begun, trick complete, sequence begin, sequence complete, point
   too): mode-5 objectives forget their tricks and go back to Enabled.
 * **Points awarded** 0x82C71ED8, every tick in which the line's score grew: PointsValid with the growth (so a `return true` objective
   counts points as they grow and once more at the landing; retail does that).
+* **Points counted** 0x82C6F2B8, all three ways (line, growth, bail): `cMsgObjectivePointsAdded` {ObjectiveGroup, ObjectiveIndex, the points} for every
+  objective that counted more than 0. Only the Hall of Meat's graph listens (`hom_challenge/run_challenge`): that is how its score box counts.
 * **Tricks** 0x82C74A20, **air** 0x82C74738, **grinds** 0x82C74528, **volumes** 0x82C74290: recorded on Active objectives only (32 tricks, 32 volumes,
   6 grind splines), then their own pass. Air data: height, spin (half turns x 180), body flips.
 * **Wipeout** 0x82C71BD8: mode-4 objectives go Active. **While the bail is scored** ContinuousWipeout passes run, for ChallengeType 31 only.

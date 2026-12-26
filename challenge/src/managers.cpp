@@ -471,6 +471,8 @@ void Managers::sync_group(ObjectiveGroup& group) {
             runtime_.post(Message{hash32("cMsgAllObjectiveComplete"), {{"ObjectiveGroup", LightPointer{&group}}}});
         } else if (event.kind == Kind::failed) {
             fail(group, event.index, event.failed_index);
+        } else if (event.kind == Kind::points_added) { // (a Hall of Meat's score box)
+            runtime_.post(Message{hash32("cMsgObjectivePointsAdded"), {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(event.index)}}});
         } else { // only the points objective is left and the banked score is too low (0xE3DF06AE)
             runtime_.post(Message{hash32("cMsgDidNotGetEnoughPoints"), {{"ObjectiveGroup", LightPointer{&group}}, {"PlayerID", static_cast<float>(group.player < 0 ? 0 : group.player)}}});
         }

@@ -333,7 +333,7 @@ struct PredicateResult {
 enum class ObjectiveStatus : std::uint32_t { disabled = 1, enabled = 2, active = 4, complete = 8, failed = 16 };
 // What a group reports: the messages it posts and the presentations its objectives start, in order.
 struct RuntimeEvent {
-    enum class Kind { presentation, complete, all_complete, failed, not_enough_points } kind{};
+    enum class Kind { presentation, complete, all_complete, failed, not_enough_points, points_added } kind{};
     int index{-1};                        // the objective's place in its group (the points objective is the last)
     std::string objective, source;        // presentation: whose events ("activate", "complete", "failed", or the hint's / failure's name)
     std::vector<PresentationEvent> events; // presentation: one whole presentation group

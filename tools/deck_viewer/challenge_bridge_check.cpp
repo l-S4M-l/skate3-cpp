@@ -1012,7 +1012,41 @@ int main(int argc, char** argv) try {
             tuned = false;
         }
         std::cout << "MUSIC of a challenge: " << (tuned ? "ok" : "WRONG") << std::endl;
-        return tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        // A Hall of Meat's score box counts what a bail inside the goal's place has brought.
+        bool scored = false;
+        if (const auto* m = catalog.find("hom_dwtn_06_sp")) {
+            const auto at_goal = std::find_if(m->volumes.begin(), m->volumes.end(), [](const auto& volume) { return volume.name == "hom_dwtn_06_volume_1"; });
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            bridge.dpo_movie = true;
+            viewer::host::GameplayTelemetry falling;
+            const auto step = [&](int count) {
+                for (; count > 0; --count) {
+                    bridge.advance(1.f / 60.f);
+                    if (bridge.take_player_move()) bridge.player_arrived();
+                    ++falling.tick;
+                    if (at_goal != m->volumes.end()) host.step(at_goal->center, falling.tick, &falling);
+                }
+                const auto box = bridge.dpo_model();
+                return box ? std::array{box->boxes[0].first, box->boxes[0].second} : std::array{-1.f, -1.f};
+            };
+            host.restart(m->id);
+            for (int tries = 0; tries < 3600 && bridge.state() != "run_challenge"; ++tries) step(1);
+            const auto before = step(10);
+            falling.wiping_out = true;
+            falling.bail.emplace().scoring = true;
+            step(60);
+            falling.bail->scoring = false;
+            falling.bail->score = 60000.f;
+            step(1);
+            falling.bail.reset();
+            falling.wiping_out = false;
+            const auto after = step(3);
+            scored = before == std::array{0.f, 200000.f} && after == std::array{60000.f, 200000.f};
+            if (!scored) std::cout << "SCORE BOX in " << bridge.state() << ": " << before[0] << " / " << before[1] << " then " << after[0] << " / " << after[1] << '\n';
+        }
+        std::cout << "SCORE BOX of a Hall of Meat: " << (scored ? "ok" : "WRONG") << std::endl;
+        return scored && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

@@ -507,8 +507,10 @@ struct Group {
             if (!row.objective || (row.status != ObjectiveStatus::active && !(just && row.status == ObjectiveStatus::complete))) continue;
             row.script->points_valid = sequence && just;
             // (an old bundle has no points script: what completed on the landed sequence counts)
-            if (row.objective->points_valid.empty() ? !row.objective->triggers && row.script->points_valid : run(i, row.script->points, row.objective->name + " points"))
+            if (row.objective->points_valid.empty() ? !row.objective->triggers && row.script->points_valid : run(i, row.script->points, row.objective->name + " points")) {
                 row.points += points;
+                if (points > 0) report(RuntimeEvent::Kind::points_added, i);
+            }
         }
     }
 

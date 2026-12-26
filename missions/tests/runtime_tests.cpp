@@ -181,10 +181,13 @@ int main(int argc, char** argv){try{
         require(r.status(0)==ObjectiveStatus::enabled,"a bail objective is live without a bail");
         bail(1,300); // (its second run is the tick the bail is over)
         require(r.status(0)==ObjectiveStatus::enabled&&r.group_points(0)==300&&r.status(1)==ObjectiveStatus::active,"the first bail is wrong");
+        const auto counted=only(r.take_group_events(0),Kind::points_added);
+        require(counted.size()==1&&counted[0].index==1,"the goal that counts the bail does not say so");
         bail(1,300);
         require(r.status(0)==ObjectiveStatus::enabled&&r.status(1)==ObjectiveStatus::complete,"a bail did not start afresh, or its score was lost");
+        (void)r.take_group_events(0);
         bail(3,0);
-        require(r.group_complete(),"the long bail did not complete it");
+        require(r.group_complete()&&only(r.take_group_events(0),Kind::points_added).empty(),"the long bail did not complete it, or its 0 points were told");
     }
     {
         Mission m=synthetic("return true");
