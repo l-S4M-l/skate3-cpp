@@ -178,6 +178,7 @@ public:
             host_.graph_retry();
         } else {
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDContinue"), {}});
+            music_triggers_.push_back({12}); // 825F13F8
         }
     }
     // The pause menu's Quit Challenge: cMsgAbandonChallenge (global/abandonchallenge: quit speech, `complete` as Abandoned).
@@ -676,6 +677,14 @@ public:
             music_triggers_.push_back({integer(r, 0), r.activity && r.activity->graph.name == "race_shared"});
             return;
         }
+        if (n == "Challenge.NotifyChallengeRunning") { // 82840600
+            music_triggers_.push_back({11});
+            return;
+        }
+        if (n == "ChallengeSFX.PlayChallengeSFX") { // 8248AD20: the contests' own; of these only ContestUnload is acted on (the crowds' sounds are not in the port)
+            if (integer(r, 0) == 5) music_triggers_.push_back({kContestUnloaded});
+            return;
+        }
         const auto pointer = [&](std::size_t i) -> const void* {
             if (i < r.args.size()) if (const auto* p = std::get_if<challenge::LightPointer>(&r.args[i])) return p->pointer;
             return nullptr; };
@@ -1110,11 +1119,17 @@ public:
     }
     // ==== career story ==== ChallengeMusic.PlayMusic(self, trigger) (0x82845670 -> AudioInterface vtbl[13]: Lua TriggerMissionMusic
     // 8248B198): eSk8MissionMusicTrigger 0 Countdown, 1 Start, 2 HalfWay, 3 ThreeQuarters, 4 StraightAway, 5 Abort, 6 AlmostOver,
-    // 7 Over, 8 Win, 9 Lose, 10 JumpShort. Only contest_shared and race_shared call it (graph-natives.tsv): the other challenges
-    // leave the world music playing. `race`: the calling graph is race_shared (RaceTrigger on the game project), else the
-    // challenge song (ChallengeTrigger on the ipod project).
+    // 7 Over, 8 Win, 9 Lose, 10 JumpShort. Only contest_shared and race_shared call it (graph-natives.tsv); `race`: the calling graph is
+    // race_shared (RaceTrigger on the game project), else a contest's song (ChallengeTrigger on the ipod project). The game's own two: 11
+    // ChallengeRunning, whenever a run begins (NotifyChallengeRunning), and 12 StopChallengeMusic, the end page's Continue or Quit.
+    static constexpr int kMusicRestarted = -1; // the pause menu's Restart, where it brings another song
+    static constexpr int kContestUnloaded = -2; // a contest is over for good (ChallengeSFX ContestUnload in its last state): the world's music again
     struct MusicTrigger { int trigger{}; bool race{}; };
     std::vector<MusicTrigger> take_music_triggers() { return std::exchange(music_triggers_, {}); }
+    // What plays while the challenge runs (MusicSystem::mission_music, CAREER_STORY.md 69): the record's music type, whether it is a photo, and
+    // whether a Restart in the pause menu brings another song (the Skate School's lessons).
+    struct Music { int kind{}; bool photo{}, restarts{}; };
+    Music music() const { return running_ ? music_ : Music{}; }
     struct TriggerIndicator { const void* group{}; int mode{}; };
     // A race gate's ribbon (Sk8::Challenge::tSplineBankObject: a ribbon_indicator RefSpec, key +8, and a ribbon_spline_colour
     // RefSpec, key +0x20; AddTriggerIndicator copies exactly those two words, RECOVERED 82D4F390): the gate record's
@@ -1281,7 +1296,8 @@ private:
     bool fresh_world_ = false;
     missions::ChallengeFades loading_;                        // only its loading fader: the Managers fade the challenge
     std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
-    std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic
+    std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic and the game's own
+    Music music_;
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
     struct RaceMark { std::uint64_t volume{}; std::string icon; bool visible = true; };
     std::map<const void*, RaceMark> race_marks_;              // a race's gates and finish on the round minimap, by handle
@@ -2030,6 +2046,7 @@ public:
             runtime_.restart_main();
             new_attempt();
             redo_props();
+            if (music_.restarts) music_triggers_.push_back({kMusicRestarted});
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
             return;
         }
@@ -2091,6 +2108,7 @@ private:
         speech_.sponsor = bit(number(0x3C660B69FEC6AE3Dull, 0));
         speech_.team = flag(0x68341E15DD55A179ull, false);
         speech_.team_bits = {bit(!sides ? 1 : player_regular ? 10 : 9), bit(!sides ? rival : player_regular ? 9 : 10)};
+        music_ = {number(0x44754347A934FDCDull, 0), speech_.type == 37 || speech_.type == 38, flag(0xBEAFE2539CC67A68ull, false, true)};
         if (const auto first = contest_round(1); first && first->cumulative && speech_.type == 2) speech_.target = first->target;
         speech_parts_.clear();
         if (const auto* parts = activity_->records.local_data ? db_.field(activity_->records.local_data, std::uint64_t{0xFC19949149740049ull}) : nullptr; parts && parts->array)

@@ -938,7 +938,45 @@ int main(int argc, char** argv) try {
             if (!(level && others && ours && standings && lines)) { voiced = false; std::cout << "VOICES street_indu_01: level " << level << ", the others " << others << ", ours " << ours << ", standings " << standings << ", lines " << lines << '\n'; }
         }
         std::cout << "VOICES of a challenge: " << (voiced ? "ok" : "WRONG") << std::endl;
-        return voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        // What plays in a challenge: the music type, whether it is a photo, whether a Restart brings another song; the run's start and the end page's Continue reach the music.
+        bool tuned = true;
+        for (const auto& [challenge, wanted] : std::map<std::string, std::array<int, 3>>{{"film_univ_01", {3, 0, 0}}, {"photo_univ_07", {3, 1, 0}}, {"tut_sksc_01", {3, 0, 1}},
+                 {"street_univ_01", {1, 0, 0}}, {"race_univ_01", {2, 0, 0}}, {"ftl_univ_02", {0, 0, 0}}}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { tuned = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const int before = bridge.music().kind;
+            std::vector<int> heard;
+            const auto listen = [&] { for (const auto& trigger : bridge.take_music_triggers()) heard.push_back(trigger.trigger); };
+            host.restart(m->id);
+            for (int step = 0; step < 3600 && heard.empty(); ++step) {
+                bridge.advance(1.f / 60.f);
+                if (bridge.take_player_move()) bridge.player_arrived();
+                if (wanted[0] == 3) listen();
+                else break;
+            }
+            const auto music = bridge.music();
+            if (wanted[0] == 3) {
+                host.restart(m->id);
+                bridge.advance(1.f / 60.f);
+                bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
+                listen();
+            } else if (wanted[0] == 1) { // (loading a contest's sounds says nothing, unloading them ends its music)
+                listen();
+                heard.clear();
+                for (const float sound : {2.f, 5.f}) bridge.request({"ChallengeSFX.PlayChallengeSFX", {sound}});
+                listen();
+            }
+            const std::vector<int> expected = wanted[0] == 1 ? std::vector<int>{-2} : wanted[0] != 3 ? std::vector<int>{} : wanted[2] ? std::vector<int>{11, -1, 12} : std::vector<int>{11, 12};
+            if (before == 0 && std::array<int, 3>{music.kind, music.photo, music.restarts} == wanted && heard == expected) continue;
+            std::cout << "MUSIC " << challenge << ": " << before << " then " << music.kind << ' ' << music.photo << ' ' << music.restarts << ", triggers";
+            for (const int trigger : heard) std::cout << ' ' << trigger;
+            std::cout << '\n';
+            tuned = false;
+        }
+        std::cout << "MUSIC of a challenge: " << (tuned ? "ok" : "WRONG") << std::endl;
+        return tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

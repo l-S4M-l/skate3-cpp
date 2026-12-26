@@ -14997,7 +14997,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                            :viewer::audio::FeMusicState::in_game);
                     music_system->set_combo(music_combo_flags,music_combo_score); // the DJ controller's multiplier table, the x3 big moment
                     if(world_emitters)music_system->set_zone(world_emitters->music_zone(),music_speed_kmh,music_bailed,static_cast<float>(frame_seconds));
-                    if(board_audio)board_audio->set_music_inputs(music_system->playing(),gs.music_volume,music_system->zone_inside(),music_system->zone_latched());
+                    if(board_audio)board_audio->set_music_inputs(music_system->playing(),gs.music_volume,music_system->zone_inside(),music_system->zone_latched(),music_system->mission_song());
                     held_mixer_tick(); // ==== volume sliders ==== (above) before the Music object's output is read
                     const auto level=board_audio?board_audio->music_volume_level(static_cast<std::size_t>(music_system->vol_type()))
                                                 :static_cast<std::int32_t>(std::clamp(gs.music_volume,0.f,1.f)*32767.f);
@@ -15010,16 +15010,24 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         static bool was_active=false,song_challenge=false;static std::uint64_t seen_complete=0,seen_failed=0;static float exit_in=-1.f;
                         const bool active=mission_host&&mission_host->follow_active();
 #if defined(SKATE3_HAS_CHALLENGE)
-                        // ==== career story ==== a retail challenge graph drives its own music: ChallengeMusic.PlayMusic (only contest_shared
-                        // and race_shared call it; every other challenge keeps the world music, as in TU3). TriggerMissionMusic's map
+                        // ==== career story ==== a challenge with songs of its own (most have: MusicSystem::mission_music) plays one from the start of its run
+                        // until its end page is answered; the last world's challenge is over when this one has no bridge.
+                        using Bridge=viewer::host::ChallengeBridge;
+                        const auto own_songs=challenge_bridge?challenge_bridge->music():Bridge::Music{};
+                        music_system->mission_music(own_songs.kind,own_songs.photo);
+                        // A contest's and a race's graph drive their music: ChallengeMusic.PlayMusic. TriggerMissionMusic's map
                         // (8248B258): Countdown -> COUNTDOWN, Start -> START, Abort -> ABORT, AlmostOver -> ENDROUND, Over -> OVER, Win -> WIN,
                         // Lose -> LOSE (HalfWay / ThreeQuarters / StraightAway / JumpShort: the race's lap stages, not used by the career).
-                        // EXIT (back to the default music) is the host's once the challenge has stopped (after the 3 s end fade).
+                        // EXIT (back to the default music): a contest's ContestUnload (8248AD20); a race's is the host's, 3 s after it has stopped.
                         if(challenge_bridge){
                             static bool graph_music=false;
-                            if(challenge_bridge->running()){
+                            {
                                 using R=viewer::audio::MusicSystem::Race;
                                 for(const auto& m:challenge_bridge->take_music_triggers()){
+                                    if(m.trigger==11){music_system->mission_running();continue;}
+                                    if(m.trigger==12){music_system->stop_mission_music();continue;}
+                                    if(m.trigger==Bridge::kMusicRestarted){music_system->mission_restarted();continue;}
+                                    if(m.trigger==Bridge::kContestUnloaded){if(music_system->in_challenge())music_system->challenge_trigger(C::exit);graph_music=false;exit_in=-1.f;continue;}
                                     graph_music=true;exit_in=-1.f;
                                     if(m.race)switch(m.trigger){case 0:music_system->race_trigger(R::countdown);break;case 1:music_system->race_trigger(R::start);break;
                                         case 5:music_system->race_trigger(R::abort);break;case 6:music_system->race_trigger(R::end_round);break;case 7:music_system->race_trigger(R::over);break;

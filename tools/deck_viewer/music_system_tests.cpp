@@ -1,0 +1,146 @@
+// The music system on the game's own files, heard by nobody: which song plays when around a story challenge (research/CAREER_STORY.md 69), and what the
+// Music Player and Off make of it.
+#include "../../viewer/src/mixmap_runtime.hpp"
+#include "../../viewer/src/music_system.hpp"
+#include "retail_tu3.hpp"
+
+#include <cmath>
+
+int main(int argc, char** argv) {
+    using namespace skate3::viewer;
+    using Music = audio::MusicSystem;
+    if (argc != 4) { std::cerr << "usage: skate3_music_system_tests <game data> <default.xex> <default.xexp>\n"; return 2; }
+    try {
+        audio::AudioOut::get().configure("null");
+        const std::filesystem::path data = argv[1];
+        const auto image = load_tu3_image(argv[2], argv[3]);
+        Music music({}, data / "audio" / "music", data / "big" / "db.big", image, [](std::string_view) { return std::optional<std::u16string>{}; });
+        skate3::assets::GameSettings settings;
+        bool ok = true;
+        const auto expect = [&](bool right, const char* what) { if (!right) { std::cout << "WRONG: " << what << '\n'; ok = false; } };
+        const auto wait = [&](float seconds) { for (int i = std::lround(seconds * 60.f); i > 0; --i) { music.sync_player(settings); music.update(1.f / 60.f, 32767); } };
+        const auto world = [&] { return music.vol_type() == 5 && music.playing(); };
+        const auto own = [&] { return music.vol_type() == 7 && music.playing(); }; // the challenge's
+
+        wait(0.1f);
+        expect(world() && !music.quiet(), "the world's song");
+        auto song = music.playing_song_id();
+        music.mission_music(3, false); // a film: signed up for, begun, tried again, finished
+        wait(2.f);
+        expect(world() && music.quiet() && music.playing_song_id() == song, "the world's song goes on unheard while the film is set up");
+        music.mission_running();
+        wait(0.1f);
+        expect(own() && !music.quiet(), "the film's song begins with its run");
+        song = music.playing_song_id();
+        music.mission_running();
+        wait(0.1f);
+        expect(own() && music.playing_song_id() == song, "a Retry keeps it");
+        music.restart_song();
+        expect(own() && music.playing_song_id() == song, "Restart Song is the same one");
+        music.next_song();
+        expect(own() && music.playing_song_id() != song, "Next Track is another");
+        music.stop_mission_music();
+        wait(3.3f);
+        expect(own() && music.quiet(), "it fades out");
+        wait(0.1f);
+        expect(world() && !music.quiet(), "the world has a new one");
+        song = music.playing_song_id();
+        music.mission_music(0, false);
+        wait(0.1f);
+        expect(world() && !music.quiet() && music.playing_song_id() == song, "and keeps it when the film is gone");
+
+        music.mission_music(3, false); // a lesson, restarted in the pause menu, then given up
+        music.mission_running();
+        wait(0.1f);
+        song = music.playing_song_id();
+        music.mission_restarted();
+        wait(1.f);
+        expect(world() && music.quiet(), "a lesson's Restart ends its song");
+        music.mission_running();
+        wait(0.1f);
+        expect(own() && music.playing_song_id() != song, "the next run has another");
+        music.mission_music(0, false);
+        wait(3.5f);
+        expect(world() && !music.quiet(), "a lesson given up");
+
+        music.mission_music(3, true); // a photo fades faster
+        music.mission_running();
+        wait(0.1f);
+        music.stop_mission_music();
+        wait(2.8f);
+        expect(own() && music.quiet(), "a photo's song fades out");
+        wait(0.1f);
+        expect(world() && !music.quiet(), "a photo's end");
+
+        const auto contest = [&] { music.challenge_trigger(Music::Challenge::countdown); music.challenge_trigger(Music::Challenge::start); music.mission_running(); };
+        music.mission_music(1, false);
+        wait(1.f);
+        expect(world() && music.quiet(), "silence before a contest");
+        contest();
+        wait(0.1f);
+        expect(music.vol_type() == 2 && music.playing() && !music.quiet(), "a contest's song");
+        music.mission_music(0, false);
+        music.challenge_trigger(Music::Challenge::exit);
+        wait(0.1f);
+        expect(world() && !music.quiet(), "a contest's end");
+
+        settings.music_mode = 2; // the Music Player's songs go on in every challenge
+        wait(0.1f);
+        song = music.playing_song_id();
+        music.mission_music(1, false);
+        contest();
+        wait(1.f);
+        music.race_trigger(Music::Race::start);
+        music.mission_music(3, false);
+        music.mission_running();
+        wait(1.f);
+        expect(music.vol_type() == 6 && music.playing() && !music.quiet() && music.playing_song_id() == song, "the Music Player's song goes on");
+        settings.music_mode = 1;
+        wait(0.1f);
+        expect(own(), "World music again in the middle of a film");
+
+        settings.music_mode = 0; // Off: nothing brings the music back
+        wait(0.1f);
+        music.fe_state(audio::FeMusicState::loading);
+        music.fe_state(audio::FeMusicState::in_game);
+        wait(0.1f);
+        expect(!music.playing(), "Off after a loading screen");
+        music.mission_music(1, false);
+        contest();
+        music.mission_music(3, false);
+        music.mission_running();
+        wait(4.f);
+        expect(!music.playing(), "Off in a challenge");
+        settings.music_mode = 1;
+        music.mission_music(0, false);
+        wait(3.5f);
+        expect(world() && !music.quiet(), "World music again");
+
+        skate3::io::ifstream file(data / "audio" / "MixMapSK8.mxb", std::ios::binary);
+        const std::vector<std::uint8_t> bytes = skate3::io::read_rest(file);
+        auto mixer = audio::MixMapRuntime::from_bytes(bytes);
+        constexpr auto object = audio::mixmap_keys::obj(0, 1, 0);
+        for (std::size_t input = 1; input <= 4; ++input) mixer.set_input(audio::mixmap_keys::master, input, 32767);
+        for (const std::size_t input : {0u, 5u, 9u}) mixer.set_input(object, input, 32767);
+        const auto levels = [&](std::int32_t slider) {
+            mixer.set_input(audio::mixmap_keys::master, 1, slider);
+            for (int i = 0; i < 120; ++i) mixer.tick(1.f / 60.f);
+            std::vector<std::int32_t> of;
+            for (const auto output : audio::mixmap_keys::MUSIC_VOLUME) of.push_back(mixer.level(object, output));
+            return of;
+        };
+        const auto loud = levels(32767), half = levels(16384), silent = levels(0);
+        std::cout << "levels:";
+        for (std::size_t type = 0; type < loud.size(); ++type) {
+            std::cout << ' ' << loud[type];
+            expect(loud[type] > 5000 && std::abs(half[type] * 2 - loud[type]) < loud[type] / 50 && silent[type] < 10, "every kind of music follows the Music slider");
+        }
+        std::cout << '\n';
+
+        std::cout << "music around a challenge: " << (ok ? "ok" : "WRONG") << std::endl;
+        return ok ? 0 : 1;
+    } catch (const std::exception& e) {
+        std::cerr << "music system tests: " << e.what() << '\n';
+        return 1;
+    }
+}

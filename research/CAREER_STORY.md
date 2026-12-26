@@ -1357,15 +1357,13 @@ not acted on; the port started a challenge song itself for every non-race challe
 sounds-music-tu3.md 1.1 / 1.3, sounds-music-modes-tu3.md 1.2, sounds-pathfinder-events.md):
 
 * Only two retail graphs call it (graph-natives.tsv): **contest_shared** (Countdown, Start, AlmostOver, Over, Abort)
-  and **race_shared** (Start in run_heat, Win or Lose in end_heat). Every other challenge (follow, photo, film, 1-Up,
-  OTS ...) keeps the world music. The port now does the same: the bridge queues the calls
+  and **race_shared** (Start in run_heat, Win or Lose in end_heat). (Corrected 2026-12-26: most other challenges have songs of their
+  own, which another native starts: section 69.) The bridge queues the calls
   (`take_music_triggers()`, `race` = the calling graph is race_shared) and main.cpp maps them through
   TriggerMissionMusic's table (8248B258): Countdown -> COUNTDOWN, Start -> START, Abort -> ABORT, AlmostOver ->
-  ENDROUND, Over -> OVER, Win -> WIN, Lose -> LOSE. EXIT (back to the default music) is the host's, 3 s after the
-  challenge stops. The old host rule stays only for runs without the challenge bridge.
-* Contests: ChallengeTrigger 8249E1E8 (state 8, ipod project): unchanged port code (`challenge_playlist`). HOST:
-  which playlist the state-8 handler picks per contest type (best_trick / jam / contest_playlists exist) is not
-  recovered.
+  ENDROUND, Over -> OVER, Win -> WIN, Lose -> LOSE. EXIT (back to the default music): a contest's comes with its last state
+  (section 69), a race's is the host's, 3 s after the challenge stops. The old host rule stays only for runs without the challenge bridge.
+* Contests: ChallengeTrigger 8249E1E8 (state 8, ipod project), with the list the contest's record names (section 69).
 * **Races**: RaceTrigger 8249E498, state 6 on the game project (track 0x12000001), volume type Race (1):
   - COUNTDOWN, or START with no node playing: the initial controller 75 (aud_race layout +4), event 0x23BE42D = one
     of the 8 race songs (section 5 + RANDOMSHORT % 8), its 1st start marker (the intro). The intro's end marker
@@ -2460,3 +2458,40 @@ HOST: nothing is said over a cutscene (only a replay lets byte 48 through); a li
 names; the taunt is one of the contest's own pros, never a passer-by. INFERRED: "the pad is used" = a button, or a stick or trigger over 0.24.
 Not ported: the song the announcers name (495), what is said when two skaters crash into or shove each other (117, 118, 423, 474; 718, 335, 336, 346), message
 F3C5F35C "win speech" (sender 8283FE08).
+
+## 69. A challenge's own songs (2026-12-26, story audit)
+
+Section 42 took the scripts' `ChallengeMusic.PlayMusic` calls for all there is, so every challenge but contests and races kept the world's music. The start of a
+run also reaches the music by itself: `Challenge.NotifyChallengeRunning` (82840600) is TriggerMissionMusic(11, the challenge), and the end page's Continue and
+Quit are trigger 12 (825F13F8). The bridge had only logged the first ("not acted on").
+
+RECOVERED (MusicSystem = `*830CFDE4`, AudioSystem = `*830CFDC4`):
+
+* **What a challenge plays** = its local data `44754347A934FDCD` (AudioSystem +1048; 0 without a challenge): **3 songs of its own** (221 records: films and photos,
+  1-Ups, the story's Halls of Meat, Own the Spots, the Skate School's lessons, and the battles and dominations of Party Play), 1 a contest, 2 a race, else the
+  world's music goes on (follow challenges, the lots' games, the park lessons, film_univ_09, film_skpk_univ_01, film_anyw_02, 1up_bbpk_01).
+* **Only with World music** (+1204 = 4). In the Music Player's mode the player's songs go on in every challenge, contests and races included (ChallengeTrigger
+  8249E1E8 and RaceTrigger 8249E498 begin with the same question), and Off stays silent. The port cut the player's songs in contests and races.
+* **8249B9A0, every update.** The type becomes 1, 2 or 3: the world's song fades out (8249B668) and goes on unheard. It leaves 3, or a stop was asked for:
+  the fade, 2.5 s of silence, then EnvironmentTrigger = a new world song. The fades are three aud_music records: `dj_delayedfadeout` ...F916CF25 (from the
+  world's song), `challenge_delayedfadeout` ...ACABBA8A, `photo_delayedfadeout` ...E3CE9B5D (types 37 and 38): a graph over 1.0 / 1.0 / 0.4 s that reaches 0
+  at 7/8 of it, near linear.
+* **The run's start** (8249FB70): state 9 with a song of aud_playlists `challenge_playlist` (46 songs, shuffled); a song that ends is followed by the next
+  (8249FCF0). A Retry or a Restart keeps the song, but for the pause menu's Restart in the Skate School's lessons (local Bool `BEAFE2539CC67A68`): the next run
+  has another. Volume type 7; SFXObj_Music input 9 (824D1208).
+* **How loud each kind of music is.** SFXObj_Music::ProcessUpdate 824D17F0 fills its volumes of the types 0 to 8 from the object's outputs 0, 1, 2, 3, 25, 4, 5, 18
+  and 21 (outputs 6 to 11, 19, 22 and 26 are its low-pass frequencies): chase -5, race -11.1, contest -8.5, DJ -12.5, skatepark -8, the zones' lists -12, Music
+  Player -10, a challenge's own songs -9, film replay -10 dB, all of them linear in the Music slider. The port took the type itself as the output number: right for
+  the first four, 2 dB too loud for the zones' lists, and a frequency for the Music Player (the slider did nothing there) and the challenges' songs.
+* **A contest's songs** come from the list its record names, `874EC914B4D34708`: `contest_playlists` in all 29 (the same 46 songs, 12 of them at another
+  loudness). The port took `challenge_playlist`.
+* **A contest's end.** Its last state (`complete` 81c5c1f052) plays `ChallengeSFX` ContestUnload: PlayMissionSFX 8248AD20 case 5 stops the crowds and is
+  CHALLENGE_EXIT, so the world has a new song at once. The port waited 3 s more.
+* **Restart Song** in the LB quick menu (8249C168) starts the same song again, with World music too. The port took a new one.
+
+Port: `MusicSystem::mission_music`, `mission_running`, `mission_restarted`, `stop_mission_music`; `ChallengeBridge::music` and its triggers 11, 12 and -1; main.cpp's
+music block. With music Off a film, a loading screen or a replay brought the music back (`resume`): not any more. Tests: ctest `challenge_music`
+(`skate3_music_system_tests`: the real lists and songs on the silent output) and the MUSIC row of `challenge_bridge_check --props`.
+HOST: the fades are linear and without TU3's distortion; a contest or race left before its countdown has the world's song back at once (TU3: silent until the next
+one). Not ported: the Retry of the three photos without a page (photo_dwtn_07, photo_univ_07, photo_univ_09) brings another song (8249C488); Continue in
+ftl_univ_03 fades a DJ zone's song (8249BB00). Party Play keeps the world's music: its host has no bridge.

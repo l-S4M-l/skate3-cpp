@@ -53,13 +53,18 @@ target_link_libraries(skate3_retail_tu3 PRIVATE skate3_assets skate3_xex)
 
 add_executable(skate3_retail_stats_tests retail_stats_tests.cpp)
 target_link_libraries(skate3_retail_stats_tests PRIVATE skate3_assets skate3_core)
-foreach(_stats_consumer IN ITEMS skate3_deck_viewer skate3_retail_stats_tests)
+add_executable(skate3_music_system_tests music_system_tests.cpp)
+target_link_libraries(skate3_music_system_tests PRIVATE skate3_assets winmm)
+target_compile_definitions(skate3_music_system_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+foreach(_stats_consumer IN ITEMS skate3_deck_viewer skate3_retail_stats_tests skate3_music_system_tests)
   target_link_libraries(${_stats_consumer} PRIVATE skate3_retail_tu3)
 endforeach()
 if(SKATE3_HAVE_GAME_FILES)
   # The game's own path: stats definitions, crossbar and frontend files from the TU3 image it maps from your files.
   add_test(NAME retail_stats_tu3 COMMAND skate3_retail_stats_tests "${SKATE3_RETAIL_DATA_DIR}/big" "${SKATE3_RETAIL_XEX}"
            "${SKATE3_RETAIL_XEXP}")
+  # ==== career story ==== which song plays around a challenge, on the silent output
+  add_test(NAME challenge_music COMMAND skate3_music_system_tests "${SKATE3_RETAIL_DATA_DIR}" "${SKATE3_RETAIL_XEX}" "${SKATE3_RETAIL_XEXP}")
 endif()
 add_executable(skate3_grain_player_tests grain_player_tests.cpp)
 add_test(NAME grain_player_runtime COMMAND skate3_grain_player_tests)

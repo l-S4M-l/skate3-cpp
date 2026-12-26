@@ -28,8 +28,7 @@
 //    "#Unknown Artist" / "#Unknown Title" / "#Unknown Album".
 // HOST / PROVISIONAL: the stream is decoded at install time and played by MusicStream; the RNG is std::mt19937, not
 // TU3's RandomImpl; the PATH latency (3 s) is modelled as one queued segment ahead; Music Player next / previous wrap
-// at the ends of the enabled list (TU3's rule is not recovered); world DJ zones, chase / race (game.mpf), challenge
-// songs and replay excerpts are not wired yet.
+// at the ends of the enabled list (TU3's rule is not recovered); chase music (game.mpf) and replay excerpts are not wired yet.
 #include "skate3/io/long_path.hpp"
 #include "music_stream.hpp"
 #include "path_mpf.hpp"
@@ -105,6 +104,7 @@ public:
         ipod_playlist_ = load_playlist(db, "ipod_playlist");
         if (ipod_playlist_.songs.empty()) throw std::runtime_error("aud_playlists ipod_playlist is empty");
         challenge_playlist_ = load_playlist(db, "challenge_playlist");
+        contest_playlist_ = load_playlist(db, "contest_playlists"); // (what every contest's record names)
         load_interactive(db); // the DJ controller's multiplier tables
         // Music-zone playlists (aud_emitter 442A158E27F2B5AD -> aud_playlists): the iPod-type ones (IPodSongInfo songs).
         const auto playlists = assets::attrib_hash64("aud_playlists");
@@ -198,21 +198,22 @@ public:
 
     // ==== LB quick menu ==== HUDComponents.GetPhoneListCanShowMusicOption (826611A8 -> sub_8249C078, RECOVERED): the
     // Restart Song / Next Track rows show when music is on and the music volume setting is not 0; with World music
-    // (default state 4) also not while a challenge (8) or race (6) song plays, nor when no world song is really playing.
+    // (default state 4) also not while a contest (8) or race (6) song plays, nor when no world song is really playing.
     // The Music Player mode (7) takes the volume test only.
     bool quick_menu_music_available(float music_volume) const {
         if (default_state_ == kNone || (state_ == kChallenge && challenge_waiting_)) return false; // GameMusicDisabled
         if (!(music_volume > 0.f)) return false;
         if (default_state_ == kEnvironment)
-            return state_ == kEnvironment && song_id_ != 0 && !paused_;
+            return (state_ == kEnvironment || state_ == kMission) && song_id_ != 0 && !paused_;
         return true;
     }
     // D-pad Left with the quick menu open (PhonelistHUD::ReceiveInput 826682B0 sets MusicSystem +0x685; the deferred
-    // trigger sub_8249C168): the Music Player restarts the same song (sub_8249C558 RESTART); World music clears its
-    // resume target, so UpdateEnvironmentState resets the stream and chooses a song again (INFERRED: a new one).
+    // trigger sub_8249C168): the same song from its beginning, in the Music Player (sub_8249C558 RESTART) and with World music
+    // (it clears the song that plays, +1152, and keeps the one that is meant to, +1112).
     void restart_song() {
         if (default_state_ == kPlayer) { if (state_ == kPlayer) play_player_song(current_player_song()); return; }
-        if (state_ == kEnvironment) { reset_stream(); start_world_song(); }
+        if (state_ == kEnvironment && on_world_) start_dj_song(song_id_);
+        else if (state_ == kEnvironment || state_ == kMission) start_song(song_id_, 0.f);
     }
     // D-pad Right (+0x686): the Music Player starts a random song of its playlist not played yet (sub_825E46B0: a played
     // byte per song, all cleared once every song played); World music re-triggers the environment playlist (a new song).
@@ -237,6 +238,7 @@ public:
             return;
         }
         if (state_ == kEnvironment) { reset_stream(); start_world_song(); }
+        else if (state_ == kMission) start_mission_song();
     }
     std::uint32_t current_player_song() const {
         if (player_.playlist.empty()) return 0;
@@ -271,19 +273,18 @@ public:
     }
 
     // ---- MusicSystem::ChallengeTrigger 8249E1E8 (Lua TriggerMissionMusic 8248B198 maps Countdown / Start / AlmostOver /
-    // Over / Abort ... to these) for the song challenges (Demo, BestTrick, Jam, MegaRamp, StreetSkating; races use the
-    // game project, not ported yet).
+    // Over / Abort ... to these) for the contests (Demo, BestTrick, Jam, MegaRamp, StreetSkating). This and the race's do nothing
+    // unless World music is on: the Music Player's songs go on in a contest, and Off stays silent.
     enum class Challenge { countdown = 1, start = 2, abort = 9, end_round = 10, over = 11, exit = 12 };
     void challenge_trigger(Challenge t) {
+        if (default_state_ != kEnvironment) return;
         std::cout << "MUSIC challenge " << static_cast<int>(t) << '\n';
         switch (t) {
         case Challenge::countdown: reset_stream(); state_ = kChallenge; challenge_waiting_ = true; break; // music off until START
-        case Challenge::start: { // active state 8 with a song from challenge_playlist (volume type Contest)
+        case Challenge::start: // active state 8 with a song from contest_playlists (volume type Contest)
             challenge_waiting_ = false; state_ = kChallenge; track_fade_ = 1.f; paused_ = false; stream_->set_pitch(1.f);
-            const auto id = choose_song(challenge_playlist_.songs.empty() ? ipod_playlist_ : challenge_playlist_, challenge_history_);
-            start_song(id, 0.f);
+            start_song(choose_song(contest_playlist_, contest_history_), 0.f);
             break;
-        }
         case Challenge::end_round: track_fade_ = 0.f; stream_->set_gain(0.f, 3.f); last_gain_ = 0.f; break; // AlmostOver: 3000 ms
         case Challenge::abort: case Challenge::over: pause(false); break;                                  // ALL_PAUSE
         case Challenge::exit: // ALL_RESET: back to the default mode (a new world song)
@@ -310,6 +311,7 @@ public:
     enum class Race { countdown = 1, start = 2, win = 6, lose = 7, abort = 9, end_round = 10, over = 11, exit = 12 };
     bool race_music_available() const { return !game_.nodes().empty(); }
     void race_trigger(Race t) {
+        if (default_state_ != kEnvironment) return;
         std::cout << "MUSIC race " << static_cast<int>(t) << '\n';
         if (game_.nodes().empty()) return;
         switch (t) {
@@ -335,6 +337,36 @@ public:
         }
     }
     int race_controller() const { return controller_; }
+
+    // ==== career story ==== A challenge's own songs: active state 9 on the ipod project with aud_playlists `challenge_playlist` (RECOVERED: 8249B9A0 every
+    // update, 8249FB70, 8249FCF0, 8249BB00, 8249B668; research/CAREER_STORY.md 69). `kind` = the running challenge's music type: 3 songs of its own, 1 a
+    // contest and 2 a race (theirs come with the triggers above), 0 the world's or no challenge. With World music on, the world's song fades out when the
+    // challenge begins and goes on unheard; the challenge's own begins with its run and fades out when it is over; then the world has a new one.
+    // Once per frame, before the frame's triggers.
+    void mission_music(int kind, bool photo) {
+        if (kind < 1 || kind > 3) kind = 0;
+        if (kind == mission_kind_) return;
+        stop_mission_music(); // (unless the end page's Continue has done it)
+        mission_kind_ = kind;
+        if (kind == 0) return;
+        mission_photo_ = photo;
+        mission_over_ = mission_on_ = false;
+        mission_out_ = 0.f;
+        drop_mission_song();
+    }
+    // Trigger 11, whenever the run begins: a Retry keeps the song.
+    void mission_running() { mission_on_ = mission_kind_ == 3 && !mission_over_; }
+    // The pause menu's Restart in a Skate School lesson (+1666): another song with the next run.
+    void mission_restarted() { mission_on_ = false; drop_mission_song(); }
+    // Trigger 12 (the end page's Continue or Quit), or the challenge is over.
+    void stop_mission_music() {
+        if (mission_kind_ != 3 || mission_over_) return;
+        mission_over_ = true; mission_on_ = false;
+        if (default_state_ == kEnvironment) mission_out_ = mission_fade() + 2.5f;
+    }
+    bool mission_song() const { return state_ == kMission; }
+    // The world's song under a challenge that brings its own music, and either one while it fades out.
+    bool quiet() const { return default_state_ == kEnvironment && (mission_out_ > 0.f || (state_ == kEnvironment && mission_kind_ != 0 && !mission_over_)); }
 
     // Per frame. `music_mix_level` = the SFXObj_Music output for vol_type() (0..32767, the MixMap carries Master Music
     // and the user's music volume).
@@ -480,6 +512,8 @@ public:
     bool zone_inside() const { return zone_inside_; }
     bool zone_latched() const { return zone_latched_; }
     void update(float dt, std::int32_t music_mix_level) {
+        if (mission_out_ > 0.f && !paused_ && (mission_out_ -= dt) <= 0.f && default_state_ == kEnvironment) { reset_stream(); state_ = kEnvironment; }
+        if (mission_on_ && state_ == kEnvironment && default_state_ == kEnvironment && !paused_) start_mission_song();
         if (state_ == kEnvironment && !song_id_ && !paused_) start_world_song();
         if (state_ == kRace && !paused_) {
             if (!race_finished_) update_race_intensity();
@@ -490,16 +524,16 @@ public:
         if (song_over() && !paused_) {
             if (state_ == kEnvironment) start_world_song();
             else if (state_ == kPlayer) step_player(+1);
-            else if (state_ == kChallenge && !challenge_waiting_)
-                start_song(choose_song(challenge_playlist_.songs.empty() ? ipod_playlist_ : challenge_playlist_, challenge_history_), 0.f);
+            else if (state_ == kChallenge && !challenge_waiting_) start_song(choose_song(contest_playlist_, contest_history_), 0.f);
+            else if (state_ == kMission) start_song(choose_song(challenge_playlist_, challenge_history_), 0.f);
             else if (state_ == kRace) song_id_ = 0; // (the ending ran out: silence until EXIT)
             else song_id_ = 0;
         }
         const float level = static_cast<float>(std::clamp(music_mix_level, 0, 32767)) / 32767.f;
-        const float gain = level * song_volume_ * track_fade_;
-        if (std::abs(gain - last_gain_) > 0.001f || dt <= 0.f) { stream_->set_gain(gain, 0.05f); last_gain_ = gain; }
+        const float gain = quiet() ? 0.f : level * song_volume_ * track_fade_;
+        if (std::abs(gain - last_gain_) > 0.001f || dt <= 0.f) { stream_->set_gain(gain, quiet() ? mission_fade() : 0.05f); last_gain_ = gain; }
     }
-    int vol_type() const { return state_ == kPlayer ? 6 : state_ == kChallenge ? 2 : state_ == kRace ? 1 : on_world_ ? 3 : 5; } // GetMusicVolType: player -> MusicPlayer, 8 -> Contest, 6 -> Race, DJ 3
+    int vol_type() const { return state_ == kPlayer ? 6 : state_ == kChallenge ? 2 : state_ == kRace ? 1 : state_ == kMission ? 7 : on_world_ ? 3 : 5; } // GetMusicVolType: player -> MusicPlayer, 8 -> Contest, 6 -> Race, 9 -> 7, DJ 3
     // SFXObj_Music in5: music really playing (mEnableMusic and a PATH node).
     bool playing() const { return song_id_ && !paused_ && node_ >= 0; }
     // The song that started since the last call (the chyron / Music Player refresh).
@@ -509,7 +543,7 @@ public:
     float vu() const { return stream_ ? stream_->vu() : 0.f; } // the Music Master VU (SFXObj_VU input 0)
 
 private:
-    static constexpr int kNone = 2, kEnvironment = 4, kRace = 6, kPlayer = 7, kChallenge = 8;
+    static constexpr int kNone = 2, kEnvironment = 4, kRace = 6, kPlayer = 7, kChallenge = 8, kMission = 9;
     static constexpr float kPitchRamp = 0.6f; // aud_music field 0x3265D5585CC4B8E5, GetPitchRampTime 8249A058
 
     MusicSegmentLibrary library_;
@@ -521,7 +555,7 @@ private:
     std::unique_ptr<MusicStream> stream_;
     std::mt19937 rng_;
     struct History { std::uint64_t played{}; int current{-1}; bool first{true}; };
-    History ipod_history_, challenge_history_, zone_history_;
+    History ipod_history_, challenge_history_, contest_history_, zone_history_;
     MpfProject world_;
     bool on_world_{};          // the current song plays from world.mpf (DJ)
     MpfProject game_;          // ==== career story ==== game.mpf (race songs)
@@ -577,8 +611,23 @@ private:
     std::unordered_map<std::uint64_t, Playlist> zone_playlists_;
     const Playlist* zone_{};
     bool zone_inside_{}, zone_latched_{};
-    Playlist challenge_playlist_;
+    Playlist challenge_playlist_, contest_playlist_;
     bool challenge_waiting_{};
+    int mission_kind_{};                                      // ==== career story ==== (mission_music)
+    bool mission_photo_{}, mission_on_{}, mission_over_{};
+    float mission_out_{};                                     // seconds until the world's music is back
+    float mission_fade() const { return state_ == kMission && mission_photo_ ? 0.35f : 0.875f; } // until nothing is heard: aud_music's delayed fades (F916CF25, ACABBA8A, E3CE9B5D)
+    void start_mission_song() {
+        reset_stream();
+        state_ = kMission; track_fade_ = 1.f;
+        start_song(choose_song(challenge_playlist_, challenge_history_), 0.f);
+    }
+    void drop_mission_song() { // at once; the world's goes on unheard
+        if (state_ != kMission) return;
+        reset_stream();
+        state_ = kEnvironment;
+        stream_->set_gain(0.f);
+    }
     int default_state_{kEnvironment}, state_{kEnvironment};
     FeMusicState fe_{FeMusicState::in_game};
     bool paused_{};
@@ -754,7 +803,7 @@ private:
         stream_->set_pitch(0.f, hard ? 0.f : kPitchRamp);
     }
     void resume() {
-        if (!paused_) return;
+        if (!paused_ || default_state_ == kNone) return; // (Off stays silent after a film, a loading screen or a replay)
         paused_ = false;
         stream_->set_pitch(1.f, kPitchRamp);
     }
@@ -762,6 +811,7 @@ private:
     void reset_stream() {
         stream_->clear();
         song_id_ = 0; node_ = -1; on_world_ = false; on_game_ = false; controller_ = 0; repeat_node_ = -1;
+        if (default_state_ == kNone) return;
         paused_ = false;
         stream_->set_pitch(1.f, kPitchRamp);
     }
