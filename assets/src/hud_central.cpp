@@ -401,7 +401,8 @@ AptValue HudTutorialScreen::global(std::string_view name) {
     for (const char* object : {"ScreenManager", "HUDComponents", "FELanguage", "Mission", "Audio"})
         if (name == object) return AptValue::path("_global." + std::string(name));
     if (name == "Screen_EdgeOffset") return AptValue::of(apt_hud_edge_offset());
-    if (name == "DPO_Height" || name == "LeaderboardHUD_Height") return AptValue::of(0); // no DPO / leaderboard HUD stacked under it
+    if (name == "DPO_Height") return AptValue::of(dpo_height ? dpo_height() : 0.f);
+    if (name == "LeaderboardHUD_Height") return AptValue::of(leaderboard_height ? leaderboard_height() : 0.f);
     return {};
 }
 AptValue HudTutorialScreen::get(const AptValue& object, std::string_view member) { return AptHost::get(object, member); }

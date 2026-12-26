@@ -48,6 +48,7 @@ public:
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     const std::set<std::string>& missing() const { return missing_; }
     AptPlayer* player() const { return player_.get(); }
+    float height() const { return shown_ ? static_cast<float>(player_->global_member("DPO_Height").to_number()) : 0.f; } // the boxes and what they stand on
     std::function<float()> leaderboard_height; // _global.LeaderboardHUD_Height of the standings movie (0 when hidden)
     AptValue global(std::string_view) override;
     AptValue get(const AptValue&, std::string_view) override;

@@ -1976,6 +1976,10 @@ A RankNameTime row's text (8265DFD8 / 8265DDF8): in = its time; first = "--"; a 
 `LeaderboardSetTurn` 828513C8 (name, skater, on, nobody else: INFERRED default true) = the arrow at a 1-Up's row. The round's line has 17 types (0x83025D30, the
 jam ones 0x83025D78).
 
+**The hint box** (`hud2/hudtutorial`, presentation event 20) stands at 360 and makes room for the score boxes under it when it comes up: the movies leave
+their heights in `_global.LeaderboardHUD_Height` and `DPO_Height` (a box is 85, a second one 70 more, on the standings or 163), and `AdjustHeight` moves it up by what is
+more than 296 less half its own height. "Stay out of the bowl!" of the first street contest and the races' hints lay over the boxes before.
+
 **What a contest round counts.** `Trick.GetNumTrickType(skater, eTrickType)` 8283C938 reads Scoring2 +0x1676, where `ScoreHolder::EndSequence` 82DA6538
 leaves the finished sequence's tricks per type. The contest's handler (549b7d6848) gives a Sequence_Grab / _Grind / _Footplant / _Handplant / _Hippyjump run
 without one of its kind nothing, and after a few says "Wrong Trick Type!". `Trick.GetCompletedAirHorizontalDistance` 8283D2D8 = Scoring2 +0x264C.

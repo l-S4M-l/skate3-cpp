@@ -504,6 +504,12 @@ void test_challenge_hud() {
         dpo.set(model);
         require(label(dpo, "mDPO.mPrimary.mParams.numerator") == u"12.25" && label(dpo, "mDPO.mPrimary.mParams.denominator") == u"52.75", "a race's times");
         require(dpo.missing().empty(), "the score box's natives are answered");
+        HudTutorialScreen hint(load("hudtutorial"));
+        hint.dpo_height = [&] { return dpo.height(); };
+        const auto place = [&] { hint.set("ID_TIPHUD_BOWL_STREET", {}); const float y = hint.player()->root().find("mContainer")->y(); hint.set(std::nullopt, {}); return y; };
+        const float above = place();
+        dpo.set(std::nullopt);
+        require(place() == 360.f && above < 340.f, "a hint comes up above the two score boxes");
     }
     {
         HudObjectiveScreen card(load("hudobjective2"));

@@ -165,6 +165,8 @@ public:
     explicit HudTutorialScreen(std::shared_ptr<const AptMovieContext>);
     ~HudTutorialScreen() override;
     void set(std::optional<std::string> hal_id, const TrickInputs& picture); // nullopt hides
+    std::function<float()> dpo_height, leaderboard_height; // _global.DPO_Height and LeaderboardHUD_Height (0 when hidden): the box comes up above them
+    AptPlayer* player() const { return player_.get(); }
     bool regular_stance = true; // the player's (a goofy player sees the stick pictures mirrored)
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
