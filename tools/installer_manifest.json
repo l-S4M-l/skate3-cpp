@@ -43,7 +43,7 @@
           "used_by": "viewer/src/world_ambience_engine.hpp + ambience_pcm.hpp (the world's beds and emitters); private/game-audio/ambience is only an optional converted copy"
         },
         {
-          "path": "data/content/worldDIST_<World>.big (Sim stream: the WorldPainter layers audio_ambience, audio_emitters, audio_reverb)",
+          "path": "data/content/worldDIST_<World>.big (Sim stream: the WorldPainter layers audio_ambience, audio_emitters, audio_reverb, district_locations)",
           "status": "retail-direct",
           "used_by": "tools/deck_viewer/audio_region_data.hpp builds the region files into the game's own cache at load"
         },

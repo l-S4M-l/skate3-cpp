@@ -9,6 +9,7 @@
 //   <cache>/ambience/<World>.s3argn   the WorldPainter layer `audio_ambience` (aud_wp_ambiences keys)
 //   <cache>/emitters/<World>.s3argn   the layer `audio_emitters`
 //   <cache>/reverb/<World>.s3argn     the layer `audio_reverb`
+//   <cache>/places/<World>.s3argn     the layer `district_locations`: no sound, the named places (place_text)
 //
 // RECOVERED source format (as living_world_data.cpp reads the census layers): the Sim stream's RW4 arenas, each directory entry of type
 // tWorldPainterLayerData 0x00EB000F = {u32 quadtree index, u32 key table index, u64 layer name hash}; QuadTree 0x00EB0010 = box (centre
@@ -18,6 +19,7 @@
 // decides the points on a shared tile edge). S3ARGN01 (little-endian): "S3ARGN01", u32 tiles, then per tile 4 floats, u32 nodes, u32 keys, the
 // nodes (5 x u16) and the keys (u64).
 // Built once per world and again when the world's archive changes (a key file beside the packs).
+#include "skate3/assets/challenge_db.hpp"
 #include "skate3/assets/game_data.hpp"
 #include "skate3/assets/rx2_world.hpp"
 #include "skate3/io/long_path.hpp"
@@ -39,7 +41,7 @@
 
 namespace skate3::viewer::audio_region_data {
 
-struct Files { std::filesystem::path ambience, emitters, reverb; }; // the packs' folders (<World>.s3argn in each); empty: none built
+struct Files { std::filesystem::path ambience, emitters, reverb, places; }; // the packs' folders (<World>.s3argn in each); empty: none built
 
 namespace detail {
 namespace fs = std::filesystem;
@@ -93,17 +95,17 @@ inline Files ensure(const std::filesystem::path& data_dir, const std::string& wo
         std::error_code ec;
         const auto big = data_dir / "content" / ("worldDIST_" + world + ".big");
         if (!skate3::io::exists(big, ec)) { log << "AUDIO_REGIONS " << world << ": no content/worldDIST_" << world << ".big\n"; return files; }
-        const std::string key = "audio-regions 2\n" + stamp(big) + '\n'; // 2: the stream's order (1 sorted by asset id)
+        const std::string key = "audio-regions 3\n" + stamp(big) + '\n'; // 2: the stream's order (1 sorted by asset id); 3: the places
         const auto key_path = cache_dir / (world + ".arkey");
-        const std::array<std::pair<const char*, fs::path Files::*>, 3> layers{{{"ambience", &Files::ambience}, {"emitters", &Files::emitters}, {"reverb", &Files::reverb}}};
+        const std::array<std::pair<const char*, fs::path Files::*>, 4> layers{{{"ambience", &Files::ambience}, {"emitters", &Files::emitters}, {"reverb", &Files::reverb}, {"places", &Files::places}}};
         if (read_text(key_path) == key) {
             for (const auto& [dir, member] : layers) if (skate3::io::exists(cache_dir / dir / (world + ".s3argn"), ec)) files.*member = cache_dir / dir;
             return files;
         }
         const auto began = std::chrono::steady_clock::now();
         assets::WorldArchive archive(data_dir, world);
-        const std::array<std::uint64_t, 3> names{assets::attrib_hash64("audio_ambience"), assets::attrib_hash64("audio_emitters"), assets::attrib_hash64("audio_reverb")};
-        std::array<std::vector<std::pair<std::uint64_t, Tile>>, 3> found;
+        const std::array<std::uint64_t, 4> names{assets::attrib_hash64("audio_ambience"), assets::attrib_hash64("audio_emitters"), assets::attrib_hash64("audio_reverb"), assets::attrib_hash64("district_locations")};
+        std::array<std::vector<std::pair<std::uint64_t, Tile>>, 4> found;
         std::set<std::uint64_t> seen; // each region asset once, in the order the stream gives them (extract_regions.py's `seen`)
         archive.for_each_asset("Sim", 0, [&](const assets::StreamAsset& asset) {
             const auto& a = asset.data;
@@ -159,6 +161,12 @@ inline Files ensure(const std::filesystem::path& data_dir, const std::string& wo
         files = {};
     }
     return files;
+}
+
+// The text id of a painted place, "" without one (UpdateDistrictZoneName 825DE7F0).
+inline std::string place_text(const assets::ChallengeDb& db, std::uint64_t place) {
+    const auto* text = db.field(db.find("data/db/skatercollections", assets::attrib_hash64("worldpainter_fe_location_triggers"), place), 0x29302E3C6B9C3A87ull);
+    return text ? text->text() : std::string();
 }
 
 } // namespace skate3::viewer::audio_region_data

@@ -2625,3 +2625,20 @@ All RECOVERED from the front-end states' own code (`GlobalFEPlaySound` with an `
 `assets::end_page_sound`, `ChoicePopup`, `CrossbarScreen`; tests in `crossbar_tests.cpp`. Not ported: how loud they are. TU3 plays them through the
 game's one mixer (`UpdateFEHudSplices` 824958F0, Master outputs 0 / 1: 3 dB softer under an announcer, 4 dB louder during 3-2-1-GO); the port's menus have a
 mixer of their own that never moves. Party Play's result pages (host's own calls) have no sound yet.
+
+## 74. The names of the places (2026-12-26, story audit)
+
+Ride into one of the districts' 42 named places and its name stands at the bottom of the screen for 3.2 seconds: "PCU Library", "Aletown", "The Tanker". It also comes up
+where a career starts (the user's recording of the original's boot, 2026-11-21: "PCU Library" on the first frame of play). The port never showed one.
+
+RECOVERED. The world is painted with layers of 128 m tiles (LIVING_WORLD.md "Region layers"); layer 5, `district_locations`, holds the places (University 15, Downtown 15,
+Industrial 12). LayerMan::Update 82C0EA00 (each SimUpdate2, at the local player) tells every change with `cMsgWorldPainter_KeyChange`; the front end's handler 825DE9B8 takes the
+ones into a place that is not the last one it took, and UpdateDistrictZoneName 825DE7F0 reads the text of `worldpainter_fe_location_triggers` (vault `data/db/skatercollections`,
+field 29302E3C6B9C3A87) into `_global.districtzone` and has `hud2/hudcentral` show it (SetState 12, clip `mcDistrict`).
+
+* During a challenge none comes up, and the last one is forgotten: afterwards the next place that is entered is named again, not the one the player stands in.
+* Nothing while a page, a poster or a cutscene is up. In Free Play the HUD option hides them with the rest of the central messages (StartInGame 825D99C8).
+
+Port: `audio_region_data.hpp` builds the layer's tiles from the district's world stream beside the sounds' layers (`places`), `HudCentralScreen::show_place`, main.cpp next to the
+round minimap; log line `PLACE <name>`. Tests: ctest `place_names`, `crossbar_tests.cpp`. The DLC worlds' own names are not read (their streams are inside the packs), Party Play
+shows none.

@@ -246,7 +246,7 @@ samples were pre-decoded to WAV by vgmstream (against "never convert game files"
   converted folders:
   - Region layers: `tools/deck_viewer/audio_region_data.hpp` builds `local/cache/audio-regions/{ambience,emitters,reverb}/<World>.s3argn`
     from `content/worldDIST_<World>.big`'s Sim stream (tWorldPainterLayerData 0x00EB000F with the layer names `audio_ambience`,
-    `audio_emitters`, `audio_reverb`; the census layers' QuadTree / KeyTable format), once per world and archive (0.14 s for
+    `audio_emitters`, `audio_reverb`; the census layers' QuadTree / KeyTable format; since 2026-12-26 also `places`, CAREER_STORY.md 74), once per world and archive (0.14 s for
     University). CHECKED: the same 151 / 122 / 135 tiles as the converted University packs; the order is the stream's, the
     converted packs had extract_regions.py's archive-listing order, which changes only points exactly on a 128 m tile edge
     (69 / 8 / 1 of the packs' own grid test points, which sit on edges by design).

@@ -16,6 +16,7 @@ namespace skate3::assets {
 // SetState(4) ShowMessage(mcMessageText, Central_GetMessageData(), "center", true, Central_GetAudioHook()), 5 hides it.
 // SetState(10) ShowMessage(mcModifiedMessage, Central_GetModifiedMessageData(), ..., kAUDIOHOOK_NONE), 11 and 88 hide it.
 // SetState(13 / 15 / 16) ShowTeamMessage / ShowTeamCelebratory(Central_GetTeamMessageData(), ..., kAUDIOHOOK_NONE): silent; 14 hides 13's.
+// SetState(12) ShowDistrictMessage: _global.districtzone, the name of a place, at the bottom; the clip goes by itself after 3.2 s.
 // Message data: [0] text (an ID_ key or "#" literal), [1] colour (0 off-white, 1 red, 2 = the celebratory banner; a team message:
 // 0 the red team, 1 the blue one), [2] / [3] the banner's offset right and down.
 struct HudCentralMessage {
@@ -36,6 +37,7 @@ public:
     void clear_modified();
     // HUD2.ShowTeamCentralMessage: a banner in the team's colour with its logo, for 2 s; `kind` HUD2.eTeamMessageType
     void show_team(HudCentralMessage, int kind, std::string team_name);
+    void show_place(std::string text);               // SetState(12): the player rode into a named place
     void hide_all();                                 // a front-end screen comes up over the HUD
     std::function<std::string(int team, const std::string& name)> team_logo; // the picture of a team's logo, for `textures`
     std::function<const AptTextureBinding*(std::string_view)> textures;
@@ -55,7 +57,7 @@ private:
     std::unique_ptr<AptPlayer> player_;
     AptValue screen_;
     HudCentralMessage message_, modified_, team_;
-    std::string team_name_;
+    std::string team_name_, place_;
     double modified_left_{}, team_left_{};           // seconds; 0: not shown
     bool showing_{}, stay_{};
     int next_image_{};

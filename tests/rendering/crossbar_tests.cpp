@@ -743,6 +743,11 @@ void test_challenge_hud() {
                 run(central, 4.);
                 require(!drawn(), (clip + mine + " goes by itself").c_str());
             }
+        central.show_place("ID_LOT_UN_09");
+        run(central, 1.);
+        require(drawn() && up(central, "mcDistrict") && label(central, "mcDistrict.mcDistrictTitle.labelText") == u"Peterson Pavilion", "the name of the place the player rode into");
+        run(central, 3.);
+        require(!drawn(), "which goes by itself");
         for (const auto& m : central.missing()) std::cout << "  hudcentral native not answered: " << m << '\n';
         require(central.missing().empty(), "the messages' natives are answered");
     }

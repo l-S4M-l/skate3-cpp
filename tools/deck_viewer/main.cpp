@@ -4769,6 +4769,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::unique_ptr<viewer::audio::AemsBoardSlideAudio> board_slide_audio;
         std::unique_ptr<viewer::audio::WorldAmbienceAudio> ambience_audio;
         std::unique_ptr<viewer::audio::WorldEmitters> world_emitters; // the map's .ems sound emitters (c_emitter)
+#if defined(SKATE3_HAS_CHALLENGE)
+        // ==== career story ==== the district's named places (the painted layer district_locations), with the sound off too
+        std::optional<viewer::audio::AudioRegions> place_regions;std::optional<std::uint64_t> place_under,place_named; // the one under the player; the last one named
+        if(options.game_big_dir&&retail_challenges&&party_play_arg.empty())try{
+            const auto place_file=options.map.stem().string()+".s3argn";
+            const auto folder=loading_work([&]{return viewer::audio_region_data::ensure(options.game_big_dir->parent_path(),options.map.stem().string(),"local/cache/audio-regions",std::cout).places;});
+            if(skate3::io::is_regular_file(folder/place_file))place_regions=viewer::audio::AudioRegions::load(folder/place_file);
+        }catch(const std::exception& e){std::cout<<"PLACES unavailable: "<<e.what()<<'\n';}
+#endif
         if(options.game_big_dir&&!menu_options.mute_audio){
             const auto db_path=*options.game_big_dir/"db.big";
             // On the audio engine every class below plays from the retail files beside the big folder (audio\audiofiles.big,
@@ -12834,6 +12843,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 dial->follow({spot[3][0],spot[3][1],spot[3][2]},local_skater(lab).velocity,{spot[2][0],spot[2][1],spot[2][2]},party_bail_on,static_cast<float>(frame_seconds));
                 if(challenge_bridge)dial->icons=challenge_bridge->minimap_icons(lw_system?lw_system->leader_position():std::nullopt);
                 dial->show(!party_bail_on&&!scene_picker&&!boot_seq&&!story_movie&&!(mission_host&&mission_host->modal())&&(!challenge_bridge||challenge_bridge->minimap_shown()));
+            }
+            if(place_regions&&menu&&!pad_sim_held&&!menu->active()&&!menu->result_or_reward_active()&&!story_nis&&!story_movie){ // the name of the place the player rides into
+                const auto here=local_skater(lab).position;const auto under=place_regions->key(here[0],here[2]);
+                if(under!=std::exchange(place_under,under)&&under&&under!=place_named){ // another one than the last (cMsgWorldPainter_KeyChange, 825DE9B8)
+                    place_named=under;
+                    if(challenge_bridge&&challenge_bridge->running())place_named.reset(); // none during a challenge (825DE7F0)
+                    else if(auto* central=menu->hud_central_screen();central&&(!session.active||menu->game_settings().hud)) // (in Free Play the HUD option, StartInGame 825D99C8)
+                        if(const auto place=viewer::audio_region_data::place_text(*retail_challenges->db,*under);!place.empty()){
+                            central->show_place(place);std::cout<<"PLACE "<<menu->localize_utf8(place)<<'\n';}
+                }
             }
 #endif
             if(menu&&!party_play_arg.empty()){ // ==== Party Play ==== (party_play_host.hpp)

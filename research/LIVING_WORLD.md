@@ -85,7 +85,7 @@ University layers (`private/livingworld/University.json` `layers`; merged rectan
 | livingworld_dmo_safety | not present in any University cSim stream (also absent from DownTown and Industrial) | | | |
 
 Other layers present (catalogue only, in `other_layers`): audio_ambience 151 tiles, audio_emitters 122, audio_reverb 135,
-district_locations 111. Outside any painted rectangle the lookup returns no key; `GetPointCensusInfo` then keeps the default key
+district_locations 111 (the names of the places on screen: CAREER_STORY.md 74). Outside any painted rectangle the lookup returns no key; `GetPointCensusInfo` then keeps the default key
 `hash64("default")` and count 0, i.e. no census (RECOVERED, 826B8A28-826B8A74).
 
 ### Census chain: key -> count, group, categories, entities, models

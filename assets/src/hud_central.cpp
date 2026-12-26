@@ -52,6 +52,10 @@ void HudCentralScreen::show_team(HudCentralMessage message, int kind, std::strin
     state(1);
     state(kind == 0 ? 13 : kind == 1 ? 15 : 16);
 }
+void HudCentralScreen::show_place(std::string text) {
+    place_ = std::move(text);
+    state(12);
+}
 void HudCentralScreen::age(double seconds) {
     if (modified_left_ > 0. && !stay_ && (modified_left_ -= seconds) <= 0.) state(11);
     if (team_left_ > 0. && (team_left_ -= seconds) <= 0.) state(14);
@@ -75,6 +79,7 @@ AptValue HudCentralScreen::global(std::string_view name) {
     for (const char* object : {"ScreenManager", "HUDComponents", "Audio", "Mission", "FELanguage", "Game"}) if (name == object) return AptValue::path("_global." + std::string(name));
     if (name == "Screen_EdgeOffset") return AptValue::of(apt_hud_edge_offset());
     if (name.starts_with("FE_SOUND_")) return AptValue::of(std::string(name)); // the cue name, as challenge_map.cpp (INFERRED)
+    if (name == "districtzone") return AptValue::of(place_);
     return {};
 }
 // ScreenManager colour constants, RECOVERED from screenmanager.apt's init (PushInt before each SetMember).
