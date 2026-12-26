@@ -326,7 +326,8 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   `GetCompletedSequenceGrindDistance(0)` while handling the objective message of a completed sequence (accumulation,
   simultaneous trick): the bridge answers from the career and from the player's last sequence.
 * The lot's sign is the list of its activities, the player picks one: section 58. The end screen's More Activities (option 18, 825F13F8) is the
-  Continue path plus `SignUp.SetAutoSignUp(<lot>)`: the list opens again.
+  Continue path plus `SignUp.SetAutoSignUp(<lot>)`: the list opens again, where the player is (an Own the Lot moves nobody, 82D55BF0) and
+  before the game's own view (825F18B8: no sign-up camera this once).
 * RECOVERED from the packs: a DLC record's parent template is in one of its pack's own vaults
   (`data/db/dlc_mmcn_local_data_framework`, `data/db/dlc_dwgh_local_data_framework`,
   `data/db/challenge_local_data/dlc_play_freeskate_activities_*`, the packs' banks). `ChallengeDb::parent` searched only the

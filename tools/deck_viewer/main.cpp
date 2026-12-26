@@ -5589,7 +5589,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // sends the graph restartchallenge
         std::string party_pause_row;
         std::string career_pause_row; // ==== career story ==== the same for a running challenge's "RestartChallenge" / "QuitChallenge"
-        std::string signup_chosen,teleport_agreed;double poster_seconds=-1.; // the sign-up popups' answers; how long the poster has been up (-1: it is not)
+        std::string signup_chosen,teleport_agreed;double poster_seconds=-1.;bool signup_view=true; // the sign-up popups' answers; how long the poster has been up (-1: it is not), and whether it has its own camera
         bool party_end_open=false;WORD party_buttons=0;
         // the end option waiting for its popup's Yes (0xD5 / 0xD9), and the end options' +61 (OpenContinueRetryDialog's "won")
         std::optional<assets::EndMissionOption> party_end_asked;bool party_end_won=false;int party_stick=0;std::uint64_t party_end_frame=0;
@@ -13928,7 +13928,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 }
                             }else{
                                 mission_host->consume_auto_signup();
-                                // SignUp.SetAutoSignUp: place the player at that challenge's sign-up and open its poster.
+                                // SignUp.SetAutoSignUp: place the player at that challenge's sign-up and open its poster. An Own the Lot (More Activities) moves
+                                // nobody (82D55BF0) and stands before the game's own view this once (825F18B8 sets the poster's +256, which 825EDCE8 asks).
+                                if(const auto* lot=mission_host->catalog_mission(*next);lot&&lot->challenge_type==52)signup_view=false;
+                                else{
                                 const auto p=mission_host->teleport_to(*next);spawn={p[0],p[1],p[2]};
                                 // ==== career story ==== the game's own teleport (Actor::Teleport, as the Challenge Map's "Go there"): the host
                                 // drop below put an OFF-BOARD player down as if riding, and the next accept then bailed him ~30 m (seen in the
@@ -13940,6 +13943,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 lab.restore_linear_drag();drop();air=Air::ground;if(graph)graph->reset_host_trackers();accumulator=0;camera_force_reset=true;
                                 roots.supplied_prediction=std::array<float,4>{f(lab.body()[4]),f(lab.body()[5]),f(lab.body()[6]),0.f};
                                 board_animation.reset();
+                                }
                                 }
                                 mission_host->map_signup(*next);
                                 std::cout<<"MISSION_ENTRY auto sign-up "<<*next<<" (SignUp.SetAutoSignUp)\n";
@@ -14004,7 +14008,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 const bool started=mission_host->accepts()!=accepts_before;
                 if(poster_of&&!mission_host->modal()){challenge_speech.reset();spch_voices={};say_line(started?mission_host->definition().accept_line:poster_of->decline_line);} // (a lot's game has its own)
                 if(menu&&(mission_host->modal()?poster_seconds<0.:started&&!poster_of))menu->queue_fe_record("challenge_signup");
-                if(!mission_host->modal())poster_seconds=-1.;
+                if(!mission_host->modal()){poster_seconds=-1.;signup_view=true;}
                 else{
                     const double before=(std::max)(poster_seconds,0.);poster_seconds=before+frame_seconds;
                     if(before<1.1&&poster_seconds>=1.1&&mission_host->definition().takes_to_start()){if(menu)menu->queue_fe_record("challenge_screen_amb");say_line(mission_host->definition().poster_line);}}
@@ -16297,9 +16301,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
 #if defined(SKATE3_HAS_MISSIONS)
                 // ==== missions ==== the challenge's authored sign-up camera while the sign-up poster is open (challenge global
-                // data SignupCameraLocation / Direction / FOV, S3MIS013). INFERRED: the FOV is vertical degrees and the camera is
-                // held (cut, no blend) for the whole confirmation.
-                if(mission_host&&mission_host->modal())if(const auto& signup=mission_host->definition().signup_camera){
+                // data SignupCameraLocation / Direction / FOV, S3MIS013). RECOVERED (cMsgChallengeCamera 827A0E90): a cut, held until the poster
+                // goes, and CameraPresentation::GetFOVY returns the record's number as it is.
+                if(mission_host&&mission_host->modal()&&signup_view)if(const auto& signup=mission_host->definition().signup_camera){
                     render::FreeFlyCamera sc=cam;const auto& d=signup->direction;
                     sc.position={signup->location[0],signup->location[1],signup->location[2]};
                     sc.yaw=std::atan2(d[0],d[2]);sc.pitch=std::asin(std::clamp(d[1],-1.f,1.f));sc.roll=0.f;sc.fov_y=signup->fov_degrees*0.017453292519943295f;

@@ -164,9 +164,9 @@ intro NIS, etc.) and port the FTL-relevant ones handler by handler.
     `GetTeleportTitle`: the poster knows about a teleport (5.3).
 - 4.3 Sign-up camera: `SignupCameraEnabled` A972EAEFC6C106B6 (bool), `SignupCameraLocation` B4F74CB7A94FC13B (vec3),
   `SignupCameraDirection` D94A3802549310F3 (unit vec3), `SignupCameraFOV` 9BAF23F097645AB2 (degrees) - challenge global
-  data; 56 University challenges have one. [Port: S3MIS013 + held while the poster is open; INFERRED vertical FOV and a
-  hard cut. TODO: find the sub-controller that applies it (likely registered through RegisterSubController and called at
-  82D52E30 vtable+20) and copy its blend / FOV convention; the Skate 2 rewrite has no equivalent.]
+  data; 56 University challenges have one. [Port: S3MIS013 + held while the poster is open.] RECOVERED: the poster itself
+  asks for it once it is up (825EDCE8, message cMsgChallengeCamera 95A7A8D8) and takes it back when it goes; the camera's
+  handler (827A0E90) cuts to it, without a blend, and GetFOVY (827A0DD8) returns the FOV as it is: vertical degrees.
 - Lua side: `FrontEnd.OpenSignUpPoster` 82854570 exists but no shipped Lua calls it; the normal flow is native.
 
 ## 5. Auto sign-up (RECOVERED)
