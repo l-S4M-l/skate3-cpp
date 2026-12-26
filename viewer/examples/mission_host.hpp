@@ -709,6 +709,7 @@ public:
         return model;
     }
     void set_units(int units){units_=units;}
+    int units()const{return units_;}
     // `teammates`: the team's names, for the texts of a teammate's photos and films ("Get a photo of {0:TEAMMATE}", 824FEAB8).
     void populate_map(assets::ChallengeMapModel& model,const std::vector<std::string>& teammates={})const{
         const auto text=[](const std::string& value){

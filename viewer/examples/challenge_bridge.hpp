@@ -794,22 +794,23 @@ public:
                 row.number = r.args.size() > 4 ? real(r, 4) : 0.f;
                 return;
             }
+            const auto slot_of = [&](std::size_t argument) { return static_cast<std::size_t>(std::clamp(integer(r, argument), 0, 11)); };
+            if (n == "FrontEnd.Results_SetSecondLBPlayerTime") { block.second[slot_of(0)].time = real(r, 1); return; }
             if (n == "FrontEnd.Results_SetNumPlayers") block.players = integer(r, 0);
             else if (n == "FrontEnd.Results_SetMainTitle") block.title = text(r, 0);
             else if (n == "FrontEnd.Results_SetResultsMenuType") block.menu_type = integer(r, 0);
             else if (n == "FrontEnd.Results_SetColTitle") { const auto column = static_cast<std::size_t>(std::clamp(integer(r, 0), 0, 8)); if (block.columns.size() <= column) block.columns.resize(column + 1); block.columns[column] = text(r, 1); }
             else if (n == "FrontEnd.Results_SetPlayerData") { // (player, place, score = 0, float = 0, bonus = 0, row = player, arg7 = 0): the row slot is `row`
                 const int player = integer(r, 0);
-                const auto slot = static_cast<std::size_t>(std::clamp(r.args.size() > 5 ? integer(r, 5) : player, 0, 11));
-                auto& row = block.rows[slot];
+                auto& row = block.rows[slot_of(r.args.size() > 5 ? 5 : 0)];
                 row.set = true; row.player = player; row.place = integer(r, 1);
                 row.score = r.args.size() > 2 ? integer(r, 2) : 0;
                 row.number = r.args.size() > 3 ? real(r, 3) : 0.f;
                 row.extra = r.args.size() > 6 ? integer(r, 6) : 0; // (a team row: the team's rounds won)
                 if (player == 0) block.self_rank = row.place;
             }
-            else if (n == "FrontEnd.Results_SetPlayerStatus") { for (auto& row : block.rows) if (row.set && row.player == integer(r, 0)) row.status = text(r, 1); }
-            else if (n == "FrontEnd.Results_SetPlayerTime") { for (auto& row : block.rows) if (row.set && row.player == integer(r, 0)) row.time = real(r, 1); }
+            else if (n == "FrontEnd.Results_SetPlayerStatus") block.rows[slot_of(0)].status = text(r, 1); // 82855030, 828550A0: the row, not the player
+            else if (n == "FrontEnd.Results_SetPlayerTime") block.rows[slot_of(0)].time = real(r, 1);
             return;
         }
         if (n == "FrontEnd.SetEndChallengeOption") { active_results().options[static_cast<std::size_t>(std::clamp(integer(r, 0), 0, 3))] = integer(r, 1); return; } // (slot, eSk8BEEndMissionOptions) 82855548
@@ -1095,15 +1096,15 @@ private:
     assets::DpoHudModel dpo_;
     struct BoardEntry { float value{}; int rank{}; bool timed{}, turn{}; }; // (`timed`: the value of a race is a finish time, not a gap)
     std::map<int, BoardEntry> board_;
-    struct ResultsRow { bool set = false; int player = 0, place = 0, score = 0, extra = 0; float number = 0.f, time = -1.f; std::string status; };
+    struct ResultsRow { bool set = false; int player = 0, place = 0, score = 0, extra = 0; float number = 0.f, time = 0.f; std::string status; };
     struct ResultsBlock { int players = 0, menu_type = 5, self_rank = 0; std::string title; std::vector<std::string> columns; std::array<ResultsRow, 12> rows;
                           int second_players = 0; std::array<ResultsRow, 12> second; // (second: Results_SetSecondLB*, the other team's members)
                           std::array<int, 4> options{10, 11, 12, 12}; }; // the buttons: Continue_Retry, Retry_Quit until a script sets them
-    bool results_is_final_ = false; // Results_SetIsFinalResults
+    bool results_is_final_ = true; // Results_SetIsFinalResults; true until a script says otherwise (825ECD18): a team race never does
     ResultsBlock results_final_, results_round_;
     bool results_round_active_ = false;
     ResultsBlock& active_results() { return results_round_active_ ? results_round_ : results_final_; }
-    void reset_results() { results_final_ = results_round_ = {}; results_round_active_ = results_is_final_ = false; } // when their page closes: EndChallengeOptions::OnLeave 825F1020, 825ECD18
+    void reset_results() { results_final_ = results_round_ = {}; results_round_active_ = false; results_is_final_ = true; } // when their page closes: EndChallengeOptions::OnLeave 825F1020, 825ECD18
     int board_type_ = 14, board_players_ = 0; // HUD2.eLeaderboardHUDMenuType (14 = undefined), LeaderboardHUDInit's player count
     bool board_show_players_ = true;
     int race_ticks_ = 0; // since the race's rows were last written
@@ -1428,34 +1429,43 @@ public:
         assets::EndChallengeTeams out;
         out.final_results = results_is_final_;
         out.type = results_round_.menu_type;
-        const auto members = [&](const std::array<ResultsRow, 12>& rows) {
-            std::vector<const ResultsRow*> sorted;
-            for (const auto& row : rows) if (row.set) sorted.push_back(&row);
-            std::stable_sort(sorted.begin(), sorted.end(), [](const ResultsRow* a, const ResultsRow* b) { return a->place < b->place; });
-            return sorted;
-        };
-        const auto number = [&](const ResultsRow& row) {
-            if (out.type == 11) { char text[32]; std::snprintf(text, sizeof text, "#%.1f", static_cast<double>(row.number)); return std::string(text); }
-            return assets::leaderboard_hud_value(0, row.score, 0.f);
-        };
+        const bool lengths = out.type == 11;
+        const auto points = [&](const ResultsRow& row) { return lengths ? row.number : static_cast<float>(row.score); };
+        const auto score = [&](const ResultsRow& row) { return lengths ? "#" + assets::fe_format("{0:distance.1}", {std::to_string(row.number)}, host_.units()) : results_score(row); };
+        std::array<std::vector<const ResultsRow*>, 2> members; // the best first (825BCDC8)
+        for (std::size_t t = 0; t < 2; ++t) {
+            for (const auto& row : t == 0 ? results_round_.rows : results_round_.second) if (row.set) members[t].push_back(&row);
+            std::stable_sort(members[t].begin(), members[t].end(), [&](const ResultsRow* a, const ResultsRow* b) { return points(*a) > points(*b); });
+        }
+        std::array<std::vector<int>, 2> ranks; // among both teams' members (825BCE90): two of the same score share theirs
+        std::size_t a = 0, b = 0;
+        for (int rank = 1; a < members[0].size() || b < members[1].size();) {
+            const bool red = b == members[1].size() || (a < members[0].size() && points(*members[0][a]) >= points(*members[1][b]));
+            const bool blue = a == members[0].size() || (b < members[1].size() && points(*members[1][b]) >= points(*members[0][a]));
+            if (red) ranks[0].push_back(rank), ++a;
+            if (blue) ranks[1].push_back(rank), ++b;
+            rank += red + blue;
+        }
         for (std::size_t t = 0; t < 2; ++t) {
             auto& team = out.teams[t];
             const auto& summary = results_final_.rows[t];
             team.name = "#" + (!team_names_[t].empty() ? team_names_[t] : t == 0 ? team_name : std::string());
             team.place = summary.place;
-            team.score = assets::leaderboard_hud_value(0, summary.score, 0.f);
+            team.score = out.type == 16 ? results_time(summary) : score(summary);
             team.second = "#" + std::to_string(summary.extra);
-            int index = 0;
-            for (const auto* row : members(t == 0 ? results_round_.rows : results_round_.second)) {
-                std::vector<std::string> cells{"#" + std::to_string(row->place), "#" + skater_name(row->player)};
-                if (out.type != 13) cells.push_back(number(*row));
-                team.rows.push_back(std::move(cells));
-                if (row->player == 0) { out.local_team = static_cast<int>(t); out.local_row = index; }
-                ++index;
+            for (std::size_t k = 0; k < members[t].size(); ++k) {
+                const auto& row = *members[t][k];
+                // 825BD398's four cells; the movie shows as many as the type has columns
+                team.rows.push_back({"#" + std::to_string(ranks[t][k]), "#" + skater_name(row.player), score(row),
+                                     out.type == 14 ? assets::leaderboard_hud_value(0, static_cast<int>(row.number), 0.f) : results_time(row)});
+                if (row.player == 0) { out.local_team = static_cast<int>(t); out.local_row = static_cast<int>(k); }
             }
         }
         return out;
     }
+    // 825BCB88, 825BCCB8: below 0 the skater did not finish
+    static std::string results_score(const ResultsRow& row) { return row.score < 0 ? std::string("ID_RACE_DNF") : assets::leaderboard_hud_value(0, row.score, 0.f); }
+    static std::string results_time(const ResultsRow& row) { return row.time < 0.f ? std::string("ID_RACE_DNF") : "#" + assets::HudHomScoringScreen::time_text(row.time); }
     std::vector<assets::EndChallengeTable> results_tables() const {
         std::vector<assets::EndChallengeTable> tables;
         const auto add = [&](const ResultsBlock& block, int group) {
@@ -1467,9 +1477,9 @@ public:
                 if (row.set) {
                     assets::EndChallengeTable::Row out;
                     out.place = row.place; out.name = "#" + skater_name(row.player); out.number = row.number;
-                    out.score = row.score < 0 ? std::string("#DNF") : assets::leaderboard_hud_value(0, row.score, 0.f);
+                    out.score = results_score(row);
                     out.status = row.status;
-                    if (row.time >= 0.f) out.time = "#" + assets::HudHomScoringScreen::time_text(row.time);
+                    out.time = results_time(row);
                     table.rows.push_back(std::move(out));
                 }
             std::stable_sort(table.rows.begin(), table.rows.end(), [](const auto& a, const auto& b) { return a.place < b.place; });

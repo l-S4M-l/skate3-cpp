@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "skate3/assets/end_challenge.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/fe_format.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -156,11 +157,8 @@ std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std:
             const auto column = args.empty() ? 0u : static_cast<std::size_t>(args[0].to_number());
             return AptValue::of(t && column < t->columns.size() ? t->columns[column] : std::string("#"));
         }
-        if (method == "NumberToDistance") { // sMethod_NumberToDistance 826635F8 (HOST: one decimal, no unit conversion)
-            char text[32];
-            std::snprintf(text, sizeof text, "#%.1f", args.empty() ? 0. : static_cast<double>(args[0].to_number()));
-            return AptValue::of(std::string(text));
-        }
+        if (method == "NumberToDistance") // 826635F8: ID_COMMON_DISTANCE, never below 0
+            return AptValue::of("#" + fe_format("{0:distance.1}", {std::to_string(args.empty() ? 0. : std::max(0., static_cast<double>(args[0].to_number())))}, units));
         if (method == "Results_GetLeaderboardDataBlock") { // 8 values per row, sorted by place
             std::vector<AptValue> block;
             if (t)

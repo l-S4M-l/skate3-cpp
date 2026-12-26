@@ -832,6 +832,19 @@ void test_challenge_hud() {
         require(team_sound(false, 1, 2) == "contest_leaderboard" && team_sound(true, 1, 2) == "team_red_wins" && team_sound(true, 2, 1) == "team_blue_wins" &&
                     team_sound(true, 1, 1) == "team_blue_wins",
                 "a team's round and its end");
+
+        auto lengths = table(1, "ID_CHALLENGE_COMMON_ROUND_RESULTS", "#Kalis", {Option::Next, Option::HighlightReel, Option::Unknown, Option::Unknown});
+        lengths.type = 4; // BestTrickNonElimFloat: grind lengths, air heights
+        lengths.rows[0].number = 8.1f;
+        for (const int units : {0, 1}) {
+            page.close();
+            run(page, 1.);
+            page.units = units;
+            page.set_tables({lengths});
+            page.open();
+            run(page, 1.);
+            require(shows(units ? u"24.3 ft" : u"8.1 m"), "a distance in the player's units");
+        }
     }
     {
         ManualMeterHud meter(load("manualmeter"));

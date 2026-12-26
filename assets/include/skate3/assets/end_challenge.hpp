@@ -77,9 +77,9 @@ struct EndChallengeTeams {
         std::string name;                          // '#'-literal team name (Teams.SetName; TU3 formats "#%s")
         int place = 1;                             // 1 the winner, 2 the loser, equal = draw (final: the Results_SetPlayerData place)
         std::string score, second;                 // '#'-literals; round results: round score, rounds won
-        std::vector<std::vector<std::string>> rows; // member rows: the cells of the type's columns ({rank, name, score} for 10 / 11, {name} for 13)
+        std::vector<std::vector<std::string>> rows; // member rows: rank among both teams, name, score, time (the movie shows as many as the type has columns, only the name for 13)
     };
-    bool final_results = false; // Results_SetIsFinalResults
+    bool final_results = true; // Results_SetIsFinalResults
     int type = 10;              // eResultsLBType of the active block: 10 TeamChallengeInt, 11 TeamChallengeFloat, 13 Name (final)
     int local_team = 0, local_row = 0;
     std::array<Team, 2> teams;  // 0 = red (the player's team), 1 = blue
@@ -102,6 +102,7 @@ public:
     void set_throwdown(int type) { throwdown_ = type; }
     // The team result movie hudComponents/endchallenge_teams (screen 35), name "EndChallengeTeams".
     void set_team_results(EndChallengeTeams teams) { teams_ = std::move(teams); has_teams_ = true; }
+    int units = 1; // of a table's distances: 0 metres, else feet
     // The image a team's logo loads (Game.ImageRenderer_LoadTeamLogo(team, slot) -> ImageRenderer_Load(image, slot)): the
     // host's image name for that team ("teamlogo:<asset>"), "" for none.
     // `name`: that team's name as the screen shows it ('#'-literal).

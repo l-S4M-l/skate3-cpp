@@ -1047,15 +1047,26 @@ int main(int argc, char** argv) try {
         }
         std::cout << "SCORE BOX of a Hall of Meat: " << (scored ? "ok" : "WRONG") << std::endl;
         // A contest's results: the round's table after every round, led or not, with its own buttons and the standings with theirs; the reel once more brings them back;
-        // nothing is left of them when their page has closed. A team contest's last page has the buttons no script has set.
+        // nothing is left of them when their page has closed. A team contest's last page has the buttons no script has set. A team's members
+        // are ranked among both teams, a race's have their times, a round of grind lengths is told in feet.
         bool paged = false;
         if (const auto *single = catalog.find("street_univ_01"), *teams = catalog.find("street_indu_01"); single && teams) {
             using Choice = viewer::host::ChallengeBridge::Choice;
             using Option = assets::EndMissionOption;
-            const auto next_page = [](viewer::host::ChallengeBridge& bridge) {
+            const auto next_page = [](viewer::host::MissionHost& host, viewer::host::ChallengeBridge& bridge) {
                 std::optional<viewer::host::ChallengeBridge::EndDialog> dialog;
-                for (int tries = 0; tries < 20000 && !dialog; ++tries) {
+                std::vector<missions::Point> way; // a race: its gates, then its splits, one every half second
+                viewer::host::GameplayTelemetry riding;
+                riding.on_ground = true;
+                for (int tries = 0, heat = 0; tries < 20000 && !dialog; ++tries) {
                     if (tries % 300 == 0 && bridge.state() == "run_round") bridge.test_sequence(50.f); // (too little to lead)
+                    if (bridge.state() == "run_heat" && ++heat > 120) {
+                        if (way.empty())
+                            for (const auto* marks : {"Gates", "SplitTimeTriggers"})
+                                for (const auto& leg : bridge.race_points(marks)) way.insert(way.end(), leg.begin(), leg.end());
+                        ++riding.tick;
+                        if (!way.empty()) host.step(way[(std::min)(static_cast<std::size_t>((heat - 121) / 30), way.size() - 1)], riding.tick, &riding);
+                    }
                     bridge.advance(1.f / 60.f);
                     if (bridge.take_player_move()) bridge.player_arrived();
                     dialog = bridge.take_end_dialog();
@@ -1065,7 +1076,7 @@ int main(int argc, char** argv) try {
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, single->id, single->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
             const auto round_page = [&] {
-                const auto dialog = next_page(bridge);
+                const auto dialog = next_page(host, bridge);
                 const auto tables = bridge.results_tables();
                 return dialog && dialog->won && tables.size() == 2 && tables[0].rows.size() == 4 && tables[0].self_rank == 4 &&
                        tables[0].options == std::vector{Option::Next, Option::HighlightReel, Option::Unknown, Option::Unknown} &&
@@ -1078,13 +1089,41 @@ int main(int argc, char** argv) try {
             viewer::host::MissionHost team_host(catalog, std::filesystem::path{}, teams->id, teams->district, true, false);
             viewer::host::ChallengeBridge team_bridge(db, catalog, team_host, false);
             team_host.restart(teams->id);
-            auto last = next_page(team_bridge);
+            auto last = next_page(team_host, team_bridge);
             int rounds = 0;
-            for (; last && last->won && last->options.front() == 0 && rounds < 9; ++rounds) team_bridge.end_choice(Choice::continue_), last = next_page(team_bridge);
+            for (; last && last->won && last->options.front() == 0 && rounds < 9; ++rounds) team_bridge.end_choice(Choice::continue_), last = next_page(team_host, team_bridge);
+            const auto ranked = [](const std::optional<assets::EndChallengeTeams>& result) { // (nobody of a team shares a rank)
+                if (!result || result->teams[0].rows.empty() || result->teams[1].rows.empty()) return false;
+                for (const auto& side : result->teams)
+                    for (std::size_t k = 1; k < side.rows.size(); ++k)
+                        if (std::stoi(side.rows[k][0].substr(1)) <= std::stoi(side.rows[k - 1][0].substr(1))) return false;
+                return result->teams[0].rows[0][0] == "#1" || result->teams[1].rows[0][0] == "#1";
+            };
             const auto result = team_bridge.team_results();
-            const bool ended_right = last && last->options == std::array{10, 11, 12, 12} && result && result->final_results && !result->teams[0].rows.empty() && !result->teams[1].rows.empty();
-            paged = first && gone && again && rounds > 1 && ended_right;
-            if (!paged) std::cout << "RESULTS first " << first << ", gone " << gone << ", again " << again << "; a team contest: " << rounds << " rounds, the end " << ended_right << '\n';
+            const bool ended_right = last && last->options == std::array{10, 11, 12, 12} && ranked(result) && result->final_results;
+            const auto first_page = [&](const char* challenge) {
+                const auto* m = catalog.find(challenge);
+                if (!m) return std::optional<assets::EndChallengeTeams>{};
+                viewer::host::MissionHost sides_host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+                viewer::host::ChallengeBridge sides_bridge(db, catalog, sides_host, false);
+                sides_host.restart(m->id);
+                (void)next_page(sides_host, sides_bridge);
+                return sides_bridge.team_results();
+            };
+            const auto team_race = first_page("race_univ_02"), grinds = first_page("vert_dwtn_01");
+            const bool raced = ranked(team_race) && team_race->final_results && (std::min)(team_race->teams[0].place, team_race->teams[1].place) == 1 && team_race->type == 6 &&
+                               team_race->teams[static_cast<std::size_t>(team_race->local_team)].rows[static_cast<std::size_t>(team_race->local_row)][3].find(':') != std::string::npos;
+            const bool measured = ranked(grinds) && !grinds->final_results && grinds->type == 11 && grinds->teams[0].score.ends_with(" ft") && grinds->teams[1].rows[0][2].ends_with(" ft");
+            paged = first && gone && again && rounds > 1 && ended_right && raced && measured;
+            if (!paged) {
+                std::cout << "RESULTS first " << first << ", gone " << gone << ", again " << again << "; a team contest: " << rounds << " rounds, the end " << ended_right << "; a team race " << raced << ", grind lengths " << measured << '\n';
+                for (const auto& shown : {result, team_race, grinds})
+                    if (shown)
+                        for (const auto& side : shown->teams) {
+                            std::cout << "  type " << shown->type << " final " << shown->final_results << ": " << side.name << " place " << side.place << " score " << side.score << '\n';
+                            for (const auto& cells : side.rows) std::cout << "    " << cells[0] << ' ' << cells[1] << ' ' << cells[2] << ' ' << cells[3] << '\n';
+                        }
+            }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
         return paged && scored && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;

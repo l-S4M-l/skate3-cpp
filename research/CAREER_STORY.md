@@ -665,7 +665,12 @@ Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's d
   two rounds each ending on the results table, the win, the celebration `Sk3_Win_Med_3_Stoked` at the definition's
   LocationOverride with the player as the winner, completion with the reward (board sales 10,000). (The results over the
   celebration: section 53.)
-* INFERRED / HOST: the no-variant text, `NumberToDistance` without a unit, the DPO distance text (number grouping: section 57).
+* RECOVERED: a distance on the results pages (`NumberToDistance` 826635F8, 825BCC10) is ID_COMMON_DISTANCE in the player's units, "24.3 ft" or "8.1 m".
+* RECOVERED: a team's page (`GetTeamResultsDataBlock` 825BD5A8, rows 825BD398): the members with the best score first (825BCDC8), each with the rank among BOTH
+  teams (825BCE90: equal scores of the two share one and the next is left out), name, score (a distance for type 11), time (below 0 ID_RACE_DNF). `Results_SetPlayerTime` /
+  `_SetPlayerStatus` / `_SetSecondLBPlayerTime` name the ROW. `Results_SetIsFinalResults` stands at true until a script says otherwise (825ECD18): only the
+  contest's rounds do, so a team race's page is a final one (it was taken for a round's: no winner on it, and the game never heard of the win or loss).
+* INFERRED / HOST: the no-variant text, the DPO distance text (number grouping: section 57).
 * Until 2026-12-26 (story audit) both tables had the round's buttons, Highlight Reel only went on, a round the player did not lead opened the "challenge
   failed" page (a stand-in from before the table was there), and the results outlived their page: a lesson won after a contest showed the
   contest's standings. Tests: `asset_loading` (the page), `challenge_bridge_check --props` (RESULTS of a contest).

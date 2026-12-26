@@ -326,6 +326,7 @@ public:
         if(!screen)return false;
         if(hud_central)hud_central->hide_all(); // EndChallengeOptions::OnEnter 825F0CE8 clears the central HUD (SetState 5)
         if(!sound.empty())queue_fe_record(sound);
+        screen->units=settings_.units;
         screen->setup(std::move(slots),won,killed_it);screen->open();return true;}
     assets::EndChallengeScreen* open_end_screen()const{
         if(end_challenge_&&end_challenge_->is_open())return end_challenge_.get();
