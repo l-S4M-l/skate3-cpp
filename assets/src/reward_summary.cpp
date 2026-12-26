@@ -7,9 +7,13 @@
 namespace skate3::assets {
 MilestoneUnlockScreen::MilestoneUnlockScreen(std::shared_ptr<const AptMovieContext> movie)
     : RetailScreen(std::move(movie), "UnlockMilestone", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) { rebuild_each_open_ = true; } // (all three read what they show while the movie is built)
-void MilestoneUnlockScreen::on_open() { set_state(1); } // INFERRED entry, as the rewards overlay
+void MilestoneUnlockScreen::on_open() {
+    play_sound("FE_SOUND_MILESTONE_POPUP"); // OnEnter 82650450
+    set_state(1); // INFERRED entry, as the rewards overlay
+}
 bool MilestoneUnlockScreen::on_input(FeInput input) {
     if (input != FeInput::select) return true; // the screen only has Continue
+    play_sound("FE_SOUND_CORE_A_BUTTON");
     if (++page_ >= model_.names.size()) { done_ = true; return true; } // 0x826504E0: the press after the last page leaves
     return RetailScreen::on_input(input);                              // AptNext: the movie shows its next page
 }
@@ -73,9 +77,9 @@ void RewardSummaryScreen::on_open() {
     set_state(1);
 }
 bool RewardSummaryScreen::on_input(FeInput input) {
-    // The movie's button row: ID_COMMON_CONTINUE (A). INFERRED: A closes the overlay.
-    if (input == FeInput::select || input == FeInput::back) { done_ = true; return true; }
-    return RetailScreen::on_input(input);
+    if (input != FeInput::select) return RetailScreen::on_input(input); // 82650738: A alone closes it (B asks something in online games only)
+    play_sound("FE_SOUND_CORE_A_BUTTON");
+    return done_ = true;
 }
 std::optional<AptValue> RewardSummaryScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     const auto before = model_.total_before;

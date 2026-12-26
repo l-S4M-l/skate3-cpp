@@ -40,6 +40,10 @@ std::vector<std::vector<std::string>> read_records(const std::filesystem::path& 
     return out;
 }
 double arg_number(std::span<const AptValue> args, std::size_t i) { return i < args.size() ? args[i].to_number() : 0.0; }
+// The D-pad on the pages that step through their items themselves (a list's picker plays its own).
+const char* nav_sound(FeInput in) {
+    return in == FeInput::up ? "FE_SOUND_CORE_NAV_UP" : in == FeInput::down ? "FE_SOUND_CORE_NAV_DOWN" : in == FeInput::left ? "FE_SOUND_CORE_NAV_LEFT" : "FE_SOUND_CORE_NAV_RIGHT";
+}
 std::string utf8(const std::u16string& s) {
     std::string out;
     for (char16_t c : s) {
@@ -278,6 +282,7 @@ void TrickGuideScreen::on_open() {
 }
 bool TrickGuideScreen::on_input(FeInput in) { // ReceiveInput 0x82618F38
     if (in == FeInput::back) {
+        play_sound("FE_SOUND_CORE_B_BUTTON");
         if (level_ == 0) return true;
         if (level_ == 2 && !skipped_level1_) { level_ = 1; selection_ = history_[1]; }
         else { level_ = 0; selection_ = history_[0]; }
@@ -507,8 +512,10 @@ void ProfileScreen::on_prepare() {
 }
 void ProfileScreen::on_open() { tab_ = 0; queue_state(5); }
 bool ProfileScreen::on_input(FeInput in) { // ReceiveInput 0x8264C608
-    if (in == FeInput::back) return true;
+    if (in == FeInput::back) { play_sound("FE_SOUND_CORE_B_BUTTON"); return true; }
+    if (in == FeInput::up || in == FeInput::down) play_sound("FE_SOUND_PROFILE_CAREER_SCROLL");
     if (in == FeInput::tab_next || in == FeInput::tab_previous) {
+        play_sound("FE_SOUND_CORE_TAB"); // (at the first and the last page too)
         tab_ = std::clamp(tab_ + (in == FeInput::tab_next ? 1 : -1), 0, 2);
         queue_state(30);
         queue_state(tab_ == 0 ? 5 : tab_ == 1 ? 10 : 20);
@@ -888,12 +895,14 @@ VideoCalibrationScreen::VideoCalibrationScreen(std::shared_ptr<const AptMovieCon
 void VideoCalibrationScreen::on_open() { step_ = 0; queue_state(step_++); } // intro complete -> ShowNextCalibrationStep 0x8260E950
 bool VideoCalibrationScreen::on_input(FeInput in) { // ReceiveInput 0x8260E890 (the movie's UpdateInput only traces)
     if (in == FeInput::select) {
+        play_sound("FE_SOUND_CORE_A_BUTTON");
         // Step 3: the "Video calibration complete" Yes / No popup (0x8260EA48); it is not ported, so A finishes as Yes would.
         if (step_ >= 3) return true;
         queue_state(step_++);
         return false;
     }
     if (in == FeInput::back) {
+        play_sound("FE_SOUND_CORE_B_BUTTON");
         if (step_ >= 2) { queue_state(step_ - 2); --step_; return false; }
         return true;
     }
@@ -1015,10 +1024,11 @@ bool TeamManagementScreen::on_input(FeInput in) { // ReceiveInput 0x82651EE0
     if (first_logo_ && (in == FeInput::back || in == FeInput::legend || in == FeInput::option)) return false; // the grid and A only
     switch (in) {
     case FeInput::back:
+        play_sound("FE_SOUND_CORE_B_BUTTON");
         if (mode_ == 1) { mode_ = 0; queue_state(team_show_teammates); queue_state(team_update_teammate); return false; }
         return true;
     case FeInput::legend: // Y: the logo grid
-        if (mode_ == 0) { mode_ = 1; queue_state(team_show_logos); }
+        if (mode_ == 0) { play_sound("FE_SOUND_CORE_Y_BUTTON"); mode_ = 1; queue_state(team_show_logos); }
         return false;
     case FeInput::option: // X: a new team name (0x82652118, ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME)
         if (mode_ == 0) open_name_entry(true);
@@ -1080,7 +1090,7 @@ std::optional<AptValue> TeamManagementScreen::native(std::string_view object, st
 ImportSkaterScreen::ImportSkaterScreen(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "ImportSkater", {"ImportSkaters", "Game"}) {}
 void ImportSkaterScreen::on_open() { queue_state(10); } // kState_UpdateSkaters
 bool ImportSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x82654270: B pops when nothing is loading
-    if (in == FeInput::back) return true;
+    if (in == FeInput::back) { play_sound("FE_SOUND_CORE_B_BUTTON"); return true; }
     update_input(key_of(in));
     return false;
 }
@@ -1121,9 +1131,10 @@ bool ParkSetupScreen::on_input(FeInput in) { // ReceiveInput 0x825D28C0 (the mov
     const int lots = static_cast<int>(lots_.size());
     const int templates = lots ? static_cast<int>(lots_[static_cast<std::size_t>(lot_)].templates.size()) : 0;
     switch (in) {
-    case FeInput::back: return true; // PopState
-    case FeInput::up: case FeInput::down: bar_ = std::clamp(bar_ + (in == FeInput::down ? 1 : -1), 0, 1); break;
+    case FeInput::back: play_sound("FE_SOUND_CORE_B_BUTTON"); return true; // PopState
+    case FeInput::up: case FeInput::down: play_sound(nav_sound(in)); bar_ = std::clamp(bar_ + (in == FeInput::down ? 1 : -1), 0, 1); break;
     case FeInput::left: case FeInput::right: {
+        play_sound(nav_sound(in));
         const int step = in == FeInput::right ? 1 : -1;
         if (bar_ == 0) { lot_ = std::clamp(lot_ + step, 0, std::max(0, lots - 1)); template_ = 0; } // a lot change resets the template
         else template_ = std::clamp(template_ + step, 0, std::max(0, templates - 1));
@@ -1133,7 +1144,7 @@ bool ParkSetupScreen::on_input(FeInput in) { // ReceiveInput 0x825D28C0 (the mov
         // 0x825D2588 first asks to discard an unsaved park (ID_SKATEPARK_DIRTY_*): not asked here.
         if (!lots || !templates) return false;
         if (const auto& lot = lots_[static_cast<std::size_t>(lot_)]; unlocked && !unlocked(lot)) { if (locked_chosen) locked_chosen(); }
-        else if (start_park) start_park(lot, lot.templates[static_cast<std::size_t>(template_)]);
+        else { play_sound("FE_SOUND_CORE_A_BUTTON"); if (start_park) start_park(lot, lot.templates[static_cast<std::size_t>(template_)]); }
         return false;
     default: return false;
     }
@@ -1324,13 +1335,14 @@ bool CommonBrowserScreen::on_input(FeInput in) { // ReceiveInput 0x82621778
     const int count = static_cast<int>(parks_.size());
     int step = 0;
     switch (in) {
-    case FeInput::back: return true; // PopState(59)
+    case FeInput::back: play_sound("FE_SOUND_CORE_B_BUTTON"); return true; // PopState(59)
     case FeInput::up: step = -4; break;
     case FeInput::down: step = 4; break;
     case FeInput::left: step = -1; break;
     case FeInput::right: step = 1; break;
     default: return RetailScreen::on_input(in); // A: the movie's UpdateInput -> OnMediaThumbSelected
     }
+    if (count > 0) play_sound(nav_sound(in));
     // 0x82621B50 / 0x82621D10: forward stops at the last item, back stays put past the first; a new window of 8 refills the thumbs
     const int next = step > 0 ? std::min(index_ + step, std::max(0, count - 1)) : (index_ + step >= 0 ? index_ + step : index_);
     if (next == index_) return false;
@@ -1432,7 +1444,8 @@ std::optional<AptValue> TextEntryPopup::native(std::string_view object, std::str
 
 // ================================================================ Option popups (popup/sk8popup)
 ChoicePopup::ChoicePopup(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "Popup", {"Popup"}) { waits_for_intro_ = false; }
-void ChoicePopup::on_open() {
+void ChoicePopup::on_open() { // FrontEndState_Popup::OnEnter 825EF440
+    play_sound("FE_SOUND_CORE_POPUP");
     index_ = std::clamp(default_option, 0, std::max(0, static_cast<int>(options.size()) - 1));
     pending_moves_ = 0;
     shown_ = false;
@@ -1466,8 +1479,8 @@ bool ChoicePopup::on_input(FeInput in) {
         update_input(key_of(in));
         return false;
     }
-    if (in == FeInput::select && n > 0) { if (chosen) chosen(index_); return true; }
-    else if (in == FeInput::back && cancelable) { if (cancelled) cancelled(); return true; }
+    if (in == FeInput::select && n > 0) { play_sound("FE_SOUND_CORE_A_BUTTON"); if (chosen) chosen(index_); return true; }
+    else if (in == FeInput::back && cancelable) { play_sound("FE_SOUND_CORE_B_BUTTON"); if (cancelled) cancelled(); return true; }
     return false;
 }
 std::optional<AptValue> ChoicePopup::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
@@ -2627,6 +2640,8 @@ void ManualMeterHud::feed(float balance, bool in_manual, bool on_ground, double 
         }
     } else if (on_ground && magnitude > 0.f && magnitude < 0.9f) state = 3;
     if (state != 1) timer_ = 0.0;
+    if (state_ == 1 && state == 2) play_sound("FE_SOUND_MANUAL_GOOD");
+    else if (state_ == 2 && state == 0 && in_manual) play_sound("FE_SOUND_MANUAL_BAD"); // leaned too far
     state_ = state;
     int screen_state = 1; // Tick 0x8266A310
     if (state == 1) screen_state = balance >= 0.f ? 4 : 2;     // TailRollover / NoseRollover

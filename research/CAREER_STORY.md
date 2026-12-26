@@ -2597,3 +2597,26 @@ With the option on the pros' name cards and the film's "Skip" prompt move up (`A
 Port: `assets::SubtitleScreen`, `PauseMenuHost::follow_subtitles` / `say_subtitle`. HOST: in French and German TU3 shows the words of three films (attract, intro, Coach Frank's) with the
 option off as well (`fe_movie` 2914BCA40BC7DE58), because it has not dubbed them; the port has English voices only and leaves that to the option. Leftovers, not read: the Danny Way pack's
 three lists hold lesson 1's words.
+
+## 73. The sounds of result pages, questions and menus (2026-12-26, story audit)
+
+All RECOVERED from the front-end states' own code (`GlobalFEPlaySound` with an `fe` record). What a movie names itself (a list's `core_nav_*` and
+`core_a_button`) was there before.
+
+| Where | Sound |
+|---|---|
+| A result page opens (825F1F88, the end of `EndChallengeOptions::OnEnter` 825F0CE8) | a team's page: `contest_leaderboard` after a round, at the end `team_red_wins` when red's place is the better one, else `team_blue_wins` (a draw too). Another page: nothing with one player, `contest_leaderboard` for a round's table, else `contest_win` / `contest_lose`. Next and Previous make none, the page that is back after Highlight Reel makes it again, the photo picker has none |
+| A question or notice (825EF440, movie sk8popup) | `core_popup`; A `core_a_button`; B, where it cancels, `core_b_button` |
+| The pause menu (state 56) | see docs/rendering/PAUSE_MENU.md |
+| Reward page (82650738), milestone page (82650450, 826504E0) | A `core_a_button`; a milestone page opens with `milestone_popup`. Only A leaves the reward page |
+| Photo page (82617458, 82617FE8) | RT / LT `photo_choose`, D-pad `photo_bright` / `photo_contrast`, LB / RB `photo_saturation` (at the end of the range too), A `photo_pick`, Y none |
+| Profile (8264C608) | B `core_b_button`, RT / LT `core_tab`, up / down `profile_career_scroll` |
+| Edit Skaters (82651EE0) | B `core_b_button`, Y `core_y_button` on the cards, X none |
+| Preset Skaters (82654270), Trick Guide (82618F38), Video Calibration (8260E890) | B `core_b_button`; the last one's A `core_a_button` |
+| New Park (825D28C0), My Parks (82621778) | the D-pad `core_nav_*`, B `core_b_button`; New Park's A `core_a_button`, not on a locked lot |
+| Manual Meter (8255E080) | `manual_good` once a manual has been held for 0.2 s, `manual_bad` when it is then leaned past 0.9 |
+| Object dropper with a piece in the hand (825C84A8) | `sp_object_snap_together` when it snaps on, `sp_rotate_horizontal` / `sp_rotate_vertical` for a turned step |
+
+`assets::end_page_sound`, `ChoicePopup`, `CrossbarScreen`; tests in `crossbar_tests.cpp`. Not ported: how loud they are. TU3 plays them through the
+game's one mixer (`UpdateFEHudSplices` 824958F0, Master outputs 0 / 1: 3 dB softer under an announcer, 4 dB louder during 3-2-1-GO); the port's menus have a
+mixer of their own that never moves. Party Play's result pages (host's own calls) have no sound yet.

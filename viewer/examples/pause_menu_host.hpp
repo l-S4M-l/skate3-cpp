@@ -316,6 +316,7 @@ public:
     // activity, won or lost, a round's or the final one).
     bool open_end_challenge(std::vector<assets::EndMissionOption> slots,bool won,bool killed_it,std::vector<assets::EndChallengeTable> tables={},int throwdown=0,int photos=-1,
                             std::optional<assets::EndChallengeTeams> teams=std::nullopt){
+        const std::string_view sound=photos<0?assets::end_page_sound(won,tables,teams):std::string_view{};
         auto* screen=won?end_challenge_.get():end_failed_.get();
         if(teams&&end_teams_){screen=end_teams_.get();end_teams_->set_team_results(std::move(*teams));}
         else if(photos>=0&&end_photo_){screen=end_photo_.get();end_photo_->set_photo_selection(photos,photos>=2,0);
@@ -324,6 +325,7 @@ public:
         else if(won&&end_table_&&!tables.empty()&&tables.front().rows.size()>=2){screen=end_table_.get();end_table_->set_tables(std::move(tables));}
         if(!screen)return false;
         if(hud_central)hud_central->hide_all(); // EndChallengeOptions::OnEnter 825F0CE8 clears the central HUD (SetState 5)
+        if(!sound.empty())queue_fe_record(sound);
         screen->setup(std::move(slots),won,killed_it);screen->open();return true;}
     assets::EndChallengeScreen* open_end_screen()const{
         if(end_challenge_&&end_challenge_->is_open())return end_challenge_.get();

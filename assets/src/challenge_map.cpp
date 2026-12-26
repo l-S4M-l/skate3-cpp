@@ -30,7 +30,6 @@ std::string sound_hash(std::uint32_t hash) {
 
 // Native FE sound cues (sub_825C7300(hash)) the states play; names are not recovered.
 constexpr std::uint32_t sound_back = 1288222744u, sound_legend = 2098979331u, sound_tab = 952178913u;
-constexpr std::uint32_t sound_crossbar_leave = 0x83AD974Bu /* -2085775541: fe crossbar_out (key EFF5C21D'83AD974B); was mistyped 0x83ADA44B */;
 constexpr std::uint32_t sound_crossbar_back = 0x4CC8B818u; // StartHub level 2 B (0x8261B560)
 
 // challengemap.apt SetState codes; names from the kChallengeMap_* table (disc 0x82FCA1C0).
@@ -537,7 +536,7 @@ void PauseFrontEnd::open_spawn_picker() {
 bool PauseFrontEnd::open_screen(std::string_view row) {
     const auto found = screens_.find(row);
     if (found == screens_.end() || !found->second) return false;
-    if (crossbar_.is_open()) crossbar_.leave(sound_hash(sound_crossbar_leave));
+    if (crossbar_.is_open()) crossbar_.close(false); // OnLeave: the pause blur stays up
     current_ = found->second;
     current_->open();
     screen_over_set_ = false;
@@ -656,6 +655,7 @@ void PauseFrontEnd::input(FeInput input) {
             crossbar_.close_sub_options();
             return;
         case FeInput::select: { // the movie's picker -> Game.OnMenuSelect(0, sub) -> StartHub OnMenuSelect 0x8261E4A0
+            crossbar_.play_native_sound("FE_SOUND_CORE_A_BUTTON");
             const auto* item = crossbar_.selected_item();
             const int sub = crossbar_.model().sub_option();
             events.push_back("crossbar sub-option " + (item ? item->name : std::string("?")) + " " + std::to_string(sub));
@@ -679,12 +679,12 @@ void PauseFrontEnd::input(FeInput input) {
             // the named cue path so the pause-menu audio host can resolve it.
             crossbar_.play_native_sound("FE_SOUND_CORE_A_BUTTON");
             if (item->name == "ChallengeMap" && map_) { // Host route: original ChallengeMap screen; native dispatch address unresolved.
-                crossbar_.leave(sound_hash(sound_crossbar_leave)); // OnLeave sub_825FF880
-                map_->open();                                     // OnEnter sub_82628B28
+                crossbar_.close(false); // OnLeave: the pause blur stays up
+                map_->open();           // OnEnter sub_82628B28
                 state_ = State::challenge_map;
                 events.push_back("FE push challenge map");
             } else if ((item->name == "SoloFreeskate" || item->name == "SoloFreeskateOptions") && (picker_ || options_)) { // Career Free Play: the skater picker (X = Settings, A = Go Skate!)
-                crossbar_.leave(sound_hash(sound_crossbar_leave));
+                crossbar_.close(false);
                 if (picker_) { picker_->open(); picker_in_set_ = false; state_ = State::spawn_skater; events.push_back("FE push spawn skater"); }
                 else { options_->open(); state_ = State::free_skate_options; events.push_back("FE push free skate options"); }
             } else if(item->name=="ResumeCareer"){
@@ -699,7 +699,7 @@ void PauseFrontEnd::input(FeInput input) {
                 crossbar_.open_sub_options();
                 events.push_back("crossbar sub-options " + item->name);
             } else if (const auto found = screens_.find(item->name); found != screens_.end() && found->second) {
-                crossbar_.leave(sound_hash(sound_crossbar_leave));
+                crossbar_.close(false);
                 current_ = found->second;
                 current_->open();
                 screen_over_set_ = false;

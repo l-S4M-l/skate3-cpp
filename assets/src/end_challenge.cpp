@@ -22,6 +22,11 @@ const char* end_mission_option_text(EndMissionOption o) {
     const auto i = static_cast<std::size_t>(o);
     return i < table.size() ? table[i] : "ID_COMMON_UNKNOWN";
 }
+std::string_view end_page_sound(bool won, const std::vector<EndChallengeTable>& tables, const std::optional<EndChallengeTeams>& teams) {
+    if (teams) return !teams->final_results ? "contest_leaderboard" : teams->teams[0].place < teams->teams[1].place ? "team_red_wins" : "team_blue_wins";
+    if (tables.empty() || tables.front().rows.size() < 2) return "";
+    return tables.front().group == 1 ? "contest_leaderboard" : won ? "contest_win" : "contest_lose";
+}
 EndChallengeScreen::EndChallengeScreen(std::shared_ptr<const AptMovieContext> movie, std::string name)
     : RetailScreen(std::move(movie), std::move(name), {"Mission", "Audio", "HUDComponents", "FELeaderboard", "MagazinePromo"}) {}
 void EndChallengeScreen::set_magazine(int state, std::string asset) {
@@ -66,6 +71,7 @@ bool EndChallengeScreen::on_input(FeInput input) {
         // The picker movie has an empty UpdateInput: every key is the native state's (sub_82617458). SetState(-1) / (-2) flash the
         // next / previous arrow, SetState(k) moves the bar to photo k, SetState(-3) glows the take-photo button.
         if (photo_selectable_ && (input == FeInput::tab_next || input == FeInput::tab_previous)) {
+            play_sound("FE_SOUND_PHOTO_CHOOSE");
             const int step = input == FeInput::tab_next ? 1 : -1;
             // TU3's input handler (sub_82617458, codes 7 / 10) WRAPS: past the last shot comes the first, before the first the last
             const int to = photo_count_ > 0 ? ((photo_index_ + step) % photo_count_ + photo_count_) % photo_count_ : 0;
@@ -81,7 +87,7 @@ bool EndChallengeScreen::on_input(FeInput input) {
     }
     const auto option = option_for(input);
     if (!option) return false;
-    if (photo_) set_state(-3);
+    if (photo_) { set_state(-3); play_sound("FE_SOUND_PHOTO_PICK"); } // 82617FE8
     // Next / Previous page through the result tables (the round's results, then the final standings)
     if (*option == EndMissionOption::Next && table_ + 1 < tables_.size()) {
         if (tables_[++table_].group == 0) final_shown_ = !std::exchange(final_seen_, true);

@@ -95,13 +95,14 @@ public:
     std::u16string option_helper_description() const;
     std::u16string mode_title() const;
     int current_menu_index() const { return menu_; }
-    int current_option_index() const;
+    int current_option_index() const { return option_; }
     const CrossbarItem* current_item() const;
 
-    // Native navigation (the FE crossbar state's input handling, not core_menu's).
-    // Returns true when the selection changed.
+    // Native navigation (StartHub ReceiveInput 8261B560, not core_menu's): greyed rows are passed by, a section opens on its first row
+    // that can be chosen. True when it is heard.
     bool move_menu(int delta);
     bool move_option(int delta);
+    bool settle_option(int step = 1); // 8261F0E8: from a greyed row on to the next that can be chosen, the same way round; false: there is none
 
     // Sub-options (StartHub +384 menu level, +376 sub-option; GetNumSubOptions 0x8261DB48, GetSubOptionName 0x8261DE88).
     int menu_level() const { return level_; }
@@ -125,8 +126,7 @@ private:
     const AptLocalization* localization_;
     const CrossbarMode* mode_;
     bool restart_ = true, objectives_ = true;
-    int menu_ = 0, level_ = 1, sub_option_ = 0;
-    std::vector<int> option_;
+    int menu_ = 0, option_ = 0, level_ = 1, sub_option_ = 0;
 };
 
 // EA localizer formatting used by core_menu: FELanguage.GetLocalizedFormatNumberString and
@@ -163,13 +163,11 @@ public:
     CrossbarScreen(Movies, CrossbarMenuModel&);
     ~CrossbarScreen() override;
 
-    // FE state 7 entered/left: OpenScreen + ActivateDimmer(true) / CloseScreen + ActivateDimmer(false).
+    // FE state 7 entered/left: OpenScreen + ActivateDimmer(true) / CloseScreen + ActivateDimmer(false), with fe crossbar_in / crossbar_out.
     // `pause_blur` requests or releases the FE blur with it (the pause stack owns it, so a
     // pushed state such as the challenge map leaves it up).
     void open(bool pause_blur = true);
     void close(bool pause_blur = true);
-    // OnLeave for a pushed FE state (sub_825FF880): CloseScreen and its leave cue, blur kept.
-    void leave(std::string sound);
     void release_blur() { blur_.request(false, false); }
     // the pause blur for an already open crossbar (==== trick guide ==== return; also Party Play's ready screen, normal floors);
     // `dark`: FeBlur's tint floor 30 (the dark global flag)

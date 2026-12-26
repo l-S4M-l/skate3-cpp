@@ -432,7 +432,6 @@ std::u16string format_custom(const std::u16string& pattern, std::span<const std:
 CrossbarMenuModel::CrossbarMenuModel(const CrossbarTables& tables, const AptLocalization* localization, std::string mode_key)
     : tables_(&tables), localization_(localization), mode_(tables.mode(mode_key)) {
     if (!mode_) throw std::runtime_error("crossbar mode not found: " + mode_key);
-    option_.assign(mode_->tabs.size(), 0);
 }
 
 const CrossbarMode& CrossbarMenuModel::shown() const {
@@ -445,8 +444,7 @@ bool CrossbarMenuModel::set_mode(std::string_view key) {
     const auto* next = tables_->mode(key);
     if (!next) return false;
     mode_ = next;
-    menu_ = 0;
-    option_.assign(shown().tabs.size(), 0);
+    menu_ = option_ = 0;
     return true;
 }
 
@@ -455,9 +453,8 @@ void CrossbarMenuModel::set_challenge_active(bool active, bool restart, bool obj
     facts.challenge_active = active;
     restart_ = restart;
     objectives_ = objectives;
-    menu_ = 0;
+    menu_ = option_ = 0;
     level_ = 1;
-    option_.assign(shown().tabs.size(), 0);
 }
 
 std::u16string CrossbarMenuModel::localize(std::string_view id) const {
@@ -524,7 +521,6 @@ bool CrossbarMenuModel::item_enabled(int option, int menu) const {
     if (facts.skate_park_locked && name == "EnterSkatePark") return false;
     return true;
 }
-int CrossbarMenuModel::current_option_index() const { return option_.empty() ? 0 : option_[static_cast<std::size_t>(menu_)]; }
 const CrossbarItem* CrossbarMenuModel::current_item() const {
     const auto r = rows(menu_);
     const auto o = current_option_index();
@@ -571,18 +567,27 @@ bool CrossbarMenuModel::move_sub_option(int delta) { // StartHub ReceiveInput 0x
 }
 std::u16string CrossbarMenuModel::mode_title() const { return localize(shown().title); }
 
+bool CrossbarMenuModel::settle_option(int step) {
+    const int n = num_options(menu_);
+    if (option_ >= n) option_ = 0;
+    for (int tried = 0; tried < n; ++tried, option_ = ((option_ + step) % n + n) % n)
+        if (item_enabled(option_, menu_)) return true;
+    option_ = 0;
+    return false;
+}
 bool CrossbarMenuModel::move_menu(int delta) {
     const int n = num_menus();
-    if (n <= 1 || !delta) return false;
+    if (n < 1 || !delta) return false;
     menu_ = ((menu_ + delta) % n + n) % n;
+    option_ = 0; // 8261D9F8
+    settle_option();
     return true;
 }
 bool CrossbarMenuModel::move_option(int delta) {
     const int n = num_options(menu_);
-    if (n <= 1 || !delta) return false;
-    auto& o = option_[static_cast<std::size_t>(menu_)];
-    o = ((o + delta) % n + n) % n;
-    return true;
+    if (n < 1 || !delta) return false;
+    option_ = ((option_ + delta) % n + n) % n;
+    return settle_option(delta);
 }
 
 // ---------------------------------------------------------------- class ports
@@ -1029,7 +1034,9 @@ CrossbarScreen::~CrossbarScreen() {
 
 void CrossbarScreen::open(bool pause_blur) {
     if (screen_) return;
+    play_native_sound("FE_SOUND_CROSSBAR_IN"); // StartHub OnEnter 8261B1F0: also when a page over it closes
     model_.close_sub_options(); // StartHub OnEnter: menu level 1
+    model_.settle_option();
     events_.push_back("ScreenManager.OpenScreen main/core_menu.swf");
     closing_ = destroy_pending_ = false;
     screen_clock_ = {};
@@ -1040,14 +1047,10 @@ void CrossbarScreen::open(bool pause_blur) {
 
 bool CrossbarScreen::ready() const { return core_ && core_->initialised && !closing_; }
 
-void CrossbarScreen::leave(std::string sound) {
-    sounds_.push_back(std::move(sound));
-    close(false);
-}
-
 void CrossbarScreen::close(bool pause_blur) {
     if (!screen_ || closing_) return;
     closing_ = true;
+    play_native_sound("FE_SOUND_CROSSBAR_OUT"); // OnLeave 8261B000: also when a page opens over it
     events_.push_back("ScreenManager.CloseScreen");
     screen_->root().goto_label("outro", true);
     screen_->flush_actions();
@@ -1074,10 +1077,8 @@ void CrossbarScreen::navigate_menu(int delta) {
 void CrossbarScreen::navigate_option(int delta) {
     if (!core_ || !core_->initialised || closing_) return;
     if (model_.move_option(delta)) {
-        // core_menu's menu_picker.NextValue / PrevValue play these exact retail FE
-        // records only when the selected value changes. This native input path
-        // replaces the APT picker call, so publish its sound through the same queue.
-        play_native_sound(delta < 0 ? "FE_SOUND_CORE_NAV_UP" : "FE_SOUND_CORE_NAV_DOWN");
+        // 8261B560, keys 12 / 13: these rows are the state's own, not a menu_picker (the sub-options below are one).
+        play_native_sound(delta < 0 ? "FE_SOUND_CROSSBAR_UP" : "FE_SOUND_CROSSBAR_DOWN");
         set_screen_state(refresh_option);
     }
 }

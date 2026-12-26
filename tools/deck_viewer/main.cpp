@@ -13391,12 +13391,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     else if(action=="tab_next")menu->input(assets::FeInput::tab_next);
                     else if(action=="tab_previous")menu->input(assets::FeInput::tab_previous);
                 }
-                if(menu&&menu->reward_summary_active()&&!menu->end_challenge_active()){ // ==== career chain ==== the rewards overlay: A / B close it
-                    static WORD reward_buttons=0;const WORD pad=pad_state.Gamepad.wButtons;const auto edge=[&](WORD bit){return (pad&bit)&&!(reward_buttons&bit);};
-                    std::optional<assets::FeInput> in;
-                    if(edge(XINPUT_GAMEPAD_A)||action=="accept")in=assets::FeInput::select;else if(edge(XINPUT_GAMEPAD_B)||action=="decline")in=assets::FeInput::back;
+                if(menu&&menu->reward_summary_active()&&!menu->end_challenge_active()){ // ==== career chain ==== the rewards overlay: A closes it
+                    static WORD reward_buttons=0;const WORD pad=pad_state.Gamepad.wButtons;
+                    const bool press=((pad&XINPUT_GAMEPAD_A)&&!(reward_buttons&XINPUT_GAMEPAD_A))||action=="accept";
                     reward_buttons=pad;
-                    if(in&&menu->reward_summary_input(*in)){std::cout<<"REWARDS unlockoverlay closed"<<'\n';
+                    if(press&&menu->reward_summary_input(assets::FeInput::select)){std::cout<<"REWARDS unlockoverlay closed"<<'\n';
 #if defined(SKATE3_HAS_CHALLENGE)
                         milestone_after_rewards=true; // FE state 64's accept (0x82650738): the saved rewards' pages (state 65) follow
 #endif
@@ -13795,12 +13794,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(photo_steps[k]<0){photo_steps[k]=0;for(std::size_t i=0;i<table.size();++i)if(std::fabs(table[i])<std::fabs(table[static_cast<std::size_t>(photo_steps[k])]))photo_steps[k]=static_cast<int>(i);} // the 0 entry
                             photo_steps[k]=std::clamp(photo_steps[k]+by,0,static_cast<int>(table.size())-1);
                             return table[static_cast<std::size_t>(photo_steps[k])];};
-                        if(edge(XINPUT_GAMEPAD_DPAD_UP))photo_brightness=photo_step(0,1);
-                        if(edge(XINPUT_GAMEPAD_DPAD_DOWN))photo_brightness=photo_step(0,-1);
-                        if(edge(XINPUT_GAMEPAD_RIGHT_SHOULDER))photo_saturation=photo_step(1,1);
-                        if(edge(XINPUT_GAMEPAD_LEFT_SHOULDER))photo_saturation=photo_step(1,-1);
-                        if(edge(XINPUT_GAMEPAD_DPAD_RIGHT))photo_contrast=photo_step(2,1);
-                        if(edge(XINPUT_GAMEPAD_DPAD_LEFT))photo_contrast=photo_step(2,-1);
+                        const auto adjust=[&](WORD button,std::size_t k,int by,float& effect,const char* heard){if(edge(button)){effect=photo_step(k,by);menu->queue_fe_record(heard);}}; // (82617458: heard at the end of the range too)
+                        adjust(XINPUT_GAMEPAD_DPAD_UP,0,1,photo_brightness,"photo_bright");adjust(XINPUT_GAMEPAD_DPAD_DOWN,0,-1,photo_brightness,"photo_bright");
+                        adjust(XINPUT_GAMEPAD_RIGHT_SHOULDER,1,1,photo_saturation,"photo_saturation");adjust(XINPUT_GAMEPAD_LEFT_SHOULDER,1,-1,photo_saturation,"photo_saturation");
+                        adjust(XINPUT_GAMEPAD_DPAD_RIGHT,2,1,photo_contrast,"photo_contrast");adjust(XINPUT_GAMEPAD_DPAD_LEFT,2,-1,photo_contrast,"photo_contrast");
                         if(edge(XINPUT_GAMEPAD_Y)){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_turn={};photo_lens=0.f;}
                         { // The movie's hints "LS Rotate camera" / "RS Zoom camera" (RECOVERED: the screen's update 82617100, 60 a second, sends
                           // cMsgNISPhotoAvatarMove {LX x -0.4, LY x -0.4} and cMsgNISPhotoAdjustLens {RY x -0.2}, degrees, for a stick
@@ -14846,9 +14843,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(b.stage==5){
                         auto* warning=menu->boot_warning();
                         if(!b.entered){b.entered=true;if(auto* press=menu->boot_screen(true);press&&press->is_open())press->close();
-                            if(warning){warning->open();menu->queue_fe_sound(0x17CECF40u);}std::cout<<"BOOT_STAGE autosave warning"<<(warning?"":" (no movie)")<<std::endl;}
+                            if(warning)warning->open();std::cout<<"BOOT_STAGE autosave warning"<<(warning?"":" (no movie)")<<std::endl;}
                         if(!warning)next(6);
-                        else if(warning->ready()&&(pressed&XINPUT_GAMEPAD_A)){warning->close();std::cout<<"BOOT autosave warning: Continue"<<std::endl;next(6);}
+                        else if((pressed&XINPUT_GAMEPAD_A)&&warning->input(assets::FeInput::select)){warning->close();std::cout<<"BOOT autosave warning: Continue"<<std::endl;next(6);}
                     }
                     if(b.stage==6){ // black with the loading tag (EnableLoadingTag(true)) until the DLC flow's popup
                         if(!b.entered){b.entered=true;menu->set_boot_wheel(true);}
@@ -17280,6 +17277,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         editor_pulses={};
                         editor_before=editor_snapshot(); // what the FE did since the last tick (a pick, a preview, a mode) is in it
                         park_editor::hand->tick(t);
+                        if(pe.fe_mode==3){ // 825C84A8: a piece in the hand is heard when it snaps on and with every turned step
+                            if(park_editor::hand->snap_changed())menu->queue_fe_record("sp_object_snap_together");
+                            if(park_editor::hand->pitch_step_input())menu->queue_fe_record("sp_rotate_horizontal");
+                            if(park_editor::hand->yaw_step_input())menu->queue_fe_record("sp_rotate_vertical");}
                         editor_after=editor_snapshot();editor_shown_valid=true;
                         ++editor_ticks;
                     }

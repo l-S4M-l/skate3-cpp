@@ -171,22 +171,34 @@ void test_retail_flow() {
     std::map<std::string, std::shared_ptr<AptMovieContext>> cache;
     const auto core = movie(authored, "source/screens/main/core_menu", textures, fonts, loc.get(), cache);
     const auto dimmer = movie(authored, "source/screens/main/dimmer", textures, fonts, loc.get(), cache);
-    // A greyed park row must not dispatch or play a successful select cue.
-    CrossbarMenuModel park_model(tables,loc.get(),"FreePlayPark");
-    bool found_disabled=false;
-    for(int tab=0;tab<park_model.num_menus()&&!found_disabled;++tab){
-        for(int row=0;row<park_model.num_options(park_model.current_menu_index());++row){
-            if(!park_model.item_enabled(park_model.current_option_index(),park_model.current_menu_index())){found_disabled=true;break;}
-            park_model.move_option(1);
-        }
-        if(!found_disabled)park_model.move_menu(1);
+    // The cursor passes greyed rows by; on one that turns grey under it A does nothing and is not heard.
+    CrossbarMenuModel park_model(tables, loc.get(), "Career");
+    CrossbarScreen park_screen({core, nullptr}, park_model);
+    PauseFrontEnd park_fe(park_screen, nullptr);
+    park_fe.toggle();
+    park_fe.update(2.0);
+    const auto on_park = [&] { return park_model.current_item()->name == "EnterSkatePark"; };
+    for (int tab = 0; tab < park_model.num_menus() && !on_park(); ++tab) {
+        if (tab) park_fe.input(FeInput::right);
+        for (int row = 1; row < park_model.num_options(tab) && !on_park(); ++row) park_fe.input(FeInput::down);
     }
-    require(found_disabled,"original park menu exposes a disabled row");
-    CrossbarScreen park_screen({core,nullptr},park_model);PauseFrontEnd park_fe(park_screen,nullptr);
-    park_fe.toggle();park_fe.update(2.0);require(park_screen.ready()&&!park_screen.selected_item_enabled(),"disabled park selection stays disabled after authored initialization");
-    (void)park_screen.take_sounds();const auto events_before=park_fe.events;
+    const int section = park_model.current_menu_index(), rows_there = park_model.num_options(section);
+    require(on_park() && rows_there > 1, "the career's skate.Park row");
+    park_model.facts.skate_park_locked = true;
+    (void)park_screen.take_sounds();
+    const auto events_before = park_fe.events;
     park_fe.input(FeInput::select);
-    require(park_fe.events==events_before&&park_screen.take_sounds().empty(),"disabled selection does not dispatch or emit successful select cue");
+    require(park_fe.events == events_before && park_screen.take_sounds().empty(), "disabled selection does not dispatch or emit successful select cue");
+    for (const auto way : {FeInput::down, FeInput::up})
+        for (int i = 0; i < rows_there; ++i) {
+            park_fe.input(way);
+            require(!on_park(), "the cursor passes a greyed row by");
+        }
+    park_fe.input(FeInput::right);
+    park_fe.input(FeInput::left);
+    int free_row = 0;
+    while (!park_model.item_enabled(free_row, section)) ++free_row;
+    require(park_model.current_menu_index() == section && park_model.current_option_index() == free_row, "a section opens on its first row that can be chosen");
     CrossbarMenuModel model(tables, loc.get(), "Career");
     model.progression.values = {6, 7, 0, 0, -5220};
     CrossbarScreen screen({core, dimmer}, model);
@@ -223,9 +235,10 @@ void test_retail_flow() {
         require(model.mode_title() == u"Career" && model.menu_name(0) == u"Main", "breadcrumb strings");
         require(model.option_helper_description() == u"Access challenges and locations", "selected row help");
     }
+    require(screen.take_sounds() == std::vector<std::string>{"FE_SOUND_CROSSBAR_IN", "FE_SOUND_CROSSBAR_OUT", "FE_SOUND_CROSSBAR_IN"}, "the pause menu is heard coming and going");
     screen.navigate_option(1);
     require(model.current_option_index() == 1, "D-pad down selects the next row");
-    require(screen.take_sounds() == std::vector<std::string>{"FE_SOUND_CORE_NAV_DOWN"},
+    require(screen.take_sounds() == std::vector<std::string>{"FE_SOUND_CROSSBAR_DOWN"},
             "successful option navigation emits the retail down cue");
     screen.navigate_menu(1);
     require(model.current_menu_index() == 1, "D-pad right selects the next section");
@@ -552,6 +565,8 @@ void test_story_popups() {
         require(!question.input(FeInput::down), "a move on the first frame");
         if (!at_once) run(question);
         require(question.input(FeInput::select), "A answers");
+        require(question.audio_cues.front() == "FE_SOUND_CORE_POPUP" && question.audio_cues.back() == "FE_SOUND_CORE_A_BUTTON", "heard coming up and answered");
+        question.audio_cues.clear();
         question.close();
         run(question);
     }
@@ -802,6 +817,34 @@ void test_challenge_hud() {
         require(!page.input(FeInput::back) && round_shown() && !page.take_choice(), "Previous: the round again");
         require(page.input(FeInput::back) && page.take_choice() == Option::HighlightReel, "Highlight Reel is an answer");
         require(page.missing().empty(), "the results page's natives are answered");
+
+        const auto of_round = table(1, "", "#Kalis", {}), standings = table(0, "", "#Puig", {});
+        auto alone = standings;
+        alone.rows.pop_back();
+        EndChallengeTeams sides;
+        const auto team_sound = [&](bool last, int red, int blue) {
+            sides.final_results = last, sides.teams[0].place = red, sides.teams[1].place = blue;
+            return end_page_sound(false, {of_round}, sides);
+        };
+        require(end_page_sound(true, {of_round, standings}, {}) == "contest_leaderboard" && end_page_sound(true, {standings}, {}) == "contest_win" &&
+                    end_page_sound(false, {standings}, {}) == "contest_lose" && end_page_sound(true, {alone}, {}).empty() && end_page_sound(true, {}, {}).empty(),
+                "a round's table, won, lost, alone");
+        require(team_sound(false, 1, 2) == "contest_leaderboard" && team_sound(true, 1, 2) == "team_red_wins" && team_sound(true, 2, 1) == "team_blue_wins" &&
+                    team_sound(true, 1, 1) == "team_blue_wins",
+                "a team's round and its end");
+    }
+    {
+        ManualMeterHud meter(load("manualmeter"));
+        meter.open();
+        meter.set_enabled(true);
+        const auto hold = [&](float balance, int ticks) { while (ticks-- > 0) meter.feed(balance, true, true, 1. / 60.); };
+        hold(.5f, 10);
+        const bool early = !meter.audio_cues.empty();
+        hold(.5f, 10);
+        hold(.95f, 1);
+        hold(.5f, 5);
+        meter.feed(0.f, false, true, 1. / 60.);
+        require(!early && meter.audio_cues == std::vector<std::string>{"FE_SOUND_MANUAL_GOOD", "FE_SOUND_MANUAL_BAD"}, "a manual is heard once it is held, and when it is leaned too far");
     }
 }
 

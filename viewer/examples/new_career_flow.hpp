@@ -215,7 +215,7 @@ public:
             return;
         case Step::presets:
             picked_.reset();
-            if (presets_.input(in)) { host_.sound(kBack); go(Step::first_member); } // HOST: back to the page, as above
+            if (presets_.input(in)) go(Step::first_member); // HOST: back to the page, as above
             else if (picked_) question_.open();
             return;
         case Step::coach_frank:
@@ -258,7 +258,7 @@ public:
     }
 
 private:
-    static constexpr std::uint32_t kAccept = 0xEA167A71u, kToggle = 0xB4997B49u, kBack = 0x4CC8B818u; // fe records: A, the camera question's move, B
+    static constexpr std::uint32_t kAccept = 0xEA167A71u, kToggle = 0xB4997B49u; // fe records: A, the camera question's move
 
     bool page_open() const {
         if (welcome_.is_open()) return true;

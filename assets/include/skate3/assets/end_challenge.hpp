@@ -84,6 +84,9 @@ struct EndChallengeTeams {
     int local_team = 0, local_row = 0;
     std::array<Team, 2> teams;  // 0 = red (the player's team), 1 = blue
 };
+// The fe record a result page opens with (825F1F88, the end of OnEnter 825F0CE8): a round's standings, the winning team, won or lost;
+// nothing for one player alone.
+std::string_view end_page_sound(bool won, const std::vector<EndChallengeTable>& tables, const std::optional<EndChallengeTeams>& teams);
 
 class EndChallengeScreen final : public RetailScreen {
 public:
