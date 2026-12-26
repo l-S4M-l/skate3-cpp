@@ -1,3 +1,12 @@
+DOWNTOWN'S NEON SIGNS STOOD ON BLACK BOXES (2026-12-26, branch `neon-signs` on top of main d76c9521, from the Community Edition's of the same name;
+  merged into cpp main, not pushed, in no playtest or release; user: "Yes, port it")
+- Downtown's neon cup, shop lettering and OPEN signs and Industrial's were solid cards, too bright and blown out: their material had no program of
+  the game's here. It runs now (`transparentincandescent_defaultPS`), blended as the game does. docs/rendering/WORLD_MATERIALS.md "See-through lit signs".
+- Only Downtown (80 materials) and Industrial (9) have such signs; the other maps and the seven DLC maps have none (all counted).
+- Checked: Release build of all targets without warnings, ctest 254 / 254 (-E world_query_candidate). Before / after stills at four spots (travel
+  agency, internet cafe and coffee cup Downtown, Satomi in Industrial): the boxes are gone, nothing but the signs differs (two pixels of a movable bench).
+- NOT checked: the game in motion (stills only), the frame rate (1,502 more triangles in the sorted pass), a picture of the real game beside it.
+
 WALK-IN TELEPORTERS: THE RIGHT ARRIVAL SPOT, THE WHOLE BODY, NO PAUSE MENU AFTER THE QUESTION (2026-12-25, branch `question-back-to-play` on top of main
   dc315445, with the Community Edition's `old-city-doors`, where the hidden runs of the doors showed both; merged into cpp main, not pushed, in no
   playtest or release)

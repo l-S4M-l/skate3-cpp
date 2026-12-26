@@ -209,6 +209,17 @@ opaque, so the host sets `alpha_mode = 2` for the native ones: the sorted blend 
 ONE_MINUS_SRC_ALPHA, INFERRED. The pools now show the animated surface over their dark interior
 (`pool_D_interiorDarker`); how dark TU3 draws them is not checked against a capture.
 
+## See-through lit signs (2026-12-26)
+
+`incandescent.transparent` (db.big effect `transparentincandescent`) ran no native program and stayed opaque, so
+every sign stood on its card's black: Downtown's neon cup, shop lettering and OPEN signs (80 materials, 1,212
+triangles) and Industrial's (9, 290). No other map has one, the seven DLC maps included.
+`transparentincandescent_defaultPS` is `baseincandescent_defaultPS` with the texture's alpha put out; now generated
+and selected like it (bank word 25 = 8), with `alpha_mode = 2` as for the alpha water. RECOVERED: blend state
+8307DEE0 (SRC_ALPHA / INV_SRC_ALPHA, no alpha test), depth state 8307DDA8 (LESSEQUAL, z write on). HOST: the sorted
+blend pass writes no depth, for the signs as for glass; no world pass here reads the scene depth (only skate.Park's
+`park_postfx.frag`). The Community Edition's light rays read it, so there the signs write it.
+
 ## Map shader variants (2026-11-07)
 
 HOST build / pipeline change: no program body, generated file, pipeline state or draw changed. `map.frag` was one
