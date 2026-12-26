@@ -4,15 +4,90 @@
 // Never writes game bytes.
 //
 //   skate3_spch_check <data dir> [--language english] [--mission ID [--parm INDEX:MASK ...] [--draws N]]
+//   skate3_spch_check <data dir> --reactions    what the game's own voice lines ask for (challenge_reactions.hpp) against what there is
+#include "challenge_reactions.hpp"
 #include "spch_speech.hpp"
+
+#include "skate3/assets/challenge_db.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace skate3::viewer;
+
+namespace {
+// ==== career story ==== a line, its words (parameters 2 to 5) and who has a sentence for them: of the announcers 1 Cuz, 2 Cyrus; of the camera man's
+// lines 1 the camera man, 2 Reda, 4 the Skate Coach
+struct Ask { int id; std::array<std::uint32_t, 4> words; std::uint32_t speakers; const char* pro = nullptr; };
+
+int check_reactions(const std::filesystem::path& data) {
+    const spch_speech::Project camera(data / "audio" / "english" / "cameramanspeech.big", "cameraman"), announcer(data / "audio" / "english" / "announcerspeech.big", "announcer");
+    const skate3::assets::ChallengeDb game(data / "big" / "db.big");
+    const auto* db = game.vault("data/db/skatercollections");
+    if (!db) { std::printf("REACTIONS: no records\n"); return 1; }
+    int wrong = 0;
+    const auto expect = [&](bool ok, const std::string& what) { if (!ok) { ++wrong; std::printf("REACTIONS: %s\n", what.c_str()); } };
+    const auto limits = reactions::read_limits(*db);
+    expect(limits && (*limits)[reactions::line_announcer] == 200.f && (*limits)[reactions::air_height] > 1.9f && (*limits)[reactions::remind_line] == 8533.f, "the thresholds are not read");
+    const auto trick = [&](const char* name) { return reactions::read_trick(*db, name); };
+    const auto named = [&](const char* name) { const auto t = trick(name); return std::array<std::uint32_t, 4>{t.name, t.name_two}; };
+    expect(trick("fingerflip_class").finger_flip && trick("latekickflip").late_flip && trick("stalegrab").held && trick("fs_smith").side == 1 && trick("bs_smith").side == 2 && trick("kickflip").tier,
+           "the tricks are not read");
+    std::vector<Ask> announcers{{412, {}, 3}, {414, {}, 3}, {427, {}, 3}, {431, {}, 3}, {432, {}, 3}, {445, {}, 3}, {487, {}, 3}, {490, {}, 3}, {320, {}, 3}, {321, {}, 3}, {479, {}, 3}, {348, {}, 3},
+        {453, {}, 2}, {456, {}, 1}, {475, {}, 1}, {477, {}, 1}, {441, {}, 1}, {419, {1}, 2}, {419, {0}, 0}, {314, {1}, 2}, {314, {2}, 3}, {314, {4}, 2}, {478, {1}, 1}, {452, {1}, 3}, {454, {1}, 3}, {472, {1}, 3},
+        {473, {1}, 3}, {496, {9}, 3}, {496, {10}, 3}, {496, {12}, 3}, {426, {0, 1}, 3}, {489, {0, 1}, 2}, {411, {0, 0, 1}, 3}, {450, {0, 1, 1}, 3}, {450, {0, 4, 1}, 3}, {480, {0, 4}, 2},
+        // a trick by its name, landed and failed
+        {443, named("grind5050"), 3}, {443, named("kickflip"), 2}, {443, named("hardflip"), 1}, {443, named("stalegrab"), 1}, {471, named("kickflip"), 2}, {471, named("hardflip"), 0},
+        // a pro by its name; of two teams the right one, and what else the round wants to hear
+        {411, {}, 3, "chris_haslam"}, {411, {}, 3, "eric_koston"}, {411, {}, 3, "lizard_king"}, {411, {}, 1, "darren_navarette"}, {411, {}, 1, "colin_mckay"}, {411, {}, 2, "brayden_szafranski"},
+        {411, {}, 2, "mike_carroll"}, {450, {0, 0, 1}, 3, "mike_carroll"}, {450, {0, 0, 4}, 2, "chris_cole"}, {450, {0, 0, 1}, 0, "chris_cole"}, {450, {0, 0, 0x100}, 2, "eric_koston"},
+        {426, {0, 0, 0, 1}, 3, "chris_cole"}, {426, {0, 0, 0, 4}, 3, "chris_cole"}, {426, {}, 0, "chris_cole"}, {480, {}, 1, "danny_way"}};
+    for (const std::uint32_t size : {1u, 2u, 4u})
+        for (const int id : {417, 422, 347, 313, 315, 451, 488}) announcers.push_back({id, {size}, 3});
+    for (const std::uint32_t size : {1u, 2u, 4u}) for (const int id : {440, 476}) announcers.push_back({id, {size}, 1});
+    for (const int id : {451, 488}) announcers.push_back({id, {8}, 3});
+    for (const std::uint32_t team : {0x1u, 0x20u, 0x40u, 0x80u}) announcers.push_back({499, {team}, team == 1u ? 3u : 1u});
+    for (const std::uint32_t team : {0x2u, 0x4u, 0x8u, 0x10u, 0x100u, 0x200u}) for (const int id : {499, 498}) announcers.push_back({id, {team, 1}, 2});
+    for (const auto& [sponsor, who] : {std::pair{1u, 1u}, {2u, 3u}, {4u, 1u}, {0x10u, 2u}}) announcers.push_back({433, {sponsor}, who});
+    const std::vector<Ask> camera_man{{701, {}, 3}, {702, {4}, 7}, {702, {}, 0}, {703, {}, 3}, {704, {}, 1}, {705, {~0u}, 3}, {705, {}, 0}, {712, {}, 3}, {713, {}, 3}, {716, {}, 3}, {817, {}, 3}, {818, {}, 3},
+        {835, {}, 7}, {837, {}, 7}, {1002, {}, 2}, {1005, {}, 2}, {1014, {}, 2}, {101, {1}, 3}, {101, {2}, 3}, {101, {4}, 3}, {104, {1}, 3}, {104, {2}, 3}, {104, {4}, 3}, {104, {8}, 2}};
+    std::mt19937 random(12345u);
+    std::size_t asked = 0;
+    for (const auto* asks : {&std::as_const(announcers), &camera_man})
+        for (const auto& ask : *asks)
+            for (const std::uint32_t who : {1u, 2u, 4u}) {
+                if (who == 4u && asks == &announcers) continue;
+                const auto& project = asks == &announcers ? announcer : camera;
+                std::array<std::uint32_t, 8> parameters{0u, who, ask.words[0], ask.words[1], ask.words[2], ask.words[3]};
+                if (ask.id == 101 || ask.id == 104) std::swap(parameters[1], parameters[2]);
+                const bool said = !(ask.pro ? project.pick_named(ask.id, 34 + static_cast<int>(who), ask.pro, random, parameters) : project.pick(ask.id, parameters, random)).empty();
+                expect(said == ((ask.speakers & who) != 0), "line " + std::to_string(ask.id) + (ask.pro ? " about " + std::string(ask.pro) : "") + ", first word " + std::to_string(ask.words[0]) + ", speaker " +
+                    std::to_string(who) + (said ? ": has a sentence" : ": no sentence"));
+                ++asked;
+            }
+    // the pros of the story's 1-Ups: the letter just given, how far ahead, how hard; nothing without it
+    const spch_speech::Project cast(data / "audio" / "english" / "maincastspeech.big", "maincast");
+    for (const int pro : {1, 2, 18, 19})
+        for (const auto& [line, word, ending] : {std::tuple{1223, 1u, "_1"}, std::tuple{1205, 4u, "_high"}, std::tuple{1207, 1u, "_easy"}, std::tuple{1215, 2u, "_medm"}, std::tuple{1216, 4u, "_hard"}}) {
+            const auto said = cast.pick_speaker(line, pro, random, std::array<std::uint32_t, 4>{0u, 0u, 0u, word});
+            expect(!said.empty() && said.front().bank.ends_with(ending) && cast.pick_speaker(line, pro, random, std::array<std::uint32_t, 4>{}).empty(), "line " + std::to_string(line) + " of " + std::to_string(pro) +
+                " says " + (said.empty() ? "nothing" : said.front().bank));
+            ++asked;
+        }
+    // the gates' own words: the round's result is not said after solo rounds, "watch this replay" is said in one, a trick's praise in a film but not in free skate
+    const spch_speech::TuningTable tuning(*db);
+    const auto tune = [&](int type, const spch_speech::Project& project, int id) { const auto events = project.events_of(id); return events.empty() ? spch_speech::Tuning{} : tuning.get(type, events.front()); };
+    const auto praise = tune(2, camera, 101).blocked_types;
+    const auto blocked = [&](std::uint32_t type) { return std::find(praise.begin(), praise.end(), type) != praise.end(); };
+    expect(tune(3, announcer, 425).not_solo && tune(3, announcer, 425).not_with_target && tune(2, camera, 712).in_replay && !tune(2, camera, 702).in_replay && blocked(55) && blocked(9) && !blocked(7), "the tuning is not read");
+    std::printf("REACTIONS: %zu lines asked for, %d wrong\n", asked, wrong);
+    return wrong ? 1 : 0;
+}
+} // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
@@ -21,6 +96,10 @@ int main(int argc, char** argv) {
     }
     const std::filesystem::path data = argv[1];
     std::string language = "english";
+    if (argc > 2 && std::string(argv[2]) == "--reactions") {
+        try { return check_reactions(data); }
+        catch (const std::exception& error) { std::printf("REACTIONS: %s\n", error.what()); return 1; }
+    }
     int mission = -1, draws = 3;
     std::vector<std::uint32_t> parameters(8, 0u);
     for (int i = 2; i < argc; ++i) {

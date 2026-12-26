@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace skate3::assets {
@@ -89,7 +90,9 @@ public:
     explicit EndChallengeScreen(std::shared_ptr<const AptMovieContext>, std::string name = "EndChallengeSmall");
     // The tables of the standings screen: the first is shown; the options Next (13) / Previous (14) switch (TU3: the round's
     // results first, Next = the final standings) and the movie refills (SetState 6).
-    void set_tables(std::vector<EndChallengeTable> tables) { tables_ = std::move(tables); table_ = 0; }
+    void set_tables(std::vector<EndChallengeTable> tables) { tables_ = std::move(tables); table_ = 0; final_seen_ = final_shown_ = false; }
+    // Next has turned to the final standings for the first time (once: the announcers have a word about them, 8248C988).
+    bool take_final_shown() { return std::exchange(final_shown_, false); }
     // The 1-Up / S.K.A.T.E. result movie challenge/throwdownresults (screen 24): Mission.GetEndMissionThrowDownType 1 / 2;
     // its rows are the tables' rows, the score column being the number of letters.
     void set_throwdown(int type) { throwdown_ = type; }
@@ -133,6 +136,7 @@ private:
     std::optional<EndMissionOption> choice_;
     std::vector<EndChallengeTable> tables_;
     std::size_t table_ = 0;
+    bool final_seen_ = false, final_shown_ = false;
     int throwdown_ = 0;
     EndChallengeTeams teams_;
     bool has_teams_ = false;

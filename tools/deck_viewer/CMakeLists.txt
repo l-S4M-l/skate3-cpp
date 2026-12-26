@@ -72,6 +72,11 @@ target_link_libraries(skate3_collision_audio_probe PRIVATE skate3_assets winmm)
 add_executable(skate3_spch_check spch_check.cpp)
 target_link_libraries(skate3_spch_check PRIVATE skate3_assets winmm)
 target_compile_definitions(skate3_spch_check PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+# ==== career story ==== what the camera man, Reda and a contest's announcers say by themselves (challenge_reactions.hpp), and when a voice line may be said
+add_executable(skate3_challenge_reactions_tests challenge_reactions_tests.cpp)
+target_link_libraries(skate3_challenge_reactions_tests PRIVATE skate3_assets winmm)
+target_compile_definitions(skate3_challenge_reactions_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_test(NAME challenge_reaction_rules COMMAND skate3_challenge_reactions_tests)
 # Read-only check of the magazine / billboard cover data and composite (magazine_cover.hpp) against the game's archives.
 add_executable(skate3_magazine_check magazine_check.cpp)
 target_link_libraries(skate3_magazine_check PRIVATE skate3_assets)
@@ -438,6 +443,8 @@ if(TARGET skate3_missions)
   if(SKATE3_GAME_DATA_DIR AND EXISTS "${SKATE3_GAME_DATA_DIR}/big/db.big")
     add_test(NAME retail_career_tests COMMAND skate3_retail_career_tests "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_db_retail COMMAND skate3_challenge_db_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== career story ==== each line the voices of a challenge ask for has a sentence in the game's own speech banks
+    add_test(NAME challenge_voice_lines COMMAND skate3_spch_check "${SKATE3_GAME_DATA_DIR}" --reactions)
     # ==== career story ==== the first challenges of the career through the game-side flow (MissionHost + ChallengeBridge on the retail
     # state graph, objectives forced, the end dialog answered with Continue): each must end Owned
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

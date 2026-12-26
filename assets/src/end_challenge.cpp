@@ -83,7 +83,11 @@ bool EndChallengeScreen::on_input(FeInput input) {
     if (!option) return false;
     if (photo_) set_state(-3);
     // Next / Previous page through the result tables (the round's results, then the final standings)
-    if (*option == EndMissionOption::Next && table_ + 1 < tables_.size()) { ++table_; set_state(6); return false; }
+    if (*option == EndMissionOption::Next && table_ + 1 < tables_.size()) {
+        if (tables_[++table_].group == 0) final_shown_ = !std::exchange(final_seen_, true);
+        set_state(6);
+        return false;
+    }
     if (*option == EndMissionOption::Previous && table_ > 0) { --table_; set_state(6); return false; }
     choice_ = option;
     return true;

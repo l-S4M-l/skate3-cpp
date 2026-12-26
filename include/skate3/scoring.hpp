@@ -254,6 +254,7 @@ struct FinishedMetrics {
     // 82DA48B8), the tricks by type (+0x1676, EndSequence 82DA65E8: Trick.GetNumTrickType) and the metres ground in all its
     // grinds (+0xDC, 82DA6604: Trick.GetCompletedSequenceGrindDistance).
     int sequence_total = 0;
+    std::array<ScorableId, 4> sequence_stored{kInvalidId, kInvalidId, kInvalidId, kInvalidId}; // the last four of them (82DA48B8)
     std::array<std::int8_t, kTrickTypeCount> sequence_types{};
     float sequence_grind = 0;
     int air_spin_180 = 0, air_body_flips = 0;
@@ -281,6 +282,8 @@ struct ScoreState {
     CollectorState collector = CollectorState::teleport;
     ScorableId current_trick = kInvalidId;
     bool current_trick_announced = false;
+    ScorableId active_trick = kInvalidId; // the last of the sequence's active tricks (the audio's record of the player reads it, 827A1B78)
+    bool active_trick_announced = false;  // ... which has lasted long enough to be announced (Scorable +0xBC)
     int spin_180_count = 0;
     bool manualing = false, nose_manual = false, grinding = false;
     float manual_length = 0, manual_time = 0, grind_length = 0, air_spin_degrees = 0;

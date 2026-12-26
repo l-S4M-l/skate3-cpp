@@ -15,6 +15,7 @@
 // What is not acted on yet is logged once per native as `CHALLENGE_HOST not acted on: Module.Function`.
 #pragma once
 #include "mission_host.hpp"
+#include "../../tools/deck_viewer/challenge_reactions.hpp"
 #include "../../tools/deck_viewer/contest_ai.hpp"
 #include "skate3/assets/challenge_db.hpp"
 #include "skate3/challenge/managers.hpp"
@@ -446,17 +447,36 @@ public:
             }
             return;
         }
-        // RECOVERED (0x82843C58 -> ChallengeAudioManager::PlaySkaterSpeech 82D54658): PlaySkaterSpeech(index, id): index 0 the
+        // RECOVERED (0x82843C58 -> ChallengeAudioManager::PlaySkaterSpeech 82D54658): PlaySkaterSpeech(index, id, n): index 0 the
         // player (eSk8Character_Player 0), else the skater's characters_marquee eSk8Characters (+12; Unknown 0x27 without one);
-        // then PlayMissionSpeech(character, id). E.g. the race's pass taunt (ChallengeSpeech.PlaySkaterSpeech(5, 908)).
+        // then PlayMissionSpeech(character, id, n). E.g. the race's pass taunt (ChallengeSpeech.PlaySkaterSpeech(5, 908)); n is the 1-Ups': which letter, how
+        // far ahead, how hard, as a bit of the line's parameter 3 (824AC050).
         if (n == "ChallengeSpeech.PlaySkaterSpeech") {
             const int index = integer(r, 0);
             const int character = index == 0 ? 0 : skater_speech_character ? skater_speech_character(index) : 0x27;
-            speech_requests_.push_back({character, integer(r, 1), -1, 104});
+            speech_requests_.push_back({character, integer(r, 1), -1, 104, {0u, bit(integer(r, 2))}, speech_.type});
             return;
         }
         if (n == "ChallengeSpeech.PlayMissionSpeech") {
-            speech_requests_.push_back({integer(r, 0), integer(r, 1), integer(r, 2), r.args.size() > 3 ? integer(r, 3) : 104});
+            // The parameters of the lines that have some (824ACBC0 the camera man's, 824AA378 the announcers'): "try again" fits every way to fail,
+            // "you did it" the script's own number; the announcers say which round it is, that it is the player who leads, which team has won.
+            MissionSpeech line{integer(r, 0), integer(r, 1), integer(r, 2), r.args.size() > 3 ? integer(r, 3) : 104, {}, speech_.type};
+            if (line.character == 40) line.words[0] = line.id == 702 ? 4u : line.id == 705 ? static_cast<std::uint32_t>(line.param) : 0u;
+            else if (line.character == 35 || line.character == 36) {
+                if (line.id == 498) line.words = {reactions::leading_team(speech_facts()), bit(line.param)};
+                else line.words = {bit(line.param), 0u, line.param == -100 ? 1u : 0u};
+            }
+            speech_requests_.push_back(line);
+            if (line.id == 403) { // a round begins, and one of the pros who are there taunts the player: PlayMissionSpeech(39, 400), 824F8248. HOST: the challenge's own
+                std::vector<int> pros;
+                for (const int skater : spawned_)
+                    if (const int who = skater > 0 && skater_speech_character ? skater_speech_character(skater) : 0; who > 0 && who < 30) pros.push_back(who);
+                if (!pros.empty()) speech_requests_.push_back({pros[(random_ ? (*random_)() : pro_seed_) % pros.size()], 400, -1, 104, {}, speech_.type});
+            }
+            return;
+        }
+        if (n == "ChallengeSpeech.SendContestPointsEarnedMsg") { // (id, points) 828440E0: the contest has just counted something: the announcers may praise it then
+            if (integer(r, 0) == 0 && real(r, 1) > 0.f) points_frame_ = runtime_.frame();
             return;
         }
         // ==== career story ==== a highlight of a reel (Managers::play_reel): the replay of its recorded frames by its scene, at the
@@ -1188,6 +1208,12 @@ public:
             it = contestants_.try_emplace(id, *contest_scoring, contest_profile(id), pro_seed_).first;
             contest_ai_.erase(id); // (his score model)
         }
+        if (!track.down()) down_.erase(id);
+        else if (down_.insert(id).second) {
+            const auto rider = riders_.find(id);
+            const auto me = host_.last_point();
+            fallen_ = {id, rider == riders_.end() ? 1e9f : std::hypot(rider->second[0] - me[0], rider->second[1] - me[1], rider->second[2] - me[2])};
+        }
         if (at_node) it->second.passed(track);
         else it->second.ride(track, dt, {trick_types_, manuals_connect(id), multiplier_active_, contest_respawn_at_start_}, [&](const contest_ai::Event& e) { contest_event(id, e); });
     }
@@ -1199,7 +1225,9 @@ public:
         return nullptr;
     }
     int camera_skater() const { return camera_skater_; } // the skater the challenge's camera follows (0: the local player)
-    struct MissionSpeech { int character{}, id{}, param{}, host{104}; }; // AudioSystem::PlayMissionSpeech requests, in call order (host: the challenge's HostCharacter)
+    // AudioSystem::PlayMissionSpeech requests, in call order. host: the challenge's HostCharacter; words: the event's parameters 2 to 5; type: the challenge's,
+    // 55 none; own: no script asked for it (challenge_reactions.hpp).
+    struct MissionSpeech { int character{}, id{}, param{}, host{104}; std::array<std::uint32_t, 4> words{}; int type{55}; bool own{}; };
     void say(int character, int id) { speech_requests_.push_back({character, id, 0, 104}); } // a line of the game's own, no challenge's
     // 8255C310: at the sign-up of a film or an Own the Spot the camera man calls the player over, once in a session.
     void call_out() {
@@ -1207,6 +1235,24 @@ public:
         for (const auto* m : host_.nearby_signups())
             if (m->called_out && called.insert(m->id).second) say(40, m->challenge_type == 9 ? 704 : 703);
     }
+    // The running challenge as the audio system sees it (82488330).
+    reactions::Challenge speech_facts() const {
+        auto facts = speech_;
+        if (!running_) return facts;
+        if (hud_timer_ && component_visible(kTimerHud)) facts.left = seconds_of(hud_timer_).value_or(0.f);
+        facts.solo_run = contest_run_type_ == 1 || contest_run_type_ == 2;
+        for (const auto& [id, entry] : board_) {
+            const bool mate = teammate_index(id).has_value();
+            facts.standings.push_back({id, entry.value, facts.team && id != 0 && !mate ? 1 : 0, mate});
+        }
+        std::stable_sort(facts.standings.begin(), facts.standings.end(), [](const auto& a, const auto& b) { return a.points > b.points; });
+        if (points_frame_) facts.since_points = static_cast<float>(runtime_.frame() - *points_frame_) * kStep;
+        if (!facts.team)
+            for (const auto& row : results_final_.rows) if (row.set && row.place == 1) facts.leader = row.player;
+        if (contest_round_ >= 1 && static_cast<std::size_t>(contest_round_) <= speech_parts_.size()) facts.part = bit(speech_parts_[static_cast<std::size_t>(contest_round_ - 1)]);
+        return facts;
+    }
+    std::pair<int, float> take_fallen() { return std::exchange(fallen_, {}); } // the contestant who has just come off the board (0 none), and how far from the player
     std::vector<MissionSpeech> take_speech_requests() {
         const auto lines = host_.take_presentation_speech();
         if (activity_)
@@ -1216,6 +1262,12 @@ public:
 private:
     std::vector<AiTeleport> ai_teleports_;
     std::vector<MissionSpeech> speech_requests_;
+    reactions::Challenge speech_;                             // the running challenge for the voices: what does not change while it runs
+    std::vector<int> speech_parts_;                           // per round, which sentences about the overall standings fit it (1, 2, 3 ...)
+    std::optional<std::uint64_t> points_frame_;               // when the contest last counted something the player did
+    std::pair<int, float> fallen_{};
+    std::set<int> down_;                                      // the contestants who are off their boards
+    static std::uint32_t bit(int n) { return n >= 1 && n <= 32 ? 1u << (n - 1) : 0u; }
     std::set<int> reels_played_;                              // the highlight reels whose scenes the game has played
     std::map<int, int> teams_;                                // ==== career story ==== skater id -> team 0 | 1 (Online.SetTeam)
     struct TeamRow { float value = 0.f; int rank = 1; bool highlight = false; };
@@ -1570,7 +1622,7 @@ private:
                 }
         return out;
     }
-    struct ContestRound { int variant{}, run_type{}; float time{90.f}, adjust{1.f}; bool cumulative{}; std::vector<std::uint64_t> spots;
+    struct ContestRound { int variant{}, run_type{}; float time{90.f}, adjust{1.f}, target{}; bool cumulative{}; std::vector<std::uint64_t> spots;
         std::vector<std::array<std::uint64_t, 5>> indicators; }; // (size, kind, GUID, class, key) of each VisualIndicators element
     std::optional<ContestRound> contest_round(int number) const { // 1-based: ContestRounds[number] of the challenge's local data
         if (!activity_ || !activity_->records.local_data || number < 1) return std::nullopt;
@@ -1596,6 +1648,7 @@ private:
         out.adjust = number_of("AIScoreAdjustment", 1.f);
         if (out.adjust <= 0.f) out.adjust = 1.f;
         if (const auto* v = value("CumulativeScoring")) out.cumulative = std::any_of(v->raw.begin(), v->raw.end(), [](std::uint8_t b) { return b != 0; });
+        if (const auto* v = db_.field(record, std::uint64_t{0xC8ADFE5CD4E0E26Bull}); v && !v->array && v->raw.size() >= 4) out.target = static_cast<float>(v->as_int32()); // the points a demo wants
         out.spots = trigger_ids(record, "SpotVolumes");
         // the round's VisualIndicators (setup_round: VisualIndicators.AddIndicator(group, CurRound.VisualIndicators[i])): the
         // 80-byte tVisualIndicator records as the objectives' (kind, spline GUID at +16, indicator class / key at +32 / +40)
@@ -1957,8 +2010,11 @@ private:
         pro_run_.reset();
         contest_ai_.clear();
         contestants_.clear();
-        contest_round_ = 0;
+        contest_round_ = contest_run_type_ = 0;
         contest_state_.clear();
+        points_frame_.reset();
+        down_.clear();
+        fallen_ = {};
     }
 
 public:
@@ -2020,6 +2076,26 @@ private:
         multiplier_active_ = !contest && !(record && record->challenge_type == 2) && flag(0xCB837EEF50958FBBull, false, true); // (a demo is a contest here)
         marker_rules_ = {flag(assets::attrib_hash64("AllowSessionMarkersToBeSet"), false, true), flag(0x91506D129D7148B7ull, false, true),
                          flag(0xDD99F44939E70AF9ull, false, true), flag(0x533BAABDFE3B8A70ull, false, true)};
+        // What the voices ask about it (82488330): its host and sponsor, and in a team contest what the announcers call the two teams: the player's is 1
+        // against a sponsor's; Goofy (9) and Regular (10) go by the player's stance.
+        const auto number = [&](std::uint64_t key, int otherwise) {
+            const auto* v = activity_->records.local_data ? db_.field(activity_->records.local_data, key) : nullptr;
+            return v && !v->array && v->raw.size() >= 4 ? v->as_int32() : otherwise;
+        };
+        const int rival = number(0xBD6238F76B018F7Aull, 0);
+        const bool sides = rival == 9 || rival == 10;
+        speech_ = {};
+        speech_.id = id;
+        speech_.type = record ? record->challenge_type : 55;
+        speech_.host = number(assets::attrib_hash64("HostCharacter"), 104);
+        speech_.sponsor = bit(number(0x3C660B69FEC6AE3Dull, 0));
+        speech_.team = flag(0x68341E15DD55A179ull, false);
+        speech_.team_bits = {bit(!sides ? 1 : player_regular ? 10 : 9), bit(!sides ? rival : player_regular ? 9 : 10)};
+        if (const auto first = contest_round(1); first && first->cumulative && speech_.type == 2) speech_.target = first->target;
+        speech_parts_.clear();
+        if (const auto* parts = activity_->records.local_data ? db_.field(activity_->records.local_data, std::uint64_t{0xFC19949149740049ull}) : nullptr; parts && parts->array)
+            for (const auto& item : parts->array->items)
+                if (item.size() >= 4) speech_parts_.push_back(item[0] << 24 | item[1] << 16 | item[2] << 8 | item[3]);
         finished_.reset();
         accumulator_ = 0.f;
         pinned_.clear();
@@ -2091,6 +2167,7 @@ private:
         trick_types_.fill(true); // ==== contests ==== the activity's end: every type scores again (82D5B5C8)
         if (std::exchange(marker_rules_, {}).gone_at_the_end) marker_clear_request_ = true; // CompleteChallenge 82D573D8
         running_ = false;
+        speech_ = {};
         if (std::exchange(goofy_vs_regular_, false)) side_mates = draw_side_mates();
         release();
         stop_scenes();

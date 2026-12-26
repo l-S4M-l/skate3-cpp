@@ -799,13 +799,12 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   `spch_speech.hpp` reads `<project>_Events.evt` and the banks from the game's archives (`skate3_spch_check <data>
   --mission ID --parm I:MASK` prints the draw and decodes it; parameter indices are 1-based). The game plays the camera
   man's lines (character 40; parameter 1 = who hosts: camera man 1, Reda 2, Skate Coach 4) and the announcers' (35 Cuz /
-  36 Cyrus; parameter 1 = the announcer, parameter 2 = bit `1 << (param - 1)` of the call's own parameter) as 2D voices
+  36 Cyrus; parameter 1 = the announcer, parameter 2 = bit `1 << (param - 1)` of the call's own parameter; some lines have
+  other words: section 68) as 2D voices
   at the Dialogue volume, the phrases of a sentence joined and brought to 48 kHz. Seen: the Maloof round start
   `403_35_Start + 497_35_Silence_10 + 401_35_RoundStartMeh_rnd2`. At the sign-up of a film (line 703) or an Own the Spot (704) the
   camera man calls the player over, once per challenge and session (8255C310, `challenge_global_data` C1FC992A38DB8136: not at the
-  story's own films such as film_univ_05). NOT YET: sentences that need the leading pro's mask
-  (`aud_characteristics`) or the player's (parameter 4: the new-leader line 411), the main cast (EALayer3: the port has
-  no decoder), living-world voices, the tuning gates (probability, repeat times), subtitles.
+  story's own films such as film_univ_05). What the original says without a script: section 68. NOT YET: subtitles.
 
 ### The user's third and fourth reports
 
@@ -921,7 +920,7 @@ Session notes: speech-tuning-report.md, team-logo-report.md.
 * **The announcer names the pro who takes the lead** (e3b0d96). A line about a skater that finds no sentence by the
   SPCH parameters is picked by NAME: `Project::pick_named` takes the sentences whose first bank is
   `<line>_<announcer>_..._<Abbr>`, where Abbr abbreviates the pro's recipe name (a start of the first name followed by a
-  start of the last: `Kost`, `Dnav`, `LizK`, `Chas`). HOST: TU3 selects by the pro's `pro_id_ANN` mask. Seen:
+  start of the last: `Kost`, `Dnav`, `LizK`, `Chas`, `Bray`; `ColeB` / `KostG` = the pro's team). HOST: TU3 selects by the pro's `pro_id_ANN` mask. Seen:
   `411_35_Newlead_Buse` and `411_35_Newlead_LizK` in a Maloof run.
 * **The speech tuning is the game's.** RECOVERED: Attrib class `aud_speecheventtuning` (9C1F48F5D637E275,
   data/db/skatercollections), one record per event (not per speaker), read through the inheritance chain;
@@ -932,8 +931,7 @@ Session notes: speech-tuning-report.md, team-logo-report.md.
   E.g. Reda's follow chatter 308: repeat 10 s, gap 13 s, speed of 21 km/h or more; 309 / 310: repeat 10 s, gap 4 s,
   10 km/h or more; the announcer's 411: repeat 15 s. Seen: with a standing test player the follow chatter stays silent
   (the speed gate) and the wrap line 1010 and the announcer's lines play. INFERRED: +0 as a start delay (applied,
-  clamped to 3 s). NOT read: the NotFollow lists, the challenge-type block list, the clock gates (+40 / +44),
-  priority and interrupts.
+  clamped to 3 s). The other gates: section 68.
 * **The player's team logo on the team result screen.** `Game.ImageRenderer_LoadTeamLogo(0, slot)` loads the player's
   own logo (TeamData logo = attrib_hash64 of a `challenge_team_logos` name) through the image the team screens
   registered. NOT seen in a run (the test save has the default logo). The opposing team's logo is not bound: no data
@@ -1317,7 +1315,7 @@ for natives whose effect the player would see. These are now acted on (each chec
   the player's ETA = the recorded seconds left on the longest AI chain from the node nearest the player (the riders'
   `rider_seconds_left` is the same measure on their own chains; HOST: retail estimates it from the racer's gate
   progress, not traced). The DPO position = 1 + the riders with a smaller ETA. Standing at the start: 6 / 6.
-* **`ChallengeSpeech.PlaySkaterSpeech(index, id)`** (b73bc50, RECOVERED 0x82843C58 -> ChallengeAudioManager::
+* **`ChallengeSpeech.PlaySkaterSpeech(index, id, n)`** (n: section 68; b73bc50, RECOVERED 0x82843C58 -> ChallengeAudioManager::
   PlaySkaterSpeech 82D54658): index 0 is the player (character 0), else the rider's characters_marquee record field
   117BF4CD5C49C4C5 (eSk8Characters; vault data/db/skatercollections; Cardiel 18, Busenitz 15), Unknown 0x27 without
   one, then PlayMissionSpeech(character, id). The race's pass taunt plays (`908_18_Card_AiPssPc started`).
@@ -2399,3 +2397,62 @@ RECOVERED. Two pages ask what the player has been given (`UnlockablesBackEnd` 82
 
 Port: `MapLocation::unlock`, `MissionHost::unlocked`, `ParkSetupScreen::unlocked`; main.cpp asks the save's unlocks, then the packs'. HOST: only the career
 keeps them locked, Free Play has them all (in TU3 the lock is the profile's, whatever the mode); the store does not open.
+
+## 68. What the camera man, Reda and the announcers say by themselves (2026-12-25, story audit)
+
+RECOVERED. A script asks for few lines; most of what is heard in a film or a contest TU3's audio system says by itself, from what the player and the
+contest do. The rules with their addresses are in `tools/deck_viewer/challenge_reactions.hpp`; their thresholds are the record `aud_speech/default`
+(data/db/skatercollections) and are read from it. A line is asked for by its number; whether it is said is up to the gates below.
+
+| when | the announcers of the contest (host 35 Cuz, 36 Cyrus) | the camera man, Reda or the Skate Coach |
+|---|---|---|
+| a line is landed (one of its last four tricks is drawn) | over 200 points, once the contest has counted it: 443 the trick's name, 417 how good, 419 style | over 450 points: 101 |
+| an air is landed badly | 427 | 1005 (Reda's photos) |
+| a bail is over | 432 groin, 431 head, 471 the trick that failed, 347 off a rail or 422 | 818, 817, 716 hit by a car, 104 |
+| a grind: 0.4 s, 1 s, over with 100 / 225 / 400 points more, the third rail in a row | 313, 314, 315, 348 | |
+| a line with a 540 or more, a late flip, a finger flip, an underflip, a grab only tapped; the first two bailed | 451, 452, 454, 453, 456; 472, 473 | |
+| a jump 1.96 m over its start (477: down on flat ground); its landing | 475 / 477; 476 / 478 | |
+| off the board for 3 s, 9 s; running out a landing for 0.4 s | 320, 321; 479 | |
+| a contestant falls within 12 m | 480 with the name | |
+| every second | 414 nobody runs away with it, 499 the leading team | |
+| 21 s of a round | 433 the sponsor (local data 3C660B69FEC6AE3D) | |
+| the same leader for 18 s, 10 % ahead | 488 the player (by board sales), 489 a pro | |
+| half of the clock | 496 how the player does | |
+| the player climbs, jumps to the top, leads early by 35 % | 490, 487, 412 | |
+| 70 % of a demo's clock | 440 by the points, 441 | |
+| the leading team's best scores | 450 with the name | |
+| the results page turns to the overall standings for the first time (not in a team contest) | 426 with the name, or 445 "no change" | |
+| every 15 s of a challenge | | 713 the time |
+| each second of a photo with Reda, until a replay has been shown | | 1002, 1014 |
+| the pad untouched for five minutes; touched again | | 835, 837 |
+| eight minutes in the city without a challenge (ftl_univ_03 done, under 100,000 board sales) | | Reda's stream 8533 |
+
+* **Who speaks.** The announcers only in a contest or demo they host (`HostCharacter`). The camera man's lines (824ACD00): in a challenge only when the
+  camera man (40), Reda (30) or the Skate Coach (31) hosts it, else always; the speaker is the host. Until "This Is How We Do It" (film_univ_05) is
+  done it is Reda who films: every camera man line outside is Reda's.
+* **The gates** (824A8C78, 824A75F0, in this order; `aud_speecheventtuning`): in a replay only with byte 48; the event's repeat time and the speaker's
+  gap; the NotFollow list (other events the speaker said a moment ago); the probability; the speed window; the challenge types it is blocked in
+  (D4332E21D03D7541); seconds of the clock gone (+40) and left (+44); byte 49 not in a team contest, 50 not in a round skated one by one, 51 not where there are points
+  to reach. They hold for the lines the scripts ask for too. So the camera man says nothing about tricks in free skate, contests, races, Own the Spot,
+  Hall of Meat, 1-Ups, lessons and the Anywhere photos and films: 55, 32, 19, 31, 52, 9, 39, 0, 8, 15, 37 are blocked.
+* **One voice per speech project** (TU3 has a SpeechInstance for each): the camera man and a skater can talk at the same time, two camera man's lines
+  cannot. A line cuts off the one being said only with the interrupt bit and a higher priority (824A73F0).
+* **The words of a script's line** (824AA378, 824ACBC0). 702 "try again" has parameter 2 = 4 and 705 "you did it" the script's number: without them no
+  sentence fits, so in the port both had always been silent, in every film. 498, a team contest's round: parameter 2 = the leading team's bit, parameter 3 = the round's; the port had
+  the round in parameter 2 and named a wrong team. 425 / 426 / 403: the round's bit. The team's bit: 1 for the player's, `1 << (n - 1)` for the other
+  (local data BD6238F76B018F7A); Goofy vs Regular has 9 and 10, by the player's stance. 403, the start of a round, also makes one of the skaters
+  there taunt the player (line 400, 824F8248).
+* **The pros of the story's 1-Ups** (lines 1201 to 1231, `PlaySkaterSpeech(index, id, n)` -> 824AC050) have a third parameter, `1 << (n - 1)`: 1205 how far
+  the player leads, 1207 / 1215 / 1216 how hard the score is to beat, 1223 the letter just given; with n = 0 nothing fits and the pro is silent. The port left it out and
+  drew one of all of them, so a pro could call the "P" when it was the "1". The script (`end_round`, c912346544) compares the number of letters with 1
+  three times: only the first letter is ever called out.
+* Points to reach = the first round's C8ADFE5CD4E0E26B (demos). Which sentences of 426 fit a round: the local list FC19949149740049 (six contests; the
+  others never say the leader's name there).
+
+Port: `reactions::Reactions` (fed once per physics tick by main.cpp `react_to_play`), `ChallengeBridge::speech_facts`, `spch_speech::Gate`, main.cpp
+`speak_challenge_lines`; ctests `challenge_reaction_rules`, `challenge_voice_lines` (`skate3_spch_check <data> --reactions`: the lines against the banks), and
+the VOICES row of `challenge_bridge_check --props`.
+HOST: nothing is said over a cutscene (only a replay lets byte 48 through); a line of its own waits for a stream of nis.big; pros are found by the banks'
+names; the taunt is one of the contest's own pros, never a passer-by. INFERRED: "the pad is used" = a button, or a stick or trigger over 0.24.
+Not ported: the song the announcers name (495), what is said when two skaters crash into or shove each other (117, 118, 423, 474; 718, 335, 336, 346), message
+F3C5F35C "win speech" (sender 8283FE08).

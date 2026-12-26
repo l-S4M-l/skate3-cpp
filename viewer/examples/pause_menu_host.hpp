@@ -339,6 +339,7 @@ public:
     void set_chase_arrows(std::vector<ChaseArrowSprite> sprites){chase_arrows_=std::move(sprites);}
     std::vector<ChaseArrowSprite> chase_arrows_;
     bool end_challenge_active()const{return open_end_screen()!=nullptr;}
+    bool take_final_standings(){return end_table_&&end_table_->take_final_shown();} // ==== career story ==== a round's results page has turned to the final standings
     bool presentation_locked()const{return presentation_lock_;} // ==== challenge result ==== Progression.LockForPresentation: the game is paused
     bool presentation_lock_=false;
     // ==== Party Play ==== the versus results (challenge/throwdownresults): rows, letters / ranks and the party's end options.

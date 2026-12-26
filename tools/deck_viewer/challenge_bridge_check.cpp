@@ -890,7 +890,55 @@ int main(int argc, char** argv) try {
             counting = false;
         }
         std::cout << "SCORING rules of a challenge: " << (counting ? "ok" : "WRONG") << std::endl;
-        return ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        // What the voices know of a challenge: its host, the kind of contest, the teams' numbers, the points it wants; and the words of the scripts' own lines.
+        struct Heard { int type, host; bool team; std::array<std::uint32_t, 2> team_bits; float target; std::uint32_t sponsor; };
+        bool voiced = true;
+        for (const auto& [challenge, wanted] : std::map<std::string, Heard>{
+                 {"street_indu_01", {8, 36, true, {1, 4}, 0.f, 0}}, {"street_indu_03", {8, 36, true, {0x200, 0x100}, 0.f, 0}}, {"street_univ_01", {8, 36, false, {1, 0}, 0.f, 0}},
+                 {"demo_indu_01", {2, 35, false, {1, 0}, 5000.f, 0}}, {"vert_indu_02", {15, 35, true, {1, 0x80}, 0.f, 1}}, {"film_univ_01", {7, 40, false, {1, 0}, 0.f, 0}},
+                 {"tut_sksc_01", {0, 31, false, {1, 0}, 0.f, 0}}}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { voiced = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const int before = bridge.speech_facts().type;
+            host.restart(m->id);
+            bridge.advance(1.f / 60.f);
+            const auto heard = bridge.speech_facts();
+            if (before == 55 && heard.type == wanted.type && heard.host == wanted.host && heard.team == wanted.team && heard.team_bits == wanted.team_bits && heard.target == wanted.target && heard.sponsor == wanted.sponsor) continue;
+            std::cout << "VOICES " << challenge << ": type " << before << " then " << heard.type << ", host " << heard.host << ", team " << heard.team << ' ' << heard.team_bits[0] << '/' << heard.team_bits[1] << ", target "
+                      << heard.target << ", sponsor " << heard.sponsor << '\n';
+            voiced = false;
+        }
+        if (const auto* m = catalog.find("street_indu_01")) {
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            bridge.advance(1.f / 60.f);
+            (void)bridge.take_speech_requests();
+            const auto words = [&](float character, float line, float param, const char* native = "ChallengeSpeech.PlayMissionSpeech") {
+                bridge.request({native, {character, line, param, 36.f}});
+                const auto asked = bridge.take_speech_requests();
+                return asked.empty() ? std::array<std::uint32_t, 4>{~0u, ~0u, ~0u, ~0u} : asked.front().words;
+            };
+            const auto score = [&](float skater, float earned) { bridge.request({"HUD2.LeaderboardHUDSetInt", {0.f, skater, earned}}); };
+            using Words = std::array<std::uint32_t, 4>;
+            for (const float skater : {0.f, 1.f}) bridge.request({"Online.SetTeam", {skater, 1.f}}); // the player and a team mate; two of the others
+            for (const float skater : {2.f, 3.f}) bridge.request({"Online.SetTeam", {skater, 2.f}});
+            score(0.f, 100.f); score(1.f, 50.f); score(2.f, 90.f); score(3.f, 60.f);
+            const bool level = words(36.f, 498.f, 2.f) == Words{0, 2}; // 150 each: no team's name, the second round
+            score(3.f, 61.f);
+            const bool others = words(36.f, 498.f, 3.f) == Words{4, 4};
+            score(1.f, 52.f);
+            const bool ours = words(36.f, 498.f, 1.f) == Words{1, 1};
+            const auto facts = bridge.speech_facts();
+            const bool standings = facts.standings.size() == 4 && facts.standings[0].id == 0 && facts.standings[1].id == 2 && facts.standings[1].side == 1 && facts.standings[3].id == 1 && facts.standings[3].mate && facts.standings[3].side == 0;
+            const bool lines = words(36.f, 403.f, 2.f) == Words{2} && words(36.f, 411.f, -100.f) == Words{0, 0, 1} && words(40.f, 702.f, 0.f) == Words{4} && words(40.f, 705.f, -1.f) == Words{~0u} && words(40.f, 703.f, 0.f) == Words{} &&
+                               words(1.f, 1223.f, 5.f, "ChallengeSpeech.PlaySkaterSpeech") == Words{0, 0x10} && words(1.f, 1223.f, 0.f, "ChallengeSpeech.PlaySkaterSpeech") == Words{};
+            if (!(level && others && ours && standings && lines)) { voiced = false; std::cout << "VOICES street_indu_01: level " << level << ", the others " << others << ", ours " << ours << ", standings " << standings << ", lines " << lines << '\n'; }
+        }
+        std::cout << "VOICES of a challenge: " << (voiced ? "ok" : "WRONG") << std::endl;
+        return voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

@@ -470,6 +470,7 @@ struct ModuleImpl {
     void sequence_end() { // Sequence::End 82DA48B8
         m.state_.finished.sequence_size = seq_count - seq_tapped;
         m.state_.finished.sequence_total = seq_count;
+        for (std::size_t i = 0; i < seq_ring.size(); ++i) m.state_.finished.sequence_stored[i] = static_cast<int>(i) < seq_count ? seq_ring[i].valid_id() : kInvalidId;
         sequence_reset();
         seq_completed = true;
     }
@@ -1406,6 +1407,8 @@ struct ModuleImpl {
                             : kind == CollectorState::handplant ? &plant_s : kind == CollectorState::offboard ? &hippy_s : nullptr;
         s.current_trick = cur ? cur->valid_id() : kInvalidId;
         s.current_trick_announced = cur && cur->begun;
+        s.active_trick = seq_active.empty() ? kInvalidId : seq_active.back().valid_id();
+        s.active_trick_announced = !seq_active.empty() && seq_active.back().begun;
         s.spin_180_count = kind == CollectorState::air ? spin180 : 0;
         s.manualing = kind == CollectorState::ground && manual_arc.in_state;
         s.nose_manual = s.manualing && manual_s.valid_id() == id::manual_nose;

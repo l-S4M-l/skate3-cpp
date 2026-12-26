@@ -79,6 +79,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "nis_speech.hpp"         // ==== cutscenes ==== the scenes' speech (nis.big)
 #include "magazine_cover.hpp"     // ==== career story ==== the magazine / billboard picture of a cover photo challenge
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
+#include "challenge_reactions.hpp" // ==== career story ==== what the original's code has them say by itself
 #include "indicator_spline.hpp"
 #include "follow_trail.hpp" // ==== missions ==== the follow trail ribbon
 #include "story_pilot.hpp" // ==== career story ==== test hook
@@ -3860,23 +3861,19 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // streams). User play 2026-11-15: "no voicelines in cutscenes".
         std::shared_ptr<viewer::nis_speech::Bank> nis_speech_bank;bool nis_speech_tried=false;
         std::unique_ptr<viewer::nis_speech::Scene> nis_speech;
-        // ==== career story ==== a challenge's voice line (ChallengeSpeech -> PlayMissionSpeech(character, id, param)). An id of
-        // 5000 or more is a stream of nis.big, the same bank as the scenes' speech (TU3 sub_824A4EE8: one line at a time, a
-        // request while one is queued or playing is dropped). The lower ids are SPCH events of the maincast / cameraman /
-        // announcer / living-world banks: NOT played yet (session notes challenge-speech-report.md).
+        // ==== career story ==== the voice lines (research/CAREER_STORY.md 68): what a challenge's script asks for (ChallengeSpeech -> PlayMissionSpeech(
+        // character, id, param)) and what the original's code says by itself (challenge_reactions.hpp). An id of 5000 or more is a stream of nis.big, the
+        // same bank as the scenes' speech (TU3 sub_824A4EE8: one line at a time, a request while one is queued or playing is dropped).
         std::unique_ptr<viewer::nis_speech::Scene> challenge_speech;double challenge_speech_clock=0.;
-        // the ids under 5000: SPCH events (spch_speech.hpp). The camera man's (character 40: cameramanspeech.big; parameter 1 =
-        // who hosts: camera man 1, Reda 2, Skate Coach 4) and the announcers' (35 Cuz / 36 Cyrus: announcerspeech.big;
-        // parameter 1 = the announcer 1 / 2) are played; a sentence that needs the leading pro's mask (parameter 2, from
-        // aud_characteristics) or the player's (parameter 4) finds no match and stays silent: NOT YET.
+        // The lower ids are events of the four speech projects (spch_speech.hpp). Each project says one line at a time (TU3 has a SpeechInstance for each).
         std::map<std::string,std::shared_ptr<viewer::spch_speech::Project>> spch_projects;
-        std::unique_ptr<viewer::spch_speech::Line> spch_line;std::mt19937 spch_random{std::random_device{}()};double spch_clock=0.;
-        // the main cast (maincastspeech.big, EALayer3): the sentence of the mission line whose bank is the speaker's. HOST gates in
-        // place of TU3's per-event tuning (aud_speecheventtuning: probability, min repeat, speaker gap; NOT read): the same
-        // (speaker, line) not again within 12 s, and 3 s of quiet after a main cast line.
-        // (replaced 2026-11-15 by the game's own tuning records, spch_speech.hpp TuningTable: the gates below)
-        double spch_time=0.,spch_start_delay=0.;std::unique_ptr<viewer::spch_speech::TuningTable> spch_tuning;bool spch_tuning_tried=false;
-        std::map<std::tuple<int,int,int>,double> spch_said;std::map<std::pair<int,int>,double> spch_spoke; // (project, speaker, line) / (project, speaker) -> when
+        struct SpchVoice{std::unique_ptr<viewer::spch_speech::Line> line;double clock=0.,delay=0.;std::uint32_t priority=0;bool own=false;}; // own: no script asked for it
+        std::array<SpchVoice,4> spch_voices; // main cast, living world, camera man, announcers
+        std::mt19937 spch_random{std::random_device{}()};double spch_time=0.;
+        std::unique_ptr<viewer::spch_speech::TuningTable> spch_tuning;viewer::spch_speech::Gate spch_gate;
+        std::unique_ptr<viewer::reactions::Reactions> speech_reactions;viewer::reactions::Challenge speech_facts;
+        std::vector<viewer::reactions::Line> speech_reacted;std::map<std::string,viewer::reactions::Trick> speech_tricks;
+        std::int32_t speech_score_tick=-1; // the last tick of the scoring module they have looked at
         double nis_fade_out=0.; // gameplay fades up from black after a scene (the OUT effect StopNISTransitionInCallback 0x82820828 starts)
         bool nis_fade_white=false; // ... or from white: a replay's end (StopNIS 82820978: BLOOM_TO_WHITE for a scene with a replay)
         // `entry`: its place in the scene's cast list; `board`: the instance of its board (marquee characters whose recipe has one)
@@ -9738,72 +9735,120 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         };
 #endif
 #if defined(SKATE3_HAS_CHALLENGE)
-        // ==== career story ==== the running challenge's voice lines: once per physics tick, and once per frame while the challenge holds the game
-        const auto speak_challenge_lines=[&](double seconds){
-            const auto speech_lines=challenge_bridge->take_speech_requests();
+        // ==== career story ==== the voices: what a challenge's script asks for, and what the original's code has the camera man, Reda and a contest's
+        // announcers say by itself (research/CAREER_STORY.md section 68)
+        const auto voices_on=[&]{return !menu_options.mute_audio&&options.game_big_dir&&viewer::audio::rwac::AudioEngine::enabled();};
+        const auto speech_records=[&]()->const assets::AttribDatabase*{return retail_challenges&&retail_challenges->db?retail_challenges->db->vault("data/db/skatercollections"):nullptr;};
+        const auto speech_project=[&](const char* name)->const std::shared_ptr<viewer::spch_speech::Project>&{ // read from the game's archive on first use; null without it
+            const auto [at,first]=spch_projects.try_emplace(name);
+            if(first)
+                try{at->second=std::make_shared<viewer::spch_speech::Project>(options.game_big_dir->parent_path()/"audio"/"english"/(std::string(name)+"speech.big"),name);
+                    std::cout<<"SPCH_SPEECH "<<name<<": "<<at->second->events()<<" events, "<<at->second->banks()<<" banks"<<std::endl;}
+                catch(const std::exception& error){std::cout<<"SPCH_SPEECH "<<name<<" unavailable: "<<error.what()<<std::endl;}
+            return at->second;};
+        const auto look_at_challenge=[&]{ // the running challenge and the career as the audio system has them
+            const std::string before=std::exchange(speech_facts,challenge_bridge->speech_facts()).id;
+            std::tie(speech_facts.fallen,speech_facts.fallen_at)=challenge_bridge->take_fallen();
+            speech_facts.reel_shown=story_nis&&story_nis->replay;
+            if(retail_career){
+                const auto& sold=retail_career->progression().rewards;
+                speech_facts.career=!session.active;speech_facts.reda_reminds=retail_career->completed("ftl_univ_03");
+                speech_facts.sales=static_cast<float>(sold[0]+sold[1]+sold[2]+sold[3]);}
+            if(!speech_reactions){
+                const auto* records=speech_records();
+                speech_reactions=std::make_unique<viewer::reactions::Reactions>(records?viewer::reactions::read_limits(*records):std::nullopt);
+                if(records)spch_tuning=std::make_unique<viewer::spch_speech::TuningTable>(*records);
+                std::cout<<"SPCH_SPEECH tuning: "<<(spch_tuning?spch_tuning->size():0)<<" event records (aud_speecheventtuning)"<<std::endl;
+                speech_project("cameraman");}
+            if(speech_facts.id!=before&&(speech_facts.host==35||speech_facts.host==36)){speech_project("announcer");speech_project("maincast");}}; // (read in the dark of the accept)
+        const auto react_to_play=[&](const viewer::host::GameplayTelemetry& telemetry){ // once per physics tick, before speak_challenge_lines
+            if(!voices_on())return;
+            look_at_challenge();
+            viewer::reactions::Skater me;
+            if(score_feed.loaded()){
+                const auto& s=score_feed.module().state();const auto& in=score_feed.last_input();
+                const auto trick=[&](scoring::ScorableId id)->const viewer::reactions::Trick*{
+                    const std::string name=score_feed.trick_collection(id);const auto* records=speech_records();
+                    if(name.empty()||!records)return nullptr;
+                    const auto [known,fresh]=speech_tricks.try_emplace(name);
+                    if(fresh)known->second=viewer::reactions::read_trick(*records,name);
+                    return &known->second;};
+                me.in_air=in.filtered==scoring::FilteredState::air;me.grinding=in.filtered==scoring::FilteredState::grind;
+                me.hippy_jump=s.hud.hippy_jumping;me.running_out=s.running_out;me.in_line=s.in_sequence;me.tapped=s.tapped_trick_count>0;
+                me.wheels=in.wheels_in_contact;me.half_turns=s.hud.air_spin_180;
+                if(const auto* rail=trick(in.grind_id))me.rail_side=rail->side;
+                me.trick=trick(s.active_trick);me.counts=s.active_trick_announced;me.points=s.pre_multiplied_hud_score;
+                if(score_feed.module().tick()!=speech_score_tick){
+                    speech_score_tick=score_feed.module().tick();
+                    for(const auto& event:score_feed.module().events()){
+                        if(event.type==scoring::EventType::air_rewarded&&event.tap&&event.landed_ok&&s.landing_sketchy)me.sketchy=true; // (tap: it has just been landed)
+                        else if(event.type==scoring::EventType::sequence_finished&&!event.tap){ // (tap: in a bail)
+                            auto& done=me.landed.emplace();done.points=static_cast<float>(s.finished_sequence_points);
+                            for(const auto id:s.finished.sequence_stored)done.tricks.push_back(trick(id));}}}}
+            me.on_foot=rf::state_category(state)==500u;
+            if(state==PS::KnownAir){me.air_height=treatment_jump_height;me.landing_up=known_air.landing_normal_64[1];}
+            me.bailing=telemetry.wiping_out;me.bail_over=telemetry.wipeout_over;
+            me.groin=wipeout&&wipeout->feedback.specific[0].current;me.vehicle=telemetry.bail&&telemetry.bail->vehicles>0;
+            if(collision_audio){const auto knocks=collision_audio->take_body_hits();me.hits=knocks.strength;me.head=knocks.head;}
+            if(const auto& pad=tick_pads[tick_device<tick_pads.size()?tick_device:0]){ // (INFERRED: what counts as using it)
+                const auto held=[](float v){return std::abs(v)>.24f;};const auto& now=telemetry.pad;
+                me.touched=pad->buttons||held(now.left_trigger)||held(now.right_trigger)||held(now.left[0])||held(now.left[1])||held(now.right[0])||held(now.right[1]);}
+            for(const auto& line:speech_reactions->update(me,speech_facts,static_cast<float>(lab.timestep()),spch_random))speech_reacted.push_back(line);};
+        // Once per physics tick, and once per frame while the challenge holds the game (`held_game`).
+        const auto speak_challenge_lines=[&](double seconds,bool held_game=false){
+            auto lines=challenge_bridge->take_speech_requests();
+            const float volume=menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f;
             spch_time+=seconds;
-            for(const auto& line:speech_lines){
+            if(!voices_on())lines.clear();
+            else{
+                if(held_game||!speech_reactions){look_at_challenge();speech_reactions->watch(speech_facts,0.f);}
+                if(menu&&menu->take_final_standings())for(const auto& line:speech_reactions->overall(speech_facts,spch_random))speech_reacted.push_back(line);
+                for(const auto& own:std::exchange(speech_reacted,{}))
+                    lines.push_back({own.id>=5000?30:own.announcer?speech_facts.host:40,own.id,own.about>0?-100-own.about:0,speech_facts.host,own.words,speech_facts.type,true});}
+            for(const auto& line:lines){
+                if(line.own&&challenge_speech)continue; // (HOST: a stream is heard out)
                 if(line.id<5000){
                     static std::set<std::pair<int,int>> told;
                     const auto once=[&](const char* why){if(told.insert({line.character,line.id}).second)std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": "<<why<<std::endl;};
-                    const char* project=line.character==40?"cameraman":(line.character==35||line.character==36)?"announcer":nullptr;
-                    const bool cast=!project;if(cast)project="maincast";
-                    if(menu_options.mute_audio||!options.game_big_dir||!viewer::audio::rwac::AudioEngine::enabled())continue;
-                    if(spch_line||story_nis)continue; // one voice-over at a time (TU3: an event without the interrupt bit is dropped)
-                    const auto bank_of=[&](const char* name){ // the speech project, read from the game's archive on first use
-                        auto known=spch_projects.find(name);
-                        if(known==spch_projects.end()){
-                            std::shared_ptr<viewer::spch_speech::Project> loaded;
-                            try{loaded=std::make_shared<viewer::spch_speech::Project>(options.game_big_dir->parent_path()/"audio"/"english"/(std::string(name)+"speech.big"),name);
-                                std::cout<<"SPCH_SPEECH "<<name<<": "<<loaded->events()<<" events, "<<loaded->banks()<<" banks"<<std::endl;}
-                            catch(const std::exception& error){std::cout<<"SPCH_SPEECH "<<name<<" unavailable: "<<error.what()<<std::endl;}
-                            known=spch_projects.emplace(name,std::move(loaded)).first;}
-                        return known;};
-                    auto found=bank_of(project);
-                    if(!found->second)continue;
-                    std::array<std::uint32_t,8> parameters{};
-                    if(line.character==40)parameters[1]=line.host==30?2u:line.host==31?4u:1u;
-                    else{parameters[1]=line.character==35?1u:2u;
-                        // the call's own parameter (the round number of the round lines): bit 1 << (param - 1) of parameter 2
-                        // (TU3 sub_824AC898; seen in the data: 403 with 1 / 2 / 4 draws the rnd1 / rnd2 / rnd3 sentences)
-                        if(line.param>=1&&line.param<=32)parameters[2]=1u<<(line.param-1);
-                        // a line about a skater (param = -100 - his index; the new-leader line 411): the player is parameter 4 = 1
-                        // (seen in the data: 411 with it draws 411_35_Newlead_Plyr); a pro needs his pro_id_ANN mask: NOT YET
-                        if(line.param==-100)parameters[4]=1u;}
-                    auto samples=cast?found->second->pick_speaker(line.id,line.character,spch_random):found->second->pick(line.id,parameters,spch_random);
+                    // The camera man (cameramanspeech.big) speaks in the challenges he, Reda or the Skate Coach hosts and outside of them (824ACD00); until "This Is
+                    // How We Do It" is done it is Reda who films. Parameter 1 is who speaks: camera man 1, Reda 2, Skate Coach 4; of the announcers
+                    // (announcerspeech.big) Cuz 1, Cyrus 2.
+                    const bool camera=line.character==40,announcer=line.character==35||line.character==36;
+                    if(camera&&line.type!=55&&line.host!=40&&line.host!=30&&line.host!=31)continue;
+                    const bool reda_films=speech_facts.career&&!retail_career->completed("film_univ_05");
+                    const int speaker=!camera?line.character:line.host!=104?line.host:reda_films?30:40;
+                    int type=camera?2:announcer?3:0;
+                    auto project=speech_project(camera?"cameraman":announcer?"announcer":"maincast");
+                    if(!project)continue;
+                    std::array<std::uint32_t,8> parameters{0u,camera?(line.host==30?2u:line.host==31?4u:reda_films?2u:1u):line.character==35?1u:2u,line.words[0],line.words[1],line.words[2],line.words[3]};
+                    if(camera&&(line.id==101||line.id==104))std::swap(parameters[1],parameters[2]); // (these two have who speaks as their second)
+                    auto samples=type==0?project->pick_speaker(line.id,line.character,spch_random,parameters):project->pick(line.id,parameters,spch_random);
                     // an announcer's line about a pro (param = -100 - his AI id, e.g. the new-leader line): the sentence whose
                     // bank names him (spch_speech.hpp pick_named), from his recipe name, else his standings name
-                    if(!cast&&samples.empty()&&line.param<-100){
+                    if(announcer&&samples.empty()&&line.param<-100){
                         const int pro=-100-line.param;std::string who=challenge_bridge->hud_name(pro);
                         if(const auto* speech_mission=mission_host?mission_host->active_mission():nullptr)
                             if(const auto model=rider_model(speech_mission->id,pro);!model.empty())who=model.stem().string();
-                        samples=found->second->pick_named(line.id,line.character,who,spch_random);}
+                        samples=project->pick_named(line.id,line.character,who,spch_random,parameters);}
                     // a speaker who is not in the main cast bank is a living-world voice (TU3 PlayLivingWorldMissionSpeech 824AB590:
                     // the character's aud_pedestrian class decides; here the bank that has the speaker's sentence)
-                    if(cast&&samples.empty())if(const auto street=bank_of("livingworld");street->second){
-                        samples=street->second->pick_speaker(line.id,line.character,spch_random);
-                        if(!samples.empty()){found=street;project="livingworld";}}
-                    if(samples.empty()){once(cast?"no main cast sentence of this speaker (a living-world voice, or none: silent)":"no SPCH sentence for these parameters (silent)");continue;}
-                    {   // the event's tuning, in TU3's order (sub_824A8C78, then sub_824A75F0): the speaker's repeat of this line,
-                        // the speaker's gap, the probability roll, the player's speed window
-                        const std::string_view bank=project;
-                        const int type=bank=="maincast"?0:bank=="livingworld"?1:bank=="cameraman"?2:3;
-                        if(!spch_tuning_tried){spch_tuning_tried=true;
-                            if(retail_challenges&&retail_challenges->db)if(const auto* vault=retail_challenges->db->vault("data/db/skatercollections")){
-                                spch_tuning=std::make_unique<viewer::spch_speech::TuningTable>(*vault);
-                                std::cout<<"SPCH_SPEECH tuning: "<<spch_tuning->size()<<" event records (aud_speecheventtuning)"<<std::endl;}}
-                        const auto line_events=found->second->events_of(line.id);
-                        viewer::spch_speech::Tuning tune;if(spch_tuning&&!line_events.empty())tune=spch_tuning->get(type,line_events.front());
-                        const double repeat=type==0&&line.character==30?tune.reda_repeat:type==0&&line.character==31?tune.coach_repeat:tune.repeat;
-                        if(const auto said=spch_said.find({type,line.character,line.id});said!=spch_said.end()&&spch_time-said->second<repeat)continue;
-                        if(tune.speaker_gap>0.f)if(const auto spoke=spch_spoke.find({type,line.character});spoke!=spch_spoke.end()&&spch_time-spoke->second<tune.speaker_gap)continue;
-                        if(tune.probability<100.f&&std::uniform_real_distribution<float>(0.f,100.f)(spch_random)>=tune.probability)continue;
-                        if((tune.speed_min>0.f&&music_speed_kmh<tune.speed_min)||(tune.speed_max>0.f&&music_speed_kmh>tune.speed_max))continue;
-                        spch_said[{type,line.character,line.id}]=spch_time;spch_spoke[{type,line.character}]=spch_time;
-                        spch_start_delay=(std::clamp)(tune.delay,0.f,3.f);} // (+0: a start delay, INFERRED)
-                    spch_line=std::make_unique<viewer::spch_speech::Line>(found->second,std::move(samples),std::string(project)+" line "+std::to_string(line.id));
-                    spch_clock=0.;continue;}
-                if(menu_options.mute_audio||!options.game_big_dir||!viewer::audio::rwac::AudioEngine::enabled())continue;
+                    if(type==0&&samples.empty())if(const auto& street=speech_project("livingworld")){
+                        samples=street->pick_speaker(line.id,line.character,spch_random);
+                        if(!samples.empty()){project=street;type=1;}}
+                    if(samples.empty()){once(type==0?"no main cast sentence of this speaker (a living-world voice, or none: silent)":"no SPCH sentence for these parameters (silent)");continue;}
+                    const auto events=project->events_of(line.id);const std::uint32_t event=events.front();
+                    const auto tune=spch_tuning?spch_tuning->get(type,event):viewer::spch_speech::Tuning{};
+                    if(story_nis&&!(story_nis->replay&&tune.in_replay))continue; // (HOST: nor over a cutscene, which has voices of its own)
+                    if(!spch_gate.open(type,speaker,event,tune,{line.type,speech_reactions->gone(),speech_reactions->left(),music_speed_kmh,speech_facts.team,speech_facts.solo_run,speech_facts.target>0.f,
+                                                                story_nis.has_value()},spch_time,spch_random))continue;
+                    auto& voice=spch_voices[static_cast<std::size_t>(type)];
+                    if(voice.line&&(!(tune.interrupt||tune.interrupt_free)||tune.priority<=voice.priority))continue; // (TU3: an event without the interrupt bit is dropped)
+                    spch_gate.said(type,speaker,event,spch_time);
+                    if(line.own)speech_reactions->spoken(line.id);
+                    static constexpr std::array<const char*,4> projects{"maincast","livingworld","cameraman","announcer"};
+                    voice={std::make_unique<viewer::spch_speech::Line>(project,std::move(samples),std::string(projects[static_cast<std::size_t>(type)])+" line "+std::to_string(line.id)+(line.own?" (by itself)":""),
+                                                                       0x53504300u+static_cast<std::uint32_t>(type)),0.,(std::clamp)(tune.delay,0.f,3.f),tune.priority,line.own}; // (+0: a start delay, INFERRED)
+                    continue;}
                 if(challenge_speech||story_nis){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<" dropped: a line is playing"<<std::endl;continue;}
                 if(!nis_speech_tried){nis_speech_tried=true;
                     try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big");
@@ -9813,15 +9858,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 challenge_speech=std::make_unique<viewer::nis_speech::Scene>(nis_speech_bank,"challenge line "+std::to_string(line.character)+"/"+std::to_string(line.id),
                     std::vector<viewer::nis_speech::Scene::Event>{{0.,line.id}});
                 challenge_speech_clock=0.;}
-            if(spch_line){
-                spch_clock+=seconds;
-                if(spch_clock>=spch_start_delay)spch_line->update(menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
-                if(spch_line->finished()||spch_clock>30.)spch_line.reset();}
+            for(auto& voice:spch_voices)if(voice.line){
+                voice.clock+=seconds;
+                if(voice.clock>=voice.delay)voice.line->update(volume);
+                if(voice.line->finished()||voice.clock>30.)voice={};}
             if(challenge_speech){
                 challenge_speech_clock+=seconds;
-                challenge_speech->update(challenge_speech_clock,menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f);
+                challenge_speech->update(challenge_speech_clock,volume);
                 if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
-            if(mission_host)mission_host->set_speaking(spch_line||challenge_speech); // (a presentation event may wait for its line)
+            if(mission_host)mission_host->set_speaking(challenge_speech||std::any_of(spch_voices.begin(),spch_voices.end(),[](const SpchVoice& voice){return voice.line&&!voice.own;})); // (a presentation event may wait for its line)
         };
 #endif
 #if defined(SKATE3_HAS_MISSIONS)
@@ -10082,7 +10127,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const auto* active=mission_host->active_mission();std::string want=active?active->id:std::string{};
                     if(want.empty()&&menu&&menu->end_challenge_active())want=mission_dmo_id;
 #if defined(SKATE3_HAS_CHALLENGE)
-                    if(challenge_bridge)speak_challenge_lines(static_cast<double>(lab.timestep()));
+                    if(challenge_bridge){react_to_play(telemetry);speak_challenge_lines(static_cast<double>(lab.timestep()));}
                     { // ==== career story ==== the challenge's hulls: its own groups from the accept to its end (TU3 loads them in
                       // wait_for_assetload), a contest round's props between the graph's Load / UnloadAdditionalChallengeHull
                         if(challenge_bridge)for(auto& [group,load]:challenge_bridge->take_hull_requests()){
@@ -13902,7 +13947,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // A or B stops every voice and has its own line.
                 const auto say_line=[&](const missions::Mission::SpokenLine& line){if(challenge_bridge&&line.character!=104&&line.id)challenge_bridge->say(line.character,line.id);};
                 const bool started=mission_host->accepts()!=accepts_before;
-                if(poster_of&&!mission_host->modal()){challenge_speech.reset();spch_line.reset();say_line(started?poster_of->accept_line:poster_of->decline_line);}
+                if(poster_of&&!mission_host->modal()){challenge_speech.reset();spch_voices={};say_line(started?poster_of->accept_line:poster_of->decline_line);}
                 if(menu&&(mission_host->modal()?poster_seconds<0.:started&&!poster_of))menu->queue_fe_record("challenge_signup");
                 if(!mission_host->modal())poster_seconds=-1.;
                 else{
@@ -15737,7 +15782,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if (held) {
                 accumulator = 0.0;
 #if defined(SKATE3_HAS_CHALLENGE)
-                if(challenge_bridge&&(challenge_held||reel_shown||map_tutorial_wait||(mission_host&&mission_host->modal())))speak_challenge_lines(frame_seconds); // ==== career story ==== what a challenge says over the game it holds, a sign-up poster, and Reda over the map tutorial
+                if(challenge_bridge&&(challenge_held||reel_shown||map_tutorial_wait||(mission_host&&mission_host->modal())))speak_challenge_lines(frame_seconds,true); // ==== career story ==== what a challenge says over the game it holds, a sign-up poster, and Reda over the map tutorial
 #endif
             } else if (record_script && !record_dir && script_realtime) {
                 // --script-realtime: the script feeds the pad of each real-time fixed tick (as a player's pad would), so
