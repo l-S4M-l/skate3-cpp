@@ -78,6 +78,21 @@ int check_reactions(const std::filesystem::path& data) {
                 " says " + (said.empty() ? "nothing" : said.front().bank));
             ++asked;
         }
+    // the cutscenes: the announcers' cheer, the pros' talk at a race's start and after a win, and the recordings, found by who speaks and id, with the sound tracks of post.big
+    const spch_speech::Project street(data / "audio" / "english" / "livingworldspeech.big", "livingworld");
+    for (const int who : {1, 2}) expect(!announcer.pick(491, std::array<std::uint32_t, 2>{0u, static_cast<std::uint32_t>(who)}, random).empty(), "announcer " + std::to_string(who) + " does not cheer");
+    for (const int line : {901, 910}) {
+        for (const int pro : {3, 4, 7, 15, 28}) expect(!cast.pick_speaker(line, pro, random).empty(), "line " + std::to_string(line) + " of " + std::to_string(pro) + ": no sentence");
+        for (int voice = 89; voice <= 96; ++voice) expect(!street.pick_speaker(line, voice, random).empty(), "line " + std::to_string(line) + " of the street voice " + std::to_string(voice) + ": no sentence");
+    }
+    nis_speech::Bank recordings(data / "audio" / "english" / "nis.big");
+    for (const auto& [speaker, id] : {std::pair{36, 7253}, {36, 7257}, {36, 7279}, {35, 7331}, {31, 5000}, {30, 8533}, {99, 6046}, {99, 9104}}) expect(recordings.has(speaker, id), "no recording " + std::to_string(speaker) + '_' + std::to_string(id));
+    for (const auto& [speaker, id] : {std::pair{39, 5000}, {99, 7253}, {35, 7279}}) expect(!recordings.has(speaker, id), "a recording " + std::to_string(speaker) + '_' + std::to_string(id));
+    for (const auto& [track, channels] : {std::pair{9104, 5u}, {9126, 6u}, {9112, 3u}}) {
+        const auto clip = recordings.decode(99, track);
+        expect(clip && clip->channels == channels && clip->peak > .01f, "the sound track " + std::to_string(track) + " does not play");
+        if (clip) std::printf("  sound track %s: %u channels, %.1f s, peak %.2f\n", clip->name.c_str(), clip->channels, clip->frames() / static_cast<double>(clip->rate), clip->peak);
+    }
     // the gates' own words: the round's result is not said after solo rounds, "watch this replay" is said in one, a trick's praise in a film but not in free skate
     const spch_speech::TuningTable tuning(*db);
     const auto tune = [&](int type, const spch_speech::Project& project, int id) { const auto events = project.events_of(id); return events.empty() ? spch_speech::Tuning{} : tuning.get(type, events.front()); };

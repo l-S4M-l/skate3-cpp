@@ -106,6 +106,10 @@ public:
         challenge_playlist_ = load_playlist(db, "challenge_playlist");
         contest_playlist_ = load_playlist(db, "contest_playlists"); // (what every contest's record names)
         load_interactive(db); // the DJ controller's multiplier tables
+        if (const auto* music = db.find_collection("aud_music", "default")) // the cutscenes whose sound track has music of its own
+            if (const auto tracks = db.resolve_field(*music, 0xDAAD323592F6A45Dull); tracks && tracks->value && tracks->value->array)
+                for (const auto& item : tracks->value->array->items)
+                    if (item.size() >= 4) scene_tracks_.push_back(item[0] << 24 | item[1] << 16 | item[2] << 8 | item[3]);
         // Music-zone playlists (aud_emitter 442A158E27F2B5AD -> aud_playlists): the iPod-type ones (IPodSongInfo songs).
         const auto playlists = assets::attrib_hash64("aud_playlists");
         for (const auto& c : db.collections()) {
@@ -364,6 +368,11 @@ public:
         mission_over_ = true; mission_on_ = false;
         if (default_state_ == kEnvironment) mission_out_ = mission_fade() + 2.5f;
     }
+    // A cutscene's own sound track begins (8249C2D8): two of them (the lots' ambassador, the contest series) have music in them, and the world's song makes room: it fades
+    // out, and when the fade's 2.5 s are over the next one begins.
+    void scene_track(int id) {
+        if (default_state_ == kEnvironment && std::find(scene_tracks_.begin(), scene_tracks_.end(), id) != scene_tracks_.end()) mission_out_ = 2.5f;
+    }
     bool mission_song() const { return state_ == kMission; }
     // The world's song under a challenge that brings its own music, and either one while it fades out.
     bool quiet() const { return default_state_ == kEnvironment && (mission_out_ > 0.f || (state_ == kEnvironment && mission_kind_ != 0 && !mission_over_)); }
@@ -551,6 +560,7 @@ private:
     MpfProject ipod_;
     std::vector<Song> ipod_songs_, dj_songs_;
     Playlist ipod_playlist_;
+    std::vector<int> scene_tracks_;
     Player player_;
     std::unique_ptr<MusicStream> stream_;
     std::mt19937 rng_;

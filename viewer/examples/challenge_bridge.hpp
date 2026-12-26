@@ -101,6 +101,7 @@ public:
     std::function<void(std::string_view, int)> set_discovery_status;
     // ==== career story ==== ChallengeSpeech.PlaySkaterSpeech: the speech character (eSk8Characters) of skater `index` (0 the player)
     std::function<int(int)> skater_speech_character;
+    std::function<bool(int)> teammate_is_male; // the created skater in that place of the team (1 to 4)
     // The state graphs (by name: "objectives_shared", "tutorials" ...) the bridge runs; empty = every graph.
     void set_driven_graphs(std::set<std::string> names) { driven_ = std::move(names); }
     bool running() const { return running_; }
@@ -1241,9 +1242,34 @@ public:
     }
     int camera_skater() const { return camera_skater_; } // the skater the challenge's camera follows (0: the local player)
     // AudioSystem::PlayMissionSpeech requests, in call order. host: the challenge's HostCharacter; words: the event's parameters 2 to 5; type: the challenge's,
-    // 55 none; own: no script asked for it (challenge_reactions.hpp).
-    struct MissionSpeech { int character{}, id{}, param{}, host{104}; std::array<std::uint32_t, 4> words{}; int type{55}; bool own{}; };
+    // 55 none; own: no script asked for it (challenge_reactions.hpp); scene: the cutscene on show did.
+    struct MissionSpeech { int character{}, id{}, param{}, host{104}; std::array<std::uint32_t, 4> words{}; int type{55}; bool own{}, scene{}; };
     void say(int character, int id) { speech_requests_.push_back({character, id, 0, 104}); } // a line of the game's own, no challenge's
+    // ==== career story ==== who says what when a cutscene's take asks for it (82482E28): line 7257, which every team introduction has, stands for the
+    // challenge's own (or none: 0), and the speaker 0 for its host.
+    std::pair<int, int> scene_line(int character, int id) const {
+        if (character == 0 && id == 7257) id = intro_line_;
+        return {character == 0 && speech_.host != 104 ? speech_.host : character, id};
+    }
+    // A line of the speech projects in a cutscene. 39, "one of the pros there", is somebody of its cast (the skaters the graph submitted), but never the first
+    // (824F7708): three times in four a pro where a street voice could speak too. A teammate has the street voice of its place in the team (824A9DC8).
+    void say_in_scene(int character, int id, const std::vector<int>& cast) {
+        if (character == 39) {
+            std::array<std::vector<int>, 2> voices; // pros, street voices
+            for (std::size_t k = 1; k < cast.size() && k < 5; ++k) {
+                int who = cast[k] > 0 && skater_speech_character ? skater_speech_character(cast[k]) : 0;
+                if (who >= 100 && who <= 103)
+                    who = (teammate_is_male && !teammate_is_male(who - 99) ? std::array{94, 95, 93, 96} : std::array{90, 91, 92, 89})[static_cast<std::size_t>(who - 100)];
+                if (who > 0 && who < 30) voices[0].push_back(who);
+                else if (who >= 89) voices[1].push_back(who);
+            }
+            const auto draw = [&]() -> std::uint32_t { return random_ ? static_cast<std::uint32_t>((*random_)()) : pro_seed_; };
+            const auto& from = voices[voices[0].empty() || (!voices[1].empty() && draw() % 4 == 0) ? 1u : 0u];
+            if (from.empty()) return;
+            character = from[draw() % from.size()];
+        }
+        speech_requests_.push_back({character, id, -1, speech_.host, {}, speech_.type, false, true});
+    }
     // 8255C310: at the sign-up of a film or an Own the Spot the camera man calls the player over, once in a session.
     void call_out() {
         static std::set<std::string> called;
@@ -1278,6 +1304,7 @@ private:
     std::vector<AiTeleport> ai_teleports_;
     std::vector<MissionSpeech> speech_requests_;
     reactions::Challenge speech_;                             // the running challenge for the voices: what does not change while it runs
+    int intro_line_ = 0;                                      // what the announcer says over a team contest's introduction
     std::vector<int> speech_parts_;                           // per round, which sentences about the overall standings fit it (1, 2, 3 ...)
     std::optional<std::uint64_t> points_frame_;               // when the contest last counted something the player did
     std::pair<int, float> fallen_{};
@@ -2108,6 +2135,7 @@ private:
         speech_.sponsor = bit(number(0x3C660B69FEC6AE3Dull, 0));
         speech_.team = flag(0x68341E15DD55A179ull, false);
         speech_.team_bits = {bit(!sides ? 1 : player_regular ? 10 : 9), bit(!sides ? rival : player_regular ? 9 : 10)};
+        intro_line_ = number(0xE217420CB92B15D8ull, 0);
         music_ = {number(0x44754347A934FDCDull, 0), speech_.type == 37 || speech_.type == 38, flag(0xBEAFE2539CC67A68ull, false, true)};
         if (const auto first = contest_round(1); first && first->cumulative && speech_.type == 2) speech_.target = first->target;
         speech_parts_.clear();
@@ -2186,6 +2214,7 @@ private:
         if (std::exchange(marker_rules_, {}).gone_at_the_end) marker_clear_request_ = true; // CompleteChallenge 82D573D8
         running_ = false;
         speech_ = {};
+        intro_line_ = 0;
         if (std::exchange(goofy_vs_regular_, false)) side_mates = draw_side_mates();
         release();
         stop_scenes();

@@ -692,7 +692,7 @@ checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..m
   worker and plays it on the audio engine at the scene's clock (HOST: a host source, not SndPlayer1 + a stream pool),
   with the Dialogue slider. Seen: `99_6013` (02_Reda_Passes_Baton, 25.0 s), `99_6020` (03, 50.1 s), `40_8756`
   (Create_start_intro). INFERRED: the 5-channel order L C R Ls Rs. Scenes that are movies (01, 06, 08) have their sound in
-  the movie. Not heard by a person yet.
+  the movie. Not heard by a person yet. (Corrected in section 70: a recording belongs to its speaker, and the 91xx tracks are in `post.big`.)
 * **Pause menu / controls in cutscenes**: the menu's pad, the LB quick menu / marker shortcuts and the sign-up input are
   off while a scene, a story movie or its fade runs (A still skips).
 * **Follow character flicker**: the AI skaters advanced and were posed only on physics ticks. Their palettes of the last
@@ -794,7 +794,7 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   `hudComponents/endchallenge_teams` (both panels, team scores). NOT YET: team logos, the teammate picker, the teammate's
   own model (he rides as an ambient skater).
 * **Voice lines.** RECOVERED: every ChallengeSpeech native ends in `AudioSystem::PlayMissionSpeech(character, id, param)`.
-  An id of 5000 or more is a stream of `nis.big` (one line at a time; played through `nis_speech`: seen
+  An id of 5000 or more is a stream of `nis.big`, by its speaker (one line at a time; played through `nis_speech`: seen
   `challenge line 30/8575` at the start of Shingo's Turn). A lower id is an SPCH event of one of four projects:
   `spch_speech.hpp` reads `<project>_Events.evt` and the banks from the game's archives (`skate3_spch_check <data>
   --mission ID --parm I:MASK` prints the draw and decodes it; parameter indices are 1-based). The game plays the camera
@@ -2454,7 +2454,7 @@ contest do. The rules with their addresses are in `tools/deck_viewer/challenge_r
 Port: `reactions::Reactions` (fed once per physics tick by main.cpp `react_to_play`), `ChallengeBridge::speech_facts`, `spch_speech::Gate`, main.cpp
 `speak_challenge_lines`; ctests `challenge_reaction_rules`, `challenge_voice_lines` (`skate3_spch_check <data> --reactions`: the lines against the banks), and
 the VOICES row of `challenge_bridge_check --props`.
-HOST: nothing is said over a cutscene (only a replay lets byte 48 through); a line of its own waits for a stream of nis.big; pros are found by the banks'
+HOST: over a cutscene only its own take's lines are said (section 70), over a replay what byte 48 lets through; a line of its own waits for a stream of nis.big; pros are found by the banks'
 names; the taunt is one of the contest's own pros, never a passer-by. INFERRED: "the pad is used" = a button, or a stick or trigger over 0.24.
 Not ported: the song the announcers name (495), what is said when two skaters crash into or shove each other (117, 118, 423, 474; 718, 335, 336, 346), message
 F3C5F35C "win speech" (sender 8283FE08).
@@ -2495,3 +2495,42 @@ music block. With music Off a film, a loading screen or a replay brought the mus
 HOST: the fades are linear and without TU3's distortion; a contest or race left before its countdown has the world's song back at once (TU3: silent until the next
 one). Not ported: the Retry of the three photos without a page (photo_dwtn_07, photo_univ_07, photo_univ_09) brings another song (8249C488); Continue in
 ftl_univ_03 fades a DJ zone's song (8249BB00). Party Play keeps the world's music: its host has no bridge.
+
+## 70. The sounds of a cutscene (2026-12-26, story audit)
+
+A camera take has its sounds on two channels: 32 "speech" (command, who, id) and 33 "post" (command, id), the scene's sound track, whose speaker is always 99. The first
+look at them (section 18, 2026-11-15) had it that a recording is found by its id alone, that an id without a file in nis.big is silent in the game too, and that an
+event which is only queued sounds. None of that is so.
+
+RECOVERED (AudioSystem's vtable 822FBE30: +104 load / +108 play a track, +116 load / +120 play a line; AudioSpeech = `*830CFDDC`):
+
+* **Command 2 plays, command 1 only loads** (what stands at time 0 before the scene starts, 82826C98; the rest on entering its interval, 8268B108 / 8268B838).
+* **A recording is found by who speaks and id** (824A63F0), the scripts' lines included. Asked for, but recorded by nobody or by somebody else, so silent: the
+  pros' (39, 5000) in Win_Med_3_EnergeticWin (the port played Coach Frank's), the host's 5001 in photo_univ_07, the coach's 5033.
+* **The sound tracks of the race starts, the celebrations, the team introductions, the billboards and the spots' own scenes are in `data/audio/post.big`** (38
+  streams, 9100 to 9138, headers in `postresident.big`; 1, 3, 5 or 6 channels). The port never opened it. The story scenes' (99_50xx to 99_63xx) are in nis.big.
+* **A track ends what is being said** when it is loaded (824A63F0 stops the speech streams 0 and 1), before the scene is on show. The scene's end stops its
+  recordings (824A6850); a line of the speech projects is heard out.
+* **Who says what** (82482E28, in this order). Speaker 0 with line 7257 has the challenge's own line, local data `E217420CB92B15D8` (AudioSystem +936), or none:
+  `dom_intro`, the introduction of every team contest and of two team races, asks for 7257, which is street_univ_02's. Speaker 0 is the challenge's host. An id
+  below 5000 is a line of the speech projects, as if a script had asked for it.
+
+| team contest | the announcer's line | | team contest | the announcer's line |
+|---|---|---|---|---|
+| street_dwtn_02 | 36_7320 | | vert_dwtn_01 | 35_7331 |
+| street_indu_01 | 36_7279 | | vert_dwtn_02 | 35_7336 |
+| street_indu_02 | 36_7285 | | vert_indu_02 | 35_7301 |
+| street_univ_02 | 36_7257 | | vert_univ_02 | 35_7270 |
+
+* **The lines of the speech projects**: 491, the announcers' cheer in a celebration (in a race's, which has no host, nobody's), 901 "race chat" at a race's start and
+  910 after a race or a contest, twice in most scenes, by 39 = one of the pros there. 824F7708 takes it from the second to the fifth skater of the scene, never the
+  first (the winner; on the grid the player): three times in four a pro (speech characters 1 to 29) where there is a street voice (89 and up) too. A teammate has a
+  street voice by its place in the team (characters_marquee `337CF781F31C8877`) and gender: 90, 91, 92, 89 or 94, 95, 93, 96 (824A9DC8). The player never talks.
+  The gates of section 68 hold; byte 48 is about replays, and a cutscene is none.
+* **Two tracks have music in them** (aud_music `default`, list `DAAD323592F6A45D`): 6046 (the lots' ambassador) and 6059 (the contest series). With World music on the
+  song fades out as they are loaded (8249C2D8) and the next one begins when the fade's 2.5 s are over, under the scene.
+
+Port: `nis_speech::Bank` / `Scene`, `ChallengeBridge::scene_line` and `say_in_scene`, `MusicSystem::scene_track`, main.cpp's scene loop. Tests: `skate3_spch_check <data>
+--reactions` (ctest `challenge_voice_lines`), the VOICES row of `challenge_bridge_check --props`, ctest `challenge_music`.
+HOST: the recordings fade out with the picture; a contest's first scene leaves the world's music out until the contest has its own; no subtitles. INFERRED: the order of 3 and 6
+channels (L, C, R, Ls, Rs, LFE). Not done: Party Play's own scenes are still without their tracks (its host plays them, PARTY_PLAY.md).

@@ -3764,14 +3764,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // game side is not complete yet stop where they wait (research/CAREER_CHAIN.md lists each): Quit Challenge ends them.
             // ChallengeStatus.GetHighScore: the personal bests of the save (ChallengeStatusData score map, challenge id -> float)
             career_story_load_high_scores(*challenge_bridge);
-            // ==== career story ==== a skater's speech character: characters_marquee.<recipe> field 117BF4CD5C49C4C5 (eSk8Characters, the
-            // record's +12; Cardiel 18, Busenitz 15), the recipe being the rider's model; Unknown 0x27 when none
-            challenge_bridge->skater_speech_character=[&lw_system,db=retail_challenges->db.get()](int index)->int{
-                const std::string recipe=lw_system?lw_system->rider_model_name(index):std::string();
-                if(recipe.empty()||!db)return 0x27;
-                if(const auto* vault=db->vault("data/db/skatercollections"))if(const auto* pro=vault->find_collection("characters_marquee",recipe))
-                    if(const auto field=vault->resolve_field(*pro,0x117BF4CD5C49C4C5ull);field&&field->value&&field->value->raw.size()>=4)return static_cast<int>(field->value->as_u32());
-                return 0x27;};
             if(retail_career)challenge_bridge->completion_type=[](std::string_view id){ // ChallengeStatus level 0 Owned / 1 Killed -> EActivityCompletionType 1 / 2
                 const int level=retail_career->progression().status(assets::attrib_hash64(id));return level==0?1:level==1?2:0;};
             if(retail_career){ // which spots' cutscenes, and which first sign-ups' scenes, this career has seen
@@ -3790,6 +3782,22 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(team_choice_id==challenge&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
                 if(roster<teammate_models.size())return teammate_models[roster];}
             return {};};
+        if(challenge_bridge){
+            // ==== career story ==== a skater's speech character: characters_marquee.<recipe> field 117BF4CD5C49C4C5 (eSk8Characters, the
+            // record's +12; Cardiel 18, Busenitz 15), the recipe being the rider's model (a celebration's cast may not be out riding any more); Unknown 0x27 when none
+            challenge_bridge->skater_speech_character=[&,db=retail_challenges->db.get()](int index)->int{
+                std::string recipe=lw_system?lw_system->rider_model_name(index):std::string();
+                if(recipe.empty()&&mission_host->active_mission())recipe=rider_model(mission_host->active_mission()->id,index).stem().string();
+                if(recipe.starts_with("teammate_0"))recipe.resize(11); // (a teammate's model has its build in its name)
+                if(recipe.empty()||!db)return 0x27;
+                if(const auto* vault=db->vault("data/db/skatercollections"))if(const auto* pro=vault->find_collection("characters_marquee",recipe))
+                    if(const auto field=vault->resolve_field(*pro,0x117BF4CD5C49C4C5ull);field&&field->value&&field->value->raw.size()>=4)return static_cast<int>(field->value->as_u32());
+                return 0x27;};
+            challenge_bridge->teammate_is_male=[](int slot){ // the skater in that CAC slot of the save
+                if(const auto* save=viewer::host::PauseMenuHost::cas_session().profile)
+                    try{if(const auto cac=save->skaters();cac&&cac->records.at(static_cast<std::size_t>(slot)))return cac->records[static_cast<std::size_t>(slot)]->male;}
+                    catch(const std::exception&){}
+                return true;};}
         // ==== story movies ==== the movie the story is playing (progression Events type 64), its clock and picture
         bool teammate_after_milestones=false; // the milestone pages are done (or there were none): the teammate unlock screen is due
         bool milestone_after_rewards=false; // the rewards overlay closed (or there was none): the milestone unlock pages are due
@@ -3836,6 +3844,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // the scene's end) and cMsgNISFEEvent shows hudComponents/phototreatment's snapshot (shutter sound, flash, viewfinder frame).
             bool white=false,photo_grade=false;std::size_t next_shot=0;double freeze=0.;
             std::size_t next_copy=0;std::vector<viewer::host::ReplayActorPose> copies; // a sequence photo: the skater and his board as they stood at its flashes so far
+            // ==== career story ==== its type (CareerStorySceneInfo), the skaters submitted for it, and what the speech projects still have to say in it
+            int type=0;std::vector<int> players;std::vector<viewer::nis_speech::Scene::Event> talk;
             bool skip_at_once=false,skipped=false;}; // TU3 IsNISSkippable 82820068: only STORY / SPOT_INTRO / PRO_CHALLENGE_INTRO scenes hold the skip for 2 s (set for the celebrations, type 27, and the replays) // `current_player`: the live skater and his board // challenge: asked by the running challenge's graph
         std::optional<StoryNis> story_nis;
         std::optional<viewer::host::ReplayActors> reel_live_actors; // the people and cars of the standing game while a replay shows the recorded ones
@@ -3857,8 +3867,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // ==== career story ==== the picker's camera (ScenePhotoCustomizer): turned about world up and downwards, and added to the field
         // of view (radians); kept from shot to shot until Y or the picker's end
         std::array<float,2> photo_turn{};float photo_lens=0.f;
-        // ==== cutscenes ==== the speech of the scene being played (nis_speech.hpp: the take's channel 32 / 33 events -> nis.big
-        // streams). User play 2026-11-15: "no voicelines in cutscenes".
+        // ==== cutscenes ==== the recordings of the scene being played (nis_speech.hpp: the take's channel 32 / 33 events -> nis.big
+        // and post.big streams). User play 2026-11-15: "no voicelines in cutscenes".
         std::shared_ptr<viewer::nis_speech::Bank> nis_speech_bank;bool nis_speech_tried=false;
         std::unique_ptr<viewer::nis_speech::Scene> nis_speech;
         // ==== career story ==== the voice lines (research/CAREER_STORY.md 68): what a challenge's script asks for (ChallengeSpeech -> PlayMissionSpeech(
@@ -9746,6 +9756,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"SPCH_SPEECH "<<name<<": "<<at->second->events()<<" events, "<<at->second->banks()<<" banks"<<std::endl;}
                 catch(const std::exception& error){std::cout<<"SPCH_SPEECH "<<name<<" unavailable: "<<error.what()<<std::endl;}
             return at->second;};
+        const auto nis_bank=[&]()->const std::shared_ptr<viewer::nis_speech::Bank>&{ // the recorded lines and the scenes' sound tracks, read on first use; null without them
+            if(!std::exchange(nis_speech_tried,true))
+                try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big"); // beside the big folder, as audiofiles.big
+                    std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" recordings"<<std::endl;}
+                catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}
+            return nis_speech_bank;};
         const auto look_at_challenge=[&]{ // the running challenge and the career as the audio system has them
             const std::string before=std::exchange(speech_facts,challenge_bridge->speech_facts()).id;
             std::tie(speech_facts.fallen,speech_facts.fallen_at)=challenge_bridge->take_fallen();
@@ -9760,7 +9776,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(records)spch_tuning=std::make_unique<viewer::spch_speech::TuningTable>(*records);
                 std::cout<<"SPCH_SPEECH tuning: "<<(spch_tuning?spch_tuning->size():0)<<" event records (aud_speecheventtuning)"<<std::endl;
                 speech_project("cameraman");}
-            if(speech_facts.id!=before&&(speech_facts.host==35||speech_facts.host==36)){speech_project("announcer");speech_project("maincast");}}; // (read in the dark of the accept)
+            if(speech_facts.id!=before){ // (read in the dark of the accept)
+                const bool contest=speech_facts.host==35||speech_facts.host==36;
+                if(contest)speech_project("announcer");
+                if(contest||speech_facts.type==19)speech_project("maincast");}};
         const auto react_to_play=[&](const viewer::host::GameplayTelemetry& telemetry){ // once per physics tick, before speak_challenge_lines
             if(!voices_on())return;
             look_at_challenge();
@@ -9838,9 +9857,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(samples.empty()){once(type==0?"no main cast sentence of this speaker (a living-world voice, or none: silent)":"no SPCH sentence for these parameters (silent)");continue;}
                     const auto events=project->events_of(line.id);const std::uint32_t event=events.front();
                     const auto tune=spch_tuning?spch_tuning->get(type,event):viewer::spch_speech::Tuning{};
-                    if(story_nis&&!(story_nis->replay&&tune.in_replay))continue; // (HOST: nor over a cutscene, which has voices of its own)
+                    if(story_nis&&!line.scene&&!(story_nis->replay&&tune.in_replay))continue; // (HOST: over a cutscene only what its own take asks for)
                     if(!spch_gate.open(type,speaker,event,tune,{line.type,speech_reactions->gone(),speech_reactions->left(),music_speed_kmh,speech_facts.team,speech_facts.solo_run,speech_facts.target>0.f,
-                                                                story_nis.has_value()},spch_time,spch_random))continue;
+                                                                story_nis&&!line.scene},spch_time,spch_random))continue;
                     auto& voice=spch_voices[static_cast<std::size_t>(type)];
                     if(voice.line&&(!(tune.interrupt||tune.interrupt_free)||tune.priority<=voice.priority))continue; // (TU3: an event without the interrupt bit is dropped)
                     spch_gate.said(type,speaker,event,spch_time);
@@ -9850,13 +9869,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                                                        0x53504300u+static_cast<std::uint32_t>(type)),0.,(std::clamp)(tune.delay,0.f,3.f),tune.priority,line.own}; // (+0: a start delay, INFERRED)
                     continue;}
                 if(challenge_speech||story_nis){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<" dropped: a line is playing"<<std::endl;continue;}
-                if(!nis_speech_tried){nis_speech_tried=true;
-                    try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big");
-                        std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids"<<std::endl;}
-                    catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}}
-                if(!nis_speech_bank||!nis_speech_bank->has(line.id)){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": no stream in nis.big (silent, as in the game)"<<std::endl;continue;}
+                if(!nis_bank()||!nis_speech_bank->has(line.character,line.id)){std::cout<<"CHALLENGE_SPEECH character "<<line.character<<" id "<<line.id<<": no recording by this speaker (silent, as in the game)"<<std::endl;continue;}
                 challenge_speech=std::make_unique<viewer::nis_speech::Scene>(nis_speech_bank,"challenge line "+std::to_string(line.character)+"/"+std::to_string(line.id),
-                    std::vector<viewer::nis_speech::Scene::Event>{{0.,line.id}});
+                    std::vector<viewer::nis_speech::Scene::Event>{{0.,line.character,line.id}});
                 challenge_speech_clock=0.;}
             for(auto& voice:spch_voices)if(voice.line){
                 voice.clock+=seconds;
@@ -9864,7 +9879,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(voice.line->finished()||voice.clock>30.)voice={};}
             if(challenge_speech){
                 challenge_speech_clock+=seconds;
-                challenge_speech->update(challenge_speech_clock,volume);
+                challenge_speech->update(challenge_speech_clock,[volume](int){return volume;});
                 if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
             if(mission_host)mission_host->set_speaking(challenge_speech||std::any_of(spch_voices.begin(),spch_voices.end(),[](const SpchVoice& voice){return voice.line&&!voice.own;})); // (a presentation event may wait for its line)
         };
@@ -13547,22 +13562,28 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // follows another starts from the black it left.
                     if(story_nis->lead>0.&&(nis_fade_out>0.||(!story_nis->fade&&!story_nis->white))){story_nis->lead=0.;nis_fade_out=0.;}
                     if(!story_nis->speech_queued){story_nis->speech_queued=true;nis_speech.reset(); // TU3 AudioQueueForStart 82826C98: queued before the scene starts
-                        if(!menu_options.mute_audio&&options.game_big_dir&&viewer::audio::rwac::AudioEngine::enabled()){
-                            if(!nis_speech_tried){nis_speech_tried=true;
-                                try{nis_speech_bank=std::make_shared<viewer::nis_speech::Bank>(options.game_big_dir->parent_path()/"audio"/"english"/"nis.big"); // beside the big folder, as audiofiles.big
-                                    std::cout<<"NIS_SPEECH bank: "<<nis_speech_bank->size()<<" speech ids"<<std::endl;}
-                                catch(const std::exception& error){std::cout<<"NIS_SPEECH unavailable: "<<error.what()<<std::endl;}}
+                        if(voices_on()&&!track.audio.empty()){
+                            // ==== career story ==== what the take plays (command 2; a 1 only loads it; research/CAREER_STORY.md 70): recordings, by who speaks and id, and the lines
+                            // of the speech projects (ids below 5000), said when their time comes. A sound track of its own ends what is being said (824A63F0).
+                            const auto& recordings=nis_bank();
                             std::vector<viewer::nis_speech::Scene::Event> events;
-                            // one line per speech id: a Queue (1) and a Play (2) of the same id are the same line (queued, then
-                            // started at the Play's time); a line that is only queued starts at its Queue time (INFERRED)
-                            for(const auto& event:track.audio)if(event.command==1||event.command==2){
-                                const auto known=std::find_if(events.begin(),events.end(),[&](const auto& e){return e.id==event.id;});
-                                if(known==events.end())events.push_back({event.start,event.id});
-                                else if(event.command==2)known->start=event.start;}
-                            if(nis_speech_bank&&!events.empty())nis_speech=std::make_unique<viewer::nis_speech::Scene>(nis_speech_bank,story_nis->name,events);
-                            std::cout<<"NIS_SPEECH "<<story_nis->name<<": "<<events.size()<<" speech event(s) in the take"<<(nis_speech?", "+std::to_string(nis_speech->lines())+" with a stream":"")<<std::endl;}}
-                    // the Dialogue slider (TU3: the Master object's DMix input 3); the speech starts with the scene's clock
-                    if(nis_speech&&story_nis->lead<=0.)nis_speech->update(story_nis->time,std::clamp(menu->game_settings().dialog_volume,0.f,1.f)*(story_nis->ending>=0.?static_cast<float>((std::max)(0.,story_nis->ending)):1.f));
+                            for(const auto& event:track.audio)if(event.command==2){
+                                const auto [speaker,line]=event.post?std::pair(99,event.id):challenge_bridge?challenge_bridge->scene_line(event.character,event.id):std::pair(event.character,event.id);
+                                if(line==0)continue;
+                                (event.post||line>=5000?events:story_nis->talk).push_back({event.start,speaker,line});
+                                if(event.post&&recordings&&recordings->has(speaker,line)){
+                                    challenge_speech.reset();spch_voices={};
+                                    if(music_system)music_system->scene_track(line);}}
+                            if(recordings&&!events.empty())nis_speech=std::make_unique<viewer::nis_speech::Scene>(recordings,story_nis->name,events);
+                            std::cout<<"NIS_SPEECH "<<story_nis->name<<": "<<(nis_speech?nis_speech->lines():0)<<" of "<<events.size()<<" recordings, "<<story_nis->talk.size()<<" spoken line(s)"<<std::endl;}}
+                    if(story_nis->lead<=0.){ // (they start with the scene's clock)
+                        // the Dialogue slider (TU3: the Master object's DMix input 3)
+                        const float loud=std::clamp(menu->game_settings().dialog_volume,0.f,1.f)*(story_nis->ending>=0.?static_cast<float>((std::max)(0.,story_nis->ending)):1.f);
+                        if(nis_speech)nis_speech->update(story_nis->time,[loud](int){return loud;});
+                        if(challenge_bridge)std::erase_if(story_nis->talk,[&](const auto& said){
+                            if(story_nis->time<said.start)return false;
+                            challenge_bridge->say_in_scene(said.speaker,said.id,story_nis->players);
+                            return true;});}
                     bool finish=false,gone=false;
                     if(story_nis->lead>0.){
                         story_nis->lead-=nis_dt;menu->set_screen_fade(static_cast<float>(1.-(std::max)(0.,story_nis->lead)),story_nis->white);
@@ -13615,7 +13636,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         else graph_continue_frames=1;                                                  // the tail goes on next frame
                         for(const auto& actor:story_nis->actors){viewer.set_extra_actor_poses(actor.instance,{});if(actor.board)viewer.set_extra_actor_poses(*actor.board,{});} // the cast leaves (and their boards)
                         if(lw_system)lw_system->return_riders();
-                        nis_speech.reset(); // the scene's speech stops with it (TU3 AudioSystem slot +0x54)
+                        nis_speech.reset(); // the scene's recordings stop with it (824A6850); a line of the speech projects is heard out
                         story_nis.reset();menu->set_cutscene(false);menu->set_nis_overlay(0);}
                     continue_tail=false;
                 }else if(challenge_bridge&&menu&&options.game_big_dir&&[&]{
@@ -13639,6 +13660,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(const auto& placed=asked->place){at={(*placed)[0],(*placed)[1],(*placed)[2]};direction={(*placed)[3],(*placed)[4],(*placed)[5]};}
                         cast_scene(*story_nis,*info,at,direction,asked->players);
                     }
+                    story_nis->type=info->type;story_nis->players=asked->players;
                     if(info->type==27)story_nis->skip_at_once=true;
                     story_nis->skippable=asked->skippable;
                     if(info->type==6){story_nis->fade=false;story_nis->hold=true;} // PHOTO_OUTRO: no fade (StopNIS; FRONTEND / VIEW_MODE scenes are not played here)
@@ -13688,7 +13710,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 // (test hook) a celebration asked for by name has no challenge to place it: where the skater stands
                                 if(std::any_of(info->entries.begin(),info->entries.end(),[](const CareerStoryCastEntry& e){return e.category=="dynamic";})){
                                     const auto& here=lab.body();place={std::bit_cast<float>(here[4]),std::bit_cast<float>(here[5]),std::bit_cast<float>(here[6])};}
-                                cast_scene(*story_nis,*info,place,{0.f,0.f,-1.f},{0});}
+                                cast_scene(*story_nis,*info,place,{0.f,0.f,-1.f},{0});story_nis->type=info->type;}
                             menu->set_cutscene(true);continue_tail=false;break;
                         }
                         if(*name=="mapt:"){ // ==== career story ==== ShowMapTutorial (Events type 68): the map tutorial screen

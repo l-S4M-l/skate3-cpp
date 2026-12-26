@@ -937,6 +937,29 @@ int main(int argc, char** argv) try {
                                words(1.f, 1223.f, 5.f, "ChallengeSpeech.PlaySkaterSpeech") == Words{0, 0x10} && words(1.f, 1223.f, 0.f, "ChallengeSpeech.PlaySkaterSpeech") == Words{};
             if (!(level && others && ours && standings && lines)) { voiced = false; std::cout << "VOICES street_indu_01: level " << level << ", the others " << others << ", ours " << ours << ", standings " << standings << ", lines " << lines << '\n'; }
         }
+        // Who says what when a cutscene's take asks for it: the host, a team contest's own introduction (or nobody), one of the skaters in it but never the first.
+        for (const auto& [challenge, wanted] : std::map<std::string, std::array<std::pair<int, int>, 2>>{{"street_indu_01", {{{36, 7279}, {36, 7253}}}}, {"vert_dwtn_01", {{{35, 7331}, {35, 7253}}}},
+                 {"race_dwtn_03", {{{0, 0}, {0, 7253}}}}}) {
+            const auto* m = catalog.find(challenge);
+            if (!m) { voiced = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            bridge.advance(1.f / 60.f);
+            (void)bridge.take_speech_requests();
+            bridge.skater_speech_character = [](int skater) { return skater == 1 ? 7 : skater == 2 ? 100 : 0x27; }; // a pro, the first teammate, somebody without a voice
+            bridge.teammate_is_male = [](int) { return false; };
+            const auto who = [&](const std::vector<int>& cast) {
+                bridge.say_in_scene(39, 910, cast);
+                const auto asked = bridge.take_speech_requests();
+                return asked.empty() ? -1 : asked.front().scene ? asked.front().character : -2;
+            };
+            const auto intro = bridge.scene_line(0, 7257), other = bridge.scene_line(0, 7253);
+            const std::array<int, 3> cast{who({2, 1}), who({1, 0, 2}), who({1, 0, 3})};
+            if (intro == wanted[0] && other == wanted[1] && cast == std::array{7, 94, -1}) continue;
+            std::cout << "VOICES " << challenge << ": introduction " << intro.first << '/' << intro.second << ", another line " << other.first << '/' << other.second << ", in a scene " << cast[0] << ' ' << cast[1] << ' ' << cast[2] << '\n';
+            voiced = false;
+        }
         std::cout << "VOICES of a challenge: " << (voiced ? "ok" : "WRONG") << std::endl;
         // What plays in a challenge: the music type, whether it is a photo, whether a Restart brings another song; the run's start and the end page's Continue reach the music.
         bool tuned = true;

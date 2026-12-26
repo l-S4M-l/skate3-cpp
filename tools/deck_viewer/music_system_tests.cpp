@@ -72,6 +72,16 @@ int main(int argc, char** argv) {
         wait(0.1f);
         expect(world() && !music.quiet(), "a photo's end");
 
+        song = music.playing_song_id(); // the lots' ambassador has music of its own, most scenes have not
+        music.scene_track(6045);
+        wait(0.1f);
+        expect(world() && !music.quiet(), "a cutscene leaves the world's song alone");
+        music.scene_track(6046);
+        wait(2.4f);
+        expect(world() && music.quiet() && music.playing_song_id() == song, "the ambassador's fades it out");
+        wait(0.2f);
+        expect(world() && !music.quiet(), "and the next one begins");
+
         const auto contest = [&] { music.challenge_trigger(Music::Challenge::countdown); music.challenge_trigger(Music::Challenge::start); music.mission_running(); };
         music.mission_music(1, false);
         wait(1.f);

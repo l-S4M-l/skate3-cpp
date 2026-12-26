@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-// ==== cutscenes ==== the speech of an in-engine cutscene (NIS), read from the game's own files at run time.
+// ==== cutscenes ==== the recorded lines and the sound tracks of the in-engine cutscenes (NIS), read from the game's own files at run time.
 //
-// RECOVERED (session notes nis-speech-report.md, TU3):
+// RECOVERED (TU3; research/CAREER_STORY.md 70):
 //  * A scene's ICE take carries its audio on channels 32 (AUDIO_SPEECH) and 33 (AUDIO_POST): an interval with a command
 //    (1 Queue, 2 Play) and a speech id (assets::trick_guide::CameraTrack::audio). ScenePlayer::AudioQueueForStart
 //    82826C98 queues the events of take time 0 before the scene starts; the user channels fire the rest on entering their
 //    interval (8268B108 / 8268B838).
-//  * The id names a stream of data/audio/<language>/nis.big: `TT_IIII_TAG_N.sns` (TT = type group, IIII = the id, unique
-//    across the groups, N = a variant, cycled); its 8-byte header `TT_IIII_TAG_N.snr` lies in nisresident.big, an EB BIG
-//    stored inside nis.big. Every stream is EA-XMA (codec 3), 48 kHz, 1 / 2 / 5 channels; the story scenes' `99_60xx`
-//    streams are the scene's whole 5-channel mix (as long as the scene). Ids without a stream are silent in TU3 too.
+//  * A recording is found by who speaks AND its id (824A63F0): `TT_IIII_TAG_N.sns` of data/audio/<language>/nis.big (TT = the speaker,
+//    eSk8Characters; IIII = the id; N = a variant, cycled); its 8-byte header `TT_IIII_TAG_N.snr` lies in nisresident.big, an EB BIG
+//    stored inside nis.big. The speaker 99 is a scene's sound track; those of the race starts, the celebrations, the team introductions, the
+//    billboards and the spots are in data/audio/post.big (headers: postresident.big). Every stream is EA-XMA (codec 3), 48 kHz, 1, 2, 3, 5 or
+//    6 channels; the story scenes' `99_60xx` are the scene's whole 5-channel mix (as long as the scene). No recording: silence.
 //  * The speech is 2D (no position reaches the play call) and the Dialogue slider is the Master object's DMix input 3.
 // HOST: the stream is decoded whole on a worker (rwac::CodecDecoder, the port's own EA-XMA decoder) when the scene is
 // queued and joins the engine's mastering mix as a host source (TU3 streams it through SndPlayer1 and a stream pool,
-// which the port's engine has not wired yet). INFERRED: the 5-channel order L, C, R, Ls, Rs (the port's ambience beds
+// which the port's engine has not wired yet). INFERRED: the channel order L, C, R, Ls, Rs, LFE (the port's ambience beds
 // use the same order); a mono line plays in the centre.
 
 #include "skate3/assets/big_archive.hpp"
@@ -35,6 +36,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace skate3::viewer::nis_speech {
@@ -50,8 +52,8 @@ struct Clip {
     float peak = 0.f;
 };
 
-// The speech streams of one language's nis.big, by id, and of the DLC packs (Cuz at the Maloof Money Cup, Danny Way in the mega compound):
-// a pack has its streams in data/audio/<language>/ and their headers in a <name>_resident.big beside them.
+// The recordings of one language's nis.big, of post.big beside the language folders, and of the DLC packs (Cuz at the Maloof Money Cup, Danny Way in the mega
+// compound): a pack has its streams in data/audio/<language>/ and their headers in a <name>_resident.big beside them.
 class Bank {
 public:
     explicit Bank(const std::filesystem::path& nis_big) {
@@ -59,23 +61,27 @@ public:
         const auto* resident = archives_.back().find("nisresident.big");
         if (!resident) throw std::runtime_error("nis.big: no nisresident.big");
         add(archives_.back().read(*resident));
+        const auto also = [&](const std::filesystem::path& path, const char* what, const auto& is_headers) {
+            try {
+                assets::BigArchive archive(path);
+                const auto headers = std::find_if(archive.entries().begin(), archive.entries().end(), is_headers);
+                if (headers == archive.entries().end()) return;
+                const auto bytes = archive.read(*headers);
+                archives_.push_back(std::move(archive));
+                add(bytes);
+            } catch (const std::exception& error) { std::cout << "NIS_SPEECH " << what << " not read: " << error.what() << '\n'; }
+        };
+        also(nis_big.parent_path().parent_path() / "post.big", "post.big", [](const auto& e) { return e.path == "postresident.big"; });
         const auto folder = "data/audio/" + nis_big.parent_path().filename().string() + '/';
-        for (const auto& path : assets::find_dlc_bigs()) try {
-            assets::BigArchive pack(path);
-            const auto headers = std::find_if(pack.entries().begin(), pack.entries().end(), [&](const auto& e) { return e.path.starts_with(folder) && e.path.ends_with("_resident.big"); });
-            if (headers == pack.entries().end()) continue;
-            const auto bytes = pack.read(*headers);
-            archives_.push_back(std::move(pack));
-            add(bytes);
-        } catch (const std::exception& error) { std::cout << "NIS_SPEECH a DLC pack's lines not read: " << error.what() << '\n'; }
+        for (const auto& path : assets::find_dlc_bigs()) also(path, "a DLC pack's lines", [&](const auto& e) { return e.path.starts_with(folder) && e.path.ends_with("_resident.big"); });
         for (auto& [id, s] : streams_)
             std::sort(s.variants.begin(), s.variants.end(), [](const Variant& a, const Variant& b) { return a.stem < b.stem; });
     }
     std::size_t size() const { return streams_.size(); }
-    bool has(int id) const { return streams_.contains(id); }
-    // The next variant of `id`, decoded whole. nullopt: no stream (silent, as TU3) or not decodable.
-    std::optional<Clip> decode(int id) {
-        const auto found = streams_.find(id);
+    bool has(int speaker, int id) const { return streams_.contains({speaker, id}); }
+    // The next variant of `speaker`'s line `id`, decoded whole. nullopt: no recording (silent, as TU3) or not decodable.
+    std::optional<Clip> decode(int speaker, int id) {
+        const auto found = streams_.find({speaker, id});
         if (found == streams_.end() || found->second.variants.empty()) return std::nullopt;
         auto& stream = found->second;
         const Variant& v = stream.variants[stream.next];
@@ -148,16 +154,16 @@ private:
             for (std::size_t k = nr + 2; k < nr + name_record && k < bytes.size() && bytes[k]; ++k) name.push_back(static_cast<char>(bytes[k]));
             if (name.size() < 8 || !lower(name).ends_with(".snr") || stored < 8 || offset + 8 > bytes.size()) continue;
             if (!std::isdigit(static_cast<unsigned char>(name[3]))) continue; // TT_IIII_...
-            const int id = std::atoi(name.substr(3, 4).c_str());
+            const std::pair line{std::atoi(name.substr(0, 2).c_str()), std::atoi(name.substr(3, 4).c_str())};
             Variant v;
             v.stem = name.substr(0, name.size() - 4);
             v.header.assign(bytes.begin() + static_cast<std::ptrdiff_t>(offset), bytes.begin() + static_cast<std::ptrdiff_t>(offset + 8));
             v.archive = archives_.size() - 1;
-            if (archives_.back().find(v.stem + ".sns")) streams_[id].variants.push_back(std::move(v));
+            if (archives_.back().find(v.stem + ".sns")) streams_[line].variants.push_back(std::move(v));
         }
     }
     std::vector<assets::BigArchive> archives_;
-    std::map<int, Stream> streams_;
+    std::map<std::pair<int, int>, Stream> streams_; // by speaker and id
 };
 
 // One playing line: a decoded clip in the engine's mastering mix (a host source), from a start offset.
@@ -185,10 +191,10 @@ public:
                     state->position.store(at);
                     return;
                 }
-                // FL FR C LFE SL SR; five channels: L, C, R, Ls, Rs; two: L, R; one: the centre
-                static constexpr std::size_t kFive[5] = {0, 2, 1, 4, 5}, kTwo[2] = {0, 1}, kOne[1] = {2};
-                const std::size_t* map = c.channels >= 5 ? kFive : c.channels >= 2 ? kTwo : kOne;
-                const std::size_t used = c.channels >= 5 ? 5 : c.channels >= 2 ? 2 : 1;
+                // FL FR C LFE SL SR; three channels and more: L, C, R, Ls, Rs, LFE; two: L, R; one: the centre
+                static constexpr std::size_t kMany[6] = {0, 2, 1, 4, 5, 3}, kTwo[2] = {0, 1}, kOne[1] = {2};
+                const std::size_t* map = c.channels >= 3 ? kMany : c.channels == 2 ? kTwo : kOne;
+                const std::size_t used = (std::min<std::size_t>)(c.channels, 6);
                 for (std::size_t i = 0; i * 6 + 5 < frame.size() && at < total; ++i, ++at)
                     for (std::size_t k = 0; k < used; ++k) frame[i * 6 + map[k]] += c.pcm[k][at] * g;
                 state->position.store(at);
@@ -220,35 +226,34 @@ private:
     std::shared_ptr<State> state_;
 };
 
-// The speech of the scene being played: its events, decoded ahead, started at their take times.
+// The recordings of the scene being played: decoded ahead, started at their take times.
 class Scene {
 public:
-    struct Event { double start = 0.0; int id = 0; };
+    struct Event { double start = 0.0; int speaker = 0, id = 0; };
     // `bank` outlives the scene. Decoding starts at once (the scene's 1 s fade lead covers it).
     Scene(std::shared_ptr<Bank> bank, std::string scene, const std::vector<Event>& events) : name_(std::move(scene)) {
         for (const auto& e : events) {
-            if (!bank->has(e.id)) { std::cout << "NIS_SPEECH " << name_ << ": id " << e.id << " has no stream in nis.big (silent, as in the game)\n"; continue; }
+            if (!bank->has(e.speaker, e.id)) { std::cout << "NIS_SPEECH " << name_ << ": no recording of " << e.id << " by speaker " << e.speaker << " (silent, as in the game)\n"; continue; }
             Line line;
-            line.start = e.start;
-            line.id = e.id;
-            line.clip = std::async(std::launch::async, [bank, id = e.id]() -> std::shared_ptr<const Clip> {
-                try { if (auto clip = bank->decode(id)) return std::make_shared<const Clip>(std::move(*clip)); }
-                catch (const std::exception& error) { std::cout << "NIS_SPEECH id " << id << " not decoded: " << error.what() << '\n'; }
+            line.event = e;
+            line.clip = std::async(std::launch::async, [bank, e]() -> std::shared_ptr<const Clip> {
+                try { if (auto clip = bank->decode(e.speaker, e.id)) return std::make_shared<const Clip>(std::move(*clip)); }
+                catch (const std::exception& error) { std::cout << "NIS_SPEECH id " << e.id << " not decoded: " << error.what() << '\n'; }
                 return nullptr;
             });
             lines_.push_back(std::move(line));
         }
     }
-    // `time`: the scene's clock (seconds); `gain`: the Dialogue slider. Starts every line whose time has come.
-    void update(double time, float gain) {
+    // `time`: the scene's clock (seconds); `gain(speaker)`: how loud that speaker is. Starts every line whose time has come.
+    template <class Gain> void update(double time, const Gain& gain) {
         for (std::size_t k = 0; k < lines_.size(); ++k) {
             auto& line = lines_[k];
-            if (line.voice) { line.voice->set_gain(gain); continue; }
-            if (line.failed || time < line.start) continue;
+            if (line.voice) { line.voice->set_gain(gain(line.event.speaker)); continue; }
+            if (line.failed || time < line.event.start) continue;
             if (line.clip.valid() && line.clip.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue; // still decoding
             const auto clip = line.clip.valid() ? line.clip.get() : nullptr;
             if (!clip || clip->frames() == 0) { line.failed = true; continue; }
-            line.voice = std::make_unique<Voice>(0x4E495300u + static_cast<std::uint32_t>(k), clip, time - line.start, gain);
+            line.voice = std::make_unique<Voice>(0x4E495300u + (last_source_++ & 0xFFu), clip, time - line.event.start, gain(line.event.speaker));
             std::cout << "NIS_SPEECH " << name_ << ": " << clip->name << " (" << clip->channels << " ch, " << clip->frames() / static_cast<double>(clip->rate)
                       << " s, peak " << clip->peak << ") started at scene time " << time << " s" << std::endl;
         }
@@ -263,12 +268,12 @@ public:
 
 private:
     struct Line {
-        double start = 0.0;
-        int id = 0;
+        Event event;
         std::future<std::shared_ptr<const Clip>> clip;
         std::unique_ptr<Voice> voice;
         bool failed = false;
     };
+    inline static std::uint32_t last_source_ = 0; // (a source of its own for every voice: a challenge's line may still be heard when a scene begins)
     std::string name_;
     std::vector<Line> lines_;
 };
