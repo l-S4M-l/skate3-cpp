@@ -473,6 +473,9 @@ if(TARGET skate3_missions)
     set_tests_properties(challenge_bridge_race_dwtn_02 PROPERTIES PASS_REGULAR_EXPRESSION ": #--\\] \\[Player: #\\+04\\.25\\]")
     # ... its five opponents ride their recorded lines to the finish: nobody stops, jumps or rides inside another
     add_test(NAME challenge_ride_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --ride 1 --ground none --frames 6000 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ... and a 1-Up's pro scores what it lands on its own lines
+    add_test(NAME challenge_ride_1up_dwtn_01 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" 1up_dwtn_01 --contest 0 --ground none --trace --frames 3000 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_ride_1up_dwtn_01 PROPERTIES PASS_REGULAR_EXPRESSION "contest skater 1 lands a sequence")
     # ... and a challenge's world script: what it spawns, and what it leaves for the goals
     add_test(NAME challenge_world_scripts COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --props --no-dlc WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # races, nothing forced (research/RACES.md): first in time, first but late, second, out of time; then a team race that the

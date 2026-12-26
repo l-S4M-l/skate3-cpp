@@ -1227,17 +1227,20 @@ public:
     // The game's draws differ from session to session (TU3's one generator runs with the game); the headless checks stay repeatable.
     void seed(std::uint32_t value) { random_.emplace(value); pro_seed_ = value; }
     // A challenge rider is on its way (the living world's rider_judge: it has come to a node of its line, else it has ridden for `dt`):
-    // in a round where everybody skates at once it scores what it lands, and what it does not land throws it off its board.
+    // in a round where everybody skates at once, and in its own run of a 1-Up, it scores what it lands, and what it does not land throws it off its board.
     void judge_rider(int id, challenge_rider::Rider& track, bool at_node, float dt) {
-        if (!contest_scoring || contest_state_ != "run_round" || contest_run_type_ == 1 || contest_run_type_ == 2 || pinned_.contains(id) || (!track.on() && !track.down())) return;
+        const bool contest = contest_state_ == "run_round" && contest_run_type_ != 1 && contest_run_type_ != 2, turn = pro_run_ && pro_run_->id == id;
+        if (!contest_scoring || (!contest && !turn) || pinned_.contains(id) || (!track.on() && !track.down())) return;
         auto it = contestants_.find(id);
         if (it == contestants_.end()) {
             pro_seed_ = pro_seed_ * 1664525u + 1013904223u;
             it = contestants_.try_emplace(id, *contest_scoring, contest_profile(id), pro_seed_).first;
             contest_ai_.erase(id); // (his score model)
+            if (turn) pro_run_->landings.clear();
         }
         if (!track.down()) down_.erase(id);
-        else if (down_.insert(id).second) {
+        else if (down_.insert(id).second) { // 82DF0878 tells of everybody's fall: a 1-Up's run is over with it
+            runtime_.post(challenge::Message{challenge::hash32("cMsgWipeout"), {{"PlayerID", static_cast<float>(id)}, {"IsAPhysicsTeleport", false}}});
             const auto rider = riders_.find(id);
             const auto me = host_.last_point();
             fallen_ = {id, rider == riders_.end() ? 1e9f : std::hypot(rider->second[0] - me[0], rider->second[1] - me[1], rider->second[2] - me[2])};
@@ -1823,14 +1826,17 @@ private:
     void contest_event(int skater, const contest_ai::Event& e) {
         using Kind = contest_ai::Event::Kind;
         const float frame = static_cast<float>(runtime_.frame()), id = static_cast<float>(skater);
+        const auto bias = ai_bias_.find(skater); // (82DAC678: on everything it scores)
+        const float score = bias == ai_bias_.end() ? e.score : std::floor(e.score * bias->second);
         if (trace_ && e.kind == Kind::sequence_end)
-            std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest skater " << skater << (e.wiped ? " bails: " : " lands a sequence: ") << e.score << " (" << e.tricks << " tricks)" << std::endl;
+            std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest skater " << skater << (e.wiped ? " bails: " : " lands a sequence: ") << score << " (" << e.tricks << " tricks)" << std::endl;
         if (e.kind == Kind::sequence_begin) runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", id}}});
         else if (e.kind == Kind::sequence_end) {
             ai_types_[skater] = e.types;
             runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceComplete"),
-                                             {{"PlayerID", id}, {"SequenceScore", e.score}, {"StartVisualGameTick", frame}, {"StartTick", frame}, {"TotalTrickCount", static_cast<float>(e.tricks)},
+                                             {{"PlayerID", id}, {"SequenceScore", score}, {"StartVisualGameTick", frame}, {"StartTick", frame}, {"TotalTrickCount", static_cast<float>(e.tricks)},
                                               {"StoredTrickCount", static_cast<float>((std::min)(e.tricks, 4))}, {"Wipedout", e.wiped}, {"UsedSessionMarker", false}, {"StartSimGameTick", frame}}});
+            if (pro_run_ && pro_run_->id == skater && !e.wiped) pro_lands(skater, score);
         } else if (e.kind == Kind::air) {
             ai_metric_[skater] = {e.height, e.distance};
             runtime_.post(challenge::Message{challenge::hash32("cMsgAirCompleted"), {{"PlayerID", id}, {"Wipedout", e.wiped ? 1.f : 0.f}, {"UsedSessionMarker", false}, {"FirstScorableId", 0.f}, {"WasSketchy", false}}});
@@ -1863,12 +1869,10 @@ private:
             }
         }
     }
-    // ==== 1-Up ==== the pro's run. TU3 plays a recorded pro path (AI.StartPath; the path set by skill level) whose tricks score
-    // through the trick system like the player's, times the score bias. The port has no recorded pro lines yet, so the run is
-    // a SCORE MODEL (INFERRED, a stand-in): three landed sequences across the run's TimeLimit whose total follows the
-    // challenge's own AIPathScoreThreshold* fields (the player's run score above which the graph raises the pro to that level)
-    // and the bias the graph set. Each landing completes the pro's objective group (cMsgObjectiveComplete), and
-    // Trick.GetCompletedSequenceScore(id) answers with that sequence's score: exactly what the graph reads for the player.
+    // ==== 1-Up ==== the pro's run. It rides the challenge's recorded lines (AI.StartPath) and scores what it lands there, times the score bias
+    // (judge_rider). Where nobody rides (headless without --ride, no scorer data) the run is a SCORE MODEL (HOST): three landed
+    // sequences across the run's TimeLimit whose total follows the challenge's own AIPathScoreThreshold* fields (the player's run
+    // score above which the graph raises the pro to that level) and the bias the graph set.
     void start_pro_run(int id) {
         const auto field = [&](const char* name, float fallback) {
             if (!activity_) return fallback;
@@ -1897,15 +1901,20 @@ private:
         }
         pro_run_ = std::move(run);
         std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] 1-Up opponent " << id << " run: level " << level << " bias " << bias << " target " << std::round(total)
-                  << " (score model: no recorded pro lines yet)" << std::endl;
+                  << " (score model, for a run nobody rides)" << std::endl;
     }
     void tick_pro_run() {
         if (!pro_run_ || pro_run_->next >= pro_run_->landings.size() || runtime_.frame() < pro_run_->landings[pro_run_->next].first) return;
         const float score = pro_run_->landings[pro_run_->next++].second;
-        ai_sequence_score_[pro_run_->id] = score;
+        if (trace_) std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] 1-Up opponent " << pro_run_->id << " lands a sequence: " << score << std::endl;
+        pro_lands(pro_run_->id, score);
+    }
+    // A landed sequence completes the pro's one goal (1up_sequence_anywhere) while its run counts; the graph then asks for its score
+    // (Trick.GetCompletedSequenceScore), as it does for the player.
+    void pro_lands(int id, float score) {
+        ai_sequence_score_[id] = score;
         for (const auto& group : managers_.groups())
-            if (group->activity == activity_ && group->player == pro_run_->id && !group->objectives.empty()) {
-                if (trace_) std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] 1-Up opponent " << pro_run_->id << " lands a sequence: " << score << std::endl;
+            if (group->activity == activity_ && group->player == id && group->evaluate && !group->objectives.empty()) {
                 managers_.complete(*group, 0);
                 break;
             }
@@ -2171,6 +2180,8 @@ private:
         pinned_.clear();
         spawned_.clear();
         started_.clear();
+        ai_level_.clear();
+        ai_bias_.clear();
         ai_filter_ = {ai_filter_.serial + 1};
         contest_respawn_at_start_ = false;
         teams_.clear(); team_names_ = {}; reset_results();

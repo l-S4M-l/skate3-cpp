@@ -348,8 +348,10 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   predicate counts only on the tick a sequence is landed without a wipeout (INFERRED).
 * `Objectives.ResetObjective` on a completed objective makes it live again (INFERRED from the 1-Up and Domination graphs,
   which reset the objective after every `objectivecomplete` and add several sequences up).
-* The pro's run is a SCORE MODEL, a stand-in (INFERRED; TU3 plays a recorded pro path whose tricks score through the trick
-  system, times `AI.SetScoreBiasMultiplier`): three landed sequences across the run whose total is
+* The pro rides the challenge's recorded lines and scores what it lands there, times `AI.SetScoreBiasMultiplier` (easy 0.95 ... extreme 1.15), through
+  its own ScoreModule as a contest's skaters do (CONTESTS.md 3; until 2026-12-26 the points were made up). What it does not land
+  throws it off its board, and `cMsgWipeout` (82DF0878 sends everybody's) ends its run as the player's does: "<name> bailed", three
+  seconds, the next turn. Where nobody rides (the headless checks without `--ride` / `--contest`) a SCORE MODEL (HOST) stands in: three landed sequences across the run whose total is
   base(level) x bias x (0.92 .. 1.08), base from the challenge's own `AIPathScoreThresholdMedium / Hard / VeryHard / Extreme`
   (Easy 0.55 M, Medium 0.9 M, Hard (H + V) / 2, VeryHard 1.1 V, Extreme 1.25 X). The graph itself raises the level from the
   player's last run score. Each landing completes the pro's group and `Trick.GetCompletedSequenceScore(id)` answers it.
