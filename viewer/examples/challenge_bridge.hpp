@@ -702,7 +702,8 @@ public:
         if (n == "Icon.SetVisibility") { if (const auto mark = race_marks_.find(pointer(0)); mark != race_marks_.end()) mark->second.visible = boolean(r, 1); return; }
         if (n.starts_with("VisualIndicators.")) {
             const void* group = pointer(0);
-            if (n == "VisualIndicators.AddIndicator") { indicator_groups_[group] = true; return; }
+            if (n == "VisualIndicators.AddIndicator") { indicator_groups_[group].insert(pointer(1)); return; }
+            if (n == "VisualIndicators.RemoveIndicator") { if (const auto up = indicator_groups_.find(group); up != indicator_groups_.end()) up->second.erase(pointer(1)); return; }
             if (n == "VisualIndicators.AddTriggerIndicator") { if (const auto id = volume(1)) trigger_indicators_[id] = {group, integer(r, 2)}; return; }
             if (n == "VisualIndicators.RemoveTriggerIndicator") { trigger_indicators_.erase(volume(1)); return; }
             if (n == "VisualIndicators.RemoveByType") {
@@ -1114,8 +1115,7 @@ public:
     // The challenge's own indicators are shown while a group holds one (HOST: which record a pointer names is not resolved: the
     // catalogue's list of the challenge's own field is shown whole).
     bool challenge_indicators_shown() const {
-        for (const auto& [group, added] : indicator_groups_) if (added) return true;
-        return false;
+        return std::any_of(indicator_groups_.begin(), indicator_groups_.end(), [](const auto& group) { return !group.second.empty(); });
     }
     // ==== career story ==== ChallengeMusic.PlayMusic(self, trigger) (0x82845670 -> AudioInterface vtbl[13]: Lua TriggerMissionMusic
     // 8248B198): eSk8MissionMusicTrigger 0 Countdown, 1 Start, 2 HalfWay, 3 ThreeQuarters, 4 StraightAway, 5 Abort, 6 AlmostOver,
@@ -1295,7 +1295,7 @@ private:
     std::optional<missions::Mission::EndPlace> end_place_;
     bool fresh_world_ = false;
     missions::ChallengeFades loading_;                        // only its loading fader: the Managers fade the challenge
-    std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
+    std::map<const void*, std::set<const void*>> indicator_groups_; // VisualIndicators groups and what the graph has put in them
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic and the game's own
     Music music_;
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
