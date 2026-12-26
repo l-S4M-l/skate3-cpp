@@ -1344,7 +1344,7 @@ private:
     bool board_teams_ = false;
     std::vector<std::string> shown_rows_;
     std::map<int, missions::Point> riders_;                    // challenge AI skaters
-    std::map<int, missions::Point> last_points_;               // each skater's point at the last trigger test
+    std::map<int, missions::Point> last_points_;               // each skater's feet at the last trigger test
     std::vector<std::uint64_t> player_volumes_;
     std::set<std::string> not_acted_, unanswered_, skipped_, driven_;
 
@@ -1804,13 +1804,14 @@ private:
         if (const auto* mission = host_.active_mission(); mission && !contest_spots_.empty()) {
             std::size_t known = 0, testable = 0, inside = 0;
             const auto at = host_.last_point();
+            const auto& body = host_.last_body();
             for (const auto spot : contest_spots_)
                 for (const auto& volume : mission->volumes)
                     if (volume.id == spot) {
                         ++known;
                         if (!volume.supported) continue;
                         ++testable;
-                        if (volume.overlaps(at, at, 0.3f, 0.5f, 1.74f)) ++inside;
+                        if (volume.overlaps(body)) ++inside;
                         std::cout << "CHALLENGE_BRIDGE spot volume 0x" << std::hex << spot << std::dec << ' ' << volume.name << " centre " << volume.center[0] << ',' << volume.center[1] << ','
                                   << volume.center[2] << " half " << volume.half[0] << ',' << volume.half[1] << ',' << volume.half[2] << " | player " << at[0] << ',' << at[1] << ',' << at[2] << std::endl;
                     }
@@ -2298,24 +2299,25 @@ private:
         if (feed.set_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgSetMarker"), {{"PlayerID", 0.f}}});
         if (feed.use_marker) runtime_.post(challenge::Message{challenge::hash32("cMsgUseMarker"), {{"PlayerID", 0.f}}});
         // cMsgTriggerEnterCollision / cMsgTriggerExitCollision {VolumeID, PlayerID}: the leader (AI 1) reaching FTLEndVolume, the
-        // player crossing the challenge's boundary volumes (a point in the authored box stands in for the physics trigger).
+        // skaters' bodies crossing the volumes the graph watches (82DD70E8).
         const auto* mission = host_.active_mission();
         if (host_.take_leader_arrival() && mission && mission->follow_end_volume_id)
             runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerEnterCollision"), {{"VolumeID", challenge::U64{*mission->follow_end_volume_id}}, {"PlayerID", 1.f}}});
         if (mission) {
-            // TU3's tester is the skater's box (0.29 m wide, 1.74 m tall from the feet), not a point: a point at deck height
-                        // drops out of a volume whose floor is at ground level. HOST stand-in: the same swept capsule the objective
-                        // predicates use (radius 0.3 m, 0.5 m under to 1.74 m over the tracked point).
-            const auto test = [&](int player, const missions::Point& at) {
-                const auto before = last_points_.find(player);
-                missions::Point from = before == last_points_.end() ? at : before->second;
-                const float jump[3]{at[0] - from[0], at[1] - from[1], at[2] - from[2]};
-                if (jump[0] * jump[0] + jump[1] * jump[1] + jump[2] * jump[2] > 25.f) from = at; // a teleport is not a path through the volumes between
-                last_points_[player] = at;
+            const auto test = [&](int player, const missions::Body& at) {
+                const auto from = std::exchange(last_points_.try_emplace(player, at.feet).first->second, at.feet);
+                // HOST: a slow frame's ticks all find the skater at its end, so the way there is looked at too, but not that of a teleport
+                const float way = std::hypot(from[0] - at.feet[0], from[1] - at.feet[1], from[2] - at.feet[2]);
+                std::vector<missions::Body> bodies{at};
+                for (float back = 0.3f; way < 5.f && back < way; back += 0.3f) {
+                    auto& body = bodies.emplace_back(at);
+                    for (auto* point : {&body.feet, &body.neck, &body.centre})
+                        for (std::size_t k = 0; k < 3; ++k) (*point)[k] += (from[k] - at.feet[k]) * back / way;
+                }
                 for (const auto id : player_volumes_)
                     for (const auto& volume : mission->volumes) {
                         if (volume.id != id || !volume.supported) continue;
-                        const bool inside = volume.overlaps(from, at, 0.3f, 0.5f, 1.74f);
+                        const bool inside = std::any_of(bodies.begin(), bodies.end(), [&](const auto& body) { return volume.overlaps(body); });
                         const auto key = std::make_pair(player, id);
                         const auto known = inside_.find(key);
                         if (known == inside_.end()) {
@@ -2333,7 +2335,7 @@ private:
                                                          {{"VolumeID", challenge::U64{id}}, {"PlayerID", static_cast<float>(player)}}});
                     }
             };
-            test(0, host_.last_point());
+            test(0, host_.last_body());
             for (const auto& [player, rider] : riders_) test(player, rider);
         }
         // ---- one frame of the challenge system ----

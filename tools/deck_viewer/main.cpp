@@ -4498,7 +4498,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(dropper_live::dragging||!viewer::host::piece_in_volume(volume,drop_piece(d)))return false;
                 if(d.locator&&here)for(auto& l:world_dmos::locators)if(l.id==d.locator){l.rows=world_spawner::rows_of({d.name,d.at,d.yaw,d.rot});l.live=false;break;}
                 return true;});
-            const auto touches=[&](const std::array<float,3>& at){return volume.overlaps(at,at,.1f,0.f,0.f);};
+            const auto touches=[&](const std::array<float,3>& at){return volume.overlaps_box(at,{{{1.f,0.f,0.f},{0.f,1.f,0.f},{0.f,0.f,1.f}}},{.1f,.1f,.1f});};
             if(here)for(auto& l:world_dmos::locators)if(touches(l.rows[3])||touches(l.initial[3])){ // 82C511E0 / 82C51540
                 ++places;if(operation==0)l.rows=l.initial;else l.disabled=true;}
             if(park_session::live){ // the park's own props
@@ -10115,6 +10115,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const auto hips=skater_part_transform(lab.skater()->state.parts[23].local_mass_frame,lab.skater()->state.parts[23].body,reference_skater_spawn_candidate());
                     player_at={f(hips[12]),f(hips[13])-0.921f,f(hips[14])};}
                 viewer::host::GameplayTelemetry telemetry; // ==== scoring ==== objective inputs from the Score2 module
+                // ==== career story ==== the body the trigger volumes meet: GetBasePosition 82594618, GetTopPosition 82594720, GetCentreOfMass 82594770
+                if(lab.skater()&&state!=PS::Teleporting){
+                    const auto parts=physical_parts();const auto& com=lab.skater()->com.centre_of_mass;auto& body=telemetry.body.emplace();
+                    for(unsigned k=0;k<3;++k){body.neck[k]=parts[1][3][k];body.centre[k]=f(com[k]);
+                        body.feet[k]=state==PS::WipeoutGround?(parts[15][3][k]+parts[19][3][k])*.5f:roots.animation_to_world[3][k];}} // the toes' middle
                 if(score_feed.loaded()){
                     const auto& t=score_feed.telemetry();auto& e=telemetry.events;
                     telemetry.tick=static_cast<std::uint64_t>(score_feed.module().tick());

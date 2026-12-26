@@ -38,6 +38,7 @@ struct GameplayTelemetry {
     bool riding_fakie = false, riding_switch = false, regular_stance = false, gesturing = false, last_pump_by_player = false;
     float manual_length = 0, manual_time = 0, current_spin_degrees = 0, speed = 0;
     std::optional<float> time_to_grind;  // while a grind is locked on
+    std::optional<missions::Body> body;  // for the trigger volumes; none: standing where the step says
     struct Pad { float left_trigger = 0, right_trigger = 0; std::array<float,2> left{}, right{}; } pad; // 0..1, -1..1
     // The bail as its scorer puts it out (82DAE4F0): while it scores, and once more on the tick it is over.
     struct Bail {
@@ -239,7 +240,7 @@ private:
     // ==== Anywhere photos ==== the camera the LB quick menu put down (matrix: X, Y, Z axes and position, column-major 16), the
     // player's last point and the bumpers (Input.IsLeft/RightBumperHeld).
     std::optional<std::array<float,16>> photographer_;
-    missions::Point last_point_{};bool left_bumper_{},right_bumper_{};
+    missions::Point last_point_{};missions::Body last_body_;bool left_bumper_{},right_bumper_{};
     bool marker_used_{};
     std::uint64_t accepts_{},completions_{};bool restarted_{};
     std::string last_completed_id_;
@@ -483,7 +484,7 @@ public:
     bool guides_up(std::size_t objective)const{return runtime_&&runtime_->guides_up(objective);}
     bool leader_inside_end_volume(const missions::Point& position)const{
         const auto* mission=active_mission();if(!mission||!mission->follow_end_volume_id)return false;
-        for(const auto& volume:mission->volumes)if(volume.id==*mission->follow_end_volume_id)return volume.contains(position);
+        for(const auto& volume:mission->volumes)if(volume.id==*mission->follow_end_volume_id)return volume.overlaps(position);
         return false;
     }
     void leader_arrived(){
@@ -986,17 +987,18 @@ public:
         if(freeplay_)return;
         if(accept_hook_&&accept_hook_seen_!=accepts_){accept_hook_seen_=accepts_;accept_hook_();}
         if(tick==last_tick_)return;last_tick_=tick;
+        last_point_=point;last_body_=telemetry&&telemetry->body?*telemetry->body:missions::Body{point};
         // ==== career story ==== Own the Spot discovery (0x8255BD38): with discovery allowed and no challenge running, the first
         // time the player is inside a spot's OTSTriggerBoundary the spot is discovered (its sign-up and map row appear)
         if(retail_career_&&retail_career_->discover&&retail_career_->discovery_allowed&&!runtime_&&!freeplay_&&retail_career_->discovery_allowed())
             for(const auto& m:catalog_.missions)if(m.spot_trigger_volume_id&&iequals(m.district,active_district_)&&!retail_career_->discovered(m.id))
-                for(const auto& v:m.volumes)if(v.id==*m.spot_trigger_volume_id&&v.supported&&v.overlaps(point,point,0.3f,0.5f,1.74f)){retail_career_->discover(m.id);break;}
-        entries_.update(point);last_point_=point;
+                for(const auto& v:m.volumes)if(v.id==*m.spot_trigger_volume_id&&v.supported&&v.overlaps(last_body_)){retail_career_->discover(m.id);break;}
+        entries_.update(point);
         if(photographer_&&!photographer_option())photographer_.reset(); // the challenge ended
         const auto* was=teleport_nearby_;teleport_nearby_=nullptr;
         if(!runtime_&&!modal())for(const auto& m:catalog_.missions){
             if(!m.teleport||!iequals(m.district,active_district_)||!(content_browser_||career_available(m.id)))continue;
-            for(const auto& v:m.volumes)if(v.id==m.teleport->volume&&v.supported&&v.contains(point))teleport_nearby_=&m;
+            for(const auto& v:m.volumes)if(v.id==m.teleport->volume&&v.supported&&v.overlaps(last_body_))teleport_nearby_=&m;
         }
         if(teleport_nearby_!=was&&teleport_nearby_)std::cout<<"TELEPORT nearby "<<teleport_nearby_->id<<" ("<<teleport_nearby_->title<<")\n";
         const auto park_was=park_teleport_nearby_;park_teleport_nearby_.reset();
@@ -1034,7 +1036,7 @@ public:
     }
     // One evaluation of the goals' scripts, with this tick's telemetry.
     void evaluate_objectives(const GameplayTelemetry* telemetry){
-        missions::Frame frame;frame.position=last_point_;
+        missions::Frame frame;frame.position=last_point_;frame.body=last_body_;
         frame.distance_to_leader=leader_distance_;frame.distance_to_nearest_ai_skater=nearest_ai_distance_;
         frame.used_session_marker=std::exchange(marker_used_,false);
         frame.set_session_marker=std::exchange(marker_set_,false);
@@ -1247,6 +1249,7 @@ public:
     // (career, rewards) when the end screen's Continue reached the graph's `complete` state.
     std::uint64_t presented_wins()const{return presented_wins_;}
     missions::Point last_point()const{return last_point_;}
+    const missions::Body& last_body()const{return last_body_;}
     // The graph lost (objectivefailed -> eChallengeFlow.Lose): the failure text; the challenge stays running, the graph shows
     // its results and waits for Retry / Quit.
     void graph_failed(const std::string& message){

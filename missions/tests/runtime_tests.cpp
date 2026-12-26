@@ -247,6 +247,18 @@ int main(int argc, char** argv){try{
         require(r.update(f)[0].value==true,"exact GUID/rotated containment failed");require(r.update(f)[0].value==true,"entered list lost (EnteredVolume = entered since the objective went live, 0x82C65438)");f.position={40,2,1};require(r.update(f)[0].value==true,"entered list cleared by leaving");r.reset();require(r.update(f)[0].value==false,"reset kept the entered list");f.position=v.center;require(r.update(f)[0].value==true,"re-entry lost");
         require(!v.contains({4,4,1}),"oriented box outside accepted");
     }
+    { // the skater's body in a box (82DD80B8): round, 0.34 m wide to each side, from just under the feet to just over the neck, along the body
+        Volume v;v.supported=true;v.center={0,1,0};v.half={1,.5f,1};v.axes={Point{1,0,0},Point{0,1,0},Point{0,0,1}};
+        const auto stands=[&](float x,float y,float z){return v.overlaps(Body{Point{x,y,z}});};
+        require(stands(0,0,0)&&stands(0,1.51f,0)&&!stands(0,1.53f,0),"in a box from above it");
+        require(stands(0,-1.02f,0)&&!stands(0,-1.04f,0),"in a box from under it");
+        require(stands(1.33f,0,0)&&!stands(1.35f,0,0)&&stands(1.23f,0,1.23f)&&!stands(1.26f,0,1.26f),"in a box from beside it");
+        Body lying;lying.feet={2.3f,.3f,0};lying.centre={1.5f,.3f,0};lying.neck={.95f,.3f,0};
+        require(v.overlaps(lying)&&!stands(2.3f,.3f,0),"lying across a box's edge");
+        const float c=std::cos(.7f),s=std::sin(.7f);v.axes={Point{c,0,s},Point{0,1,0},Point{-s,0,c}}; // turned: its corner is 1.41 m out
+        const float x=std::cos(.7f+.7853982f),z=std::sin(.7f+.7853982f);
+        require(stands(1.74f*x,0,1.74f*z)&&!stands(1.76f*x,0,1.76f*z),"in a turned box");
+    }
     {
         auto m=synthetic("return ObjectiveTrigger.IsInVolume('17','DIST_Test|missing')");ObjectiveRuntime r(m);const auto result=r.update(known())[0];
         require(result.value==false&&result.error.empty(),"an id without a trigger record is a volume nobody is in");
@@ -341,16 +353,16 @@ int main(int argc, char** argv){try{
                 require(!r.group_complete(),"photo_univ_05 completed before the landing");
                 land(r,f);
                 require(r.status(ph->owned_objectives[0])==ObjectiveStatus::complete,"photo_univ_05 'Trick Into the Bank' did not complete");
-                { // volume_1 is a 0.4 m slab: a tick that steps across it without a sample inside still enters it (swept trigger body)
+                { // volume_1 is a 0.4 m slab: rolling through it at 36 m/s, never with the board in it, is an enter
                     ObjectiveRuntime s(*ph);auto x=known();auto c=centre(*ph,"photo_univ_05_volume_1");
-                    x.position={c[0]-0.7f,c[1],c[2]};s.update(x);x.in_sequence=true;s.update(x);
-                    x.position={c[0]+0.7f,c[1],c[2]};s.update(x);
+                    x.position={c[0]-0.9f,c[1],c[2]};s.update(x);x.in_sequence=true;
+                    for(const float at:{-0.9f,-0.3f,0.3f,0.9f}){x.position={c[0]+at,c[1],c[2]};s.update(x);}
                     x.position=centre(*ph,"photo_univ_05_volume_2");x.tricks=trick({"multi_trick"});s.update(x);land(s,x);
                     require(s.group_complete(),"stepping across the thin bank trigger in one tick was not an enter");
                     // A body point just under the slab's floor (the deck on the ground under the 67.92 m trigger floor) overlaps it.
                     const auto& v=*std::find_if(ph->volumes.begin(),ph->volumes.end(),[](const Volume& w){return w.name=="photo_univ_05_volume_1";});
-                    require(v.overlaps({c[0],c[1]-v.half[1]-0.2f,c[2]},{c[0],c[1]-v.half[1]-0.2f,c[2]},0.3f,0.5f,1.5f),"body under the bank trigger floor missed it");
-                    require(!v.overlaps({c[0]+3.f,c[1],c[2]},{c[0]+3.f,c[1],c[2]},0.3f,0.5f,1.5f),"body 3 m away overlapped the bank trigger");
+                    require(v.overlaps(Body{Point{c[0],c[1]-v.half[1]-0.2f,c[2]}}),"body under the bank trigger floor missed it");
+                    require(!v.overlaps(Body{Point{c[0]+3.f,c[1],c[2]}}),"body 3 m away overlapped the bank trigger");
                 }
                 // The player rolls into the first trigger and then nollies.
                 // The sequence starts inside volume 1, with no new enter edge.

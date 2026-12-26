@@ -17,6 +17,13 @@
 
 namespace skate3::missions {
 using Point = std::array<float,3>;
+// A skater as the trigger volumes meet them (TriggerVolumeUtils::GenerateTesterVolume 82DD80B8, RECOVERED): a cylinder of 0.34 m radius on
+// the line from the feet through the centre of mass, from 2 cm under the feet to 8 cm more than the neck is away from them.
+struct Body {
+    Point feet{},neck{},centre{}; // the skeleton's root (after a fall the middle between the toes), Neck1, the centre of mass
+    Body()=default;
+    Body(Point at):feet(at),neck{at[0],at[1]+1.45f,at[2]},centre{at[0],at[1]+.9f,at[2]}{} // HOST: somebody who stands there
+};
 struct Volume {
     std::uint64_t id{};
     std::string name, unsupported_reason;
@@ -24,10 +31,7 @@ struct Volume {
     Point center{}, half{};
     std::array<Point,3> axes{};
     bool contains(Point point) const; // HOST point-in-authored-box, not native skater overlap.
-    // HOST stand-in for the native skater/trigger overlap (TriggerEnterMsg 0x82C74290 comes from the physics trigger, not a point):
-    // a vertical capsule of `radius` from `below` under to `above` over the tracked point, swept from `from` to `to`. PROVISIONAL
-    // sizes. Thin authored volumes (photo_univ_05_volume_1 is a 0.4 m slab) are missed by a per-tick point test.
-    bool overlaps(Point from, Point to, float radius, float below, float above) const;
+    bool overlaps(const Body&) const; // the test behind cMsgTriggerEnterCollision / ExitCollision (82DD70E8), once per tick
     // ==== career story ==== an oriented box (centre, unit axes, half extents) touching this volume (separating axis test).
     // Terrain.IsInVolume (adapter 0x8255D768, RECOVERED in isinvolume-report.md): a piece is in the volume when its local AABB's
     // world centre is inside (82DD87A8) or the AABB box overlaps the volume's shape (82DD8498, eps 0).
@@ -296,6 +300,7 @@ private:
 using NativeValue = std::variant<std::monostate, bool, double, std::string, std::map<std::string, double>>;
 struct Frame {
     Point position{};
+    std::optional<Body> body; // none: standing at `position`
     std::optional<bool> in_sequence, sequence_completed, went_off_board, wiping_out, used_session_marker;
     // ==== career story ==== this tick's events (the simulation's messages, 82DF18B0); what an objective remembers of them is its own.
     struct Trick { std::string name; std::set<std::string> groups; };

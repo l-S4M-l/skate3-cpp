@@ -164,8 +164,21 @@ leaves them to `VisualIndicators.SetObjectiveVisualIndicator` 0x82D508B0: not in
 
 `ObjectiveTrigger.IsInVolume(id, label)` looks at the id alone. An id without a trigger record is a volume nobody is ever in
 (`ftl_indu_02`, `tut_sksc_02` name some). The authored bounds of a trigger are the original axis-aligned shape's; 16 records store a box that was
-fitted to it, turned a little and larger, with the same centre. INFERRED: the stored box is what the physics tests.
-The skater's own trigger body in the port is PROVISIONAL (a swept 0.3 m capsule).
+fitted to it, turned a little and larger, with the same centre. What is tested is the stored box (the trigger's own collision model, 82DD8498),
+after a look at whether the authored bounds are near enough (the tree of volumes, 82DD90E0).
+
+**The skater in a volume** (RECOVERED; `cTriggerVolumeMessageGroup::Update` 82DD70E8, each tick, for the player and every AI skater): not a point
+but a cylinder, `TriggerVolumeUtils::GenerateTesterVolume` 82DD80B8, of 0.34 m radius. Its axis is the line from the feet through the centre
+of mass, so it lies down with a fallen skater; it begins 2 cm under the feet and is as long as the feet are away from the neck, plus 10 cm. The
+three points are the actor's: `GetBasePosition` 82594618 (the skeleton's root, Skeleton+416; in the physical state 300, a fall, the middle between
+the toes), `GetTopPosition` 82594720 (Neck1), `GetCentreOfMass` 82594770. Nothing is tested while the skater teleports, and nothing is swept: at
+0.68 m across the body cannot step over a volume in a tick. What was not in the last tick's list and is in this one's is posted as
+`cMsgTriggerEnterCollision`, the other way round as `cMsgTriggerExitCollision`, each twice (the volume's global and its local id). The goals'
+`ObjectiveTrigger.*`, the graphs' handlers, the discovery of an Own the Spot (8255BD38) and the walk-in teleporters all live on these messages.
+In the port `missions::Body` and `Volume::overlaps`; HOST: the riders and the headless checks stand upright, and the graphs' own test also looks at
+the way since the last frame (a slow frame's ticks all find the skater at its end). Until 2026-12-26 the port used an upright capsule that
+reached 0.8 m under the deck and 1.8 m over it: a volume counted while the skater was still flying over it.
+Signing up asks a plain box instead: `GenerateTesterBBox` 82DD7F68, 0.29 m to each side and 1.74 m up from the feet.
 
 ## Props under the skater
 

@@ -895,7 +895,6 @@ struct ObjectiveRuntime::Impl {
     std::vector<std::unique_ptr<Group>> groups; // the Owned group, then the Kill It groups
     // The last tick. What begins and ends is the same for every group, also for one whose evaluation is off.
     std::set<std::uint64_t> inside;
-    std::optional<Point> position;
     bool in_sequence{}, wiping_out{}, bailing{};
 
     explicit Impl(const Mission& mission) : definition(mission) {
@@ -1072,13 +1071,9 @@ std::vector<PredicateResult> ObjectiveRuntime::update(const Frame& frame) {
     if (!frame.in_sequence) return {};
     auto& im = *impl_;
     Tick tick{frame};
-    // PROVISIONAL skater trigger body: 0.3 m radius, 0.5 m under to 1.5 m over the tracked body point, swept from the last tick
-    // (a teleport-sized jump is not swept). The native overlap is the physics trigger's (TriggerEnterMsg 0x82C74290).
-    Point from = im.position.value_or(frame.position);
-    const float d[3]{from[0] - frame.position[0], from[1] - frame.position[1], from[2] - frame.position[2]};
-    if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 4.f * 4.f) from = frame.position;
+    const Body body = frame.body.value_or(Body{frame.position});
     for (const auto& v : im.definition.volumes)
-        if (v.supported && v.overlaps(from, frame.position, 0.3f, 0.5f, 1.5f)) {
+        if (v.supported && v.overlaps(body)) {
             tick.inside.insert(v.id);
             if (!im.inside.contains(v.id)) tick.entered.push_back(v.id);
         }
@@ -1088,7 +1083,6 @@ std::vector<PredicateResult> ObjectiveRuntime::update(const Frame& frame) {
     tick.bail_begin = wiping && !im.wiping_out;
     tick.bailing = frame.bailing;
     tick.bail_over = im.bailing && !tick.bailing;
-    im.position = frame.position;
     im.inside = tick.inside;
     im.in_sequence = *frame.in_sequence && !frame.sequence_completed.value_or(false); // (a line that ends as the next one runs on: two lines)
     im.wiping_out = wiping;
