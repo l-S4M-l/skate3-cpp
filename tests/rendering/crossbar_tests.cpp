@@ -608,6 +608,14 @@ void test_challenge_hud() {
         model.boxes[0] = {.title = "ID_CHALLENGE_RACE_KILLED_IT_TIME", .format = 2, .first = 12.25f, .second = 52.75f};
         dpo.set(model);
         require(label(dpo, "mDPO.mPrimary.mParams.numerator") == u"12.25" && label(dpo, "mDPO.mPrimary.mParams.denominator") == u"52.75", "a race's times");
+        model.boxes[0] = {.title = "ID_FSA_ACCUMULATION_TARGET", .format = 3, .first = 8.14f, .second = 70.f}; // "Can you Cope?": metres of grinds
+        for (const int units : {0, 1}) {
+            model.units = units;
+            dpo.set(model);
+            require(label(dpo, "mDPO.mPrimary.mParams.numerator") == (units ? u"24.3 ft" : u"8.1 m") &&
+                        label(dpo, "mDPO.mPrimary.mParams.denominator") == (units ? u"210.0 ft" : u"70.0 m"),
+                    "a lot game's distance in the player's units");
+        }
         require(dpo.missing().empty(), "the score box's natives are answered");
         HudTutorialScreen hint(load("hudtutorial"));
         hint.dpo_height = [&] { return dpo.height(); };
@@ -666,12 +674,28 @@ void test_challenge_hud() {
         require(label(board, "mLeaderboardHUD.player_0.name_txt") == u"Racer 1" && time(0) == u"--" && time(1) == u"+01.50" && time(2) == u"+04.00", "a race's gaps");
         model.rows[1].number = 61.25f, model.rows[1].timed = true;
         board.set(model);
-        require(time(0) == u"1:01.25" && time(1) == u"+01.50", "a race's finish time");
+        require(time(0) == u"01:01.25" && time(1) == u"+01.50", "a race's finish time");
         model.menu_type = 1; // 1-Up: the arrow at the skater whose turn it is
         model.rows[2].turn = true;
         board.set(model);
         require(!up(board, "mLeaderboardHUD.player_0.mTurn") && !up(board, "mLeaderboardHUD.player_1.mTurn") && up(board, "mLeaderboardHUD.player_2.mTurn"), "whose turn it is");
+        model.menu_type = 6; // RankNameFloatscore: a contest round counted by air or grind length
+        model.rows[1].number = 8.14f;
+        for (const int units : {0, 1}) {
+            model.units = units;
+            board.set(model);
+            require(time(0) == (units ? u"24.3 ft" : u"8.1 m"), "a round's lengths in the player's units");
+        }
         require(board.missing().empty(), "the standings' natives are answered");
+    }
+    {
+        HudDistanceScreen meter(load("huddistance")); // the way to the skater to follow
+        const auto shows = [&](float metres) { meter.set_model({.visible = true, .meters = metres, .max_meters = 50.f}); return label(meter, "mcTextTimer.mcTimer.labelText"); };
+        require(shows(8.14f) == u"24.4 ft", "the leader's distance");
+        run(meter, .06);
+        require(shows(9.f) == u"24.4 ft", "four updates later it still stands");
+        run(meter, .01);
+        require(shows(9.f) == u"27.0 ft", "the fifth update counts");
     }
     {
         HudTimerScreen clock(load("hudtimer")); // a contest round, a 1-Up run, the last ten seconds of a follow challenge

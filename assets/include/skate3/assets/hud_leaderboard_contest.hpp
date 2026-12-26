@@ -23,8 +23,9 @@ namespace skate3::assets {
 //  * Menu types (HUD2.eLeaderboardHUDMenuType): 0 IntStringInt, 1 1up, 2 IntString, 3 RankNameScore, 4 RankNameTime,
 //    5 RankNameRoundswon, 6 RankNameFloatscore, 7 Skate, 8 TeamChallenge, 9 RankNameDistance, 10 RankNameFloatDistance,
 //    11 RankName, 12 TeamnumName, 14 undefined. For 1 / 7 the movie shows letters from the integer value.
-// HOST: single player only (no teams, no VOIP). INFERRED: the number grouping of FormatNumber (thousands commas) and the
-// "no variant" text ("#Unknown").
+//  * The value text (8265DFD8): the layouts 6, 9 and 10 a distance with its unit (8265DF38; the contest rounds counted by air or grind length),
+//    4 a time (8265DDF8), the others a whole number.
+// HOST: single player only (no VOIP). INFERRED: the "no variant" text ("#Unknown").
 struct LeaderboardHudModel {
     struct Row {
         int rank = 0;       // 1 = first
@@ -52,6 +53,7 @@ struct LeaderboardHudModel {
     bool teams = false;           // LeaderboardHUDInit's 4th argument (the setup block's isTeams)
     std::array<Team, 2> team;     // [0] the top box (the player's team), [1] the bottom box
     int menu_type = 14;
+    int units = 1; // of a distance: 0 metres, else feet
     bool show_players = true;
     std::string variant; // the round variant's text ("" = none)
     std::string title;   // the challenge's title text
@@ -59,8 +61,8 @@ struct LeaderboardHudModel {
 };
 
 // The value text of a row (Leaderboard_GetLeaderboardDataBlock [2]), and of a team or a table that has the numbers alone.
-std::string leaderboard_hud_value(int menu_type, const LeaderboardHudModel::Row&);
-std::string leaderboard_hud_value(int menu_type, int value, float number);
+std::string leaderboard_hud_value(int menu_type, const LeaderboardHudModel::Row&, int units = 1);
+std::string leaderboard_hud_value(int menu_type, int value, float number, int units = 1);
 
 class LeaderboardHudScreen final : public AptHost {
 public:

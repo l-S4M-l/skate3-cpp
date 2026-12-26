@@ -3,35 +3,23 @@
 #include "skate3/assets/hud_dpo.hpp"
 
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/fe_format.hpp"
 #include "skate3/assets/hud_party.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <stdexcept>
 
 namespace skate3::assets {
-namespace {
-std::string grouped(int value) { // FormatNumber(int, false): INFERRED thousands commas
-    std::string digits = std::to_string(value < 0 ? -static_cast<long long>(value) : static_cast<long long>(value));
-    for (int at = static_cast<int>(digits.size()) - 3; at > 0; at -= 3) digits.insert(static_cast<std::size_t>(at), ",");
-    return (value < 0 ? "-" : "") + digits;
-}
-std::string distance(float metres) { // ID_COMMON_DISTANCE "{0:distance.1}": the port's distance text (feet, one decimal)
-    char text[32];
-    std::snprintf(text, sizeof text, "%.1f ft", static_cast<double>(metres) * 3.0);
-    return text;
-}
-} // namespace
-
-std::pair<std::string, std::string> dpo_hud_texts(const DpoHudBox& box) {
+std::pair<std::string, std::string> dpo_hud_texts(const DpoHudBox& box, int units) {
     const float a = box.first, b = box.second;
     if (a < 0.f) return {};
+    const auto whole = [](float value) { return fe_number(static_cast<int>(value)); }; // FormatNumber
     switch (box.format) {
-    case 1: return {grouped(static_cast<int>(a)), "#" + grouped(static_cast<int>(b)) + " pts"};      // Points: ID_DPO_STR_POINTS
+    case 1: return {whole(a), "#" + whole(b) + " pts"};                                                // Points: ID_DPO_STR_POINTS
     case 2: return {HudHomScoringScreen::time_text(a), "#" + HudHomScoringScreen::time_text(b)};       // Time
-    case 3: return {distance(a), "#" + distance(b)};                                                   // Distance
-    case 4: return {grouped(static_cast<int>(a)), "#" + std::to_string(static_cast<int>(b)) + " Finished"}; // Players: ID_DPO_STR_FINISHED
-    default: return {grouped(static_cast<int>(a)), "#" + grouped(static_cast<int>(b))};               // Ints: ID_COMMON_NUMBER
+    case 3: return {fe_distance(a, units), "#" + fe_distance(b, units)};                               // Distance
+    case 4: return {whole(a), "#" + std::to_string(static_cast<int>(b)) + " Finished"};                // Players: ID_DPO_STR_FINISHED
+    default: return {whole(a), "#" + whole(b)};                                                        // Ints: ID_COMMON_NUMBER
     }
 }
 
@@ -102,7 +90,7 @@ AptValue DpoHudScreen::invoke(const AptValue& object, std::string_view method, s
             std::vector<AptValue> values;
             for (std::size_t i = 0; i < (model_.two ? 2u : 1u); ++i) {
                 const auto& box = model_.boxes[i];
-                const auto texts = dpo_hud_texts(box);
+                const auto texts = dpo_hud_texts(box, model_.units);
                 values.insert(values.end(), {AptValue::of(texts.first), AptValue::of(texts.second), AptValue::of(box.title), AptValue::of(0), AptValue::of(box.highlight)});
             }
             return AptValue::of(AptScript::make_array(std::move(values)));

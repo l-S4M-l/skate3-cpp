@@ -20,7 +20,6 @@ namespace skate3::assets {
 //    DPO_IsUsingTwoDPOs(). The movie stacks itself above the Leaderboard HUD (_global.LeaderboardHUD_Height).
 //    0x8265D420: the second DPO (the component's +840, HUD2.DPOUseSecondDPO) adds the same five values of the second record.
 //  * DPOSetParams formats by eDPOFormat: Ints 0, Points 1 ("{0:points} pts"), Time 2, Distance 3, Players 4 ("{0:d} Finished").
-// shortcut: a distance is always in feet here, hand in the units when a challenge of the game shows one (none of the story does).
 struct DpoHudBox {
     std::string title = "#"; // as DPOSetTitle gave it (a string id or a '#' literal)
     int format = 0;          // eDPOFormat
@@ -33,11 +32,12 @@ struct DpoHudModel {
     std::array<DpoHudBox, 2> boxes;
     bool two = false;        // DPOUseSecondDPO
     int status = 0;          // the first box's eDPOStatus: None 0, Close 1, Failed 2, Success 3, Off 4 (nothing reads the second one's)
+    int units = 1;           // of a distance: 0 metres, else feet
     bool operator==(const DpoHudModel&) const = default;
 };
 
 // The two texts DPOSetParams builds (sub_8266AF68): [0] the numerator (no '#'), [1] the denominator; none before the first call.
-std::pair<std::string, std::string> dpo_hud_texts(const DpoHudBox&);
+std::pair<std::string, std::string> dpo_hud_texts(const DpoHudBox&, int units = 1);
 
 class DpoHudScreen final : public AptHost {
 public:

@@ -14,7 +14,7 @@ std::string timer_hud_text(float seconds) {
     const int total = timer_hud_seconds(seconds);
     const int minutes = total / 60, secs = total % 60;
     char text[32];
-    if (minutes > 0) std::snprintf(text, sizeof text, "%d:%02d", minutes, secs);
+    if (minutes > 0) std::snprintf(text, sizeof text, "%02d:%02d", minutes, secs);
     else std::snprintf(text, sizeof text, "%02d", secs);
     return text;
 }

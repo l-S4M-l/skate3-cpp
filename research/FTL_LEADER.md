@@ -579,8 +579,8 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   slots Continue_Retry, Retry_Quit, ChangeDifficulty -> A Retry, B Quit, X Change Difficulty when lost).
 - RECOVERED timer HUD: movie `hud2/hudtimer` (states 1 show, 2 hide, 3 UpdateTimerHUD from `HUDComponents.Timer_GetData`
   [text, red flag], 4 flash/big, 5 normal); `TimerHUD::UpdateTime` 82663940: red and state 4 below 10.0 s (0x821963E4),
-  state 5 back above. INFERRED: text "M:SS.hh" (GetTimeFromFloat 82663BC0 splits h/m/s/fraction; formatter template at
-  0x82FDE25E).
+  state 5 back above. The text: CAREER_STORY.md section 54, "Times and
+  distances as text".
 - Port: `MissionHost::leader_arrived` / `follow_remaining` / failure edge (`viewer/examples/mission_host.hpp`),
   `assets/src/hud_timer.cpp` (HudTimerScreen), PauseMenuHost `hud_timer_screen`, main.cpp presentation (failed central
   message in red with the fail hook, then the lost end screen; Retry restarts the failed mission). PROVISIONAL: the leader
@@ -707,6 +707,6 @@ first test run had already completed PCU Tour in the real `private/` career save
     `objectives_shared` scripts did not show a distance-failure callback. A later user correction reported that retail
     does fail a follower out of range, and the host guard was restored with a 1 s hold. Current source behavior and its
     evidence limit are recorded in “Current host guard” above; the retail loss rule itself remains unverified.
-  - The distance meter text refreshes at most every 0.5 s (PROVISIONAL).
+  - The distance meter text refreshes on every fifth 60 Hz update (826648D0, RECOVERED 2026-12-26).
   - The leader's air board follows the recorded line board quaternion, and the pop `_A` clip is time-fitted to the
     line's air. This fixes the "dark catch" look on kickflips: `work/ftl-claude-verify-20261103/fix4/sheet.png`.

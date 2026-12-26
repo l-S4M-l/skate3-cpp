@@ -477,14 +477,14 @@ void test_render_resolution() {
     require(assets::apt_screen_edge_offset() == 0.0, "Menus keep the 16:9 layout on 21:9");
     assets::set_apt_screen({1920, 1080});
     require(assets::apt_screen_edge_offset() == 0.0, "Edge offset 0 at any 16:9 size");
-    // TimerHUD text (GetTimeFromFloat 82663BC0 ceil, BuildTimeFormatString 8290EB38: the seconds field is 2 wide).
+    // TimerHUD text (GetTimeFromFloat 82663BC0 ceil, BuildTimeFormatString 8290EB38: every field is 2 wide).
     require(assets::timer_hud_text(20.f) == "20" && assets::timer_hud_text(1.2f) == "02" && assets::timer_hud_text(9.f) == "09",
             "Timer seconds always print 2 digits");
-    require(assets::timer_hud_text(80.f) == "1:20" && assets::timer_hud_text(0.f) == "00", "Timer minutes then 2-digit seconds");
+    require(assets::timer_hud_text(80.f) == "01:20" && assets::timer_hud_text(0.f) == "00", "Timer minutes then 2-digit seconds");
     // hud2/homscoring metric rows: GetLocalizedTime 825AAC08 -> BuildTimeFormatString 8290EB38 with hundredths.
     require(assets::HudHomScoringScreen::time_text(5.75) == "05.75" && assets::HudHomScoringScreen::time_text(0.25) == "00.25",
             "HoM times: 2-digit seconds and hundredths");
-    require(assets::HudHomScoringScreen::time_text(65.5) == "1:05.50" && assets::HudHomScoringScreen::time_text(0.0).empty() &&
+    require(assets::HudHomScoringScreen::time_text(65.5) == "01:05.50" && assets::HudHomScoringScreen::time_text(0.0).empty() &&
             assets::HudHomScoringScreen::time_text(-3.0).empty(), "HoM times: minutes, nothing at zero");
     // The game's texts with numbers in them (LocalizerManager::FormatString 8290C9A0).
     require(assets::fe_format("Score {0:points} HoM Points", {"50000"}) == "Score 50,000 HoM Points" && assets::fe_format("{0:d}ft Drop", {"40"}) == "40ft Drop" &&
@@ -492,6 +492,8 @@ void test_render_resolution() {
     require(assets::fe_format("Stay within {0:distance.1}", {"100"}) == "Stay within 300.0 ft" && assets::fe_format("Do a {0:distance} Grind", {"18"}, 0) == "Do a 18.0 m Grind" &&
             assets::fe_format("Dark Catch for {0:time}", {"1.5"}) == "Dark Catch for 1.5 s" && assets::fe_format("{0:time}", {"1:05.00"}) == "1:05.00" &&
             assets::fe_format("({0:d})", {}) == "()", "Distances and times in the game's texts");
+    require(assets::fe_distance(8.14, 1) == "24.3 ft" && assets::fe_distance(8.14, 0) == "8.1 m" && assets::fe_distance(-1., 0) == "0.0 m" &&
+            assets::fe_distance(1234.5, 1) == "3,703.5 ft", "A distance is rounded in metres before it becomes feet");
     require(assets::fe_number(0.25, 1) == "0.3" && assets::fe_number(0.04, 1) == "0.0" && assets::fe_number(-1234.5) == "-1,235" && assets::fe_number(1234.56, 2) == "1,234.56",
             "Numbers: separators and rounding");
     assets::set_apt_screen(parity_extent);

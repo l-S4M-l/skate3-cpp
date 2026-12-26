@@ -140,6 +140,7 @@ public:
     explicit HudDistanceScreen(std::shared_ptr<const AptMovieContext>);
     ~HudDistanceScreen() override;
     void set_model(HudDistanceModel);
+    AptPlayer* player() const { return player_.get(); }
     void update(double seconds);
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const;
     AptValue global(std::string_view) override;
@@ -154,7 +155,7 @@ private:
     std::string text_;
     bool red_{}, initialized_{};
     double clock_{};
-    double since_refresh_{}; // PROVISIONAL: seconds since the last DistanceMeter text refresh
+    double since_refresh_{}; // seconds since the last DistanceMeter text refresh
 };
 
 // ==== career chain ==== the original hud2/hudtutorial movie: the tutorial callout box a challenge's ShowTutorialCalloutHUD presentation

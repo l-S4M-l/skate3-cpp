@@ -318,7 +318,7 @@ void HudDistanceScreen::set_model(HudDistanceModel model) {
         initialized_ = false;
         return;
     }
-    const auto next_text = fe_format("{0:distance.1}", {std::to_string(*model_.meters)}, model_.units); // (GetDistanceHUDText 825BDFF0)
+    const auto next_text = fe_format("{0:distance.1}", {std::to_string(*model_.meters)}, model_.units); // (826647E8: "%f", ID_COMMON_DISTANCE_PRECISION_ONE)
     // TU3 8266481C–82664840 compares the single-precision ratio against
     // 0x3F19999A at 821EE79C. The host requires a valid positive authored limit.
     constexpr float red_distance_ratio = 0.6f;
@@ -332,10 +332,9 @@ void HudDistanceScreen::set_model(HudDistanceModel model) {
         initialized_ = true;
         return;
     }
-    // PROVISIONAL refresh rate: retail pushes the distance from a native update timer
-    // (FollowTheLeader.StartDistanceUpdates / FollowTheLeaderDistanceUpdateTimer) whose interval is not recovered.
-    // Refreshing on every 0.1 ft change ran far faster than retail (user playtest 2026-11-03).
-    constexpr double refresh_seconds = 0.5;
+    // RECOVERED: the component refreshes on every fifth of its 60 Hz updates (826648D0); in the user's recording of the original
+    // (2026-11-16, 60 fps) the number changes every five pictures.
+    constexpr double refresh_seconds = 5. / 60. - 1e-4;
     if (was_visible && since_refresh_ >= refresh_seconds && (text_ != next_text || red_ != next_red)) {
         since_refresh_ = 0.;
         text_ = next_text;

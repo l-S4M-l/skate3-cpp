@@ -296,7 +296,7 @@ The user's retail Party Play video (Spot Battle, The Ninth Dimension, 2 players)
 - **Timer text.** **R** TimerHUD::UpdateTime 0x82663940 -> GetTimeFromFloat 0x82663BC0: ceil(max(t, 0)) whole seconds, hundredths
   always 0; EA::Localizer BuildTimeFormatString 0x8290EB38 prints a field only when it is non-zero or after a printed field; a
   field's digits are max(its TimeFormatInfo width, the value's digits) and the seconds field is 2 wide. The capture shows "20",
-  "19", ...; the port's earlier "0:11.55" text is gone ("20", "1:20", and "02" under 10 s since 2026-11-15, section 11; the first
+  "19", ...; the port's earlier "0:11.55" text is gone ("20", "01:20", and "02" under 10 s since 2026-11-15, section 11; the first
   version printed "2"). The movie's text
   refresh (SetState 3) is sent only when the whole second changes. This is the shared TimerHUD, so career timers change too.
 - Not matched: the opening fly-through (blue-tinted overview, then the "Spot Battle / The Ninth Dimension" banner), the waiting
@@ -419,9 +419,9 @@ mark the spot once the turn runs.
   own ready screen (spot11 frame 770 v 900), against retail's 0.114 / 0.100 / 0.080 (the video's dark end reads 5-20 % lower;
   the old dark version measured 0.013). **I** who requests the blur for FE state 32 (as before). The port's FE update is 30 Hz
   (11 updates to the floor, 0.37 s); the capture's quicker fade is its frame rate.
-- **Timer digits (R).** BuildTimeFormatString 0x8290EB38: a field is max(TimeFormatInfo width, digits) wide and the seconds are 2:
-  "02" under 10 s (the user), "20", "1:20". `timer_hud_text` prints "%02d" seconds; rendering_tests checks "02", "09", "20",
-  "1:20", "00". **I** the minutes' width 1. In game (timer1, Spot Battle's 20 s TimeLimit): "20" at the turn start, a red "08"
+- **Timer digits (R).** BuildTimeFormatString 0x8290EB38: a field is max(TimeFormatInfo width, digits) wide and every width is 2
+  (ID_COMMON_TIME_FORMAT "hh:mm:ss.ff"): "02" under 10 s (the user), "20", "01:20". rendering_tests checks "02", "09", "20",
+  "01:20", "00". In game (timer1, Spot Battle's 20 s TimeLimit): "20" at the turn start, a red "08"
   at 7.5 s. Not compared: under 10 s the movie's state 4 flash fades the digits out about 0.5 s after each change; the capture's
   only timer stretch (38-41 s) ends at "13" (white, solid).
 - **Waiting player on the floor (R ray, HOST lift).** The live player's teleport to the same TurnBasedWaitingLocation runs TU3's

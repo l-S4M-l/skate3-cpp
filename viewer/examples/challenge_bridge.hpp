@@ -1434,7 +1434,7 @@ public:
         out.type = results_round_.menu_type;
         const bool lengths = out.type == 11;
         const auto points = [&](const ResultsRow& row) { return lengths ? row.number : static_cast<float>(row.score); };
-        const auto score = [&](const ResultsRow& row) { return lengths ? "#" + assets::fe_format("{0:distance.1}", {std::to_string(row.number)}, host_.units()) : results_score(row); };
+        const auto score = [&](const ResultsRow& row) { return lengths ? "#" + assets::fe_distance(row.number, host_.units()) : results_score(row); };
         std::array<std::vector<const ResultsRow*>, 2> members; // the best first (825BCDC8)
         for (std::size_t t = 0; t < 2; ++t) {
             for (const auto& row : t == 0 ? results_round_.rows : results_round_.second) if (row.set) members[t].push_back(&row);
@@ -1500,7 +1500,9 @@ public:
     bool dpo_movie = false;
     std::optional<assets::DpoHudModel> dpo_model() const {
         if (!component_visible(kDpoHud) || dpo_ == assets::DpoHudModel{}) return std::nullopt;
-        return dpo_;
+        auto model = dpo_;
+        model.units = host_.units();
+        return model;
     }
     bool leaderboard_movie = false;
     std::string local_player_name; // the profile name (TU3 PlayersBackEnd name of the local player); empty: "Player"
@@ -1514,6 +1516,7 @@ public:
         if (!component_visible(kLeaderboardHud) || players == 0) return std::nullopt;
         assets::LeaderboardHudModel model;
         model.menu_type = board_type_;
+        model.units = host_.units();
         model.show_players = board_show_players_;
         model.variant = board_variant_; // a string id: the game localizes it
         model.teams = board_teams_ && !teams_.empty();

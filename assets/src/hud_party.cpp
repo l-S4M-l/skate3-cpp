@@ -85,10 +85,9 @@ void HudHomScoringScreen::set(Data d, News news) {
     news_ = {};
 }
 // BuildTimeFormatString 0x8290EB38 as GetLocalizedTime 0x825AAC08 calls it (R): the seconds (clamped at 0) split into hours, minutes,
-// seconds and hundredths (the fraction x 100, truncated); a field prints when it is non-zero or after a printed field, at max(its
-// width, its digits) when it leads and at 2 after a printed field; the hundredths follow the seconds (without hours) after their
-// separator. INFERRED (the TimeFormatInfo bytes were not read; hud_timer.hpp's choices): ':' between fields, the minutes' (and hours')
-// width 1, the seconds' 2, '.' and 2 digits for the hundredths.
+// seconds and hundredths (the fraction x 100, truncated); a field prints when it is non-zero or after a printed field; the hundredths
+// follow the seconds (without hours). (R) The widths and separators are ID_COMMON_TIME_FORMAT "hh:mm:ss.ff" (SetupTimeFormat 8290E800
+// counts the letters of each field, 8290E8F0): two digits each, 65.5 s is "01:05.50".
 std::string HudHomScoringScreen::time_text(double seconds) {
     const double t = seconds < 0.0 ? 0.0 : seconds;
     const int hours = static_cast<int>(static_cast<float>(t) * 0.00027777778f);
@@ -97,15 +96,15 @@ std::string HudHomScoringScreen::time_text(double seconds) {
     const int hundredths = static_cast<int>((static_cast<float>(t) - static_cast<float>(static_cast<int>(t))) * 100.f);
     std::string out;
     bool printed = false;
-    const auto field = [&](int value, int lead_width) {
+    const auto field = [&](int value) {
         char b[16];
-        std::snprintf(b, sizeof b, "%0*d", printed ? 2 : lead_width, value);
+        std::snprintf(b, sizeof b, "%02d", value);
         out += b;
         printed = true;
     };
-    if (hours != 0) { field(hours, 1); out += ':'; }
-    if (minutes != 0 || printed) { field(minutes, 1); out += ':'; }
-    if (secs != 0 || hundredths != 0 || printed) field(secs, 2);
+    if (hours != 0) { field(hours); out += ':'; }
+    if (minutes != 0 || printed) { field(minutes); out += ':'; }
+    if (secs != 0 || hundredths != 0 || printed) field(secs);
     if (hours == 0 && (hundredths != 0 || printed)) { char b[8]; std::snprintf(b, sizeof b, ".%02d", hundredths); out += b; }
     return out;
 }

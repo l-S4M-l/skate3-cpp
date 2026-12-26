@@ -333,7 +333,7 @@ poster: the edge latch syncs on the Continue tick.
 8.3 Fail rules:
 - The FTL out-of-range loss is PROVISIONAL: beyond FTLMaxFollowDistance for 1 s, paused during a wipeout.
 - The 10 s FTLEndVolume timer is RECOVERED.
-- The distance meter text refreshes every 0.5 s (PROVISIONAL).
+- The distance meter text refreshes on every fifth 60 Hz update (826648D0, RECOVERED 2026-12-26).
 8.4 Leader animation (INFERRED): the leader is rooted in the line's recorded skater quaternion. Its board follows the
 recorded board quaternion with a riding rest offset, and the pop `_A` clip is time-fitted to the line's air time.
 This fixed the fold-over, the dark catch and boards on edge. Known gaps: body upright on banks; grind and slide leaf

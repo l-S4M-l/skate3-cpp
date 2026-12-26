@@ -68,6 +68,8 @@ void test_stats(const StatsDefinitions& definitions) {
           stats.data().time_moving[7] == definitions.movement_tick_seconds,
           "DMO timer did not write the correct type and total");
     check(stats.format(false, 1, 1) == "1", "objects moved did not count the type");
+    check(stats.format(false, 7, 1) == "378.0 ft" && stats.format(false, 7, 0) == "126.0 m" && stats.format(false, 43, 1) == "01.00 s" &&
+          stats.format(false, 36, 1) == "0.0 s", "a statistic's distance or time reads differently");
     check(stats.collect(profile), "changed stats did not collect");
     const auto saved = decode_save_stats(*profile.leaf(save_tag::stats_group, kSaveStatsTag));
     check(saved.statistics.size() == 65 && saved.statistics[7] == 126.f && saved.statistics[43] == 1.f, "short save upgrade lost counters");

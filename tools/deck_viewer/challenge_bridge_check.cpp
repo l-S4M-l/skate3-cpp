@@ -411,7 +411,7 @@ int main(int argc, char** argv) try {
             if (!same) std::cout << challenge << " lists other goals\n";
             return same;
         };
-        const bool race = lists("race_dwtn_02", {"Win the Race"}, {"Win The Race In Under 1:05.00"}), spot = lists("ots_univ_01", {"Beat a score of 700"}, {"Beat a score of 1,000"}),
+        const bool race = lists("race_dwtn_02", {"Win the Race"}, {"Win The Race In Under 01:05.00"}), spot = lists("ots_univ_01", {"Beat a score of 700"}, {"Beat a score of 1,000"}),
                    hides = lists("film_dwtn_03", {"Manual each table"}, {"Manual Then Unique Flip Off Each Table"}), follow = lists("ftl_univ_02", {"Stay within 300.0 ft"}, {}),
                    smack = lists("hom_indu_06", {"Bail into 5 smackable objects"}, {"Bail into 8 smackable objects"}), lesson_goals = lists("tut_sksc_01", {}, {});
         const bool goals = race && spot && hides && follow && smack && lesson_goals;

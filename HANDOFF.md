@@ -1969,7 +1969,7 @@ PARTY PLAY vs RETAIL CAPTURE (2026-11-14, same session, branch `party-play`; the
   (`set_party_fade`). Lab default 20 min (4-player Spot Battles now run ~16); all 72 placed challenges finish with 2 / 3 / 4.
 - AI.PinAI / UnpinAI -> neutral pad (main.cpp control_tick); RepositionAI's 6th argument switches the shown player at the
   teleport; ready screen: dark FE blur (FeBlur dark), rebuilt per open (it read "Player 1" every turn), in-game HUD hidden.
-- TimerHUD text is TU3's whole seconds ("20", "1:20"; shared with career timers).
+- TimerHUD text is TU3's whole seconds ("20", "01:20"; shared with career timers).
 - Hidden runs with `--validation`, 0 messages; `SKATE3_PARTY_TRACE=1` also prints the setup lists in menu order.
 - Not done: fly-through presentations / event banner, the waiting player's ghost, spot chevrons.
 

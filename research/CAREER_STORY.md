@@ -1972,6 +1972,13 @@ Below 10 s it is red and every new second flashes and ticks (82663AB0: fe `timer
 round, a 1-Up's run, an Own the Lot game, the Hall of Meats with a time limit, the last 30 s of a heat, the last 10 s of a Follow the Leader, "Deactivating
 Spot in". (The user's retail clip of ftl_univ_03, 2026-11-16: "10", then "09", big and red, each fading.)
 
+**Times and distances as text** (RECOVERED). Every time goes through `BuildTimeFormatString` 8290EB38 with the widths of ID_COMMON_TIME_FORMAT "hh:mm:ss.ff"
+(8290E800 counts the letters): two digits a field, a leading field that is 0 is left out: "09.58", "01:05.50", on the clock "01:20". (Until 2026-12-26 the port
+wrote "1:05.50".) Every distance is ID_COMMON_DISTANCE in the player's units, printed as "%.1f" metres before it becomes feet (`fe_distance`): the results, the
+standings box of a contest round counted by air or grind length (RankNameFloatscore, 8265DF38), the score box of a lot game counted in metres (only
+otl_indu_03_tag_01 "Can you Cope?", 70 m) and the statistics. The follow challenge's meter alone keeps the full number ("%f", 826647E8) and shows a new one on
+every fifth update, 12 times a second (826648D0; the user's recording of the original, 2026-11-16, changes every five of its 60 pictures a second).
+
 **The 3-2-1-GO** (component 4, `HUD2.StartCountdown(name, timer)` 82850468; movie `hud2/hudcountdown`; 82664AB0, 82664990). The same whole seconds; each new one
 is a ShowCountdown with its sound, 0 = GO, and after that the timer is not followed any more. A countdown that starts at 0 shows nothing (PrefilmTime 0:
 films, photos, lessons, Follow the Leader; the same clip shows none). 3 s: contests, 1-Ups, story Hall of Meats, Own the Lot; 1 s: the anywhere films

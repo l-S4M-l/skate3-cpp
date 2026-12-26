@@ -2,8 +2,10 @@
 #pragma once
 // EA::Localizer::LocalizerManager::FormatString 8290C8A8 / 8290C9A0 for the game's texts with numbers in them ("Score {0:points} HoM
 // Points", "Stay within {0:distance.1}", "{0:s}, your turn!"): "{N}" or "{N:type.P}" is replaced by argument N, P = digits after the point.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <string_view>
@@ -66,6 +68,14 @@ inline std::string fe_format(std::string_view text, const std::vector<std::strin
         out += text[i];
     }
     return out;
+}
+
+// A distance on the score boxes, in the standings, the results and the statistics (8266AF68, 8265DF38, 826635F8, 825BCC10, 8296E218):
+// "%.1f" metres first, then ID_COMMON_DISTANCE "{0:distance.1}", so in feet it goes up in steps of 0.3.
+inline std::string fe_distance(double metres, int units) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f", (std::max)(0.0, metres));
+    return fe_format("{0:distance.1}", {text}, units);
 }
 
 // UTF-16 (the localization tables) to UTF-8.
