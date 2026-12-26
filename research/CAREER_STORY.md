@@ -429,9 +429,11 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   sign-up and no map row. The port now does this (`Mission::spot_trigger_volume_id`, `RetailCareer::discovery_allowed /
   discovered / discover`, `MissionHost::career_available`). HOST gap: TU3 saves the map; here "allowed" is also derived from
   `photo_anyw_11` being completed, a completed spot counts as discovered, the rest lives for the session.
-* The popups a progression graph waits on (`Popup.ShowYesNoPopup`, `Notifications101.Show101`) are shown on the game's popup
-  (popup/sk8popup) when a player is there; a hidden run answers them at once (No / closed). The Skate 101 note on that popup
-  is a HOST stand-in for FE state 30.
+* What a progression graph waits on is shown when a player is there; a hidden run answers it at once (No / closed). `Popup.ShowYesNoPopup` is
+  the game's popup (popup/sk8popup). `Notifications101.Show101(title, description)`, asked by the action after each of eleven Skate School lessons,
+  is FE state 30 (`FrontEndState_Challenge101`, screen 37 `tutorials/skate101`: Coach Frank beside the text; the movie never asks for the title):
+  its own sound `skate_101_screen` at 825EC698, A = `cMsgHUDComplete` at 825EC6E8, nothing else closes it. (Until 2026-12-26 the port showed the note on
+  sk8popup, and the pause menu came up after every question or note asked in play: a popup over the world goes back to the world now.)
 * Save and reload of the whole career (hidden runs `save2`: `--career-complete all` on a new profile, then a second start on
   the same scratch profile): 321 completed challenges, 165 unlocks, 5 team members, the brand tiers, the rewards still to
   show and 24 discovered spots are written to SKATER.P / the career file and load back. The Own the Spot discovery map is
@@ -439,8 +441,7 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
 
 ## 17. The story's popups and the teammate screen in the game (2026-11-14 night)
 
-* Seen in the game (hidden run `popup1`, `--career-popups on`): the Skate 101 note of `tut_sksc_01` on the game's popup with
-  the game's text; the progression graph waits until it is closed, then shows the next one.
+* The progression graph waits until a note is closed, then shows the next one (hidden run `popup1`, `--career-popups on`; the note was still on sk8popup).
 * FE state 66 (`screens/unlock/unlock_teammate`, "New Teammate!"): shown after the milestone pages when the story signed a
   teammate (the RewardTracker's teammate counter). Natives: `TeamManagement.GetTeamData / Unlock_GetTeammateToEdit /
   GetIsUnlockScreenInTransition`, a global `GetPlatform`. Movie states: 1 (set up, intro), 0 (sign team member), 10 (photo).

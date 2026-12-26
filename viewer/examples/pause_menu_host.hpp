@@ -632,8 +632,11 @@ public:
             if(!park_popup_){if(chosen)chosen(default_option);return;}
             park_popup_->title_id=title;park_popup_->description_id=description;park_popup_->options=options;park_popup_->default_option=default_option;
             park_popup_->cancelable=wait.cancelable;
-            park_popup_->chosen=[this,chosen](int i){park_popup_elapsed_=nullptr;if(chosen)deferred_.push_back([chosen,i]{chosen(i);});};
-            park_popup_->cancelled=[this,cancelled=wait.cancelled]{park_popup_elapsed_=nullptr;if(cancelled)deferred_.push_back(cancelled);};
+            // Asked in play (no screen up): play goes on after it, no pause menu (TU3: a popup over the world pops back to the world).
+            const bool from_play=pause_fe->closed()||(park_popup_from_play_&&pause_fe->current_screen()==park_popup_.get()); // (or in such a one's place)
+            park_popup_from_play_=from_play;
+            park_popup_->chosen=[this,chosen,from_play](int i){if(from_play)pause_fe->pop_to_world();park_popup_elapsed_=nullptr;if(chosen)deferred_.push_back([chosen,i]{chosen(i);});};
+            park_popup_->cancelled=[this,cancelled=wait.cancelled,from_play]{if(from_play)pause_fe->pop_to_world();park_popup_elapsed_=nullptr;if(cancelled)deferred_.push_back(cancelled);};
             park_popup_wait_ms_=wait.after_ms;park_popup_elapsed_=wait.elapsed;
             // ==== skate.Park editor ==== over the TU3 editor (FE state 53 / 55, or its quick menu) the popup is an overlay: the
             // editor's movie stays under it and is the current screen again after the choice, with no pause menu in between (TU3:
@@ -644,6 +647,16 @@ public:
             else if(!((park_editor_on_top()||park_editor_under_overlay()||team_page_on_top()||(park_setup_&&pause_fe->current_screen()==park_setup_.get()))&&pause_fe->push_overlay("ParkPopup")))
                 pause_fe->open_screen("ParkPopup");
             std::cout<<"PARK_POPUP "<<description<<(wait.cancelable?" (B cancels)":"")<<'\n';
+        });
+    }
+    // ==== career story ==== the note after a Skate School lesson; `closed` runs once A has taken it away, and play goes on.
+    void show_challenge_101(std::string description,std::function<void()> closed){
+        deferred_.push_back([this,description=std::move(description),closed=std::move(closed)]{
+            if(!challenge_101_){closed();return;}
+            challenge_101_->description_id=description;
+            challenge_101_->closed=[this,closed]{pause_fe->pop_to_world();deferred_.push_back(closed);};
+            pause_fe->open_screen("Challenge101");
+            std::cout<<"CHALLENGE_101 "<<description<<'\n';
         });
     }
     // ==== Party Play ==== a "#Party Play" crossbar row's confirmation (RECOVERED, research/PARTY_PLAY.md section 13): Exit Party Play
@@ -2319,6 +2332,8 @@ private:
                 };
             }catch(const std::exception& e){std::cerr<<"FE screen Popup unavailable: "<<e.what()<<'\n';}
         }
+        if(const auto context=load_movie("source/screens/tutorials/skate101"))try{challenge_101_=std::make_unique<assets::Challenge101Screen>(context);configure_screen(*challenge_101_);} // ==== career story ==== FE state 30
+            catch(const std::exception& e){std::cerr<<"FE screen Challenge101 unavailable: "<<e.what()<<'\n';}
         // SinglePlayer > Party Play (FE state 31, partyplay/partyplay from the DLC data). A on a location: TU3 starts that challenge
         // as GM_PartyPlay; the host reloads at the challenge's start locator and the deck viewer runs its rounds (party_play_host.hpp).
         if(const auto context=load_movie("source/screens/partyplay/partyplay_start")){ // ==== Party Play ==== FE state 32 (PartyPlayPress_Start)
@@ -2495,6 +2510,7 @@ private:
         if(my_parks_)pause_fe->add_screen("CommonBrowser",my_parks_.get()); // skate.Park > My Parks, skate.Reel > My Replays / My Photos (state 59)
         if(save_park_)pause_fe->add_screen("SavePark",save_park_.get());   // Create > Save Park (park modes)
         if(park_popup_)pause_fe->add_screen("ParkPopup",park_popup_.get()); // the park flows' option popups
+        if(challenge_101_)pause_fe->add_screen("Challenge101",challenge_101_.get());
         if(quick_menu_)pause_fe->add_screen("ObjectQuickMenu",quick_menu_.get()); // the park editor's quick menu (state 54)
         if(object_dropper_)pause_fe->add_screen("ObjectDropper",object_dropper_.get());
         if(create_skater_){
@@ -2799,6 +2815,7 @@ private:
     int teammate_index_=1;bool teammate_named_=false,teammate_row_ran_=false;std::optional<std::string> teammate_name_; // ==== career story ==== the New Teammate screen's typed name
     std::unique_ptr<assets::TextEntryPopup> name_entry_;  // ==== text entry ==== the team / teammate name, TeamManagementScreen::name_popup
     std::unique_ptr<assets::ChoicePopup> park_popup_;     // ==== skate.Park ==== the TU3 option popups of the park flows
+    std::unique_ptr<assets::Challenge101Screen> challenge_101_; // ==== career story ==== the note after a Skate School lesson
     std::unique_ptr<assets::ChoicePopup> end_popup_;      // ==== Party Play ==== 0xD5 / 0xD9 over the end options (open_end_popup)
     std::optional<bool> end_popup_answer_;
     std::unique_ptr<assets::ObjectQuickMenuScreen> quick_menu_; // ==== skate.Park editor ==== FE state 54 (objectdropper/objectquickmenu)
@@ -2806,6 +2823,7 @@ private:
     bool lt_down=false,rt_down=false;                     // the triggers as the editor last saw them (LT 10 / 54, RT 7 / 51)
     std::vector<std::function<void()>> deferred_;         // run at the next frame (a popup chained from another popup's choice)
     int park_popups_queued_=0;                            // show_park_popup calls whose popup has not opened yet (open_object_dropper waits)
+    bool park_popup_from_play_=false;                     // the popup up was asked in play: its close goes back to play
     double park_popup_wait_ms_=-1.0;                      // PopupWait::after_ms left while the popup is shown
     std::function<void()> park_popup_elapsed_;            // PopupWait::elapsed (cleared when the popup is chosen / cancelled)
     std::unique_ptr<assets::ImportSkaterScreen> import_skater_;

@@ -14157,12 +14157,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(retail_career&&mission_host&&mission_host->retail_career()){ // ==== career story ==== the progression graphs; what they unlocked goes into the save's UNLOCKABLES
                     retail_career->update();
                     // ==== career story ==== a popup a progression graph waits on, on the game's own popup (popup/sk8popup): yes / no
-                    // (Popup.ShowYesNoPopup: No is the default selection) or the Skate 101 note (Notifications101.Show101; HOST: the
-                    // same popup with Continue stands in for FE state 30)
+                    // (Popup.ShowYesNoPopup: No is the default selection), or the note after a Skate School lesson (Notifications101.Show101)
                     if(menu)if(const auto popup=retail_career->take_popup()){
-                        const bool yes_no=popup->yes_no;
-                        menu->show_park_popup(popup->description,yes_no?std::vector<std::string>{"ID_COMMON_NO","ID_COMMON_YES"}:std::vector<std::string>{"ID_COMMON_CONTINUE"},0,
-                            [yes_no](int choice){if(retail_career)retail_career->popup_closed(yes_no,choice==1);},popup->title.empty()?std::string("ID_COMMON_WARNING_TITLE"):popup->title);}
+                        if(popup->yes_no)menu->show_park_popup(popup->description,{"ID_COMMON_NO","ID_COMMON_YES"},0,
+                            [](int choice){if(retail_career)retail_career->popup_closed(true,choice==1);},popup->title.empty()?std::string("ID_COMMON_WARNING_TITLE"):popup->title);
+                        else menu->show_challenge_101(popup->description,[]{if(retail_career)retail_career->popup_closed(false,false);});}
                     if(retail_career->take_spot_found()&&menu&&menu->hud_central_screen()){ // 8255BC28: the green banner, lower while the sign-up prompt is up
                         menu->hud_central_screen()->show({"ID_EVENT_SPOT_FOUND",2,"kAUDIOHOOK_DEFAULT",menu->mission_entry_model().view==assets::MissionEntryModel::View::nearby?100.f:0.f},false);
                         central_hide_at=hud_clock+3.0;}

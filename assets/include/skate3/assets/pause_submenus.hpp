@@ -456,6 +456,7 @@ struct PopupWait {
 // Game.OnMenuHilight(menu, row); the host keeps that index (stepped and clamped first, INFERRED, for a picker that reports
 // nothing) and reports A as chosen(index), B (when cancelable) as cancelled(). A popup
 // without options (0x26 ID_ONLINE_SIGNING_IN) has nothing for A to choose (INFERRED: the movie offers no button).
+// HOST (user rule, 2026-12-01): a question takes its answer from the frame it opens, so the movie's intro is over at once.
 class ChoicePopup final : public RetailScreen {
 public:
     explicit ChoicePopup(std::shared_ptr<const AptMovieContext>);
@@ -465,12 +466,28 @@ public:
     int default_option = 0;
     std::function<void(int)> chosen;
     std::function<void()> cancelled;
+    void update(double seconds) override;
 protected:
     void on_open() override;
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
     int index_ = 0;
+    int pending_moves_ = 0; // up / down taken before the movie's picker is up, replayed to it then
+    bool shown_ = false;    // the first update ran the intro
+};
+
+// Coach Frank's note after a Skate School lesson (Notifications101.Show101 827D0040 -> FE state 30 FrontEndState_Challenge101, OnEnter 825EC698,
+// ReceiveInput 825EC6E8; screen 37 tutorials/skate101): Frank beside the lesson's text, without its title; A goes on, B does nothing.
+class Challenge101Screen final : public RetailScreen {
+public:
+    explicit Challenge101Screen(std::shared_ptr<const AptMovieContext>);
+    std::string description_id;
+    std::function<void()> closed;
+protected:
+    void on_open() override;
+    bool on_input(FeInput) override;
+    std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 };
 
 class TextEntryPopup final : public RetailScreen {

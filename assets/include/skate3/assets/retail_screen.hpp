@@ -47,6 +47,7 @@ public:
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const override;
     bool is_open() const override { return open_; }
     bool ready() const { return open_ && !closing_ && (intro_complete_ || !waits_for_intro_); }
+    bool closing() const { return open_ && closing_; }
 
     AptValue global(std::string_view) override;
     AptValue invoke(const AptValue&, std::string_view, std::span<const AptValue>) override;
@@ -96,6 +97,7 @@ protected:
     std::uint32_t key_of(FeInput) const;
     static AptValue array(std::vector<AptValue>);
     static AptValue text(std::u16string_view);
+    bool intro_complete() const { return intro_complete_; } // the movie has called ScreenManager.IntroComplete since it opened
     bool waits_for_intro_ = true; // movies that never call IntroComplete set this false
     // Load the movie afresh on every open (ScreenManager.OpenScreen loadClip / DestroyScreen unloadClip) instead of keeping
     // the first one: for movies whose constructor reads native state once (replay_help's mMode = GetHelpMode()).

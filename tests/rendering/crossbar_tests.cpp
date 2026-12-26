@@ -512,6 +512,56 @@ void test_locked_lot() {
     require(started == std::vector<std::string>{"a"} && refused == 1, "A travels to the open lot only");
 }
 
+// What the story shows or asks in play: the note after a Skate School lesson, and a question that takes its answer at once.
+void test_story_popups() {
+    const auto authored = std::filesystem::path(SKATE3_RETAIL_UI_DIR) / "authored";
+    if (!std::filesystem::exists(authored / "source/screens/tutorials/skate101.apt")) {
+        std::cout << "SKIP story popups (extracted front end not present)\n";
+        return;
+    }
+    std::vector<SkateTexture> textures;
+    std::map<std::string, AptFontBinding> fonts;
+    std::map<std::string, std::shared_ptr<AptMovieContext>> cache;
+    const auto run = [](RetailScreen& screen) { for (int i = 0; i < 60; ++i) screen.update(1. / 60.); };
+
+    Challenge101Screen note(movie(authored, "source/screens/tutorials/skate101", textures, fonts, nullptr, cache));
+    int closed = 0;
+    note.closed = [&] { ++closed; };
+    for (const char* lesson : {"#Riding", "#Ollies"}) {
+        note.description_id = lesson;
+        note.open();
+        run(note);
+        const auto* words = note.player()->root().find("mContainer.mContent.bodyText");
+        const std::string_view wanted = std::string_view(lesson).substr(1);
+        require(words && words->text() == std::u16string(wanted.begin(), wanted.end()), "the note of this lesson");
+        require(!note.input(FeInput::back), "B leaves the note up");
+        require(note.input(FeInput::select), "A goes on");
+        note.close();
+        run(note);
+        require(!note.is_open(), "the note is gone");
+    }
+    require(closed == 2 && note.missing().empty(), "each note is answered once");
+
+    ChoicePopup question(movie(authored, "source/screens/popup/sk8popup", textures, fonts, nullptr, cache));
+    question.keys.codes = {{"AptUp", 14}, {"AptDown", 15}, {"AptNext", 302}, {"AptPrevious", 303}};
+    question.options = {"ID_COMMON_NO", "ID_COMMON_YES"};
+    std::vector<int> answers;
+    question.chosen = [&](int option) { answers.push_back(option); };
+    for (const bool at_once : {true, false}) {
+        question.open();
+        require(!question.input(FeInput::down), "a move on the first frame");
+        if (!at_once) run(question);
+        require(question.input(FeInput::select), "A answers");
+        question.close();
+        run(question);
+    }
+    question.open();
+    run(question);
+    question.input(FeInput::down);
+    question.input(FeInput::up);
+    require(question.input(FeInput::select) && answers == std::vector<int>{1, 1, 0}, "Yes from the first frame, still Yes once the picker is up, and back to No");
+}
+
 // The boxes and messages a challenge's graph puts up, in the game's own movies.
 void test_challenge_hud() {
     const std::filesystem::path ui = SKATE3_RETAIL_UI_DIR;
@@ -888,6 +938,7 @@ unsigned run_crossbar_tests() {
     test_challenge_map_flow();
     test_cutscene_overlays();
     test_locked_lot();
+    test_story_popups();
     test_challenge_hud();
     return checks;
 }
