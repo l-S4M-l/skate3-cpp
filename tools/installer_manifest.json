@@ -420,6 +420,12 @@
           "verification": "skate3_trick_guide_tests <data>; skate3_spch_check <data> --reactions; skate3_challenge_bridge_check <data> --props prints 'SCENES of every challenge: ok'"
         },
         {
+          "path": "data/fe/subtitles/subtitles.big",
+          "status": "retail-direct",
+          "used_by": "Game Settings > Subtitles: the words of each cutscene and film with their times (texts: the language's strings). viewer/examples/pause_menu_host.hpp, assets/src/subtitles.cpp. research/CAREER_STORY.md section 72",
+          "verification": "skate3_spch_check <data> --reactions; ctest asset_loading (the box and its pages)"
+        },
+        {
           "path": "data/big/scene.big",
           "status": "retail-direct",
           "used_by": "Replay Editor camera shake takes: data/scene/ICELite.bin context 1000, read by replay::load_shake_takes (assets/src/replay_editor.cpp); tools/replay/export_shake.py is a research cross-check only"

@@ -234,6 +234,7 @@ AptValue RetailScreen::invoke(const AptValue& object, std::string_view method, s
     }
     if (name == "Audio") { // Sk8::FE::AudioCmdTranslator::sMethod_PlaySound 825A2BC8 -> GlobalFEPlaySound: the host's dispatch
         if (method == "PlaySound" && !args.empty()) play_sound(args[0].to_string());
+        if (method == "HasSubtitles") return AptValue::of(has_subtitles && has_subtitles());
         return {};
     }
     if (name == "LetterBox") return {}; // letterbox bars are not routed here

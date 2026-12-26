@@ -294,7 +294,7 @@ Audit (Sonnet read of the code, spot-checked by grep; side-session notes bugfix-
 | Camera angle | wired (section 7) |
 | Offboard Y / X axis | wired (this section) |
 | Play Mode (difficulty) | wired: changing it reloads the district with that physics mode; since 2026-12-23 the game also starts in the saved one (--physics-mode wins; a profile without settings plays Easy) |
-| Subtitles | not wired: no subtitle display exists |
+| Subtitles | wired since 2026-12-26: cutscenes, films and recorded lines (CAREER_STORY.md 72) |
 | Mini-map | wired (2026-12-25): the round minimap in Free Play; the career always has it, Party Play never (CAREER_STORY.md 62) |
 | Cam-man toggle | not wired (TU3 reader 82801990, a HUD rule for replay / filming; not traced) |
 | Vibration | not wired: the port sends no rumble at all |

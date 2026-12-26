@@ -2567,3 +2567,24 @@ Port: `viewer/src/story_mix.hpp` (`nis_kind`, `story_inputs`), `spch_speech::Voi
 (log line STORY_MIX). Tests: ctest `challenge_music` (the real mixer file), `challenge_voice_lines` (the factors), the VOICES row of `challenge_bridge_check --props`.
 HOST: a pro's line is always a voice-over (TU3 lets some of them, 901 and 1201 to 1231 among them, come from where the skater is, and drops them when nobody of that name is there). Not
 ported: the announcers' echo (output 5 of their object is the send to the reverb), the inputs of the replay editor.
+
+## 72. Subtitles (2026-12-26, story audit)
+
+Game Settings > Subtitles could be switched on, and nothing came of it. In Italian, Spanish and Dutch, which have no voices of their own, the game switches it on by itself.
+
+RECOVERED. The box is `source/screens/main/subtitle` (a dark band and one centred text, up to three lines), which the root movie keeps over every page and under the popups;
+`Subtitle.RefreshSubtitle` asks `Game.GetMovieSubtitleString` (825A55D8). The front end's side is FrontEndManager +320, two sources through `cMsgSetSubtitle`:
+
+* **A cutscene's or a film's own list**: `data/fe/subtitles/subtitles.big`, `SubTitles_English/<the scene's or film's name>.sub` for 186 of them (67 of the story's scenes, all six films).
+  Rows of 8 bytes, little endian: u16 tenths of a second, u16 -, u32 the text's hash (the localizer's: `SUBTITLE_NIS_...`; the hash of "NULL": the words go), the last row 0xFFFF
+  (SubTitler 8263E268, Load 8263E368, Update 8263E6B0). While a scene or film is on, words stay until the next row; its beginning and its end clear the box (825EFE38, 825EFEE4, 825E0790,
+  825E0AB8).
+* **A recording that begins to speak** (nis.big, in a scene or by a challenge's script): the text `SPEECH_SCRIPTED_<its name without .snr, in capitals>` (82481FE8, 824A5490, 824A6728). 807 of them have
+  one, Coach Frank most of all. It may hold pages: `[3000]for three seconds[5000]and for five`; without marks it stays 45 ms a character and one second more (825E0F60). When a script's
+  line is over its words go at once (824A54D0). The sentences of the speech projects (announcers, camera man, street voices) have no texts.
+
+With the option on the pros' name cards and the film's "Skip" prompt move up (`Audio.HasSubtitles` 825A2D78).
+
+Port: `assets::SubtitleScreen`, `PauseMenuHost::follow_subtitles` / `say_subtitle`. HOST: in French and German TU3 shows the words of three films (attract, intro, Coach Frank's) with the
+option off as well (`fe_movie` 2914BCA40BC7DE58), because it has not dubbed them; the port has English voices only and leaves that to the option. Leftovers, not read: the Danny Way pack's
+three lists hold lesson 1's words.

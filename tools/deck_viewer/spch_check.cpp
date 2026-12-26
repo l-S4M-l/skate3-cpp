@@ -9,6 +9,7 @@
 #include "spch_speech.hpp"
 
 #include "skate3/assets/challenge_db.hpp"
+#include "skate3/assets/trick_guide.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -94,6 +95,15 @@ int check_reactions(const std::filesystem::path& data) {
         const auto clip = recordings.decode(99, track);
         expect(clip && clip->channels == channels && clip->peak > .01f, "the sound track " + std::to_string(track) + " does not play");
         if (clip) std::printf("  sound track %s: %u channels, %.1f s, peak %.2f\n", clip->name.c_str(), clip->channels, clip->frames() / static_cast<double>(clip->rate), clip->peak);
+    }
+    // the subtitles: every scene's list names its texts by their hash
+    {
+        const skate3::assets::BigArchive lists(std::filesystem::path(data) / "fe" / "subtitles" / "subtitles.big");
+        const auto* cardiel = lists.find("02_prochallenge_cardiel.sub");
+        const auto rows = cardiel ? lists.read(*cardiel) : std::vector<std::uint8_t>{};
+        const auto text = skate3::assets::trick_guide::scene_hash("SUBTITLE_NIS_99_6328_PRO-PHIL-NIS_1_10");
+        expect(lists.entries().size() == 186 && rows.size() == 56 && rows[0] == 43 && rows[1] == 0 && (std::uint32_t(rows[4]) | std::uint32_t(rows[5]) << 8 | std::uint32_t(rows[6]) << 16 | std::uint32_t(rows[7]) << 24) == text,
+               "the first words of John Cardiel's scene, after 4.3 s");
     }
     // how loud each voice is to be
     const spch_speech::VoiceLevels levels(*db);

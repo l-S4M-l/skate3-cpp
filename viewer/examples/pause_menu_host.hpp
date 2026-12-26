@@ -25,6 +25,7 @@
 #include "skate3/assets/hud_countdown.hpp"
 #include "skate3/assets/hud_spotfound.hpp"
 #include "skate3/assets/nis_overlay.hpp"
+#include "skate3/assets/subtitles.hpp"
 #include "skate3/assets/hud_leaderboard.hpp"
 #include "skate3/assets/hud_abd.hpp"
 #include "skate3/assets/hud_party.hpp"
@@ -766,6 +767,12 @@ public:
     // grade of the game's picture (827F6150): it stands under everything 2D, and a cutscene's own grade takes its place (827F3D20).
     void set_challenge_effects(float black,float grain,bool no_hud){challenge_fade_=black;challenge_grain_=grain;challenge_no_hud_=no_hud;}
     bool cutscene()const{return cutscene_;}
+    // ==== subtitles ==== the cutscene or film on show and how far it is ("" none); the name of a recording that begins to speak ("" it is over)
+    void follow_subtitles(std::string_view scene,double seconds){if(subtitles_)subtitles_->follow(scene,seconds);}
+    void say_subtitle(std::string recording){
+        for(char& c:recording)c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        const auto text=recording.empty()||!pause_localization?std::nullopt:pause_localization->find("SPEECH_SCRIPTED_"+recording); // 82481FE8
+        if(subtitles_&&(recording.empty()||text))subtitles_->say(text?assets::fe_utf8(*text):std::string());}
     // What the running scene has on screen (assets/nis_overlay.hpp; 0: nothing). The old one closes as the new one opens.
     void set_nis_overlay(int id,const std::string& title={},const std::array<std::string,2>& teams={}){
         if(id==nis_overlay_)return;
@@ -776,7 +783,7 @@ public:
         if(auto* old=screen(nis_overlay_))old->close();
         nis_overlay_=id;
         if(hud_spotfound_&&assets::nis_overlay_spot_found(id))hud_spotfound_->show(title,false);
-        if(auto* opened=screen(id)){opened->state=assets::nis_overlay(id)->state;opened->subtitles=settings_.subtitles;opened->teams=teams;opened->open();}
+        if(auto* opened=screen(id)){opened->state=assets::nis_overlay(id)->state;opened->teams=teams;opened->open();}
     }
     std::optional<std::uint32_t> photo_backdrop_slot()const{return photo_backdrop_slot_;} // ==== skater photo ==== same size
     // ==== pause submenus ==== the profile settings block (Game Settings, Music Player, On Screen Help); main.cpp carries it
@@ -1506,6 +1513,7 @@ public:
         // "Select the ramp" with the button glyphs while the dropper's own legend is hidden; user play 2026-11-25)
         if(hud_tutorial_&&building&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);}
         if(chyron&&!loading_outro){chyron->update(dt);chyron->render(pause_vertices,pause_batches);} // ==== music ==== now playing, over the menus too
+        if(subtitles_){subtitles_->update(dt);if(settings_.subtitles&&!movie_overlay_&&!loading_outro)subtitles_->render(pause_vertices,pause_batches);} // ==== subtitles ==== over every page
         watch_save_screens();
         update_save_indicator(dt);
         if(loading_outro&&loading_screen){
@@ -1558,6 +1566,7 @@ public:
             quad(1.f,1.f,0.f); // black behind the picture (its texels are opaque; the colour takes them to black)
             const float fit=movie_screen_aspect_>0.f?movie_aspect_/movie_screen_aspect_:1.f;
             quad(fit<1.f?fit:1.f,fit<1.f?1.f:1.f/fit,1.f);
+            if(subtitles_&&settings_.subtitles)subtitles_->render(pause_vertices,pause_batches);
             if(new_career_)new_career_->render_prompt(pause_vertices,pause_batches);
             if(film_prompt_&&film_prompt_->shown){film_prompt_->update(dt);film_prompt_->render(pause_vertices,pause_batches);}
         }
@@ -1721,6 +1730,7 @@ public:
                 *crossbar_model=assets::CrossbarMenuModel(*crossbar_tables,pause_localization.get(),mode);
                 crossbar_model->progression=progress;crossbar_model->facts=facts;
             }
+            if(new_career().active())settings_.subtitles=language=="italian"||language=="spanish"||language=="dutch"; // a new profile's option: these have no voices of their own
             std::cout<<"LANGUAGE "<<language<<" (the front end's strings reloaded)\n";
         }catch(const std::exception& e){std::cout<<"LANGUAGE "<<language<<" not loaded: "<<e.what()<<" (kept "<<assets::apt_language()<<")\n";}
     }
@@ -2091,6 +2101,13 @@ private:
             catch(const std::exception& e){std::cerr<<"HUD Countdown unavailable: "<<e.what()<<std::endl;}
         if(const auto banner=load_movie("source/screens/challenge/spotfound"))try{hud_spotfound_=std::make_unique<assets::HudSpotFoundScreen>(banner);} // ==== Party Play ====
             catch(const std::exception& e){std::cerr<<"HUD SpotFound unavailable: "<<e.what()<<std::endl;}
+        if(const auto box=load_movie("source/screens/main/subtitle"))try{ // ==== subtitles ====
+                subtitles_=std::make_unique<assets::SubtitleScreen>(box);configure_screen(*subtitles_);
+                subtitles_->list=[archive=std::make_shared<const assets::BigArchive>(db_path_.parent_path().parent_path()/"fe"/"subtitles"/"subtitles.big")](std::string_view scene){
+                    const auto* file=archive->find(std::string(scene)+".sub");return file?archive->read(*file):std::vector<std::uint8_t>{};};
+                subtitles_->words=[this](std::uint32_t text){const auto t=pause_localization?pause_localization->find(text):std::nullopt;return t?assets::fe_utf8(*t):std::string();};
+                subtitles_->open();}
+            catch(const std::exception& e){subtitles_.reset();std::cerr<<"Subtitles unavailable: "<<e.what()<<std::endl;}
         for(const auto movie:assets::kNisOverlayMovies)if(const auto context=load_movie("source/screens/"+std::string(movie)))try{ // ==== cutscenes ====
                 auto screen=std::make_unique<assets::NisOverlayScreen>(context,std::string(movie));configure_screen(*screen);
                 screen->textures=[this](std::string_view name)->const assets::AptTextureBinding*{if(const auto* logo=sponsor_logo(name))return logo;return fe_image(name);};
@@ -3102,6 +3119,7 @@ private:
     std::unique_ptr<assets::HudSpotFoundScreen> hud_spotfound_; // ==== Party Play ==== challenge/spotfound
     std::map<std::string,std::unique_ptr<assets::NisOverlayScreen>,std::less<>> nis_overlays_; // ==== cutscenes ==== by movie
     int nis_overlay_=0;
+    std::unique_ptr<assets::SubtitleScreen> subtitles_;
     std::unique_ptr<assets::HudLeaderboardScreen> hud_leaderboard_;
     std::unique_ptr<assets::HudAbdScreen> hud_abd_;              // ==== Party Play ==== hud2/hudabd
     std::unique_ptr<assets::HudThrowMesScreen> hud_throwmes_;    // ==== Party Play ==== hud2/hudthrowmes
@@ -3154,6 +3172,7 @@ private:
         const auto i=fe_images.find(lower);return i==fe_images.end()?nullptr:&i->second;
     }
     void configure_screen(assets::RetailScreen& screen){
+        screen.has_subtitles=[this]{return settings_.subtitles;};
         screen.textures=[this](std::string_view name)->const assets::AptTextureBinding*{return fe_image(name);};
         screen.keys.codes=crossbar_tables->apt_keys;
         screen.localize=[this](std::string_view id){return crossbar_model->localize(id);};

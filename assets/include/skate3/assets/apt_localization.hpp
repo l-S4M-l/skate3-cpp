@@ -14,6 +14,7 @@ public:
     static AptLocalization parse(std::span<const std::uint8_t> category,
                                  std::span<const std::uint8_t> histogram);
     std::optional<std::u16string> find(std::string_view key) const;
+    std::optional<std::u16string> find(std::uint32_t key_hash) const; // (a cutscene's subtitles name their texts by the hash)
     // Another category searched when this one has no key (a DLC's strings, packed with their own histogram).
     void set_fallback(std::shared_ptr<const AptLocalization> next) { fallback_ = std::move(next); }
 private:

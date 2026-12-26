@@ -22,6 +22,7 @@ add_library(skate3_assets STATIC
   src/hud_countdown.cpp
   src/hud_spotfound.cpp
   src/nis_overlay.cpp
+  src/subtitles.cpp
   src/hud_leaderboard.cpp
   src/hud_leaderboard_contest.cpp
   src/hud_abd.cpp

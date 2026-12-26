@@ -26,7 +26,6 @@ public:
     explicit NisOverlayScreen(std::shared_ptr<const AptMovieContext>, std::string name);
     void close() override; // the movie's closing animation, then it is gone
     int state = 1;
-    bool subtitles = false;           // Audio.HasSubtitles: the name card makes room for them
     std::array<std::string, 2> teams; // Mission.GetTeamInfo: the player's team and the other one
     std::function<std::string(int team, const std::string& name)> team_logo; // the picture of a team's logo, for `textures`
 

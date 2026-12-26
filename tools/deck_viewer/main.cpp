@@ -3971,7 +3971,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             options.crowd_actors=stands.load(*assets::shared_attrib_database(*options.game_big_dir/"db.big"),lw_crowd_people,stands_random,
                 [&](const std::string& recipe){return living_world_model(recipe,false,options.game_big_dir,2);});
         }catch(const std::exception& e){std::cout<<"STANDS unavailable: "<<e.what()<<'\n';}
-        std::unique_ptr<viewer::StartupMovie> story_movie;double story_movie_seconds=0;WORD story_movie_buttons=0;std::string story_movie_name;
+        std::unique_ptr<viewer::StartupMovie> story_movie;double story_movie_seconds=0;WORD story_movie_buttons=0;std::string story_movie_name,story_movie_file;
         bool map_tutorial_wait=false; // ==== career story ==== the story tail waits for the map tutorial screen (Events type 68)
         // ==== career story ==== SetCatalogFilter acts on the open catalogue (82C62CC8 hands the id list over at once; INFERRED live):
         // the DIY Skate Park's list holds only the ramp (diy-park-report.md); the size / style filters do not hide a filtered row
@@ -9888,7 +9888,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(challenge_speech){
                 challenge_speech_clock+=seconds;
                 challenge_speech->update(challenge_speech_clock,[&](int speaker){return volume*loudness(4,speaker);});
-                if(challenge_speech->finished()||challenge_speech_clock>30.)challenge_speech.reset();}
+                if(menu)for(auto& recording:std::exchange(challenge_speech->started,{}))menu->say_subtitle(std::move(recording));
+                if(challenge_speech->finished()||challenge_speech_clock>30.){challenge_speech.reset();if(menu)menu->say_subtitle({});}}
             if(mission_host)mission_host->set_speaking(challenge_speech||std::any_of(spch_voices.begin(),spch_voices.end(),[](const SpchVoice& voice){return voice.line&&!voice.own;})); // (a presentation event may wait for its line)
         };
 #endif
@@ -13593,6 +13594,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const float loud=std::clamp(menu->game_settings().dialog_volume,0.f,1.f)*(story_nis->ending>=0.?static_cast<float>((std::max)(0.,story_nis->ending)):1.f);
                         const float own_track=board_audio?board_audio->story_volume(6,viewer::audio::kNisTrackOutput[static_cast<std::size_t>(scene_kind())]):1.f;
                         if(nis_speech)nis_speech->update(story_nis->time,[&](int speaker){return loud*(speaker==99?own_track:loudness(4,speaker));});
+                        if(nis_speech)for(auto& recording:std::exchange(nis_speech->started,{}))menu->say_subtitle(std::move(recording));
                         if(challenge_bridge)std::erase_if(story_nis->talk,[&](const auto& said){
                             if(story_nis->time<said.start)return false;
                             challenge_bridge->say_in_scene(said.speaker,said.id,story_nis->players);
@@ -13738,7 +13740,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto path=options.game_big_dir->parent_path()/"movies"/(file->text()+"_english_ntsc.vp6");
                         try{
                             story_movie=std::make_unique<viewer::StartupMovie>(path,menu_options.mute_audio,volume&&!volume->array&&volume->raw.size()>=4?volume->as_float():0.65f);
-                            story_movie->start();story_movie_seconds=0;story_movie_buttons=pad_state.Gamepad.wButtons;story_movie_name=*name;
+                            story_movie->start();story_movie_seconds=0;story_movie_buttons=pad_state.Gamepad.wButtons;story_movie_name=*name;story_movie_file=file->text();
                             const auto& frame=story_movie->frame;
                             menu->set_movie_overlay(true,frame.height?static_cast<float>(frame.width)/static_cast<float>(frame.height):16.f/9.f,viewer.render_aspect());
                             std::cout<<"STORY_MOVIE "<<*name<<" -> "<<path.filename().string()<<" ("<<frame.width<<"x"<<frame.height<<", "<<story_movie->duration()<<" s; after 5 s A asks, A again skips)"<<std::endl;
@@ -14972,6 +14974,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f,challenge_bridge&&challenge_bridge->hud_hidden());
                 if(challenge_bridge)menu->set_party_fade(0.f,challenge_bridge->loading_fade());
+                // ==== subtitles ==== the film or the cutscene on show has a list of its own words
+                if(boot_seq&&boot_seq->movie)menu->follow_subtitles(boot_seq->film,boot_seq->movie->position(boot_seq->ms/1000.));
+                else if(story_movie)menu->follow_subtitles(story_movie_file,story_movie->position(story_movie_seconds));
+                else if(story_nis&&story_nis->lead<=0.)menu->follow_subtitles(story_nis->name,story_nis->time);
+                else menu->follow_subtitles({},0.);
 #endif
                 {const skate3::viewer::frame_profile::Scope profile_hud(skate3::viewer::frame_profile::hud);menu->frame(viewer,menu_buttons,options.screenshot?1.0/60.0:frame_seconds);} // HOST diagnostic scope
                 if(pad_trace){ // ==== pad poll rate ==== each button press the menus got (their `pressed`: down now, up last frame)

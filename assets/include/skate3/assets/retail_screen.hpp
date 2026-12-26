@@ -70,6 +70,7 @@ public:
     std::vector<std::string> audio_cues; // Audio.PlaySound names (FE_SOUND_*) the movie asked for, when no sound_sink is set
     std::function<void(const std::string&)> sound_sink; // the host's FE sound queue (set by PauseMenuHost::configure_screen)
     void play_sound(const std::string& cue) { if (sound_sink) sound_sink(cue); else audio_cues.push_back(cue); }
+    std::function<bool()> has_subtitles; // Audio.HasSubtitles 825A2D78: the option is on, what stands at the bottom of the screen makes room
     bool trace_log = false;          // record the movie's trace() output in events (--menu-trace)
     // HUDComponents.PlayerStance_IsRegular (controller-profile byte +120). gesture_item mirrors the gesture art (_xscale -100)
     // when it is true; the kickflip art points to the goofy heelside, so a regular player needs true.

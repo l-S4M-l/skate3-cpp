@@ -32,7 +32,6 @@ std::optional<AptValue> NisOverlayScreen::native(std::string_view object, std::s
     const auto name = team == 0 || team == 1 ? teams[static_cast<std::size_t>(team)] : std::string();
     // 825BD218: {name, motto}, each behind the "not a text id" mark; nothing in the story sets a motto, which picks the card without one
     if (object == "Mission" && method == "GetTeamInfo") return array({AptValue::of("#" + name), AptValue::of(std::string("#"))});
-    if (object == "Audio" && method == "HasSubtitles") return AptValue::of(subtitles); // 825A2D78
     if (object == "Game" && method == "ImageRenderer_LoadTeamLogo") {                  // 825A5B20 (team, image slot)
         const auto image = team_logo ? team_logo(team, name) : std::string();
         if (image.empty()) return AptValue{};

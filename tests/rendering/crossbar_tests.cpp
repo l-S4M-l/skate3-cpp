@@ -12,6 +12,7 @@
 #include "skate3/assets/hud_timer.hpp"
 #include "skate3/assets/mission_entry.hpp"
 #include "skate3/assets/nis_overlay.hpp"
+#include "skate3/assets/subtitles.hpp"
 #include "skate3/assets/pause_submenus.hpp"
 #include "skate3/assets/save_indicator.hpp"
 #include <array>
@@ -438,6 +439,44 @@ void test_cutscene_overlays() {
         require(!screen.is_open(), "a cutscene overlay leaves");
     }
     require(shown == 28 && nis_overlay_spot_found(2) && !nis_overlay(2) && !nis_overlay(kNisOverlayResults) && !nis_overlay(22), "the overlays with a movie of their own");
+
+    // the words at the bottom of the screen: a scene's own list by its clock, a recording's in pages by theirs
+    SubtitleScreen box(movie(authored, "source/screens/main/subtitle", textures, fonts, nullptr, cache));
+    box.list = [](std::string_view scene) {
+        return scene == "intro" ? std::vector<std::uint8_t>{15, 0, 0, 0, 7, 0, 0, 0, 40, 0, 0, 0, 0xBA, 0x20, 0x1A, 0, 0xFF, 0xFF, 0, 0, 0xBA, 0x20, 0x1A, 0} : std::vector<std::uint8_t>{};
+    };
+    box.words = [](std::uint32_t text) { return text == 7 ? std::string("[Sign] Hello") : std::string("?"); };
+    box.open();
+    const auto reads = [&](const std::string& wanted) {
+        const auto* line = box.player()->root().find("mcTextSubtitle");
+        const auto* field = box.player()->root().find("mcTextSubtitle.labelText");
+        return box.shown() == wanted && line && field && line->visible() == !box.shown().empty() && (wanted.empty() || field->text() == std::u16string(wanted.begin(), wanted.end()));
+    };
+    const auto wait = [&](double seconds) { for (double t = 0; t < seconds; t += 1. / 60.) box.update(1. / 60.); };
+    require(reads(""), "no subtitle at first");
+    box.follow("intro", 1.4);
+    require(reads(""), "a scene's words wait for their time");
+    box.follow("intro", 1.5);
+    wait(30.);
+    require(reads("[Sign] Hello"), "a scene's words stay until the next ones, marks and all");
+    box.follow("intro", 4.);
+    require(reads(""), "the list takes them away");
+    box.follow("intro", 5.);
+    box.say("a line");
+    require(reads("a line"), "a recording speaks in the scene");
+    box.follow("", 0.);
+    require(reads(""), "nothing stays behind a scene");
+    box.say("[1000]One[500]Two");
+    require(reads("One"), "the first page");
+    wait(1.05);
+    require(reads("Two"), "the second page after its second");
+    wait(.55);
+    require(reads(""), "the last page goes too");
+    box.say("ten chars.");
+    wait(1.4);
+    require(reads("ten chars."), "45 ms a character and a second");
+    wait(.1);
+    require(reads("") && box.missing().empty(), "then it goes");
 }
 
 // skate.Park > New Park: a lot the career has not opened yet shows its lock in place of the picture, and A does not travel to it.

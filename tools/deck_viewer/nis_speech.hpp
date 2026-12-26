@@ -254,10 +254,12 @@ public:
             const auto clip = line.clip.valid() ? line.clip.get() : nullptr;
             if (!clip || clip->frames() == 0) { line.failed = true; continue; }
             line.voice = std::make_unique<Voice>(0x4E495300u + (last_source_++ & 0xFFu), clip, time - line.event.start, gain(line.event.speaker));
+            started.push_back(clip->name);
             std::cout << "NIS_SPEECH " << name_ << ": " << clip->name << " (" << clip->channels << " ch, " << clip->frames() / static_cast<double>(clip->rate)
                       << " s, peak " << clip->peak << ") started at scene time " << time << " s" << std::endl;
         }
     }
+    std::vector<std::string> started; // the recordings begun since the last look, for their subtitles
     std::size_t lines() const { return lines_.size(); }
     // Every line has played to its end (or could not be played).
     bool finished() const {
