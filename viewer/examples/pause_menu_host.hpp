@@ -170,8 +170,8 @@ public:
 protected:
     bool on_input(assets::FeInput) override { return false; } // the boot host reads the pad itself
 };
-// ==== startup sequence ==== the loading tag alone over the boot's black screens (ScreenManager EnableLoadingTag(true) =
-// autosave.Load_EnableTag(true): the control's loadtag.SetLoadingVisible(true)), as the loading screen plays it.
+// ==== startup sequence ==== the loading tag alone over the boot's and a challenge's black screens (ScreenManager EnableLoadingTag(true)
+// = autosave.Load_EnableTag(true): the control's loadtag.SetLoadingVisible(true)), as the loading screen plays it.
 class BootWheel final : public assets::AptHost {
 public:
     explicit BootWheel(std::shared_ptr<const assets::AptMovieContext> context) : context_(std::move(context)) {
@@ -782,7 +782,7 @@ public:
     // ==== career story ==== the running challenge's own black (Managers::fade), its static outside the boundary (Managers::out_of_bounds;
     // cMsgOutOfBoundaryAmount reaches the noise pass as the teleport's does, 827A9C60) and whether a fade has taken the HUD away. The black is a
     // grade of the game's picture (827F6150): it stands under everything 2D, and a cutscene's own grade takes its place (827F3D20).
-    void set_challenge_effects(float black,float grain,bool no_hud){challenge_fade_=black;challenge_grain_=grain;challenge_no_hud_=no_hud;}
+    void set_challenge_effects(float black,float grain,bool no_hud,float screen){challenge_fade_=black;challenge_grain_=grain;challenge_no_hud_=no_hud;challenge_screen_=screen;}
     bool cutscene()const{return cutscene_;}
     // ==== subtitles ==== the cutscene or film on show and how far it is ("" none); the name of a recording that begins to speak ("" it is over)
     void follow_subtitles(std::string_view scene,double seconds){if(subtitles_)subtitles_->follow(scene,seconds);}
@@ -1509,6 +1509,9 @@ public:
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
         // (the sign-up prompt stays under the reward screens: not drawn while one is open)
         if(entry_screen){entry_screen->update(dt);if(!pause_fe->active()&&!reward_summary_active()&&!milestone_unlock_active()&&!teammate_unlock_active()&&!challenge_no_hud_&&!quick_menu)entry_screen->render(pause_vertices,pause_batches);}
+        // ==== career story ==== the front end's black round a challenge's start is over the poster too, with the loading wheel in it (825E69A0)
+        party_black(challenge_screen_);
+        if(challenge_screen_>=.9f&&boot_wheel_&&!loading_outro&&!(save_indicator_&&save_indicator_->visible())){boot_wheel_->update(dt);boot_wheel_->render(pause_vertices,pause_batches);}
         if(cutscene_){ // ==== cutscenes ==== nothing of the HUD above but what the scene itself has put up: a spot's title, its results
             pause_vertices.clear();pause_batches.clear();
             if(!pause_fe->active()&&!loading_outro){
@@ -2493,7 +2496,7 @@ private:
                 boot_scan_->title_id="ID_MAIN_MENU_DOWNLOADABLE_CONTENT";boot_scan_->description_id="ID_DLC_REGISTERING";boot_scan_->options={};boot_scan_->cancelable=false;
             }catch(const std::exception& e){std::cout<<"BOOT DLC scan popup unavailable: "<<e.what()<<'\n';}
         }
-        if(o.boot_screens||o.new_career)if(const auto wheel=load_movie("source/controls/autosave"))try{boot_wheel_=std::make_unique<BootWheel>(wheel);}
+        if(const auto wheel=load_movie("source/controls/autosave"))try{boot_wheel_=std::make_unique<BootWheel>(wheel);}
             catch(const std::exception& e){std::cout<<"BOOT loading tag unavailable: "<<e.what()<<'\n';}
         if(const auto fso=load_movie("source/screens/main/freeskate_options"))freeskate_options=std::make_unique<assets::FreeSkateOptionsScreen>(fso,freeskate_model);
         if(const auto autosave=load_movie("source/controls/autosave"))try{save_indicator_=std::make_unique<assets::SaveIndicator>(autosave);} // ==== saves ==== the save icon
@@ -2838,7 +2841,7 @@ private:
     std::unique_ptr<assets::ImportSkaterScreen> import_skater_;
     std::optional<int> teammate_preset_;bool teammate_presets_=false;
     std::optional<std::uint32_t> portrait_slot_;
-    bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f,challenge_grain_=0.f;bool screen_fade_white_=false,challenge_no_hud_=false;
+    bool cutscene_=false;float screen_fade_=0.f,challenge_fade_=0.f,challenge_grain_=0.f,challenge_screen_=0.f;bool screen_fade_white_=false,challenge_no_hud_=false;
     std::unique_ptr<BootScreen> boot_legal_,boot_press_;bool boot_black_=false; // ==== startup sequence ====
     std::unique_ptr<NewCareerFlow> new_career_;std::optional<std::array<std::uint32_t,2>> camera_preview_slots_;bool camera_previews_=false; // ==== career story ====
     std::unique_ptr<BootScreen> boot_language_;std::unique_ptr<assets::ChoicePopup> boot_warning_,boot_scan_;std::unique_ptr<BootWheel> boot_wheel_;bool boot_wheel_on_=false;

@@ -176,6 +176,7 @@ public:
         if (choice == Choice::highlights) {
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDGotoHighlightReel"), {}});
         } else if (choice == Choice::retry) {
+            loading_.open_loading_screen_now(); // 825F1A08: black at once, until the graph has put everyone back
             runtime_.restart_main();
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDRetry"), {}});
             new_attempt();
@@ -263,7 +264,10 @@ public:
         if (std::exchange(marker_on_arrival_, false)) marker_spawn_request_ = true;
     }
     float fade() const { return running_ ? managers_.fade() : 0.f; } // the challenge's black screen, 0 .. 1
-    float loading_fade() const { return running_ ? loading_.loading_alpha() : 0.f; } // the front end's own black, over the HUD too (a lesson's restart)
+    // The front end's own black, over the HUD and the sign-up poster: from the accept, a Retry or a lesson's restart until the graph has everything
+    // in place (its Challenge.CloseLoadingScreen).
+    float loading_fade() const { return running_ ? loading_.loading_alpha() : 0.f; }
+    bool dark = false; // the screen is black already when the next challenge is accepted: behind its poster, the map, a world load
     float out_of_bounds() const { return running_ ? managers_.out_of_bounds() : 0.f; } // its static outside the boundary, 0 .. 1
     bool hud_hidden() const { return running_ && managers_.hud_hidden(); }             // no HUD while it fades
     bool take_marker_clear() { return std::exchange(marker_clear_request_, false); }
@@ -2102,6 +2106,7 @@ public:
         if (running_ && !host_.active_mission()) return abandon("the mission host left the challenge");
         if (host_.accepts() == seen_accepts_) return;
         seen_accepts_ = host_.accepts();
+        const bool black = std::exchange(dark, false);
         const auto* mission = host_.active_mission();
         if (!mission) return;
         if (running_ && activity_ && id_ == mission->id) {
@@ -2113,11 +2118,11 @@ public:
             return;
         }
         if (running_) abandon("another challenge was accepted");
-        start(mission->id);
+        start(mission->id, black);
     }
 
 private:
-    void start(const std::string& id) {
+    void start(const std::string& id, bool black) {
         marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = false; // (the overrides are the activity's)
         indicator_groups_.clear();
         trigger_indicators_.clear();
@@ -2228,6 +2233,8 @@ private:
         // there it is the D-pad up that does it, before the poster shows). A move of the graph's joins it.
         if (const auto* mission = host_.active_mission(); mission && host_.active_spawn_transform() && mission->takes_to_start())
             managers_.teleport(challenge::Request{kSelected, {0.f}, {}, activity_}, 1.f);
+        if (black) loading_.open_loading_screen_now();
+        else loading_.loading_screen(true, false); // 82561C88, at every accept
         std::cout << "CHALLENGE_HOST " << id << ": retail state graph " << activity_->graph.name << " started" << std::endl;
     }
 

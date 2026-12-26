@@ -268,10 +268,11 @@ The user's retail Party Play video (Spot Battle, The Ninth Dimension, 2 players)
   - **I** The fade amount is the black over the game for that update (it is sent again every update while a slot runs, a
     persistent FadeOut keeps sending 1, and nothing runs after `ResetEffect(FadeOut)` while spot_battle's end_turn opens the
     loading screen in the same handler), so the port draws this update's amount and 0 when none was sent. The fader steps once
-    per 30 Hz FE update (as the port's FE blur ramp) and stops at 0 / 1. (Corrected in section 8: the fader is not black when a
+    per front-end update, which is once per game frame (**R** 825E69A0: 30 a second on a console), and stops at 0 / 1. (Corrected in section 8: the fader is not black when a
     party challenge starts; the intro NIS's own black is, and the capture shows the world around the fly-through.)
   - Drawing: the effect fade under the HUD (the retail capture keeps the "Spot Battle" banner over a black world), the loading
-    fader over the HUD; **I** both under the ready / end screens.
+    fader over the HUD; **I** both under the ready / end screens. (In the story it is over the front end's pages: CAREER_STORY.md 49. Not
+    looked at again here.)
   - The turn change this gives Spot Battle (as in the capture, about 3-4 s of black): the run's timer -> FadeOut(0.5) ->
     end_turn (2 s, 1.5 s on the last run) -> ResetEffect(FadeOut) + OpenLoadingScreen(true) -> 0.5 s -> countdown -> the
     teleports -> 1 s -> CloseLoadingScreen (0.83 s fade) -> 0.5 s -> the ready screen.

@@ -224,8 +224,8 @@ void register_challenge_natives(ChallengeRuntime&, ChallengeGame&, ChallengeCont
 //   since and sends teleporttransitionfinished (a message with no fields).
 // - The FE loading fader (OpenLoadingScreen 0x82840578, CloseLoadingScreen 0x82840460 -> 0x825E6BF8): open sets reason bit 1
 //   and, below full, a speed of 1 (instant) or 0.04; close clears the bit and with no reason left runs it out at -0.04.
-// INFERRED: the fade amount is the black over the game for that update (it is sent again every update, 0 when nothing runs);
-// the fader steps once per 30 Hz FE update (as the FE blur ramp in the port) and stops at 0 / 1.
+// INFERRED: the fade amount is the black over the game for that update (it is sent again every update, 0 when nothing runs).
+// RECOVERED: the fader steps once per game frame (825E69A0; 30 a second on a console) and stops at 0 / 1.
 class ChallengeFades {
 public:
     using Post = std::function<void(const std::string& message, ChallengeValue fields)>;
@@ -235,7 +235,7 @@ public:
     // true when the move waits for a transition (it runs later from update / an effect's end), false when it ran now
     bool teleport(double seconds, Move, const Post&);
     void loading_screen(bool open, bool instant);
-    void open_loading_screen_now(); // the fader already black (a challenge started from the Party Play setup: INFERRED)
+    void open_loading_screen_now(); // the fader already black: a Retry (825F1A08), an accept behind black (a challenge started from the Party Play setup: INFERRED)
     void update(const Post&);       // one 60 Hz game update
     bool transition() const { return in_transition_; }
     float effect_amount() const { return amount_; }

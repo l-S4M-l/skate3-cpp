@@ -5321,7 +5321,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(accept)mission_host->accept_selected();}; // ==== career chain ==== the switched world's challenge starts
         if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;deferred_signup_replay=arrival->replay;
             std::cout<<"MISSION_ENTRY arrival sign-up "<<arrival->id<<" waits for the story's presentations"<<std::endl;}
-        else if(arrival&&arrival->signup&&mission_host)open_arrival(arrival->id,arrival->replay,arrival->accept);
+        else if(arrival&&arrival->signup&&mission_host){
+            open_arrival(arrival->id,arrival->replay,arrival->accept);
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(challenge_bridge)challenge_bridge->dark=mission_host->active_mission()!=nullptr;
+#endif
+        }
 #endif
 #if defined(SKATE3_HAS_SKATER_DRIVES)
         if(physical_skater){
@@ -5589,7 +5594,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // sends the graph restartchallenge
         std::string party_pause_row;
         std::string career_pause_row; // ==== career story ==== the same for a running challenge's "RestartChallenge" / "QuitChallenge"
-        std::string signup_chosen,teleport_agreed;double poster_seconds=-1.;bool signup_view=true; // the sign-up popups' answers; how long the poster has been up (-1: it is not), and whether it has its own camera
+        std::string signup_chosen,teleport_agreed;double poster_seconds=-1.;bool signup_view=true;float poster_black=0.f; // the sign-up popups' answers; how long the poster has been up (-1: it is not), whether it has its own camera, and the black over it once it is accepted
         bool party_end_open=false;WORD party_buttons=0;
         // the end option waiting for its popup's Yes (0xD5 / 0xD9), and the end options' +61 (OpenContinueRetryDialog's "won")
         std::optional<assets::EndMissionOption> party_end_asked;bool party_end_won=false;int party_stick=0;std::uint64_t party_end_frame=0;
@@ -13703,6 +13708,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(info->type==27)story_nis->skip_at_once=true;
                     story_nis->skippable=asked->skippable;
                     if(info->type==6){story_nis->fade=false;story_nis->hold=true;} // PHOTO_OUTRO: no fade (StopNIS; FRONTEND / VIEW_MODE scenes are not played here)
+                    if(const float black=challenge_bridge->loading_fade();black>0.f){ // the scene comes out of the start's black (8285F9B0), which is over the game but not over a scene
+                        story_nis->lead=(std::min)(story_nis->lead,1.-black);menu->set_screen_fade((std::max)(black,static_cast<float>(nis_fade_out)));}
                     // ==== career story ==== a replay scene comes in through white (RunReplayNIS BeginTransition 6 = BLOOM_TO_WHITE): 1 s up
                     // over the game, then 1 s down while the scene already plays (user's retail clip of First Thrasher Photo)
                     if(asked->frames&&menu->replay_recorded()){
@@ -13974,7 +13981,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const WORD pick_pad=pad_state.Gamepad.wButtons;const auto pressed=[&](WORD bit){return (pick_pad&bit)&&!(team_pick_buttons&bit);};
                     team_pick_key=action=="up"||action=="down"?menu->apt_key(action=="up"?"AptUp":"AptDown"):0u; // (a script's; the pad's come in PauseMenuHost::frame)
                     if(confirming&&poster.lot_row>0)mission_host->lot_row=static_cast<std::size_t>(poster.lot_row); // (an Own the Lot's list)
-                    if(!team_poster.empty()&&!end_screen_input_consumed&&!menu->active()){
+                    if(!team_poster.empty()&&!end_screen_input_consumed&&!menu->active()&&!mission_host->poster_accepted()){
                         const bool a=pressed(XINPUT_GAMEPAD_A)||action=="accept",b=pressed(XINPUT_GAMEPAD_B)||action=="decline";
                         if(team_picking){
                             team_picks=poster.picks;chooser_input=true;
@@ -14001,11 +14008,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                  mission_host->set_signup_allowed(!chased&&state!=PS::WipeoutGround&&state!=PS::Teleporting);}
                 const auto* poster_of=poster_up?&mission_host->definition():nullptr;const auto* lot_game=mission_host->lot_game();const auto accepts_before=mission_host->accepts();
                 if(const auto chosen=std::exchange(signup_chosen,{});!chosen.empty())mission_host->select_signup(chosen);
+                mission_host->poster_fades=menu&&challenge_bridge;
 #endif
                 mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),not_for_it?std::string_view{}:std::string_view(signup_action),not_for_it);
                 if(menu&&poster_up&&!mission_host->modal())menu->queue_fe_sound(mission_host->active_mission()?0x7A4DDB99u:0x9FD64A5Eu); // 825ED410: accepted, declined
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(menu&&poster_up&&mission_host->modal()&&mission_host->lot_game()!=lot_game)menu->queue_fe_sound(mission_host->lot_game()?0xEA167A71u:0x4CC8B818u); // (from a lot's list to a game, and back)
+                if(mission_host->poster_accepted()){ // 825ED410: the sound at once, the challenge when the screen is black (825E69A0: 0.04 every 1/30 s)
+                    if(poster_black==0.f)menu->queue_fe_sound(0x7A4DDB99u);
+                    poster_black=(std::min)(1.f,poster_black+static_cast<float>(frame_seconds)*1.2f);
+                    if(poster_black==1.f){mission_host->accept_selected();challenge_bridge->dark=true;}
+                }else poster_black=0.f;
                 // ==== career story ==== what a sign-up says (ChallengeAudioManager 82D54738, 82D54860, 82D54900): a sound as it begins; the poster's own
                 // sound and line once the game has faded in behind it (825ED368: half a second in the black, half a second of fade, six ticks);
                 // A or B stops every voice and has its own line.
@@ -14016,7 +14029,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(!mission_host->modal()){poster_seconds=-1.;signup_view=true;}
                 else{
                     const double before=(std::max)(poster_seconds,0.);poster_seconds=before+frame_seconds;
-                    if(before<1.1&&poster_seconds>=1.1&&mission_host->definition().takes_to_start()){if(menu)menu->queue_fe_record("challenge_screen_amb");say_line(mission_host->definition().poster_line);}}
+                    if(before<1.1&&poster_seconds>=1.1&&poster_black==0.f&&mission_host->definition().takes_to_start()){if(menu)menu->queue_fe_record("challenge_screen_amb");say_line(mission_host->definition().poster_line);}}
                 if(menu&&mission_host->take_signup_choice()){ // 826660F0: several challenges here (at most four are offered)
                     std::vector<std::string> ids,titles;
                     for(const auto* m:mission_host->nearby_signups())if(ids.size()<4){ids.push_back(m->id);titles.push_back("#"+m->title);}
@@ -14998,8 +15011,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                  menu->set_challenge_active(running!=nullptr,!running||running->challenge_type!=9,!running||running->lists_objectives);
                  if(running&&menu->in_crossbar())menu->challenge_objectives_model()=mission_host->objectives_page();}
 #if defined(SKATE3_HAS_CHALLENGE)
-                menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f,challenge_bridge&&challenge_bridge->hud_hidden());
-                if(challenge_bridge)menu->set_party_fade(0.f,challenge_bridge->loading_fade());
+                menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f,challenge_bridge&&challenge_bridge->hud_hidden(),
+                    (std::max)(poster_black,challenge_bridge?challenge_bridge->loading_fade():0.f));
                 if(retail_career)menu->set_career_progress(retail_career->progression().milestone_progress());
                 // ==== subtitles ==== the film or the cutscene on show has a list of its own words
                 if(boot_seq&&boot_seq->movie)menu->follow_subtitles(boot_seq->film,boot_seq->movie->position(boot_seq->ms/1000.));
@@ -15728,7 +15741,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
                         const auto district=mission_host->destination_district(request);
                         if(mission_host->is_anywhere(request)){ // ==== Anywhere photos ==== no location: the challenge starts where the player is
-                            if(mission_host->start_anywhere(request,replay)&&menu->active())menu->toggle();
+                            if(mission_host->start_anywhere(request,replay)){
+                                if(menu->active())menu->toggle();
+#if defined(SKATE3_HAS_CHALLENGE)
+                                if(challenge_bridge)challenge_bridge->dark=true; // (the map goes black first, 82649710; HOST: at once)
+#endif
+                            }
                         }else if(!viewer::host::MissionHost::iequals(district,mission_host->active_district())){
                             const auto map=mission_host->district_map(district);
                             if(!viewer::map_available(map,options.game_big_dir)){std::cout<<"MISSION_MAP no world data for "<<district<<" ("<<request<<"): staying here"<<std::endl;continue;}
@@ -15744,6 +15762,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(m)(void)mark_at(*m); // (82649958)
                             if(menu->active())menu->toggle(); // (the test hook above asks without the map)
                             if(signup){mission_host->map_signup(request,replay);if(starts)mission_host->accept_selected();}
+#if defined(SKATE3_HAS_CHALLENGE)
+                            if(challenge_bridge)challenge_bridge->dark=starts; // (as above)
+#endif
                         }
                     }
                 }

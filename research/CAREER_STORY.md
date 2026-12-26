@@ -1730,9 +1730,19 @@ RECOVERED unless marked; the slot rule also from a recording of the real game (p
   StateManagerFrontEnd +130, the byte of `Pause.DisablePauseMenuAndBackpack`: no Start, no Back (825EB998), no quick menu (825EBFF8). The
   effect's end (82D5BFB0) clears both, whoever set the byte. `1up/setup_code` switches the pause menu off and nothing in that graph
   switches it on: the end of `setup_run`'s FadeIn does.
-* **A lesson's restart is black over everything.** `Challenge.OpenLoadingScreen` 82840578 / `CloseLoadingScreen` 82840460 run the front end's
-  loading fader (0.04 per 30 Hz update, so 0.83 s each way). In the story only `tutorials/restarted` opens it, and `challenge_running` closes it
-  when the player's move is over; every other graph only closes it. Port: `ChallengeBridge::loading_fade`, Party Play's fader (PARTY_PLAY.md 7).
+* **The front end's black is over everything, with the loading wheel in it** (2026-12-26). The fader (FrontEndManager +304) has a mask of reasons for black
+  at +20 (0 a front-end page, 1 a challenge, 3 a scene holds it, 5 `Progression.HideScreen`) and moves 0.04 per game frame (825E69A0): 0.83 s each way on
+  a console at 30 frames. Above 0.9 `EnableLoadingTag(true, 256)` 825DF470 turns the wheel, but not under the save icon. It covers the HUD and the sign-up
+  poster (seen in a recording of the original: ftl_univ_03, 2.7 s of black).
+  * It opens at every accept (82561C88, for every challenge). The poster is dark by then: A there fades to black first and only then accepts (825ED410,
+    825EE188), and the map goes black before it starts a challenge (82649710). A Retry on an end page is black at once (825F1A08); the pause menu's
+    Restart only in a lesson (`tutorials/restarted`, `Challenge.OpenLoadingScreen` 82840578).
+  * The graph ends it when everything is in place: `Challenge.CloseLoadingScreen` 82840460, in films, photos and follow challenges when the player's move is over
+    (`countdown`), in lessons likewise (`challenge_running`), in a contest when the round's announcement is over (`setup_round`), in a race in `setup_heat`,
+    in a 1-Up under its own fade (`setup_run`), in a lot's game and a Hall of Meat at the countdown, in an Own the Spot after a few ticks.
+  * A scene in between is seen: it takes the fader over (8285F9B0) and gives it back, black again, when its own last second begins (8285FCD0).
+  * Port: `ChallengeBridge::{loading_fade, dark}`, `MissionHost::{poster_fades, poster_accepted}`, `PauseMenuHost::set_challenge_effects`. HOST: the map and a world load
+    are black at once; the poster opens without the fade the D-pad up has there (section 58).
 * Port: `Managers::{teleport, start_effect, update_screen, fade}`; the bridge resolves the places (`place`, `place_ai`), the main loop
   moves the player (`take_player_move`, `place_player`) and says when he stands there (`player_arrived`). HOST: the black lasts until he
   does. The leader and the riders go where the graph puts them and start with its `AI.StartPath`. Restart and Retry move nobody

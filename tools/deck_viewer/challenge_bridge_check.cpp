@@ -835,11 +835,12 @@ int main(int argc, char** argv) try {
             if (!m) { ended = false; continue; }
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
-            float dark = 0.f; // a lesson's restart is black over everything until the player is back
+            float dark = 0.f; // the pause menu's Restart is black over everything only in a lesson, until the player is back
             const auto play = [&](int frames) { for (int frame = 0; frame < frames && (frame == 0 || bridge.running()); ++frame) { bridge.advance(1.f / 60.f); dark = (std::max)(dark, bridge.loading_fade()); if (bridge.take_player_move()) bridge.player_arrived(); } };
             host.restart(m->id);
-            play(120);
-            const bool at_first = bridge.take_fresh_world();
+            play(900);
+            const bool at_first = bridge.take_fresh_world() || bridge.loading_fade() != 0.f;
+            dark = 0.f;
             host.restart(m->id);
             play(1);
             const bool anew = bridge.take_fresh_world();
@@ -1046,6 +1047,34 @@ int main(int argc, char** argv) try {
             tuned = false;
         }
         std::cout << "MUSIC of a challenge: " << (tuned ? "ok" : "WRONG") << std::endl;
+        // The screen is black from the accept (the poster's own fade comes first) or a Retry until the graph has everything in place.
+        bool darkened = false;
+        if (const auto* m = catalog.find("film_univ_01")) {
+            const auto black_after = [](viewer::host::ChallengeBridge& bridge, int ticks) {
+                for (int step = 0; step < ticks; ++step) {
+                    bridge.advance(1.f / 60.f);
+                    if (bridge.take_player_move()) bridge.player_arrived();
+                }
+                return bridge.loading_fade();
+            };
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false), started_host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false), started_bridge(db, catalog, started_host, false);
+            host.poster_fades = true;
+            host.map_signup(m->id);
+            host.input(XINPUT_GAMEPAD_A, false, false, false);
+            const bool waits = host.poster_accepted() && !host.active_mission();
+            host.accept_selected();
+            bridge.dark = true;
+            const float accepted = black_after(bridge, 1), in_the_run = black_after(bridge, 900);
+            bridge.end_choice(viewer::host::ChallengeBridge::Choice::retry);
+            const float retried = black_after(bridge, 1), again = black_after(bridge, 900);
+            started_host.restart(m->id);
+            const float begins = black_after(started_bridge, 1), set_up = black_after(started_bridge, 60), at_last = black_after(started_bridge, 900);
+            darkened = waits && accepted == 1.f && in_the_run == 0.f && retried == 1.f && again == 0.f && begins < .1f && set_up == 1.f && at_last == 0.f;
+            if (!darkened)
+                std::cout << "BLACK the poster " << waits << ", accepted " << accepted << " then " << in_the_run << ", Retry " << retried << " then " << again << ", without a poster " << begins << ' ' << set_up << ' ' << at_last << '\n';
+        }
+        std::cout << "BLACK round a challenge's start: " << (darkened ? "ok" : "WRONG") << std::endl;
         // A Hall of Meat's score box counts what a bail inside the goal's place has brought.
         bool scored = false;
         if (const auto* m = catalog.find("hom_dwtn_06_sp")) {
@@ -1160,7 +1189,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
@@ -1227,7 +1256,7 @@ int main(int argc, char** argv) try {
                     int answer_at = -1, last_force = 0, heat_frames = 0;
                     std::vector<missions::Point> race_route;
                     std::size_t race_next = 0, timed_next = 0;
-                    int timed_frames = 0, skated = 0;
+                    int timed_frames = 0, skated = 0, black_frames = 0;
                     const missions::Volume* spot = nullptr; // Own the Spot: the volume its objective asks for
                     if (m.family.find("own_the_spot") != std::string::npos && !m.owned_objectives.empty() && !m.killed_it_groups.empty())
                         for (const auto& volume : m.volumes)
@@ -1321,6 +1350,8 @@ int main(int argc, char** argv) try {
                         }
                         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
                         bridge.advance(1.f / 60.f);
+                        black_frames = bridge.loading_fade() == 1.f && play.contains(bridge.state()) ? black_frames + 1 : 0;
+                        if (black_frames > 240) throw std::runtime_error("the run is black");
                         if (const auto move = bridge.take_player_move()) at = {move->at[12], move->at[13], move->at[14]};
                         while (bridge.take_central()) {}
                         bridge.take_speech_requests(); // every line is said at once

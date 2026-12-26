@@ -161,9 +161,9 @@ private:
     // Lua's yes/no popup then calls Teleport.ToWorldFileLocation(TeleportExitLocation) (the viewer asks: take_teleport_request).
     const missions::Mission* teleport_nearby_{};
     std::string teleport_request_;
-    bool signup_choice_=false,signup_allowed_=true;
+    bool signup_choice_=false,signup_allowed_=true,poster_accepted_=false;
     const missions::Mission* lot_game_{}; // the game picked from an Own the Lot's list: its own poster is up
-    bool open_poster(std::string_view id){lot_game_=nullptr;lot_row=1;return entries_.open(id);}
+    bool open_poster(std::string_view id){lot_game_=nullptr;lot_row=1;poster_accepted_=false;return entries_.open(id);}
     std::optional<std::array<float,16>> teleport_matrix_; // the last map destination's locator (a location, a challenge start)
 public:
     // ==== skate.Park ==== the park's teleporters (block E slots, 8286D6E8): a `teleports` interaction per slot, labelled
@@ -855,9 +855,13 @@ public:
         return id;
     }
     void consume_auto_signup(){if(retail_career_)retail_career_->consume_auto_signup();else (void)career_.take_auto_signup();}
-    // The open sign-up poster's challenge starts (the A press; also a world-switch arrival).
+    // A on the poster fades the screen to black first (825ED410); the game then calls accept_selected (825EE188). Off: A accepts at once (the checks).
+    bool poster_fades=false;
+    bool poster_accepted()const{return poster_accepted_&&modal();}
+    // The open sign-up poster's challenge starts (behind the A press's black; also a world-switch arrival).
     bool accept_selected(){
         if(!modal()||!entries_.selected())return false;
+        poster_accepted_=false;
         // ==== career story ==== an Own the Lot starts one of its games (its own graph is empty): the one picked from its list; HOST: the next
         // one to do when nobody was asked (the headless checks).
         const auto* chosen=entries_.selected();
@@ -930,11 +934,12 @@ public:
             }while(scripted!="force_objective"&&!(killed_it?runtime_->killed_it_complete():runtime_->group_complete()));
             if(!retail_graph_)check_completion();return true;}
         if(modal()){ // 825ED410: A in an Own the Lot's list brings the game's own poster, B there the list again
+            if(poster_accepted_)return true;
             const auto* game=lot_choice();
             if(decline&&lot_game_){lot_game_=nullptr;lot_row=1;}
             else if(accept&&!decline&&game){lot_game_=game;std::cout<<"MISSION_ENTRY Own the Lot "<<definition().id<<" shows "<<game->id<<'\n';}
             else if(decline){std::cout<<"MISSION_ENTRY decline "<<definition().id<<'\n';entries_.decline();next_replay_.reset();}
-            else if(accept)accept_selected();
+            else if(accept){if(poster_fades)poster_accepted_=true;else accept_selected();}
             return true;
         }
         if(open)if(const auto here=nearby_signups();!here.empty()&&signup_allowed_){ // (none over a running challenge)
