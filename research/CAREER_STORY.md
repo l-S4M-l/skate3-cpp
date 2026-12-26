@@ -723,9 +723,9 @@ checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..m
   the board at the accept).
 * **First Thrasher photo (`photo_univ_05`), the photographer is missing before and after**: the photographer is the
   world's sign-up character (michael_burnette, OnStart 2) and the port removed him when his challenge started. TU3
-  `IsAllowedToSpawnWithCurrentChallengeState` 82556A68 removes only OnStart 0. He now stays at his sign-up spot (his
-  alternate locator `photo_univ_05_photographer` is not read yet). The PHOTO_INTRO / PHOTO_OUTRO scenes are camera-only.
-  NOT YET: the outro scene is never requested (PlayHighlightReel, `NIS.GetPhotoNISCount`, `FrontEnd.OpenPhotoSelection`).
+  `IsAllowedToSpawnWithCurrentChallengeState` 82556A68 removes only OnStart 0. He now stays (at his
+  alternate locator `photo_univ_05_photographer`: section 28). The PHOTO_INTRO / PHOTO_OUTRO scenes are camera-only.
+  The photo's own scene and the picker: sections 27 and 28.
 * **Killed Its don't exist** (session notes killedit-contesttype-photo-report.md, poster-killit-report.md): the Killed path
   worked, but nothing showed that a Kill It goal exists. The poster and the Challenge Map detail are the same control
   (`controls/challenge_info`); it reads `SignUp_GetNumObjectives(killed)` / `SignUp_GetObjectiveTitle(i, killed)` (map:
@@ -785,9 +785,9 @@ Commits 434a23c, fe63156, a6fa250, e616f35. Checked in hidden scripted runs only
   then `NIS.GetPhotoNISCount` (the take's FREEZE_CMD token-4 PhotoShot marks, 8) and `FrontEnd.OpenPhotoSelection(n)`:
   the picker's picture is the held scene itself, Continue / Retry live in the picker, `NIS.KillNIS` ends it. The port
   now answers the definition and the count, plays the reel's scene (not skippable) and holds its last frame under the
-  result until Continue / Retry. NOT YET: the picker screen `challenge/photoselect` (the stand-in result shows), the
-  replayed trick under the scene, the magazine page (FE state 69). Also RECOVERED: `<challenge>_photographer` is the
-  sign-up character's AlternateLocation (OnStart 2); not read yet.
+  result until Continue / Retry (the picker screen `challenge/photoselect`: section 28; the magazine page, FE state 69, and
+  what comes after it: section 37). Also RECOVERED: `<challenge>_photographer` is the sign-up character's AlternateLocation
+  (OnStart 2): section 28.
 
 ## 28. The photo picker, opponents, teams, voice lines, and the user's third / fourth reports (2026-11-15 night)
 
@@ -796,8 +796,8 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
 
 * **The photo picker** (fdbfb23, 6b358af). The result of a photo challenge is the game's `challenge/photoselect` movie
   over the held photo scene: RT / LT step the shot (the take's FREEZE_CMD token-4 PhotoShot marks; the scene stands at
-  that mark), the brightness and saturation rows drive the replay look. NOT YET: contrast, depth of field, the camera
-  sticks, the magazine page (FE state 69).
+  that mark), the brightness and saturation rows drive the replay look. Later: contrast (section 30), the camera sticks
+  (section 38), the magazine page (section 37). NOT YET: depth of field.
 * **A sign-up character's second spot** (1c95113). An OnStart 2 character (the photographers) stands at his
   `<challenge>_photographer` AlternateLocation while his challenge runs.
 * **Opponents are the challenge's own competitors** (992fa33, b7c5f10). RECOVERED: `Competitors` -> `ai_characters` ->
@@ -819,7 +819,7 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   at the Dialogue volume, the phrases of a sentence joined and brought to 48 kHz. Seen: the Maloof round start
   `403_35_Start + 497_35_Silence_10 + 401_35_RoundStartMeh_rnd2`. At the sign-up of a film (line 703) or an Own the Spot (704) the
   camera man calls the player over, once per challenge and session (8255C310, `challenge_global_data` C1FC992A38DB8136: not at the
-  story's own films such as film_univ_05). What the original says without a script: section 68. NOT YET: subtitles.
+  story's own films such as film_univ_05). What the original says without a script: section 68. Subtitles: section 72.
 
 ### The user's third and fourth reports
 
@@ -911,12 +911,11 @@ Session notes: teammate-report.md, photo-picker-rest-report.md.
   never-convert rule).
 * **The photo picker's effects are steps of the game's tables.** RECOVERED (TU3 input handler sub_82617458): each
   effect is an index into a float table of the Attrib collection `nis_custom_photo` (class 5CFA2765DFA23B43,
-  data/db/skatercollections): brightness -0.2 .. 0.2 (9 steps), contrast -0.5 .. 1.0 (9), saturation -1 .. 1 (9),
-  clamped at the ends and starting at the 0 entry; Y resets; RT / LT wrap round the shots. The game reads the tables
-  from db.big at run time (the retail values stand in when the collection is missing). INFERRED: which table belongs
-  to which effect. NOT done: depth of field (X; a 5-step table, the port has no depth-of-field pass), the camera
-  sticks (their input code is not recovered), the magazine page (`screens/mags_promo/mags_promo`, FE state 69, shown
-  only for cover challenges; the class test and the page's data are not recovered).
+  data/db/skatercollections): D-pad up / down brightness (`C8D671C4`) -0.2 .. 0.2 (9 steps), D-pad left / right contrast
+  (`6B442E64`) -0.5 .. 1.0 (9), LB / RB saturation (`810D2AF9`) -1 .. 1 (9), clamped at the ends and starting at the 0 entry;
+  Y resets; RT / LT wrap round the shots. The game reads the tables from db.big at run time (the retail values stand in when
+  the collection is missing). NOT done: depth of field (X, `B1AD85CB`: 5 steps, round and round; the port has no
+  depth-of-field pass). The camera sticks: section 38, the magazine page: section 37.
 * **Living-world voices.** A mission line whose speaker has no sentence in the main cast bank is looked up in
   `livingworldspeech.big` by the same speaker rule (not seen in a run yet).
 
@@ -1031,8 +1030,7 @@ the npc are doing is just really ass".
 
 ### Left open on this branch, and why
 
-* Photo picker: depth of field (the port has no depth-of-field pass), the magazine page (`screens/mags_promo/mags_promo`, shown only for cover challenges: the class test and
-  the page's data are not recovered).
+* Photo picker: depth of field (the port has no depth-of-field pass). The magazine page: section 37.
 * Folding in the party-play branch: the user's decision (that branch waits for his own test).
 * Everything here is checked in hidden scripted runs, telemetry and headless tools only; the user has not played it.
 
@@ -1089,7 +1087,7 @@ What TU3 does (RECOVERED unless marked):
 
 - The picker's confirm (A, `sub_82617FE8`) tests the challenge: its `photo_effects` collection (Attrib class
   `0x60510D20032AEBE9`; the collection has the challenge's own key, i.e. its name) must descend from `magazine`
-  (`sub_8264EB48`) or `billboard` (`sub_8264EC18`). No such record: the plain continue.
+  (`sub_8264EB48`) or `billboard` (`sub_8264EC18`). No such record: no page (the last point below).
 - The page class (`sub_8264ECE8`, first ancestor found in this order): `magazine_singlepage_fullpage` 0,
   `magazine_singlepage_thrasher` 1, `magazine_singlepage_sbm` 2, `magazine_twopage` 3 (4 widescreen), `billboard` 5
   (6 widescreen). It is the SetState value of the movie `screens/mags_promo/mags_promo` (FE state 69
@@ -1107,7 +1105,12 @@ What TU3 does (RECOVERED unless marked):
   runs the names land inside the caption bands of the page art, tilted like the bands.
 - The movie loads the picture with `MagazinePromo.GetPhotoMemcardAsset()` and shows button help Y Edit / B Retry /
   A Continue. Offline input (8264EA88): A finishes, Y goes back to the picker, B opens a confirm popup (217) and then retries.
-  The picker itself (input 82617458) has no B: a photo is retried from its page only.
+  The picker itself (input 82617458) has no B: a photo is retried from the page after it.
+- **What comes after it** (2026-12-26). The magazine page leaves with its answer (8264E9E8, 8264F1B0). Then, or at once when there is no page, 826181C8 stops the
+  photo's song (not before a Retry) and lets the front end's black (section 49) rise for 400 ms, to about half; 82618428 goes on: a Continue pops the scene and sends
+  `cMsgHUDContinue`, a Retry restarts the challenge in full black, and **a photo without a page has its scene cut away and gets the small end page** (FE state 4, screen
+  34) with the graph's Continue / Retry over the world, which stands still. The black goes back as it came. The picker stays as it is until then (its `SetState(-10)` asks a
+  clip for a label it does not have). The Retry of such a photo has another song (825F1AF0, 8249C488: types 37 and 38 that are no cover).
 
 The cover list, read from db.big (`skate3_magazine_check <data dir>`): 29 challenges.
 
@@ -1137,6 +1140,8 @@ The port:
   then swaps it for the page (`set_magazine_page`, `take_magazine_capture`, `show_magazine`); the picture is the FE
   image `photo:career`. The held photo scene stays behind the page. The port renders widescreen: pages 4 and 6.
 - Sounds: page shown 0x93A305B8, A 0xEA167A71, B 0x4CC8B818 (the state's own).
+- The answer goes to `ChallengeBridge::photo_taken` (the dip, then `end_choice` or the end page). Until 2026-12-26 the picker's A was Continue for a photo without a page:
+  no end page, no Retry. The PHOTO row of `challenge_bridge_check --props`.
 - Differences left: the saved career photo (a JPEG of the composite in the profile) is not written.
 
 Checked:
@@ -2540,7 +2545,7 @@ Port: `MusicSystem::mission_music`, `mission_running`, `mission_restarted`, `sto
 music block. With music Off a film, a loading screen or a replay brought the music back (`resume`): not any more. Tests: ctest `challenge_music`
 (`skate3_music_system_tests`: the real lists and songs on the silent output) and the MUSIC row of `challenge_bridge_check --props`.
 HOST: the fades are linear and without TU3's distortion; a contest or race left before its countdown has the world's song back at once (TU3: silent until the next
-one). Not ported: the Retry of the three photos without a page (photo_dwtn_07, photo_univ_07, photo_univ_09) brings another song (8249C488); Continue in
+one). The Retry of a photo without a magazine page brings another song too (section 37). Not ported: Continue in
 ftl_univ_03 fades a DJ zone's song (8249BB00). Party Play keeps the world's music: its host has no bridge.
 
 ## 70. The sounds of a cutscene (2026-12-26, story audit)

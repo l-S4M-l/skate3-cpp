@@ -316,6 +316,7 @@ public:
     // activity, won or lost, a round's or the final one).
     bool open_end_challenge(std::vector<assets::EndMissionOption> slots,bool won,bool killed_it,std::vector<assets::EndChallengeTable> tables={},int throwdown=0,int photos=-1,
                             std::optional<assets::EndChallengeTeams> teams=std::nullopt){
+        if(photos<0&&end_photo_&&end_photo_->is_open()){end_photo_->close();magazine_wait_=false;} // (a photo that is no cover: its end page takes the picker's place)
         const std::string_view sound=photos<0?assets::end_page_sound(won,tables,teams):std::string_view{};
         auto* screen=won?end_challenge_.get():end_failed_.get();
         if(teams&&end_teams_){screen=end_teams_.get();end_teams_->set_team_results(std::move(*teams));}
@@ -402,7 +403,8 @@ public:
     std::optional<int> photo_index()const{return end_photo_&&(end_photo_->is_open()||magazine_open())?std::optional<int>(end_photo_->photo_index()):std::nullopt;}
     // ==== career story ==== the magazine page after the photo picker (TU3: the picker's confirm 82617FE8 pushes FE state 69
     // FrontEndState_MagazinePromo for a cover challenge). `state` = the page (the movie's SetState 0..6), -1 = the challenge
-    // is no cover: the picker's A is the choice at once. With a page: A in the picker holds the choice, the host takes the
+    // is no cover: the picker's A is the choice at once, and the picker stays until the end page opens
+    // (open_end_challenge). With a page: A in the picker holds the choice, the host takes the
     // photo (take_magazine_capture -> a frame without UI -> the "photo:career" image), then show_magazine() swaps the
     // picker for the page; the page's A / B are the picker's option slots 0 / 1, its Y goes back to the picker (edit_magazine_photo).
     void set_magazine_page(int state){magazine_state_=state;}
@@ -535,11 +537,13 @@ public:
     // A pad input for the open end screen; the resolved choice once it is made (the screen then closes).
     std::optional<assets::EndMissionOption> end_challenge_input(assets::FeInput input){
         auto* screen=open_end_screen();if(!screen)return std::nullopt;
-        if(magazine_wait_)return std::nullopt; // the photo is being taken: the picker takes nothing more
+        if(magazine_wait_)return std::nullopt; // the photo is picked: the picker takes nothing more
         if(screen==end_magazine_.get()&&input==assets::FeInput::select)queue_fe_sound(0xEA167A71u); // FrontEndState_MagazinePromo input 8264EA88
         if(screen->input(input)){
-            if(screen==end_photo_.get()&&magazine_state_>=0&&end_magazine_&&career_photo_slot_){
-                (void)screen->take_choice();magazine_wait_=true;magazine_capture_=true;return std::nullopt;} // the page first
+            if(screen==end_photo_.get()){
+                magazine_wait_=true;
+                if(magazine_state_>=0&&end_magazine_&&career_photo_slot_){(void)screen->take_choice();magazine_capture_=true;return std::nullopt;} // the page first
+                return screen->take_choice();}
             screen->close();return screen->take_choice();}
         return std::nullopt;}
     // ==== Party Play ==== the option a button would pick on the open end options (throwdown results or end challenge), unpicked.

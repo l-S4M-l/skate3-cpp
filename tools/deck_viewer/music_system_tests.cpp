@@ -67,11 +67,21 @@ int main(int argc, char** argv) {
         music.mission_music(3, true); // a photo fades faster
         music.mission_running();
         wait(0.1f);
+        song = music.playing_song_id();
         music.stop_mission_music();
         wait(2.8f);
         expect(own() && music.quiet(), "a photo's song fades out");
         wait(0.1f);
         expect(world() && !music.quiet(), "a photo's end");
+        music.mission_restarted(); // (one that is no magazine cover: its end page comes after its song has ended)
+        wait(1.f);
+        expect(world() && music.quiet(), "a photo's Retry");
+        music.mission_running();
+        wait(0.1f);
+        expect(own() && !music.quiet() && music.playing_song_id() != song, "it has another song");
+        music.mission_music(0, false);
+        wait(3.1f);
+        expect(world() && !music.quiet(), "a photo given up");
 
         song = music.playing_song_id(); // the lots' ambassador has music of its own, most scenes have not
         music.scene_track(6045);

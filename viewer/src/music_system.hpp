@@ -360,8 +360,9 @@ public:
     }
     // Trigger 11, whenever the run begins: a Retry keeps the song.
     void mission_running() { mission_on_ = mission_kind_ == 3 && !mission_over_; }
-    // The pause menu's Restart in a Skate School lesson (+1666): another song with the next run.
-    void mission_restarted() { mission_on_ = false; drop_mission_song(); }
+    // The pause menu's Restart in a Skate School lesson (+1666), and the Retry of a photo that is no magazine cover, whose song has been stopped (+1667): another song with
+    // the next run.
+    void mission_restarted() { mission_on_ = mission_over_ = false; mission_out_ = 0.f; drop_mission_song(); }
     // Trigger 12 (the end page's Continue or Quit), or the challenge is over.
     void stop_mission_music() {
         if (mission_kind_ != 3 || mission_over_) return;

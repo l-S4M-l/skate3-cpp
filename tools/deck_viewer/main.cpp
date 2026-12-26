@@ -13801,9 +13801,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             else if(edge(XINPUT_GAMEPAD_DPAD_DOWN)||(stick<0&&stick_held>=0)||action=="down")in=assets::FeInput::down;}
                         stick_held=stick;}
                     if(!menu->end_popup_active()&&(edge(XINPUT_GAMEPAD_Y)||action=="photo_edit"))menu->edit_magazine_photo();
-                    if(menu->photo_index()&&!menu->magazine_open()&&!menu->magazine_waiting()){ // ==== career story ==== the picker's picture effects on the held scene (the hints the movie shows):
-                        // D-pad up / down brightness, LB / RB saturation, D-pad left / right contrast (the Replay Editor's contrast value,
-                        // 0 = as shot: INFERRED neutral). HOST step sizes (INFERRED); depth of field (X) is NOT done.
+                    if(menu->photo_index()&&!menu->magazine_open()&&!menu->magazine_waiting()){ // ==== career story ==== the picker's picture effects on the held scene (RECOVERED: its input 82617458
+                        // steps through the lists of nis_custom_photo): D-pad up / down brightness, LB / RB saturation, D-pad left / right contrast,
+                        // 0 = as shot. Depth of field (X) is NOT done.
                         if(!photo_tables_read){photo_tables_read=true;
                             static constexpr std::uint32_t fields[3]{0xC8D671C4u,0x810D2AF9u,0x6B442E64u}; // brightness, saturation, contrast
                             if(retail_challenges&&retail_challenges->db)if(const auto* vault=retail_challenges->db->vault("data/db/skatercollections"))
@@ -13846,6 +13846,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             photo_lens=std::clamp(photo_lens,-10.f*degree,10.f*degree);}}
                     end_screen_buttons=end_pad;
                     std::optional<assets::EndMissionOption> choice;
+                    const bool of_photo=menu->photo_index().has_value(),of_page=menu->magazine_open(); // (the answer closes the page)
                     if(in){end_screen_input_consumed=true;
                         // ==== career story ==== a Retry of a won result asks first (EndChallengeOptions::OptionSelect 825F13F8; the magazine page
                         // 8264EA88: popup 0xD9); No leaves the result up
@@ -13864,8 +13865,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             // More Activities (825F13F8 case 18): the Continue path plus SignUp.SetAutoSignUp(<the activity's lot>)
                             if(*choice==assets::EndMissionOption::MoreActivities&&retail_career)
                                 if(const auto* active=mission_host->active_mission())if(const auto* lot=mission_host->lot_of(active->id))retail_career->request_auto_signup(lot->id);
-                            challenge_bridge->end_choice(*choice==assets::EndMissionOption::Retry?Choice::retry:*choice==assets::EndMissionOption::Quit?Choice::quit:
-                                *choice==assets::EndMissionOption::HighlightReel?Choice::highlights:Choice::continue_);}
+                            const auto answer=*choice==assets::EndMissionOption::Retry?Choice::retry:*choice==assets::EndMissionOption::Quit?Choice::quit:
+                                *choice==assets::EndMissionOption::HighlightReel?Choice::highlights:Choice::continue_;
+                            if(of_photo){
+                                if(story_nis)story_nis->photo_grade=false; // (the picture stays as it was picked)
+                                challenge_bridge->photo_taken(of_page?std::optional(answer):std::nullopt);
+                            }else challenge_bridge->end_choice(answer);}
 #endif
 #if defined(SKATE3_HAS_CHALLENGE)
                         if(!graph_end&&*choice==assets::EndMissionOption::Continue)graph_continue_frames=1; // (next frame: the story's events come first)
@@ -14110,17 +14115,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // neutral: +0.2 burnt the picture white against the user's retail clip; photo-viewfinder-report.md)
                     const bool magazine_capture=menu->take_magazine_capture(); // (that frame is the printed photo: no lens on it, HOST)
                     const bool photo_scene=story_nis&&story_nis->hold&&!magazine_capture;
-                    if(menu->photo_index()&&(photo_brightness!=0.f||photo_saturation!=0.f||photo_contrast!=0.f)){viewer::DebugViewer::ReplayLook look;
+                    const bool picked=story_nis&&(menu->photo_index()||(story_nis->held&&!story_nis->photo_grade)); // (also between the magazine page's answer and the scene's end)
+                    if(picked&&(photo_brightness!=0.f||photo_saturation!=0.f||photo_contrast!=0.f)){viewer::DebugViewer::ReplayLook look;
                         if(photo_contrast!=0.f){look.contrast_near=photo_contrast;look.contrast_far=photo_contrast;} // (untouched: the picture as shot, no look at all)
                         if(photo_brightness!=0.f){look.brightness_near=photo_brightness;look.brightness_far=photo_brightness;}
                         if(photo_saturation!=0.f)look.saturate=photo_saturation;
                         look.fisheye=photo_scene;
                         viewer.set_replay_look(look);photo_look_set=true;}
                     else if(photo_scene){viewer::DebugViewer::ReplayLook look;look.fisheye=true;
-                        if(story_nis->photo_grade&&!menu->photo_index()){look.saturate=-1.f;look.contrast_near=look.contrast_far=2.f;look.midpoint_near=look.midpoint_far=0.4f;}
+                        if(story_nis->photo_grade&&!picked){look.saturate=-1.f;look.contrast_near=look.contrast_far=2.f;look.midpoint_near=look.midpoint_far=0.4f;}
                         viewer.set_replay_look(look);photo_look_set=true;}
                     else if(photo_look_set){viewer.set_replay_look(std::nullopt);photo_look_set=false;}
-                    if(!menu->photo_index()){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_turn={};photo_lens=0.f;}
+                    if(!picked){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_turn={};photo_lens=0.f;}
                     // ==== career story ==== the magazine page: the picker's confirm asks for the photo. One frame is drawn without
                     // UI (with the picker's look), then the challenge's photo effect layers are laid over it and the crop becomes the
                     // "photo:career" image the page movie loads (TU3 827E1F58 on the render thread; here on the CPU: HOST).

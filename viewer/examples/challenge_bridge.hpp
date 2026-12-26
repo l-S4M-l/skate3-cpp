@@ -177,6 +177,7 @@ public:
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDGotoHighlightReel"), {}});
         } else if (choice == Choice::retry) {
             loading_.open_loading_screen_now(); // 825F1A08: black at once, until the graph has put everyone back
+            if (photo_plain_) music_triggers_.push_back({kMusicRestarted}); // 825F1AF0, 8249C488
             runtime_.restart_main();
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDRetry"), {}});
             new_attempt();
@@ -186,6 +187,15 @@ public:
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDContinue"), {}});
             music_triggers_.push_back({12}); // 825F13F8
         }
+    }
+    // The photo is picked, or its magazine page is answered (826181C8, 82618428): the picture dips to half black, then the photo's scene goes and the challenge goes on
+    // with the page's answer. A photo without a page has none yet: its end page comes now.
+    void photo_taken(std::optional<Choice> answer) {
+        if (!running_ || photo_dip_ > 0) return;
+        if (answer != Choice::retry) music_triggers_.push_back({12});
+        loading_.loading_screen(true, false);
+        photo_dip_ = 24; // 400 ms
+        photo_answer_ = answer;
     }
     // The pause menu's Quit Challenge: cMsgAbandonChallenge (global/abandonchallenge: quit speech, `complete` as Abandoned).
     bool quit() {
@@ -1066,6 +1076,9 @@ private:
     std::optional<EndDialog> end_dialog_;
     std::string last_modified_;
     bool sim_paused_{}, pause_menu_{true}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
+    int photo_dip_{};                     // photo_taken: the ticks left
+    std::optional<Choice> photo_answer_;
+    bool photo_plain_{};                  // the end page that is up is a photo's that has no magazine page
     std::map<std::pair<int, std::uint64_t>, bool> inside_; // (skater, volume): inside the challenge's trigger volumes
     int camera_skater_{};
     std::set<std::uint64_t> reset_volumes_; // volumes the graph reset (Trigger.ResetTriggerVolumeState): the player standing inside enters
@@ -1135,7 +1148,7 @@ public:
     // 7 Over, 8 Win, 9 Lose, 10 JumpShort. Only contest_shared and race_shared call it (graph-natives.tsv); `race`: the calling graph is
     // race_shared (RaceTrigger on the game project), else a contest's song (ChallengeTrigger on the ipod project). The game's own two: 11
     // ChallengeRunning, whenever a run begins (NotifyChallengeRunning), and 12 StopChallengeMusic, the end page's Continue or Quit.
-    static constexpr int kMusicRestarted = -1; // the pause menu's Restart, where it brings another song
+    static constexpr int kMusicRestarted = -1; // the pause menu's Restart, where it brings another song, and the Retry of a photo that is no magazine cover
     static constexpr int kContestUnloaded = -2; // a contest is over for good (ChallengeSFX ContestUnload in its last state): the world's music again
     struct MusicTrigger { int trigger{}; bool race{}; };
     std::vector<MusicTrigger> take_music_triggers() { return std::exchange(music_triggers_, {}); }
@@ -2082,7 +2095,8 @@ private:
         centrals_.clear();
         end_dialog_.reset();
         last_modified_.clear();
-        won_presented_ = lost_reported_ = killed_presented_ = false;
+        won_presented_ = lost_reported_ = killed_presented_ = photo_plain_ = false;
+        photo_dip_ = 0;
         sim_paused_ = false;
         inside_.clear();
         camera_skater_ = 0;
@@ -2285,6 +2299,15 @@ private:
         if (host_.objective_runtime() != adopted_) adopt();
         host_.update_presentation(kStep);
         loading_.update({});
+        if (photo_dip_ > 0 && --photo_dip_ == 0) {
+            loading_.loading_screen(false, false);
+            nis_kill_ = true;
+            if (photo_answer_) end_choice(*photo_answer_);
+            else {
+                photo_plain_ = true;
+                open_results(won_presented_, killed_presented_);
+            }
+        }
         if (hold_.paused && hold_.evaluate) host_.evaluate_held(pad_);
         // ---- the game's messages ----
         // The player's scoring events (the simulation's messages; fields as the exporters name them). cMsgSequenceComplete's

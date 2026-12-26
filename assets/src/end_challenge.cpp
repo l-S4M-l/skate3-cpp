@@ -45,7 +45,7 @@ void EndChallengeScreen::set_photo_selection(int count, bool selectable, int lay
     photo_effects.clear();
     rebuild_each_open_ = true; // the constructor reads Mission.GetChallengePhotoLayout once: build the movie afresh each open
 }
-// The native FE state's first SetState: highlight photo 0 in the bar (PhotoSelect state, INFERRED: +84 = 0 on enter).
+// The native FE state's first SetState: highlight photo 0 in the bar (FrontEnd.OpenPhotoSelection 828544E0 sets +84 = 0).
 void EndChallengeScreen::on_open() {
     if (magazine_) { queue_state(magazine_state_); return; } // FrontEndState_MagazinePromo: SetState(coverage class)
     if (photo_ && photo_selectable_ && photo_count_ > 0) queue_state(photo_index_);
@@ -61,7 +61,7 @@ std::optional<EndMissionOption> EndChallengeScreen::option_for(FeInput input) co
     // FrontEndState_EndChallengeOptions::ReceiveInput 825F12E8: A / B / X pick option 0 / 1 / 2 (the glyphs AddItem
     // gave them). INFERRED: the FeInput select / back / option codes are the A / B / X buttons of the crossbar tables.
     int index = input == FeInput::select ? 0 : input == FeInput::back ? 1 : input == FeInput::option ? 2 : -1;
-    if (index < 0 || (photo_ && index > 0)) return std::nullopt; // the picker's input 82617458 has no case for B: only the magazine page retries a photo
+    if (index < 0 || (photo_ && index > 0)) return std::nullopt; // the picker's input 82617458 has no case for B: the page after it retries a photo
     int count = 0;
     while (count < static_cast<int>(buttons().size()) && buttons()[count] != EndMissionOption::Unknown) ++count;
     if (index >= count) return std::nullopt;

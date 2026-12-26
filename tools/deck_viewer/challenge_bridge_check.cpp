@@ -1048,15 +1048,15 @@ int main(int argc, char** argv) try {
         }
         std::cout << "MUSIC of a challenge: " << (tuned ? "ok" : "WRONG") << std::endl;
         // The screen is black from the accept (the poster's own fade comes first) or a Retry until the graph has everything in place.
+        const auto black_after = [](viewer::host::ChallengeBridge& bridge, int ticks) {
+            for (int step = 0; step < ticks; ++step) {
+                bridge.advance(1.f / 60.f);
+                if (bridge.take_player_move()) bridge.player_arrived();
+            }
+            return bridge.loading_fade();
+        };
         bool darkened = false;
         if (const auto* m = catalog.find("film_univ_01")) {
-            const auto black_after = [](viewer::host::ChallengeBridge& bridge, int ticks) {
-                for (int step = 0; step < ticks; ++step) {
-                    bridge.advance(1.f / 60.f);
-                    if (bridge.take_player_move()) bridge.player_arrived();
-                }
-                return bridge.loading_fade();
-            };
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false), started_host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false), started_bridge(db, catalog, started_host, false);
             host.poster_fades = true;
@@ -1075,6 +1075,50 @@ int main(int argc, char** argv) try {
                 std::cout << "BLACK the poster " << waits << ", accepted " << accepted << " then " << in_the_run << ", Retry " << retried << " then " << again << ", without a poster " << begins << ' ' << set_up << ' ' << at_last << '\n';
         }
         std::cout << "BLACK round a challenge's start: " << (darkened ? "ok" : "WRONG") << std::endl;
+        // The end of a photo that is no magazine cover: the pick dips the picture to half black, then its scene goes and the end page comes, whose Retry has another song.
+        // (With a magazine page the answer is that page's, and a Retry keeps the song.)
+        bool picked = false;
+        if (const auto* m = catalog.find("photo_univ_07")) {
+            using Choice = viewer::host::ChallengeBridge::Choice;
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const auto picker = [&] { // the run, its goals, the photo's scene; whether the picker is up
+                const float in_the_run = black_after(bridge, 900);
+                while (host.objective_runtime() && host.objective_runtime()->force_next()) black_after(bridge, 1);
+                std::optional<viewer::host::ChallengeBridge::EndDialog> dialog;
+                for (int step = 0; step < 900 && !dialog; ++step) black_after(bridge, 1), dialog = bridge.take_end_dialog();
+                (void)bridge.take_nis_kill();
+                (void)bridge.take_music_triggers();
+                return in_the_run == 0.f && dialog && dialog->photos >= 0 && dialog->won;
+            };
+            const auto heard = [&] {
+                std::vector<int> triggers;
+                for (const auto& trigger : bridge.take_music_triggers()) triggers.push_back(trigger.trigger);
+                return triggers;
+            };
+            host.restart(m->id);
+            const bool first = picker();
+            bridge.photo_taken(std::nullopt);
+            const float dip = black_after(bridge, 23);
+            const bool waits = !bridge.take_end_dialog() && !bridge.take_nis_kill();
+            black_after(bridge, 1);
+            const auto page = bridge.take_end_dialog();
+            const bool scene_gone = bridge.take_nis_kill();
+            const float back = black_after(bridge, 30);
+            bridge.end_choice(Choice::retry);
+            const auto songs = heard();
+            const float retried = black_after(bridge, 1);
+            const bool second = picker();
+            bridge.photo_taken(Choice::retry);
+            const float page_dip = black_after(bridge, 23), page_retried = black_after(bridge, 1);
+            const auto kept = heard();
+            picked = first && dip > .4f && dip < .5f && waits && page && page->photos < 0 && page->won && page->options == std::array{10, 11, 12, 12} && page->title == m->title && scene_gone && back == 0.f &&
+                     songs == std::vector{12, viewer::host::ChallengeBridge::kMusicRestarted} && retried == 1.f && second && page_dip > .4f && page_dip < .5f && page_retried == 1.f && kept.empty();
+            if (!picked)
+                std::cout << "PHOTO picker " << first << ", dip " << dip << ", waits " << waits << ", its page " << page.has_value() << ' ' << (page ? page->title : "") << ", scene gone " << scene_gone << ", then " << back
+                          << ", triggers " << songs.size() << ", Retry " << retried << ", again " << second << ", a magazine page's Retry " << page_dip << ' ' << page_retried << ", triggers " << kept.size() << '\n';
+        }
+        std::cout << "PHOTO that is no magazine cover: " << (picked ? "ok" : "WRONG") << std::endl;
         // A Hall of Meat's score box counts what a bail inside the goal's place has brought.
         bool scored = false;
         if (const auto* m = catalog.find("hom_dwtn_06_sp")) {
@@ -1189,7 +1233,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
