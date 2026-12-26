@@ -900,42 +900,6 @@ void Managers::bind_hud() {
         if (const auto* g = group(call.pointer(2)); g && g->runtime) host().request(Request{"HUD2.SetupObjectiveHUDData", {static_cast<float>(g->runtime_group)}, {}, g->activity});
         return 0;
     });
-    // FrontEnd results / end screen: stored for the host, and forwarded.
-    runtime_.bind("FrontEnd", "Results_SetActiveResultsMenu", [this](Call& call) {
-        results_ = Results{};
-        results_.group_type = call.integer(1, 0);
-        host().request(make_request("FrontEnd.Results_SetActiveResultsMenu", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "Results_SetMainTitle", [this](Call& call) {
-        results_.title = call.string(1);
-        host().request(make_request("FrontEnd.Results_SetMainTitle", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "Results_SetColTitle", [this](Call& call) {
-        const auto column = static_cast<std::size_t>(std::clamp(call.integer(1), 0, 15));
-        if (results_.columns.size() <= column) results_.columns.resize(column + 1);
-        results_.columns[column] = call.string(2);
-        host().request(make_request("FrontEnd.Results_SetColTitle", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "Results_SetNumPlayers", [this](Call& call) {
-        results_.players = call.integer(1);
-        host().request(make_request("FrontEnd.Results_SetNumPlayers", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "Results_SetResultsMenuType", [this](Call& call) {
-        results_.menu_type = call.integer(1);
-        host().request(make_request("FrontEnd.Results_SetResultsMenuType", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "SetEndChallengeOption", [this](Call& call) { // (slot, eSk8BEEndMissionOptions)
-        const auto slot = static_cast<std::size_t>(std::clamp(call.integer(1), 0, 7));
-        if (results_.end_options.size() <= slot) results_.end_options.resize(slot + 1, -1);
-        results_.end_options[slot] = call.integer(2);
-        host().request(make_request("FrontEnd.SetEndChallengeOption", call));
-        return 0;
-    });
     // The dialog's answer comes back from the host as hudcontinue / hudretry (cMsgHUDContinue 0x1E053B88, cMsgHUDRetry 0xB17FDD0C).
     forward("FrontEnd", "OpenContinueRetryDialog");
 }

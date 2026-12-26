@@ -62,9 +62,9 @@ public:
                      bool stay{};    // a modified one: until it is cleared (which is a modified one without a key)
                      int team{-1}; }; // >= 0: a team's banner of this HUD2.eTeamMessageType; `colour` is the team, 0 red, 1 blue
     // FrontEnd.OpenContinueRetryDialog(won, killed) with the slots FrontEnd.SetEndChallengeOption stored (eSk8BEEndMissionOptions).
-    struct EndDialog { bool won{}, killed{}; std::vector<int> options; std::string title;
+    struct EndDialog { bool won{}, killed{}; std::array<int, 4> options{}; std::string title;
                        int photos{-1}; }; // >= 0: FrontEnd.OpenPhotoSelection(n), the photo picker with n shots
-    enum class Choice { continue_, retry, quit };
+    enum class Choice { continue_, retry, quit, highlights };
 
     ChallengeBridge(const assets::ChallengeDb& db, const missions::Catalog& catalog, MissionHost& host, bool trace = false)
         : db_(db), catalog_(catalog), host_(host), runtime_(db), managers_(with_offline_natives(runtime_), this), world_scripts_(runtime_, db), trace_(trace) {
@@ -167,11 +167,15 @@ public:
 
     // ---- the game's answers ---------------------------------------------------------------------------------------------
     // The end dialog's choice. Continue / Quit: EndChallengeOptions::OnOutroDone posts cMsgHUDContinue (the graph maps a lost
-    // result to Abandoned). Retry: cActivityManager::RestartMainChallenge, then cMsgHUDRetry (825F1A08).
+    // result to Abandoned). Retry: cActivityManager::RestartMainChallenge, then cMsgHUDRetry (825F1A08). Highlight Reel: the
+    // graph plays it once more and opens its results again (825F13F8).
     void end_choice(Choice choice) {
         if (!running_) return;
-        std::cout << "CHALLENGE_HOST end dialog: " << (choice == Choice::retry ? "Retry" : choice == Choice::quit ? "Quit" : "Continue") << std::endl;
-        if (choice == Choice::retry) {
+        std::cout << "CHALLENGE_HOST end dialog: " << (choice == Choice::retry ? "Retry" : choice == Choice::quit ? "Quit" : choice == Choice::highlights ? "Highlight Reel" : "Continue") << std::endl;
+        reset_results();
+        if (choice == Choice::highlights) {
+            runtime_.post(challenge::Message{challenge::hash32("cMsgHUDGotoHighlightReel"), {}});
+        } else if (choice == Choice::retry) {
             runtime_.restart_main();
             runtime_.post(challenge::Message{challenge::hash32("cMsgHUDRetry"), {}});
             new_attempt();
@@ -765,8 +769,8 @@ public:
             dialog.photos = integer(r, 0);
             dialog.won = won_presented_;
             dialog.killed = killed_presented_;
-            dialog.options = managers_.results().end_options;
-            dialog.title = managers_.results().title;
+            dialog.options = active_results().options;
+            dialog.title = active_results().title;
             if (!dialog.won && !lost_reported_) {
                 lost_reported_ = true;
                 host_.graph_failed(last_modified_);
@@ -777,9 +781,9 @@ public:
         }
         // The results tables (TU3 FrontEndState_LeaderBoard, always allocated: Results_* always write). Two blocks, the final
         // standings and a round's results; rows go into the block that is active at the call (SetActiveResultsMenu 0 / 1).
-        if (n == "FrontEnd.Results_SetActiveResultsMenu") { results_round_active_ = integer(r, 0) == 1; (results_round_active_ ? results_round_ : results_final_) = ResultsBlock{}; return; }
+        if (n == "FrontEnd.Results_SetActiveResultsMenu") { results_round_active_ = integer(r, 0) == 1; active_results() = ResultsBlock{}; return; }
         if (n.starts_with("FrontEnd.Results_")) {
-            auto& block = results_round_active_ ? results_round_ : results_final_;
+            auto& block = active_results();
             // ==== career story ==== the team result's second table (the other team's members) and the final flag
             if (n == "FrontEnd.Results_SetIsFinalResults") { results_is_final_ = boolean(r, 0); return; }
             if (n == "FrontEnd.Results_SetSecondLBNumPlayers") { block.second_players = integer(r, 0); return; }
@@ -808,7 +812,7 @@ public:
             else if (n == "FrontEnd.Results_SetPlayerTime") { for (auto& row : block.rows) if (row.set && row.player == integer(r, 0)) row.time = real(r, 1); }
             return;
         }
-        if (n == "FrontEnd.SetEndChallengeOption") return; // kept by Managers::results()
+        if (n == "FrontEnd.SetEndChallengeOption") { active_results().options[static_cast<std::size_t>(std::clamp(integer(r, 0), 0, 3))] = integer(r, 1); return; } // (slot, eSk8BEEndMissionOptions) 82855548
         if (n == "ChallengeStatus.SetHighScore") { // (name, score): the personal best, for the save's ChallengeStatusData score map
             float score = 0.f;
             if (r.args.size() > 1)
@@ -1093,10 +1097,13 @@ private:
     std::map<int, BoardEntry> board_;
     struct ResultsRow { bool set = false; int player = 0, place = 0, score = 0, extra = 0; float number = 0.f, time = -1.f; std::string status; };
     struct ResultsBlock { int players = 0, menu_type = 5, self_rank = 0; std::string title; std::vector<std::string> columns; std::array<ResultsRow, 12> rows;
-                          int second_players = 0; std::array<ResultsRow, 12> second; }; // (second: Results_SetSecondLB*, the other team's members)
+                          int second_players = 0; std::array<ResultsRow, 12> second; // (second: Results_SetSecondLB*, the other team's members)
+                          std::array<int, 4> options{10, 11, 12, 12}; }; // the buttons: Continue_Retry, Retry_Quit until a script sets them
     bool results_is_final_ = false; // Results_SetIsFinalResults
     ResultsBlock results_final_, results_round_;
     bool results_round_active_ = false;
+    ResultsBlock& active_results() { return results_round_active_ ? results_round_ : results_final_; }
+    void reset_results() { results_final_ = results_round_ = {}; results_round_active_ = results_is_final_ = false; } // when their page closes: EndChallengeOptions::OnLeave 825F1020, 825ECD18
     int board_type_ = 14, board_players_ = 0; // HUD2.eLeaderboardHUDMenuType (14 = undefined), LeaderboardHUDInit's player count
     bool board_show_players_ = true;
     int race_ticks_ = 0; // since the race's rows were last written
@@ -1455,6 +1462,7 @@ public:
             assets::EndChallengeTable table;
             table.type = block.menu_type; table.group = group; table.self_rank = block.self_rank; table.title = block.title.empty() ? std::string("#") : block.title;
             table.columns = block.columns;
+            for (const int option : block.options) table.options.push_back(static_cast<assets::EndMissionOption>(option));
             for (const auto& row : block.rows)
                 if (row.set) {
                     assets::EndChallengeTable::Row out;
@@ -2017,13 +2025,13 @@ private:
         EndDialog dialog;
         dialog.won = won;
         dialog.killed = killed;
-        dialog.options = managers_.results().end_options;
-        dialog.title = managers_.results().title;
+        dialog.options = active_results().options;
+        dialog.title = active_results().title;
         // A contest's round results (first slot Next 13) are not the challenge's result: no win / loss presentation yet.
         // ==== career story ==== a team contest's round dialog has Continue (0) first: it is the round's while the
         // script has not set Results_SetIsFinalResults(true).
         const bool team_round = !teams_.empty() && results_round_active_ && !results_is_final_;
-        const bool intermediate = team_round || (!dialog.options.empty() && dialog.options.front() == 13);
+        const bool intermediate = team_round || dialog.options.front() == 13;
         if (!intermediate && dialog.won && !won_presented_) { // a family without the Owned It / Killed It HUD
             won_presented_ = true;
             killed_presented_ = dialog.killed;
@@ -2032,12 +2040,6 @@ private:
         if (!intermediate && !dialog.won && !lost_reported_) {
             lost_reported_ = true;
             host_.graph_failed(last_modified_);
-        }
-        // HOST: the round results table is not ported, and the script opens this dialog with `true` after every round. The
-        // banner of the stand-in end screen then says whether the player leads the round (the leaderboard HUD's ranks).
-        if (intermediate && board_.contains(0)) {
-            const int mine = board_.at(0).rank;
-            dialog.won = std::none_of(board_.begin(), board_.end(), [&](const auto& entry) { return entry.first != 0 && entry.second.rank < mine; });
         }
         end_dialog_ = std::move(dialog);
     }
@@ -2160,7 +2162,7 @@ private:
         started_.clear();
         ai_filter_ = {ai_filter_.serial + 1};
         contest_respawn_at_start_ = false;
-        teams_.clear(); team_names_ = {}; results_is_final_ = false;
+        teams_.clear(); team_names_ = {}; reset_results();
         reset_board();
         dpo_ = {};
         // ==== mission characters ==== (ai_character)

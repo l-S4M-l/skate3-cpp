@@ -1046,7 +1046,48 @@ int main(int argc, char** argv) try {
             if (!scored) std::cout << "SCORE BOX in " << bridge.state() << ": " << before[0] << " / " << before[1] << " then " << after[0] << " / " << after[1] << '\n';
         }
         std::cout << "SCORE BOX of a Hall of Meat: " << (scored ? "ok" : "WRONG") << std::endl;
-        return scored && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        // A contest's results: the round's table after every round, led or not, with its own buttons and the standings with theirs; the reel once more brings them back;
+        // nothing is left of them when their page has closed. A team contest's last page has the buttons no script has set.
+        bool paged = false;
+        if (const auto *single = catalog.find("street_univ_01"), *teams = catalog.find("street_indu_01"); single && teams) {
+            using Choice = viewer::host::ChallengeBridge::Choice;
+            using Option = assets::EndMissionOption;
+            const auto next_page = [](viewer::host::ChallengeBridge& bridge) {
+                std::optional<viewer::host::ChallengeBridge::EndDialog> dialog;
+                for (int tries = 0; tries < 20000 && !dialog; ++tries) {
+                    if (tries % 300 == 0 && bridge.state() == "run_round") bridge.test_sequence(50.f); // (too little to lead)
+                    bridge.advance(1.f / 60.f);
+                    if (bridge.take_player_move()) bridge.player_arrived();
+                    dialog = bridge.take_end_dialog();
+                }
+                return dialog;
+            };
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, single->id, single->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            const auto round_page = [&] {
+                const auto dialog = next_page(bridge);
+                const auto tables = bridge.results_tables();
+                return dialog && dialog->won && tables.size() == 2 && tables[0].rows.size() == 4 && tables[0].self_rank == 4 &&
+                       tables[0].options == std::vector{Option::Next, Option::HighlightReel, Option::Unknown, Option::Unknown} &&
+                       tables[1].options == std::vector{Option::Continue, Option::Previous, Option::Unknown, Option::Unknown};
+            };
+            host.restart(single->id);
+            const bool first = round_page();
+            bridge.end_choice(Choice::highlights);
+            const bool gone = bridge.results_tables().empty(), again = round_page();
+            viewer::host::MissionHost team_host(catalog, std::filesystem::path{}, teams->id, teams->district, true, false);
+            viewer::host::ChallengeBridge team_bridge(db, catalog, team_host, false);
+            team_host.restart(teams->id);
+            auto last = next_page(team_bridge);
+            int rounds = 0;
+            for (; last && last->won && last->options.front() == 0 && rounds < 9; ++rounds) team_bridge.end_choice(Choice::continue_), last = next_page(team_bridge);
+            const auto result = team_bridge.team_results();
+            const bool ended_right = last && last->options == std::array{10, 11, 12, 12} && result && result->final_results && !result->teams[0].rows.empty() && !result->teams[1].rows.empty();
+            paged = first && gone && again && rounds > 1 && ended_right;
+            if (!paged) std::cout << "RESULTS first " << first << ", gone " << gone << ", again " << again << "; a team contest: " << rounds << " rounds, the end " << ended_right << '\n';
+        }
+        std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
+        return paged && scored && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

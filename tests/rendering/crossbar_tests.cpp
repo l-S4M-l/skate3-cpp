@@ -4,6 +4,7 @@
 #include "skate3/assets/crossbar_menu.hpp"
 #include "skate3/assets/challenge_map.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/end_challenge.hpp"
 #include "skate3/assets/hud_central.hpp"
 #include "skate3/assets/hud_countdown.hpp"
 #include "skate3/assets/hud_dpo.hpp"
@@ -715,6 +716,42 @@ void test_challenge_hud() {
         require(marks.size() == 3 && at(1, 1128.f, 110.f) && at(0, 1128.f - 62.9f, 110.f) && at(2, 1128.f, 110.f - 6.29f), "riding east: north on the left, the photo spot ahead, nothing of one 400 m off");
         dial.show(false);
         require(drawn().empty() && dial.missing().empty(), "the minimap goes, its natives are answered");
+    }
+    {
+        using Option = EndMissionOption;
+        EndChallengeScreen page(movie(authored, "source/screens/hudComponents/endchallengeoptions", textures, fonts, &loc, cache), "EndChallengeOptions"); // a contest's round, then the standings
+        const auto table = [](int group, const char* title, const char* best, std::vector<Option> options) {
+            EndChallengeTable out;
+            out.group = group, out.self_rank = 2, out.title = title, out.options = std::move(options);
+            out.columns = {"ID_LEADERBOARD_HEADER_RANK", "ID_LEADERBOARD_NAME_HEADER", "ID_LEADERBOARD_HEADER_POINTS"};
+            out.rows = {{1, best, "#900"}, {2, "#Player", "#500"}};
+            return out;
+        };
+        const auto shows = [&](std::u16string_view words) {
+            bool found = false;
+            const std::function<void(const AptInstance&)> look = [&](const AptInstance& clip) {
+                if (!clip.visible()) return;
+                found = found || clip.text().find(words) != std::u16string::npos;
+                clip.for_each_child(look);
+            };
+            look(page.player()->root());
+            return found;
+        };
+        const auto offers = [&](Option a, std::u16string_view a_text, Option b, std::u16string_view b_text, std::u16string_view first) {
+            run(page, .2);
+            return page.option_for(FeInput::select) == a && page.option_for(FeInput::back) == b && !page.option_for(FeInput::option) && shows(a_text) && shows(b_text) && shows(first);
+        };
+        const auto round_shown = [&] { return offers(Option::Next, u"Next", Option::HighlightReel, u"Highlight Reel", u"Kalis") && !shows(u"Continue"); };
+        page.set_tables({table(1, "ID_CHALLENGE_COMMON_ROUND_RESULTS", "#Kalis", {Option::Next, Option::HighlightReel, Option::Unknown, Option::Unknown}),
+                         table(0, "ID_CHALLENGE_COMMON_CONTEST_STANDINGS", "#Puig", {Option::Continue, Option::Previous, Option::Unknown, Option::Unknown})});
+        page.setup({Option::Next, Option::HighlightReel, Option::Unknown}, true, false);
+        page.open();
+        run(page, 1.);
+        require(round_shown(), "the round's table and its buttons");
+        require(!page.input(FeInput::select) && offers(Option::Continue, u"Continue", Option::Previous, u"Previous", u"Puig") && !shows(u"Highlight Reel") && page.take_final_shown(), "Next: the standings and theirs");
+        require(!page.input(FeInput::back) && round_shown() && !page.take_choice(), "Previous: the round again");
+        require(page.input(FeInput::back) && page.take_choice() == Option::HighlightReel, "Highlight Reel is an answer");
+        require(page.missing().empty(), "the results page's natives are answered");
     }
 }
 

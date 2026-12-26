@@ -638,6 +638,11 @@ Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's d
   teams `endchallenge_teams`). TU3's leaderboard state object always exists, so `FrontEnd.Results_*` always write; rows go
   into the block that is active at the call (final standings / a round's results); the contest graph fills Final and then
   Round, so the screen opens on the round's table and Next shows the final standings. The table IS the dialog.
+* RECOVERED: the buttons (`SetEndChallengeOption` 82855548) belong to the active block too, and `GetNumEndMissionOptions` 825BC6A0,
+  `GetEndMissionOptionText` 825BC700 and the input 825F12E8 read them there: a round has Next and Highlight Reel, the standings Continue and
+  Previous. Highlight Reel posts `cMsgHUDGotoHighlightReel`: the graph plays the reel once more and opens its results again. When the page
+  closes (`OnLeave` 825F1020, 825ECD18) both blocks are emptied, their buttons are Continue_Retry / Retry_Quit and the final block is the
+  active one; a team contest's last page, whose script gives the round's block no buttons, has those.
 * In the game:
   * `LeaderboardHudScreen` (assets/hud_leaderboard) runs the retail standings movie from the graph's
     `LeaderboardHUDInit / SetInt / SetFloat / SetRank / SetVariantString` values (title, variant, ranked rows, the player's
@@ -659,8 +664,10 @@ Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's d
   two rounds each ending on the results table, the win, the celebration `Sk3_Win_Med_3_Stoked` at the definition's
   LocationOverride with the player as the winner, completion with the reward (board sales 10,000). (The results over the
   celebration: section 53.)
-* INFERRED / HOST: the no-variant text, `NumberToDistance` without a unit, the DPO distance text (number grouping: section 57). NOT YET: the 1-Up result screen (24), the team result screen (35), Highlight Reel; paging from the round table to
-  the final standings was not confirmed by eye.
+* INFERRED / HOST: the no-variant text, `NumberToDistance` without a unit, the DPO distance text (number grouping: section 57).
+* Until 2026-12-26 (story audit) both tables had the round's buttons, Highlight Reel only went on, a round the player did not lead opened the "challenge
+  failed" page (a stand-in from before the table was there), and the results outlived their page: a lesson won after a contest showed the
+  contest's standings. Tests: `asset_loading` (the page), `challenge_bridge_check --props` (RESULTS of a contest).
 
 ## 26. The user's second playtest: eleven reports (2026-11-15, commit db20743)
 

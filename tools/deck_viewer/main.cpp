@@ -13835,7 +13835,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             // More Activities (825F13F8 case 18): the Continue path plus SignUp.SetAutoSignUp(<the activity's lot>)
                             if(*choice==assets::EndMissionOption::MoreActivities&&retail_career)
                                 if(const auto* active=mission_host->active_mission())if(const auto* lot=mission_host->lot_of(active->id))retail_career->request_auto_signup(lot->id);
-                            challenge_bridge->end_choice(*choice==assets::EndMissionOption::Retry?Choice::retry:*choice==assets::EndMissionOption::Quit?Choice::quit:Choice::continue_);}
+                            challenge_bridge->end_choice(*choice==assets::EndMissionOption::Retry?Choice::retry:*choice==assets::EndMissionOption::Quit?Choice::quit:
+                                *choice==assets::EndMissionOption::HighlightReel?Choice::highlights:Choice::continue_);}
 #endif
 #if defined(SKATE3_HAS_CHALLENGE)
                         if(!graph_end&&*choice==assets::EndMissionOption::Continue)graph_continue_frames=1; // (next frame: the story's events come first)
@@ -14208,7 +14209,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         challenge_bridge->test_sequence(score);std::cout<<"CHALLENGE_TEST sequence "<<score<<" at presented frame "<<frame<<std::endl;}
                     if(const auto dialog=challenge_bridge->take_end_dialog()){ // FrontEnd.OpenContinueRetryDialog(won, killed) with the graph's own slots
                         std::vector<assets::EndMissionOption> slots;for(const int option:dialog->options)slots.push_back(static_cast<assets::EndMissionOption>(option));
-                        while(slots.size()<3)slots.push_back(assets::EndMissionOption::Unknown);
                         end_screen_opened=true;end_screen_lost=!dialog->won;central_failures=mission_host->failures();central_completions=mission_host->presented_wins();
                         // ==== career story ==== a cover photo challenge: the picker's confirm shows the magazine page first (TU3
                         // 82617FE8: cover test 8264EB48 || 8264EC18, class 8264ECE8). The port is widescreen: pages 4 / 6.

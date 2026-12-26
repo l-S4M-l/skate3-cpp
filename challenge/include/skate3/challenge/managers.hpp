@@ -131,14 +131,6 @@ public:
     // ---- what the host reads -------------------------------------------------------------------------------------
     struct HudGroup { std::string name; std::vector<int> components; Activity* activity{}; bool announced{}; };
     const std::vector<HudGroup>& hud_groups() const { return hud_groups_; }
-    // FrontEnd.Results_* / SetEndChallengeOption: the end screen the script set up before OpenContinueRetryDialog.
-    struct Results {
-        int group_type{}, menu_type{}, players{};
-        std::string title;
-        std::vector<std::string> columns;
-        std::vector<int> end_options; // by slot; FrontEnd.eSk8BEEndMissionOptions
-    };
-    const Results& results() const { return results_; }
     std::vector<std::array<int, 2>> pinned_frames() const; // the recorded frames the highlights still need, first and last of each
     bool pinned(int player) const { return player >= 0 && player < 7 && pinned_[player]; }
     // cChallengeRaceManager's per-racer record (tPlayerRaceInfo): the Race natives write it, the race's tick the last line.
@@ -169,7 +161,6 @@ private:
     Host fallback_;
     std::vector<std::unique_ptr<ObjectiveGroup>> groups_;
     std::vector<HudGroup> hud_groups_;
-    Results results_;
     bool pinned_[7]{};
     bool spawned_[7]{};
     std::map<int, std::string> team_names_;

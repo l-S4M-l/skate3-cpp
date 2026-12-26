@@ -57,9 +57,9 @@ std::optional<EndMissionOption> EndChallengeScreen::option_for(FeInput input) co
     int index = input == FeInput::select ? 0 : input == FeInput::back ? 1 : input == FeInput::option ? 2 : -1;
     if (index < 0 || (photo_ && index > 0)) return std::nullopt; // the picker's input 82617458 has no case for B: only the magazine page retries a photo
     int count = 0;
-    while (count < static_cast<int>(slots_.size()) && slots_[count] != EndMissionOption::Unknown) ++count;
+    while (count < static_cast<int>(buttons().size()) && buttons()[count] != EndMissionOption::Unknown) ++count;
     if (index >= count) return std::nullopt;
-    return resolve_end_mission_option(slots_[index], won_);
+    return resolve_end_mission_option(buttons()[index], won_);
 }
 bool EndChallengeScreen::on_input(FeInput input) {
     if (photo_) {
@@ -96,13 +96,13 @@ std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std:
     if (object == "Mission") {
         if (method == "GetNumEndMissionOptions") {
             int count = 0;
-            while (count < static_cast<int>(slots_.size()) && slots_[count] != EndMissionOption::Unknown) ++count;
+            while (count < static_cast<int>(buttons().size()) && buttons()[count] != EndMissionOption::Unknown) ++count;
             return AptValue::of(count);
         }
         if (method == "GetEndMissionOptionText") {
             const int i = args.empty() ? 0 : static_cast<int>(args[0].to_number());
-            if (i < 0 || i >= static_cast<int>(slots_.size())) return AptValue::of("#");
-            const auto o = resolve_end_mission_option(slots_[i], won_);
+            if (i < 0 || i >= static_cast<int>(buttons().size())) return AptValue::of("#");
+            const auto o = resolve_end_mission_option(buttons()[i], won_);
             if (o == EndMissionOption::Unknown) return AptValue::of("#");
             return AptValue::of(end_mission_option_text(o));
         }

@@ -65,6 +65,7 @@ struct EndChallengeTable {
     std::string title;   // Mission.GetTitle
     std::vector<std::string> columns;
     std::vector<Row> rows; // sorted by place
+    std::vector<EndMissionOption> options; // its own buttons (SetEndChallengeOption writes into the active block); none: the screen's
 };
 
 // The team result movie hudComponents/endchallenge_teams (screen 35; FrontEndState_EndChallengeOptions for a contest whose
@@ -131,6 +132,7 @@ protected:
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
+    const std::vector<EndMissionOption>& buttons() const { return table_ < tables_.size() && !tables_[table_].options.empty() ? tables_[table_].options : slots_; }
     std::vector<EndMissionOption> slots_;
     bool won_ = true, killed_it_ = false;
     std::optional<EndMissionOption> choice_;
