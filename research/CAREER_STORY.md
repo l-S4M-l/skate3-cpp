@@ -1759,6 +1759,12 @@ RECOVERED (827CF570, the progression manager's update; 827CD298, the end of the 
 
 What is deferred without a completion (a graph that runs at load) waits for the next one.
 
+* **Board sales count from the first Thrasher photo on** (`coremenu.GetProgressionData` 825B73D8 with 827CD728 / 827CD8D0 / 827CD9A0): the milestone
+  is -2 before `film_skpk_univ_01` and -1 before `photo_univ_05` is done, then the number of `milestone_actions` that fired, but for those whose
+  page (65) is still to come; with it go how many there are, what the last and the next one take (nothing after the last) and the sales.
+  The pause menu's panel shows the game's logo below 0, "Board Sales Goal n/6" with its bar up to 5 and the mogul's page after the sixth;
+  the overlay (64) has no board sales part below 0. Port: `Progression::milestone_progress`. The port never gave the panel its numbers (it
+  always showed the logo) and drew an empty bar on the opening chain's overlays.
 * Until this the port played step 3 before step 2.
 * Port: `RetailCareer` keeps two lists (executed / deferred); `tail_pending`, `rewards_due`, `shown_rewards_done`. The main loop's tail takes
   one step per pass and holds the screen black between two steps. HOST: one second of black before it goes on after a world load.

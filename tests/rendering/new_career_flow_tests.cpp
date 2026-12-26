@@ -93,6 +93,9 @@ int main(){try{
     const auto milestone=[&](const char* name){assets::MilestoneUnlockModel model;model.names={name};return shown(host->milestone_unlock(),std::move(model),"mContent.unlock_txt");};
     const auto has=[](const std::u16string& words,const char16_t* part){return words.find(part)!=std::u16string::npos;};
     check(has(next_milestone(0),u"15,000")&&has(next_milestone(15000),u"50,000"),"The second reward page shows the first one's milestone");
+    {assets::RewardSummaryModel early;early.sales_count=false;auto* page=host->reward_summary();page->setup(early);page->open();for(int i=0;i<125;++i)page->update(.016);
+        const auto* bar=page->player()->root().find("mHolder.main_mc.mBoardBar");check(bar&&!bar->visible(),"A reward page before the first Thrasher photo has a board sales bar");
+        page->close();for(int i=0;i<250&&page->is_open();++i)page->update(.016);}
     check(has(milestone("#First"),u"First")&&has(milestone("#Second"),u"Second"),"The second milestone page shows the first one's text");
 
     bool missing=false;

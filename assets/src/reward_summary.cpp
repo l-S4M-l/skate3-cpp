@@ -96,7 +96,7 @@ std::optional<AptValue> RewardSummaryScreen::native(std::string_view object, std
         }
         if (method == "GetNextBoardSaleMilestone") {
             for (auto m : model_.milestones) if (m > before) return AptValue::of(static_cast<double>(m));
-            return AptValue::of(static_cast<double>(model_.milestones.back()));
+            return AptValue::of(0.0); // (827CD9A0: the last one is behind; no star lights up again)
         }
         if (method == "GetTimerValue") return AptValue::of(0.0);
         // ==== career story ==== the unlock lists (TU3 825B1660 / 825B1DA0 / 825B24E8 / 825B2E90): the tabs that hold a reward of
@@ -142,7 +142,7 @@ std::optional<AptValue> RewardSummaryScreen::native(std::string_view object, std
         for (auto m : model_.milestones) if (m <= before) ++index; // the bar's milestone (prev / next are relative to the total before)
         const auto start = index == 0 ? 0u : model_.milestones[static_cast<std::size_t>(index - 1)];
         const auto goal = model_.milestones[static_cast<std::size_t>(std::min<int>(index, 5))];
-        return array({AptValue::of(index), AptValue::of(6), AptValue::of(static_cast<double>(start)), AptValue::of(static_cast<double>(goal)),
+        return array({AptValue::of(model_.sales_count ? index : -1), AptValue::of(6), AptValue::of(static_cast<double>(start)), AptValue::of(static_cast<double>(goal)),
                       AptValue::of(static_cast<double>(model_.total()))});
     }
     if (object == "FELanguage" && method == "GetLocalizedFormatNumberString" && !args.empty()) {

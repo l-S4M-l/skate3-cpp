@@ -14995,6 +14995,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 menu->set_challenge_effects(challenge_bridge?challenge_bridge->fade():0.f,challenge_bridge?challenge_bridge->out_of_bounds():0.f,challenge_bridge&&challenge_bridge->hud_hidden());
                 if(challenge_bridge)menu->set_party_fade(0.f,challenge_bridge->loading_fade());
+                if(retail_career)menu->set_career_progress(retail_career->progression().milestone_progress());
                 // ==== subtitles ==== the film or the cutscene on show has a list of its own words
                 if(boot_seq&&boot_seq->movie)menu->follow_subtitles(boot_seq->film,boot_seq->movie->position(boot_seq->ms/1000.));
                 else if(story_movie)menu->follow_subtitles(story_movie_file,story_movie->position(story_movie_seconds));
@@ -15554,6 +15555,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             for(const auto& item:tab.rewards){shown.items.push_back(item.hal);shown.icons.push_back(item.icon);shown.online.push_back(item.online);}
                             std::cout<<"REWARDS tab "<<tab.id<<' '<<tab.hal<<": "<<tab.rewards.size()<<" unlock(s)"<<std::endl;
                             model.tabs.push_back(std::move(shown));}
+                        model.sales_count=p.milestone_progress()[0]>=0;
                         p.reward_summary_done(); // FERewardSummary's OnLeave clears the transient list and the accumulators
                         if(model.owned_reward||model.killed_reward||!model.tabs.empty())reward_pending=model;
                         mission_host->clear_accepted_career_results();}

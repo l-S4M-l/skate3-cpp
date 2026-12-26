@@ -53,6 +53,8 @@ int main(int argc, char** argv) try {
     check(!story->tail_pending(), "a new career starts with nothing to show");
     check(!story->object_dropper() && RetailCareer(db, {"unlockall_00000000.big"}).object_dropper(), "without Time is Money it starts without the object dropper");
     check(flag(*story, "CompletedFirstFTL") == false, "a new career's flags are there and off");
+    using Panel = std::array<std::int32_t, 5>; // the pause menu's: milestone, how many, from, to, board sales
+    check(story->progression().milestone_progress() == Panel{-2, 6, 0, 15000, 0}, "no board sales goal before the DIY film");
     for (const char* id : {"ftl_univ_02", "photo_univ_08", "film_univ_05"}) {
         story->complete(id, false);
         answer(*story, false);
@@ -79,8 +81,12 @@ int main(int argc, char** argv) try {
     for (const char* id : {"ftl_univ_03", "film_univ_09", "film_skpk_univ_01", "photo_univ_05", "photo_univ_02"}) {
         story->complete(id, false);
         answer(*story, false);
+        if (std::string_view(id) == "film_skpk_univ_01") check(story->progression().milestone_progress() == Panel{-1, 6, 0, 15000, 0}, "nor before the first Thrasher photo");
+        if (std::string_view(id) == "photo_univ_05") check(story->progression().milestone_progress() == Panel{0, 6, 0, 15000, 7500}, "the photo starts the first one");
+        if (std::string_view(id) == "photo_univ_02") check(story->progression().milestone_progress() == Panel{0, 6, 0, 15000, 15000}, "a reached milestone stays until its page was shown");
         skip_scenes();
     }
+    check(story->progression().milestone_progress() == Panel{1, 6, 15000, 50000, 15000}, "then the next one is the goal");
     check(story->object_dropper(), "DIY Skate Park brings the object dropper");
     check(story->pending_auto_signup() == "photo_anyw_11", "the first milestone leads to the billboard photo");
     story->complete("photo_anyw_11", false);

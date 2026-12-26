@@ -701,6 +701,7 @@ public:
     std::string crossbar_mode()const{return crossbar_model->mode().key;} // carried to the next district's menu
     void set_challenge_active(bool active,bool restart=true,bool objectives=true){crossbar_model->set_challenge_active(active,restart,objectives);}
     void set_skate_park_locked(bool locked){crossbar_model->facts.skate_park_locked=locked;}
+    void set_career_progress(const std::array<std::int32_t,5>& values){crossbar_model->progression.values=values;} // the panel with the board sales goal
     assets::MissionEntryModel& challenge_objectives_model(){return challenge_objectives_model_;} // what its "Challenge Objectives" page shows
     // ==== Call Skater ==== the called skaters (recipes; a teammate is its characters_marquee name teammate_0N) shown as spawned;
     // the host reads skate_with_model().chosen / dismissed. The list is rebuilt each time the screen opens (build_call_skater_rows).

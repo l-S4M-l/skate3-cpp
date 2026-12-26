@@ -19,6 +19,7 @@ struct RewardSummaryModel {
     std::uint32_t online_reward = 0;  // online bonus (not ported: 0)
     // The board-sales milestones (RECOVERED: milestone_01..05 / final kind-0 trigger values).
     std::array<std::uint32_t, 6> milestones{15000, 50000, 100000, 300000, 600000, 1000000};
+    bool sales_count = true; // false before the first Thrasher photo (GetProgressionData below 0): the page has no board sales bar
     // ==== career story ==== what the completion unlocked, grouped as TU3's FERewardSummary groups it (data class
     // progression_reward_tabs: Characters 0, Challenges 1, Gear 2, Locations 3, skate.Park 4; tabs in id order, items in the order
     // paid): the tab's HAL id, whether it is drawn as a list (the characters tab is not), and per item the reward's HAL id, its

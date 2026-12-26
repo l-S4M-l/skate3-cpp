@@ -67,6 +67,26 @@ void Progression::set_status(std::uint64_t challenge_key, int level) {
     challenge_changed(challenge_key);
 }
 
+std::array<std::int32_t, 5> Progression::milestone_progress() {
+    constexpr auto bank = "data/db/progressionbanks/main";
+    if (const auto* vault = milestones_.empty() ? db_.vault(bank) : nullptr) {
+        for (const auto& action : vault->collections()) {
+            if (action.class_key != assets::attrib_hash64("progression_action") || action.parent != assets::attrib_hash64("milestone_actions")) continue;
+            if (const auto* triggers = db_.field(Ref{vault, &action, bank}, kActionTriggers); triggers && triggers->array && !triggers->array->items.empty())
+                milestones_.emplace_back(static_cast<std::int32_t>(be64(triggers->array->items[0], 16)), action.key);
+        }
+        std::sort(milestones_.begin(), milestones_.end());
+    }
+    const auto count = static_cast<int>(milestones_.size());
+    int at = count - static_cast<int>(tracker.milestones); // 827CD728: the ones that came, but for those whose page is still to be shown
+    for (const auto& milestone : milestones_) at -= std::find(active_actions.begin(), active_actions.end(), milestone.second) != active_actions.end();
+    const bool counts = status(assets::attrib_hash64("photo_univ_05")) != kNotCompleted;
+    if (!counts) at = 0;
+    const auto takes = [&](int i) { return i >= 0 && i < count ? milestones_[static_cast<std::size_t>(i)].first : 0; };
+    return {status(assets::attrib_hash64("film_skpk_univ_01")) == kNotCompleted ? -2 : counts ? at : -1, count, takes(at - 1), takes(at),
+            static_cast<std::int32_t>(rewards[0] + rewards[1] + rewards[2] + rewards[3])};
+}
+
 // ------------------------------------------------------------------------------------------------------- evaluator
 void Progression::start(const Ref& graph) { // sub_82C1B048
     auto* instance = runtime_.add_graph(graph, graph.collection->key); // id and template key are both the graph's key

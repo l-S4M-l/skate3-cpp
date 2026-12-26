@@ -14,7 +14,7 @@ build-viewer\Release\skate3_physics_debug_demo.exe private\University.skate --me
 |---|---|
 | `--exe-image PATH` | Unpacked executable mapped at 0x82000000 (default: `../skate 3 recomp/.local/tu3-reference/tu3-mapped.bin`). The crossbar tables are read from it. |
 | `--crossbar-mode KEY` | `Career` (default), `CareerPark`, `FreePlay`, `FreePlayPark`, `FreeSkateRestricted`, ... |
-| `--career-progress a,b,c,d,e` | `coremenu.GetProgressionData()`: milestone (<0 welcome, <6 progress, else finish), milestone count, start, goal, board sales. The values come from a career save, which the renderer doesn't have yet. |
+| `--career-progress a,b,c,d,e` | `coremenu.GetProgressionData()`: milestone (<0 welcome, <6 progress, else finish), milestone count, start, goal, board sales. The game's come from the career (`Progression::milestone_progress`, research/CAREER_STORY.md 50). |
 | `--menu-open 0/1` | Open the crossbar at start (default 1). |
 | `--menu-input "f:btn,..."` | Scripted pad presses for captures (`up down left right start b`). |
 
