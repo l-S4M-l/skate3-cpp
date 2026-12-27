@@ -2395,7 +2395,7 @@ HOST: the middle is the board's place, the original takes the drawn skater's hip
   will get it put up."), which are formatted with N alone (825C2018, 825BC368, 826448D8). FormatString 8290C9A0 hands its arguments to the indices
   a text uses in rising order: "{3:TEAMMATE}" takes the first and only one.
 
-Port: `Mission::teammate`, main.cpp `skate_as`, `MissionHost::populate_map`. HOST: a load of the same place each way (as Resume Career's), the
+Port: `Mission::teammate`, main.cpp `skate_as`, `MissionHost::described` (the map's row and the poster). HOST: a load of the same place each way (as Resume Career's), the
 way back before the story goes on.
 
 ## 64. The session marker and the LB quick menu in a challenge (2026-12-25, story audit)

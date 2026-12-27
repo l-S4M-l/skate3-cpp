@@ -726,7 +726,12 @@ public:
     }
     void set_units(int units){units_=units;}
     int units()const{return units_;}
-    // `teammates`: the team's names, for the texts of a teammate's photos and films ("Get a photo of {0:TEAMMATE}", 824FEAB8).
+    // A challenge's description: a teammate's photo or film names that teammate ("Get a photo of {0:TEAMMATE}", 824FEAB8), on the
+    // map (826448D8) and on the poster (825BC368). `teammates`: the team's names.
+    static std::string described(const missions::Mission& m,const std::vector<std::string>& teammates){
+        const auto mate=static_cast<std::size_t>(m.teammate);
+        return mate?assets::fe_format(m.description,std::vector<std::string>(4,mate<=teammates.size()&&!teammates[mate-1].empty()?teammates[mate-1]:"Teammate")):m.description;
+    }
     void populate_map(assets::ChallengeMapModel& model,const std::vector<std::string>& teammates={})const{
         const auto text=[](const std::string& value){
             const int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0);
@@ -767,8 +772,7 @@ public:
                 if(!match.value.value_or(false))continue;
                 // No helper text: TU3's HasHelper (826485A0) is true only for map_filter / map_listing rows (the category above).
                 assets::ChallengeMapModel::Item row;row.mission_id=m.id;row.text=text(m.title);
-                const auto mate=static_cast<std::size_t>(m.teammate);
-                row.description=text(mate?assets::fe_format(m.description,std::vector<std::string>(4,mate<=teammates.size()&&!teammates[mate-1].empty()?teammates[mate-1]:"Teammate")):m.description);
+                row.description=text(described(m,teammates));
                 const bool reachable=anywhere(m)||m.start_district()==active_district_||!district_map(m.start_district()).empty(),spot=m.challenge_type==9;
                 row.can_sign_up=reachable&&entries_.startable(m);row.can_travel=reachable&&!anywhere(m)&&!spot;if(spot)row.sign_up_label="ID_CIC_PLAY_OTS";
                 for(const auto& line:goal_rows(m,false))row.objectives.push_back(text(line));
@@ -954,7 +958,7 @@ public:
     const missions::Mission::TeleportExit* teleport_exit(std::string_view id)const{const auto* m=catalog_.find(id);return m&&m->teleport?&*m->teleport:nullptr;}
     // The locator of the last teleport_to (once): a Challenge Map destination travels as TeleportLocalToWorldLocation(onboard 0).
     std::optional<std::array<float,16>> take_teleport_matrix(){return std::exchange(teleport_matrix_,std::nullopt);}
-    void fill(assets::MissionEntryModel& model)const{
+    void fill(assets::MissionEntryModel& model,const std::vector<std::string>& teammates={})const{
         model={};if(freeplay_)return;
         const auto* selected=entries_.selected();
         using Prompt=assets::MissionEntryModel::Prompt;
@@ -964,7 +968,7 @@ public:
         if(!selected)return;
         model.view=modal()?assets::MissionEntryModel::View::confirmation:assets::MissionEntryModel::View::nearby;
         if(modal()&&lot_game_)selected=lot_game_;
-        model.title=selected->title;model.description=selected->description;model.family=selected->family;model.can_accept=!selected->objectives.empty()||retail_career_.has_value();
+        model.title=selected->title;model.description=described(*selected,teammates);model.family=selected->family;model.can_accept=!selected->objectives.empty()||retail_career_.has_value();
         if(!modal()){
             if(entries_.nearby().size()>1)model.title="ID_SIGNUP_MULTIPLIESIGNUP_SIGNUPHUD"; // "Multiple Challenges" (82665DA0)
             else if(selected->challenge_type==9)model.prompt=Prompt::own_the_spot;

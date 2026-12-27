@@ -14096,7 +14096,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== missions ==== the Challenge Map's listings are made again when the pause menu, the way to it, opens and something they show has changed
                 if(menu)if(const bool was=std::exchange(map_crossbar,menu->in_crossbar());map_crossbar&&!was)
                     if(auto facts=map_facts();facts!=map_seen){map_seen=std::move(facts);fill_map();}
-                if(menu){mission_host->set_units(menu->game_settings().units);mission_host->fill(menu->mission_entry_model());
+                if(menu){mission_host->set_units(menu->game_settings().units);mission_host->fill(menu->mission_entry_model(),mission_host->modal()?menu->teammate_names():std::vector<std::string>{});
                     if(poster_due&&!mission_host->modal())menu->mission_entry_model().view=assets::MissionEntryModel::View::hidden;} // (no prompt while a poster opens by itself, 82665E88)
                 // ==== object dropper ==== (user 2026-12-20: "adding props to your session marker doesnt work at all, even the ui doesnt popup")
                 // the fill clears the model every frame before the menu draws, and the object HUD sets its view after the draw: the overlay

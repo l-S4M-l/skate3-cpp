@@ -528,8 +528,9 @@ int main(int argc, char** argv) try {
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, "", "DIST_University", true, false);
             if (!photo || !host.select_signup(photo->id)) return false;
             assets::MissionEntryModel poster;
-            host.fill(poster);
-            return host.modal() && poster.view == assets::MissionEntryModel::View::confirmation && poster.title == photo->title && host.accept_selected() && host.active_mission() && host.active_mission()->id == photo->id;
+            host.fill(poster, {"Ann"}); // (its text names the first teammate)
+            return host.modal() && poster.view == assets::MissionEntryModel::View::confirmation && poster.title == photo->title &&
+                   poster.description.find("Ann") != std::string::npos && poster.description.find('{') == std::string::npos && host.accept_selected() && host.active_mission() && host.active_mission()->id == photo->id;
         }();
         std::cout << "SIGNING UP: " << (lines_said && ups && placeless ? "ok" : !lines_said ? "WRONG (the lines)" : !ups ? "WRONG (D-pad up)" : "WRONG (a photo without a place)") << std::endl;
         // An Own the Lot's sign: the list of its games by kind; A brings a game's own poster, B the list again, and A on the poster starts the game.
