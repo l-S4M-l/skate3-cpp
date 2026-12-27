@@ -3088,7 +3088,7 @@ struct DebugViewer::Impl {
             const auto look = *std::exchange(replay_look, std::nullopt);
             auto& q = photo_params.emplace(params); // a copy: `params` persists
             q.ice_postfx = true; // PostFX 0x827F4D28: set 4414 while ICELITEManager::IsEditorOn
-            // ==== Party Play ==== an NIS take (research/PARTY_PLAY.md section 13). R: 4414's bits 0x20 / 0x1000 make sub_827EE180 draw
+            // ==== cutscenes ==== a scene's take (research/PARTY_PLAY.md section 13). R: 4414's bits 0x20 / 0x1000 make sub_827EE180 draw
             // postfx_basictex_fisheyePS (the noise bit 0x80 stays off). I: f_Fisheye_Warp = postfx/main's warp, f_VignetteUVOffset
             // (0, 0.25, 0, 0) (row 0 of the 512 x 2 gradient, offset 0: the retail capture's black edge at r = 0.94), f_bTint
             // (0, 1, 0, 0) (PostFX+0xD66 = 1, as the uber pass's). Only for the hosts that ask (the Replay Editor's look keeps none).
@@ -3123,7 +3123,8 @@ struct DebugViewer::Impl {
             } else {
                 // SetParameters' ICE branch 0x827F4194..: ApplyFX_NEW near (0x827F4364) and far (0x827F43A8) from the block the channels
                 // override: contrast, midpoint, saturate = the NEAR intensity + 1 for both, brightness (one value, three channels),
-                // modulate = the block's colour. PROVISIONAL: the un-keyed values are post_fx/colour_matrix's (block A's fill not traced).
+                // modulate = the block's colour. The un-keyed values are post_fx/colour_matrix's, which the block's own (SetDefaults 0x827A73C8:
+                // brightness 0, contrast 1 about 0.5, saturate 0, white) equal. Near goes over into far from 40 m to 150 m (its +0x84 / +0x80).
                 auto n = colour_defaults[0], f = colour_defaults[1];
                 const float s = look.saturate ? *look.saturate + 1.f : n.s;
                 if (look.brightness_near) n.b = {*look.brightness_near, *look.brightness_near, *look.brightness_near, 0.f};
@@ -3134,6 +3135,8 @@ struct DebugViewer::Impl {
                 if (look.modulate_far) f.k = {(*look.modulate_far)[0], (*look.modulate_far)[1], (*look.modulate_far)[2], 0.f};
                 apply_fx(n.c, n.m, s, n.b, n.k, &q.park_postfx.visualfx[7]);
                 apply_fx(f.c, f.m, s, f.b, f.k, &q.park_postfx.visualfx[10]);
+                q.park_postfx.visualfx[13] = {-1.f / 110.f, 1.f / 110.f, 0.f, 0.f};
+                q.park_postfx.visualfx[14] = {150.f / 110.f, -40.f / 110.f, 0.f, 0.f};
                 if (look.tint && (*look.tint)[3] > 0.f) { // 0x827FE770: a full-screen quad, colour (R, G, B, A), alpha blended
                     replay_overlay.clear();
                     const float corners[6][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}};

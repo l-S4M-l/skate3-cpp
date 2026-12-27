@@ -76,7 +76,7 @@ tried without it).
 | The game in the viewer | `tools/deck_viewer/party_play_host.hpp`, main.cpp `==== Party Play ====` | see below |
 | Setup menu lists from the game data | pause_menu_host.hpp `load_skaters`, party_play_host.hpp `locations` | R lists; order: base by key, then DLC packs (matches retail; I packs, section 7) |
 | Fades (challenge effects, faded teleports, FE loading fader) | `ChallengeFades` (challenge_natives.cpp), drawn by pause_menu_host `set_party_fade` | R (section 7) |
-| Intro NIS (fly-through camera, grade, event banner) | party_play_host.hpp `start_nis` / `nis_camera` / `nis_grade`, trick_guide.cpp (ICE take), `HudSpotFoundScreen` (hud_spotfound.cpp) | R data / code, I timings (section 8) |
+| Intro NIS (fly-through camera, grade, event banner) | party_play_host.hpp `start_nis` / `nis_take`, replay_host.hpp `nis_camera` / `nis_look`, trick_guide.cpp (ICE take), `HudSpotFoundScreen` (hud_spotfound.cpp) | R data / code, I timings (section 8) |
 | Spot visual indicators (blue arrows) | VisualIndicators natives -> party_play_host.hpp `indicator_add`, drawn by main.cpp with `location_ribbon.hpp` | R (section 8) |
 | Waiting players' ghosts | main.cpp `party_ghosts` (extra actors), DebugViewer `swap_with_extra_actors`; solid / knocked over: party_ghost_body.hpp | R look, P one simulated skater (section 8); R rules, H split simulation (section 12) |
 | Countdown pin (AI.PinAI / UnpinAI) | party_play_host.hpp `pin_player`, main.cpp `control_tick` | R message, I neutral pad |
@@ -335,7 +335,7 @@ mark the spot once the turn runs.
     16-bit turn, saturation = min(sqrt(X^2 + Y^2), 1), value = Z) and ICELITE::HSV2RGB 0x82C872B8. ots_dwtn_10_intro keys contrast
     0.79, saturate -1 and a light blue tint (near (0.72, 0.78, 1.0)) for 0.846-3.371 s: the capture's blue grey shots. The port
     applies it through the viewer's ICE post-fx look (`set_replay_look`: contrast / midpoint / saturate, the tint as the colour
-    matrices' modulate). **I** linear between an interval's keys; flags 122 / 123 read as near / far, both applied when 124 is on.
+    matrices' modulate). Linear between an interval's keys (R: no CUBIC_* element); **I** flags 122 / 123 read as near / far, both applied when 124 is on.
   - The banner (R trigger, I movie mapping): the take's overlay channel 7 (element 109, per interval) posts cMsgNISFEEvent 0x4EB59F71
     with the eSk8HUDNISState id (ICEUserChannelOverlays::UpdateFrameBegin 0x82675B68); id 2 SpotFound_BottomLeft comes at 5.533 s;
     FrontEndManager::ReceiveNISFEEventMsg 0x825DDA88 -> FrontEndState_NIS 0x825EFFD8 / 0x825F0028 sends the screen state 4.
@@ -544,8 +544,9 @@ mark the spot once the turn runs.
   party-play-fisheye.md).
   - R: the final post pass `sub_827EE180` (from 0x827F50B0 when PostFX+3429) picks its effect from PostFX+3420: 0x80 the
     fisheye + noise program (the session marker's TV static), else 0x20 / 0x1000 `postfx_basictex_fisheyePS` (effect 0x20559385), else
-    a plain copy. 0x827F4D28 sets 3420 every frame: 5 in gameplay (plain), 4414 (0x113E: 0x20 and 0x1000) while an NIS runs (the
-    NISManager virtual), the ICE post-fx are active, the ICELITE editor is on.
+    a plain copy. 0x827F4D28 sets 3420 every frame: 5 in gameplay (plain), 4414 (0x113E: 0x20 and 0x1000) while the ICE post-fx are
+    active (Presentation +32256, which every scene sets: `Scene::Init` 0x8282A8F8), the ICELITE editor is on, or in zombie mode (the living-world
+    manager's virtual +156, LIVING_WORLD.md; first read here as the NIS manager's).
   - R: `postfx_basictex_fisheyePS` (translated ucode, literals c254 (-1, 0.5, 0, 0), c255 (-0.5, -0.8888889, 1, 1.7777778)):
     p = ((u - 0.5) * 16/9, v - 0.5); rr = (u - 0.5)^2 + (v - 0.5)^2; scene = tex(screen, (uv - 0.5) * (Warp.x * rr^2 + Warp.y) + 0.5);
     vig = tex(f_vignette_texture, (VignetteUVOffset.x + 1 - |p| * Warp.z, VignetteUVOffset.y)); out = scene * ((sat(vig +
@@ -568,8 +569,8 @@ mark the spot once the turn runs.
     SKATE3_LENS_BLOOM_K=<k>, SKATE3_LENS_BLOOM_DIRECT=1.
   - Port: `renderer/shaders/fisheye.frag` (the program above) as a final pass before the FE blur and the UI (`FrameParams::lens`,
     `VulkanRenderer::set_vignette_texture`, the texture read at run time with the board occlusion sprite); the party host turns it on
-    for the whole take (DebugViewer::ReplayLook::fisheye) with the take's bloom (`party_play::Host::nis_bloom`); ICE channels 13 / 15
-    now load with the takes (trick_guide.cpp). Test aids: SKATE3_PARTY_NIS_SHOTS=t,t (shots at take times), SKATE3_NO_LENS=1.
+    for the whole take (DebugViewer::ReplayLook::fisheye) with the take's bloom (`nis_look` in viewer/examples/replay_host.hpp, the story's
+    scenes too); the bloom's keys are curved (CUBIC_BLOOM_*, 115 / 116); ICE channels 13 / 15 now load with the takes (trick_guide.cpp). Test aids: SKATE3_PARTY_NIS_SHOTS=t,t (shots at take times), SKATE3_NO_LENS=1.
     Not done: the take's audio, the dutch roll; SetParameters' VMX use of the ICE fisheye block (fisheyeH/VWarpMultiplier,
     VignetteMultiplier, VUpscaler, WarpMultiplier x 20, WarpPower x 11.25, stored to PostFX +0x1A0 / +0x330..+0x350) was not run
     through vmx_run.py, so whether it changes the shader constants in an NIS is open.

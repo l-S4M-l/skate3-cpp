@@ -465,11 +465,11 @@ public:
         float midpoint_near = 0.5f, midpoint_far = 0.5f;
         std::optional<float> saturate;                        // 64 (the near intensity: the far matrix uses it too, 0x827F4384)
         std::optional<std::array<float, 4>> tint;             // 65, 66, 69, 68 = R, G, B, A (0..1)
-        // ICE (full) takes: ICEUserChannelTint's near / far colours, the colour matrices' modulate (Party Play's intro NIS)
+        // ICE (full) takes: ICEUserChannelTint's near / far colours, the colour matrices' modulate (the spot intros)
         std::optional<std::array<float, 3>> modulate_near, modulate_far;
         bool green_screen = false, player_visible = true;
-        // ==== Party Play ==== an NIS take (research/PARTY_PLAY.md section 13): TU3's fisheye final pass (PostFX+3420 4414 while an NIS
-        // runs: postfx_basictex_fisheyePS with postfx/main's warp and the vignette_gradient), and ICEUserChannelBloom's live values
+        // ==== cutscenes ==== a scene's take (research/PARTY_PLAY.md section 13): TU3's fisheye final pass (PostFX+3420 4414 while a scene
+        // lasts: postfx_basictex_fisheyePS with postfx/main's warp and the vignette_gradient), and ICEUserChannelBloom's live values
         // (+0x94 threshold, +0x98 intensity; ICE defaults 1.4 / 0.5) where the take's bloom channel is on.
         bool fisheye = false;
         std::optional<float> bloom_threshold, bloom_intensity;

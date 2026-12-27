@@ -319,51 +319,14 @@ public:
     }
     // This frame's fades (sm::ChallengeFades): the challenge effect's black over the world and the FE loading fader's.
     float effect_fade() const { return std::max(fades_.effect_amount(), nis_.black); } // with the NIS's own black (load / BLACK_FADE)
-    // The NIS on show (research/PARTY_PLAY.md 8): its camera while the take runs (and holds through the fade out), the take's overlay id
-    // (eSk8HUDNISState: 2 = SpotFound_BottomLeft, the event banner), and whether the banner's outro is due (the NIS ends).
-    std::optional<sa::trick_guide::CameraPose> nis_camera() const {
+    // The NIS on show (research/PARTY_PLAY.md 8): its take and how far into it (0..1) while it runs (and holds through the fade out), the
+    // take's overlay id (eSk8HUDNISState: 2 = SpotFound_BottomLeft, the event banner), and whether the banner's outro is due (the NIS ends).
+    std::optional<std::pair<const sa::trick_guide::CameraTrack*, double>> nis_take() const {
         if (nis_.phase < 1 || nis_.phase > 3 || nis_.tracks.empty()) return std::nullopt;
-        const double param = nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0;
-        return sa::trick_guide::evaluate(nis_.tracks.front(), param, {});
+        return std::pair{&nis_.tracks.front(), nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0};
     }
     int nis_overlay() const { return nis_.phase == 2 ? nis_.overlay : 0; } // INFERRED: the banner goes out as the BLACK_FADE starts
     std::optional<double> nis_take_time() const { return nis_.phase == 2 ? std::optional<double>(nis_.t) : std::nullopt; } // test aid: shots by take time
-    // The take's grade now (ICE contrast / saturate / tint channels where their interval enables them): what main.cpp gives
-    // DebugViewer::set_replay_look. nullopt outside the take or when no channel is on.
-    struct NisGrade {
-        std::optional<float> contrast_near, contrast_far, saturate;
-        float midpoint_near = 0.5f, midpoint_far = 0.5f;
-        std::optional<std::array<float, 3>> modulate_near, modulate_far;
-    };
-    std::optional<NisGrade> nis_grade() const {
-        if (nis_.phase < 2 || nis_.phase > 3 || nis_.tracks.empty()) return std::nullopt;
-        const auto& track = nis_.tracks.front();
-        const double param = nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0;
-        NisGrade g;
-        bool any = false;
-        if (track.contrast) if (const auto [f, v] = track.contrast->at(param); !f.empty() && f[0] && v.size() >= 4) {
-            g.contrast_far = v[0]; g.midpoint_far = v[1]; g.contrast_near = v[2]; g.midpoint_near = v[3]; any = true; }
-        if (track.saturate) if (const auto [f, v] = track.saturate->at(param); !f.empty() && f[0] && v.size() >= 2) { g.saturate = v[1]; any = true; }
-        if (track.tint) if (const auto [f, v] = track.tint->at(param); f.size() >= 3 && f[2] && v.size() >= 6) {
-            g.modulate_near = sa::trick_guide::ice_tint_rgb(v[0], v[1], v[2]);
-            g.modulate_far = sa::trick_guide::ice_tint_rgb(v[3], v[4], v[5]);
-            any = true;
-        }
-        if (!any) return std::nullopt;
-        return g;
-    }
-    // The take's bloom now (ICE channel 13 where its interval's override 114 is on: the threshold dips at the cuts, research/PARTY_PLAY.md
-    // section 13). nullopt outside the take or where the channel is off (TU3 then keeps the ICE defaults 1.4 / 0.5).
-    struct NisBloom { float threshold = 1.4f, intensity = 0.5f; };
-    std::optional<NisBloom> nis_bloom() const {
-        if (nis_.phase < 2 || nis_.phase > 3 || nis_.tracks.empty()) return std::nullopt;
-        const auto& track = nis_.tracks.front();
-        if (!track.bloom) return std::nullopt;
-        const double param = nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0;
-        const auto [f, v] = track.bloom->at(param);
-        if (f.empty() || !f[0] || v.size() < 2) return std::nullopt;
-        return NisBloom{v[1], v[0]};
-    }
     bool nis_playing() const { return nis_.phase != 0; }
     float loading_fade() const { return fades_.loading_alpha(); }
     // The graph finished (CompleteChallenge / LeaveGame): the host shows the end of Party Play.

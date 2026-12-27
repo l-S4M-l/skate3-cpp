@@ -65,19 +65,21 @@ struct CameraTrack {
     std::vector<std::pair<double, int>> overlays;
     // A post-fx channel of the take: per interval its end parameter, first key (the second is the next) and flag elements; per key
     // its element values. Channels 18 ICEUserChannelContrast {53 far, 54 far midpoint, 55 near, 56 near midpoint; flag 120},
-    // 19 Saturate {57 far, 58 near; flag 121}, 20 Tint {59-61 near X Y Z, 62-64 far X Y Z; flags 122 near, 123 far, 124 on}.
+    // 19 Saturate {57 far, 58 near; flag 121}, 20 Tint {59-61 near X Y Z, 62-64 far X Y Z; flags 122 near, 123 far, 124 on},
+    // 17 Brightness {51 far, 52 near; flag 119}.
     struct PostChannel {
         std::vector<double> ends;
         std::vector<int> key0;
         std::vector<std::vector<std::uint32_t>> flags;
         std::vector<std::vector<float>> keys;
-        // The interval holding `param`: its flags and the values lerped between its two keys (INFERRED linear).
+        // The interval holding `param`: its flags and the values between its two keys (straight: no CUBIC_* element, GetSlope 0x828F0990).
         std::pair<std::vector<std::uint32_t>, std::vector<float>> at(double param) const;
     };
-    std::optional<PostChannel> contrast, saturate, tint;
-    // ICE channel 13 BLOOM (elements 36 intensity, 37 threshold; interval flag 114) and 15 FISHEYE (46 horizontal, 47 multiplier,
+    std::optional<PostChannel> contrast, saturate, tint, brightness;
+    // ICE channel 13 BLOOM (elements 36 intensity, 37 threshold; interval flag 114; curved) and 15 FISHEYE (46 horizontal, 47 multiplier,
     // 48 vertical; flag 117), as ICE::RegisterElements quantises them (research/PARTY_PLAY.md section 13).
-    std::optional<PostChannel> bloom, fisheye;
+    std::optional<replay::Channel<replay::BloomKey, replay::OverrideSelector>> bloom;
+    std::optional<PostChannel> fisheye;
     // ==== cutscenes ==== channels 32 (AUDIO_SPEECH: cmd, id, character) and 33 (AUDIO_POST: cmd, id): the scene's speech
     // (TU3 ICELITEUserChannelAudioSpeech / AudioPost UpdateFrameBegin 8268B108 / 8268B838 fire the command entering the
     // interval; cmd 0 None, 1 Queue, 2 Play; id = the speech id of data/audio/<lang>/nis.big, session notes nis-speech-report.md).

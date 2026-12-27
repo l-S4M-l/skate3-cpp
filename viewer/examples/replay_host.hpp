@@ -416,5 +416,30 @@ inline render::FreeFlyCamera nis_camera(const assets::trick_guide::CameraPose& s
     cam.near_plane = shot.near_plane;
     return cam;
 }
+// The picture of a scene `param` (0..1) into its take (research/CAREER_STORY.md 20): Scene::Init 0x8282A8F8 switches the ICE picture on for every scene until
+// it is unloaded, so TU3 draws it with post-effect set 4414 (the lens with its round dark edge) and with the take's own colours and bloom where it keys them.
+inline DebugViewer::ReplayLook nis_look(const assets::trick_guide::CameraTrack& track, double param) {
+    static const bool no_lens = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_NO_LENS") == 0 && e; std::free(e); return on; }(); // test aid (A / B)
+    DebugViewer::ReplayLook look;
+    look.fisheye = !no_lens;
+    const auto keyed = [&](const std::optional<assets::trick_guide::CameraTrack::PostChannel>& channel, std::size_t override_flag) {
+        if (!channel) return std::vector<float>{};
+        auto [flags, values] = channel->at(param);
+        return override_flag < flags.size() && flags[override_flag] ? std::move(values) : std::vector<float>{};
+    };
+    if (const auto v = keyed(track.brightness, 0); !v.empty()) { look.brightness_far = v[0]; look.brightness_near = v[1]; }
+    if (const auto v = keyed(track.contrast, 0); !v.empty()) { look.contrast_far = v[0]; look.midpoint_far = v[1]; look.contrast_near = v[2]; look.midpoint_near = v[3]; }
+    if (const auto v = keyed(track.saturate, 0); !v.empty()) look.saturate = v[1];
+    if (const auto v = keyed(track.tint, 2); !v.empty()) {
+        look.modulate_near = assets::trick_guide::ice_tint_rgb(v[0], v[1], v[2]);
+        look.modulate_far = assets::trick_guide::ice_tint_rgb(v[3], v[4], v[5]);
+    }
+    if (track.bloom && track.bloom->intervals[static_cast<std::size_t>(track.bloom->at(param))].selectors.on) {
+        const auto bloom = track.bloom->value(param);
+        look.bloom_intensity = bloom.intensity;
+        look.bloom_threshold = bloom.threshold;
+    }
+    return look;
+}
 
 } // namespace skate3::viewer::host

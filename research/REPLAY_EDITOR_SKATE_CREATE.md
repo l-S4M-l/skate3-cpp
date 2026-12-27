@@ -155,8 +155,8 @@ the side-session notes `replay-colour-fx.md`).
   map, no actors, clear (0, 1, 0); Player Visible off: no skater / board), `PauseMenuHost::replay_frame` (reads the take at the
   playhead: each channel's value when its interval's override is on, and the screen's Replay Mode flags, now TU3's defaults 0 / 1 / 1
   kept across sessions).
-- P: the un-keyed inputs are post_fx/colour_matrix's near / far fields (TU3's block A at Presentation+0x7A90 is filled by code not
-  traced: Presentation update 0x8279E350 / sub_827A7298, VDWriter::WriteData 0x827AB074); the other ICE-branch constants (bloom
+- R: the un-keyed inputs are post_fx/colour_matrix's near / far fields: TU3's block A at Presentation+0x7A90 is filled by SetDefaults 0x827A73C8 with
+  the same (brightness 0, contrast 1 about 0.5, saturate 0, white; near over into far from 40 m to 150 m, not play's 50 to 100). P: the other ICE-branch constants (bloom
   threshold / intensity, NIS distances, motion-blur intensity, the ICE camera's focus / CoC, fisheye) stay the set-286 defaults.
 - I: Green Screen hides the static world and the sky with the other entities (not traced whether they pass 0x827F9D40); the port's
   living-world actors are pedestrians / AI skaters it does not replay, so Green Screen hides them all.
@@ -173,7 +173,7 @@ the side-session notes `replay-colour-fx.md`).
 - M: Skaters Visible (the port replays no other skater); the set-4414 bits 0x20 / 0x1000 (no consumer found).
 
 ## 6. Open questions
-1. The fill of TU3's post-fx block A (Presentation+0x7A90) during the editor, and the set-4414 bits 0x20 / 0x1000 (section 7).
+1. (Settled: the fill of TU3's post-fx block A, section 7; the set-4414 bits 0x20 / 0x1000 are the lens, PARTY_PLAY.md 13.)
 2. The exact key writes of the advanced setters (states 15 / 16 / 18 / 19, `IsEndKeyState`, `ICELITETake::CopyElement`).
 3. The element quantisation of `dataBits 8` floats (ICEElementDesc::SetValue / GetValueFloat).
 4. Other `CCF0007` callers outside the editor were not followed: 0x8250CC10 (loading a saved replay's channels, from OnLoaded

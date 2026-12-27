@@ -396,9 +396,16 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             track.contrast = post(18, {{53, &contrast}, {54, &midpoint}, {55, &contrast}, {56, &midpoint}}, {120});
                             track.saturate = post(19, {{57, &saturate}, {58, &saturate}}, {121});
                             track.tint = post(20, {{59, &tint_xy}, {60, &tint_xy}, {61, &tint_z}, {62, &tint_xy}, {63, &tint_xy}, {64, &tint_z}}, {122, 123, 124});
-                            const Quantised bloom_intensity(1.f, 0.f, 1.f, 8), bloom_threshold(1.4f, -2.f, 2.f, 8), fisheye(1.f, 0.f, 1.f, 8);
-                            track.bloom = post(13, {{36, &bloom_intensity}, {37, &bloom_threshold}}, {114});
+                            const Quantised brightness(0.f, -1.f, 1.f, 8), bloom_intensity(1.f, 0.f, 1.f, 8), bloom_threshold(1.4f, -2.f, 2.f, 8), fisheye(1.f, 0.f, 1.f, 8);
+                            track.brightness = post(17, {{51, &brightness}, {52, &brightness}}, {119});
                             track.fisheye = post(15, {{46, &fisheye}, {47, &fisheye}, {48, &fisheye}}, {117});
+                            if (r.nk[13] > 1) { // (its tangents, 38 and 39, are 1 in every take)
+                                auto& c = track.bloom.emplace();
+                                c.keys.resize(r.nk[13]);
+                                for (std::size_t i = 0; i < c.keys.size(); ++i) c.keys[i] = {bloom_intensity(r.raw(36, i)), bloom_threshold(r.raw(37, i))};
+                                r.intervals(13, c);
+                                for (std::size_t i = 0; i < c.intervals.size(); ++i) c.intervals[i].selectors.on = static_cast<int>(r.raw(114, i));
+                            }
                         }
                         for (unsigned i = 0; i < r.ni[kOverlayChannel]; ++i) // ICEUserChannelOverlays: the id of interval i from its start
                             track.overlays.push_back({i == 0 ? 0.0 : r.params[kOverlayChannel][i - 1] / 65535.0, static_cast<int>(r.raw(OVERLAY_ID, i))});

@@ -124,6 +124,17 @@ int main(int argc, char** argv) {
         }
         const auto koston = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("14_ProChallenge_Koston"));
         if (koston.size() != 2 || koston[0].edit.size() != 3 || koston[0].edit[1].track != 1 || !near(koston[0].edit[2].from, 21.799, .001)) fail("14_ProChallenge_Koston: its edit");
+        // the picture: its second piece begins white (brightness 1) and clears within a fifth of a second
+        else if (!koston[1].brightness || !near(koston[1].brightness->at(20.137 / koston[1].length).second[0], .92, .05) || koston[1].brightness->at(.66).second[0] != 0.f) fail("14_ProChallenge_Koston: its flash");
+        // an Own the Spot's intro: the bloom's threshold falls into each cut, which washes the picture out, and the second shot is grey
+        const auto spot = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("ots_univ_01_intro"));
+        if (spot.empty() || !spot[0].bloom || !spot[0].saturate) fail("ots_univ_01_intro: its colours");
+        else {
+            const auto& bloom = *spot[0].bloom;
+            if (!bloom.intervals[0].selectors.on || !near(bloom.value(0.).threshold, 1.4, .02) || !near(bloom.value(.0989).threshold, .601, .02) || !near(bloom.value(.1231).threshold, -.23, .05) ||
+                !near(bloom.value(.1422).threshold, 1.4, .02) || bloom.value(.05).intensity != 1.f) fail("ots_univ_01_intro: its flashes");
+            if (spot[0].saturate->at(.05).first[0] != 0 || spot[0].saturate->at(.2).first[0] != 1 || spot[0].saturate->at(.2).second[1] != -1.f) fail("ots_univ_01_intro: its grey shots");
+        }
     }
     // the flashes of a photo: those the picker offers, and the ones that leave a copy of the skater standing (a "sequence" photo's)
     for (const auto& [scene, shots, copies] : {std::tuple{"photo_generic_mid", 8u, 0u}, std::tuple{"photo_generic_seq_wide", 0u, 8u}}) {

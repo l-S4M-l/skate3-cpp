@@ -14126,25 +14126,22 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(enough&&!needs.pick)poster.teammates=side_names(entry_id);
                         if(const auto* team=menu->team_screen())poster.team_name=team->team_name();}}
 #endif
-                if(menu){ // ==== career story ==== the photo picker's effects are the renderer's replay look, while the picker is open
-                    // ==== career story ==== the photo scene and its held frame under the picker are an NIS: TU3's fisheye final pass with
-                    // the lens vignette (PostFX+3420 4414 while an NIS runs, as Party Play's intro; the round dark edge of the retail
-                    // viewfinder and picker), and from the first PhotoShot to the picker the B&W photo grade (sub_8267F778: saturate -1,
+                if(menu){ // ==== cutscenes ==== a scene's picture (replay_host.hpp nis_look), and over it the photo picker's effects while the picker is open
+                    // ==== career story ==== from the first PhotoShot to the picker the B&W photo grade (sub_8267F778: saturate -1,
                     // contrast 2.0 with midpoint 0.4: RECOVERED stores, INFERRED slot meaning; its brightness block 1.0 / 0.2 read as
                     // neutral: +0.2 burnt the picture white against the user's retail clip; photo-viewfinder-report.md)
                     const bool magazine_capture=menu->take_magazine_capture(); // (that frame is the printed photo: no lens on it, HOST)
-                    const bool photo_scene=story_nis&&story_nis->hold&&!magazine_capture;
                     const bool picked=story_nis&&(menu->photo_index()||(story_nis->held&&!story_nis->photo_grade)); // (also between the magazine page's answer and the scene's end)
-                    if(picked&&(photo_brightness!=0.f||photo_saturation!=0.f||photo_contrast!=0.f)){viewer::DebugViewer::ReplayLook look;
-                        if(photo_contrast!=0.f){look.contrast_near=photo_contrast;look.contrast_far=photo_contrast;} // (untouched: the picture as shot, no look at all)
-                        if(photo_brightness!=0.f){look.brightness_near=photo_brightness;look.brightness_far=photo_brightness;}
-                        if(photo_saturation!=0.f)look.saturate=photo_saturation;
-                        look.fisheye=photo_scene;
-                        viewer.set_replay_look(look);photo_look_set=true;}
-                    else if(photo_scene){viewer::DebugViewer::ReplayLook look;look.fisheye=true;
-                        if(story_nis->photo_grade&&!picked){look.saturate=-1.f;look.contrast_near=look.contrast_far=2.f;look.midpoint_near=look.midpoint_far=0.4f;}
-                        viewer.set_replay_look(look);photo_look_set=true;}
-                    else if(photo_look_set){viewer.set_replay_look(std::nullopt);photo_look_set=false;}
+                    std::optional<viewer::DebugViewer::ReplayLook> look;
+                    if(story_nis&&story_nis->lead<=0.&&!magazine_capture)look=viewer::host::nis_look(story_nis->track(),(std::min)(1.,story_nis->time/story_nis->length()));
+                    if(picked&&(photo_brightness!=0.f||photo_saturation!=0.f||photo_contrast!=0.f)){ // (untouched: the picture as shot)
+                        if(!look)look.emplace();
+                        if(photo_contrast!=0.f){look->contrast_near=look->contrast_far=photo_contrast;look->midpoint_near=look->midpoint_far=0.5f;}
+                        if(photo_brightness!=0.f)look->brightness_near=look->brightness_far=photo_brightness;
+                        if(photo_saturation!=0.f)look->saturate=photo_saturation;}
+                    else if(look&&story_nis->photo_grade&&!picked){look->saturate=-1.f;look->contrast_near=look->contrast_far=2.f;look->midpoint_near=look->midpoint_far=0.4f;}
+                    if(look||photo_look_set)viewer.set_replay_look(look);
+                    photo_look_set=look.has_value();
                     if(!picked){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_turn={};photo_lens=0.f;}
                     // ==== career story ==== the magazine page: the picker's confirm asks for the photo. One frame is drawn without
                     // UI (with the picker's look), then the challenge's photo effect layers are laid over it and the crop becomes the
@@ -16363,23 +16360,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     sc.position={signup->location[0],signup->location[1],signup->location[2]};
                     sc.yaw=std::atan2(d[0],d[2]);sc.pitch=std::asin(std::clamp(d[1],-1.f,1.f));sc.roll=0.f;sc.fov_y=signup->fov_degrees*0.017453292519943295f;
                     viewer.set_gameplay_camera(sc);frame_camera=sc;}
-                // ==== Party Play ==== the intro NIS's ICE camera (party_play_host.hpp nis_camera: ICECameraMover, hard cuts between its
+                // ==== Party Play ==== the intro NIS's ICE camera (party_play_host.hpp nis_take: ICECameraMover, hard cuts between its
                 // intervals, held through the BLACK_FADE out), as the trick guide plays its takes; no motion blur across the cuts.
                 // The DUTCH channel rolls it (ICECameraMover::CreateWorldCameraMatrix 0x828F3450: SinCos of the 16-bit turn turns the side
                 // and up rows about the forward one). No spot intro has a hand shake.
-                if(party&&party->running())if(const auto shot=party->nis_camera()){
-                    const auto nc=viewer::host::nis_camera(*shot,0.,{});
-                    {static float logged=0.f;if(std::fabs(shot->dutch)>logged+.005f){logged=std::fabs(shot->dutch);std::cout<<"PARTY_PLAY NIS dutch "<<shot->dutch*360.f<<" deg at frame "<<viewer.presented_frames()<<'\n';}}
+                if(party&&party->running())if(const auto take=party->nis_take()){
+                    const auto shot=assets::trick_guide::evaluate(*take->first,take->second,{});
+                    const auto nc=viewer::host::nis_camera(shot,0.,{});
+                    {static float logged=0.f;if(std::fabs(shot.dutch)>logged+.005f){logged=std::fabs(shot.dutch);std::cout<<"PARTY_PLAY NIS dutch "<<shot.dutch*360.f<<" deg at frame "<<viewer.presented_frames()<<'\n';}}
                     viewer.set_gameplay_camera(nc);viewer.set_gameplay_camera_previous(nc);frame_camera=nc;
-                    // the take's grade (ICE contrast / saturate / tint: the spot intros' blue, grey "night vision" shots), its bloom (the
-                    // flashes at the cuts) and, for the whole take, TU3's fisheye final pass (PostFX+3420 4414 while an NIS runs:
-                    // postfx_basictex_fisheyePS; research/PARTY_PLAY.md section 13)
-                    static const bool no_lens=[]{char* e=nullptr;std::size_t n=0;const bool on=_dupenv_s(&e,&n,"SKATE3_NO_LENS")==0&&e;std::free(e);return on;}(); // test aid (A / B)
-                    viewer::DebugViewer::ReplayLook look;look.fisheye=!no_lens;
-                    if(const auto g=party->nis_grade()){look.contrast_near=g->contrast_near;look.contrast_far=g->contrast_far;
-                        look.midpoint_near=g->midpoint_near;look.midpoint_far=g->midpoint_far;look.saturate=g->saturate;look.modulate_near=g->modulate_near;look.modulate_far=g->modulate_far;}
-                    if(const auto b=party->nis_bloom()){look.bloom_threshold=b->threshold;look.bloom_intensity=b->intensity;}
-                    viewer.set_replay_look(look);}
+                    // the take's grade (the spot intros' blue, grey "night vision" shots), its bloom (the flashes at the cuts) and the lens (research/PARTY_PLAY.md section 13)
+                    viewer.set_replay_look(viewer::host::nis_look(*take->first,take->second));}
 #endif
                 // --mission-leader-cam (HOST diagnostic): frame the FTL leader for animation captures.
                 if(fixed_camera_at&&fixed_camera_look){FreeFlyCamera fc=cam;fc.position=*fixed_camera_at;fc.look_at(*fixed_camera_look);fc.roll=0.f;viewer.set_gameplay_camera(fc);frame_camera=fc;}

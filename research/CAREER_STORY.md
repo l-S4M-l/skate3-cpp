@@ -555,6 +555,13 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   subtitles' clock (8282BA80) and the sounds that are already playing run on. The interval without a take ends the scene (`HandleCameraFinished`
   82827558). Six of the story's scenes are edited: 14_ProChallenge_Koston (three pieces, 30.8 s) and the lessons' intros tut_sksc_01 (five pieces of
   four takes, 11.4 s instead of 22.3), _06 (11.3), _07 (15.0), _10 (16.9), _11 (11.4). Port: `CameraTrack::edit`.
+* The picture (RECOVERED): `Scene::Init` 8282A8F8 switches the ICE picture on for every scene (Presentation +32256; `Scene::Purge` 8282B348 switches it off), so
+  from its first frame until it is unloaded in the black `PostFX` 827F4D28 draws it with post-effect set 4414: the lens with its round dark edge
+  (PARTY_PLAY.md 13), and in `SetParameters` 827F3D20 the take's own colours where it keys them, else those of play (SetDefaults 827A73C8 equals
+  post_fx/colour_matrix). Keyed: contrast, saturation, tint and bloom in the 24 Own the Spot intros (blue and grey shots with a white flash at every
+  cut), brightness in Koston's (white at its cuts). Port: `nis_look` in viewer/examples/replay_host.hpp, for every scene. HOST: how the take's bloom moves
+  the port's (PARTY_PLAY.md 13). For whoever ports TU3's bloom: `827EF1F0(threshold, saturation)` and the strengths PostFX+416 are in play the world's
+  bloom_threshold (0.4; parks 0.5), 0 and bloom_1 / _2 / _3 (0.5, 0.1, 3), in a scene half the take's threshold (1.4 un-keyed), 1 and 4 x its intensity (0.5) twice.
 * A scene that has ended stops (8282BA80 PLAY_STATE_STOPPED): camera and cast stand while it fades to black; one that is skipped plays on in the fade. The
   fade up at its start lasts one second of real time (82795720), however slowly the scene itself runs or whether it stands (a photo's flashes).
 
@@ -1686,10 +1693,10 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
     photo grade (saturate -1, contrast 2.0, midpoint 0.4; the brightness block 1.0 / 0.2 read as neutral, INFERRED: +0.2 burnt the
     picture white), kept to the picker, and cMsgNISFEEvent shows hudComponents/phototreatment (screen 39): SetState(1) =
     FE_SOUND_PHOTO_FLYTHROUGH + the `snapshot` flash (focus rectangle, corner brackets, focus circle; ~0.31 s).
-  * The round dark lens edge is TU3's NIS final pass (PostFX 4414 fisheye + vignette, as Party Play's intro): on for the photo scene
-    and the held frame under the picker; off for the magazine page's capture frame (HOST).
+  * The round dark lens edge is every scene's (section 20): it lasts through the held frame under the picker; off for the magazine page's capture
+    frame (HOST).
 * Open: retail's two short colour wide shots between the B&W shots and the picker (not resolved in the trace); the picker's
-  darkened left / right thirds; other story cutscenes do not take the NIS fisheye pass yet.
+  darkened left / right thirds.
 
 ## 47. The user's list of 2026-11-25 (session notes: marker-on-spawn-report.md, menu-tutorial-tsm-report.md, diy-park-report.md)
 
