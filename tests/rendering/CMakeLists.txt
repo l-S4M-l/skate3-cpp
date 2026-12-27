@@ -11,6 +11,11 @@ add_executable(skate3_asset_tests native_unlock_save_tests.cpp native_profile_da
 # Optional: path to the user's own extracted disc data folder (the one containing big/ and content/).
 # Tests that need original game files are skipped when this is empty or missing.
 set(SKATE3_GAME_DATA_DIR "" CACHE PATH "Local Skate 3 data folder for optional asset tests")
+# The TU3 memory image for the menus' own tests: the build's, or an older checkout's hand-made one (as for the scoring tests).
+set(_tu3_image "${SKATE3_TU3_CODE_DIR}/tu3-mapped.bin")
+if(NOT SKATE3_TU3_CODE_FROM_GAME)
+  set(_tu3_image "${SKATE3_REPO_ROOT}/private/menu/tu3-mapped.bin")
+endif()
 target_link_libraries(skate3_asset_tests PRIVATE skate3_assets)
 target_compile_definitions(skate3_asset_tests PRIVATE
   SKATE3_PRIVATE_NATIVE_UNLOCK_REFERENCE="${SKATE3_REPO_ROOT}/private/finger-research/skate2-sdk-unlocks-reference.chunk"
@@ -18,7 +23,7 @@ target_compile_definitions(skate3_asset_tests PRIVATE
   SKATE3_GAME_DATA_DIR="${SKATE3_GAME_DATA_DIR}"
   # Optional pause-menu inputs: the ignored extracted front end and the user's TU3 memory image.
   SKATE3_RETAIL_UI_DIR="${SKATE3_REPO_ROOT}/work/retail-ui"
-  SKATE3_TU3_IMAGE="${SKATE3_TU3_CODE_DIR}/tu3-mapped.bin")
+  SKATE3_TU3_IMAGE="${_tu3_image}")
 if(MSVC)
   target_compile_options(skate3_asset_tests PRIVATE /W4 /WX /permissive-)
 endif()

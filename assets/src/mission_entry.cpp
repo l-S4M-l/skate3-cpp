@@ -163,7 +163,7 @@ std::vector<std::u16string> MissionEntryScreen::visible_texts()const{
 }
 std::vector<std::string> MissionEntryScreen::warnings()const{std::vector<std::string> out;for(auto* m:{overlay_.get(),poster_.get()}){out.insert(out.end(),m->player->warnings().begin(),m->player->warnings().end());out.insert(out.end(),m->missing.begin(),m->missing.end());}return out;}
 ChallengeObjectivesScreen::ChallengeObjectivesScreen(std::shared_ptr<const AptMovieContext> movie,const MissionEntryModel& model)
-    :RetailScreen(std::move(movie),"ChallengeObjectives",{"Mission"}),model_(model){rebuild_each_open_=true;} // (the movie's constructor reads the title)
+    :RetailScreen(std::move(movie),"ChallengeObjectives",{"Mission","SignUpPoster"}),model_(model){rebuild_each_open_=true;} // (the movie's constructor reads the title)
 void ChallengeObjectivesScreen::on_open(){set_state(1);} // 825EC7E8: mState_UpdateObjectives
 bool ChallengeObjectivesScreen::on_input(FeInput in){
     if(in!=FeInput::back)return false;
@@ -171,8 +171,8 @@ bool ChallengeObjectivesScreen::on_input(FeInput in){
 }
 std::optional<AptValue> ChallengeObjectivesScreen::native(std::string_view object,std::string_view method,std::span<const AptValue> args){
     if(object=="FELanguage"&&method=="GetLocalizedFormatNumberString"&&!args.empty())return text(format_number(static_cast<std::int64_t>(args[0].to_number())));
-    if(object!="Mission")return std::nullopt;
-    if(method=="GetTitle")return AptValue::of(model_.title);
+    if(object!="Mission"&&object!="SignUpPoster")return std::nullopt;
+    if(method=="GetTitle"||method=="GetSignUpTitle")return AptValue::of(model_.title); // (the second: a heading the page hides)
     if(method=="GetCurrentChallengeObjectives"){ // 825BF358: [the Own it rows, the Kill it rows, both tiers' board sales], rows = [count, text, done, ...]
         const auto rows=[](const std::vector<std::string>& texts,const std::vector<bool>& done){
             std::vector<AptValue> out{AptValue::of(static_cast<int>(texts.size()))};
