@@ -7,6 +7,7 @@ extern "C" {
 #include "lua.h"
 }
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -718,7 +719,8 @@ void Runtime::bind_core() {
 int Call::count() const { return lua_gettop(state_); }
 bool Call::is_nil(int index) const { return lua_isnoneornil(state_, index); }
 float Call::number(int index, float fallback) const { return lua_isnumber(state_, index) ? static_cast<float>(lua_tonumber(state_, index)) : fallback; }
-int Call::integer(int index, int fallback) const { return lua_isnumber(state_, index) ? static_cast<int>(lua_tonumber(state_, index)) : fallback; }
+// Rounded, half away from zero (GetInt 829252F0 / 82925390): the pros' adjusted scores have fractions.
+int Call::integer(int index, int fallback) const { return lua_isnumber(state_, index) ? static_cast<int>(std::lround(lua_tonumber(state_, index))) : fallback; }
 bool Call::boolean(int index, bool fallback) const { return lua_isnoneornil(state_, index) ? fallback : lua_toboolean(state_, index) != 0; }
 std::string Call::string(int index, std::string_view fallback) const {
     if (lua_type(state_, index) == LUA_TSTRING || lua_type(state_, index) == LUA_TNUMBER) {

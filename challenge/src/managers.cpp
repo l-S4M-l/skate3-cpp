@@ -677,7 +677,7 @@ void Managers::bind_objectives() {
             Ref objectives_owner;
             if (const auto* objectives = runtime_.db().field(record, assets::attrib_hash64("Objectives"), &objectives_owner)) add_objectives(*group, objectives_owner, *objectives);
             attach(*group);
-            // The group's PointRequirement (the Owned / Kill It score target): INFERRED field name (research/CAREER_CHAIN.md 11).
+            // The group's PointRequirement (the Owned / Kill It score target), as at 82C60CC0.
             if (const auto* points = runtime_.db().field(record, assets::attrib_hash64("PointRequirement")); points && !points->array) add_points(*group, points->as_int32());
         }
         if (group->runtime) group->runtime->make_group(group->runtime_group, call.boolean(6, true), call.boolean(5, true));

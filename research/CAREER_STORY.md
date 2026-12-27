@@ -251,6 +251,12 @@ presentation group / highlight reel has played, a teleport fade has ended; defau
   `cleanup_challenge` (`EndTeleport == nil`, all 25) puts the player back at the sign-up place; a demo that reached its
   `DemoTargetScore` shows its reel (`KilledItScore ~= nil` leads to a branch without one); the ten anywhere films have
   `TotalFilmTime` 30 but no `FilmTimerLowLimit`, so nobody says after 30 seconds that time is running out.
+* The arguments of a native: a whole number is ROUNDED, half away from zero (GetInt 829252F0, with a default 82925390), so a
+  pro's adjusted score of 1234.6 stands as 1235 in the standings and on the results page; a yes / no with a default counts
+  only when it is a real one (GetBool 82925280), a missing one is the default, which is true for `LeaderboardSetTurn` 3 and 4,
+  `LeaderboardHUDSetShowPlayers`, `LeaderboardHUDSetTeamHighlight`, `LeaderboardHUDSetVariantType`, `EnterNISUsingDefinition` 4,
+  `ResetObjective(s)`, `MakeObjectivesFromGroup` 5 and 6 and `GetCurrentNumCompletedObjectives`. All calls of all graphs were
+  compared with this on 2026-12-27: only the rounding was missing.
 * Timers (cChallengeTimerManager 0x82D57960): sim frames (`(int)(seconds * 60.0f)`, times back as frames * 0.016666668f,
   -1 for an unknown id); a countdown posts `timerexpired {TimerID}` to every subscribed graph on the update that finds it
   at 0 and is erased at the next update unless ResetCountdownTimer revived it.

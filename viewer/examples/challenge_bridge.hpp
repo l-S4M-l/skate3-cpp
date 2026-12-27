@@ -496,7 +496,7 @@ public:
             return;
         }
         if (n == "ChallengeSpeech.SendContestPointsEarnedMsg") { // (id, points) 828440E0: the contest has just counted something: the announcers may praise it then
-            if (integer(r, 0) == 0 && real(r, 1) > 0.f) points_frame_ = runtime_.frame();
+            if (integer(r, 0) == 0 && integer(r, 1) > 0) points_frame_ = runtime_.frame();
             return;
         }
         // ==== career story ==== a highlight of a reel (Managers::play_reel): the replay of its recorded frames by its scene, at the
@@ -660,7 +660,7 @@ public:
             const int team = integer(r, 1);
             if (team < 1 || team > 2) return;
             auto& row = team_rows_[static_cast<std::size_t>(team - 1)];
-            if (n == "HUD2.LeaderboardHUDSetTeamScore") row.value = real(r, 2);
+            if (n == "HUD2.LeaderboardHUDSetTeamScore") row.value = static_cast<float>(integer(r, 2));
             else if (n == "HUD2.LeaderboardHUDSetTeamRank") row.rank = integer(r, 2);
             else row.highlight = r.args.size() < 3 || boolean(r, 2);
             return;
@@ -679,7 +679,8 @@ public:
                 board_variant_ = std::string("ID_CONTEST_VARIANT_") + kTypes[static_cast<std::size_t>(type)] + (r.args.size() > 2 && !boolean(r, 2) ? "_JAM" : "");
             return;
         }
-        if (n == "HUD2.LeaderboardHUDSetInt" || n == "HUD2.LeaderboardHUDSetFloat") { board_[integer(r, 1)].value = real(r, 2); return; }
+        if (n == "HUD2.LeaderboardHUDSetInt") { board_[integer(r, 1)].value = static_cast<float>(integer(r, 2)); return; }
+        if (n == "HUD2.LeaderboardHUDSetFloat") { board_[integer(r, 1)].value = real(r, 2); return; }
         if (n == "HUD2.LeaderboardHUDSetRank") { board_[integer(r, 1)].rank = integer(r, 2); return; }
         if (n == "HUD2.Show") {
             const int component = integer(r, 1);
@@ -1374,7 +1375,7 @@ private:
     }
     static int integer(const challenge::Request& r, std::size_t index) {
         if (index >= r.args.size()) return 0;
-        if (const auto* n = std::get_if<float>(&r.args[index])) return static_cast<int>(*n);
+        if (const auto* n = std::get_if<float>(&r.args[index])) return static_cast<int>(std::lround(*n)); // (Call::integer)
         if (const auto* b = std::get_if<bool>(&r.args[index])) return *b ? 1 : 0;
         return 0;
     }
