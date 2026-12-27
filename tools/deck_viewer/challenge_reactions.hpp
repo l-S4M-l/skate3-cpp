@@ -55,8 +55,8 @@ inline std::optional<Limits> read_limits(const assets::AttribDatabase& db) {
 }
 
 // What a scoring_trick record tells the speech: how good a trick it is (0 nothing to say, 1, 2, 4), the words that name it, and what
-// sort of trick it is. `held`: a grab, which is announced as a tap until it has been held long enough to count. `side`: of a trick on a
-// rail, 1 frontside, 2 backside, 4 a darkslide.
+// sort of trick it is. `held`: a tweaked grab (eSk8AudioTweakTypes), after which no other grab of that air is called a tap. `side`: of a
+// trick on a rail, 1 frontside, 2 backside, 4 a darkslide.
 struct Trick { std::uint32_t tier = 0, name = 0, name_two = 0, late_flip = 0, finger_flip = 0, side = 0; bool style = false, held = false, under_flip = false; };
 inline Trick read_trick(const assets::AttribDatabase& db, std::string name) {
     for (auto& c : name) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');

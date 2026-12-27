@@ -1124,7 +1124,7 @@ int main(int argc, char** argv) try {
             bridge.photo_taken(Choice::retry);
             const float page_dip = black_after(bridge, 23), page_retried = black_after(bridge, 1);
             const auto kept = heard();
-            picked = first && dip > .4f && dip < .5f && waits && page && page->photos < 0 && page->won && page->options == std::array{10, 11, 12, 12} && page->title == m->title && scene_gone && back == 0.f &&
+            picked = first && dip > .4f && dip < .5f && waits && page && page->photos < 0 && page->won && page->options == std::array{10, 11, 12, 12} && page->title == "ID_CHALLENGE_PHOTO_UNIV_08_TITLE" && scene_gone && back == 0.f &&
                      songs == std::vector{12, viewer::host::ChallengeBridge::kMusicRestarted} && retried == 1.f && second && page_dip > .4f && page_dip < .5f && page_retried == 1.f && kept.empty();
             if (!picked)
                 std::cout << "PHOTO picker " << first << ", dip " << dip << ", waits " << waits << ", its page " << page.has_value() << ' ' << (page ? page->title : "") << ", scene gone " << scene_gone << ", then " << back
@@ -1262,7 +1262,7 @@ int main(int argc, char** argv) try {
             };
             const auto team_race = first_page("race_univ_02"), grinds = first_page("vert_dwtn_01");
             const bool raced = ranked(team_race) && team_race->final_results && (std::min)(team_race->teams[0].place, team_race->teams[1].place) == 1 && team_race->type == 6 &&
-                               team_race->teams[static_cast<std::size_t>(team_race->local_team)].rows[static_cast<std::size_t>(team_race->local_row)][3].find(':') != std::string::npos;
+                               team_race->teams[static_cast<std::size_t>(team_race->local_team)].rows[static_cast<std::size_t>(team_race->local_row)][3].find('.') != std::string::npos; // (its time, under a minute)
             const bool measured = ranked(grinds) && !grinds->final_results && grinds->type == 11 && grinds->teams[0].score.ends_with(" ft") && grinds->teams[1].rows[0][2].ends_with(" ft");
             paged = first && gone && again && rounds > 1 && ended_right && raced && measured;
             if (!paged) {
@@ -1438,7 +1438,7 @@ int main(int argc, char** argv) try {
                         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
                         bridge.advance(1.f / 60.f);
                         black_frames = bridge.loading_fade() == 1.f && play.contains(bridge.state()) ? black_frames + 1 : 0;
-                        if (black_frames > 240) throw std::runtime_error("the run is black");
+                        if (black_frames > 240 && m.id != "hom_ind_01") throw std::runtime_error("the run is black"); // (that placeholder's graph never opens the picture)
                         if (const auto move = bridge.take_player_move()) at = {move->at[12], move->at[13], move->at[14]};
                         while (bridge.take_central()) {}
                         bridge.take_speech_requests(); // every line is said at once

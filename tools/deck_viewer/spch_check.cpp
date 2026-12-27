@@ -38,7 +38,7 @@ int check_reactions(const std::filesystem::path& data) {
     expect(limits && (*limits)[reactions::line_announcer] == 200.f && (*limits)[reactions::air_height] > 1.9f && (*limits)[reactions::remind_line] == 8533.f, "the thresholds are not read");
     const auto trick = [&](const char* name) { return reactions::read_trick(*db, name); };
     const auto named = [&](const char* name) { const auto t = trick(name); return std::array<std::uint32_t, 4>{t.name, t.name_two}; };
-    expect(trick("fingerflip_class").finger_flip && trick("latekickflip").late_flip && trick("stalegrab").held && trick("fs_smith").side == 1 && trick("bs_smith").side == 2 && trick("kickflip").tier,
+    expect(trick("fingerflip_class").finger_flip && trick("latekickflip").late_flip && trick("stalegrab_down").held && !trick("stalegrab").held && trick("fs_smith").side == 1 && trick("bs_smith").side == 2 && trick("kickflip").tier,
            "the tricks are not read");
     std::vector<Ask> announcers{{412, {}, 3}, {414, {}, 3}, {427, {}, 3}, {431, {}, 3}, {432, {}, 3}, {445, {}, 3}, {487, {}, 3}, {490, {}, 3}, {320, {}, 3}, {321, {}, 3}, {479, {}, 3}, {348, {}, 3},
         {453, {}, 2}, {456, {}, 1}, {475, {}, 1}, {477, {}, 1}, {441, {}, 1}, {419, {1}, 2}, {419, {0}, 0}, {314, {1}, 2}, {314, {2}, 3}, {314, {4}, 2}, {478, {1}, 1}, {452, {1}, 3}, {454, {1}, 3}, {472, {1}, 3},

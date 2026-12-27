@@ -168,6 +168,8 @@ int main(int argc, char** argv) {
             return 20.f * std::log10(static_cast<float>((std::max)(1, mixer.level(audio::mixmap_keys::obj(slot, which), output))) / 32767.f);
         };
         const auto about = [&](float value, float wanted, const char* what) { if (std::abs(value - wanted) > 0.15f) std::cout << what << ": " << value << " for " << wanted << '\n'; expect(std::abs(value - wanted) <= 0.15f, what); };
+        mixer.set_input_f32(audio::mixmap_keys::ctl(1, 2), 1, 1.f); // the board, a metre from the camera
+        mixer.set_input(audio::mixmap_keys::ctl(1, 2), 15, 1);
         settle({});
         about(decibels(0, 0, 2), -9.f, "an announcer");
         about(decibels(0, 6, 0), -4.f, "a recording");
