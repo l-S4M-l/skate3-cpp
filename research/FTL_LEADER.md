@@ -204,7 +204,7 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   streams, so facial expression and procedural hand pose are not parity.
 - **RECOVERED:** Reda's 101 joints include 24 direct OnBoard bindings, 34 finger joints, 12 twist/shoulder/upper-leg
   helper joints and 31 facial joints. The AI palette path previously omitted `helpers::update` TU3 `0x82474A80`, leaving
-  the helper joints at the actor base and distorting body/limb motion. The leader now receives the same Retail
+  the helper joints at the actor base and distorting body/limb motion. The leader (since 2026-12-27 every AI skater, with the fingers) now receives the same Retail
   `SkaterPresentationDB` bind, `animation/twistbones` ratios and helper update used by the player; the helper roots are
   composed under their authored OnBoard parents and their own RX2 inverse binds. Reda binding diagnostics show 20/20
   helper slot names resolve in the Reda model. Local player's 35-joint bundle has no S3SKTR06 inverse binds, so the

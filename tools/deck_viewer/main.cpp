@@ -5872,7 +5872,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         float e=0.f;for(unsigned k=0;k<16;++k)e=std::max(e,std::abs(predicted[k]-actual[k]));helper_worst=std::max(helper_worst,e);
                         if(hands_trace)std::cout<<"HELPERS_BIND rest "<<helpers::kSlotNames[d]<<' '<<e<<" (translation "<<predicted[12]-actual[12]<<' '<<predicted[13]-actual[13]<<' '<<predicted[14]-actual[14]<<")\n";}
                     helper_rig=std::move(rig);
-                    if(lw_system)lw_system->configure_leader_helpers(viewer,helper_rig->bind,helper_rig->slots,helper_rig->parent_name,helper_rig->ratios);
+                    if(lw_system)lw_system->configure_helpers(helper_rig->bind,helper_rig->slots,helper_rig->parent_name,helper_rig->ratios);
                     std::cout<<"HELPERS TU3 twist / helper joints (82474A80): "<<skinned<<"/12 on skin joints; twistbones ratios arm "<<helper_rig->ratios.arm
                              <<" forearm "<<helper_rig->ratios.forearm<<" forearm1 "<<helper_rig->ratios.forearm1<<" upleg "<<helper_rig->ratios.upleg
                              <<"; rest locals vs SkaterPresentationDB bind within "<<rest_worst<<" rad; RX2 bind error "

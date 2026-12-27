@@ -385,7 +385,7 @@ public:
             }
     }
     // ==== career story ==== make the loaded leader `model` the rider start_leader places (the accepted follow challenge's own leader).
-    // False (nothing changes) when no leader slot holds that model. The face / finger / helper rigs are per character: rebuilt for him.
+    // False (nothing changes) when no leader slot holds that model. The face rig is per character: rebuilt for the new one.
     bool select_leader(const std::filesystem::path& model) {
         AiSlot* wanted = nullptr;
         for (auto& a : ais_) if (a.was_leader && a.model == model) { wanted = &a; break; }
@@ -399,8 +399,6 @@ public:
         }
         leader_route_.clear();
         leader_face_ = LeaderFaceRig{};
-        leader_fingers_ = LeaderFingerRig{};
-        if (leader_helper_config_) build_leader_helpers(wanted->joint_names);
         std::cout << "MISSION_LEADER rider is now " << model.stem().string() << '\n';
         return true;
     }
@@ -500,43 +498,19 @@ public:
             }
     }
     std::size_t leader_exact_pops() const { return leader_exact_pops_; }
-    template <class Viewer>
-    void configure_leader_helpers(Viewer& viewer, const std::vector<anim::Sqt>& bind,
-                                  const std::array<std::size_t, helpers::SlotCount>& slots,
-                                  const std::array<std::string, helpers::SlotCount>& parent_names,
-                                  const helpers::TwistRatios& ratios) {
-        AiSlot* a = leader_slot();
-        if (!a || !skater_bank_) return;
-        leader_helper_config_ = LeaderHelperConfig{bind, slots, parent_names, ratios}; // ==== career story ==== kept for select_leader
-        build_leader_helpers(viewer.extra_actor_joint_names(a->actor.instance));
-    }
-    struct LeaderHelperConfig {
-        std::vector<anim::Sqt> bind;
-        std::array<std::size_t, helpers::SlotCount> slots{};
-        std::array<std::string, helpers::SlotCount> parent_names;
-        helpers::TwistRatios ratios{};
-    };
-    std::optional<LeaderHelperConfig> leader_helper_config_;
-    // The twist / helper rig of one leader's skin (its joints by name), from the configured presentation helpers.
-    void build_leader_helpers(const std::vector<std::string>& joint_names) {
-        if (!leader_helper_config_ || !skater_bank_) return;
-        const auto& bind = leader_helper_config_->bind;
-        const auto& slots = leader_helper_config_->slots;
-        const auto& parent_names = leader_helper_config_->parent_names;
-        const auto& ratios = leader_helper_config_->ratios;
-        LeaderHelperRig rig; rig.bind = bind; rig.slots = slots; rig.ratios = ratios;
-        rig.driver_bone.fill(-1); rig.parent_bone.fill(-1); rig.skin_joint.fill(-1);
+    // The twist / helper joints of every AI skater's skin (TU3: each skater's presentation, 8278CBA0 -> 82474A80): the player's rig on this bank's bones.
+    void configure_helpers(const std::vector<anim::Sqt>& bind, const std::array<std::size_t, helpers::SlotCount>& slots,
+                           const std::array<std::string, helpers::SlotCount>& parent_names, const helpers::TwistRatios& ratios) {
+        if (!skater_bank_) return;
+        HelperRig rig{bind, slots, {}, {}, ratios};
         for (std::size_t k = 0; k < helpers::SlotCount; ++k) {
             rig.driver_bone[k] = bone_index(*skater_bank_, helpers::kSlotNames[k]);
             rig.parent_bone[k] = parent_names[k].empty() ? -1 : bone_index(*skater_bank_, parent_names[k]);
-            for (std::size_t j = 0; j < joint_names.size(); ++j)
-                if (lower(joint_names[j]) == lower(helpers::kSlotNames[k])) { rig.skin_joint[k] = static_cast<int>(j); break; }
         }
-        std::size_t mapped = 0;
-        for (const int j : rig.skin_joint) mapped += j >= 0 ? 1u : 0u;
-        leader_helpers_ = std::move(rig);
-        std::cout << "MISSION_LEADER presentation helpers " << mapped << "/" << helpers::SlotCount
-                  << " skin joints; TU3 twist/helper pass 82474A80 enabled\n";
+        helper_rig_ = std::move(rig);
+        for (const auto& a : ais_)
+            std::cout << "LIVING_WORLD AI skater " << a.model.stem().string() << ": " << std::count_if(a.helper_joint.begin(), a.helper_joint.end(), [](int j) { return j >= 0; })
+                      << '/' << helpers::SlotCount << " twist / helper joints (82474A80)\n";
     }
     // The stock Action/Motion graphs for the leader's ground riding (npc_graph_skater.hpp; research/follow_mission_animation/13 R1/R2).
     // `asset_root` holds private/stock/data/{anim,state}; `game_data` holds big/db.big. Loaded lazily by start_leader.
@@ -845,6 +819,10 @@ public:
             const auto board = i++;
             if (skater_bank_) {
                 a.joint_names = viewer.extra_actor_joint_names(a.actor.instance);
+                a.helper_joint.fill(-1);
+                for (std::size_t k = 0; k < helpers::SlotCount; ++k)
+                    for (std::size_t j = 0; j < a.joint_names.size(); ++j)
+                        if (lower(a.joint_names[j]) == lower(helpers::kSlotNames[k])) { a.helper_joint[k] = static_cast<int>(j); break; }
                 auto skin_parents = viewer.extra_actor_joint_parents(a.actor.instance); // ==== Call Skater ==== skater_skin_parents
                 if (skater_skin_parents) skin_parents = skater_skin_parents(viewer.extra_actor_joint_names(a.actor.instance), skin_parents);
                 a.actor.binding = Binding::make(*skater_bank_, viewer.extra_actor_joint_names(a.actor.instance), skin_parents,
@@ -1213,9 +1191,14 @@ public:
             } else if (a.active) std::tie(body, board) = mini_ && ai_mini_bones_ ? a.actor.palettes(*skater_bank_, mini_pass) : a.actor.palettes(*skater_bank_);
             if (diag_.snaps && a.active && a.actor.clip && a.fade > 0.05f) note_snap(1, a.model.stem().string(), a.snap, a.actor, *skater_bank_, skater_bank_->globals(a.actor.locals(*skater_bank_)), static_cast<int>(a.move));
             else a.snap.valid = false;
-            if (a.active && a.leader && a.rider == 0) apply_leader_helpers(a, body);
-            if (a.active && a.leader && a.rider == 0) apply_leader_fingers(a, body);
-            if (a.active && a.leader && a.rider == 0) apply_leader_face(a, body);
+            // the joints the on-board bank has no bones for (mini skaters: they stay on their parents)
+            if (a.active && a.actor.clip && a.actor.binding.inverse_bind.size() == body.size() && !(mini_ && ai_mini_bones_)) {
+                const auto locals = a.actor.locals(*skater_bank_);
+                const auto globals = skater_bank_->globals(locals);
+                apply_helpers(a, body, locals, globals);
+                apply_fingers(a, body, globals);
+                if (a.leader && a.rider == 0) apply_leader_face(a, body, globals);
+            }
             if (!planted && a.active && a.leader && !board.empty() && diag_.leader_board_recorded) {
                 const Mat4 clip_board = board[0];
                 leader_board(a, board, nullptr);
@@ -1753,7 +1736,10 @@ private:
         std::string trick, trick_cycle, trick_out, push_set; // current line action's source clips; push set for line locomotion
         bool reserved = false;       // a called skater (Call Skater), not an ambient one
         bool at_end = false;         // at its line's last node with no line to join yet
-        std::vector<std::string> joint_names; // skin joint names of this slot's model (the leader's finger mapping)
+        std::vector<std::string> joint_names; // skin joint names of this slot's model
+        std::array<int, helpers::SlotCount> helper_joint{}; // of them the twist / helper joints, -1 none
+        struct Fingers { std::array<std::vector<int>, 2> joint; std::array<int, 2> hand_bone{-1, -1}; bool built = false; };
+        mutable Fingers fingers; // (its graph names the hands' bones: found at the first pose)
         bool was_leader = false;     // created as the follow-the-leader host (restored by start_leader after an ambient release)
         bool leader = false;         // the follow-the-leader host (start_leader), never an ambient spawn
         bool spare_leader = false;   // ==== career story ==== another follow challenge's leader, loaded but not the selected one (select_leader): never placed or spawned
@@ -1787,10 +1773,10 @@ private:
         bool freeze_seen = false;
         bool graph_failed = false;
     };
-    struct LeaderHelperRig {
+    struct HelperRig {
         std::vector<anim::Sqt> bind;
         std::array<std::size_t, helpers::SlotCount> slots{};
-        std::array<int, helpers::SlotCount> driver_bone{}, parent_bone{}, skin_joint{};
+        std::array<int, helpers::SlotCount> driver_bone{}, parent_bone{};
         helpers::TwistRatios ratios{};
     };
     // Leader face (doc 28): SkaterFacePres.abin holds a per-character face rig pose (GIOVANNI_REDA, ...) for the 49-bone face hierarchy (FACE root,
@@ -1840,11 +1826,10 @@ private:
                       << (f.ok ? "applied under Head" : "REJECTED (rigid on Head kept)") << '\n';
         } catch (const std::exception& e) { std::cout << "MISSION_LEADER face pose failed: " << e.what() << '\n'; }
     }
-    void apply_leader_face(const AiSlot& a, std::vector<Mat4>& body) const {
-        if (!diag_.leader_face || !skater_bank_ || !a.actor.clip || a.actor.binding.inverse_bind.size() != body.size()) return;
+    void apply_leader_face(const AiSlot& a, std::vector<Mat4>& body, const std::vector<Mat4>& globals) const {
+        if (!diag_.leader_face) return;
         if (!leader_face_.built) build_leader_face(a);
         if (!leader_face_.ok) return;
-        const auto globals = skater_bank_->globals(a.actor.locals(*skater_bank_));
         const Mat4 base = render::multiply(a.actor.world, a.actor.binding.alignment);
         const Mat4& head = globals[static_cast<std::size_t>(leader_face_.head_bone)];
         for (std::size_t b = 0; b < leader_face_.joint.size(); ++b) {
@@ -1852,61 +1837,57 @@ private:
             if (j >= 0) body[static_cast<std::size_t>(j)] = render::multiply(base, render::multiply(head, render::multiply(leader_face_.global[b], a.actor.binding.inverse_bind[static_cast<std::size_t>(j)])));
         }
     }
-    // Leader fingers: the hand banks' bone chains (LEFTHANDTHUMB1 ...) are composed under the body's LeftHand / RightHand bone (the player's
+    // Fingers: the hand banks' bone chains (LEFTHANDTHUMB1 ...) are composed under the body's LeftHand / RightHand bone (the player's
     // `==== hands ====` path in main.cpp) and written to the skin's finger joints, which otherwise ride rigidly on the hand (straight, stiff fingers).
-    struct LeaderFingerRig { std::array<std::vector<int>, 2> joint; std::array<int, 2> hand_bone{-1, -1}; bool built = false; };
-    mutable LeaderFingerRig leader_fingers_;
-    void apply_leader_fingers(const AiSlot& a, std::vector<Mat4>& body) const {
-        if (!diag_.leader_hands || !graph_ready(a) || !a.graph->has_hands() || !a.actor.clip || a.actor.binding.inverse_bind.size() != body.size()) return;
-        if (!leader_fingers_.built) {
-            leader_fingers_.built = true;
-            leader_fingers_.hand_bone = {bone_index(*skater_bank_, "LeftHand"), bone_index(*skater_bank_, "RightHand")};
+    void apply_fingers(const AiSlot& a, std::vector<Mat4>& body, const std::vector<Mat4>& globals) const {
+        if (!diag_.leader_hands || !graph_ready(a) || !a.graph->has_hands()) return;
+        auto& fingers = a.fingers;
+        if (!fingers.built) {
+            fingers.built = true;
+            fingers.hand_bone = {bone_index(*skater_bank_, "LeftHand"), bone_index(*skater_bank_, "RightHand")};
             for (int side = 0; side < 2; ++side) {
                 const auto& names = a.graph->hand(side).bone_names;
-                leader_fingers_.joint[side].assign(names.size(), -1);
+                fingers.joint[side].assign(names.size(), -1);
                 for (std::size_t b = 0; b < names.size(); ++b)
                     for (std::size_t j = 0; j < a.joint_names.size(); ++j)
-                        if (lower(a.joint_names[j]) == lower(names[b])) { leader_fingers_.joint[side][b] = static_cast<int>(j); break; }
+                        if (lower(a.joint_names[j]) == lower(names[b])) { fingers.joint[side][b] = static_cast<int>(j); break; }
             }
             std::size_t mapped = 0;
-            for (const auto& v : leader_fingers_.joint) for (const int j : v) mapped += j >= 0 ? 1u : 0u;
-            std::cout << "MISSION_LEADER fingers " << mapped << " skin joints driven by the hand banks (leader_hands=off disables)\n";
+            for (const auto& v : fingers.joint) for (const int j : v) mapped += j >= 0 ? 1u : 0u;
+            std::cout << "LIVING_WORLD AI skater " << a.model.stem().string() << ": fingers, " << mapped << " skin joints driven by the hand banks (leader_hands=off disables)\n";
         }
-        const auto globals = skater_bank_->globals(a.actor.locals(*skater_bank_));
         const Mat4 base = render::multiply(a.actor.world, a.actor.binding.alignment);
         for (int side = 0; side < 2; ++side) {
             const auto& hand = a.graph->hand(side);
-            const int hb = leader_fingers_.hand_bone[side];
+            const int hb = fingers.hand_bone[side];
             if (hb < 0 || static_cast<std::size_t>(hb) >= globals.size() || hand.locals.size() != hand.bone_names.size()) continue;
             std::vector<Mat4> g(hand.locals.size());
             for (std::size_t b = 0; b < hand.locals.size(); ++b) {
                 const auto p = hand.parents[b];
                 g[b] = render::multiply(p < 0 ? globals[static_cast<std::size_t>(hb)] : g[static_cast<std::size_t>(p)], to_mat4(hand.locals[b]));
-                const int j = leader_fingers_.joint[side][b];
+                const int j = fingers.joint[side][b];
                 if (j >= 0) body[static_cast<std::size_t>(j)] = render::multiply(base, render::multiply(g[b], a.actor.binding.inverse_bind[static_cast<std::size_t>(j)]));
             }
         }
     }
-    void apply_leader_helpers(const AiSlot& a, std::vector<Mat4>& body) const {
-        if (!leader_helpers_ || !skater_bank_ || !a.actor.clip || a.actor.binding.inverse_bind.size() != body.size()) return;
-        const auto locals = a.actor.locals(*skater_bank_);
-        const auto globals = skater_bank_->globals(locals);
-        auto pose = leader_helpers_->bind;
+    void apply_helpers(const AiSlot& a, std::vector<Mat4>& body, const std::vector<anim::Sqt>& locals, const std::vector<Mat4>& globals) const {
+        if (!helper_rig_) return;
+        auto pose = helper_rig_->bind;
         using S = helpers::Slot;
         for (const auto d : {S::LeftArm, S::LeftShoulder, S::LeftForeArm, S::LeftUpLeg,
                              S::RightArm, S::RightShoulder, S::RightForeArm, S::RightUpLeg}) {
-            const int b = leader_helpers_->driver_bone[d];
+            const int b = helper_rig_->driver_bone[d];
             if (b < 0 || static_cast<std::size_t>(b) >= locals.size()) return;
-            pose[leader_helpers_->slots[d]].rotation = locals[static_cast<std::size_t>(b)].rotation;
+            pose[helper_rig_->slots[d]].rotation = locals[static_cast<std::size_t>(b)].rotation;
         }
-        helpers::update(leader_helpers_->bind, pose, leader_helpers_->slots, leader_helpers_->ratios);
+        helpers::update(helper_rig_->bind, pose, helper_rig_->slots, helper_rig_->ratios);
         const Mat4 base = render::multiply(a.actor.world, a.actor.binding.alignment);
         for (const auto d : {S::LeftArmTwist, S::LeftShoulderHlp, S::LeftForeArmTwist, S::LeftForeArmTwist1, S::LeftUpLegTwist, S::LeftUpLegHlp,
                              S::RightArmTwist, S::RightShoulderHlp, S::RightForeArmTwist, S::RightForeArmTwist1, S::RightUpLegTwist, S::RightUpLegHlp}) {
-            const int j = leader_helpers_->skin_joint[d], parent = leader_helpers_->parent_bone[d];
+            const int j = a.helper_joint[d], parent = helper_rig_->parent_bone[d];
             if (j < 0 || parent < 0 || static_cast<std::size_t>(j) >= body.size() || static_cast<std::size_t>(parent) >= globals.size()) continue;
             const Mat4 helper_global = render::multiply(globals[static_cast<std::size_t>(parent)],
-                                                        to_mat4(anim::sqt_to_matrix(pose[leader_helpers_->slots[d]])));
+                                                        to_mat4(anim::sqt_to_matrix(pose[helper_rig_->slots[d]])));
             body[static_cast<std::size_t>(j)] = render::multiply(base,
                 render::multiply(helper_global, a.actor.binding.inverse_bind[static_cast<std::size_t>(j)]));
         }
@@ -4909,7 +4890,7 @@ private:
     std::size_t leader_link_ = 0;
     std::unordered_map<int, std::string> leader_trick_names_;
     std::size_t leader_exact_pops_ = 0;
-    std::optional<LeaderHelperRig> leader_helpers_;
+    std::optional<HelperRig> helper_rig_;
     bool leader_regular_data_ = true; // PROVISIONAL default for a model without a roster row
     RubberBand leader_band_{};
     std::optional<std::array<float, 3>> leader_follower_;
