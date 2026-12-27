@@ -2294,7 +2294,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::string career_activate; // ==== career story ==== test hook --career-activate id[,id...]: these challenges become active in the retail career (as ChallengeStatus.ActivateChallenge)
         bool legacy_challenge_flow=false,challenge_trace=false;std::vector<std::pair<std::uint64_t,float>> challenge_test_sequences; // --challenge-test-sequence FRAME:SCORE[,..]: a landed sequence of that score at a presented frame (hidden test runs)
         // ==== career story ==== --legacy-challenge-flow: no retail state graphs (the host's own flow only); --challenge-trace: log every graph request
-        std::string mission_inspect,mission_entry_inputs,play_movie,test_milestone,test_teammate;std::filesystem::path mission_bundle="private/missions/University.s3mission",native_profile_dir=local_or_private("profile"),career_progress_path=local_or_private("career-progress.s3host");
+        std::string mission_inspect,mission_entry_inputs,test_milestone,test_teammate;std::vector<std::string> play_movie;std::filesystem::path mission_bundle="private/missions/University.s3mission",native_profile_dir=local_or_private("profile"),career_progress_path=local_or_private("career-progress.s3host");
         bool audio_out_chosen=false; // --audio-out given: a --hidden run then keeps its sound objects (into that output, never the speakers by default)
         bool hidden_audio=false; // --hidden-audio: a --hidden run keeps its sound (audio work only); see after the loop
         bool hidden_controller=false; // --hidden-controller: a --hidden run still reads the real gamepads (input work only)
@@ -2632,7 +2632,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             else if(arg=="--career-progress-save") career_progress_path=argv[++i];
             else if(arg=="--embed-parent-window") options.embed_parent_window=static_cast<std::uintptr_t>(std::stoull(argv[++i]));
             else if(arg=="--mission-entry-input") mission_entry_inputs=argv[++i];
-            else if(arg=="--play-movie") play_movie=argv[++i]; // ==== story movies ==== test hook: this fe_movie record at presented frame 200
+            else if(arg=="--play-movie"){std::istringstream list(argv[++i]);for(std::string t;std::getline(list,t,',');)play_movie.push_back(t);} // ==== story movies ==== test hook: these fe_movie records (nis:<scene> = a cutscene) from presented frame 200 on
             else if(arg=="--test-teammate") test_teammate=argv[++i]; // ==== career story ==== test hook: `1` = the teammate unlock screen at frame 200 (after the milestone page, if any)
             else if(arg=="--test-milestone") test_milestone=argv[++i]; // ==== career story ==== test hook: the milestone unlock page of this progression reward (milestone_01) at frame 200
             else if(arg=="--physics-mode"){const std::string m=argv[++i];physics_mode_given=true;physics_mode=m=="easy"?0u:m=="normal"?1u:m=="hardcore"?2u:99u;
@@ -3908,9 +3908,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // progression graphs: film_univ_05 -> trigger_baton_pass, ftl_univ_03 -> trigger_reda_leave, film_skpk_univ_01 ->
             // meet_photographers; gpmm_starting -> play_coach_frank, at the Skate School: loaded in that district), the scenes of the
             // district's own challenges (a pro's introduction, the people round a celebration), and the --play-movie nis:<scene>
-            // test hook's scene
+            // test hook's scenes
             std::vector<std::string> scenes;
-            if(play_movie.starts_with("nis:"))scenes.push_back(play_movie.substr(4));
+            for(const auto& movie:play_movie)if(movie.starts_with("nis:"))scenes.push_back(movie.substr(4));
             for(auto& queued:retail_career->queued_scenes())if(std::find(scenes.begin(),scenes.end(),queued)==scenes.end())scenes.push_back(std::move(queued)); // waiting behind a teleport into this world
             for(const auto& [challenge,scene]:std::initializer_list<std::pair<const char*,const char*>>{{"film_univ_05","02_Reda_Passes_Baton"},{"ftl_univ_03","03_Reda_Leaves_Shingo"},{"film_skpk_univ_01","04_Meet_Photographers"}})
                 if(!retail_career->completed(challenge)&&std::find(scenes.begin(),scenes.end(),scene)==scenes.end())scenes.push_back(scene);
@@ -4042,7 +4042,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
         static bool play_movie_queued=false; // once per process (a world load starts a new scene)
         const bool play_movie_now=!play_movie.empty()&&retail_career&&!std::exchange(play_movie_queued,true);
-        if(play_movie_now)retail_career->queue_event_movie(play_movie);
+        if(play_movie_now)for(const auto& movie:play_movie)retail_career->queue_event_movie(movie);
         static bool test_milestone_queued=false;
         const bool test_milestone_now=!test_milestone.empty()&&retail_career&&!std::exchange(test_milestone_queued,true);
         if(test_milestone_now)retail_career->test_show_reward(test_milestone);
