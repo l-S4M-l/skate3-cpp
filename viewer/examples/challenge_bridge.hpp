@@ -452,7 +452,7 @@ public:
         // ==== career story ==== Trigger.ResetTriggerVolumeState(volume): the volume forgets who is inside, so a skater who
         // already stands in it enters it again on the next test (contest_shared run_round calls it for every spot volume: a
         // sequence scores only after triggerentercollision set hitSpotVol, and at the Maloof park the round starts inside
-        // the spot). INFERRED from the script's use; the native itself is not traced.
+        // the spot). 8283BD88 -> 82DD7EB8.
         // ==== career story ==== Online.SwitchCamera(id) / ChallengeManager.SwitchCamera(id): the gameplay camera goes to that
         // skater (a 1-Up: the competitor whose turn it is; the local player's id gives it back)
         if (n == "Online.SwitchCamera" || n == "ChallengeManager.SwitchCamera") {

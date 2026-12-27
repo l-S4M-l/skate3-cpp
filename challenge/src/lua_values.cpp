@@ -130,9 +130,8 @@ void LuaValues::install(lua_State* L) {
     metatable(kArrayMeta, array_index_thunk);
     metatable(kRefMeta, ref_index_thunk);
     metatable(kU64Meta, nullptr); // sub_82925428
-    // INFERRED: equality by value. The retail scripts compare these ids with `==` everywhere (`message.VolumeID ==
-    // self.FTLEndVolume`, `== SplitTimeTriggers[i]`, activity keys); two userdata are only equal in Lua 5.1 through a shared
-    // `__eq`, so TU3's metatable has one (its body is not traced).
+    // Equality by value, as TU3's own `__eq` 829256C8. The retail scripts compare these ids with `==` everywhere
+    // (`message.VolumeID == self.FTLEndVolume`, `== SplitTimeTriggers[i]`, activity keys).
     luaL_getmetatable(L, kU64Meta);
     lua_pushcfunction(L, [](lua_State* state) -> int {
         const auto* a = static_cast<const std::uint64_t*>(lua_touserdata(state, 1));

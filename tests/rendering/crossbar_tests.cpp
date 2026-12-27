@@ -847,6 +847,19 @@ void test_challenge_hud() {
         require(page.input(FeInput::back) && page.take_choice() == Option::HighlightReel, "Highlight Reel is an answer");
         require(page.missing().empty(), "the results page's natives are answered");
 
+        EndChallengeScreen picker(movie(authored, "source/screens/challenge/photoselect", textures, fonts, &loc, cache), "PhotoSelect");
+        const auto layout = [&](int of_page) { // the frame its layout's clip stands on
+            picker.set_photo_selection(0, false, of_page);
+            picker.open();
+            run(picker, 1.);
+            const auto* clip = picker.player()->root().find("mClip");
+            const int frame = clip ? static_cast<int>(clip->current_frame()) : -1;
+            picker.close();
+            run(picker, 1.);
+            return frame;
+        };
+        require(layout(-1) == 8 && layout(0) == 18 && layout(4) == 28 && layout(6) == 8, "the photo picker: nothing, a single page's frame, the fold of two pages, nothing for a billboard");
+
         const auto of_round = table(1, "", "#Kalis", {}), standings = table(0, "", "#Puig", {});
         auto alone = standings;
         alone.rows.pop_back();

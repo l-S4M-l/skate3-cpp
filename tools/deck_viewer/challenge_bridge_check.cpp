@@ -1077,8 +1077,11 @@ int main(int argc, char** argv) try {
         std::cout << "BLACK round a challenge's start: " << (darkened ? "ok" : "WRONG") << std::endl;
         // The end of a photo that is no magazine cover: the pick dips the picture to half black, then its scene goes and the end page comes, whose Retry has another song.
         // (With a magazine page the answer is that page's, and a Retry keeps the song.)
+        // Which photo that is, its own data say: the first two each name what the other's name suggests.
+        const auto printed = [&](std::string_view id, std::string_view record) { const auto* photo = catalog.find(id); return photo && photo->photo_effects == assets::attrib_hash64(record); };
+        const bool covers = printed("photo_univ_07", "photo_univ_08") && printed("photo_univ_08", "default") && printed("photo_univ_05", "photo_univ_05") && (no_dlc || printed("photo_artg_01", "photo_dwtn_01"));
         bool picked = false;
-        if (const auto* m = catalog.find("photo_univ_07")) {
+        if (const auto* m = catalog.find("photo_univ_08"); m && covers) {
             using Choice = viewer::host::ChallengeBridge::Choice;
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
@@ -1118,7 +1121,7 @@ int main(int argc, char** argv) try {
                 std::cout << "PHOTO picker " << first << ", dip " << dip << ", waits " << waits << ", its page " << page.has_value() << ' ' << (page ? page->title : "") << ", scene gone " << scene_gone << ", then " << back
                           << ", triggers " << songs.size() << ", Retry " << retried << ", again " << second << ", a magazine page's Retry " << page_dip << ' ' << page_retried << ", triggers " << kept.size() << '\n';
         }
-        std::cout << "PHOTO that is no magazine cover: " << (picked ? "ok" : "WRONG") << std::endl;
+        std::cout << "PHOTO that is no magazine cover: " << (picked ? "ok" : covers ? "WRONG" : "WRONG (which one that is)") << std::endl;
         // A field no record fills is nil for the scripts, not 0 or false: a Hall of Meat puts the player back at its sign-up place (EndTeleport == nil), and a demo that
         // reached its target shows the reel (a KilledItScore of 0 took the branch without one).
         bool unfilled = false;

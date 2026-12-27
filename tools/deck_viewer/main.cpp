@@ -14260,7 +14260,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         magazine_cover.reset();
                         if(menu&&dialog->photos>=0&&retail_challenges&&retail_challenges->db)
                             if(const auto* shot_of=mission_host->active_mission())if(const auto* vault=retail_challenges->db->vault("data/db/skatercollections"))
-                                try{magazine_cover=viewer::magazine::read_cover(*vault,shot_of->id,true);
+                                try{magazine_cover=viewer::magazine::read_cover(*vault,shot_of->photo_effects,true);
                                     if(magazine_cover)std::cout<<"MAGAZINE "<<shot_of->id<<": a cover, page "<<magazine_cover->page<<" ("<<magazine_cover->family<<"), "<<magazine_cover->layers.size()<<" layer(s)"<<std::endl;
                                     else std::cout<<"MAGAZINE "<<shot_of->id<<": not a cover"<<std::endl;}
                                 catch(const std::exception& e){std::cout<<"MAGAZINE cover data not read: "<<e.what()<<std::endl;}

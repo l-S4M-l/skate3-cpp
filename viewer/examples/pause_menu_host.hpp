@@ -320,7 +320,7 @@ public:
         const std::string_view sound=photos<0?assets::end_page_sound(won,tables,teams):std::string_view{};
         auto* screen=won?end_challenge_.get():end_failed_.get();
         if(teams&&end_teams_){screen=end_teams_.get();end_teams_->set_team_results(std::move(*teams));}
-        else if(photos>=0&&end_photo_){screen=end_photo_.get();end_photo_->set_photo_selection(photos,photos>=2,0);
+        else if(photos>=0&&end_photo_){screen=end_photo_.get();end_photo_->set_photo_selection(photos,photos>=2,magazine_state_);
             photo_slots_=slots;photo_won_=won;magazine_wait_=false;magazine_capture_=false;}
         else if(throwdown&&end_throwdown_&&!tables.empty()){screen=end_throwdown_.get();end_throwdown_->set_tables(std::move(tables));end_throwdown_->set_throwdown(throwdown);}
         else if(won&&end_table_&&!tables.empty()&&tables.front().rows.size()>=2){screen=end_table_.get();end_table_->set_tables(std::move(tables));}

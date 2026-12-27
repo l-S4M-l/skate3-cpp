@@ -36,11 +36,11 @@ void EndChallengeScreen::set_magazine(int state, std::string asset) {
     magazine_asset_ = std::move(asset);
     rebuild_each_open_ = true; // every page starts from the movie's first frame (the page clips are set by SetState once)
 }
-void EndChallengeScreen::set_photo_selection(int count, bool selectable, int layout) {
+void EndChallengeScreen::set_photo_selection(int count, bool selectable, int page) {
     photo_ = true;
     photo_count_ = std::max(0, count);
     photo_selectable_ = selectable;
-    photo_layout_ = layout;
+    photo_layout_ = page < 0 || page > 4 ? 0 : page < 3 ? 1 : 2; // 826186D8, widescreen (3 more on a standard screen); a billboard has none
     photo_index_ = 0;
     photo_effects.clear();
     rebuild_each_open_ = true; // the constructor reads Mission.GetChallengePhotoLayout once: build the movie afresh each open

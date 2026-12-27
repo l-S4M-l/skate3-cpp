@@ -1736,6 +1736,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     if (const auto f = local_field(0x2837E2DD59106C10ull); f && !f.value->array && f.value->raw.size() >= 4) m.card_states = be32(f.value->raw, 0); // ObjectiveStatusShownOnHUD
     if (const auto f = local_field(0x291D6D1B65AEFFD2ull); f && !f.value->array && f.value->raw.size() >= 4) m.card_news = be32(f.value->raw, 0); // ObjectiveNotificationShownOnHUD
     if (const auto f = local_field(0xE82A28BE11734CFAull)) m.card_live_beside_news = number_of(f).is_true();
+    if (const auto f = local_field(0x52FC1A3F4D7EF1D8ull); f && !f.value->array) m.photo_effects = ref_key(*f.value, f.value->raw); // 82617FE8
     {
         // 82D54110..44 fetches this field for GenerateLocationActivityBBox; 82BD2884..94 uses 40 when it is not positive
         const auto signup = number_of(model.field(g, Keys::signup_extent, scope));

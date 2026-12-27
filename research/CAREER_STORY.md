@@ -1097,9 +1097,14 @@ game data itself.
 
 What TU3 does (RECOVERED unless marked):
 
-- The picker's confirm (A, `sub_82617FE8`) tests the challenge: its `photo_effects` collection (Attrib class
-  `0x60510D20032AEBE9`; the collection has the challenge's own key, i.e. its name) must descend from `magazine`
-  (`sub_8264EB48`) or `billboard` (`sub_8264EC18`). No such record: no page (the last point below).
+- The picker's confirm (A, `sub_82617FE8`) tests the challenge: the `photo_effects` record (Attrib class
+  `0x60510D20032AEBE9`) that its LOCAL data name, field `52FC1A3F4D7EF1D8` (a RefSpec; the parent `photos` names `default`), must descend from
+  `magazine` (`sub_8264EB48`) or `billboard` (`sub_8264EC18`). If not: no page (the last point below). It is mostly the record with the challenge's
+  own name, but photo_univ_07 names photo_univ_08's, photo_univ_08 names `default`, and the packs' photos name records of the base game. (Until
+  2026-12-27 the port went by the name: a page after the story's first photo, none after photo_univ_07 and the packs' eight.)
+- The picker itself shows what the page will cut off (`Mission.GetChallengePhotoLayout` 825C0338 -> 826186D8): for a single page (0, 1, 2) the picture is
+  darkened left of x 358 and right of x 922 of 1280 with a dotted line at both edges, for two pages (3, 4) the fold is a dotted line, a billboard and a photo without a
+  page have nothing (in the port since 2026-12-27).
 - The page class (`sub_8264ECE8`, first ancestor found in this order): `magazine_singlepage_fullpage` 0,
   `magazine_singlepage_thrasher` 1, `magazine_singlepage_sbm` 2, `magazine_twopage` 3 (4 widescreen), `billboard` 5
   (6 widescreen). It is the SetState value of the movie `screens/mags_promo/mags_promo` (FE state 69
@@ -1124,22 +1129,21 @@ What TU3 does (RECOVERED unless marked):
   34) with the graph's Continue / Retry over the world, which stands still. The black goes back as it came. The picker stays as it is until then (its `SetState(-10)` asks a
   clip for a label it does not have). The Retry of such a photo has another song (825F1AF0, 8249C488: types 37 and 38 that are no cover).
 
-The cover list, read from db.big (`skate3_magazine_check <data dir>`): 29 challenges.
+The cover list, by the field in db.big and in the packs: 29 challenges of the base game, eight of the packs (`skate3_magazine_check <data dir>` lists the records).
 
 | page | challenges |
 |---|---|
-| 0 full page | photo_anyw_02 / 12 / 22 / 32 / 42, photo_dwtn_03 / 05 / 06, photo_indu_01 / 03, photo_univ_01 / 02 / 03 / 05 / 06 / 08 |
+| 0 full page | photo_anyw_02 / 12 / 22 / 32 / 42, photo_dwtn_03 / 05 / 06, photo_indu_01 / 03, photo_univ_01 / 02 / 03 / 05 / 06 / 07; photo_artg_02 / 03, photo_dark_01, photo_dwmc_01, photo_mmcn_01 (photo_univ_01's page), photo_mmcn_02 (photo_univ_02's), photo_dwmc_02 (photo_dwtn_03's) |
 | 1 Thrasher | photo_univ_04 |
 | 2 SBM | photo_indu_06 |
-| 3 / 4 two pages | photo_dwtn_01 / 02 / 04, photo_indu_02 / 04 / 05 |
+| 3 / 4 two pages | photo_dwtn_01 / 02 / 04, photo_indu_02 / 04 / 05; photo_artg_01 (photo_dwtn_01's) |
 | 5 / 6 billboard | photo_anyw_01 / 11 / 21 / 31 / 41 |
 
-Not covers (no record): photo_dwtn_07, photo_ind_01, photo_univ_07, photo_univ_09. The DLC photo challenges' records sit
-below `dlc_*_photos`, not below magazine / billboard (their chains were not followed to the end: INFERRED not covers).
+Not covers (they name `default`): photo_dwtn_07, photo_ind_01, photo_univ_08 (the story's first photo), photo_univ_09, photo_dwgh_01.
 
 The port:
 
-- `tools/deck_viewer/magazine_cover.hpp`: `read_cover` (page class and layers from the skatercollections vault at run
+- `tools/deck_viewer/magazine_cover.hpp`: `read_cover` (page class and layers of `Mission::photo_effects`, from the skatercollections vault at run
   time) and `compose` (the layers over a frame, on the CPU). HOST: TU3 composes on the GPU into its own photo target;
   the port captures ONE presented frame without the UI layer (`DebugViewer::request_capture(cb, true)`, with the
   picker's brightness / contrast / saturation look on it) and composes at that frame's resolution, on the centred 16:9
@@ -1159,7 +1163,7 @@ The port:
 Checked:
 
 - `skate3_magazine_cover_tests` (ctest `magazine_cover`): crop, picture, colour and text layers on synthetic frames, and
-  the page classes of six challenges from the user's db.big.
+  the page classes of six records from the user's db.big. The picker's three layouts: crossbar_tests.cpp.
 - Hidden runs (scratchpad `run_mag1.ps1`, `run_mag4.ps1`; force_complete, then the picker):
   photo_univ_05 -> `MAGAZINE photo_univ_05: a cover, page 0`, the page with the Thrasher art, the photo and the profile
   name "The Legend" in the caption band, A -> `ID_COMMON_CONTINUE`; photo_univ_04 -> page 1; photo_anyw_11 (teammate 1's

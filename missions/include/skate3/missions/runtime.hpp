@@ -201,6 +201,7 @@ struct Mission {
     std::vector<std::string> signup_scenes; // the cutscenes of its first sign-up (96A46E5F831631C6), shown once in a career; run-time catalogue only
     // ==== contests ==== a contest with people in its stands (run-time catalogue only): the livingworld_categorygroups record they come from; 0 none.
     std::uint64_t crowd_people{};
+    std::uint64_t photo_effects{}; // the photo_effects record a photo is printed with (run-time catalogue only): not always the one with its own name
     std::uint32_t flow_type{0}, flow_count{1};
     // ==== career story ==== Own the Lot (run-time catalogue only, not serialized): a lot's OnlineFreeSkateActivities (the keys of
     // its activities' `challenges` records, the hash of their ids, in the lot's order) and an activity's parent lot (global

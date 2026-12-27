@@ -108,11 +108,11 @@ public:
     // `name`: that team's name as the screen shows it ('#'-literal).
     std::function<std::string(int team, const std::string& name)> team_logo;
     // The photo picker challenge/photoselect (screen 89 "PhotoSelect", opened by FrontEnd.OpenPhotoSelection(n)): n photos,
-    // `selectable` = n >= 2 (HUDComponents.PhotoSelect_IsSelectionAvail; false = the movie shows only "Continue"), `layout`
-    // = Mission.GetChallengePhotoLayout (0 Widescreen, 1 WidescreenSinglePage, 2 WidescreenTwoPage, 3 Standard,
-    // 4 StandardSinglePage, 5 StandardTwoPage). Call before open(); the screen is then in picker mode: tab_next / tab_previous
+    // `selectable` = n >= 2 (HUDComponents.PhotoSelect_IsSelectionAvail; false = the movie shows only "Continue"), `page` = the
+    // magazine page the photo is for (set_magazine's state; -1 none): a single page has what it cuts off darkened, two pages
+    // their fold marked. Call before open(); the screen is then in picker mode: tab_next / tab_previous
     // (the RT / LT glyphs of the prev / next arrows) step the photo, select (A) confirms it.
-    void set_photo_selection(int count, bool selectable, int layout = 0);
+    void set_photo_selection(int count, bool selectable, int page = -1);
     // The photo the picker shows (0-based; stepping wraps).
     int photo_index() const { return photo_index_; }
     // The magazine page screens/mags_promo/mags_promo (screen 115, name "MagazinePromo"; TU3 FrontEndState_MagazinePromo,

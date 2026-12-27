@@ -170,7 +170,7 @@ void Managers::update() {
         runtime_.post(Message{hash32("cMsgNISComplete"), {{"NISSkipped", skipped && std::holds_alternative<bool>(*skipped) && std::get<bool>(*skipped)}}});
     }
     update_screen();
-    // AI.SpawnAIAtLocation: cMsgSkaterCreated {PlayerID} once the skater exists in the world (INFERRED sender: the simulation).
+    // AI.SpawnAIAtLocation: cMsgSkaterCreated {PlayerID} once the skater exists in the world (sent at 82567D58).
     while (!spawns_pending_.empty() && host().finished("spawn:" + std::to_string(spawns_pending_.front()))) {
         const int player = spawns_pending_.front();
         spawns_pending_.erase(spawns_pending_.begin());
@@ -348,7 +348,7 @@ void Managers::update_screen() {
             runtime_.post(Message{hash32("cMsgTeleportTransitionFinished"), {}});
         }
     }
-    // The skater's own arrival: cMsgSkaterTeleportComplete {PlayerID} (INFERRED sender: the simulation, once he is there).
+    // The skater's own arrival: cMsgSkaterTeleportComplete {PlayerID} (82DF18B0 sends it for everyone the physics have just moved).
     std::erase_if(teleports_pending_, [&](int player) {
         if (!host().finished("teleport:" + std::to_string(player))) return false;
         runtime_.post(Message{hash32("cMsgSkaterTeleportComplete"), {{"PlayerID", static_cast<float>(player)}}});

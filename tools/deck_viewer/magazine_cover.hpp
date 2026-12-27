@@ -9,8 +9,8 @@
 // research/CAREER_STORY.md section 37.
 //
 // Everything is read from the game at run time: the Attrib class `photo_effects` of db.big's skatercollections vault
-// (the collection named like the challenge), its layer array, and the overlay pictures of fedynamic.big
-// (data/fe/source/images/magazine/<name>.rx2).
+// (the record the challenge's local data names: Mission::photo_effects), its layer array, and the overlay pictures of
+// fedynamic.big (data/fe/source/images/magazine/<name>.rx2).
 #pragma once
 #include "skate3/assets/attrib_vlt.hpp"
 
@@ -51,10 +51,10 @@ struct Cover {
 
 inline constexpr std::uint64_t kLayersField = 0x0D381BFD790DB130ull; // photo_effects: the PhotoEffectLayer array
 
-// The cover of a challenge, or nothing when the challenge has no photo_effects collection below `magazine` or
-// `billboard` (then the picker's confirm is the plain continue, sub_826181C8).
-inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::string_view challenge, bool widescreen) {
-    const auto* collection = db.find_collection("photo_effects", challenge);
+// The cover a photo_effects record makes, or nothing when it is not below `magazine` or `billboard` (then the picker's
+// confirm is the plain continue, sub_826181C8).
+inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::uint64_t record, bool widescreen) {
+    const auto* collection = db.find_collection(assets::attrib_hash64("photo_effects"), record);
     if (!collection) return std::nullopt;
     const auto chain = db.inheritance_chain(*collection);
     const auto below = [&](std::string_view ancestor) {
@@ -85,6 +85,7 @@ inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::st
         }
     return cover;
 }
+inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::string_view record, bool widescreen) { return read_cover(db, assets::attrib_hash64(record), widescreen); }
 
 // An RGBA8 picture, rows top down.
 struct Picture {
