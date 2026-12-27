@@ -221,6 +221,7 @@ struct FrameParams {
     // game's own tone chain, bloom threshold and colour grade. The stand-in shaders without that input take the same scale
     // (map.frag host_exposure). 1 = the retail image, bit for bit.
     float user_exposure = 1.f;
+    bool meter = false; // measure this frame's brightness (VulkanRenderer::scene_luminance; needs the bloom passes)
     std::array<float, 3> clear_colour{0.075f, 0.08f, 0.095f}; // diagnostic background, not the sky
     // Per-frame debug geometry (e.g. DebugDraw::tested()/on_top()); copied during draw_frame.
     std::span<const LineVertex> debug_tested, debug_on_top;
@@ -406,6 +407,8 @@ public:
     std::uint64_t validation_messages() const; // warnings + errors reported by layers
     std::uint64_t swapchain_recreations() const;
     std::uint32_t msaa_samples() const; // effective scene sample count
+    // The brightness LiveExposure goes by, of the newest finished frame drawn with FrameParams::meter; below 0: none.
+    float scene_luminance() const;
 
 private:
     struct Impl;

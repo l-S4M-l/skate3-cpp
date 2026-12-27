@@ -25,13 +25,30 @@ applies scene*1.41 + bloom before frontend blur/UI. The decoded colour-cube
 lookup follows the original GRB / inverted-R,31/32 + half-texel coordinates.
 This avoids an arbitrary scene saturation multiplier.
 
-EXPOSURE POLICY (REFERENCE, not recovered adaptive output): world exposure is
-separate from character's existing exposure baseline. It starts at2.5, read
-from rendering/auto_exposure fieldA3BC00DBC916B065 (authored maximum, also the
-existing Rust reference startup). The original live adaptation/meter is not
-implemented. --legacy-exposure restores the prior world default1; bracket keys
-remain an explicit user exposure override. Character material scale is not
-multiplied by the world baseline again; final scene output applies to all.
+EXPOSURE (RECOVERED 2026-12-27, PostFX 827F0D00): at the end of every frame's
+bloom chain the game measures the frame before and moves its exposure:
+  luminance = 2.515 / (w h) x sum over the coarsest bloom image of alpha x (1 - |x y|)^2
+  exposure  = clamp(exposure x (1 + (target - luminance) x damping), min, max)
+x and y run from -1 to 1 over the picture (827F0B78). The alpha is .3 R + .4 G +
+.3 B of the mean of four squared scene texels (bloom_dof_tap4_minusthresholdPS),
+averaged down (.._alphalumPS): the scene before the final 1.41 and the bloom.
+One step per drawn frame, 30 a second. The record is the location's `rendering`
+one (render_locations C345507C4B9B6F62): auto_exposure min .75, max 2.5, target
+.25, damping .5; Create-A-Skater's exp_festart ends at 1.5. The result goes into
+g_envattributes[2].x of the world and of the characters; an ICE take's own
+TONEMAP_VALUE would replace it (827E0E68), no take of the game sets one.
+Check: in a recording of the console game (University, 26 frames) 2.515 x the
+unweighted mean stays at .42 to .46 in daylight, x 11/18 (the weights' mean) =
+the target plus the bloom, whatever is shown; in the tunnel it falls to .1.
+Port: render/live_exposure.hpp (LiveExposure, metered_luminance), FrameParams::
+meter (the alpha of bloom.frag's stages 0 and 1, read back when the slot's fence
+has passed: no stall, 2 or 3 frames late). HOST: only cutscenes use it
+(DebugViewer::ReplayLook::scene), on the picture as drawn, the user's exposure
+included; play stays at the authored maximum 2.5 (A3BC00DBC916B065), the look its
+players know, unless --auto-exposure is given. SKATE3_EXPOSURE_TRACE=1 logs it.
+--legacy-exposure restores the prior world default1; bracket keys remain an
+explicit user exposure override. Character material scale is not multiplied by
+the world baseline again; final scene output applies to all.
 
 HOST user exposure (deck viewer, 2026-11-11): FrameParams::user_exposure =
 2^exposure_ev (config.ini exposure_ev, --exposure-ev, Up / Down in play) scales

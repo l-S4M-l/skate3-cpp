@@ -10,6 +10,7 @@
 #include "skate3/render/collision_mesh.hpp"
 #include "skate3/park_collision.hpp"
 #include "skate3/render/gizmos.hpp"
+#include "skate3/render/live_exposure.hpp"
 #include "skate3/render/png_writer.hpp"
 #include "skate3/render/shadows.hpp"
 #include "skate3/render/visual_map.hpp"
@@ -884,18 +885,17 @@ struct DebugViewer::Impl {
             rows[i][3] = k[i] * w;
         }
     }
-    // World auto exposure (research/AUTO_EXPOSURE.md). Tuning RECOVERED from db.big rendering/auto_exposure (min 0.75, max 2.5,
-    // target luminance 0.25, damping 0.5); the metering is HOST: every 15th frame a readback of the internal image, each
-    // channel inverted through the map shader's tone_out, log-averaged, divided by the exposure it was drawn with.
-    struct AutoExposure {
-        bool enabled = false, metering = false;
-        float min = .75f, max = 2.5f, target = .25f, damping = .5f, goal = 0.f, last_scene = 0.f;
-        std::uint64_t next_sample = 0;
-    } auto_exposure;
-    static float tone_out_scalar(float xe) { // renderer/shaders/map.frag tone_out, one channel
-        const float t1 = std::clamp(1.f - xe, 0.f, 1.f);
-        const float tm = std::max(xe * .25f + .75f, 1.f) - t1 * t1;
-        return std::clamp(std::sqrt(std::max(tm * .5f, 0.f)) * 1.41f, 0.f, 1.f);
+    // The live exposure: of every cutscene, and of the whole game with --auto-exposure. HOST: play keeps the authored maximum, the look
+    // its players know.
+    render::LiveExposure live_exposure;
+    float scene_exposure = 0.f;
+    float adapted(float exposure, float dt) const {
+        const float seen = renderer->scene_luminance();
+        if (seen < 0.f) return exposure;
+        exposure = live_exposure.next(exposure, seen, dt);
+        static const bool trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_EXPOSURE_TRACE") == 0 && v; std::free(v); return on; }();
+        if (trace && presented % 15 == 0) std::cout << "LIVE_EXPOSURE frame " << presented << " luminance " << seen << " exposure " << exposure << '\n';
+        return exposure;
     }
     // ==== world streaming ==== TU3's per-update stream step (cGameAssetManager::Update 82477A68 -> UpdateAssetStreamManager 82479C30)
     // with the focus at the skater (Pres_ / Sim_LocalPlayerStreamerController::UpdateStreamer 8272AA88 / 8272AB80).
@@ -943,28 +943,6 @@ struct DebugViewer::Impl {
                   << '\n';
     }
 
-    void meter_exposure(const Capture& c, float drawn_with) {
-        static const std::array<float, 256> inverse = [] { // display byte -> tone_out input (bisection; tone_out is monotonic)
-            std::array<float, 256> t{};
-            for (int b = 0; b < 256; ++b) {
-                float lo = 0.f, hi = 4.f; const float want = b / 255.f;
-                for (int k = 0; k < 40; ++k) { const float mid = .5f * (lo + hi); (tone_out_scalar(mid) < want ? lo : hi) = mid; }
-                t[static_cast<std::size_t>(b)] = .5f * (lo + hi);
-            }
-            return t;
-        }();
-        if (!c.width || !c.height || c.rgba.size() < std::size_t(c.width) * c.height * 4 || drawn_with <= 0.f) return;
-        double log_sum = 0.0; std::size_t n = 0;
-        for (std::uint32_t y = 4; y < c.height; y += 8) for (std::uint32_t x = 4; x < c.width; x += 8) {
-            const auto* px = c.rgba.data() + (std::size_t(y) * c.width + x) * 4;
-            const float lum = .2126f * inverse[px[0]] + .7152f * inverse[px[1]] + .0722f * inverse[px[2]];
-            log_sum += std::log(lum + 1e-3f); ++n;
-        }
-        if (!n) return;
-        const float scene = static_cast<float>(std::exp(log_sum / static_cast<double>(n))) / drawn_with;
-        auto_exposure.last_scene = scene;
-        auto_exposure.goal = std::clamp(auto_exposure.target / std::max(scene, 1e-4f), auto_exposure.min, auto_exposure.max);
-    }
     std::string status, snapshot_error;
     std::vector<UiVertex> ui_vertices;
     std::vector<UiBatch> ui_batches;
@@ -2331,15 +2309,11 @@ struct DebugViewer::Impl {
                 return db.find_collection(group,fallback);
             };
             const auto* c=selected("rendering",0xC345507C4B9B6F62ull,"auto_exposure");
-            if(c){const auto f=db.resolve_field(*c,0xA3BC00DBC916B065ull);if(f&&f->value)if(options.reference_world_exposure)params.world_exposure=f->value->as_float();}
-            if(c&&options.reference_world_exposure&&options.auto_world_exposure){ // ==== auto exposure ==== the retail tuning drives the world exposure
+            if(c){
                 const auto read=[&](std::string_view n,float& out){if(const auto f=db.resolve_field(*c,n);f&&f->value&&f->value->raw.size()==4)out=f->value->as_float();};
-                read("auto_exposure_min",auto_exposure.min);read("auto_exposure_max",auto_exposure.max);
-                read("auto_exposure_target_luminance",auto_exposure.target);read("auto_exposure_damping",auto_exposure.damping);
-                auto_exposure.enabled=auto_exposure.min>0.f&&auto_exposure.max>=auto_exposure.min&&auto_exposure.target>0.f;
-                if(auto_exposure.enabled){params.world_exposure=std::clamp(1.f,auto_exposure.min,auto_exposure.max);auto_exposure.goal=params.world_exposure;}
-                std::cout<<"AUTO_EXPOSURE "<<(auto_exposure.enabled?"on":"off")<<": min "<<auto_exposure.min<<" max "<<auto_exposure.max<<" target "<<auto_exposure.target
-                         <<" damping "<<auto_exposure.damping<<" [retail tuning; HOST metering]\n";
+                read("auto_exposure_min",live_exposure.min);read("auto_exposure_max",live_exposure.max);
+                read("auto_exposure_target_luminance",live_exposure.target);read("auto_exposure_damping",live_exposure.damping);
+                if(options.reference_world_exposure)params.world_exposure=live_exposure.max;
             }
             const auto* bloom=selected("post_fx",0xFCA631C5B7DE4BE2ull,"bloom");
             if(bloom){const auto value=[&](std::uint64_t key){const auto f=db.resolve_field(*bloom,key);if(!f||!f->value)throw std::runtime_error("missing bloom field");return f->value->as_float();};
@@ -2356,7 +2330,8 @@ struct DebugViewer::Impl {
                 std::cout<<"LENS fisheye warp ("<<(*lens_warp)[0]<<", "<<(*lens_warp)[1]<<", "<<(*lens_warp)[2]<<") from postfx/main\n";
             }catch(const std::exception& e){std::cout<<"LENS no fisheye warp: "<<e.what()<<'\n';}
             try{if(options.colour_grade){renderer->set_colour_lut_texture(load_retail_colour_lut(*options.game_big_dir,options.shadow_location,options.shipped_cube_candidate));params.bloom.colour_grade=true;}}catch(const std::exception& e){std::cout<<"COLOUR_GRADE off: "<<e.what()<<'\n';}
-            std::cout<<"WORLD_EXPOSURE "<<params.world_exposure<<" [fixed authored maximum; reference baseline, not adaptive Xbox verification]\n";
+            std::cout<<"WORLD_EXPOSURE "<<params.world_exposure<<" [authored maximum, "<<(options.auto_world_exposure?"live":"live in cutscenes only")<<": min "<<live_exposure.min<<" target "
+                     <<live_exposure.target<<" damping "<<live_exposure.damping<<"]\n";
         }
         params.glass_response = options.glass_response;
         params.frustum_cull = options.frustum_cull;
@@ -3022,17 +2997,7 @@ struct DebugViewer::Impl {
                 if (h != logged) { logged = h; std::cout << "SKIN_HASH tick " << (snapshot ? snapshot->sim_tick : 0) << " vertices " << posed_board.size() << " player_end " << player_vertex_end << ' ' << std::hex << h << std::dec << '\n'; }
             }
         }
-        if (auto_exposure.enabled) { // ==== auto exposure ==== ease toward the metered goal (damping as a time constant, INFERRED)
-            params.world_exposure += (auto_exposure.goal - params.world_exposure) * (1.f - std::exp(-dt / std::max(auto_exposure.damping, .01f)));
-            if (!pending_capture && presented >= auto_exposure.next_sample) {
-                auto_exposure.next_sample = presented + 15;
-                const float drawn = params.world_exposure * params.user_exposure; // the meter sees the scene without the HOST user offset
-                pending_capture = [this, drawn](const Capture& c) { meter_exposure(c, drawn); };
-                auto_exposure.metering = true;
-            }
-            static const bool trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_EXPOSURE_TRACE") == 0 && v; std::free(v); return on; }();
-            if (trace && presented % 30 == 0) std::cout << "AUTO_EXPOSURE frame " << presented << " exposure " << params.world_exposure << " goal " << auto_exposure.goal << " scene " << auto_exposure.last_scene << "\n";
-        }
+        if (options.auto_world_exposure) { params.meter = true; params.world_exposure = adapted(params.world_exposure, dt); }
         const bool last_frame = options.frames && presented + 1 >= *options.frames;
         if (last_frame && options.screenshot) pending_screenshot = options.screenshot;
         Capture capture;
@@ -3093,6 +3058,7 @@ struct DebugViewer::Impl {
             q.clear_colour = photo_frame->clear_colour;
             q.backdrop = photo_frame->backdrop;
         }
+        if (photo_frame || !replay_look || !replay_look->scene) scene_exposure = params.world_exposure; // (where the next cutscene starts)
         if (!photo_frame && replay_look) { // ==== replay-camera-menu ==== the Replay Editor's look, this frame only (set_replay_look)
             const auto look = *std::exchange(replay_look, std::nullopt);
             auto& q = photo_params.emplace(params); // a copy: `params` persists
@@ -3122,7 +3088,14 @@ struct DebugViewer::Impl {
                 q.park_postfx.visualfx[2] = {-1.f / std::max(full - from, .001f), from, 0.f, 0.f};
                 q.park_postfx.visualfx[15] = {amount, 0.f, 0.f, 0.f};
             }
-            if (look.scene) q.world_shadow.draw = false;
+            if (look.scene) {
+                q.world_shadow.draw = false;
+                if (!q.meter) { // measured as drawn, the player's own exposure setting included: never brighter than play
+                    q.meter = true;
+                    scene_exposure = adapted(scene_exposure, dt);
+                    q.user_exposure *= scene_exposure / params.world_exposure; // (every lit program and stand-in takes this one)
+                }
+            }
             if (look.green_screen) {
                 // RenderMan +0x347AC: the set loses bloom ((set & ~0x17) | 2, 0x827F5038); SetParameters takes its default branch (the
                 // keyed colours unused, sub_827E0E68 false); the draw predicate 0x827F9D40 skips every non-skater entity; 0x827FE8D8 fills

@@ -1,6 +1,7 @@
 #include "skate3/render/vk_renderer.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/render/png_writer.hpp"
+#include "skate3/render/live_exposure.hpp"
 #include "skate3/render/game_closing.hpp" // ==== closing ====
 #include "skate3/assets/xenos_texture.hpp"
 #include <windows.h>
@@ -402,6 +403,9 @@ struct VulkanRenderer::Impl {
     std::array<Extent,4> bloom_sizes{};
     VkDescriptorSetLayout bloom_set_layout{};VkDescriptorPool bloom_pool{};VkPipelineLayout bloom_layout{};VkPipeline bloom_pipeline{};
     std::array<VkDescriptorSet,6> bloom_sets{};
+    std::array<Buffer, frames_in_flight> meter{}; // FrameParams::meter: the coarse bloom image of the slot's frame, read once its fence has passed
+    std::array<Extent, frames_in_flight> metered{}; // 0 x 0: that frame was not measured
+    float luminance = -1.f;
 
     VkCommandPool command_pool = VK_NULL_HANDLE;
     std::array<VkCommandBuffer, frames_in_flight> commands{};
@@ -1048,9 +1052,10 @@ struct VulkanRenderer::Impl {
         return vote ? std::span<const std::uint32_t>(map_character_frag_spv) : std::span<const std::uint32_t>(map_characterplain_frag_spv);
     }
 
-    std::uint32_t memory_type(std::uint32_t bits, VkMemoryPropertyFlags wanted) const {
-        for (std::uint32_t i = 0; i < memory_properties.memoryTypeCount; ++i)
-            if ((bits & (1u << i)) && (memory_properties.memoryTypes[i].propertyFlags & wanted) == wanted) return i;
+    std::uint32_t memory_type(std::uint32_t bits, VkMemoryPropertyFlags wanted, VkMemoryPropertyFlags liked = 0) const {
+        for (const auto flags : {wanted | liked, wanted})
+            for (std::uint32_t i = 0; i < memory_properties.memoryTypeCount; ++i)
+                if ((bits & (1u << i)) && (memory_properties.memoryTypes[i].propertyFlags & flags) == flags) return i;
         throw std::runtime_error("Vulkan: no suitable memory type");
     }
 
@@ -1085,7 +1090,7 @@ struct VulkanRenderer::Impl {
         return make_buffer(size, usage, mapped);
     }
 
-    Buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props) {
+    Buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props, VkMemoryPropertyFlags liked = 0) {
         Buffer b;
         b.size = size;
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -1097,7 +1102,7 @@ struct VulkanRenderer::Impl {
         vkGetBufferMemoryRequirements(device, b.buffer, &req);
         VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
         alloc.allocationSize = req.size;
-        alloc.memoryTypeIndex = memory_type(req.memoryTypeBits, props);
+        alloc.memoryTypeIndex = memory_type(req.memoryTypeBits, props, liked);
         check(vkAllocateMemory(device, &alloc, nullptr, &b.memory), "vkAllocateMemory(buffer)");
         check(vkBindBufferMemory(device, b.buffer, b.memory, 0), "vkBindBufferMemory");
         return b;
@@ -1306,7 +1311,7 @@ struct VulkanRenderer::Impl {
         }
         write_fisheye_descriptors(); // the fisheye pass reads the scene copy blur_images[0]
         for(std::size_t i=0;i<4;++i){const std::uint32_t divisor=i<2?4u:16u;bloom_sizes[i]={std::max(1u,want.width/divisor),std::max(1u,want.height/divisor)};
-            make_image(bloom_sizes[i],render_format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,VK_IMAGE_ASPECT_COLOR_BIT,bloom_images[i],bloom_memory[i],bloom_views[i]);}
+            make_image(bloom_sizes[i],render_format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT,VK_IMAGE_ASPECT_COLOR_BIT,bloom_images[i],bloom_memory[i],bloom_views[i]);}
         ensure_park_post_targets(want);
         const VkImageView sources[6][2]={{colour_view,colour_view},{bloom_views[0],bloom_views[0]},
           {bloom_views[2],bloom_views[2]},{bloom_views[3],bloom_views[3]},{bloom_views[1],bloom_views[2]},{colour_view,bloom_views[0]}};
@@ -2662,6 +2667,15 @@ struct VulkanRenderer::Impl {
         };
         pass(bloom_sets[0],bloom_images[0],bloom_views[0],bloom_sizes[0],0,1);
         pass(bloom_sets[1],bloom_images[2],bloom_views[2],bloom_sizes[2],1,1);
+        if(p.meter){
+            const VkDeviceSize bytes=VkDeviceSize{bloom_sizes[2].width}*bloom_sizes[2].height*4;
+            if(meter[frame].size!=bytes){destroy(meter[frame]);meter[frame]=make_buffer(bytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,VK_MEMORY_PROPERTY_HOST_CACHED_BIT);}
+            image_barrier(cb,bloom_images[2],aspect,fs,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,transfer,VK_ACCESS_2_TRANSFER_READ_BIT,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            VkBufferImageCopy region{};region.imageSubresource={aspect,0,0,1};region.imageExtent={bloom_sizes[2].width,bloom_sizes[2].height,1};
+            vkCmdCopyImageToBuffer(cb,bloom_images[2],VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,meter[frame].buffer,1,&region);
+            image_barrier(cb,bloom_images[2],aspect,transfer,VK_ACCESS_2_TRANSFER_READ_BIT,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,fs,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            metered[frame]=bloom_sizes[2];
+        }
         pass(bloom_sets[1],bloom_images[1],bloom_views[1],bloom_sizes[1],2,1);
         pass(bloom_sets[2],bloom_images[3],bloom_views[3],bloom_sizes[3],2,p.bloom.medium);
         pass(bloom_sets[3],bloom_images[2],bloom_views[2],bloom_sizes[2],3,1);
@@ -4832,6 +4846,13 @@ struct VulkanRenderer::Impl {
         check(fence_waited, "vkWaitForFences");
         for (auto& b : retired[frame]) destroy(b); // their last readers / copies were in this slot's previous frame or earlier
         retired[frame].clear();
+        luminance = -1.f;
+        if (const Extent size = std::exchange(metered[frame], Extent{}); size.width) {
+            void* mapped = nullptr;
+            check(vkMapMemory(device, meter[frame].memory, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory(meter)");
+            luminance = metered_luminance(static_cast<const std::uint8_t*>(mapped), size.width, size.height);
+            vkUnmapMemory(device, meter[frame].memory);
+        }
         if (map_sets[frame]) map_set = map_sets[frame]; // this frame's set: its last use has completed
         stream_frame_begin();
         const auto fenced = timing_pool ? timing_clock::now() : timing_clock::time_point{};
@@ -6319,6 +6340,7 @@ struct VulkanRenderer::Impl {
             destroy(prop_vertices); destroy(prop_indices);
             release_pending_uploads();
             destroy(readback);
+            for (auto& b : meter) destroy(b);
             if (collision_pipeline) vkDestroyPipeline(device, collision_pipeline, nullptr);
             if(bloom_pipeline)vkDestroyPipeline(device,bloom_pipeline,nullptr);
             if(bloom_layout)vkDestroyPipelineLayout(device,bloom_layout,nullptr);
@@ -6533,5 +6555,6 @@ Rect VulkanRenderer::presented_rect() const {
 std::uint64_t VulkanRenderer::validation_messages() const { return impl_->validation_count; }
 std::uint64_t VulkanRenderer::swapchain_recreations() const { return impl_->recreations; }
 std::uint32_t VulkanRenderer::msaa_samples() const { return static_cast<std::uint32_t>(impl_->samples); }
+float VulkanRenderer::scene_luminance() const { return impl_->luminance; }
 
 } // namespace skate3::render

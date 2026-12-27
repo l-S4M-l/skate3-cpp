@@ -571,6 +571,9 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   cut), brightness in Koston's (white at its cuts). Port: `nis_look` in viewer/examples/replay_host.hpp, for every scene. HOST: how the take's bloom moves
   the port's (PARTY_PLAY.md 13). For whoever ports TU3's bloom: `827EF1F0(threshold, saturation)` and the strengths PostFX+416 are in play the world's
   bloom_threshold (0.4; parks 0.5), 0 and bloom_1 / _2 / _3 (0.5, 0.1, 3), in a scene half the take's threshold (1.4 un-keyed), 1 and 4 x its intensity (0.5) twice.
+* The picture's brightness (RECOVERED: `PostFX` 827F0D00, docs/rendering/SKY_POSTFX.md "EXPOSURE"): the original measures every picture and moves its exposure
+  until the average is right, so faces and white shirts in the sun keep their drawing. At the fixed maximum 2.5 of the port they were burnt white. Port: every
+  scene has the original's live exposure (`LiveExposure`), which settles in the black before the scene comes up. HOST: play keeps the maximum.
 * A scene that has ended stops (8282BA80 PLAY_STATE_STOPPED): camera and cast stand while it fades to black; one that is skipped plays on in the fade. The
   fade up at its start lasts one second of real time (82795720), however slowly the scene itself runs or whether it stands (a photo's flashes).
 

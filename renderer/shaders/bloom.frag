@@ -19,16 +19,17 @@ vec3 blur(vec2 uv,vec2 direction){
 }
 void main(){
     vec2 uv=gl_FragCoord.xy/pc.metrics.xy;int stage=int(pc.metrics.z);
-    vec2 texel=1.0/vec2(textureSize(source,0));vec3 c;
+    vec2 texel=1.0/vec2(textureSize(source,0));vec3 c;float alpha=1.0;
     if(stage==0||stage==1){
-        vec3 a=texture(source,uv-texel).rgb,b=texture(source,uv+vec2(texel.x,-texel.y)).rgb;
-        vec3 d=texture(source,uv+vec2(-texel.x,texel.y)).rgb,e=texture(source,uv+texel).rgb;
+        vec4 a=texture(source,uv-texel),b=texture(source,uv+vec2(texel.x,-texel.y));
+        vec4 d=texture(source,uv+vec2(-texel.x,texel.y)),e=texture(source,uv+texel);
         if(stage==0){
-            vec3 average=(e*e+d*d+b*b+a*a)*.25;float range=1.0-pc.settings.x;
+            vec3 average=(e*e+d*d+b*b+a*a).rgb*.25;float range=1.0-pc.settings.x;
+            alpha=dot(average,vec3(.3,.4,.3)); // what the live exposure measures (render/live_exposure.hpp)
             range=range>1.0?1.0:range<.1?10.0:range;
             c=clamp((average-pc.settings.x)/range,0.0,1.0)+max(-pc.settings.x,0.0);
             float luma=dot(c,vec3(.3,.6,.1));c=mix(vec3(luma),c,1.0+pc.settings.y);
-        }else c=(a+b+d+e)*.25;
+        }else{vec4 mean=(a+b+d+e)*.25;c=mean.rgb;alpha=mean.a;}
     }else if(stage==2)c=blur(uv,vec2(texel.x,0))*pc.metrics.w;
     else if(stage==3)c=blur(uv,vec2(0,texel.y))*pc.metrics.w;
     else if(stage==4)c=blur(uv,vec2(0,texel.y))*pc.settings.w+texture(low,uv).rgb;
@@ -45,5 +46,5 @@ void main(){
             c=mix(texture(colour_lut,a).rgb,texture(colour_lut,b).rgb,fract(p.z));
         }
     }
-    result=vec4(clamp(c,0.0,1.0),1);
+    result=vec4(clamp(c,0.0,1.0),alpha);
 }

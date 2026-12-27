@@ -35,7 +35,7 @@ inputs retain the diagnostic renderer. University binds **6,108/8,546** material
 
 INFERRED input bridge: normalized authored sun -> g_vLightDir; authored default
 exposure -> g_envattributes[2], multiplied by the explicit viewer exposure.
-The default row's x is 1 here; native live auto-exposure has not been recovered.
+The default row's x is 1 here; the game's live exposure (SKY_POSTFX.md) writes it.
 `embeddedDecal` property presence selects its VS Boolean (upload writer pending).
 Fog inputs are explicitly (0,0,0,1) until the original world frame producer is
 wired. Character inputs and pixel equations are unchanged.

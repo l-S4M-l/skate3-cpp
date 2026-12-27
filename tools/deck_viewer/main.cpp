@@ -2373,7 +2373,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--shipped-colour-cube"){options.shipped_cube_candidate=true;continue;}
             if(arg=="--no-grade"){options.colour_grade=false;continue;}
             if(arg=="--legacy-exposure"){options.reference_world_exposure=false;continue;}
-            if(arg=="--auto-exposure"){options.auto_world_exposure=true;continue;} // EXPERIMENTAL: retail auto_exposure tuning with HOST frame metering
+            if(arg=="--auto-exposure"){options.auto_world_exposure=true;continue;} // the game's live exposure in play too
             if(arg=="--legacy-world"){options.native_world=false;continue;}
             if(arg=="--map-view"){ // diagnostic: start in a debug map view (V cycles them): lit, albedo, lightmap, material, decal
                 const std::string v=i+1<argc?argv[++i]:"";constexpr std::array<std::string_view,5> names{"lit","albedo","lightmap","material","decal"};

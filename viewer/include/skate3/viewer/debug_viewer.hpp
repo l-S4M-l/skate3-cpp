@@ -136,7 +136,7 @@ struct DebugViewerOptions {
     // The focus for the first frame's blocking load (the host's spawn); default: the map's spawn.
     std::optional<std::array<float, 3>> stream_focus;
     bool bloom=true,colour_grade=true,reference_world_exposure=true,shipped_cube_candidate=false;
-    bool auto_world_exposure=false; // --auto-exposure: EXPERIMENTAL HOST metering driven by the retail auto_exposure tuning (default: the authored maximum)
+    bool auto_world_exposure=false; // --auto-exposure: the game's live exposure (render/live_exposure.hpp) in play too (default: only cutscenes, play at the authored maximum)
     bool native_world=true; // original supported world PS programs
     bool reference_foliage=true; // Skate 2 coverage state, S3 raster state pending
     std::string shadow_location = "university"; // render_locations collection for the sun

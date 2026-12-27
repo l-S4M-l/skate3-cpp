@@ -90,7 +90,7 @@ Runs: `private/board-v4.s3deck private/University.skate --physical-skater --game
 - **Auto exposure (experimental, off by default).** `--auto-exposure` drives the world exposure from the retail
   `rendering/auto_exposure` tuning (RECOVERED: min 0.75, max 2.5, target luminance 0.25, damping 0.5) with HOST frame-readback
   metering. Its luminance units are unconfirmed (it settles at the 2.5 maximum on University), so the default stays the
-  authored maximum.
+  authored maximum. (Since 2026-12-27 the switch runs the game's own rule: docs/rendering/SKY_POSTFX.md.)
 - Verified (muted, hidden, `work/dropper-verify/menu2.log`, `menu-catalog.png`, `menu-after-reload.png`,
   `kicker-fixed-light.png`): menu opens via `--dropper-open-at` (test stand-in for LB + B), catalogue → item → place → close,
   reload places `ae_DMO_Glbl_BarrierPlastic` with 264 retail collision triangles; native world frames and retail sky present;
