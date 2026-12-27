@@ -1684,8 +1684,8 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   825B0F50 = Reda's line 8536 of nis.big). Port: "mapt:" in the story queue, PauseMenuHost::start_map_tutorial over the FE blur (dark), the game held.
 * Second skater (RECOVERED): photo_univ_02's payout fires milestone_01_complete -> milestone_1: UnlockTeammate, the New Teammate
   screen, ActivateChallenge(photo_anyw_11) + SetAutoSignUp(photo_anyw_11) (Billboard Photo 1, an Anywhere team challenge) and a
-  type 8 teleport. The port dropped the auto sign-up (no start locator); now it starts in place after the teleport, as from the
-  Challenge Map. The New Teammate rows: section 48.
+  type 8 teleport. After the teleport its poster comes up there (section 58; until 2026-12-27 it was started without asking, which only the
+  Challenge Map does). The New Teammate rows: section 48.
 * DIY Skate Park (film_skpk_univ_01; RECOVERED director commands, init 82F905D0): 55 / 56 / 57 Clear / AddAll /
   RemoveObjectDropperInputFilter on E+536 (bits fe.md 6.2), 53 / 54 Show / HideObjectDropperUI, 60 / 61 Disable / Enable, 69
   HideObjectDropperCursor; entering the dropper in a challenge sets E+536 = -1. Port: MissionHost keeps them, ParkEditModel::
@@ -1763,7 +1763,7 @@ RECOVERED unless marked; the slot rule also from a recording of the real game (p
     in a 1-Up under its own fade (`setup_run`), in a lot's game and a Hall of Meat at the countdown, in an Own the Spot after a few ticks.
   * A scene in between is seen: it takes the fader over (8285F9B0) and gives it back, black again, when its own last second begins (8285FCD0).
   * Port: `ChallengeBridge::{loading_fade, dark}`, `MissionHost::{poster_fades, poster_accepted}`, `PauseMenuHost::set_challenge_effects`. HOST: the map and a world load
-    are black at once; the poster opens without the fade the D-pad up has there (section 58).
+    are black at once; D-pad up at a sign opens the poster without the fade it has there (section 58).
 * Port: `Managers::{teleport, start_effect, update_screen, fade}`; the bridge resolves the places (`place`, `place_ai`), the main loop
   moves the player (`take_player_move`, `place_player`) and says when he stands there (`player_arrived`). HOST: the black lasts until he
   does. The leader and the riders go where the graph puts them and start with its `AI.StartPath`. Restart and Retry move nobody
@@ -1788,7 +1788,8 @@ RECOVERED (827CF570, the progression manager's update; 827CD298, the end of the 
    while they are built, and TU3's screen manager loads a movie at every opening; the port kept the first one until 2026-12-25, so every
    later page of the same scene showed the first challenge's rewards again.
 3. What the graphs gave to `Events.DeferEvents`, one group after the other: every other story cutscene, movie and teleport.
-4. The auto sign-up (`SignUp.SetAutoSignUp`), and the autosave.
+4. The auto sign-up (`SignUp.SetAutoSignUp`), and the autosave. The screen goes black before it (827CFC58, the end of the hold the reward screens had on the
+   game: with a waiting sign-up it asks the fader for black, reason 5; the game runs on meanwhile), and the poster comes up out of the black.
 
 What is deferred without a completion (a graph that runs at load) waits for the next one.
 
@@ -2201,6 +2202,15 @@ D-pad up was pressed and the sub-controllers are asked whether they are done, 6 
 starts, 13 an auto sign-up waits until it is allowed. The names in the symbol table are off by one function here: SELECT (D-pad up) is
 82D52D68, ACCEPT 82D52B60, DECLINE 82D52C98. An Own the Spot (type 9) has no poster: after the select it is accepted at once (82D5354C).
 
+**A sign-up that opens by itself** (82D52E58 `SetAutoSignUp`: thirteen of the story's scripts, "More Activities" 825F18B8, a lot on the map 82649958):
+once signing up is allowed and no progression graph runs, state 13 selects the challenge as D-pad up would, and every type but an Own the Spot gets
+its poster, also an anywhere photo or film (37 / 39; only the map starts those without one, 82649710). It stands before the game's own view when
+the challenge has no sign-up camera (A972EAEFC6C106B6). **The poster's black:** opening one asks the fader for black, reason 1 (825EE0D8, a lot's list
+825EE270); the page is pushed when the screen is dark (825EE160) and takes the black back when its movie is there (825EDCE8), so it comes up out
+of it in 0.83 s. The record challenge_signup is heard as it begins, before the black. Port: main.cpp `dark_for_poster`, `poster_due`, `poster_black`;
+`EntryController::open` lets a challenge without a place open. HOST: only the sign-ups that open by themselves and a lot's list from the map have the
+black; D-pad up at a sign opens its poster at once, and a trip to another world has its loading screen at once, the black after it.
+
 **When it is refused** (`IsAllowedToSignup` 82D53058: every sub-controller is asked): in a scene (82552A70), while a guard chases the player
 (825616B0, `ChaseIsOn`), in a bail (82568FA8), in a world change. And while a challenge runs there is no sign-up at all. Port:
 `MissionHost::set_signup_allowed` (an arrow in the state "chase" over anybody; WipeoutGround / Teleporting), `nearby_signups()` empty over a
@@ -2255,8 +2265,8 @@ RECOVERED from the graph `ownthespot_shared_mlui`, the 25 records and TU3; "was"
   "Beat your Personal Best" (or "Beat Your Friend's Score"). Was: not acted on; 14 of the 25 records have no text of their own, so their
   row was empty.
 * Discovery 8255BD38: entering `OTSTriggerBoundary` with discovery allowed and no challenge running sets the spot to Discovered and +8496;
-  the manager's update 8255BC28 then shows ID_EVENT_SPOT_FOUND ("Spot Found") as a green central message without sound. Was: found
-  silently. Not ported: that message sits 100 lower while something else is on screen (8255BCB4..BD08; the condition is not traced).
+  the manager's update 8255BC28 then shows ID_EVENT_SPOT_FOUND ("Spot Found") as a green central message without sound, 100 lower while the
+  sign-up prompt is up (8255BCB4..BD08: the sign-up manager's state 3, or a list of sign-ups). Was: found silently.
 * ots_indu_02..05 have activation mode 0: always live, no seeding. A low line's reset (82C6F430 -> 82C73EB8) empties the entered list and
   82C73FC8 does not fill it again, so the player has to leave the volume and come back before a line counts. The port does the same.
 * Open: TU3 drops a volume entered while the flag is off; the port reports it when the flag comes on again. Only ots_indu_02..05 (mode 0,

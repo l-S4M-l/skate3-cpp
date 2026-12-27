@@ -5309,18 +5309,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // ==== career story ==== (user play 2026-11-15: Movin' On Up arrived as a T-pose) the story's presentations that wait
         // behind the teleport (the cutscene Create_start_intro) come BEFORE the arrival's sign-up poster: the poster holds the
         // simulation, so with it open from the first frame the skater never got a pose and the scene played over a hidden
-        // poster. The sign-up waits until the queue is empty (the game loop below).
+        // poster. The sign-up waits until the queue is empty (the game loop below), and a poster until the screen has gone dark there.
         std::optional<std::string> deferred_signup;bool deferred_signup_accept=false;int deferred_signup_replay=-1;
-        bool presentations_first=false;
+        bool signup_waits=false;
 #if defined(SKATE3_HAS_CHALLENGE)
-        presentations_first=retail_career&&retail_career->tail_pending();
+        signup_waits=arrival&&(!arrival->accept||(retail_career&&retail_career->tail_pending()));
 #endif
         const auto open_arrival=[&](const std::string& id,int replay,bool accept){
             if(mission_host->is_anywhere(id)){mission_host->start_anywhere(id,replay);return;} // no location, no poster: it starts here
             mission_host->map_signup(id,replay);
             if(accept)mission_host->accept_selected();}; // ==== career chain ==== the switched world's challenge starts
-        if(arrival&&arrival->signup&&mission_host&&presentations_first){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;deferred_signup_replay=arrival->replay;
-            std::cout<<"MISSION_ENTRY arrival sign-up "<<arrival->id<<" waits for the story's presentations"<<std::endl;}
+        if(arrival&&arrival->signup&&mission_host&&signup_waits){deferred_signup=arrival->id;deferred_signup_accept=arrival->accept;deferred_signup_replay=arrival->replay;
+            std::cout<<"MISSION_ENTRY arrival sign-up "<<arrival->id<<" waits for the story's presentations and the dark"<<std::endl;}
         else if(arrival&&arrival->signup&&mission_host){
             open_arrival(arrival->id,arrival->replay,arrival->accept);
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -5594,7 +5594,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // sends the graph restartchallenge
         std::string party_pause_row;
         std::string career_pause_row; // ==== career story ==== the same for a running challenge's "RestartChallenge" / "QuitChallenge"
-        std::string signup_chosen,teleport_agreed;double poster_seconds=-1.;bool signup_view=true;float poster_black=0.f; // the sign-up popups' answers; how long the poster has been up (-1: it is not), whether it has its own camera, and the black over it once it is accepted
+        std::string signup_chosen,teleport_agreed;double poster_seconds=-1.;bool signup_view=true;float poster_black=0.f;bool poster_due=false; // the sign-up popups' answers; how long the poster has been up (-1: it is not), whether it has its own camera, the black it comes out of and goes into, and whether the screen is going dark for one
         bool party_end_open=false;WORD party_buttons=0;
         // the end option waiting for its popup's Yes (0xD5 / 0xD9), and the end options' +61 (OpenContinueRetryDialog's "won")
         std::optional<assets::EndMissionOption> party_end_asked;bool party_end_won=false;int party_stick=0;std::uint64_t party_end_frame=0;
@@ -13434,6 +13434,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 const auto rewards_done=[&]{teammates_shown=0;if(retail_career)retail_career->shown_rewards_done();graph_continue_frames=1;}; // the story's tail goes on
                 const auto hold_black=[&]{nis_fade_out=1.1;nis_fade_white=false;if(menu)menu->set_screen_fade(1.f);}; // until the tail's next step, or play fades up
+                // ==== career story ==== a poster the story opens by itself comes up out of the black (827CFC58, 825EE0D8 -> 825EDCE8): the game goes on
+                // until the screen is dark (true). A scene's black goes on as this one.
+                poster_due=false;
+                const auto dark_for_poster=[&]{
+                    if(nis_fade_out>0.&&!nis_fade_white){
+                        poster_black=(std::max)(poster_black,static_cast<float>((std::min)(1.,nis_fade_out)));nis_fade_out=0.;
+                        if(menu)menu->set_screen_fade(0.f);}
+                    poster_due=poster_black<1.f;return !poster_due;};
                 // ==== career story ==== the milestone unlock pages (FE state 65): after the rewards overlay, one page per reward the
                 // progression saved to show; A pages and leaves.
                 if(std::exchange(milestone_after_rewards,false)&&retail_career&&menu){
@@ -13516,10 +13524,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     }else held_frames=0;}
                 // (TU3 shows none of this while a progression graph runs: its own popup is answered first)
                 if(continue_tail&&retail_career&&retail_career->progression().busy()){continue_tail=false;graph_continue_frames=1;}
-                // ==== career story ==== the arrival's sign-up poster, once the presentations are over and gameplay has faded up
-                if(!boot_seq&&deferred_signup&&mission_host&&!(retail_career&&retail_career->tail_pending())&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis&&nis_fade_out<=0.
-                   &&menu&&!menu->reward_summary_active()&&!menu->milestone_unlock_active()&&!menu->teammate_unlock_active()){
+                // ==== career story ==== the arrival's sign-up, once the presentations are over and the screen is dark
+                if(!boot_seq&&deferred_signup&&mission_host&&!(retail_career&&retail_career->tail_pending())&&!continue_tail&&graph_continue_frames==0&&!story_movie&&!story_nis
+                   &&menu&&!menu->reward_summary_active()&&!menu->milestone_unlock_active()&&!menu->teammate_unlock_active()&&dark_for_poster()){
                     open_arrival(*deferred_signup,deferred_signup_replay,deferred_signup_accept);
+                    if(challenge_bridge)challenge_bridge->dark=mission_host->active_mission()!=nullptr;
                     std::cout<<"MISSION_ENTRY arrival sign-up "<<*deferred_signup<<" after the presentations"<<std::endl;deferred_signup.reset();}
                 // ==== story movies ==== progression Events type 64 (FMV 822FFF70 -> FE state 24, the movie player): the next
                 // queued movie plays before the rest of the tail; when it ends or is skipped (PauseMenuHost::film_skip, scripted accept) the tail runs again.
@@ -13924,12 +13933,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #endif
                         if(continue_tail)if(const auto next=mission_host->pending_auto_signup()){
                             const auto district=mission_host->destination_district(*next);
-                            if(mission_host->is_anywhere(*next)){ // ==== career story ==== no location: it starts here, as from the Challenge Map
-                                mission_host->consume_auto_signup();
-                                std::cout<<"MISSION_ENTRY auto sign-up "<<*next<<" (SignUp.SetAutoSignUp, Anywhere: started in place)"
-                                         <<(mission_host->start_anywhere(*next)?"":": not startable")<<'\n';
-                            }else
-                            if(!viewer::host::MissionHost::iequals(district,mission_host->active_district())){
+                            const bool anywhere=mission_host->is_anywhere(*next); // ==== career story ==== no place of its own: its poster comes up where the player is
+                            if(!anywhere&&!viewer::host::MissionHost::iequals(district,mission_host->active_district())){
                                 const auto map=mission_host->district_map(district);
                                 if(map.empty()||!viewer::map_available(map,options.game_big_dir)) // a converted map or the district's retail world stream (worldDIST_StartPark.big)
                                     std::cout<<"MISSION_ENTRY auto sign-up waiting for converted map "<<district<<" ("<<*next<<")\n";
@@ -13943,12 +13948,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     std::cout<<"MISSION_ENTRY auto sign-up travelling to "<<*next<<" in "<<district<<" (SignUp.SetAutoSignUp)\n";
                                     break;
                                 }
-                            }else{
+                            }
+#if defined(SKATE3_HAS_CHALLENGE)
+                            else if(!dark_for_poster())graph_continue_frames=1; // (this comes again)
+#endif
+                            else{
                                 mission_host->consume_auto_signup();
                                 // SignUp.SetAutoSignUp: place the player at that challenge's sign-up and open its poster. An Own the Lot (More Activities) moves
                                 // nobody (82D55BF0) and stands before the game's own view this once (825F18B8 sets the poster's +256, which 825EDCE8 asks).
                                 if(const auto* lot=mission_host->catalog_mission(*next);lot&&lot->challenge_type==52)signup_view=false;
-                                else{
+                                else if(!anywhere){
                                 const auto p=mission_host->teleport_to(*next);spawn={p[0],p[1],p[2]};
                                 // ==== career story ==== the game's own teleport (Actor::Teleport, as the Challenge Map's "Go there"): the host
                                 // drop below put an OFF-BOARD player down as if riding, and the next accept then bailed him ~30 m (seen in the
@@ -13971,7 +13980,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // "phonelist"), so D-pad up there is Go To Marker, not the sign-up's.
                 WORD signup_buttons=(pad_state.Gamepad.wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)!=0?static_cast<WORD>(pad_state.Gamepad.wButtons&~XINPUT_GAMEPAD_DPAD_UP):pad_state.Gamepad.wButtons;
 #if defined(SKATE3_HAS_CHALLENGE)
-                if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.)signup_buttons=0; // ==== cutscenes ==== no sign-up / challenge prompt input in a scene
+                if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.||poster_due)signup_buttons=0; // ==== cutscenes ==== no sign-up / challenge prompt input in a scene
 #endif
                 std::string signup_action=action;
                 bool chooser_input=false; // the teammate chooser has this frame's buttons
@@ -14013,25 +14022,25 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                  mission_host->set_signup_allowed(!chased&&state!=PS::WipeoutGround&&state!=PS::Teleporting);}
                 const auto* poster_of=poster_up?&mission_host->definition():nullptr;const auto* lot_game=mission_host->lot_game();const auto accepts_before=mission_host->accepts();
                 if(const auto chosen=std::exchange(signup_chosen,{});!chosen.empty())mission_host->select_signup(chosen);
-                mission_host->poster_fades=menu&&challenge_bridge;
+                mission_host->poster_fades=menu&&challenge_bridge;const bool was_accepted=mission_host->poster_accepted();
 #endif
                 mission_consumed=mission_host->input(signup_buttons,false,false,menu&&menu->active(),not_for_it?std::string_view{}:std::string_view(signup_action),not_for_it);
                 if(menu&&poster_up&&!mission_host->modal())menu->queue_fe_sound(mission_host->active_mission()?0x7A4DDB99u:0x9FD64A5Eu); // 825ED410: accepted, declined
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(menu&&poster_up&&mission_host->modal()&&mission_host->lot_game()!=lot_game)menu->queue_fe_sound(mission_host->lot_game()?0xEA167A71u:0x4CC8B818u); // (from a lot's list to a game, and back)
-                if(mission_host->poster_accepted()){ // 825ED410: the sound at once, the challenge when the screen is black (825E69A0: 0.04 every 1/30 s)
-                    if(poster_black==0.f)menu->queue_fe_sound(0x7A4DDB99u);
+                if(const bool accepted=mission_host->poster_accepted();accepted||poster_due){ // 825ED410: the sound at once, the challenge when the screen is black (825E69A0: 0.04 every 1/30 s)
+                    if(accepted&&!was_accepted)menu->queue_fe_sound(0x7A4DDB99u);
                     poster_black=(std::min)(1.f,poster_black+static_cast<float>(frame_seconds)*1.2f);
-                    if(poster_black==1.f){mission_host->accept_selected();challenge_bridge->dark=true;}
-                }else poster_black=0.f;
+                    if(accepted&&poster_black==1.f){mission_host->accept_selected();challenge_bridge->dark=true;}
+                }else poster_black=(std::max)(0.f,poster_black-static_cast<float>(frame_seconds)*1.2f);
                 // ==== career story ==== what a sign-up says (ChallengeAudioManager 82D54738, 82D54860, 82D54900): a sound as it begins; the poster's own
                 // sound and line once the game has faded in behind it (825ED368: half a second in the black, half a second of fade, six ticks);
                 // A or B stops every voice and has its own line.
                 const auto say_line=[&](const missions::Mission::SpokenLine& line){if(challenge_bridge&&line.character!=104&&line.id)challenge_bridge->say(line.character,line.id);};
                 const bool started=mission_host->accepts()!=accepts_before;
                 if(poster_of&&!mission_host->modal()){challenge_speech.reset();spch_voices={};say_line(started?mission_host->definition().accept_line:poster_of->decline_line);} // (a lot's game has its own)
-                if(menu&&(mission_host->modal()?poster_seconds<0.:started&&!poster_of))menu->queue_fe_record("challenge_signup");
-                if(!mission_host->modal()){poster_seconds=-1.;signup_view=true;}
+                if(menu&&(mission_host->modal()||poster_due?poster_seconds<0.:started&&!poster_of))menu->queue_fe_record("challenge_signup");
+                if(!mission_host->modal()){poster_seconds=poster_due?0.:-1.;signup_view=true;}
                 else{
                     const double before=(std::max)(poster_seconds,0.);poster_seconds=before+frame_seconds;
                     if(before<1.1&&poster_seconds>=1.1&&poster_black==0.f&&mission_host->definition().takes_to_start()){if(menu)menu->queue_fe_record("challenge_screen_amb");say_line(mission_host->definition().poster_line);}}
@@ -14088,7 +14097,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== missions ==== the Challenge Map's listings are made again when the pause menu, the way to it, opens and something they show has changed
                 if(menu)if(const bool was=std::exchange(map_crossbar,menu->in_crossbar());map_crossbar&&!was)
                     if(auto facts=map_facts();facts!=map_seen){map_seen=std::move(facts);fill_map();}
-                if(menu){mission_host->set_units(menu->game_settings().units);mission_host->fill(menu->mission_entry_model());}
+                if(menu){mission_host->set_units(menu->game_settings().units);mission_host->fill(menu->mission_entry_model());
+                    if(poster_due&&!mission_host->modal())menu->mission_entry_model().view=assets::MissionEntryModel::View::hidden;} // (no prompt while a poster opens by itself, 82665E88)
                 // ==== object dropper ==== (user 2026-12-20: "adding props to your session marker doesnt work at all, even the ui doesnt popup")
                 // the fill clears the model every frame before the menu draws, and the object HUD sets its view after the draw: the overlay
                 // never drew state 4. Its view stays through the fill while it is up (a sign-up's own view wins).
@@ -14799,7 +14809,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 // ==== cutscenes ==== a scene or a story movie has the pad (TU3 pins the player and the pause is off during a NIS):
                 // no pause menu, no quick menu, no replay / marker shortcuts until gameplay has faded back up. (A skips: read above.)
-                if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.)menu_buttons=0;
+                if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.||poster_due)menu_buttons=0;
                 // ==== career story ==== the same byte (825EB998: Start and Back) while the career's graphs set up, end or fade
                 if(challenge_bridge&&!challenge_bridge->pause_menu_enabled()&&!menu->active())menu_buttons&=static_cast<WORD>(~(XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_BACK));
                 if(boot_seq&&menu){ // ==== startup sequence ==== (research/BUGFIX_NOV20.md 6) TU3's StateBootFlow before play, as the startup
@@ -15770,6 +15780,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(signup){mission_host->map_signup(request,replay);if(starts)mission_host->accept_selected();}
 #if defined(SKATE3_HAS_CHALLENGE)
                             if(challenge_bridge)challenge_bridge->dark=starts; // (as above)
+                            if(signup&&!starts)poster_black=1.f; // (a lot's list comes up out of the black, 825EE270)
 #endif
                         }
                     }
@@ -15971,7 +15982,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== skate3-phys ==== --record replays a script's Go To Marker / place like the scripted runner does
                 WORD marker_buttons=static_cast<WORD>((record_script?std::exchange(record_marker_buttons,WORD{0}):WORD{0})|(found_slot>=0?pad_state.Gamepad.wButtons:0));
 #if defined(SKATE3_HAS_CHALLENGE)
-                if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.)marker_buttons=0; // ==== cutscenes ==== no LB quick menu / session marker / editor shortcuts in a scene
+                if(story_movie||(story_nis&&!story_nis->held)||nis_fade_out>0.||poster_due)marker_buttons=0; // ==== cutscenes ==== no LB quick menu / session marker / editor shortcuts in a scene
 #endif
                 const auto tick_now=marker_test_clock;marker_test_clock+=static_cast<std::uint64_t>(steps);
                 const bool test_place=marker_test&&tick_now>=marker_test->first&&tick_now<marker_test->first+30;

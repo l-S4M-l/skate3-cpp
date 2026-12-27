@@ -24,7 +24,10 @@ void EntryController::update(Point point){
     selected_=nearby_.empty()?nullptr:nearby_.front();
 }
 bool EntryController::open(){if(state_!=State::roaming||!selected_)return false;state_=State::confirmation;return true;}
-bool EntryController::open(std::string_view id){const auto* m=catalog_.find(id);if(state_!=State::roaming||!m||(admission_&&!admission_(id))||(m->start_district()!=district_&&m->district!=district_)||!m->start||!startable(*m))return false;selected_=m;state_=State::confirmation;return true;}
+bool EntryController::open(std::string_view id){
+    const auto* m=catalog_.find(id);if(state_!=State::roaming||!m||(admission_&&!admission_(id))||!startable(*m))return false;
+    if(!m->start_district().empty()&&((m->start_district()!=district_&&m->district!=district_)||!m->start))return false; // (an anywhere photo or film has no place: it opens where the player is)
+    selected_=m;state_=State::confirmation;return true;}
 bool EntryController::accept(){if(state_!=State::confirmation||!selected_)return false;state_=State::active;return true;}
 void EntryController::decline(){if(state_==State::confirmation)state_=State::roaming;}
 void EntryController::leave(){state_=State::roaming;selected_=nullptr;nearby_.clear();signups_.clear();}

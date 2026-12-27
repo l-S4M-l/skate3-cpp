@@ -3,8 +3,8 @@
 #include "skate3/missions/runtime.hpp"
 #include <functional>
 namespace skate3::missions {
-// HOST entry lifecycle. Authored bbox extents/locations are recovered; native
-// skater-volume overlap, prereq admission and signup priority remain unported.
+// HOST entry lifecycle: the sign-ups the skater's box stands in, and the open sign-up page (research/CAREER_STORY.md 58). Who is admitted is the
+// career's to say (set_admission).
 class EntryController {
 public:
     enum class State { roaming, confirmation, active };

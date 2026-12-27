@@ -25,5 +25,10 @@ int main(){try{
         const auto past=catalog.place(b,"spot",3);check((*past)[12]==20&&(*past)[14]==-15,"past the slots: 5 m apart behind slot 0");
         Mission away=b;away.district="elsewhere";check(x(away,"spot")==1&&x(b,"nowhere")==-1,"another group's place last; an unknown name is none");
     }
+    {   // an anywhere photo or film has no place: its page opens wherever the player is
+        Catalog other;other.district="test";Mission photo=a;photo.id="photo";photo.district.clear();photo.start.reset();Mission lost=a;lost.id="lost";lost.start.reset();
+        other.missions={photo,lost};EntryController anywhere(other);
+        check(!anywhere.open("lost")&&anywhere.open("photo")&&anywhere.accept()&&anywhere.selected()->id=="photo","a challenge without a place");
+    }
     std::cout<<"PASS: authored entry bounds, nearest selection, unsupported entries, confirmation lock, accept/decline/re-entry and vertical limits\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

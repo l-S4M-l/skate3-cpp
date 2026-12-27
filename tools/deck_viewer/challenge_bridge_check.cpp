@@ -522,7 +522,16 @@ int main(int argc, char** argv) try {
                          up_at("film_univ_01", [](auto& host) { host.select_signup("ots_univ_01"); }) == std::tuple{false, false, std::string("ots_univ_01")} &&
                          up_at("film_univ_01", [](auto& host) { host.restart("film_univ_01"); }) == std::tuple{false, false, std::string("film_univ_01")} &&
                          up_at("film_univ_01", [](auto& host) { host.set_signup_allowed(false); }) == std::tuple{false, false, std::string()};
-        std::cout << "SIGNING UP: " << (lines_said && ups ? "ok" : lines_said ? "WRONG (D-pad up)" : "WRONG (the lines)") << std::endl;
+        // An anywhere photo has no place: the story's own sign-up brings its poster where the player is (photo_anyw_11 at the first milestone).
+        const bool placeless = [&] {
+            const auto* photo = catalog.find("photo_anyw_11");
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, "", "DIST_University", true, false);
+            if (!photo || !host.select_signup(photo->id)) return false;
+            assets::MissionEntryModel poster;
+            host.fill(poster);
+            return host.modal() && poster.view == assets::MissionEntryModel::View::confirmation && poster.title == photo->title && host.accept_selected() && host.active_mission() == photo;
+        }();
+        std::cout << "SIGNING UP: " << (lines_said && ups && placeless ? "ok" : !lines_said ? "WRONG (the lines)" : !ups ? "WRONG (D-pad up)" : "WRONG (a photo without a place)") << std::endl;
         // An Own the Lot's sign: the list of its games by kind; A brings a game's own poster, B the list again, and A on the poster starts the game.
         bool chosen = false;
         if (const auto* lot = catalog.find("otl_univ_01")) {
@@ -1267,7 +1276,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
