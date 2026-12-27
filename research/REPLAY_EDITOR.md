@@ -130,6 +130,15 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   Start and the D-pad. While the replay plays the D-pad does nothing (0x826127B8 case 1). In the port since 2026-12-24.
 - The jumps (`JumpToNextKey` 0x82C844A8, `JumpToPreviousKey` 0x82C84348, R) skip a marker within 0.00001 of the cursor: more than a stored
   marker's rounding (0x828ED778: to the nearest 1 / 65535), so the press after setting one leaves it. They read the current channel only.
+- Sounds (`GlobalFEPlaySound` 0x825DFAF0, R: every call in 0x82505000..0x8250E000 and 0x8260F000..0x82620000; names from the `fe` collection):
+  editor_transport 0x966C1795 into and out of Play (0x82508930: play, pause, LT / RT, B, the clip's end), with editor_beginning 0x2278DF32 when it
+  plays from the end head; editor_l3_button 0xF61571A2 on L3 only while it plays (0x826127B8 case 1; the timeline handlers hide / show the UI
+  without one); editor_help 0xD713694E on Start (0x82613ED8), after core_a_button 0xEA167A71 in the effects panel and the camera modes;
+  core_b_button 0x4CC8B818 out of the help (0x82616B40; A's sound there is the movie's); editor_up_marker 0xEF922B96 on D-pad up at a marker,
+  core_error 0x2F2CAED4 with none there (0x82613650) and with the marker limit's popup (0x82613598); core_y_button 0xC23E714F on Y (Skate.Create);
+  editor_edit_commit 0x4D7CCC1F on A in the camera modes. Effects panel (0x82612038, Skate.Create 0x82612328): core_a_button, core_b_button,
+  core_nav_up 0xFE21DBE9 / down 0x64259AC2, left 0xB4997B49 / right 0x1C45EA28 on a row with a value, X (Create Key) core_x_button 0x55E36C95.
+  In the port since 2026-12-24, but for Take Photo's and the web render's (it has neither).
 - Timeline overlay (custom control "CustomTimeline", `mCustomRender` at stage (228.5, 53); `sub_82509B80`): clip bands
   x = param x 817, y 3..30, colours per camera (dim / lit, alpha 0.65 / 0.85); marker quads 13 x 51 with
   `fe/source/images/icons/{marker,key}_{default,glow}.rx2`; drawn when the UI is shown, markers only after the instant replay.

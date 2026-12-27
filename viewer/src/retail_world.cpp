@@ -171,9 +171,9 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
       // ==== proxy world ==== material proxyworld.default (TU3's far LOD, research/RENDER_CULL_LOD.md 1.6): i_diffuse, m_params,
       // g_envattributes[2]; proxyworld_defaultVS passes uv (o0) and fog (o1): map.frag layout 5 (bank word 25)
       "proxyworld_defaultPS",
-      // ==== incandescent ==== material_incandescent default / backlituvscroll (effects baseincandescent / scrollincandescent):
-      // emissive signs and lights, i_diffuse + m_params + g_envattributes[2] (map.frag layout 8)
-      "baseincandescent_defaultPS","scrollincandescent_defaultPS"};
+      // ==== incandescent ==== material_incandescent default / backlituvscroll / transparent (effects baseincandescent /
+      // scrollincandescent / transparentincandescent): emissive signs and lights, i_diffuse + m_params + g_envattributes[2] (map.frag layout 8)
+      "baseincandescent_defaultPS","scrollincandescent_defaultPS","transparentincandescent_defaultPS"};
     std::map<std::string,std::optional<assets::AttribMaterial>> resolved;
     const auto bank_id=static_cast<std::uint32_t>(map.textures.size()+1);
     // 96 words: 0..63 as before, 64..95 the skate.Park programs' inputs (written for those materials only).
@@ -472,7 +472,7 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
         const bool simple=program=="alphatestdefaultenvironment_defaultPS"||program=="environmentdiffuse_defaultPS";
         if(still_water&&!lighting.has_water)continue;
         const bool sky=program=="sky_defaultPS";const bool tree=program=="tree_defaultPS"||program=="treeanimate_defaultPS";
-        const bool incandescent=program=="baseincandescent_defaultPS"||program=="scrollincandescent_defaultPS"; // i_diffuse only
+        const bool incandescent=program=="baseincandescent_defaultPS"||program=="scrollincandescent_defaultPS"||program=="transparentincandescent_defaultPS"; // i_diffuse only
         const bool proxy=program=="proxyworld_defaultPS"||incandescent; // samples i_diffuse only
         bool complete=true;for(unsigned k=0;k<(sky?0u:proxy?1u:(tree||simple)?2u:4u);++k)if(!r.binding(roles[k])||!r.binding(roles[k])->texture)complete=false;
         if(program=="treeanimate_defaultPS"&&(!r.binding("noise")||!r.binding("noise")->texture))complete=false;
@@ -521,9 +521,10 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
             const bool scroll=program=="scrollincandescent_defaultPS";
             number(i,20,scroll?speed("uAnimationSpeed"):0.f);number(i,21,scroll?speed("vAnimationSpeed"):0.f);
         }
-        // The alpha water programs blend over what is below (the pool floor); the converted map stores them opaque (alpha_mode 0).
-        // Blend factors SRC_ALPHA / ONE_MINUS_SRC_ALPHA and the sorted blend pass are INFERRED.
-        if(program=="wateralpha_defaultPS"||program=="flowingwateralpha_defaultPS")m.alpha_mode=2;
+        // The alpha water programs blend over what is below (the pool floor), the see-through lit signs over their wall or window (solid,
+        // they stood on black boxes); the converted map stores them opaque (alpha_mode 0). Blend factors SRC_ALPHA / ONE_MINUS_SRC_ALPHA
+        // (the signs' RECOVERED: blend 8307DEE0) and the sorted blend pass are INFERRED.
+        if(program=="wateralpha_defaultPS"||program=="flowingwateralpha_defaultPS"||program=="transparentincandescent_defaultPS")m.alpha_mode=2;
         word(i,24,program_id(program));word(i,31,0x53335732u);selected.push_back(i);
         if(program=="treeanimate_defaultPS"){
             // ==== tree animation ==== (research/TREE_ANIMATION.md) treeanimate_defaultVS reads m_params[0..2] (VS c8..c10: the sway

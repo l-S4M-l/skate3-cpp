@@ -871,6 +871,13 @@ int main(int argc, char** argv) try {
             std::cout << "EDITOR " << challenge << ": back at '" << (m ? m->editor_exit : std::string("?")) << "', props " << (m && m->editor_takes_props) << '\n';
             ended = false;
         }
+        // A walk-in teleporter lands on its exit's spawn slot: by the exit's own point these four dropped the player under the Skate School.
+        for (const char* door : {"tele_sksc_01", "tele_sksc_02", "tele_sksc_03", "tele_sksc_04"}) {
+            const auto* lift = catalog.find(door);
+            if (lift && lift->teleport && lift->teleport->transform[13] >= 0.f && lift->teleport->transform[12] <= -20.f) continue;
+            std::cout << "TELEPORT " << door << ": does not lead back to the top\n";
+            ended = false;
+        }
         // The object dropper opens in the challenges about parks only.
         for (const auto& m : catalog.missions) {
             const bool parks = m.id.starts_with("tut_skpk_") || m.id == "film_skpk_univ_01";

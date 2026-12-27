@@ -48,7 +48,8 @@ PROGRAMS = ['defaultenvironment_defaultPS', 'baseenvironment_defaultPS',
             # material_incandescent default / backlituvscroll (effects baseincandescent / scrollincandescent): emissive signs and lights.
             # Same PS math (i_diffuse squared x m_params.y, the exposure curve); the scroll VS offsets o0.xy by g_fAnimationTime x
             # (i_uAnimationSpeed, i_vAnimationSpeed). map.frag layout 8.
-            'baseincandescent_defaultPS','scrollincandescent_defaultPS',
+            # material_incandescent transparent (Downtown's neon signs) is the base program with the texture's alpha put out.
+            'baseincandescent_defaultPS','scrollincandescent_defaultPS','transparentincandescent_defaultPS',
             # The world's ocean (the world row's water model, e.g. world/models/DIST_Water: material_ocean default / reflection, effects
             # ocean / oceanreflection; map.frag layouts 6 / 7)
             'ocean_defaultPS','oceanreflection_defaultPS']

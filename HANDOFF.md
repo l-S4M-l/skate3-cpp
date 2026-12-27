@@ -64,6 +64,49 @@ STORY MODE AUDITED AND FIXED AGAINST THE REAL GAME (2026-12-22 to 25, Claude sid
 - OPEN: the player is moved at the accept, TU3 moves them before the poster opens; no spectators on foot and no crowd sounds at contests;
   a preset teammate has no photo until edited or imported in Edit Skaters.
 
+DOWNTOWN'S NEON SIGNS STOOD ON BLACK BOXES (2026-12-26, branch `neon-signs` on top of main d76c9521, from the Community Edition's of the same name;
+  merged into cpp main, not pushed, in no playtest or release; user: "Yes, port it")
+- Downtown's neon cup, shop lettering and OPEN signs and Industrial's were solid cards, too bright and blown out: their material had no program of
+  the game's here. It runs now (`transparentincandescent_defaultPS`), blended as the game does. docs/rendering/WORLD_MATERIALS.md "See-through lit signs".
+- Only Downtown (80 materials) and Industrial (9) have such signs; the other maps and the seven DLC maps have none (all counted).
+- Checked: Release build of all targets without warnings, ctest 254 / 254 (-E world_query_candidate). Before / after stills at four spots (travel
+  agency, internet cafe and coffee cup Downtown, Satomi in Industrial): the boxes are gone, nothing but the signs differs (two pixels of a movable bench).
+- NOT checked: the game in motion (stills only), the frame rate (1,502 more triangles in the sorted pass), a picture of the real game beside it.
+
+WALK-IN TELEPORTERS: THE RIGHT ARRIVAL SPOT, THE WHOLE BODY, NO PAUSE MENU AFTER THE QUESTION (2026-12-25, branch `question-back-to-play` on top of main
+  dc315445, with the Community Edition's `old-city-doors`, where the hidden runs of the doors showed both; merged into cpp main, not pushed, in no
+  playtest or release)
+- He arrived on the exit's own point, not on its spawn slot as in the game (research/WORLDS.md). The Skate School's four "Back to the top" points lie
+  10 to 20 m under the ground, so he fell out of the world; the other doors were 1.5 to 24 m off, back at the door he came from.
+- The Danny Way Mega Compound's first teleporter never offered itself: its box hangs 1.2 m above the ground and only his feet were tested. Any part of
+  him counts now, as for the challenges' triggers.
+- A question asked while skating (a walk-in teleporter's "Are you sure?", a career popup) opened as a page of the pause menu, so its answer left
+  the pause menu open. `show_park_popup` notes that nothing was up and closes back to play (`pop_to_world`), as the game's own popups do.
+- Checked: Release build 0 warnings, ctest 254 / 254 (`race_routes_finish`: the School's four lead back to the top; `freeskate_options_authored_ui`: a
+  question in play on the game's real movies, answered and left with B; `mission_map_catalog`: a box his feet do not reach).
+- Checked in the running game too (hidden, pictures looked at): the School's first "Back to the top" and the Mega Compound's first teleporter, each
+  with its question answered Yes: he stands on the exit's spot and plays on.
+- NOT checked: with a pad by hand.
+
+MY PARKS LOCKED THE GAME AFTER A QUESTION (2026-12-24, branch `popup-over-menus` on top of main 6ed73f19, with the Community Edition's
+  `reel-replays`, where a player got stuck in skate.Reel; merged into cpp main, not pushed, in no playtest or release)
+- My Parks' questions (delete a park, load another one from inside a park) took the place of the list without closing it: after the answer the list
+  stayed open without the pad and kept the game paused. `show_park_popup` pushes the question over the screen now, and its answer gives the
+  screen back. The cheat code's message over Extras goes the same way, so it no longer opens Extras a second time.
+- Checked: ctest `freeskate_options_authored_ui` (a question over My Parks on the game's real movies, then B out of the list and the menu); it fails
+  on the old code. Release build of all targets: 0 warnings; ctest 254 of 254.
+- NOT checked: with a pad in a running game.
+
+THE REPLAY EDITOR'S MISSING BUTTON SOUNDS (2026-12-24, branch `replay-a-sound`, with the Community Edition's of the same name; merged into cpp main,
+  not pushed, in no playtest or release; user: "Add it" about A on the first screen, then "Add them all")
+- Silent before, with the game's sound now: A on the first screen, play, pause and the clip's end, play from the clip's end, Start (help) and B out
+  of it, D-pad up (delete a marker, or the error buzz with none there), the "no more markers" message, A to keep an edited camera, L3 while a
+  replay plays, the whole effects panel, and with Skate.Create Y (next tab) and X (Create Key). Keys and addresses: research/REPLAY_EDITOR.md 5.
+- L3 is silent while nothing plays, in the game too.
+- Checked: ctest `replay_editor_tests` (check_sounds) presses each button with and without Skate.Create; it fails on the old code. Release build of all
+  targets without warnings, ctest 254 / 254 (-E world_query_candidate).
+- NOT checked: by ear in a running game.
+
 REPLAY EDITOR: D-PAD LEFT / RIGHT GO TO THE CLIP'S START / END ON THE FIRST SCREEN TOO (2026-12-24, from the Community Edition 14d63694;
   branch `replay-dpad`, merged into cpp main, not pushed, in no playtest or release; user: "make it so replay left and right dpad actually work
   they meant to send you to the start and end of the clip", then "Merge both")

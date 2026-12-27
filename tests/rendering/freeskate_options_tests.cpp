@@ -62,6 +62,15 @@ int main(){try{
     screen->close();for(int i=0;i<60;++i)screen->update(.016);screen->open();for(int i=0;i<60;++i)screen->update(.016);
     check(assets::FreeSkateOptionsScreen::displayed_bars(screen->editing().traffic)==6,"Non-Back screen teardown incorrectly committed edits");
     for(int i=0;i<10;++i)screen->update(.016);dump();
+    for(const bool answered:{true,false}){ // a question asked in play (a walk-in teleporter's) opened the pause menu once it was answered
+        auto host=viewer::host::PauseMenuHost::load({});check(host->has_park_popup(),"The game's popup is unavailable");
+        const auto wait=[&](int frames){for(int i=0;i<frames;++i)host->update_for_test(.016);};
+        int told=-1;
+        host->show_park_popup("#Go in?",{"ID_COMMON_NO","ID_COMMON_YES"},0,[&](int option){told=option;},"#Door",assets::PopupWait{true,[&]{told=5;}});
+        wait(90);check(host->active(),"A question did not come up in play");
+        host->input(answered?assets::FeInput::select:assets::FeInput::back);wait(300);
+        check(told==(answered?0:5)&&!host->active(),"A question answered in play, or left with B, must go back to play");
+    }
     { // Career pause menu: Free Play row -> skater picker (spawnskater) -> options -> back -> back
         auto host=viewer::host::PauseMenuHost::load({});host->toggle();for(int i=0;i<90;++i)host->update_for_test(.016);
         for(int row=0;row<8&&host->selected_crossbar_item()!="SoloFreeskate";++row){host->input(assets::FeInput::down);for(int i=0;i<20;++i)host->update_for_test(.016);}
@@ -219,6 +228,22 @@ int main(){try{
                 check(!host->in_skate_with()&&host->skate_with_screen()->left()&&host->skate_with_model().chosen>=0,"A on a called skater must still leave (827C5C50 keeps the slots)");
             }
             std::cout<<"CALL_SKATER_ROUTE ok\n";
+        }
+    }
+    { // ==== My Parks ==== a question over the list (Delete): its answer gives the list back with the pad, and leaving the list leaves the menu
+        auto host=viewer::host::PauseMenuHost::load({});check(bool(host),"My Parks frontend unavailable");
+        const auto wait=[&]{for(int i=0;i<90;++i)host->update_for_test(.016);};
+        if(!host->has_park_popup()||!host->open_screen("CommonBrowser"))std::cout<<"MY_PARKS SKIP: no browser or popup movie\n";
+        else{
+            int answer=-1;wait();
+            host->show_park_popup("ID_MEMCARD_PROMPT_DELETE_SKATEPARK",{"ID_COMMON_NO","ID_COMMON_YES"},0,[&](int i){answer=i;});wait();
+            host->input(assets::FeInput::select);wait();
+            check(answer==0&&!host->in_crossbar(),"The answer did not give My Parks back");
+            host->input(assets::FeInput::back);wait();
+            check(host->in_crossbar(),"B did not leave My Parks for the pause menu");
+            host->input(assets::FeInput::back);wait();wait();
+            check(!host->active(),"My Parks stayed open under the question and keeps the game paused");
+            std::cout<<"MY_PARKS_QUESTION ok\n";
         }
     }
     std::cout<<"PASS original freeskate options host\n";return 0;
