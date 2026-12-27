@@ -418,6 +418,12 @@ The mission audit scope and implementation objective are consolidated in researc
 - Testing: hidden runs cannot press keys, so drive entries with `--menu-input`; its `key=copy / cut / paste` and `paste=TEXT`
   use a clipboard of the script's own. Never read or write the user's clipboard from a test.
 
+## Confirmation menus (2026-12-01)
+
+- RULE (user, 2026-12-01): "any confirmation menus should be immidiatly interactable": every confirmation or choice popup takes input from the
+  frame it opens, never only after its intro animation. `assets::ChoicePopup` (pause_submenus.hpp) does that; `PauseMenuHost::confirm_crossbar_row`,
+  `show_park_popup` and the end page's `open_end_popup` use it. A new confirmation uses it too, or does the same.
+
 ## Replay Editor (2026-11-06)
 
 - Create > Replay Editor is a port of TU3's ICELITE take editor (FE state 12, FEReplayMenu natives): evidence, addresses
