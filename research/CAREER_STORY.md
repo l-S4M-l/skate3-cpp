@@ -245,6 +245,12 @@ presentation group / highlight reel has played, a teleport fade has ended; defau
   (ClassKey / CollectionKey / IsDynamic, any other name = an attribute of the referenced collection); arrays 1-based with
   `.Count`; tTriggerVolumeInstanceID as uint64 userdata; struct types as a lightuserdata pointer to the element (natives
   read them); other types nil.
+* A field its class defines but no record of the chain fills is nil as well, a number or a boolean too (82D9D420 finds no
+  node, 82D9D508 pushes nil; an array is one without elements). The game's own C++ readers take 0 / false there, the scripts
+  test `== nil`. Until 2026-12-27 the port gave them 0 / false, which showed in three places: a Hall of Meat's
+  `cleanup_challenge` (`EndTeleport == nil`, all 25) puts the player back at the sign-up place; a demo that reached its
+  `DemoTargetScore` shows its reel (`KilledItScore ~= nil` leads to a branch without one); the ten anywhere films have
+  `TotalFilmTime` 30 but no `FilmTimerLowLimit`, so nobody says after 30 seconds that time is running out.
 * Timers (cChallengeTimerManager 0x82D57960): sim frames (`(int)(seconds * 60.0f)`, times back as frames * 0.016666668f,
   -1 for an unknown id); a countdown posts `timerexpired {TimerID}` to every subscribed graph on the update that finds it
   at 0 and is erased at the next update unless ResetCountdownTimer revived it.

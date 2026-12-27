@@ -1119,6 +1119,37 @@ int main(int argc, char** argv) try {
                           << ", triggers " << songs.size() << ", Retry " << retried << ", again " << second << ", a magazine page's Retry " << page_dip << ' ' << page_retried << ", triggers " << kept.size() << '\n';
         }
         std::cout << "PHOTO that is no magazine cover: " << (picked ? "ok" : "WRONG") << std::endl;
+        // A field no record fills is nil for the scripts, not 0 or false: a Hall of Meat puts the player back at its sign-up place (EndTeleport == nil), and a demo that
+        // reached its target shows the reel (a KilledItScore of 0 took the branch without one).
+        bool unfilled = false;
+        if (const auto *fall = catalog.find("hom_univ_01_sp"), *demo = catalog.find("demo_indu_01"); fall && demo) {
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, fall->id, fall->district, true, false), demo_host(catalog, std::filesystem::path{}, demo->id, demo->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false), demo_bridge(db, catalog, demo_host, false);
+            bool page = false, over = false, reel = false;
+            host.restart(fall->id);
+            black_after(bridge, 900);
+            while (host.objective_runtime() && host.objective_runtime()->force_next()) black_after(bridge, 1);
+            for (int step = 0; step < 900 && !page; ++step) black_after(bridge, 1), page = bridge.take_end_dialog().has_value();
+            bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
+            std::optional<viewer::host::ChallengeBridge::PlayerMove> back;
+            for (int step = 0; step < 60 && !over; ++step) {
+                bridge.advance(1.f / 60.f);
+                if (const auto move = bridge.take_player_move()) back = move, bridge.player_arrived();
+                over = bridge.take_finished().has_value();
+            }
+            const auto sign_up = catalog.place(*fall, "hom_univ_01_challengelocator_01");
+            demo_host.restart(demo->id);
+            for (int step = 0; step < 9000 && !reel; ++step) {
+                if (step % 300 == 0 && demo_bridge.state() == "run_round") demo_bridge.test_sequence(3000.f);
+                black_after(demo_bridge, 1);
+                reel = demo_bridge.state() == "highlight";
+            }
+            unfilled = page && over && back && sign_up && back->at == *sign_up && reel;
+            if (!unfilled)
+                std::cout << "NOTHING a Hall of Meat's page " << page << ", over " << over << ", the player moved " << back.has_value() << ", its sign-up place " << sign_up.has_value() << "; a demo's reel " << reel << " in "
+                          << demo_bridge.state() << '\n';
+        }
+        std::cout << "NOTHING in a field: " << (unfilled ? "ok" : "WRONG") << std::endl;
         // A Hall of Meat's score box counts what a bail inside the goal's place has brought.
         bool scored = false;
         if (const auto* m = catalog.find("hom_dwtn_06_sp")) {
@@ -1233,7 +1264,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
