@@ -2000,8 +2000,10 @@ on both sides: section 57).
 `ChallengeBridge::open_scene_results`, `cast_scene` (the challenge's riders are lent to the scene by `lw::System::lend_rider`; the others are
 loaded with the district: `Mission::scenes`). HOST: the scenes' characters stay loaded for the whole district; the world stands only under
 a replay and a celebration (TU3: under every cutscene); after an answer it runs again only when the scene is black.
-NOT ported: the player's step back to the last safe place at the start of a story scene (`TeleportToLastBreadCrumb` 8285EF78, types 18 and 26),
-the clips' twist joints.
+A skater's clip leaves out the 12 twist and helper joints of arms, shoulders and hips; `SceneCharacterAnim::EvalCurrAnim` 8282EDB8 works them out as in play
+(82474A80, HAND_ANIMATION.md "Helper joints"; for every hierarchy with a Skateboard_Root): `NisActor::twist`. (Until 2026-12-27 they stayed at their bind: 10 to 30
+degrees off, so shoulders, forearms and seats looked pinched.)
+NOT ported: the player's step back to the last safe place at the start of a story scene (`TeleportToLastBreadCrumb` 8285EF78, types 18 and 26).
 
 ## 54. The challenge HUD: messages, score boxes, the race's standings (2026-12-23, story audit)
 

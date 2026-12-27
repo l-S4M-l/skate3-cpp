@@ -3809,11 +3809,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // instance, loaded with the world (the viewer's extra actors are a fixed list), posed each frame by its clip file of
         // scene.big (lw::ClipBank + lw::Binding, the living world's clip -> skin path) in the scene's frame, and so are the
         // pedestrians and props (`livingworld`) and, borrowed for the scene, the player and the challenge's other skaters
-        // (cast_scene). NOT YET: the procedural twist joints.
+        // (cast_scene). `twist`: a skater's clip leaves out the twist and helper joints, TU3 works them out (8282EDB8 -> 82474A80).
         // `board`: the cast member's own board (his recipe's SkateBoard part, a model instance of its own) riding the clip's
         // SKATEBOARD_ROOT bone (`board_bone`), every board joint on that bone as the living world's AI skaters carry theirs
         struct NisActor{std::size_t instance=0;std::shared_ptr<lw::ClipBank> bank;lw::Binding binding;const anim::ClipFrames* clip=nullptr;render::Mat4 world{};float start=0.f;
-            std::optional<std::size_t> board;std::size_t board_slots=0;int board_bone=-1;};
+            std::optional<std::size_t> board;std::size_t board_slots=0;int board_bone=-1;
+            std::optional<std::array<std::size_t,helpers::SlotCount>> twist;
+            std::vector<render::Mat4> globals(float at,const helpers::TwistRatios& ratios)const{
+                auto pose=bank->sample(*clip,at,false,false);if(twist)helpers::update(bank->rest_locals(),pose,*twist,ratios);return bank->globals(pose);}};
         struct StoryNis{std::string name;std::vector<assets::trick_guide::CameraTrack> tracks;double time=0;WORD buttons=0;bool challenge=false;std::vector<NisActor> actors;
             std::optional<NisActor> player;std::vector<BodyTransform> board_rest;int board_bone=-1;
             // the fades (TU3 StartTransition 0x82795720: 1.0 s each, linear; session notes nis-fade.md): `lead` = the fade to black
@@ -13598,6 +13601,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 if(const auto hit=viewer.collision().debug_raycast({actor.world[12],actor.world[13]+1.f,actor.world[14]},{0.f,-1.f,0.f},500.f))actor.world[13]=hit->point.y;
                             const int board_bone=lw::bone_index(*actor.bank,"SKATEBOARD_ROOT"); // (SceneCharacterAnim::Init 8282E138 finds that bone by name)
                             if(actor.board){actor.board_bone=board_bone;actor.board_slots=viewer.extra_actor_joint_names(*actor.board).size();}
+                            if(board_bone>=0&&helper_rig)actor.twist=helpers::find_slots(actor.bank->bone_names());
                             if(entry.category!="livingworld")std::cout<<"STORY_NIS cast "<<k<<' '<<who<<" ("<<entry.category<<"): clip "<<clip_name<<' '<<lw::ClipBank::duration(*actor.clip)<<" s, pose "<<bank->pose_name()<<", "<<actor.binding.bound<<" of "
                                      <<skin.size()<<" skin joints bound, bind fit "<<actor.binding.alignment_error<<", board bone "<<board_bone<<std::endl;
                             if(skater==0){nis.board_bone=board_bone;nis.player=std::move(actor);}
@@ -16460,7 +16464,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         std::cout<<"STORY_NIS "<<story_nis->name<<" flash "<<story_nis->next_copy<<" of "<<track.copy_marks.size()<<" at "<<story_nis->time<<" s: a copy of the skater stays ("<<story_nis->copies.size()/2<<")"<<std::endl;}
                     for(const auto& actor:story_nis->actors){ // the cast at the scene's clock (the clip holds its last frame)
                         const float at=std::clamp(static_cast<float>(story_nis->time)+actor.start,0.f,lw::ClipBank::duration(*actor.clip));
-                        const auto globals=actor.bank->globals(actor.bank->sample(*actor.clip,at,false,false));
+                        const auto globals=actor.globals(at,helper_rig?helper_rig->ratios:helpers::TwistRatios{});
                         viewer.set_extra_actor_poses(actor.instance,actor.binding.palette(actor.world,globals));
                         if(actor.board&&actor.board_bone<0)viewer.set_extra_actor_poses(*actor.board,{}); // (the clip has no board: not shown)
                         else if(actor.board){ // every board joint on SKATEBOARD_ROOT (lw::Pedestrian::attachment_palette: world x alignment x the bone)
@@ -16637,7 +16641,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(story_nis&&story_nis->player&&story_nis->lead<=0.){
                 auto& nis=*story_nis;const auto& actor=*nis.player;
                 const float at=std::clamp(static_cast<float>(nis.time)+actor.start,0.f,lw::ClipBank::duration(*actor.clip));
-                const auto globals=actor.bank->globals(actor.bank->sample(*actor.clip,at,false,false));
+                const auto globals=actor.globals(at,helper_rig?helper_rig->ratios:helpers::TwistRatios{});
                 nis_player_joints=actor.binding.palette(actor.world,globals);
                 if(nis.board_rest.empty())nis.board_rest=snapshot.bodies; // the board as it was when the scene began: a rigid assembly
                 const auto bind=viewer.board_root_bind();
