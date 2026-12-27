@@ -4,7 +4,9 @@
 // TopLeftShoulderHeld (LB held, input.cfg; research/park_editor/fe.md 2.1, research/SESSION_MARKER.md): LB + A clones the
 // highlighted object, LB + A while holding places and keeps holding a copy, LT is only fine tune. No game data needed.
 #include "skate3/assets/pause_submenus.hpp"
+#include "skate3/assets/park_godhand.hpp"
 #include <cstdio>
+#include <initializer_list>
 #include <vector>
 
 using namespace skate3::assets;
@@ -32,7 +34,7 @@ void wire(ParkEditModel& m, Fake& f, bool spawner) {
     m.world_spawner = spawner;
     m.sim.emplace();
     auto& s = *m.sim;
-    s.has_hover = [&f] { return f.hover; };
+    s.has_hover = s.has_selection = [&f] { return f.hover; };
     s.holding = [&f] { return f.holding; };
     s.clone_hover = [&f] { ++f.clones; f.holding = true; return true; };
     s.pick_up = [&f] { ++f.picks; f.holding = true; return true; };
@@ -163,9 +165,75 @@ void group_through_the_quick_menu() {
     m.set_fe_mode(1);
     CHECK(ended == 1);
 }
+// A challenge's input filter (E+536, a set bit = blocked; the bits' names: pause_submenus.hpp) the way 825C9580 and the key handlers ask it.
+void lesson_filter() {
+    const auto only = [](ParkEditModel& m, std::initializer_list<int> bits) {
+        m.in_challenge = true;
+        m.input_filter = ~std::uint64_t{0};
+        for (const int b : bits) m.input_filter &= ~(std::uint64_t{1} << b);
+    };
+    { // the GodHand's locks: the sticks, up / down, RT and LT
+        ParkEditModel m;
+        CHECK(m.hand_locks() == 0);
+        only(m, {19, 20});
+        CHECK(m.hand_locks() == (kGodHandLockRotate | kGodHandLockModifier));
+        only(m, {5, 19, 20, 34});
+        CHECK(m.hand_locks() == 0);
+        m.control = 1; // RB held
+        only(m, {5, 6, 19, 20, 34});
+        CHECK(m.hand_locks() == kGodHandLockForwardBack);
+    }
+    { // a step that wants the lit row: up / down belong to Catalog_Browse, A does not
+        ParkEditModel m; Fake f; wire(m, f, false);
+        m.supers.resize(1);
+        m.supers[0].subs.resize(2);
+        for (auto& sub : m.supers[0].subs) sub.items.resize(1);
+        only(m, {11});
+        m.fe_mode = 2;
+        key(m, f, 13);
+        CHECK(m.sub_index == 0);
+        key(m, f, kA);
+        CHECK(!m.selecting_sub);
+    }
+    { // A over nothing starts to count for a group, and let go it stops, also where picking up is blocked
+        ParkEditModel m; Fake f; wire(m, f, false);
+        f.hover = false;
+        only(m, {13});
+        key(m, f, kA);
+        CHECK(m.a_armed);
+        key(m, f, kAUp);
+        CHECK(!m.a_armed);
+        f.hover = true;
+        key(m, f, kA);
+        key(m, f, kAUp);
+        CHECK(!m.a_armed && f.picks == 0 && f.clones == 0 && m.fe_mode == 1);
+    }
+    { // LB + A where only placing is allowed: placed, no copy. RB shows its hint but does not take hold.
+        ParkEditModel m; Fake f; wire(m, f, false);
+        f.holding = true;
+        m.set_fe_mode(3);
+        only(m, {4});
+        key(m, f, 6);
+        CHECK(m.hint == 1 && m.control == 2);
+        key(m, f, 50);
+        CHECK(m.hint == 0 && f.states.back() == 2);
+        m.lb_held = true;
+        key(m, f, kA);
+        CHECK(f.places == 1 && f.clones == 0 && m.fe_mode == 1);
+    }
+    { // Y let go in the list no longer goes on deleting back in the free camera
+        ParkEditModel m; Fake f; wire(m, f, false);
+        key(m, f, 4);
+        CHECK(m.y_deleting);
+        m.set_fe_mode(2);
+        m.set_fe_mode(1);
+        CHECK(!m.y_deleting);
+    }
+}
 } // namespace
 
 int main() {
+    lesson_filter();
     group_through_the_quick_menu();
     free_cam(false);
     free_cam(true);

@@ -689,6 +689,7 @@ struct ParkEditModel {
     bool in_challenge = false;
     bool ui_enabled = true, cursor_shown = true; // a challenge's 53 / 54 Show / HideObjectDropperUI, 69 HideObjectDropperCursor
     bool filtered(int bit) const { return (input_filter >> bit) & 1u; }
+    std::uint32_t hand_locks() const; // 825C9580: what the filter leaves of the sticks, up / down and LT, as GodHand::set_lock_flags (G+6000) takes it
     std::uint8_t options = 0xC0; float cursor_speed = 1.f; // G+6060 / +6064 (GetCurrentSnapState ...)
     bool dirty = false;         // P1+661 set by the edit actions
     bool trace_keys = false;    // diagnostics (the host's controls tests): log each TU3 key code, the mode / control / hint / duplicate

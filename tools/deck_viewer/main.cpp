@@ -17309,11 +17309,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // (825C8E20 / 825C8F10 / 825C6458: G.SetMode(0), the callback 825C9568 restores it; the quick menu: SetMode 6);
                     // the port keeps the mode and feeds no input instead (HOST: the same stand-still, nothing to restore).
                     if(!menu->park_editor_on_top())input={};
-                    // ==== career story ==== the challenge's input filter on the GodHand (825C9580: E+536 General_Pan bit 19 and
-                    // General_Elevate bit 20 -> G+6000; fe.md 1.2): a blocked pan does not move the cursor, a blocked elevate does not raise it
-                    if(pe.filtered(19)){input.move_left=input.move_right=input.move_forward=input.move_back=0.f;
-                        input.simple_move_left=input.simple_move_right=input.simple_move_forward=input.simple_move_back=false;}
-                    if(pe.filtered(20)){input.elevate_up=input.elevate_down=0.f;input.simple_elevate_up=input.simple_elevate_down=false;}
+                    park_editor::hand->set_lock_flags(pe.hand_locks()); // ==== career story ==== the challenge's input filter on the GodHand
                     // ==== frame rate ==== the 60 Hz ticks of this frame (at most 4: a long frame's backlog is dropped). A scripted run
                     // (--menu-input) and a screenshot run tick once per frame as before, so their evidence stays frame-exact.
                     const bool editor_fixed=options.screenshot||(!menu_inputs.empty()&&!park_edit_realtime);
@@ -17373,20 +17369,25 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         std::cout<<"PARK_EDITOR preview pose: angle "<<park_editor::hand->preview_angle()<<", x axis "<<f[0][0]<<','<<f[0][1]<<','<<f[0][2]
                                  <<", at "<<f[3][0]<<','<<f[3][1]<<','<<f[3][2]<<" ("<<std::sqrt(dx*dx+dy*dy+dz*dz)<<" m from the eye), state "<<park_editor::hand->held_state()<<'\n';}
                     // OnUpdate 825C84A8: A held 200 ms in free cam -> group select; Y held repeats the delete (60 ticks, halving); group A / Y
-                    if(pe.fe_mode==1&&pe.a_armed&&!pe.filtered(13)){pe.a_held_ms+=static_cast<float>(dt*1000.0);if(pe.a_held_ms>200.f){pe.a_armed=false;pe.a_held_ms=0.f;pe.set_fe_mode(4);}}
-                    for(int k=0;k<editor_ticks&&pe.fe_mode==1&&pe.y_deleting&&park_editor::hand->hover();++k){ // E+692 counts 60 Hz ticks
-                        if(++pe.y_ticks>=pe.y_repeat_ticks){pe.y_ticks=0;pe.y_repeat_ticks=std::max(1,pe.y_repeat_ticks/2);
-                            if(park_editor::hand->delete_hover()){pe.dirty=true;if(pe.send_state)pe.send_state(19);}}
+                    if(pe.fe_mode==1&&pe.a_armed&&!pe.y_deleting&&!pe.filtered(13)){pe.a_held_ms+=static_cast<float>(dt*1000.0);if(pe.a_held_ms>200.f){pe.a_armed=false;pe.a_held_ms=0.f;pe.set_fe_mode(4);}}
+                    for(int k=0;k<editor_ticks&&pe.fe_mode==1&&pe.y_deleting;++k){ // E+692 counts 60 Hz ticks, over nothing too
+                        if(++pe.y_ticks>=pe.y_repeat_ticks&&park_editor::hand->hover()){pe.y_ticks=0;pe.y_repeat_ticks=std::max(1,pe.y_repeat_ticks/2);
+                            if(park_editor::hand->delete_hover()){pe.dirty=true;menu->queue_fe_sound(0xB388FC9Bu);if(pe.send_state)pe.send_state(19);}}
                     }
-                    { // OnUpdate 825C84A8: the highlighted id (E+720) / kind (E+728) -> SetState(17 ShowSelection / 16 HideSelection) on change
+                    { // OnUpdate 825C84A8, free cam only: the highlighted id (E+720) / kind (E+728) -> SetState(17 ShowSelection / 16 HideSelection) on
+                      // change and whenever free cam is entered (825CC4F8: E+720 = -1). A held piece and a group have their own hint lines, which 16
+                      // would replace.
                         static std::optional<std::uint64_t> shown_highlight;static bool highlight_sent=false;
                         if(!editing_highlight_init){highlight_sent=false;editing_highlight_init=true;}
                         const auto& hv=park_editor::hand->hover();
                         const std::optional<std::uint64_t> highlighted=hv?std::optional<std::uint64_t>(hv->handle):std::nullopt;
-                        if((!highlight_sent||highlighted!=shown_highlight)&&pe.fe_mode!=2&&pe.fe_mode!=6&&pe.send_state){
-                            pe.send_state(highlighted?17:16);shown_highlight=highlighted;highlight_sent=true;}
+                        if(pe.fe_mode!=1)highlight_sent=false;
+                        else if((!highlight_sent||highlighted!=shown_highlight)&&pe.send_state){
+                            pe.send_state(highlighted?17:16);shown_highlight=highlighted;highlight_sent=true;pe.duplicate=highlighted&&pe.lb_held;}
+                        if(pe.fe_mode==4&&pe.send_state&&(!pe.lb_held||(pe.sim->has_selection&&pe.sim->has_selection()))){
+                            pe.duplicate=pe.lb_held;pe.send_state(22);} // the group's LB hint, every frame
                     }
-                    if(pe.fe_mode==4&&pe.group_hold&&pe.sim->group_edit&&pe.sim->group_edit(pe.group_hold==1)==assets::kGodHandGroupFull){ // 825C8F10
+                    if(pe.fe_mode==4&&pe.group_hold&&!pe.filtered(pe.group_hold==1?16:17)&&pe.sim->group_edit&&pe.sim->group_edit(pe.group_hold==1)==assets::kGodHandGroupFull){ // 825C8F10
                         pe.group_hold=0;menu->show_park_popup("ID_SKATEPARK_GROUPSELECTFULL",{"ID_COMMON_OK"},0,{},"ID_SKATEPARK_OBJECTLIMIT_WARNING");}
                     pe.lockout_ms=std::max(0.f,pe.lockout_ms-static_cast<float>(dt*1000.0));
                     if(pe.dirty){park_session::park.dirty=true;pe.dirty=false;}

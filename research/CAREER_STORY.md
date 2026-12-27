@@ -1689,7 +1689,7 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
 * DIY Skate Park (film_skpk_univ_01; RECOVERED director commands, init 82F905D0): 55 / 56 / 57 Clear / AddAll /
   RemoveObjectDropperInputFilter on E+536 (bits fe.md 6.2), 53 / 54 Show / HideObjectDropperUI, 60 / 61 Disable / Enable, 69
   HideObjectDropperCursor; entering the dropper in a challenge sets E+536 = -1. Port: MissionHost keeps them, ParkEditModel::
-  input_filter gates dropper_tu3_input per mode / key and the GodHand pan / elevate; Start does not leave in a challenge;
+  input_filter gates dropper_tu3_input per mode / key, and hand_locks (825C9580 -> G+6000) the cursor, turning and LT's free turning; Start does not leave in a challenge;
   SetCatalogFilter rebuilds the open catalogue (one row: the ramp); the challenge graph ticks inside the dropper; a hint starts
   its presentation once while it stays true (INFERRED edge); the challenge's ribbons stay under the editor's marker ribbons.
 

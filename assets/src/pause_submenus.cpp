@@ -8,6 +8,7 @@
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/game_data.hpp"
+#include "skate3/assets/park_godhand.hpp"
 #include "skate3/assets/save_hooks.hpp"
 #include <algorithm>
 #include <iostream>
@@ -1774,7 +1775,7 @@ void ParkEditModel::set_fe_mode(int next) { // SetMode 825CC4F8
     fe_mode = next;
     const auto send = [&](int s) { if (send_state) send_state(s); };
     switch (next) {
-    case 1: a_held_ms = 0.f; a_armed = false; send(0); if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(1); break;
+    case 1: a_held_ms = 0.f; a_armed = y_deleting = false; send(0); if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(1); break;
     case 2: // E+700 = 1; G.SetMode(0); 8288DBC8(0, 0); 8288DB00(1); G+5965 = 1, G+5840 = G+5844 = 0, G+5864 = 1; 825D0EF8; cat+16 = 0;
             // sound; E+719 (kept from before: TU3 does not reset it here) ? 8288D330 + cat+96..108 = 0 : 825D1480; SetState(1)
         info_pending = true;
@@ -1797,8 +1798,20 @@ void ParkEditModel::set_fe_mode(int next) { // SetMode 825CC4F8
     default: if (sim->set_mode) sim->set_mode(0); break;
     }
 }
-// ==== career story ==== the E+536 input filter per mode and key (research/park_editor/fe.md 2.1-2.4; diy-park-report.md): true =
-// the key's action is disabled. Release / repeat keys that only end an action (46 / 48 / 50 / 51 / 53 / 54) are never dropped.
+std::uint32_t ParkEditModel::hand_locks() const {
+    std::uint32_t lock = 0;
+    if (filtered(20)) lock |= kGodHandLockElevate;
+    if (filtered(5)) lock |= kGodHandLockRotate;
+    if (filtered(34)) lock |= kGodHandLockModifier;
+    if (control == 1) { // RB held: the two axes have their own names
+        if (filtered(6)) lock |= kGodHandLockLeftRight;
+        if (filtered(7)) lock |= kGodHandLockForwardBack;
+    } else if (filtered(19)) lock |= kGodHandLockLeftRight | kGodHandLockForwardBack;
+    return lock;
+}
+// ==== career story ==== the E+536 input filter per mode and key (825CBB18, 825CAC18, 825CA178, 825C9818; research/park_editor/fe.md 2.1-2.4): true =
+// the key does nothing. A key that is only partly blocked (A let go, A and X with LB held, RB and RT with their hints) is asked where it acts; LB, LT and
+// the other releases never are.
 static bool dropper_key_filtered(const ParkEditModel& m, int key) {
     if (!m.input_filter && !m.in_challenge) return false;
     const auto f = [&](int bit) { return m.filtered(bit); };
@@ -1810,9 +1823,7 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
         case 1: return f(1);
         case 4: return f(2);
         case 5: return f(3);
-        case 9: return f(14);
         case 2: return f(12) && f(13) && f(14);
-        case 46: return m.lb_held ? f(14) : f(12);
         }
         return false;
     case 2: // catalogue
@@ -1820,20 +1831,15 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
         case 3: return f(0);
         case 1: return f(1);
         case 2: return f(11);
-        case 7: case 10: return f(10);
-        case 5: return f(10); // (the size step: INFERRED with Catalog_Browse)
         }
-        return false;
+        return f(10); // X, the tabs and up / down
     case 3: // manipulate
         switch (key) {
         case 3: return f(0);
         case 1: return f(1);
         case 4: return f(2);
         case 5: return f(3);
-        case 2: return m.lb_held ? f(9) : f(4);
-        case 9: return f(9);
-        case 7: return f(5);
-        case 6: return f(6) && f(7);
+        case 2: return f(4) && (f(9) || !m.lb_held);
         case 11: return f(8);
         }
         return false;
@@ -1843,7 +1849,7 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
         case 1: return f(1);
         case 2: return f(16);
         case 4: return f(17);
-        case 5: return m.lb_held ? f(18) : f(15);
+        case 5: return f(15) && (f(18) || !m.lb_held);
         }
         return false;
     }
@@ -1871,22 +1877,23 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 0: sound(0x1A5383D3); if (s.leave) s.leave(true); m.set_fe_mode(0); return true;
         case 3: if (m.lockout_ms > 0.f) break; if (s.leave) s.leave(false); m.set_fe_mode(0); return true;
         case 1: if (s.open_quick_menu) { sound(0x31D866E5); s.open_quick_menu(); } break;
-        case 5: if (!call(s.holding) || !m.lb_held) m.set_fe_mode(2); break;
+        case 5: if (!call(s.has_hover) || !m.lb_held) m.set_fe_mode(2); break;
         case 4:
             if (call(s.has_hover)) {
                 if (!m.y_deleting) { if (s.snapshot) s.snapshot(); m.y_deleting = true; m.y_repeat_ticks = 60; m.y_ticks = 0; }
                 if (call(s.delete_hover)) { m.dirty = true; send(19); sound(0xB388FC9B); send(18); }
             }
             break;
-        case 2: if (call(s.has_hover)) m.a_armed = true; break;
+        case 2: m.a_armed = true; break; // over nothing too: held it starts a group (825C84A8; the original only asks whether there is any piece)
         case 48: m.y_deleting = false; send(0); break;
         case 46:
             if (!m.a_armed) break;
             m.a_armed = false; m.a_held_ms = 0.f;
-            if (m.lb_held) { // clone what is highlighted (FreeCam_Clone)
+            if (!call(s.has_hover)) break;
+            if (m.lb_held && !m.filtered(14)) { // clone what is highlighted (FreeCam_Clone)
                 if (call(s.clone_hover)) { sound(0x608EAD63); m.set_fe_mode(3); }
                 else if (s.object_limit_popup) s.object_limit_popup();
-            } else if (call(s.has_hover)) { // FreeCam_PickUp
+            } else if (!m.filtered(12)) { // FreeCam_PickUp
                 if (s.snapshot) s.snapshot();
                 if (call(s.pick_up)) { m.picked_from_park = true; sound(0xBF67C43D); m.set_fe_mode(3); }
             }
@@ -1965,16 +1972,16 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 53: m.duplicate = false; send(22); break;
         case 10: sound(0x9AFAF6AB); m.fine_tune = true; send(23); break;
         case 54: m.fine_tune = false; send(23); break;
-        case 6: // RB: lock axis (stepped move)
+        case 6: // RB: lock axis (stepped move); its hint also comes while a lesson blocks the move
             if (m.hint == 0) { m.hint = 1; sound(0x9AFAF6AB); send(25); }
-            if (m.control == 2) { sound(0x37220C22); send(13); if (s.set_mode) s.set_mode(3); m.control = 1; }
+            if (m.control == 2 && !(m.filtered(6) && m.filtered(7))) { sound(0x37220C22); send(13); if (s.set_mode) s.set_mode(3); m.control = 1; }
             break;
         case 7: // RT: rotate
             if (m.hint == 0) { m.hint = 2; send(26); }
-            if (m.control == 2) { sound(0xD170DA55); send(14); if (s.set_mode) s.set_mode(2); m.control = 0; }
+            if (m.control == 2 && !m.filtered(5)) { sound(0xD170DA55); send(14); if (s.set_mode) s.set_mode(2); m.control = 0; }
             break;
-        case 50: if (m.hint == 1) m.hint = 0; if (m.control == 1) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
-        case 51: if (m.hint == 2) m.hint = 0; if (m.control == 0) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
+        case 50: if (m.hint == 1) { m.hint = 0; send(2); } if (m.control == 1) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
+        case 51: if (m.hint == 2) { m.hint = 0; send(2); } if (m.control == 0) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
         case 3:
             if (m.lockout_ms > 0.f) break;
             sound(0x9886E6FF);
@@ -1997,7 +2004,7 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 2:
             if (call(s.place)) {
                 sound(0x409E5DDA); m.dirty = true;
-                if (m.lb_held && call(s.clone_hover)) {} // place and clone: stay holding the clones (PROVISIONAL list)
+                if (m.lb_held && !m.filtered(9) && call(s.clone_hover)) {} // place and clone: stay holding the clones (PROVISIONAL list)
                 else m.set_fe_mode(1);
                 send(19);
             } else { sound(0x9A81F2E6); send(19); }
@@ -2016,8 +2023,9 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 4: sound(0xC23E714F); m.group_hold = 2; break;
         case 2: sound(0xEA167A71); m.group_hold = 1; break;
         case 46: case 48: m.group_hold = 0; break;
-        case 5:
-            if (m.lb_held) { if (call(s.clone_hover)) { m.dirty = true; m.set_fe_mode(3); } else if (s.object_limit_popup) s.object_limit_popup(); }
+        case 5: // an empty group: nothing
+            if (!call(s.has_selection)) break;
+            if (m.lb_held && !m.filtered(18)) { if (call(s.clone_hover)) { m.dirty = true; m.set_fe_mode(3); } else if (s.object_limit_popup) s.object_limit_popup(); }
             else { if (s.snapshot) s.snapshot(); if (call(s.group_pick_up)) { sound(0xBF67C43D); m.picked_from_park = true; m.set_fe_mode(3); } }
             break;
         case 1: if (s.open_quick_menu) s.open_quick_menu(); break;
@@ -2260,7 +2268,7 @@ std::optional<AptValue> ObjectDropperScreen::native(std::string_view object, std
             if (method == "IsFineTuneModeEnabled") return AptValue::of(!m.world_spawner && m.fine_tune); // E+717; false in state 55
             if (method == "IsItemSelected") return AptValue::of(call(m.sim->holding));             // G.held
             if (method == "IsAnyItemHighlightedSelected") return AptValue::of(call(m.sim->holding) || call(m.sim->has_hover));
-            if (method == "IsDuplicateModeAllowed") return AptValue::of(m.world_spawner || call(m.sim->holding) || call(m.sim->has_hover)); // true in 55
+            if (method == "IsDuplicateModeAllowed") return AptValue::of(m.world_spawner || call(m.sim->holding) || call(m.sim->has_hover) || call(m.sim->has_selection)); // true in 55
             if (method == "GetCurrentSnapState") return AptValue::of((m.options & 0x80) != 0);     // G+6060 bit 7
             if (method == "GetCurrentCollisionState") return AptValue::of((m.options & 0x40) != 0); // bit 6
             if (method == "GetCurrentInvertXAxisState") return AptValue::of((m.options & 0x20) != 0);
@@ -2404,7 +2412,7 @@ bool ObjectQuickMenuScreen::row_enabled(int i) const { // 825D02C0
     const auto& s = *model_.sim;
     const auto call = [](const std::function<bool()>& f) { return f && f(); };
     switch (i) {
-    case 0: return s.selection_tint && s.selection_tint().has_value(); // a tintable piece selected (825D0D18)
+    case 0: return model_.resume_mode != 2 || (s.selection_tint && s.selection_tint().has_value()); // from the catalogue: a tintable piece (825D0D18)
     case 1: return true;
     case 2: return model_.resume_mode == 2 ? call(s.style_allowed) : !model_.visual_types.empty(); // G+0x17A0 ? 825D0BA8 : mask clear
     case 3: return true;
@@ -2428,7 +2436,7 @@ void ObjectQuickMenuScreen::on_open() { // OnEnter 825CDF30: the editor goes to 
                 if (std::fabs(c[0] - (*t)[0]) < 0.002f && std::fabs(c[1] - (*t)[1]) < 0.002f && std::fabs(c[2] - (*t)[2]) < 0.002f) { colour_ = static_cast<int>(i); break; }
             }
     while (row_ < 8 && !row_enabled(row_)) ++row_;
-    if (row_ >= 8) row_ = 3; // options are always available
+    if (row_ >= 8) row_ = 0; // 825CE380
     queue_state(9);  // ActivateQuickMenu
     send_row();
 }

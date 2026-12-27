@@ -96,7 +96,7 @@ Then `E+68 = new` (if new 5/6: `E+528 = old`), and entering:
 * 4 (group select): `G.SetMode(1); G.SetTuning(0x3F2B09C8)`; unless old==6: `SetState(15)`, sound 0x946E6B4A, `82889EA8(G+5200, vec)` (start selection volume at the cursor), `E+732 = 1`.
 * 5/6: if `E+716`: `E+716=0; SetState(22)`; `G.SetMode(0)`.
 * 0: `G.SetMode(0)`. >8: only 825C9580.
-Every path ends in `825C9580(E)`: applies the input filter mask to G: if `!(mask & 0x100000)` clears G tuning bit; copies mask bit 5 -> G+6000 bit 3, bit 2 -> bit 4; if `E+516 == 1` mask bits 7,6 -> G+6000 bits 1,0 else mask bit 19 (General_Pan) -> G+6000 bits 0-1.
+Every path ends in `825C9580(E)`: applies the input filter mask to G: if `!(mask & 0x100000)` clears G tuning bit; copies mask bit 5 -> G+6000 bit 3, bit 34 (General_AdvancedModifier) -> bit 4; if `E+516 == 1` mask bits 7,6 -> G+6000 bits 1,0 else mask bit 19 (General_Pan) -> G+6000 bits 0-1.
 (`G.SetTuning(h)` = `8288B6A0(G, h)`: loads Attribulator collection class 0x9C71C581 key h into `G+5976`; keys 0x2D7D2152 default, 0x3F2B09C8 free
 cam, 0xB5A9916A manipulate; the objectdropper vault collections `free_cam`, `editor_camera` per the brief.)
 
@@ -121,10 +121,10 @@ OnUpdate 825C84A8 (dt ms):
 * every frame: `E+554 = cInput::GetState(UIinput, action 29)` = General_AdvancedModifier (LB held(CORRECTED 2026-11-14: action 29 = cInputMap `TopLeftShoulderHeld` = `LBumper.held`, LB held, not LT; PARK_EDITOR.md "Duplicate").
 * mode 1 extra: `if G.byte(375.. 'cursor on object' ) { 825D15C8(E+80) (spawn catalog preview / refresh) ; if (E+700 && !E+188) { E+700=0; SetState(27 RefreshInfo) } }`.
 * mode 2 (catalog) per-frame sounds: if `G+0x..` events: 0xD0066B02, 0x916434CF, 0x0BD61831 (collision / snap / lock feedback bytes of G).
-* mode 3 (manipulate): while `E+732` is 1 (A held) or 2 (Y held) and the matching filter bit (0x10000 / 0x20000) clear, calls G+5200 sub-object hold logic (82887D50, 82889E38); result 3 -> 825C8F10 (selection-limit popup) and `E+732=0`.
+* mode 4 (group select; "mode 3" here until 2026-12-27): while `E+732` is 1 (A held) or 2 (Y held) and the matching filter bit (0x10000 / 0x20000) clear, calls G+5200 sub-object hold logic (82887D50, 82889E38); result 3 -> 825C8F10 (selection-limit popup) and `E+732=0`.
 * mode 4 (group select): per frame A held / Y held add / remove highlighted objects.
 * mode 6 (quick menu): `if E+500 && cond: 8288D1F0(E+480, E+400, 0); E+500 = 0`; then SetMode(E+528).
-* modes 5 and the rest: check `catalog.state[+40]==0 -> SetMode(1)`; update `E+720 (u64 highlighted id)`, `E+728 (highlight kind)` -> SetState(16 or 17) (Hide/ShowSelection), else SetState(22) refresh duplicate when `E+554` / `825CDAD8`.
+* above 7: check `catalog.state[+40]==0 -> SetMode(1)`. Mode 1 only: update `E+720 (u64 highlighted id)`, `E+728 (highlight kind)` -> SetState(16 or 17) (Hide/ShowSelection), else SetState(22) refresh duplicate when `E+554` / `825CDAD8`.
 * `E+712 -= dt` (floor 0).
 * If `G.cursorspeed(…) > 0.9f && 82516C18(P1)`: posts `sub_8274A590(-8860161)`.
 (details of the sub-branches marked INFERRED: only the structure above was read, not every register.)
@@ -141,7 +141,8 @@ clear / add bits through the script commands. `a1+554` = LB held ("advanced modi
 * 1 (Back button, mask bit 1 "General_QuickMenu" clear): `825C9F88(E)` = open the quick menu: only if `*(*(*(statesMgr+...)+216)+16)==0` (QM not busy) and state 54 not already on the stack: sound 0x31D866E5, `E+708=0` (editor input off), push state 54 (`82D0AEF0(mgr,-1,0x01000000,0)` with transition flags).
 * 5 (X, mask bit 3 "General_NewObject" clear): if G has no held object (`G.heldA == 0`) or `E+554 == 0` (LB not held): `SetMode(2)` (catalog).
 * 4 (Y, mask bit 2 "General_Delete" clear): if G has a highlighted object (`G.highlight != 0`): if `E+555 != 1` { `82516F10(P1+600)` (push undo snapshot); `E+555 = 1; E+696 = 60; E+692 = 0` } ; then `8288D798(G)` (delete highlighted, repeating while Y held at 60-tick halving rate) -> on success `P1 flag +661 = 1; (P1+592)->u64 = (-1, &dword_83067060)`, SetState(19), sound 0xB388FC9B, SetState(18 Delete).
-* 2 (A, press): arms pick-up: if any of mask bits 12, 13, 14 is clear (FreeCam_PickUp / GroupSelect / Clone) and the sim reports something under the cursor (`G.highlight` or DMO manager `[6408]` or the NIS manager vt+12()): `E+524 = 1`.
+* 2 (A, press): arms pick-up: if any of mask bits 12, 13, 14 is clear (FreeCam_PickUp / GroupSelect / Clone) and there is any piece at all: a prop (DMO manager +36), a park locator (+7504) or a terrain piece (vt+12()): `E+524 = 1` (corrected
+  2026-12-27: not "something under the cursor", so A held over nothing starts a group). Any mode but 1 clears `E+524`, `E+520` and `E+555` every frame (825C84A8).
 * 48 (Y released): `E+555 = 0; SetState(0)`.
 * 46 (A released): only if armed (`E+524`): `E+524 = 0; E+520 = 0`. Then
   - if LB held (`E+554`) and mask bit 14 (FreeCam_Clone) clear: collect highlighted list L (825C9780(.., 1, 1)); if non-empty and `8288EF58(L,0,0)` (can place) -> `8288D1F0(G, L, 1)` (select them), `8288D488(G)` (hold them), sound 0x608EAD63, `E+688=0`, SetState(2), G mode 1 + tuning 0xB5A9916A, mode := 3, `E+68 = 3`, `825C9580`. If `8288EF58` fails: 825C8E20 (object limit popup, below).
@@ -150,7 +151,7 @@ clear / add bits through the script commands. `a1+554` = LB held ("advanced modi
 Hold on A in free cam for 200 ms (OnUpdate) = group select (mode 4).
 
 ### 2.2 Catalog (mode 2) 825CAC18
-Key mask bits: 3 (B) bit 0, 1 bit 1, 2 (A) bit 11 "Catalog_Select", tab keys bit 10 "Catalog_Browse". `E+719` = 1 while the sub-category list is shown, 0 for items.
+Key mask bits: 3 (B) bit 0, 1 bit 1, 2 (A) bit 11 "Catalog_Select", every other key (5, 7, 10, 12, 13: X, the tabs, up / down) bit 10 "Catalog_Browse". `E+719` = 1 while the sub-category list is shown, 0 for items.
 * 3 (B): sound 0x9886E6FF; if `E+719`: `SetMode(1)` (back to free cam) else: `G.8288D330` (drop preview), `E+176 = (1,0)` (u64), `E+184=0; E+188=0; E+719 = 1`, SetState(28 GotoSubCategories).
 * 1 (Back): if `E+719 == 0` and the current item unlocked (82882060(catalog, super, sub, item)): `825C9F88` (open quick menu).
 * 2 (A): if `E+719 == 1` (in sub-categories): sound 0xEA167A71, `E+719 = 0`, `825D1480(E+80)` (enter items), SetState(29 GotoItems). Else if `E+188 == 0`: 
@@ -373,7 +374,7 @@ Not natives found in either const: bar values for Feng Shui (section 5), `GetCol
 ## 10. Open / not found
 1. Feng Shui bar numbers, the budget limits (terrain vs smackable), the `G+0x174C` writer: NOT FOUND (needs the sim side or the RefreshFengShui bytecode).
 2. Exact meaning of every field in the 112-byte object record, the clipboard list `E+400`, `E+480..500`: INFERRED from use only.
-3. `825C96E0` (re-enable / clear a filter bit; takes bit index) was read only through its callers; presumed `E+536 &= ~(1<<bit)` plus 825C9580.
+3. `825C96E0`: read (2026-12-27): `E+536 &= ~(1<<bit)`, then 825C9580.
 4. The screen object's slot-7 implementation (value of each mode constant) was not read; value = table index is INFERRED from usage.
 5. WorldSpawner state S (55) internals (825C5AF8 OnEnter, 825C6058 update, mode handlers 825C66D8 / 825C6C68 / 825C70E0 / 825C7480 / 825C7720) only summarised: input differs (RT = rotate hint, X = reset-all popup via 825C6548, A place via same sim calls), no catalog.
 6. The Attribulator collections `objectdropper` (class 0x9C71C581; keys 0x2D7D2152, 0x3F2B09C8, 0xB5A9916A, 0xC2D3F551, 0x80F987BE, 0xDCB447FD), `fe_park_categories`, the visual-type class 0x0BF4B510 and the colour palette class 0xB9EF6CB5 are not in `private/mission-data/collections.jsonl` (challenge vaults only): values (speeds, limits, palette) must be read from db.big.

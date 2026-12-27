@@ -58,7 +58,7 @@ AptValue HudCountdownScreen::get(const AptValue& object, std::string_view member
 AptValue HudCountdownScreen::invoke(const AptValue& object, std::string_view method, std::span<const AptValue> args) {
     if (object.text == "_global.ScreenManager" && method == "OnLoaded") { if (args.size() > 1) screen_ = args[1]; return {}; }
     if (object.text == "_global.HUDComponents" && method == "Countdown_GetCountdownTime") return AptValue::of("#" + std::to_string(count_));
-    if (object.text == "_global.HUDComponents" && method == "Countdown_IsInStadium") return AptValue::of(false); // HOST: no stadium events
+    if (object.text == "_global.HUDComponents" && method == "Countdown_IsInStadium") return AptValue::of(false); // TU3 registers no such native
     if (object.text == "_global.FELanguage" && method == "GetLanguage") { // "English" (825AA7F0): the GO pictures' labels
         std::string name = apt_language();
         if (!name.empty()) name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
