@@ -2,8 +2,13 @@
 //   (no args)                       unit checks ported from skate-core player/wipeout/tests.rs
 //   --stock DB.BIG PROFILE.s3skel   the stock settings load (StockCollections)
 //   --vs-rust TRACE DB PROFILE      the private Rust differential trace (wipeout_vs_rust.cpp)
+//   --tumble DB ONBOARD.abin BOARD.s3deck DRIVES.s3skel RIG.s3rig PARENTS.s3parents   an opponent's body comes off its board
 #include "wipeout_owner.hpp"
 #include "skate3/skater_profile.hpp"
+#if defined(SKATE3_HAS_SKATER_DRIVES)
+#include "living_world.hpp"
+#include "party_ghost_body.hpp"
+#endif
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -163,19 +168,70 @@ void skeleton_culling_tables() {
 }
 #endif
 
-int stock_settings(const std::filesystem::path& db, const std::filesystem::path& profile) {
-    if (!std::filesystem::exists(db) || !std::filesystem::exists(profile)) {
-        std::printf("SKIP: db.big or the skater profile absent\n");
-        return 0;
-    }
-    const auto data = skate3::anim::StockCollections::load(db);
-    const auto skater = skate3::research::SkaterProfile::read(profile);
+wpo::StockSettings load_settings(const std::filesystem::path& db, const skate3::research::SkaterProfile& skater) {
     wpo::BoneInputs bones;
     for (std::size_t i = 0; i < 24; ++i) {
         bones.names[i] = skater.bones[i].name;
         bones.limit_words[i] = {skater.bones[i].words[21], skater.bones[i].words[20]};
     }
-    const auto s = wpo::StockSettings::load(data, bones);
+    return wpo::StockSettings::load(skate3::anim::StockCollections::load(db), bones);
+}
+
+#if defined(SKATE3_HAS_SKATER_DRIVES)
+// party_ghost::tumble: at 8 m/s from its riding pose, on the ground and 3 m above it, the body goes on that way, falls over and lies still.
+int tumble(char** paths) {
+    namespace rs = skate3::research;
+    namespace pg = skate3::viewer::party_ghost;
+    namespace lw = skate3::viewer::living_world;
+    const auto deck = rs::read_deck_profile(paths[2]);
+    const auto skater = rs::SkaterProfile::read(paths[3]);
+    skate3::Triangle floor;
+    floor.points = {skate3::Vec3{-500, 0, -500}, skate3::Vec3{0, 0, 500}, skate3::Vec3{500, 0, -500}};
+    floor.one_sided = floor.has_edges = true;
+    floor.edges = {0x20, 0x20, 0x20};
+    skate3::CollisionAsset ground;
+    ground.triangles = {floor};
+    const skate3::CollisionWorld world(std::move(ground));
+    rs::DeckLab lab(deck);
+    lab.reset({0, 1, 0});
+    const auto one = 0x3f800000u;
+    lab.attach_skater(rs::SkaterAssembly(rs::SkaterProfile(skater), rs::SkaterRigPose::read(paths[4]), rs::SkaterJointTopology::read(paths[5], skater),
+                                         rs::PoseWords{one, 0, 0, 0, 0, one, 0, 0, 0, 0, one, 0, lab.body()[4], lab.body()[5], lab.body()[6], 0}, deck.simulation, rs::skater_normal_culling()));
+    const auto settings = load_settings(paths[0], skater);
+    const lw::ClipBank bank(paths[1], "RIG_TPOSE");
+    const auto map = rs::AnimationPartMap::build(skater, bank.bone_names(), rs::reference_skater_spawn_candidate());
+    const auto part = pg::joint_parts(skater, bank.bone_names(), bank.parents());
+    const auto globals = bank.globals(bank.sample(bank.clip("R_IDLE_RIDE_N_0_CYC"), 0.3f, false, true));
+    const auto& board = globals.at(static_cast<std::size_t>(lw::bone_index(bank, "SKATEBOARD_ROOT")));
+    for (const float height : {0.f, 3.f}) {
+        pg::Mat4 at{};
+        at[0] = at[5] = at[10] = at[15] = 1.f;
+        at[13] = height + 0.09f - board[13]; // (the deck above its wheels)
+        std::vector<pg::Mat4> body, plank{pg::multiply(at, board)};
+        for (const auto& bone : globals) body.push_back(pg::multiply(at, bone));
+        const auto sim = pg::tumble(deck, *lab.skater(), settings, map, globals, at, {0.f, 0.f, 8.f}, part, body, plank);
+        const auto place = [&](std::size_t k) { return pg::part_frame(sim->lab->skater()->state.parts[k]); };
+        const float start = place(23)[14];
+        for (int tick = 0; tick < 20; ++tick) pg::tick(*sim, world, {});
+        check(place(23)[14] - start > 2.3f && place(23)[14] - start < 3.f, "a third of a second at 8 m/s");
+        for (int tick = 20; tick < 240; ++tick) pg::tick(*sim, world, {});
+        check(pg::speed(*sim) < 0.2f && place(23)[13] < 0.6f && place(1)[13] < 0.6f, "then it lies still");
+        for (std::size_t k = 1; k < 24; ++k) check(place(k)[13] > 0.f, "on the ground, not in it");
+        pg::follow(*sim, part, {}, false, body);
+        for (const auto& bone : body) check(std::abs(std::hypot(bone[0], bone[1], bone[2]) - 1.f) < 0.05f, "its skin keeps its shape");
+    }
+    if (failures) return 1;
+    std::printf("an opponent's body falls\n");
+    return 0;
+}
+#endif
+
+int stock_settings(const std::filesystem::path& db, const std::filesystem::path& profile) {
+    if (!std::filesystem::exists(db) || !std::filesystem::exists(profile)) {
+        std::printf("SKIP: db.big or the skater profile absent\n");
+        return 0;
+    }
+    const auto s = load_settings(db, skate3::research::SkaterProfile::read(profile));
     std::printf("physics_wipeout: MaxSpeedIntoGround %g, MaxSpeedIntoStairs %g, AirXZAcceleration %g, GroundMaxAngularDeckError %g, "
                 "TeleportMinTimeForAutoReset %g, WipeoutOverSpeed %g, TimeToRemoveDrives %g; profiles %g/%g/%g/%g/%g torque\n",
                 s.requests.air.max_landing_speed, s.requests.air.max_stairs_speed, s.requests.air.xz_acceleration,
@@ -201,6 +257,9 @@ int main(int argc, char** argv) {
         if (argc >= 4 && std::string(argv[1]) == "--stock") return stock_settings(argv[2], argv[3]);
         if (argc >= 3 && std::string(argv[1]) == "--vs-rust")
             return wipeout_vs_rust(argv[2], argc >= 4 ? argv[3] : "", argc >= 5 ? argv[4] : "");
+#if defined(SKATE3_HAS_SKATER_DRIVES)
+        if (argc >= 8 && std::string(argv[1]) == "--tumble") return tumble(argv + 2);
+#endif
         air_landing_into_stairs_requests_six_with_its_speed();
         a_single_closing_request_runs_out();
         cooldown_lifetimes_and_ground_animation_extra_checks();

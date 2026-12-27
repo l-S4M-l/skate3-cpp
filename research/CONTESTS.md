@@ -58,7 +58,8 @@ What a contestant rides (R unless marked):
 * A bail: at the end of an air, once, for its last flip / finger flip / grab (8246A8D4 -> 82460460): rand x 100 >
   pct[difficulty] x factor^(180s turned) from the `ai_skater_profiles` record (class E9407D230E506420, reached by field 1540C7101EAEF5A6 of
   the `ai_characters` record; the trick's difficulty is `scoring_trick` +0x74). The open sequence and that air's reward are lost.
-  In the port the skater then steps off, runs its speed out along the line and stands (HOST: TU3's tumbles, its own physics).
+  In the game its body then falls from the pose and at the speed it rode with, in a simulation of its own (`party_ghost::tumble`; HOST: TU3 has
+  one for all skaters, and the props are not in this one). The headless tools have no body: there it steps off, runs its speed out and stands.
 * Up again after clamp(2.0 s + the line's time to it, 1.5, 7.9) (8246EF78 / 8246EE30 / 8246EA90; a race: 3.0 s) at the node FindRespawnNode
   8246ED68 names: the first safe one from its own + 2 on (82455728); only a race looks back (824553D8). Or at the start slot when the round
   asked for it (`AI.SetAIRespawnBehaviour`). It fades out over the last second and is there again at once (82594488).

@@ -449,7 +449,7 @@ mark the spot once the turn runs.
   thresholds x SkaterSkaterThresholdScalar (1.5, check_ground 82D8F9E0); a wiping-out skater's ragdoll (groups 6 / 7) is the
   generic case, unscaled against the plain Wipeout_GroundSkeletonMaxContact 8.5. The native group table pairs skeletons (5-5)
   and boards (4-4), never a riding board with a skeleton (4-5). Island::InitWorld 82764FE8 builds a SkaterSkater pipeline.
-- **Port** (`tools/deck_viewer/party_ghost_body.hpp`, main.cpp `party_set_shapes` and the tick loop after `lab.tick`):
+- **Port** (`tools/deck_viewer/party_ghost_body.hpp`, main.cpp `party_set_shapes` and the tick loop after `lab.tick`; the story's opponents fall with the same code):
   - Solid (R shapes): each shown waiting player's skeleton is the skater physics profile's 24 parts (SkaterAssembly, SetUpNormal
     82BE7280: group 5, animated masses) posed on his stand animation through map_animation_parts (anim_parts.hpp; checked: the
     skeleton's hips part 0.921 m above the floor = the drawn HIPS joint), plus his board as one box (group 4, the board bundle's

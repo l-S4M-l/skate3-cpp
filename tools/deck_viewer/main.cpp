@@ -6184,6 +6184,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                      <<(wipeout->mode(physics_mode).check_bad_landing?"checked":"off")<<" x"<<wipeout->mode(physics_mode).bad_landing_scale
                      <<"), WipeoutGround 300 + ragdoll modes (LinearDrag "<<ws.ragdoll_drag[0]<<", TimeToRemoveDrives "<<ws.weights.remove_drives_time
                      <<" s); --host-wipeout keeps the HOST stand-ins\n";
+#if defined(SKATE3_HAS_MISSIONS)
+            if(lw_system&&lw_skaters)lw_system->let_fall=[&](std::size_t actor,const std::vector<Mat4>& globals,const Mat4& root,const std::array<float,3>& velocity,
+                    const std::vector<Mat4>& body,const std::vector<Mat4>& board)->std::optional<lw::System::FallingBody>{try{ // ==== career story ==== a challenge's opponent
+                if(!party_part_map)party_part_map=std::make_unique<AnimationPartMap>(AnimationPartMap::build(lab.skater()->profile(),lw_skaters->bone_names(),reference_skater_spawn_candidate()));
+                const auto& names=viewer.extra_actor_joint_names(actor);
+                auto part=party_ghost::joint_parts(lab.skater()->profile(),names,lw_system->skater_skin_parents(names,viewer.extra_actor_joint_parents(actor)));
+                const std::shared_ptr<party_ghost::Sim> sim=party_ghost::tumble(profile,*lab.skater(),wipeout->s,*party_part_map,globals,root,velocity,part,body,board);
+                const auto at=[sim](std::size_t k){const auto m=party_ghost::part_frame(sim->lab->skater()->state.parts[k]);return std::array<float,3>{m[12],m[13],m[14]};};
+                return lw::System::FallingBody{[sim,&world]{party_ghost::tick(*sim,world,{});},[at]{return std::array{at(23),at(1)};},
+                    [sim,part=std::move(part)](std::vector<Mat4>& skin,std::vector<Mat4>& deck){party_ghost::follow(*sim,part,{},false,skin);party_ghost::follow(*sim,part,{},true,deck);}};
+                }catch(const std::exception& e){std::cerr<<"LIVING_WORLD an opponent stands instead of falling: "<<e.what()<<'\n';return std::nullopt;}};
+#endif
         } else if(game_owner)std::cout<<"WIPEOUT owner off ("<<(host_wipeout?"--host-wipeout":"no physical skater")<<"): requests reported only (HOST)\n";
 #else
         (void)host_wipeout;
@@ -13141,11 +13153,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_SKATER_DRIVES)
                             if(party_part_map&&lab.skater()&&wipeout){ // his skeleton on the stand pose, as the palettes place it
                                 if(!g.body){party_ghost::init_body(g.body,*lab.skater(),wipeout->s); // SetUpNormal 82BE7280: group 5, animated masses
-                                    const auto& prof=lab.skater()->profile();g.joint_part.assign(g.joint_names.size(),0);
-                                    for(std::size_t j=0;j<g.joint_names.size();++j){int joint=static_cast<int>(j),part=-1; // as the live skater's skin (character_part)
-                                        while(joint>=0&&part<0){auto n=g.joint_names[static_cast<std::size_t>(joint)];if(const auto at=n.find("_REPARENTED");at!=std::string::npos)n=n.substr(0,at);
-                                            part=prof.bone_index(n);if(part<0)joint=static_cast<std::size_t>(joint)<g.joint_parents.size()?g.joint_parents[static_cast<std::size_t>(joint)]:-1;}
-                                        g.joint_part[j]=part<0?0:part;}}
+                                    g.joint_part=party_ghost::joint_parts(lab.skater()->profile(),g.joint_names,g.joint_parents);}
                                 if(!g.stand_pose)g.stand_pose=std::make_unique<std::array<PoseWords,24>>();
                                 *g.stand_pose=party_ghost::animation_parts(*party_part_map,lw_skaters->globals(g.actor.locals(*lw_skaters)));
                                 g.placement=render::multiply(g.actor.world,g.actor.binding.alignment);g.placement[13]+=lift;

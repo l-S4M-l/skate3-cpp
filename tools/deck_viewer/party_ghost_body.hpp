@@ -26,6 +26,8 @@
 //   skater's parts are external bodies in it and its parts external bodies in the live one); the bone drives aim at the stand
 //   pose (TU3: the wipeout state's animation); no air / ground control profiles, no recovery: he lies until his next placement
 //   (the next turn).
+// ==== career story ==== A challenge's opponent that comes off its board falls the same way, at the speed it rode with (tumble();
+// living_world_system.hpp let_fall).
 #include "anim_parts.hpp"
 #include "offboard_owner.hpp"
 #include "wipeout_owner.hpp"
@@ -38,6 +40,7 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 // The functions with large locals stay out of line: main.cpp's scene function, which calls them, already holds a frame near the 1 MB
@@ -119,6 +122,21 @@ inline PARTY_GHOST_OUT_OF_LINE std::array<rs::PoseWords, 24> animation_parts(con
         for (std::size_t c = 0; c < 4; ++c)
             for (std::size_t r = 0; r < 4; ++r) g[i][c][r] = globals[i][c * 4 + r];
     return map.map(g);
+}
+
+// The physical part each joint of a skin follows: its own bone's, else its nearest ancestor's (as the live skater's skin, character_part).
+inline std::vector<int> joint_parts(const rs::SkaterProfile& profile, const std::vector<std::string>& names, const std::vector<std::int32_t>& parents) {
+    std::vector<int> out(names.size(), 0);
+    for (std::size_t j = 0; j < names.size(); ++j) {
+        int joint = static_cast<int>(j), part = -1;
+        while (joint >= 0 && part < 0) {
+            const auto k = static_cast<std::size_t>(joint);
+            part = profile.bone_index(names[k].substr(0, names[k].find("_REPARENTED")));
+            if (part < 0) joint = k < parents.size() ? parents[k] : -1;
+        }
+        out[j] = (std::max)(part, 0);
+    }
+    return out;
 }
 
 // Places the skeleton's parts 0..23 at `placement` x their animation part (the actor's world x alignment, as its palette), the
@@ -389,6 +407,22 @@ inline PARTY_GHOST_OUT_OF_LINE void fall(Sim& s, const wpo::StockSettings& setti
     ec.actor = &a;
     wpo::enter(*s.owner, ec);
     s.time = 0.f;
+}
+// Somebody on the move comes off the board: from the pose `globals` (bank) at `placement`, drawn as `body_palette` and `board_palette`, at `velocity` m/s.
+inline PARTY_GHOST_OUT_OF_LINE std::unique_ptr<Sim> tumble(const rs::DeckProfile& profile, const rs::SkaterAssembly& live, const wpo::StockSettings& settings,
+                                                           const rs::AnimationPartMap& map, const std::vector<Mat4>& globals, const Mat4& placement,
+                                                           const std::array<float, 3>& velocity, const std::vector<int>& joint_part,
+                                                           const std::vector<Mat4>& body_palette, const std::vector<Mat4>& board_palette) {
+    std::unique_ptr<rs::SkaterAssembly> posed;
+    init_body(posed, live, settings);
+    const auto pose = animation_parts(map, globals);
+    pose_skeleton(*posed, pose, placement);
+    auto s = activate(profile, *posed, pose, placement);
+    fall(*s, settings, joint_part, body_palette, board_palette);
+    for (auto& part : s->lab->skater()->state.parts)
+        for (std::size_t k = 0; k < 3; ++k) part.body[8 + k] = wd(velocity[k]);
+    for (std::size_t part = 0; part < s->lab->bodies().size(); ++part) s->lab->set_part_linear_velocity(part, {velocity[0], velocity[1], velocity[2]});
+    return s;
 }
 // One physics tick. Standing: the drives to the stand pose, the solve, then TU3's pose error. Fallen: the WipeoutGround weights
 // (update_weights; contact = a skeleton contact on the last solve), the angular root drive and UpdateRagdoll's bone drive strengths

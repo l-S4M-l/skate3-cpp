@@ -606,13 +606,22 @@ public:
                 a.active = false; a.gone = "challenge over";
                 a.leader = a.was_leader && !a.spare_leader; // (the district's leader waits for a follow challenge again)
                 a.reserved = a.was_leader; // (a competitor's own slot stays out of the ambient pool)
-                a.rider = 0; a.line = nullptr; a.pinned = false; a.track = challenge_rider::Rider{};
+                a.rider = 0; a.line = nullptr; a.pinned = false; a.track = challenge_rider::Rider{}; a.falling.reset();
             }
     }
     // Asked about every rider (its AI id): when it has come to a node of its line, and after each of its updates of `dt` seconds (a contest
     // scores its tricks, contest_ai.hpp, and may make it fall).
     std::function<void(int rider, challenge_rider::Rider& track, bool at_node, float dt)> rider_judge;
     std::function<void(int rider)> rider_hit; // the player and that rider have run into one another
+    // The body of a rider that has come off its board, falling in the game's physics (main.cpp, party_ghost_body.hpp tumble).
+    struct FallingBody {
+        std::function<void()> tick;                                                  // 1/60 s on
+        std::function<std::array<std::array<float, 3>, 2>()> place;                  // where its hips and its head are
+        std::function<void(std::vector<Mat4>& body, std::vector<Mat4>& board)> pose; // its palettes
+    };
+    // From the pose `globals` (skater bank) at `root`, drawn as `body` and `board`, at `velocity` m/s. Unset or empty: it steps off and stands.
+    std::function<std::optional<FallingBody>(std::size_t instance, const std::vector<Mat4>& globals, const Mat4& root, const std::array<float, 3>& velocity,
+                                             const std::vector<Mat4>& body, const std::vector<Mat4>& board)> let_fall;
     bool has_riders() const { return std::any_of(ais_.begin(), ais_.end(), [](const AiSlot& a) { return a.rider > 0; }); }
     void pin_leader() { if (AiSlot* a = leader_slot(); a && a->active) a->pinned = true; }
     void unpin_leader() { if (AiSlot* a = leader_slot(); a && a->active) a->pinned = false; }
@@ -1207,6 +1216,7 @@ public:
                 leader_board(a, board, nullptr);
                 note_board_gap(a, clip_board, board[0]);
             }
+            if (a.active && a.falling) a.falling->pose(body, board);
             if (hover_ && a.active) { // mcfly: the trucks (and the wheels under them) at zero scale, the deck kept
                 for (const auto s : a.truck_slots)
                     if (s < board.size()) for (unsigned c = 0; c < 3; ++c) for (unsigned r = 0; r < 3; ++r) board[s][c * 4 + r] = 0.f;
@@ -1316,20 +1326,21 @@ public:
             const auto at = [&](int bone) { const auto m = render::multiply(base, globals.at(static_cast<std::size_t>(bone))); return std::array<float, 3>{m[12], m[13], m[14]}; };
             // ==== career story ==== (user play 2026-11-15: "can't collide with Shingo / Reda") the whole skater, not the trunk
             // alone: from the shins (0.35 m over the board root, else the hips) to the head, 0.25 m, a skater's weight. HOST sizes.
+            const auto lying = a.falling ? std::optional(a.falling->place()) : std::nullopt;
             Capsule body;
-            body.a = at(ai_bones_[0]);
-            if (ai_bones_[2] >= 0) {
+            body.a = lying ? (*lying)[0] : at(ai_bones_[0]);
+            if (ai_bones_[2] >= 0 && !lying) {
                 const auto m = render::multiply(base, globals.at(static_cast<std::size_t>(ai_bones_[2])));
                 body.a = {m[12] + m[4] * 0.35f, m[13] + m[5] * 0.35f, m[14] + m[6] * 0.35f};
             }
-            body.b = at(ai_bones_[1]);
+            body.b = lying ? (*lying)[1] : at(ai_bones_[1]);
             body.radius = 0.25f;
             body.mass = 75.f;
             body.velocity = a.velocity;
             body.ped = s;
             body.group = 5;
             out.push_back(body);
-            if (ai_bones_[2] >= 0) {
+            if (ai_bones_[2] >= 0 && !lying) {
                 const auto m = render::multiply(base, globals.at(static_cast<std::size_t>(ai_bones_[2])));
                 Capsule board;
                 for (unsigned i = 0; i < 3; ++i) { board.a[i] = m[12 + i] - m[8 + i] * 0.35f; board.b[i] = m[12 + i] + m[8 + i] * 0.35f; }
@@ -1754,6 +1765,8 @@ private:
         int rider = 0;
         challenge_rider::Rider track;
         std::optional<float> race_gap;
+        std::optional<FallingBody> falling; // off its board (let_fall); `actor` keeps the pose it rode in
+        float fall_time = 0.f;
         bool started = false;       // AI.StartPath
         bool pinned = false;        // AI.PinAI after entering the authored FTL end volume
         bool lent = false;          // in the cast of the cutscene on screen (lend_rider)
@@ -4128,6 +4141,7 @@ private:
         a.skel_valid = false;
         a.deck_turn = false;
         a.join_time = -1.f; a.join_smooth = false; a.join_seconds = 0.f;
+        a.falling.reset();
         if (!a.active) a.fade = 0.f; // a new Actor (SkaterManager::SpawnAi 82598600)
         // ==== career story ==== (user play 2026-11-16, Shingo's Turn against retail: "the start is really buggy ... in retail he
         // just starts like on his board") a challenge's skater is THERE when the challenge starts: retail shows him standing on
@@ -4190,8 +4204,14 @@ private:
         if (rider_judge) rider_judge(a.rider, a.track, false, dt);
         changed |= follow(); // (it may have thrown it off)
         // it fades out over its last second down and is there again at once (UpdateWipingOut 8246EA90, UpdateSkaterOpacity 82594488)
-        if (a.track.down()) a.fade = (std::min)(a.fade, a.track.down_for());
-        else if (was_down) a.fade = 1.f;
+        if (a.track.down()) {
+            a.fade = (std::min)(a.fade, a.track.down_for());
+            if (!was_down) come_off(a);
+        } else if (was_down) { // (TeleportToNode 8246E558: a fresh start, nothing eases over from where it lay)
+            a.fade = 1.f;
+            a.falling.reset();
+            a.skel_valid = a.body_valid = a.deck_turn = changed = false;
+        }
         if (a.join_time >= 0.f) a.join_time += dt;
         if (changed) { // its place runs on without a jump: body and deck turn onto the new line (ai_join_blend)
             a.join_q = a.root_q;
@@ -4202,6 +4222,16 @@ private:
         }
         if (a.track.standing() && !a.at_end) ride(a, policy_.ride_blend);
         a.at_end = a.track.standing();
+    }
+    // Its body falls from the pose it was drawn in last.
+    void come_off(AiSlot& a) {
+        const auto slot = static_cast<std::size_t>(&a - ais_.data());
+        if (std::hypot(a.velocity[0], a.velocity[1], a.velocity[2]) > 25.f) a.velocity = {}; // (it has just been set down here)
+        std::cout << "CHALLENGE_RIDER " << a.rider << " " << a.model.stem().string() << " comes off its board at " << std::hypot(a.velocity[0], a.velocity[1], a.velocity[2]) << " m/s" << std::endl;
+        if (!let_fall || slot >= ai_blend_.size() || !ai_blend_[slot].valid) return;
+        a.falling = let_fall(a.actor.instance, skater_bank_->globals(a.actor.locals(*skater_bank_)), render::multiply(a.actor.world, a.actor.binding.alignment),
+                             a.velocity, ai_blend_[slot].body[1], ai_blend_[slot].board[1]);
+        a.fall_time = 0.f;
     }
     // Opt-in observation (Diagnostics::telemetry): one CSV row per AI update, after the pose is placed. Never changes state
     // other than the telemetry fields. Speed is the horizontal displacement over this update's dt; yaw is the world matrix's
@@ -4274,8 +4304,18 @@ private:
             a.fade = std::min(1.f, a.fade + dt);
             if (a.leader && a.rider == 0 && physical_leader_) { physical_update(a, dt); continue; }
             if (a.leader && a.rider == 0 && a.pinned) continue; // objectives_shared pins path motion, but presentation opacity still advances
-            if (a.rider > 0) ride_on(a, dt, ground);
-            else if (a.leader) {
+            if (a.rider > 0) {
+                ride_on(a, dt, ground);
+                if (a.falling) {
+                    for (a.fall_time += dt; a.fall_time > 0.999f / 60.f; a.fall_time -= 1.f / 60.f) a.falling->tick();
+                    const auto hips = a.falling->place()[0];
+                    for (unsigned c = 0; c < 3; ++c) {
+                        if (dt > 0.f) a.velocity[c] = (hips[c] - a.actor.world[12 + c]) / dt;
+                        a.actor.world[12 + c] = hips[c];
+                    }
+                    continue;
+                }
+            } else if (a.leader) {
                 float s = 0.f;
                 if (leader_follower_ && leader_band_.max > leader_band_.min) {
                     const auto& n = a.line->nodes[std::min(a.node, a.line->nodes.size() - 1)];

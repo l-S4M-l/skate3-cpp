@@ -2142,7 +2142,8 @@ Within 2 s nothing; from there to 5 s up to 12.5 % faster when the player is ahe
 
 **Falls** (CONTESTS.md 3): a landing that fails, in a contest, a 1-Up and a race alike; and, INFERRED, when it and the player run into one another (both are full
 actors with the same feedback; the port takes the player's own condition, 2.5 m/s). Leaders and the player's team mates never fail a landing (their profiles say
-100 %). A race puts a fallen one back behind the fall, everything else ahead of it. HOST: it steps off, runs its speed out and stands until it fades.
+100 %). A race puts a fallen one back behind the fall, everything else ahead of it. Its body falls in a simulation of its own (`lw::System::let_fall`,
+`party_ghost::tumble`; HOST) and lies there, solid for the player, until it fades.
 
 **Port.** `challenge_rider.hpp` (`Rider`: the choice, the way over, the lane, the pace), `ChallengeLines` (names, branches, DLC packs), `ChallengeBridge::ai_filter` /
 `race_gap`, `npc_intents::race_rubber_band`, `lw::System::ride_on`. HOST: the skater is computed, not simulated. It goes over on a curve of its own at a skater's acceleration
