@@ -380,7 +380,7 @@ Not natives found in either const: bar values for Feng Shui (section 5), `GetCol
 6. The Attribulator collections `objectdropper` (class 0x9C71C581; keys 0x2D7D2152, 0x3F2B09C8, 0xB5A9916A, 0xC2D3F551, 0x80F987BE, 0xDCB447FD), `fe_park_categories`, the visual-type class 0x0BF4B510 and the colour palette class 0xB9EF6CB5 are not in `private/mission-data/collections.jsonl` (challenge vaults only): values (speeds, limits, palette) must be read from db.big.
 7. Semantics of several sim helpers are named from call-site behaviour only (marked INFERRED); the sim agent's spec for 8288C310 / 828883D8..8288EF58 should replace them.
 8. Exact AS bytecode behaviour of `RefreshItemInfo`, `UpdateShiftButton` etc. is not disassembled.
-9. The challenge Start popup (section 11.3): the last callbacks `825C9498` / `825C9118` are not read; not ported.
+9. The challenge Start popup: read and ported (section 11.3).
 
 ## 11. Who owns Start, and what closing a sub-screen returns to (2026-11-13)
 
@@ -433,15 +433,18 @@ Now (`assets/src/challenge_map.cpp`, `viewer/examples/pause_menu_host.hpp`, `too
   spawner dead, the next Start opened the crossbar). ctest 185 / 185. Not run: the group-full and object-limit popups (the same
   `show_park_popup` route) and the store flow's chained popups.
 
-### 11.3 Start in a challenge (R, not ported)
+### 11.3 Start in a challenge (R; ported 2026-12-27)
 `825C8D38`, after the mode handler and still inside `if (E+708)`: `if (challenge active && key == 0) 825C91F8(E)`.
 `825C91F8`: `G.SetMode(0)`; `OpenPopup`: description "#" (none), options `ID_START_HUB_RESTART_CHALLENGE`,
 `ID_START_HUB_QUIT_CHALLENGE`, cancellable, callback `825C9350`; then message `0x04AE9407` (cMsgSpawnPlayerAtPosition) with the
 matrix `E+560..623`. `825C9350(option)`: 0 -> popup `ID_COMMON_WARNING_TITLE` / `ID_OPTIONS_MENU_RETRY_CHALLENGE`, NO / YES, callback
 `825C9498`; 1 -> `825C9000`: popup `ID_COMMON_WARNING_TITLE` / (`ChallengeType == 0` ? `ID_SKATEPARK_QUIT_TUTORIAL` :
 `ID_CHALLENGE_FILM_SKPK_UNIV_01_QUIT`), NO / YES, callback `825C9118`; else (cancelled): message `0x9A249E13` and the GodHand's
-mode back. `825C9498` / `825C9118` NOT READ. Port: Start in free cam leaves to the pause menu in a challenge too (its Career
-Challenge crossbar has Restart / Quit); the other modes ignore Start. P.
+mode back. NO on either second question: the same message and the mode back. `825C9498` YES: `825CB440(E, 0, 0, 1)` (the editor closes),
+then `RestartMainChallenge(0)`. `825C9118` YES: cMsgAbandonChallenge `0x85DA01E5`, then `825CB440(E, 0, 0, 1)`. The box's movie shows no title.
+It is the only way out of the editor in most steps of a park lesson, where the filter blocks B.
+Port: `ParkEditModel::challenge_question` (every mode, before the filter), the boxes and the answers in main.cpp's editor block; the row runs once
+the editor's movie has closed. Not ported: the skater standing at `E+560` behind the box. Until 2026-12-27 the key did nothing in a challenge.
 
 ## 12. The catalogue's look against a retail screenshot (2026-11-13)
 Reference: the user's screenshot of the retail game (the recomp, New Object > Terrain > Vert Terrain > Pad, the first item) beside

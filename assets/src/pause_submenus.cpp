@@ -1818,7 +1818,6 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
     switch (m.fe_mode) {
     case 1: // free cam
         switch (key) {
-        case 0: return m.in_challenge; // Start: no leave in a challenge
         case 3: return f(0);
         case 1: return f(1);
         case 4: return f(2);
@@ -1857,6 +1856,7 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
 }
 static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<void(int)>& send) {
     auto& s = *m.sim;
+    if (key == 0 && m.in_challenge) { m.challenge_question = true; return false; }
     if (dropper_key_filtered(m, key)) {
         if (m.trace_keys) std::cout << "PARK_EDITOR key " << key << " filtered (mode " << m.fe_mode << ", E+536 0x" << std::hex << m.input_filter << std::dec << ")\n";
         return false;
@@ -1874,8 +1874,8 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 53: if (m.duplicate) { m.duplicate = false; send(22); } break;
         // 825CB440(E, toPause, flow, pop): both keys leave the editor (the screen closes); the host's leave(to_pause) decides where
         // to: Start -> the pause menu (E+709 = 1: slot 12 825C8410 pushes state 56), B -> the game (Flow message 119, no pause menu)
-        case 0: sound(0x1A5383D3); if (s.leave) s.leave(true); m.set_fe_mode(0); return true;
-        case 3: if (m.lockout_ms > 0.f) break; if (s.leave) s.leave(false); m.set_fe_mode(0); return true;
+        case 0: sound(0x1A5383D3); sound(0x90D2BCB8); if (s.leave) s.leave(true); m.set_fe_mode(0); return true;
+        case 3: if (m.lockout_ms > 0.f) break; sound(0x90D2BCB8); if (s.leave) s.leave(false); m.set_fe_mode(0); return true;
         case 1: if (s.open_quick_menu) { sound(0x31D866E5); s.open_quick_menu(); } break;
         case 5: if (!call(s.has_hover) || !m.lb_held) m.set_fe_mode(2); break;
         case 4:

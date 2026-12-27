@@ -15180,7 +15180,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     std::cout<<"PARTY_PLAY pause row "<<challenge_action<<" (asks first)"<<std::endl;
                 }else if(!challenge_action.empty()&&mission_host) // ==== career story ==== a running challenge's rows ask first too (0x8261C0E4, 0x8261C19C)
                     menu->confirm_crossbar_row(challenge_action=="QuitChallenge"?"ID_QUIT_CHALLENGE_MESSAGE":"ID_OPTIONS_MENU_RETRY_CHALLENGE",[&career_pause_row,challenge_action]{career_pause_row=challenge_action;});
-                if(const auto row=std::exchange(career_pause_row,{});!row.empty()&&mission_host){
+                if(const auto row=menu->object_dropper_open()?std::string{}:std::exchange(career_pause_row,{});!row.empty()&&mission_host){ // (asked in the park editor: once that has closed)
                     if(row=="RestartChallenge"){ // global/restartchallenge -> restarted -> setup: the challenge again from its start
                         if(const auto* active=mission_host->active_mission()){const std::string id=active->id;mission_host->restart(id);}}
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -17284,7 +17284,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // 53 / 54 Show / HideObjectDropperUI: E+552 and the movie's SetState(20 EnableUI / 21 DisableUI) (diy-park-report.md)
                         if(const bool ui=mission_host->dropper_ui();ui!=pe.ui_enabled){pe.ui_enabled=ui;if(pe.send_state)pe.send_state(ui?20:21);
                             std::cout<<"PARK_EDITOR UI "<<(ui?"shown (SetState 20)":"hidden (SetState 21)")<<'\n';}
-                        pe.cursor_shown=mission_host->dropper_cursor();}
+                        pe.cursor_shown=mission_host->dropper_cursor();
+                        if(std::exchange(pe.challenge_question,false)) // 825C91F8: Start. A box without a text; each answer asks once more (825C9350)
+                            menu->show_park_popup("#",{"ID_START_HUB_RESTART_CHALLENGE","ID_START_HUB_QUIT_CHALLENGE"},0,[&](int i){
+                                const auto* running=mission_host->active_mission();if(!running)return;
+                                menu->confirm_crossbar_row(i==0?"ID_OPTIONS_MENU_RETRY_CHALLENGE":running->challenge_type==0u?"ID_SKATEPARK_QUIT_TUTORIAL":"ID_CHALLENGE_FILM_SKPK_UNIV_01_QUIT",
+                                    [&,i]{menu->park_edit().set_fe_mode(0);menu->queue_fe_sound(0x90D2BCB8u);career_pause_row=i==0?"RestartChallenge":"QuitChallenge";});},
+                                "ID_COMMON_WARNING_TITLE",assets::PopupWait{true});}
 #endif
                     if(park_editor::catalog_filter_dirty)rebuild_filtered_catalogue(); // (SetCatalogFilter runs inside the editor)
                     const double dt=options.screenshot?1.0/60.0:frame_seconds;

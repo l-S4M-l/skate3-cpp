@@ -221,6 +221,21 @@ void lesson_filter() {
         key(m, f, kA);
         CHECK(f.places == 1 && f.clones == 0 && m.fe_mode == 1);
     }
+    { // Start asks in every mode, whatever is blocked, and stays in the editor
+        ParkEditModel m; Fake f; wire(m, f, false);
+        only(m, {});
+        for (const int mode : {1, 2, 3, 4}) {
+            m.fe_mode = mode;
+            m.challenge_question = false;
+            key(m, f, 0);
+            CHECK(m.challenge_question && m.fe_mode == mode);
+        }
+        m.fe_mode = 1;
+        m.in_challenge = m.challenge_question = false;
+        m.input_filter = 0;
+        key(m, f, 0);
+        CHECK(!m.challenge_question && m.fe_mode == 0);
+    }
     { // Y let go in the list no longer goes on deleting back in the free camera
         ParkEditModel m; Fake f; wire(m, f, false);
         key(m, f, 4);

@@ -1689,7 +1689,7 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
 * DIY Skate Park (film_skpk_univ_01; RECOVERED director commands, init 82F905D0): 55 / 56 / 57 Clear / AddAll /
   RemoveObjectDropperInputFilter on E+536 (bits fe.md 6.2), 53 / 54 Show / HideObjectDropperUI, 60 / 61 Disable / Enable, 69
   HideObjectDropperCursor; entering the dropper in a challenge sets E+536 = -1. Port: MissionHost keeps them, ParkEditModel::
-  input_filter gates dropper_tu3_input per mode / key, and hand_locks (825C9580 -> G+6000) the cursor, turning and LT's free turning; Start does not leave in a challenge;
+  input_filter gates dropper_tu3_input per mode / key, and hand_locks (825C9580 -> G+6000) the cursor, turning and LT's free turning; Start asks Restart / Quit (66);
   SetCatalogFilter rebuilds the open catalogue (one row: the ramp); the challenge graph ticks inside the dropper; a hint starts
   its presentation once while it stays true (INFERRED edge); the challenge's ribbons stay under the editor's marker ribbons.
 
@@ -2431,7 +2431,11 @@ RECOVERED (825C79E0 entering, 825CB440 leaving; `research/park_editor/entry_exit
   `tut_park_01_spawn_indicator`, 02 .. 05 `tut_park_0N_spawnpoint`, film_skpk_univ_01 `tut_skpk_univ_01_spawnpoint`), without one at the park's start;
   never at the spot under the editor's view. The park's start is not rewritten.
 
-Port: `Mission::editor_exit / editor_takes_props`, `MissionHost::dropper_exit / dropper_takes_props`, main.cpp's enter and leave of the editor.
+* Start inside the editor asks Restart Challenge / Quit Challenge (825C91F8, B closes it), and the answer once more. A park lesson lets B leave only in
+  its last step, so this is the way out of all the others (`research/park_editor/fe.md` 11.3).
+
+Port: `Mission::editor_exit / editor_takes_props`, `MissionHost::dropper_exit / dropper_takes_props`, `ParkEditModel::challenge_question`, main.cpp's enter
+and leave of the editor.
 
 * Who may open it (82668EB8; the LB quick menu's B row is grey and does nothing otherwise). A running challenge only when its global data say
   `EnableObjectDropper`, and not between its events 60 and 61: DIY Skate Park and the park lessons. The career without a challenge once DIY Skate Park

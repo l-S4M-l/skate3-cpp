@@ -851,7 +851,8 @@ public:
     bool object_dropper_open()const{return object_dropper_&&object_dropper_->is_open();}
     // ==== skate.Park editor ==== where the TU3 editor (FE state 53, or 55 in the open world) is on the FE stack: its movie is
     // the current screen, or it is under its quick menu (state 54) / a popup. While it is on the stack every key is the stack's:
-    // Start reaches only the editor's ReceiveInput (825C8D38: free cam leaves to the pause menu, the other modes ignore it); the
+    // Start reaches only the editor's ReceiveInput (825C8D38: free cam leaves to the pause menu, the other modes ignore it, in a
+    // challenge every mode asks Restart / Quit); the
     // quick menu (825CFEE8) handles no Start and a popup takes the input alone. So the pause menu never opens over the editor.
     bool park_editor_on_top()const{return object_dropper_&&park_edit_.sim&&pause_fe->current_screen()==object_dropper_.get();}
     bool park_editor_under_overlay()const{return object_dropper_&&park_edit_.sim&&pause_fe->overlay_base()==object_dropper_.get();}

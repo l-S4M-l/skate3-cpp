@@ -683,10 +683,10 @@ struct ParkEditModel {
     // 21-29 QuickMenu_Color / Options / Copy / Paste / Undo / Redo / Back / Style / Branding, 30-33 ColorMenu_Select / Apply / Back /
     // ApplyAll, 34 General_AdvancedModifier).
     // Entering the dropper in a challenge sets it to -1 (FE state 53 OnEnter, entry_exit.md 2.6); the challenge's presentation
-    // events 55 / 56 / 57 clear / set all / clear one (diy-park-report.md). `in_challenge`: Start does not leave (TU3 825C8D38 opens
-    // the restart / quit popup instead; HOST: the key is dropped).
+    // events 55 / 56 / 57 clear / set all / clear one (diy-park-report.md). `in_challenge`: Start does not leave but asks in every mode
+    // (825C8D38 -> 825C91F8): `challenge_question` = the host's to open Restart / Quit Challenge.
     std::uint64_t input_filter = 0;
-    bool in_challenge = false;
+    bool in_challenge = false, challenge_question = false;
     bool ui_enabled = true, cursor_shown = true; // a challenge's 53 / 54 Show / HideObjectDropperUI, 69 HideObjectDropperCursor
     bool filtered(int bit) const { return (input_filter >> bit) & 1u; }
     std::uint32_t hand_locks() const; // 825C9580: what the filter leaves of the sticks, up / down and LT, as GodHand::set_lock_flags (G+6000) takes it
