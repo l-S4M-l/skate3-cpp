@@ -11771,7 +11771,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(pushing->grab_object){offboard->ground.counter_152=2u;offboard->ground.counter_156=((0x10001u+static_cast<std::uint32_t>(push_live.drop))<<8u)|static_cast<std::uint32_t>(push_live.grab+1u);}
             if(!push_live.pool)dropper_live::rebuild(viewer,stem,nullptr,false); // the stand-in moved d.at (a pool body's prop: physics_tick)
         };
-        std::unique_ptr<viewer::audio::ReplaySoundOutput> replay_sound_out; // ==== replay sound ==== up while the Replay Editor is open
+        std::unique_ptr<viewer::audio::ReplaySoundOutput> replay_sound_out; // ==== replay sound ==== up while the Replay Editor is open or a challenge's reel runs
+        float ridden_level=0.f; // ==== career story ==== the mixer's volume of the skater's own sounds outside the reels (main loop, "a challenge's reel")
         skate3::viewer::SimRate sim_rate; // ==== camera ==== Simulation +0x7C / +0x80 and the timer rate (sim_rate.hpp)
         const bool sim_rate_log=[]{char* e=nullptr;std::size_t n=0;const bool on=_dupenv_s(&e,&n,"SKATE3_SIM_RATE_LOG")==0&&e!=nullptr;std::free(e);return on;}();int sim_rate_logged_hz=60;
         const auto control_tick = [&](float push,float steer,bool brake=false) {const skate3::viewer::frame_profile::Scope profile_control(skate3::viewer::frame_profile::control_tick);
@@ -15953,10 +15954,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                               || map_tutorial_wait // ==== career story ==== FrontEndState_MapTutorial over the game
                               || (menu && menu->presentation_locked()); // ==== challenge result ==== LockForPresentation: PauseMan::Push(6) under the result card
             pad_sim_held=held; // ==== pad poll rate ==== the next frame reads on the tick (not held) or on the timer clock (held)
-            // ==== pause ==== the world sounds go quiet while the game is held (the MixMap Pause object's gate, AudioEngine::set_world_open);
-            // the Replay Editor plays its own sound (TU3: IsInReplay keeps the Pause object off), and the challenge's replay is one
-            // ==== replay sound ==== while the editor plays the recording the held game's own sounds are off
-            if(viewer::audio::rwac::AudioEngine::enabled())viewer::audio::rwac::AudioEngine::get().set_world_open(!held||reel_shown||(menu&&menu->replay_active()&&!replay_sound_out));
+            // ==== pause ==== the world sounds go quiet while the game is held (the MixMap Pause object's gate, AudioEngine::set_world_open), under a win
+            // celebration too; in the Replay Editor and in a challenge's reel TU3's go on (IsInReplay keeps the Pause object off)
+            // ==== replay sound ==== the recording plays there instead, and the held game's own sounds are off
+            if(viewer::audio::rwac::AudioEngine::enabled())viewer::audio::rwac::AudioEngine::get().set_world_open(!held||(menu&&menu->replay_active()&&!replay_sound_out));
             if(viewer::audio::rwac::AudioEngine::enabled()&&viewer.presented_frames()==120){ // ==== stuck sounds ==== the scene's own sounds 2 s in (the last scene's released ones are gone)
                 auto& e=viewer::audio::rwac::AudioEngine::get();std::size_t live=0;{auto guard=e.lock();live=e.aems.instance_count();}
                 std::cout<<"AUDIO_ENGINE 2 s into the scene: "<<live<<" AEMS instances live\n";}
@@ -17739,7 +17740,27 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 menu->replay_frame(viewer,test?replay_test_pad:pad_state.Gamepad,test||found_slot>=0,options.screenshot?1.0/60.0:frame_seconds);
                 viewer::audio::ReplaySound::get().follow(menu->replay_shown_time()*60.0); // ==== replay sound ==== the recorded sound at the playhead (1x forward)
                 if(!replay_sound_out)replay_sound_out=std::make_unique<viewer::audio::ReplaySoundOutput>();
-            }else{replay_test_frames=0;if(replay_sound_out){viewer::audio::ReplaySound::get().follow(std::nullopt);replay_sound_out.reset();}}
+            }else{
+                replay_test_frames=0;
+                std::optional<double> reel;viewer::audio::ReplayTreatment treatment;
+#if defined(SKATE3_HAS_CHALLENGE)
+                // ==== career story ==== a challenge's reel plays the ride's recorded sound too, as loud as the mixer leaves the skater under the scene and the voices
+                // (a photo's 20 dB lower): SFXObj_Takedown's volume, which nothing else moves. A film's sounds as through its camera (SFXObj_Master 824D5868).
+                const float level=board_audio?static_cast<float>(board_audio->mix_level(viewer::audio::mixmap_keys::obj(1,11),1)):0.f;
+                if(story_nis&&story_nis->replay&&story_nis->lead<=0.){
+                    reel=(std::min)((*story_nis->replay)[0]+story_nis->time,(*story_nis->replay)[1])*60.0;
+                    if(ridden_level>0.f)treatment.gain=(std::min)(level/ridden_level,1.f);
+                    const auto* records=story_nis->type==23&&challenge_bridge&&challenge_bridge->sound().film_camera&&board_audio?speech_records():nullptr;
+                    if(const auto* camera=records?records->find_collection("aud_general","film_replay"):nullptr){
+                        const auto number=[&](std::uint64_t key,float otherwise){const auto field=records->resolve_field(*camera,key);return field&&field->value?field->value->as_float():otherwise;};
+                        treatment.clip=number(0xB0178C76089D0448ull,treatment.clip);treatment.gain*=number(0x42481BE2E5DEA74Aull,1.f);
+                        treatment.high_pass=static_cast<float>(board_audio->mix_level(viewer::audio::mixmap_keys::master,10));}
+                }else ridden_level=level;
+#endif
+                if(reel||replay_sound_out)viewer::audio::ReplaySound::get().follow(reel,treatment);
+                if(!reel)replay_sound_out.reset();
+                else if(!replay_sound_out)replay_sound_out=std::make_unique<viewer::audio::ReplaySoundOutput>();
+            }
             { // ==== skater photo ==== the Edit Skaters cards show the saved photos: TU3 82640EB0 builds
               // FrontEndState_TeamManagement_Profile_<member>.Texture from TeamData slot 2 x member + 1 (research/CAS_SKATER_PHOTO.md). No saved
               // photo, no texture (the slot stays blank). A new one is taken when Edit Skater ends (cas_photo, the CAS set's frames).

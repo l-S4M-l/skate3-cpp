@@ -242,7 +242,9 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
 - In the editor, while the playhead runs at 1x forward, a stream of its own (`replay_sound_output.hpp`) plays the ring from the
   playhead's place. Paused, scrubbing, slow motion and reverse are silent. The held game's world voices are off meanwhile
   (`main.cpp` set_world_open); music and ambience play on live.
-- Test: `replay_sound_tests` (placement within a block of the rendered time, holds, a new recording, silence outside it).
+- A challenge's reel plays the same recording under its picture (2026-12-27; CAREER_STORY.md 52).
+- Test: `replay_sound_tests` (placement within a block of the rendered time, holds, a new recording, silence outside it; the
+  treatment of a reel's sound).
 
 ## The world's detail at the playhead (2026-12-22, from the Community Edition beb6a99e)
 

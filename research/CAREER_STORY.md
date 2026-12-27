@@ -1922,6 +1922,15 @@ nothing to step through: Continue on the last picture with all eight. The picker
 +48 and forward +32 of his transform); the location indicator `anywhere_photo` marks it, nobody appears. `PlayHighlight` 82BCE0D8 then plays
 `photo_anywhere_located` from there, whatever the definition says. `GetDistanceToPhotographer` 82568300 is -1 without a camera.
 
+**What is heard.** RECOVERED: a replay plays the ride's own sounds again (IsInReplay keeps the mixer's Pause object off, 824E1D00; under every other scene of the paused game,
+a win celebration too, the skater is silent). In a photo's scene they are 20 dB lower (NIS input 2). A film's sound as through its camera: while a scene of type 23 shows a replay
+and the challenge's local `4C89D137B3D2944E` is set (all films and anywhere films but film_skpk_univ_01 and film_univ_09), SFXObj_Master (824D5868) sets the chain of the SFX Master
+(828DDF78: clip, gain, low-pass, high-pass) to the record aud_general `film_replay`'s clip 0.08 (`B0178C76089D0448`) and gain 1.1 (`42481BE2E5DEA74A`), a high-pass that rises to 300 Hz
+in two and a half seconds and a low-pass that stays at 25 kHz (its mixer outputs 10 and 9). Music and voices have masters of their own and stay clean. Port: the Replay Editor's
+recording (`viewer/src/replay_sound.hpp`, REPLAY_EDITOR.md) runs along with the reel, `ReplayTreatment` does the rest; before this the reels were silent, and a loop that sounded when
+the run ended went on under them and under the celebrations. HOST: the sounds are as loud as they were recorded, those of the menus among them; TU3 mixes them anew (in most challenges
+with the weight of a x3 line, local `9DDC567540219ACC`). What lies more than two minutes back is silent.
+
 **Port.** `Managers` keeps the pins (`play_reel`, `pinned_frames`), `ChallengeBridge` lines the scenes up with their frames (`Nis`), `ReplayRecorder::keep`
 holds pinned samples back when the recording goes on past them, main.cpp plays the scene over them: skater, board, people and cars. Before
 this the picture was the last seconds before the reel whatever was pinned, reels in a given order were over at once, the reel after a

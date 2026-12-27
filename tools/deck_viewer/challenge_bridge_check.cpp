@@ -1027,6 +1027,17 @@ int main(int argc, char** argv) try {
             std::cout << "VOICES " << challenge << ": type " << before << " / " << sound.type << ", a big park " << sound.big_park << ", Maloof " << sound.maloof << '\n';
             voiced = false;
         }
+        for (const auto& [challenge, wanted] : std::map<std::string, bool>{{"film_univ_01", true}, {"film_anyw_11", true}, {"film_univ_09", false}, {"photo_univ_07", false}}) { // whose reels sound as through a film camera
+            const auto* m = catalog.find(challenge);
+            if (!m) { voiced = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            bridge.advance(1.f / 60.f);
+            if (bridge.sound().film_camera == wanted) continue;
+            std::cout << "VOICES " << challenge << ": a film camera's sound " << bridge.sound().film_camera << '\n';
+            voiced = false;
+        }
         std::cout << "VOICES of a challenge: " << (voiced ? "ok" : "WRONG") << std::endl;
         // What plays in a challenge: the music type, whether it is a photo, whether a Restart brings another song; the run's start and the end page's Continue reach the music.
         bool tuned = true;
