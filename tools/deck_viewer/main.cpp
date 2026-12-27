@@ -14963,12 +14963,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 const auto place=retail_challenges->db->find("data/db/skatercollections","fe_locations","schoolstart");
                                 const auto* at=place?retail_challenges->db->field(place,"location"):nullptr; // Sk8::Challenge::tLocationID: {name pointer, ...}
                                 if(at&&at->raw.size()>=4)if(const auto* locator=global_locator(at->heap_string(at->as_u32()),{}))if(const auto* school=worlds.find(locator->district))travel=locator_travel(*locator,school->world);
-                                if(!travel)std::cout<<"NEW_CAREER the Skate School's start was not found"<<std::endl;
+                                if(travel)travel->id="tut_sksc_01";else std::cout<<"NEW_CAREER the Skate School's start was not found"<<std::endl;
                             }
                             if(!travel){ // "No", fe_locations/gamestart: the port's University start stands near it
-                                travel.emplace();travel->teleport=true;travel->world="dist_university";travel->map=worlds.map(travel->world);if(travel->map.empty())travel->map=options.map;
+                                travel.emplace();travel->id="ftl_univ_02";travel->teleport=true;travel->world="dist_university";travel->map=worlds.map(travel->world);if(travel->map.empty())travel->map=options.map;
                                 std::ostringstream at;at<<kUniversityStart[0]<<','<<kUniversityStart[1]<<','<<kUniversityStart[2];travel->spawn_at=at.str();travel->spawn_yaw=std::to_string(kUniversityStart[3]);
                             }
+                            travel->signup=mission_host&&mission_host->career_available(travel->id); // 827CF960: a new profile is signed up for its first lesson or challenge
                             if(career.preset)try{
                                 career_story_assign_teammate(options.game_big_dir,0,*career.preset);
                                 auto& cas=viewer::host::PauseMenuHost::cas_session();
@@ -18175,7 +18176,8 @@ static int deck_viewer_main(int argc,char** argv){
             arguments[2]=arrival->map.string();
             arguments.erase(std::remove(arguments.begin()+3,arguments.end(),std::string("--spawn-ground")),arguments.end()); // a flag (no value)
             arguments.insert(arguments.end(),{"--spawn",arrival->spawn_at,"--spawn-yaw",arrival->spawn_yaw,"--world",arrival->world,"--spawn-ground","--spawn-teleport","--menu-open","0"});
-            arrival.reset();continue;
+            if(!arrival->signup)arrival.reset(); // (a new career's first sign-up)
+            continue;
         }
         if(arrival->party_play){ // ==== Party Play ==== the challenge's district (its map) at its start locator; "fe:" opens the district
             // the way a Challenge Map location does, even when the career has nothing unlocked there (viewer/examples/mission_host.hpp)

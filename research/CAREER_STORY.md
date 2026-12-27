@@ -2128,7 +2128,8 @@ filter 82704A40 and its steps; FE numbers are the front end's own states (table 
 | 827051A0 | FE 24, film `coach_frank_intro` | 25 s |
 | 827052C0 | FE 11 `bootflow/coachfrank` | Coach Frank's question (8260A288): Yes = `fe_locations/schoolstart` (Skate School), No = `fe_locations/gamestart` (ftl_univ_02's locator) |
 
-Then the loading screen and play.
+Then the loading screen, and the first sign-up opens by itself: when a world is loaded and the profile's `mNewProfile` (+104) still stands, 827CF960 calls
+`SetAutoSignUp` (section 58) with `tut_sksc_01` in the Skate School, else with `ftl_univ_02`, and clears the flag. B on its poster leaves the player where they stand.
 
 - **The camera question** has two silent films beside it, both at once and looping (82609F30): `cameraLow` / `cameraHigh`, 256 x 144 around (504, 420) and (776, 420) of 1280 x 720.
 - **The first team member** (82650EC0, 826513E8): the first row chosen asks the player's name (`ID_KEYBOARD_PROFILE_NAME_HEADER`, "The Legend", 16 characters; an empty one is asked
@@ -2144,7 +2145,7 @@ Then the loading screen and play.
 
 **Port.** `viewer/examples/new_career_flow.hpp`: the pages, the original's own movies (`PauseMenuOptions::new_career`). `tools/deck_viewer/main.cpp`: when (a readable
 save whose `mNewProfile` still stands and that has no team name, no skater of the player's own and no completed challenge, so an older one is not asked), the films, the trip to
-Create-A-Skater and the end (boot stage 20). The answers are written once, when the last page is gone (`write_startup_profile`); a first start that is broken off begins again
+Create-A-Skater and the end (boot stage 20), whose trip carries the first sign-up (`MapTravelRequest::signup`). The answers are written once, when the last page is gone (`write_startup_profile`); a first start that is broken off begins again
 (the save's profile data are written before the first page and mark it).
 
 HOST: B at the player's name and B in the preset list go back to the page (the original goes on to the film without a skater); an empty team name keeps the default (the original: popup
