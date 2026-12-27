@@ -2679,7 +2679,7 @@ struct VulkanRenderer::Impl {
         pass(bloom_sets[1],bloom_images[1],bloom_views[1],bloom_sizes[1],2,1);
         pass(bloom_sets[2],bloom_images[3],bloom_views[3],bloom_sizes[3],2,p.bloom.medium);
         pass(bloom_sets[3],bloom_images[2],bloom_views[2],bloom_sizes[2],3,1);
-        pass(bloom_sets[4],bloom_images[0],bloom_views[0],bloom_sizes[0],4,1);
+        pass(bloom_sets[4],bloom_images[0],bloom_views[0],bloom_sizes[0],4,p.bloom.wide);
         if(!composite)return;
         pass(bloom_sets[5],blur_images[0],blur_views[0],render_size,5,float((p.bloom.colour_grade?1u:0u)|(p.bloom.enabled?2u:0u)|(p.killed_it_mix>0.f?4u:0u)));
         image_barrier(cb,blur_images[0],aspect,fs,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,transfer,VK_ACCESS_2_TRANSFER_READ_BIT,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);

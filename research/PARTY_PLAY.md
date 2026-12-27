@@ -558,15 +558,12 @@ mark the spot once the turn runs.
     is inferred; the ICE branch lerps +0x440 with the WarpMultiplier (default 1, read as unchanged). f_VignetteUVOffset (0, 0.25, 0,
     0) and f_bTint (0, 1, 0, 0) (PostFX+0xD66 = 1, as the uber pass's): with Warp.z = 1 the vignette's black edge is at |p| = 0.94,
     which is where the retail capture (2560 x 1440) has it on every clean ray (0.916 - 0.942).
-  - Bloom (R data, I / HOST mapping): the take's channel 13 (override 114 on in every interval) writes ICEUserChannelBloom's live
-    threshold / intensity (82678780; ICE defaults 1.4 / 0.5). ots_dwtn_04_intro: intensity 1.0, threshold 1.40 -> 0.60 over each
-    shot, 0.60 -> -0.23 into the cut (the dip lands on the camera cut, 0.836 s), back to 1.40 within 0.13 s. SetParameters' ICE
-    branch halves the live threshold (827F3D20: bloomThreshold * 0.5) before the bloom setup 827EF1F0, whose mapping onto the pass
-    was not traced. The port moves the bloom collection's threshold by 0.5 x (take - 1.4) and scales the bloom by intensity / 0.5
-    (HOST). Checked against the retail capture's first cut (frame means, Ninth Dimension): the full offset whitened the frame
-    0.3 s too early, the take's value used as the threshold stayed far below retail's flash; with 0.5 the bloom builds through the
-    shot and washes the frame at the cut like retail (a little weaker at the peak, a little stronger mid-shot). Test aids
-    SKATE3_LENS_BLOOM_K=<k>, SKATE3_LENS_BLOOM_DIRECT=1.
+  - Bloom (R): the take's channel 13 (override 114 on in every interval) writes ICEUserChannelBloom's live threshold / intensity
+    (82678780; ICE defaults 1.4 / 0.5). ots_dwtn_04_intro: intensity 1.0, threshold 1.40 -> 0.60 over each shot, 0.60 -> -0.23 into the
+    cut (the dip lands on the camera cut, 0.836 s), back to 1.40 within 0.13 s. SetParameters' ICE branch hands half the threshold and
+    4 x the intensity to the bloom chain (docs/rendering/SKY_POSTFX.md "Bloom"), so nearly nothing glows after a cut and the whole frame
+    is white at the next. (Until 2026-12-27 the port only moved play's own bloom by them: against the retail capture's first cut it was
+    a little weaker at the peak and a little stronger mid-shot.)
   - Port: `renderer/shaders/fisheye.frag` (the program above) as a final pass before the FE blur and the UI (`FrameParams::lens`,
     `VulkanRenderer::set_vignette_texture`, the texture read at run time with the board occlusion sprite); the party host turns it on
     for the whole take (DebugViewer::ReplayLook::fisheye) with the take's bloom (`nis_look` in viewer/examples/replay_host.hpp, the story's

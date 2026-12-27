@@ -71,13 +71,32 @@ Skate2 reference nine-fetch/seventeen-tap Gaussian(sigma3, truncated weights not
 renormalized). Quarter/sixteenth targets and native-style horizontal/vertical
 passes feed the final composite. This is an INFERRED/reference render graph,
 not complete TU3 pass-state/arithmetic verification. Exact Xenos sampling phase,
-native target dimensions, radial blur, lens ghosts and frame matrix remain open.
+native target dimensions, radial blur and frame matrix remain open.
 Current target sizes scale with internal render resolution (HOST policy).
 
 Four small targets have explicit write/read transitions and are recreated on
 resize. Composition runs after MSAA resolve and before FE blur/UI. --no-bloom
 keeps final1.41 while excluding bloom from the result. Bloom resources remain
 valid in that comparison mode. No fake sun flare or bloom painted into textures.
+
+RECOVERED (2026-12-27): the strengths of the original's chain (827EFD98; blur
+827F6DC0, combine 827F6AB0) are PostFX+416 / 420 / 424 = bloom_1 / bloom_2 /
+bloom_3. The fine level is blurred at 1 and combined x bloom_1; the wide one is
+blurred across x bloom_2 AND combined x bloom_2; the third, x bloom_3 both ways,
+is not shown. 827EF1F0(threshold, saturation) sets the extraction.
+- Play: the world's record as above, so the original's wide glow is .1 x .1.
+  HOST: the port leaves out the second factor (BloomParams::wide = 1).
+- A cutscene (SetParameters 827F3D20's ICE branch, 827F42F4-827F4558): threshold
+  = half the take's (1.4 un-keyed: .7), saturation 1, bloom_1 = bloom_2 = 4 x the
+  take's intensity (.5 un-keyed: 2). Only what is above .84 of the scene target
+  (white is .71) glows, but strongly. Ported for scenes (ReplayLook::scene).
+- Both: twice the ramp of a BLOOM_TO_WHITE transition (82795AC8) comes off the
+  threshold. The port fades with a white quad instead (HOST).
+- Lens ghosts (`bloom_dof_bloom_ghostPS`, the chain's last pass, always): the
+  result's luminance (.33 each), mirrored about the centre at post_fx/flare's six
+  scales (.8, 1.6, 1.75, 2, 6, 0) x six colours (.2 red, red, green, blue, red;
+  black; which goes with which: INFERRED from the fields' order), fading out for
+  spots in the picture's outer fifth. NOT ported.
 
 ## Colour LUT selection
 

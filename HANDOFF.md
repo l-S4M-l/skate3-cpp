@@ -1955,8 +1955,8 @@ PARTY PLAY EXIT / RESTART ROWS, NEXT PLAYER'S STANCE, INTRO FISHEYE + BLOOM (202
 - Fisheye: R PostFX+3420 = 4414 in an NIS -> final pass postfx_basictex_fisheyePS (translated: renderer/shaders/fisheye.frag,
   FrameParams::lens, VulkanRenderer::set_vignette_texture = miscboot.big globaltextures.rx2 vignette_gradient); I constants: warp =
   postfx/main (0.72, 0.9, 1.0), offset (0, 0.25, 0, 0), tint.y 1 (retail black edge at r = 0.94 matches). Bloom: take channel 13 (now
-  loaded with 15 in trick_guide.cpp), HOST mapping threshold + 0.5 x (take - 1.4) (R factor bloomThreshold * 0.5), intensity / 0.5.
-  Test aids SKATE3_PARTY_NIS_SHOTS, SKATE3_NO_LENS, SKATE3_LENS_BLOOM_K / _DIRECT. Open: SetParameters' VMX use of the ICE fisheye
+  loaded with 15 in trick_guide.cpp), since 2026-12-27 with TU3's own numbers (docs/rendering/SKY_POSTFX.md "Bloom").
+  Test aids SKATE3_PARTY_NIS_SHOTS, SKATE3_NO_LENS. Open: SetParameters' VMX use of the ICE fisheye
   block (not run through vmx_run.py). research/PARTY_PLAY.md section 13.
 
 PARTY PLAY WAITING PLAYERS SOLID + KNOCKED OVER, LEADERBOARD LINE (2026-11-15, branch `party-play`; the entries below stay as written):

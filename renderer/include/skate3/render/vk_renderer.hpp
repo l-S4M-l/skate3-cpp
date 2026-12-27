@@ -106,7 +106,8 @@ struct ParkShadowParams {
     std::array<std::array<float, 4>, 2> projected_rows{};
 };
 
-struct BloomParams {bool enabled=false;bool native_output=false;bool colour_grade=false;float threshold{},saturation{},medium{},fine{};};
+struct BloomParams {bool enabled=false;bool native_output=false;bool colour_grade=false;float threshold{},saturation{},medium{},fine{};
+    float wide=1.f;}; // the wide glow's second factor, in the combine: TU3 takes `medium` once more (0x827F6AB0). HOST: 1 in play, the look its players know
 
 // TU3 post-effect set 286 (research/park_editor/remaining.md 6.2.4): PostFX 0x827F4D28 picks it while RenderMan+0x34786
 // (park_items.skatepark, the world's IsSkatePark) is set and then clears its 0x10 bit at 0x827F4FFC: bloom (4), effect 0x100

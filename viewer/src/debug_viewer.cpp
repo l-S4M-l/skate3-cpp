@@ -3073,16 +3073,6 @@ struct DebugViewer::Impl {
                 q.lens.vignette_uv_offset[0] = 0.f; q.lens.vignette_uv_offset[1] = 0.25f; q.lens.vignette_uv_offset[2] = 0.f; q.lens.vignette_uv_offset[3] = 0.f;
                 q.lens.tint[0] = 0.f; q.lens.tint[1] = 1.f; q.lens.tint[2] = 0.f; q.lens.tint[3] = 0.f;
             }
-            // The take's bloom (ICEUserChannelBloom 82678780 -> live +0x94 / +0x98; SetParameters' ICE branch reads them, its mapping onto
-            // the bloom pass was not traced). HOST: the threshold moves the bloom collection's by the take's offset from the ICE default
-            // 1.4 (the cuts' -0.23 makes the pass's threshold negative: the whole frame blooms, the retail white flash), and the
-            // intensity scales the bloom's two contributions by its ratio to the ICE default 0.5.
-            static const bool bloom_direct = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_LENS_BLOOM_DIRECT") == 0 && e; std::free(e); return on; }(); // test aid (A / B): the take's threshold as the pass's
-            // The offset's weight: SetParameters' ICE branch halves the live threshold (827F3D20: bloomThreshold * 0.5) before the bloom
-            // setup 827EF1F0 (R factor; I that the port's pass takes it as an offset). Test aid SKATE3_LENS_BLOOM_K=<k> replaces 0.5.
-            static const float bloom_k = [] { char* e = nullptr; std::size_t n = 0; float k = 0.5f; if (_dupenv_s(&e, &n, "SKATE3_LENS_BLOOM_K") == 0 && e) k = std::strtof(e, nullptr); std::free(e); return k; }();
-            if (look.bloom_threshold) q.bloom.threshold = bloom_direct ? *look.bloom_threshold : params.bloom.threshold + bloom_k * (*look.bloom_threshold - 1.4f);
-            if (look.bloom_intensity) { const float k = *look.bloom_intensity / 0.5f; q.bloom.medium = params.bloom.medium * k; q.bloom.fine = params.bloom.fine * k; }
             if (look.blur) { // SetParameters 0x827F4220: the far plane of 0x827F1158 and f_maxCoC, 0 in play. (Without a falloff TU3 divides by 0: a hard edge)
                 const auto [from, full, amount] = *look.blur;
                 q.park_postfx.visualfx[2] = {-1.f / std::max(full - from, .001f), from, 0.f, 0.f};
@@ -3090,6 +3080,10 @@ struct DebugViewer::Impl {
             }
             if (look.scene) {
                 q.world_shadow.draw = false;
+                // The glow of SetParameters' ICE branch (0x827F42F4, 0x827F4534): only what is far brighter than white glows, but strongly.
+                q.bloom.threshold = .5f * look.bloom_threshold.value_or(1.4f); // (the ICE block's own 1.4 and 0.5: 0x827A73C8)
+                q.bloom.saturation = 1.f;
+                q.bloom.fine = q.bloom.medium = q.bloom.wide = 4.f * look.bloom_intensity.value_or(.5f);
                 if (!q.meter) { // measured as drawn, the player's own exposure setting included: never brighter than play
                     q.meter = true;
                     scene_exposure = adapted(scene_exposure, dt);
