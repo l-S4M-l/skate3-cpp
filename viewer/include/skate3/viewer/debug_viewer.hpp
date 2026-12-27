@@ -473,6 +473,7 @@ public:
         // (+0x94 threshold, +0x98 intensity; ICE defaults 1.4 / 0.5) where the take's bloom channel is on.
         bool fisheye = false;
         std::optional<float> bloom_threshold, bloom_intensity;
+        bool scene = false;                       // RenderMan+0x34784, which every scene sets: the world casts no shadow on its figures (0x827F8368)
         std::optional<std::array<float, 3>> blur; // what is out of the scene camera's focus: from where it blurs, from where wholly (m), how much (f_maxCoC)
     };
     void set_replay_look(std::optional<ReplayLook>);

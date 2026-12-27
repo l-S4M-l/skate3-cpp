@@ -3030,7 +3030,7 @@ struct DebugViewer::Impl {
         capture.window = options.screenshot_window && pending_screenshot && !pending_capture; // the portrait pass needs the internal image
         // Static world-shadow map (research/SHADOWS.md 8): 827F82F8 runs its block while 827FFFB0 left S+0 = 0, which outside
         // Create-A-Skater (RenderMan+0x20 null) means the world is not a skate.Park (S+0 = RenderMan+0x34786); the casters are drawn
-        // while the location's use_world_onto_object_shadow is set (and RenderMan+0x34784 is clear: never set in the port). HOST: the
+        // while the location's use_world_onto_object_shadow is set (and RenderMan+0x34784 is clear: ReplayLook::scene). HOST: the
         // K key / --no-dynamic-shadows also turns it off. Same camera as the cascades.
         params.world_shadow = {};
         if (retail_shadows && options.dynamic_shadows) {
@@ -3113,6 +3113,7 @@ struct DebugViewer::Impl {
                 q.park_postfx.visualfx[2] = {-1.f / std::max(full - from, .001f), from, 0.f, 0.f};
                 q.park_postfx.visualfx[15] = {amount, 0.f, 0.f, 0.f};
             }
+            if (look.scene) q.world_shadow.draw = false;
             if (look.green_screen) {
                 // RenderMan +0x347AC: the set loses bloom ((set & ~0x17) | 2, 0x827F5038); SetParameters takes its default branch (the
                 // keyed colours unused, sub_827E0E68 false); the draw predicate 0x827F9D40 skips every non-skater entity; 0x827FE8D8 fills

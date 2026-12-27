@@ -221,7 +221,7 @@ Shader facts from the private shader-math bundle. Labels as above.
 | `827F82F8` 827F92CC..827F9470 | inside the shadow pass, after the cascades and their blur, **only while S+0 != 1**: viewport and scissor 512 x 512, z 0..1; `827E8C48`(+36, 0); XBox2GraphicsMan::Clear **mode 0** = the device's default clear `82A7BDE8` (depth 1.0, stencil 0; the depth of world height S+240 computed just before goes to f1, which mode 0 ignores); camera 10 = identity view + WorldShadowView's matrix; **WorldShadowView vt+16 while RenderMan+0x34784 == 0 and RenderMan+0xA0's render_locations layout byte +1 is set**; the transposed rows 0..2 of the matrix -> the shadow manager's +24 (**WorldShadow_MatRow[0..2]**); Resolve(depth) | R |
 | `827FFFB0` 82800014..82800098 | S+0 = 0 with the RenderMan+0x20 override (CAS / trick guide only, section 2 correction); else **S+0 = IsSkatePark** (RenderMan+0x34786): every park world (riding and the editor) skips the world-shadow block, the open world (state 55 included) runs it | R |
 | render_locations `use_world_onto_object_shadow` 0xAA2F34032ACF5BFF | set in every gameplay location and park, clear in cas / cas_photo / trick_guide (db.big). That 827F82F8's layout byte +1 is this bool is I: TU3's layout holds two bools (use_world_sh_probes, then this one); the partial-symbol type (another build) lists four | I |
-| RenderMan+0x34784 | read by 827F82F8, 827FFFB0, 827FC4D0, 827F4D28, UpdateLODs...; writer not traced (I: the NIS flag; never set in the port) | I |
+| RenderMan+0x34784 | read by 827F82F8, 827FFFB0, 827FC4D0, 827F4D28, UpdateLODs, 828012D0, 82801990; set by every scene: `Scene::Init` 8282B08C, cleared by `Scene::Purge` 8282B500 (`ReplayLook::scene`) | R |
 | readers | `shadowWorld` + WorldShadow_MatRow: the character programs (cac_*, cacstamp_*, character_skin, defaultcharacter*, defaulthair*), the DMOs' `dynamicobject_defaultPS` / `_ghostPS` / `alphatestdynamicobject_defaultPS`, the living world (defaultlivingworld, livingworld_stamp, crowdimposter) and vehicles; **no static-world (environment) program reads it** (the world has its lightmap) | R (bundle bindings) |
 | receiver (dynamicobject_defaultPS 46..67) | 4 taps at +-0.5 texel around (Row0 . p, Row1 . p) * (0.5, -0.5) + 0.5, lit where stored >= Row2 . p, **no bias** | R |
 
@@ -300,7 +300,7 @@ shader. The update rate is every frame (fit in the game tick, Sort / pass in the
   INFERRED; the ground-shadow agreement above supports it.
 - Park worlds: TU3's stale map / rows across a world change (827F80D0 caller 8278E960 not traced). The CSM's
   park set (csm_park_edit, S+0 = 1, the second cascade loop): ported in round 12, section 9.
-- RenderMan+0x34784's writer; the render_locations layout offset (I above); living-world / vehicle programs are
+- (RenderMan+0x34784's writer: settled, section 8.) The render_locations layout offset (I above); living-world / vehicle programs are
   not generated in the port, so they do not read the map yet.
 
 ## 9. Park worlds: csm_park_edit, the far exponential set (2026-11-07, Claude, round 12)

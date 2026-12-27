@@ -422,6 +422,7 @@ inline render::FreeFlyCamera nis_camera(const assets::trick_guide::CameraPose& s
 inline DebugViewer::ReplayLook nis_look(const assets::trick_guide::CameraTrack& track, double param) {
     static const bool no_lens = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_NO_LENS") == 0 && e; std::free(e); return on; }(); // test aid (A / B)
     DebugViewer::ReplayLook look;
+    look.scene = true;
     look.fisheye = !no_lens;
     const auto keyed = [&](const std::optional<assets::trick_guide::CameraTrack::PostChannel>& channel, std::size_t override_flag) {
         if (!channel) return std::vector<float>{};

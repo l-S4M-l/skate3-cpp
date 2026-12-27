@@ -547,8 +547,11 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   * CLIPPING_NEAR, the near plane, 0.05 to 0.66 m, always applied (CLIPPING_FAR never is);
   * the hand shake (`UpdateShake` 828F2410, REPLAY_EDITOR.md 4): 26 scenes, the pros' intros mostly type 6, celebrations 2 and 13.
   A key's TANGENT_* scales its slope (0: the move eases in and out there); an element whose description names no CUBIC_* runs straight from key to key.
-  Port: `trick_guide::evaluate`, `nis_camera` in viewer/examples/replay_host.hpp (Party Play's intros too). Not ported: the light's direction (channel 29,
-  14 scenes).
+  Port: `trick_guide::evaluate`, `nis_camera` in viewer/examples/replay_host.hpp (Party Play's intros too).
+* The light (RECOVERED): while a scene lasts (RenderMan +0x34784) the world casts no shadow on its figures (827F8368; port: `ReplayLook::scene`). Not
+  ported, all small: the take's own sun (channel 29: X / 90 - 1, Y / 180, Z / 90 - 1, in 14 scenes, 40 to 75 degrees off the world's; 828012D0 lights the
+  figures with it), the shadow cascades framed by the take (channel 24, 27 scenes: 827FFFB0 takes 1, 4 and 16 x its scale and its own centre), the
+  figures' and props' `nis` programs (RenderMan +0x34788, also in a replay).
 * The focus (RECOVERED: channel 3, `ICEUserChannelRawFocus::UpdateFrameEnd` 826765C0 -> CameraPresentation +4076 .. +4088, which `Scene::Init` puts in charge ->
   `PostFX::SetParameters` 827F4220): 142 takes blur what lies beyond it. With m the middle of NEAR_FOCUS and FAR_FOCUS (RAWFOCUS_RELATIVE: the distance to what the
   camera looks at) and d their distance the blur begins at m / 2 + d metres and is full 2 x BLUR_FALLOFF further on; f_maxCoC = 15 x BLUR_INTENSITY. Nearly
