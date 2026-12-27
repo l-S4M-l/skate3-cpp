@@ -539,6 +539,16 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   replay / film scenes bloom to white in TU3, the port fades them to black too.
 * Letterbox (RECOVERED): bar height = 0.125 x the take's LETTERBOX element (`ICEUserChannelLetterBox` 0x82677BA8), and NO
   take of ice_000.bin keys it (scan of every take), so no scene has bars; `FrontEndState_NIS` loads no movie.
+* The camera (RECOVERED: `ICE::RegisterElements` 82903840, `ICETake::GetSlope` 828F0990; the takes of the story's 201 scenes counted 2026-12-27). Besides
+  eye, look and lens a take has, each channel with its own keys:
+  * DUTCH, the tilt: other than 0 in some 125 takes, nearly every challenge intro (photo_indu_01 ends at -17.8 degrees);
+  * LENS_LENGTH_AUX, which IS the lens while the interval's LENS_OVERRIDE is on (`ICEUserChannelLens::UpdateFrameEnd` 82676D48): 27 takes, the zooms of the
+    pros' intros and of the celebrations (07_ProChallenge_Dyrdek goes from 51 to 106 mm; its LENS_LENGTH says 24 throughout);
+  * CLIPPING_NEAR, the near plane, 0.05 to 0.66 m, always applied (CLIPPING_FAR never is);
+  * the hand shake (`UpdateShake` 828F2410, REPLAY_EDITOR.md 4): 26 scenes, the pros' intros mostly type 6, celebrations 2 and 13.
+  A key's TANGENT_* scales its slope (0: the move eases in and out there); an element whose description names no CUBIC_* runs straight from key to key.
+  Port: `trick_guide::evaluate`, `nis_camera` in viewer/examples/replay_host.hpp (Party Play's intros too). Not ported: the focus (142 takes blur what is
+  out of it), the light's direction (channel 29, 14 scenes).
 
 ## 21. The story's presentations keep their order across teleports (2026-11-14 late)
 

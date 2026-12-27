@@ -43,8 +43,12 @@ std::string anim_entry(std::string_view anim);
 struct CameraTrack {
     double length = 0.0;                                            // pTakeData->Length as authored (seconds)
     replay::Channel<replay::CameraKey, replay::CameraSelectors> camera; // channel 0: EYE / LOOK / DUTCH / LENS; SPACE / AVATAR selectors
-    bool cubic = true;                                              // CUBIC_EYE / CUBIC_LOOK on every interval, TANGENT_* 1 (checked)
+    bool cubic = true;                                              // CUBIC_EYE / CUBIC_LOOK on every interval (checked)
     std::optional<replay::Channel<replay::TimeKey>> time;          // channel 5 TIME_SCALE (percent); none: 100
+    // ==== cutscenes ==== channel 1 (ICEUserChannelLens::UpdateFrameEnd 0x82676D48: LENS_LENGTH_AUX instead of LENS_LENGTH while the
+    // interval's LENS_OVERRIDE is on; the near plane always) and channel 4 (the hand shake: type, strength, speed; UpdateShake 0x828F2410)
+    std::optional<replay::Channel<replay::LensKey, replay::OverrideSelector>> lens;
+    std::optional<replay::Channel<replay::ShakeKey>> shake;
     std::optional<double> loop_param;                               // channel 34: the FREEZE_CMD 9 (TrickGuideLoop) boundary
     // Channel 7 (ICEUserChannelOverlays::UpdateFrameBegin 0x82675B68): per interval its start parameter (0..1) and element 109, the
     // eSk8HUDNISState id posted to the FE (cMsgNISFEEvent 0x4EB59F71) when it changes (ids below 49): 0 Clear, 2 SpotFound_BottomLeft ...
@@ -102,6 +106,8 @@ struct CameraPose {
     std::array<float, 3> eye{}, look{}; // skate world space
     float dutch = 0.f;                   // turns (ICE DUTCH)
     float lens = 24.f;                   // mm
+    float near_plane = 0.05f;            // m (CLIPPING_NEAR)
+    replay::ShakeKey shake{};            // the hand shake: not in eye / look yet (viewer/examples/replay_host.hpp nis_camera)
     float fov_y_radians() const;         // 2 atan(15.960001 / lens) (ICELITEUserChannelLens 0x82684C68; I: ICE the same)
 };
 // ICECameraMover::UpdateTransformationMatrix / TransformToWorld (0x828F36B0) at take parameter `param` (0..1).

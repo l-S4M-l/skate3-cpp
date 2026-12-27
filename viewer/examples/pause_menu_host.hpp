@@ -1097,7 +1097,7 @@ public:
         const auto av=replay_rec_.avatars(s);
         const auto pose=replay_screen_->camera_pose(av);
         const auto eye=replay_screen_->resolve_collision(pose,av);
-        const auto c=replay_camera(pose,eye,take,replay_screen_->shake_takes);
+        const auto c=replay_camera(pose,eye,take.shake.value(take.param),take.param*take.length,replay_screen_->shake_takes);
         viewer.set_gameplay_camera(c);
         viewer.set_replay_stream_focus(std::array<Vec3,2>{c.position,s.hips}); // the world's detail around the camera and the recorded skater
         { // ==== replay-camera-menu ==== the editor's look: the ICELITE user channels' UpdateFrameEnd at the playhead (a value counts only
@@ -1122,7 +1122,7 @@ public:
                 <<" popup "<<(replay_popup_&&replay_popup_->is_open())<<" help "<<(replay_help_&&replay_help_->is_open())<<" edit "<<replay_screen_->camera_edit_active()
                 <<" eye "<<c.position.x<<','<<c.position.y<<','<<c.position.z<<" yaw "<<c.yaw<<" pitch "<<c.pitch<<" roll "<<c.roll<<" fov "<<c.fov_y
                 <<" hips "<<s.hips.x<<','<<s.hips.y<<','<<s.hips.z;
-            const auto still=replay_camera(pose,eye,take,{}); // the same frame without the clip's shake
+            const auto still=replay_camera(pose,eye,{},0.,{}); // the same frame without the clip's shake
             const Vec3 fa=c.forward(),fb=still.forward();
             std::cout<<" shake_deg "<<std::acos(std::clamp(fa.x*fb.x+fa.y*fb.y+fa.z*fb.z,-1.f,1.f))*57.29578f
                 <<" shake_m "<<std::sqrt((c.position.x-still.position.x)*(c.position.x-still.position.x)+(c.position.y-still.position.y)*(c.position.y-still.position.y)

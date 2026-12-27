@@ -12,6 +12,7 @@
 // shown extra actor's joint poses, packed (a quaternion of int16s, the translation and scale: ReplayActorPose), and the
 // actor look slots (colours, fade), and the editor draws them back over the held world (record_actors / apply_actors).
 #include "skate3/assets/replay_editor.hpp"
+#include "skate3/assets/trick_guide.hpp"
 #include "skate3/render/camera.hpp"
 #include "skate3/render/snapshot.hpp"
 #include "skate3/viewer/debug_viewer.hpp"
@@ -345,9 +346,9 @@ private:
     double offset_ = 0.0; // recording clock - game presentation time (grows at each reset, see capture)
 };
 
-// The ICE camera of the editor for one rendered frame: the take's eye / look / lens, the shake of the clip, as the
-// FreeFlyCamera the renderer draws (User_ICELITECamera::SetCameraMatrix 0x82682170 -> CameraPresentation::SetICEMatrix).
-inline render::FreeFlyCamera replay_camera(const replay::CameraPose& pose, replay::V3 eye_ice, const replay::Take& take,
+// The ICE camera of the editor for one rendered frame: the take's eye / look / lens, the shake of the clip `seconds` into the take, as
+// the FreeFlyCamera the renderer draws (User_ICELITECamera::SetCameraMatrix 0x82682170 -> CameraPresentation::SetICEMatrix).
+inline render::FreeFlyCamera replay_camera(const replay::CameraPose& pose, replay::V3 eye_ice, const replay::ShakeKey& sh, double seconds,
                                            const std::vector<replay::ShakeTake>& shakes) {
     using namespace replay_math;
     const float fov_deg = replay::lens_fov_degrees(pose.lens);
@@ -365,32 +366,34 @@ inline render::FreeFlyCamera replay_camera(const replay::CameraPose& pose, repla
         side = unit(cross3(fwd, u2));
         up = u2;
     }
-    // UpdateShake 0x82C8AF50: the clip's recorded shake take (type 1..13), frames at 30 per second of take time x frequency,
-    // scaled by amplitude * sin(fov / 2) / sin(30 deg), applied in camera axes (ICE x forward, y side, z up).
-    const auto sh = take.shake.value(take.param);
+    // UpdateShake 0x82C8AF50 (a scene's, 0x828F2410, is the same): the recorded shake take (type 1..13), 30 frames per second of take time x
+    // frequency, scaled by amplitude * sin(fov / 2) / sin(30 deg). The rotations of the two frames are made whole one by one (W from the
+    // length, not from its square: sic) and blended; the position is the first frame's. QUAT_X turns the view up / down, _Y sideways, _Z rolls.
     const int type = static_cast<int>(sh.type);
     if (type > 0 && type < static_cast<int>(shakes.size()) && !shakes[static_cast<std::size_t>(type)].frames.empty() && sh.amplitude > 0.f) {
         const auto& frames = shakes[static_cast<std::size_t>(type)].frames;
-        const double x = take.param * take.length * sh.frequency * 30.0;
-        const auto idx = static_cast<long long>(std::floor(x));
-        const float frac = static_cast<float>(x - static_cast<double>(idx));
+        const double at = seconds * sh.frequency * 30.0;
+        const auto idx = static_cast<long long>(std::floor(at));
+        const float frac = static_cast<float>(at - static_cast<double>(idx));
         const auto n = static_cast<long long>(frames.size());
         const auto& f0 = frames[static_cast<std::size_t>(((idx % n) + n) % n)];
         const auto& f1 = frames[static_cast<std::size_t>((((idx + 1) % n) + n) % n)];
-        std::array<float, 6> v{};
-        for (std::size_t k = 0; k < 6; ++k) v[k] = f0[k] + (f1[k] - f0[k]) * frac;
         const float scale = sh.amplitude * std::sin(fov_deg * 0.5f * 0.017453292f) / 0.5f;
-        const float qx = v[0] * scale, qy = v[1] * scale, qz = v[2] * scale, qw = std::sqrt(std::max(0.f, 1.f - qx * qx - qy * qy - qz * qz));
-        // rotated local axes (ICE camera frame): columns of R(q)
-        const auto rot = [&](float lx, float ly, float lz) {
-            const float rx = (1 - 2 * (qy * qy + qz * qz)) * lx + (2 * (qx * qy - qz * qw)) * ly + (2 * (qx * qz + qy * qw)) * lz;
-            const float ry = (2 * (qx * qy + qz * qw)) * lx + (1 - 2 * (qx * qx + qz * qz)) * ly + (2 * (qy * qz - qx * qw)) * lz;
-            const float rz = (2 * (qx * qz - qy * qw)) * lx + (2 * (qy * qz + qx * qw)) * ly + (1 - 2 * (qx * qx + qy * qy)) * lz;
-            return Vec3{fwd.x * rx + side.x * ry + up.x * rz, fwd.y * rx + side.y * ry + up.y * rz, fwd.z * rx + side.z * ry + up.z * rz};
+        float x = 0.f, y = 0.f, z = 0.f, w = 0.f;
+        const auto add = [&](const std::array<float, 6>& f, float weight) {
+            const float qx = f[0] * scale, qy = -f[1] * scale, qz = f[2] * scale;
+            x += qx * weight; y += qy * weight; z += qz * weight;
+            w += std::sqrt(std::max(0.f, 1.f - std::sqrt(qx * qx + qy * qy + qz * qz))) * weight;
         };
-        const Vec3 nf = rot(1.f, 0.f, 0.f), nu = rot(0.f, 0.f, 1.f);
-        const float tx = v[3] * scale, ty = v[4] * scale, tz = v[5] * scale;
-        eye = {eye.x + fwd.x * tx + side.x * ty + up.x * tz, eye.y + fwd.y * tx + side.y * ty + up.y * tz, eye.z + fwd.z * tx + side.z * ty + up.z * tz};
+        add(f0, 1.f - frac);
+        add(f1, frac);
+        const auto along = [&](float ahead, float left, float above) {
+            return Vec3{fwd.x * ahead - side.x * left + up.x * above, fwd.y * ahead - side.y * left + up.y * above, fwd.z * ahead - side.z * left + up.z * above};
+        };
+        const Vec3 nf = along(1 - 2 * (x * x + y * y), 2 * (x * z + w * y), 2 * (y * z - w * x));
+        const Vec3 nu = along(2 * (y * z + w * x), 2 * (x * y - w * z), 1 - 2 * (x * x + z * z));
+        const Vec3 moved = along(-f0[5] * scale, -f0[3] * scale, f0[4] * scale);
+        eye = {eye.x + moved.x, eye.y + moved.y, eye.z + moved.z};
         fwd = unit(nf);
         up = unit(nu);
     }
@@ -404,6 +407,13 @@ inline render::FreeFlyCamera replay_camera(const replay::CameraPose& pose, repla
     if (std::abs(cam.roll) < 1e-6f) cam.roll = 0.f;
     cam.fov_y = fov_deg * 0.017453292f;
     cam.near_plane = 0.1f; // CLIPPING_NEAR 0.1 (UpdateCameraZoom 0x82C80B48)
+    return cam;
+}
+// ==== cutscenes ==== The camera of a scene `seconds` into its take: the take's view with its tilt, its hand shake and its near plane.
+inline render::FreeFlyCamera nis_camera(const assets::trick_guide::CameraPose& shot, double seconds, const std::vector<replay::ShakeTake>& shakes) {
+    const auto eye = replay::ice_from_skate(shot.eye[0], shot.eye[1], shot.eye[2]);
+    auto cam = replay_camera({eye, replay::ice_from_skate(shot.look[0], shot.look[1], shot.look[2]), shot.dutch, std::clamp(shot.lens, 10.f, 500.f)}, eye, shot.shake, seconds, shakes);
+    cam.near_plane = shot.near_plane;
     return cam;
 }
 

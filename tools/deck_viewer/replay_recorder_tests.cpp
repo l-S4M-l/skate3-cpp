@@ -168,6 +168,24 @@ int main() {
         }
     }
 
+    // ==== cutscenes ==== The hand shake (UpdateShake 82C8AF50): QUAT_X turns the view down, QUAT_Y to the right, QUAT_Z leans it to the right,
+    // POS_X / _Y / _Z move the camera right, up and back. Looking along +z, right is -x.
+    {
+        namespace replay = skate3::assets::replay;
+        const auto shaken = [](std::array<float, 6> frame) {
+            const std::vector<replay::ShakeTake> takes{replay::ShakeTake{}, replay::ShakeTake{{frame, frame}}};
+            return skate3::viewer::host::replay_camera({{}, replay::ice_from_skate(0.f, 0.f, 10.f), 0.f, 24.f}, {}, {1.f, 1.f, 1.f}, 0.01, takes);
+        };
+        const auto still = shaken({});
+        const auto down = shaken({.02f, 0.f, 0.f, 0.f, 0.f, 0.f}), aside = shaken({0.f, .02f, 0.f, 0.f, 0.f, 0.f}), rolled = shaken({0.f, 0.f, .02f, 0.f, 0.f, 0.f});
+        const auto moved = shaken({0.f, 0.f, 0.f, .1f, .2f, .3f});
+        const auto none = [](float v) { return std::fabs(v) < 1e-6f; };
+        check(none(still.yaw) && none(still.pitch) && none(still.roll) && none(still.position.x), "no shake: straight ahead");
+        check(down.pitch < -.01f && none(down.yaw) && none(down.roll), "QUAT_X: down");
+        check(aside.yaw < -.01f && none(aside.pitch) && none(aside.roll), "QUAT_Y: to the right");
+        check(rolled.roll > .01f && none(rolled.yaw) && none(rolled.pitch), "QUAT_Z: leaning to the right");
+        check(moved.position.x < 0.f && moved.position.y > 0.f && moved.position.z < 0.f && std::fabs(moved.position.y + 2.f * moved.position.x) < 1e-5f, "POS: right, up and back");
+    }
     if (failures) { std::printf("replay_recorder_tests: %d failure(s)\n", failures); return EXIT_FAILURE; }
     std::printf("replay_recorder_tests: all passed\n");
     return EXIT_SUCCESS;

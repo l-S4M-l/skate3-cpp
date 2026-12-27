@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
         if (tracks[19].loop_param || tracks[19].time) fail("track 19 (ambient) has no loop and no TIME_SCALE");
         if (!tracks[18].loop_param || !near(*tracks[18].loop_param, 65031.0 / 65535.0, 1e-9)) fail("track 18 TrickGuideLoop boundary");
         for (std::size_t i = 0; i < tracks.size(); ++i)
-            if (!tracks[i].cubic) fail("track " + std::to_string(i) + ": not all cubic / tangent 1");
+            if (!tracks[i].cubic) fail("track " + std::to_string(i) + ": not all cubic");
     }
 
     // a replay's take (SPACE 3 the scene's frame, SPACE 2 around the skater): photo_anywhere_located stands 1 m over its place, whatever
@@ -81,6 +81,23 @@ int main(int argc, char** argv) {
             const auto replay = trick_guide::evaluate(generic[0], 0.5, around);
             if (!near(replay.eye[0], 10., 0.01) || !near(replay.eye[1], 21.47, 0.01) || !near(replay.eye[2], 30., 0.01)) fail("generic replay: eye " + std::to_string(replay.eye[1]));
             if (!near(replay.look[0], 1., 0.01) || !near(replay.look[1], 2. - 0.921 + 0.777, 0.01) || !near(replay.look[2], 3., 0.01)) fail("generic replay: look " + std::to_string(replay.look[1]));
+        }
+    }
+    // a scene's camera: a pro's intro zooms by LENS_LENGTH_AUX, eased at both ends (TANGENT_LENS 0), with a hand shake and a near plane of its
+    // own; a photo's intro ends with the camera tilted
+    {
+        const auto pro = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("07_ProChallenge_Dyrdek"));
+        const auto photo = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("photo_indu_01"));
+        if (pro.empty() || !pro[0].lens || pro[0].lens->count() != 5 || photo.empty()) fail("no intro takes");
+        else {
+            const auto& zoom = *pro[0].lens;
+            const auto at = [&](double part) { return trick_guide::evaluate(pro[0], zoom.start(1) + part * (zoom.end(1) - zoom.start(1)), {}); };
+            const auto wide = at(-1.);
+            if (!near(wide.lens, 50.871, 1e-3) || !near(at(.25).lens, 50.871 + .15625 * 54.7016, 1e-2) || !near(at(1.5).lens, 105.5726, 1e-3)) fail("a pro's intro: its zoom");
+            if (!near(wide.near_plane, .1964, 1e-4) || wide.shake.type != 6.f || !near(wide.shake.amplitude, 44. / 127., 1e-6) || !near(wide.shake.frequency, 58. / 127., 1e-6))
+                fail("a pro's intro: near plane and shake");
+            const auto last = trick_guide::evaluate(photo[0], 1., {});
+            if (!near(last.dutch * 360., -17.8, .05) || !near(last.near_plane, .1476, 1e-4) || !near(last.lens, 35.5161, 1e-3) || last.shake.type != 0.f) fail("a photo's intro: its tilt");
         }
     }
     // the flashes of a photo: those the picker offers, and the ones that leave a copy of the skater standing (a "sequence" photo's)

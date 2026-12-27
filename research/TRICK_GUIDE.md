@@ -50,7 +50,8 @@ the OnEnter default), 3 trickguide_airs (grabs, flips in the air), 18 jump, 19 a
 - Channel 0 camera: EYE_X/Y/Z, LOOK_X/Y/Z (f32), DUTCH (10 bits, +-0.25), TANGENT_EYE / LOOK (6 bits, 0..8), LENS_LENGTH (9 bits,
   10..500, default 24); per interval CUBIC_EYE / LOOK, SPACE_EYE / LOOK (3 bits), AVATAR_EYE / LOOK / ORBIT (5 bits), AVOID_*,
   PLAYER_SPACE_*. Every ViewScene key has tangent 1 and every interval cubic. Evaluation `828F0BB0` / `828F0990` GetSlope =
-  ICELITE's (Hermite, non-uniform Catmull-Rom across shared keys): the port reuses `replay::Channel`.
+  ICELITE's (Hermite, non-uniform Catmull-Rom across shared keys): the port reuses `replay::Channel`. What the takes of the story's scenes have
+  beyond this (a second lens, the near plane, a hand shake, edits, colours): CAREER_STORY.md 20.
 - `828F36B0` ICECameraMover::TransformToWorld: space 0 the avatar's frame, **1 world**, **2 the avatar's position + offset**
   (no rotation), 3 the scene frame. Avatars (`82673560` GetAvatarPosition, `82672EF8` GetAvatarOrientation, names `83043F3C`):
   value v > 0 -> index v - 1: 0 CenterOfBoard, 1 ReplayCamera, 2 ReplayLookat, 3 PlayerHips, **4 TrickbookPlayerAtZeroY** (scene

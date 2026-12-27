@@ -104,9 +104,11 @@ Selectors per interval (86 SPACE_EYE, 87 SPACE_LOOK, 88 / 89 / 90 AVATAR_EYE / L
   Overwrite rules `CheckCameraOverwrite` 0x82614148 (`ID_REPLAY_EDITOR_REPLACE_CAMERA_DESC` popup, `ClearSoftMarkers` + reset).
 - Shake (channel 4; `UpdateShake` 0x82C8AF50): Off / Low = Jog (type 3) 0.35 / 0.35 / Medium = Jog 1 / 1 / High = RunFast (4) 1 / 1
   (0x8250A6E8). Recorded takes from `scene.big` `data/scene/ICELite.bin` context 1000 "Shake": frame = floor(t x freq x 30) mod N,
-  lerp, scaled by amplitude x sin(fov / 2) / sin(30 deg), applied in camera axes. Read at run time from the game's
-  `big/scene.big` by `replay::load_shake_takes` (13 takes, 1634 frames: the same as the Python cross-check
-  `tools/replay/export_shake.py`) (I: group k = shake type k; matched by names / magnitudes only).
+  scaled by amplitude x sin(fov / 2) / sin(30 deg), applied in camera axes: QUAT_X turns the view down, QUAT_Y to the right, QUAT_Z leans it to
+  the right, POS_X / _Y / _Z move the camera right, up and back. Each of the two frames' rotations is made whole on its own (W = sqrt(1 - |v|), sic)
+  and blended; the position is the first frame's. (R 2026-12-27, the same in the cutscenes' `828F2410`; the port had pitch, yaw and roll exchanged
+  until then.) Read at run time from the game's `big/scene.big` by `replay::load_shake_takes` (13 takes, 1634 frames: the same as the Python
+  cross-check `tools/replay/export_shake.py`) (I: group k = shake type k).
 - Collision (User_ICELITEWorldManager `ResolveAgainstStaticObjects` 0x82683680, only while byte_83037414 is set and AVOID_STATIC):
   40 m from the hips (kICELITEMaxCameraDistance 0x821EB794), then `HandleCollision` 0x82682D80: nothing when the camera did not
   move (|move|^2 <= FLT_EPSILON); two fat-line tests of thickness 0.1 x 1.3 = 0.13: (a) the previous post-collision position ->

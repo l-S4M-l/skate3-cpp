@@ -16356,9 +16356,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== Party Play ==== the intro NIS's ICE camera (party_play_host.hpp nis_camera: ICECameraMover, hard cuts between its
                 // intervals, held through the BLACK_FADE out), as the trick guide plays its takes; no motion blur across the cuts.
                 // The DUTCH channel rolls it (ICECameraMover::CreateWorldCameraMatrix 0x828F3450: SinCos of the 16-bit turn turns the side
-                // and up rows about the forward one, as the replay's ICELITE matrix does; replay_host.hpp's roll = dutch x 2 pi).
+                // and up rows about the forward one). No spot intro has a hand shake.
                 if(party&&party->running())if(const auto shot=party->nis_camera()){
-                    FreeFlyCamera nc=cam;nc.position={shot->eye[0],shot->eye[1],shot->eye[2]};nc.look_at({shot->look[0],shot->look[1],shot->look[2]});nc.roll=shot->dutch*6.2831853f;nc.fov_y=shot->fov_y_radians();
+                    const auto nc=viewer::host::nis_camera(*shot,0.,{});
                     {static float logged=0.f;if(std::fabs(shot->dutch)>logged+.005f){logged=std::fabs(shot->dutch);std::cout<<"PARTY_PLAY NIS dutch "<<shot->dutch*360.f<<" deg at frame "<<viewer.presented_frames()<<'\n';}}
                     viewer.set_gameplay_camera(nc);viewer.set_gameplay_camera_previous(nc);frame_camera=nc;
                     // the take's grade (ICE contrast / saturate / tint: the spot intros' blue, grey "night vision" shots), its bloom (the
@@ -16429,7 +16429,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const float c=std::cos(photo_turn[1]),s=std::sin(photo_turn[1]),ahead=(flat*c+dy*s)/flat;
                             const float x=dx*ahead,z=dz*ahead,cu=std::cos(photo_turn[0]),su=std::sin(photo_turn[0]);
                             shot.look={shot.eye[0]+x*cu+z*su,shot.eye[1]+dy*c-flat*s,shot.eye[2]-x*su+z*cu};}}
-                    FreeFlyCamera nc=cam;nc.position={shot.eye[0],shot.eye[1],shot.eye[2]};nc.look_at({shot.look[0],shot.look[1],shot.look[2]});nc.roll=0.f;nc.fov_y=std::clamp(shot.fov_y_radians()+photo_lens,0.05f,2.2f);
+                    static const auto shakes=assets::replay::load_shake_takes(*options.game_big_dir/"scene.big");
+                    auto nc=viewer::host::nis_camera(shot,story_nis->time,shakes);nc.fov_y=std::clamp(nc.fov_y+photo_lens,0.05f,2.2f);
                     viewer.set_gameplay_camera(nc);viewer.set_gameplay_camera_previous(nc);frame_camera=nc;nis_focus=shot.eye;
                     // ==== career story ==== a sequence photo's flash (PhotoShot_FixedFrame, FireEvent 8267F168): only with the skater in the
                     // picture (HOST: a metre around his hips), and a copy of him and his board stays where he is (UpdateFrameEnd 8267EDF8)

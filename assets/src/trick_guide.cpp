@@ -47,11 +47,11 @@ constexpr Element kElements[148] = {
     {28,1,1,1},{29,1,1,1},{30,1,1,2},{30,1,1,32},{31,1,1,2},{31,1,1,32},{32,1,1,2},{32,1,1,32},{32,1,1,8},{33,1,1,2},{33,1,1,32},{34,1,1,4},
     {34,1,1,16},{35,1,3,16},{35,1,1,6},{35,1,1,1}};
 // The elements read here (RegisterElements: tag, default, min, max).
-enum : int { EYE_X = 0, LOOK_X = 3, DUTCH = 6, TANGENT_EYE = 7, TANGENT_LOOK = 8, LENS_LENGTH = 9, TIME_SCALE = 25, CUBIC_EYE = 87,
-             CUBIC_LOOK = 88, SPACE_EYE = 89, SPACE_LOOK = 90, AVATAR_EYE = 91, AVATAR_LOOK = 92, AVATAR_ORBIT = 93, AVOID_STATIC = 95,
-             OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143, FREEZE_FRAMES = 144 };
+enum : int { EYE_X = 0, LOOK_X = 3, DUTCH = 6, TANGENT_EYE = 7, TANGENT_LOOK = 8, LENS_LENGTH = 9, LENS_LENGTH_AUX = 10, TANGENT_LENS = 12,
+             CLIPPING_NEAR = 14, SHAKE_AMPLITUDE = 23, SHAKE_FREQUENCY = 24, TIME_SCALE = 25, CUBIC_EYE = 87, CUBIC_LOOK = 88, SPACE_EYE = 89,
+             SPACE_LOOK = 90, AVATAR_EYE = 91, AVATAR_LOOK = 92, AVATAR_ORBIT = 93, AVOID_STATIC = 95, LENS_OVERRIDE = 101, SHAKE_TYPE = 107, OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143, FREEZE_FRAMES = 144 };
 constexpr int kChannels = 37, kHeader = 20 + 4 * kChannels; // ICETakeData: Next, Prev, Group, f32 Length, Allocated, 37 x {u16, u16}
-constexpr int kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34;
+constexpr int kLensChannel = 1, kShakeChannel = 4, kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34;
 constexpr unsigned kTrickGuideLoop = 9; // FREEZE_CMD token 9 (0x83025C20 + 36 -> "TrickGuideLoop")
 
 // ICEElementDesc::Init 0x82C8E860 (float32 maths) / GetValue 0x82C8EA70 for a data type 3 element.
@@ -287,7 +287,7 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
         if (o + 4 > d.size()) throw std::runtime_error("truncated");
         return d[o] | d[o + 1] << 8 | d[o + 2] << 16 | static_cast<std::uint32_t>(d[o + 3]) << 24;
     };
-    const Quantised dutch(0.f, -.25f, .25f, 10), tangent(1.f, 0.f, 8.f, 6), lens(24.f, 10.f, 500.f, 9);
+    const Quantised dutch(0.f, -.25f, .25f, 10), tangent(1.f, 0.f, 8.f, 6), lens(24.f, 10.f, 500.f, 9), near_clip(.05f, .05f, 100.f, 12), unit(0.f, 0.f, 1.f, 7);
     try {
         // ICEManager::LoadCameraSet 0x828F51E8 (little endian on disc: PlatEndianSwap 0x828EDD80): u32 0x80000000, u32 size, then
         // context sets {u32 context, u32 size, groups {u32, u32 size, u32 scene hash, u32 takes, ICETakeData...}}
@@ -314,7 +314,8 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             key.look = {r.f32(LOOK_X, i), r.f32(LOOK_X + 1, i), r.f32(LOOK_X + 2, i)};
                             key.dutch = dutch(r.raw(DUTCH, i));
                             key.lens = lens(r.raw(LENS_LENGTH, i));
-                            if (tangent(r.raw(TANGENT_EYE, i)) != 1.f || tangent(r.raw(TANGENT_LOOK, i)) != 1.f) track.cubic = false;
+                            key.tangent_eye = tangent(r.raw(TANGENT_EYE, i));
+                            key.tangent_look = tangent(r.raw(TANGENT_LOOK, i));
                         }
                         r.intervals(0, cam);
                         for (std::size_t i = 0; i < cam.intervals.size(); ++i) {
@@ -333,6 +334,22 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             for (std::size_t i = 0; i < r.nk[kTimeChannel]; ++i) time.keys[i].scale = static_cast<float>(r.raw(TIME_SCALE, i));
                             r.intervals(kTimeChannel, time);
                             track.time = std::move(time);
+                        }
+                        if (r.nk[kLensChannel] > 1) {
+                            auto& c = track.lens.emplace();
+                            c.keys.resize(r.nk[kLensChannel]);
+                            for (std::size_t i = 0; i < c.keys.size(); ++i)
+                                c.keys[i] = {lens(r.raw(LENS_LENGTH_AUX, i)), near_clip(r.raw(CLIPPING_NEAR, i)), tangent(r.raw(TANGENT_LENS, i))};
+                            r.intervals(kLensChannel, c);
+                            for (std::size_t i = 0; i < c.intervals.size(); ++i) c.intervals[i].selectors.on = static_cast<int>(r.raw(LENS_OVERRIDE, i));
+                        }
+                        if (r.nk[kShakeChannel] > 1) {
+                            auto& c = track.shake.emplace();
+                            c.keys.resize(r.nk[kShakeChannel]);
+                            for (std::size_t i = 0; i < c.keys.size(); ++i) c.keys[i] = {0.f, unit(r.raw(SHAKE_AMPLITUDE, i)), unit(r.raw(SHAKE_FREQUENCY, i))};
+                            r.intervals(kShakeChannel, c);
+                            for (std::size_t i = 0; i < c.intervals.size(); ++i) // the type is the interval's (it never changes within a take)
+                                for (const int at : {c.intervals[i].key0, c.intervals[i].key1}) c.keys.at(static_cast<std::size_t>(at)).type = static_cast<float>(r.raw(SHAKE_TYPE, i));
                         }
                         { // the grade channels (ICE::RegisterElements quantisation: default, min, max, bits)
                             const Quantised contrast(1.f, 0.f, 50.f, 16), midpoint(.5f, 0.f, 1.f, 8), saturate(0.f, -1.f, 10.f, 8),
@@ -387,7 +404,7 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                                 event.post = post;
                                 if (event.command != 0 && event.id != 0) track.audio.push_back(event);
                             }
-                        if (!track.cubic && notes) notes->push_back("camera track " + std::to_string(tracks.size()) + ": a linear interval or a tangent other than 1 (evaluated as cubic, tangent 1)");
+                        if (!track.cubic && notes) notes->push_back("camera track " + std::to_string(tracks.size()) + ": a linear interval (evaluated as cubic)");
                         tracks.push_back(std::move(track));
                     }
                     return tracks;
@@ -444,6 +461,13 @@ CameraPose evaluate(const CameraTrack& track, double param, const Avatars& a) {
     pose.look = skate_of(to_world(s.look_space, s.look_avatar, k.look, a));
     pose.dutch = k.dutch;
     pose.lens = k.lens;
+    if (track.lens) {
+        const int own = track.lens->at(param);
+        const auto l = track.lens->value_in(own, param);
+        if (track.lens->intervals[static_cast<std::size_t>(own)].selectors.on) pose.lens = l.lens;
+        pose.near_plane = l.near_plane;
+    }
+    if (track.shake) pose.shake = track.shake->value(param);
     return pose;
 }
 

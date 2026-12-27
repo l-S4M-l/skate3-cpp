@@ -28,8 +28,8 @@ float hermite(float v0, float v1, float s0, float s1, float t) {
 }
 // GetSlope 0x82C89828: a key shared with the neighbouring interval takes the non-uniform Catmull-Rom slope
 // dvn * wNb + dv * wOwn (wOwn = sN / (sN + sI), wNb = sI / sN * (1 - wOwn)); a hard cut or a take end the chord dv.
-// Scaled by the key's TANGENT_EYE / TANGENT_LOOK (default 1.0; the editor never writes it); CUBIC_EYE / CUBIC_LOOK
-// (84 / 85, per interval, default 1) are never cleared by the editor, so the curve is always cubic.
+// Scaled by the key's own TANGENT_* (default 1.0; the editor never writes it). CUBIC_* (per interval, default 1) is cleared neither by
+// the editor nor in a scene the game plays, so the curve is always cubic.
 float slope(float dv, std::optional<float> neighbour_dv, double own_size, double neighbour_size) {
     if (!neighbour_dv || own_size <= 0.0 || neighbour_size <= 0.0) return dv;
     const double own = neighbour_size / (neighbour_size + own_size);
@@ -43,6 +43,8 @@ template <class K> constexpr int element_count();
 template <> constexpr int element_count<CameraKey>() { return 8; }
 template <> constexpr int element_count<TimeKey>() { return 1; }
 template <> constexpr int element_count<ShakeKey>() { return 3; }
+template <> constexpr int element_count<LensKey>() { return 2; }
+template <> constexpr int element_count<BloomKey>() { return 2; }
 float& element(CameraKey& k, int e) {
     switch (e) {
     case 0: return k.eye.x; case 1: return k.eye.y; case 2: return k.eye.z;
@@ -52,6 +54,8 @@ float& element(CameraKey& k, int e) {
 }
 float& element(TimeKey& k, int) { return k.scale; }
 float& element(ShakeKey& k, int e) { return e == 0 ? k.type : e == 1 ? k.amplitude : k.frequency; }
+float& element(LensKey& k, int e) { return e == 0 ? k.lens : k.near_plane; }
+float& element(BloomKey& k, int e) { return e == 0 ? k.intensity : k.threshold; }
 template <> constexpr int element_count<BrightnessKey>() { return 2; }
 template <> constexpr int element_count<ContrastKey>() { return 2; }
 template <> constexpr int element_count<SaturateKey>() { return 2; }
@@ -61,11 +65,12 @@ float& element(ContrastKey& k, int e) { return e == 0 ? k.near_value : k.far_val
 float& element(SaturateKey& k, int e) { return e == 0 ? k.near_value : k.far_value; }
 float& element(TintKey& k, int e) { return e == 0 ? k.near_x : e == 1 ? k.near_y : e == 2 ? k.far_x : k.far_y; }
 template <class K> float element_value(const K& k, int e) { return element(const_cast<K&>(k), e); }
-// TIME_SCALE (25) has no CUBIC flag: linear between keys. SHAKE_TYPE (102) is an integer key element.
-// INFERRED (replay-camera-menu): the colour elements are taken as linear too (no CUBIC_* interval element covers channels
-// 18..22; the descriptors' cubicLinear field was not read). Only the editor's ReadEffects inside a ramp depends on it here.
+// An element whose description names no CUBIC_* element (+60) runs straight from key to key (GetSlope 0x828F0990): the time scale, the
+// shake, the near plane, the colours. SHAKE_TYPE (102) is its interval's, a whole number: both keys hold it here.
 template <class K> bool linear_element(int) { return false; }
 template <> bool linear_element<TimeKey>(int) { return true; }
+template <> bool linear_element<ShakeKey>(int) { return true; }
+template <> bool linear_element<LensKey>(int e) { return e == 1; }
 template <> bool linear_element<BrightnessKey>(int) { return true; }
 template <> bool linear_element<ContrastKey>(int) { return true; }
 template <> bool linear_element<SaturateKey>(int) { return true; }
@@ -73,6 +78,9 @@ template <> bool linear_element<TintKey>(int) { return true; }
 template <class K> bool integer_element(int) { return false; }
 template <> bool integer_element<TimeKey>(int) { return true; }
 template <> bool integer_element<ShakeKey>(int e) { return e == 0; }
+template <class K> float tangent(const K&, int) { return 1.f; } // the key's TANGENT_* for this element (its description's +64)
+float tangent(const CameraKey& k, int e) { return e >= 3 && e <= 5 ? k.tangent_look : k.tangent_eye; }
+float tangent(const LensKey& k, int) { return k.tangent; }
 } // namespace
 
 template <class K, class S>
@@ -113,7 +121,7 @@ K Channel<K, S>::value_in(int i, double param) const {
                 after = element_value(keys[static_cast<std::size_t>(n.key1)], el) - element_value(k1, el);
                 after_size = end(i + 1) - end(i);
             }
-            v = hermite(v0, v1, slope(dv, before, size, before_size), slope(dv, after, size, after_size), t);
+            v = hermite(v0, v1, slope(dv, before, size, before_size) * tangent(k0, el), slope(dv, after, size, after_size) * tangent(k1, el), t);
         }
         element(out, el) = integer_element<K>(el) ? round_half_up(v) : v;
     }
@@ -168,6 +176,8 @@ template struct Channel<BrightnessKey, OverrideSelector>;
 template struct Channel<ContrastKey, OverrideSelector>;
 template struct Channel<SaturateKey, OverrideSelector>;
 template struct Channel<TintKey, OverrideSelector>;
+template struct Channel<LensKey, OverrideSelector>;
+template struct Channel<BloomKey, OverrideSelector>;
 
 CameraType camera_type(const CameraSelectors& s) { // GetCamera 0x82508CE8
     if (s.eye_space == 0) return s.look_avatar == 4 ? CameraType::follow : CameraType::game;
