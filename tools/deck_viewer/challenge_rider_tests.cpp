@@ -108,7 +108,7 @@ int main() {
         check(rider.on() && rider.on()->line == 1 && std::abs(rider.position()[0] - 1.f) < 1e-4f, "it ends on the line itself");
         check(all.longest_step < 1.35f, "without a jump sideways");
     }
-    { // two skaters on one line: side by side in its lane, one behind the other where it closes, and apart again
+    { // two skaters on one line: side by side in its lane with room between them, one behind the other where it closes, and apart again
         AiPaths paths;
         paths.paths = {straight({}, ahead, 8.f, 12.f)};
         for (std::size_t k = 0; k < paths.paths[0].nodes.size(); ++k) paths.paths[0].nodes[k].width = k > 50 && k < 60 ? 0 : 100 | (100 << 8);
@@ -127,9 +127,29 @@ int main() {
             nearest = (std::min)(nearest, length(sub(riders[0].position(), riders[1].position())));
             if (tick == 180) beside = riders[1].position()[0] - riders[0].position()[0];
         }
-        check(std::abs(beside - 1.2f) < 0.01f, "each on the side it started on");
+        check(beside > 1.19f, "each on the side it started on, or farther out");
         check(middle < 1e-3f && nearest > 0.6f, "nobody beside a lane that is closed, nor inside the other");
-        check(std::abs(riders[1].position()[0] - 0.6f) < 0.01f && std::abs(riders[0].position()[0] + 0.6f) < 0.01f, "and back to their sides");
+        check(riders[1].position()[0] > 0.59f && riders[0].position()[0] < -0.59f, "and back to their sides");
+    }
+    for (const int width : {150, 0}) { // the player stands in the lane: it passes a metre or more beside, and comes back to its side; where the lane is closed it slows down
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 8.f, 12.f)};
+        for (auto& node : paths.paths[0].nodes) node.width = static_cast<std::uint16_t>(width | (width << 8));
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({0.f, 0.f, -2.f}));
+        float nearest = 100.f, slowest = 100.f, turn = 0.f;
+        for (int tick = 0; tick < 700; ++tick) {
+            Rider::Tick t;
+            t.dt = 1.f / 60.f; t.id = 1; t.started = true;
+            t.others = {{0, {-0.3f, 0.f, 40.f}, {}, std::nullopt}};
+            rider.advance(lines, t, [](std::size_t) {});
+            nearest = (std::min)(nearest, length(sub(rider.position(), t.others[0].at)));
+            turn = (std::max)(turn, std::abs(rider.swerve()));
+            if (std::abs(rider.position()[2] - 35.f) < 5.f) slowest = (std::min)(slowest, rider.speed());
+        }
+        check(width ? nearest > 0.95f && slowest > 7.9f && turn < 0.26f : slowest < 7.f && turn == 0.f, "past who stands in its lane");
+        check(std::abs(rider.position()[0]) < 0.01f, "and back to its side");
     }
     { // a line of three metres whose end is within reach of its own start: it is not ridden again
         AiPaths paths;

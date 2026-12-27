@@ -1550,7 +1550,7 @@ int main(int argc, char** argv) try {
     };
     namespace rider = viewer::challenge_rider;
     struct Longest { float now = 0.f, most = 0.f; void add(bool on, float dt) { now = on ? now + dt : 0.f; most = (std::max)(most, now); } };
-    struct Ridden { rider::Rider on; Longest stood, inside, off_ground; float metres = 0.f, jump = 0.f, farthest = 0.f; int lines = 0, tricks = 0, walls = 0, put = 0; };
+    struct Ridden { rider::Rider on; Longest stood, inside, off_ground; float metres = 0.f, jump = 0.f, farthest = 0.f; int lines = 0, tricks = 0, walls = 0, put = 0, knocks = 0; bool knocking = false; };
     std::map<int, Ridden> riders;
     const auto recorded = ride ? viewer::living_world::load_challenge_lines(data / "big", id) : std::nullopt;
     std::mt19937 chance(static_cast<unsigned>(ride));
@@ -1731,6 +1731,7 @@ int main(int argc, char** argv) try {
                         }
                     }
                 r.inside.add(inside, tick.dt);
+                tick.others.push_back({0, {at[0], at[1], at[2]}, {}, std::nullopt}); // the player, who only stands where the challenge puts them
                 const bool changed = r.on.advance(shared, tick, [&](std::size_t node) {
                     r.tricks += r.on.line()->nodes[node].event == 1;
                     bridge.judge_rider(who, r.on, true, tick.dt);
@@ -1755,6 +1756,12 @@ int main(int argc, char** argv) try {
                 }
                 const auto now = r.on.position();
                 bridge.set_rider(who, {now[0], now[1], now[2]});
+                const bool knocking = std::hypot(now[0] - at[0], now[2] - at[2]) < 0.5f && std::abs(now[1] - at[1]) < 1.f && r.on.speed() > 2.5f;
+                if (knocking && !r.knocking) {
+                    ++r.knocks;
+                    if (trace) std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << who << " runs into the player at " << now[0] << ',' << now[1] << ',' << now[2] << '\n';
+                }
+                r.knocking = knocking;
                 if (world && r.on.on() && tick.started) { // as high over the ground as the recorded skater is on that node, or as one on its board / on foot
                     const bool over = r.on.line() != &recorded->lines.paths[r.on.on()->line];
                     const auto& node = r.on.line()->nodes[r.on.node()];
@@ -1815,6 +1822,7 @@ int main(int argc, char** argv) try {
                   << r.farthest << " s the longest way over, " << (std::max)(0.f, r.jump) << " m the longest jump";
         if (world) std::cout << ", " << r.off_ground.most << " s off the ground, " << r.walls << " walls";
         if (r.put) std::cout << ", put onto a line " << r.put << " times";
+        if (r.knocks) std::cout << ", into the player " << r.knocks << " times";
         std::cout << (ok ? "" : "  <-- wrong") << '\n';
     }
     if (ride && !contest_score && (riders.empty() || !rode)) return 1;

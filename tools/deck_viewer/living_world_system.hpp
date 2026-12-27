@@ -977,6 +977,7 @@ public:
         // The pedestrians update in simulation ticks (the rotate-to-target is a per-tick step, the branch windows are a few
         // ticks wide): a frame that covers several ticks runs each of them.
         skater_ = skater;
+        skater_velocity_ = skater_velocity;
         const int ticks = std::max(1, static_cast<int>(std::lround(dt * 60.f)));
         const float tick = dt / static_cast<float>(ticks);
         for (int t = 0; t < ticks; ++t) {
@@ -4181,6 +4182,7 @@ private:
         tick.dt = dt; tick.id = a.rider; tick.started = a.started; tick.pinned = a.pinned; tick.ground = &ground;
         if (a.race_gap) tick.rate = npc_intents::adjusted_desired_speed(1.f, npc_intents::race_rubber_band(*a.race_gap, leader_follower_wiping_, attrs_), attrs_);
         for (const auto& other : ais_) if (other.active && other.rider > 0 && &other != &a) tick.others.push_back(other.track.as_other(other.rider));
+        tick.others.push_back({0, skater_, skater_velocity_, std::nullopt}); // the player
         const auto deck = a.air_board_q.value_or(sample_path(*a.line, a.seconds).board); // as it was drawn last
         const auto follow = [&] {
             const bool other = a.line != a.track.line();
@@ -4416,6 +4418,7 @@ private:
                     a.root_backward = a.graph->board_backward();
                 } else a.body_valid = false;
             }
+            if (a.rider > 0) q = npc_feet::quaternion(npc_feet::mul(npc_feet::rotation(pose_matrix(q, {0.f, 0.f, 0.f})), npc_feet::about({0.f, 1.f, 0.f}, -a.track.swerve())));
             auto p = a.rider > 0 ? a.track.position() : sample.position;
             float w = 1.f;
             if (a.join_time >= 0.f) { // easing from the previous line's last pose
@@ -4838,6 +4841,7 @@ private:
     bool zombie_ = false;                                // ==== cheat codes ==== zombie mode (Settings::zombie)
     std::map<std::string, AnimSet> anim_sets_;           // NPC / FEM / BUM / ZOMBIE (load_animation_sets, bind)
     std::array<float, 3> skater_{};                      // the skater the pedestrians last reacted to
+    std::array<float, 3> skater_velocity_{};
     std::size_t stumbles_ = 0, oncomings_ = 0, unstucks_ = 0; // diagnostics
     std::size_t vehicle_hits_ = 0, ai_contacts_ = 0;
     double update_ms_ = 0.0;                             // diagnostics: time spent in update()

@@ -729,7 +729,8 @@ checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..m
 * **Can't collide with the leader**: the AI skaters' capsules were in the solve (trunk only, 60 kg) but nothing reacted.
   The body capsule now covers the whole skater (75 kg) and a touch of the player's skeleton at a closing speed of 2.5 m/s
   or more bails the player through the living-world push (HOST threshold, INFERRED; TU3: both are full actors and the
-  ordinary impact feedback bails). The AI skater itself rides on (no AI bail yet).
+  ordinary impact feedback bails). The AI skater itself rides on (no AI bail yet). Until section 55's way round a challenge's opponents never looked
+  out for the player and ran them over from behind.
 * **Challenge start teleport "bugs out sometimes"**: an accept on the board used the host deck drop (it only replaced the
   deck's transform). It now uses the game's teleport (Teleporting 702 -> 100), as the story's teleports and the session
   marker do. Not reproduced before the change; not exercised on the board by a scripted run (the scripted player is off
@@ -2095,21 +2096,32 @@ that gets nowhere is put onto its line in the end (8246F818 case 6, `TeleportToN
 walkable way out.
 
 **The lane.** Each node has two bytes, its lane's width to either side in 1/50 m, along velocity x up (82454648): 2 to 5 m at most starts, none in the air
-or on a rail. The original's racers ride side by side in it and steer round each other (`ObstacleAvoider` 82464E30).
+or on a rail.
+
+**Whoever is in its way** (`ObstacleAvoider`, run by `UpdateNodes` 8246D560; never in an online game, manager +0x260). Every other skater, the player too, within 8 m
+(`AddSkaterObstacles` 82464968: 64 = squared; a fallen one's body as well) and within 40 degrees of the way it rides, or 88 degrees when nearer than 2.5 m
+(`TestObstacle` 82463A40), closes the lane a metre to either side of where the lane passes it (`CalculatePathObstruction` 824629A8: size 1.0 / 2 + 0.5,
+ai_skater 8EF4FB9D11A9358A). While any stretch of the lane is free it goes round, at its own speed, for the middle of the one nearest to its side
+(`PickOptimumAvoidanceWidth` 82465280, `AdjustDesiredDestinationNode` 82464E30); else it passes ahead or behind by its speed, and brakes for who stands there.
+Pedestrians (82463C08), vehicles (82464000, which it can also skitch) and props (82464448: run over, jumped, or it gives up and bails) are looked out for alike.
 
 **A race's pace** (`CalculateRubberBandingForRace` 8246F0F0, `AdjustDesiredSpeed` 82470830): gap = the player's estimated time to the finish - the racer's.
 Within 2 s nothing; from there to 5 s up to 12.5 % faster when the player is ahead, slower when behind; while the player bails, slower.
 
 **Port.** `challenge_rider.hpp` (`Rider`: the choice, the way over, the lane, the pace), `ChallengeLines` (names, branches, DLC packs), `ChallengeBridge::ai_filter` /
 `race_gap`, `npc_intents::race_rubber_band`, `lw::System::ride_on`. HOST: the skater is computed, not simulated. It goes over on a curve of its own at a skater's acceleration
-(on foot 6 m/s, bends as tight as in the recorded runs), what is left of a gap fades as it rides on, it keeps the side of the lane it started on, slows down for others
-in its way (at most 15 % before and in a jump), rolls on straight behind the finish while it brakes, and is put onto the line where the ground does not lead there.
+(on foot 6 m/s, bends as tight as in the recorded runs), what is left of a gap fades as it rides on, it keeps the side of the lane it started on, goes round the player and the
+other riders (`Rider::way_round`; a quarter of a metre a metre, and back before the lane closes), where there is no room slows down for them (a quarter, before and in a jump at
+most 15 %; it does not stop), rolls on straight behind the finish while it brakes, and is put onto the line where the ground does not lead there. People, cars and props are not looked out for.
 Until this every opponent followed one chain of lines and stood still where that ended, two could ride inside one another, none did a trick in the air (their lines'
 tricks were not looked up in the scorable table), and the DLC contests' stood all the time.
 
 Check: `skate3_challenge_bridge_check <data> <id> --ride SEED --ground FOLDER` rides a whole challenge on its district's ground and reports who stood, overlapped,
 jumped, floated or went through a wall. All 38 races, contests and 1-Ups with three seeds (2026-12-23): two skaters touch for 1 to 1.8 s in street_mmcn_01, street_mmcp_01,
 street_indu_02 and vert_mmcp_01 (once per contest); put onto a line: race_dwtn_02, race_indu_02 (a canyon between two lines), vert_dwmc_01 (back up the mega ramp), 1up_bbpk_01.
+With the way round (2026-12-27, one seed): a player who only stands where the challenge puts them is run into 11 times (30 before), two riders are inside one another for 8.1 s in all
+(10.0). A player put into a rider's way 2.5 s ahead of it, in eight of them, is passed in 40 of 80 cases (8 of 92) and run over in 34 (69): on ledges and rails, before a pop, and in
+lanes under a metre, where the original has no way round either.
 
 ## 56. A new career's first start (2026-12-23, story audit)
 

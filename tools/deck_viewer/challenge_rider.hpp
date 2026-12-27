@@ -8,7 +8,8 @@
 // gets off its board and runs there over the walkable mesh (8246FE38 -> NavMeshController 82467508, 82467B00; not in an online game).
 // There the skater is physical: it steers and pushes itself along the line and round the others (ObstacleAvoider 82464E30).
 // HOST: here its place is computed. It goes over on a curve of its own, takes up the recording's speed at a skater's acceleration, and
-// what is left of a gap to the line fades as it rides on. It keeps the side of the lane it started on, and slows down behind others.
+// what is left of a gap to the line fades as it rides on. It keeps the side of the lane it started on, passes who is in its way on the free
+// side of the lane, and slows down where there is none.
 // When it bails (contest_ai.hpp says when) it steps off and runs its speed out; the original's tumbles.
 #pragma once
 #include "living_world.hpp"
@@ -52,7 +53,7 @@ struct Lines {
     std::function<float()> random = [] { return 0.f; };
     std::function<std::vector<V3>(const V3& from, const V3& to)> corners;
 };
-struct Other { int id = 0; V3 at{}, velocity{}; std::optional<Place> on; }; // another rider
+struct Other { int id = 0; V3 at{}, velocity{}; std::optional<Place> on; }; // another rider, or the player (0)
 
 // Lines::corners on a district's mesh (a metre off its border: they get rounded).
 inline std::vector<V3> corners_on(const living_world::NavMesh& mesh, const V3& from, const V3& to) {
@@ -124,13 +125,13 @@ inline V3 heading(const AiPathNode& node) {
 }
 
 // Across a line at a node, and how far to either side of it (that way, the other way) a skater may be there: its lane (82454648: along
-// velocity x up, the two bytes in 1/50 m), at most 2.5 m, narrowed by what comes so that it can still steer into it, a metre in twenty.
+// velocity x up, the two bytes in 1/50 m), at most 2.5 m, narrowed by what comes so that it can still steer into it, `slope` metres a metre.
 // None in the air, on foot, on a rail, or where the skater turns back.
 inline V3 across(const AiPathNode& node) {
     const auto m = living_world::pose_matrix(node.skater, {0.f, 0.f, 0.f});
     return unit(npc_feet::cross(heading(node), {m[4], m[5], m[6]}));
 }
-inline std::array<float, 2> lane(const AiPath& line, std::size_t node, bool grind = false) {
+inline std::array<float, 2> lane(const AiPath& line, std::size_t node, bool grind = false, float slope = 0.05f) {
     std::array<float, 2> out{2.5f, 2.5f};
     float metres = 0.f;
     for (std::size_t k = node; k < line.nodes.size() && metres < 50.f; ++k) {
@@ -138,8 +139,8 @@ inline std::array<float, 2> lane(const AiPath& line, std::size_t node, bool grin
         if (k > node) metres += length(sub(n.position, line.nodes[k - 1].position));
         if (n.event == 1 || n.event == 2) grind = n.event == 1 && n.trick_class == 5;
         const bool open = !(n.flags & (kAir | kOffBoard)) && !grind && (k == 0 || dot(heading(n), heading(line.nodes[k - 1])) > 0.f);
-        out[0] = (std::min)(out[0], (open ? 0.02f * static_cast<float>(n.width & 255) : 0.f) + 0.05f * metres);
-        out[1] = (std::min)(out[1], (open ? 0.02f * static_cast<float>(n.width >> 8) : 0.f) + 0.05f * metres);
+        out[0] = (std::min)(out[0], (open ? 0.02f * static_cast<float>(n.width & 255) : 0.f) + slope * metres);
+        out[1] = (std::min)(out[1], (open ? 0.02f * static_cast<float>(n.width >> 8) : 0.f) + slope * metres);
     }
     return out;
 }
@@ -303,6 +304,7 @@ public:
     Other as_other(int id) const { return {id, position(), mul(heading(line_->nodes[node_]), speed_), on()}; }
     float clock() const { return clock_; } // how much faster than recorded it rides
     float rate() const { return rate_; }   // ... and how much faster it means to
+    float swerve() const { return std::atan2(drift_, speed_); } // how far it turns towards across() while it goes round somebody
     V3 position() const { return add(add(living_world::sample_path(*line_, seconds_).position, beside()), {0.f, rise_, 0.f}); }
 
     // One update. `passed(node)`: it has come to that node of line() (a trick begins or ends there). True when it changed lines.
@@ -314,6 +316,7 @@ public:
             passed(node_);
             return true;
         }
+        round_ = way_round(tick);
         rate_ += std::clamp(tick.rate * (std::max)(room(lines, tick), jump_within(1.2f) ? 0.85f : 0.4f) - rate_, -0.5f * tick.dt, 0.5f * tick.dt); // (a jump at least nearly as fast as recorded)
         find_pace(tick);
         bool changed = false;
@@ -357,6 +360,8 @@ private:
     float side_ = 0.f, rise_ = 0.f; // how far across the line it is, and how much higher the ground is there than the lane
     V3 axis_{};                     // ... across() it, turning with the line
     float own_side_ = 0.f;          // where it started: it goes back there when the lane lets it
+    std::optional<float> round_;    // where it goes instead: round who is in its way
+    float drift_ = 0.f;             // how fast it goes across, m/s
     int trick_ = -1;                // the class of the trick it is in (0: not looked up in the scorable table), -1: none
     bool settled_ = false;
     living_world::Mat4 spot_{};     // where place() put it
@@ -395,10 +400,47 @@ private:
         const float w = fade_from_ > 0.f ? fade_ / fade_from_ : 0.f;
         return add(mul(gap_, w * w * (3.f - 2.f * w)), mul(axis_, side_));
     }
-    // After `metres` of riding: towards its own side of the lane, on the ground there.
+    static constexpr float kSwerve = 0.25f; // HOST: the slope at which it goes round somebody, and back before the lane closes
+    std::array<float, 2> open(float slope = 0.05f) const { return lane(*line_, (std::min)(node_ + 1, line_->nodes.size() - 1), trick_ == 5, slope); }
+    // The way round who is ahead of it, across its lane: the middle of the free stretch nearest to it (PickOptimumAvoidanceWidth 82465280); nullopt:
+    // nobody is in its way, or there is no room. Ahead is within 8 m and 40 degrees, or 88 degrees up to 2.5 m (82464968, 82463A40), and each
+    // closes a metre to either side of where the lane passes it (CalculatePathObstruction 824629A8).
+    std::optional<float> way_round(const Tick& tick) const {
+        const auto& n = line_->nodes;
+        const auto open = this->open(kSwerve);
+        const V3 here = position(), forward = heading(n[node_]);
+        std::vector<std::array<float, 2>> free{{-open[1], open[0]}};
+        bool blocked = false;
+        for (const auto& other : tick.others) {
+            const V3 way = sub(other.at, here);
+            const float gap = length(way);
+            if (gap > 8.f || dot(way, forward) < gap * (gap < 2.5f ? 0.035f : 0.766f)) continue;
+            std::size_t passes = node_;
+            for (std::size_t k = node_; k < n.size() && line_->time[k] - seconds_ < 3.f; ++k)
+                if (length(sub(n[k].position, other.at)) < length(sub(n[passes].position, other.at))) passes = k;
+            const float at = dot(sub(other.at, n[passes].position), challenge_rider::across(n[passes]));
+            std::vector<std::array<float, 2>> left;
+            for (const auto& [from, to] : free) {
+                if (at - 1.f > from) left.push_back({from, (std::min)(to, at - 1.f)});
+                if (at + 1.f < to) left.push_back({(std::max)(from, at + 1.f), to});
+            }
+            blocked |= left != free;
+            free = std::move(left);
+        }
+        if (!blocked || free.empty()) return std::nullopt;
+        const auto off = [&](const std::array<float, 2>& stretch) { return std::abs(std::clamp(side_, stretch[0], stretch[1]) - side_); };
+        const auto best = *std::min_element(free.begin(), free.end(), [&](const auto& a, const auto& b) { return off(a) < off(b); });
+        return (best[0] + best[1]) / 2.f;
+    }
+    // After `metres` of riding: round who is in its way, else towards its own side of the lane, on the ground there.
     void keep_side(const Tick& tick, float metres) {
-        const auto open = lane(*line_, (std::min)(node_ + 1, line_->nodes.size() - 1), trick_ == 5);
-        side_ += std::clamp(std::clamp(own_side_, -open[1], open[0]) - side_, -0.05f * metres, 0.05f * metres);
+        const auto own = open();
+        const float slope = round_ || side_ > own[0] + 0.01f || side_ < -own[1] - 0.01f ? kSwerve : 0.05f, fast = slope * speed_;
+        const float left = round_.value_or(std::clamp(own_side_, -own[1], own[0])) - side_;
+        drift_ += std::clamp(std::clamp(3.f * left, -fast, fast) - drift_, -6.f * tick.dt, 6.f * tick.dt);
+        side_ += std::clamp(drift_ * tick.dt, (std::min)(left, 0.f), (std::max)(left, 0.f));
+        const auto wide = open(slope);
+        side_ += std::clamp(std::clamp(side_, -wide[1], wide[0]) - side_, -slope * metres, slope * metres); // (the lane closes)
         const V3 to = across(); // (a recording may turn within a frame: it swings round there at 3 m/s)
         const float angle = std::acos(std::clamp(dot(to, axis_), -1.f, 1.f)), most = 3.f * tick.dt / (std::max)(std::abs(side_), 0.01f);
         const V3 part = add(mul(axis_, std::sin(angle - most)), mul(to, std::sin(most)));
@@ -431,15 +473,17 @@ private:
         const auto open = lane(line, living_world::node_at(line, (std::min)(at, line.seconds())));
         return open[0] + open[1] < 1.f;
     }
-    // HOST stand-in for the obstacle avoider: it slows down for whoever it would touch within a second and a half, or cannot stay beside
-    // on their line. Of the two only one does: the one that has the other ahead of it, or, when both or neither do, the later one.
+    // HOST stand-in for the obstacle avoider where nobody can be passed: it slows down for whoever within 8 m it would touch within a second and a half,
+    // or cannot stay beside on their line. Of the two only one does: the one that has the other ahead of it, or, when both or neither do, the later one.
     float room(const Lines& lines, const Tick& tick) const {
         const auto me = as_other(tick.id);
         const V3 forward = heading(line_->nodes[node_]);
         const bool narrow = goal_ && closes(lines);
+        if (round_ && !narrow) return 1.f;
         float rate = 1.f;
         for (const auto& other : tick.others) {
             V3 way = sub(other.at, me.at), closing = sub(other.velocity, me.velocity);
+            if (length(way) > 8.f) continue;
             if (narrow && other.on && other.on->line == goal_->line) { way = mul(forward, dot(way, forward)); closing = mul(forward, dot(closing, forward)); }
             const float fast = dot(closing, closing), soon = fast > 0.f ? std::clamp(-dot(way, closing) / fast, 0.f, 1.5f) : 0.f;
             if (length(add(way, mul(closing, soon))) > 0.9f) continue;
@@ -537,7 +581,7 @@ private:
         line_ = line.get();
         own_ = std::move(line);
         node_ = 0;
-        seconds_ = fade_ = fade_from_ = side_ = rise_ = 0.f;
+        seconds_ = fade_ = fade_from_ = side_ = rise_ = drift_ = 0.f;
         pace_.reset();
     }
     bool branch(const Lines& lines, const Tick& tick) {
