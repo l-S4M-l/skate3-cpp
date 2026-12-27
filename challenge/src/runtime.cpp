@@ -595,7 +595,7 @@ void Runtime::complete(Activity& activity, int type) { // cActivityManager::Comp
         pending_reset_.push_back(&activity);
     }
     if (on_complete) on_complete(activity, type, &activity == main_);
-    if (&activity == main_) main_ = nullptr; // (suspended global activities resume here: not ported yet)
+    if (&activity == main_) main_ = nullptr; // (the walk-in activities TU3 resumes here are the host's: Own the Spots, teleports, WorldScripts)
 }
 
 void Runtime::terminate(Activity& activity) { // sub_82D052D0 + pending reset

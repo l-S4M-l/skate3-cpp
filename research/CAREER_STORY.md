@@ -175,11 +175,8 @@ DLC pack's progression bank: 247 graphs, 529 states, 327 handlers, 284 actions).
   teleports and ftl_univ_02; each completion fires its retail `*_complete` action: the next challenge, its auto sign-up,
   the NIS / movie events, `Unlock.UnlockProgressionReward`, `TeamBrand.UnlockTier`, `Unlock.MilestoneEarned` /
   `UnlockTeammate`, `SkateFeed.SendMessage`. The Kill It branch of photo_univ_05 (sbm_single_photo_kill vs _own) is
-  taken by the script itself. Each DLC pack's `*_starting_stategraph` activates its challenges (INFERRED trigger: the
-  port runs them at career start; what TU3 does is being traced).
-* Not ported yet: what each reward / unlock / tier / teammate IS in the save and on screen (the trace is in progress),
-  the reward counters' feed, the save sections, and the game-side wiring (the deck viewer still uses
-  `missions::CareerProgression` with the catalogue's followed operations).
+  taken by the script itself. Each DLC pack's `*_starting_stategraph` activates its challenges at every career load until
+  it has fired (section 10). What each reward / unlock / tier / teammate is in the save and on screen: sections 10, 16, 17, 50.
 
 ## 8. Managers and host (challenge/managers.hpp)
 
@@ -192,7 +189,7 @@ presentation group / highlight reel has played, a teleport fade has ended; defau
   `ObjectiveGroup` field of every objective message. `MakeObjectives(player = -1, attribName = "Objectives", mask)`
   reuses the (activity, player) group; `MakeObjectivesFromGroup(player, index (1-based), attribName, mask, flag5, flag6)`
   always makes one from element `index` of ObjectivesOwned / ObjectivesKilledIt (a challenge_objectives_group whose
-  Objectives are added; its PointRequirement adds the points objective: field name INFERRED); `CreateObjectiveGroup` +
+  Objectives are added; its PointRequirement 0C0CFEFB9FC6EB73 adds the points objective); `CreateObjectiveGroup` +
   `AddObjective(group, RefSpec)`. These natives take no `self`: the activity is the one being delivered to.
 * `ActivateObjectives` 0x82C6D168 by ObjectiveFlow {type, count}: 0 all, 2 the first `count`, else sequential;
   Disabled -> Active when the objective's activation mode is 0, else Enabled; `objectiveactivate` per objective.
@@ -238,7 +235,7 @@ presentation group / highlight reel has played, a teleport fade has ended; defau
   float); one per graph; cleared only by reset (not by restart); never saved. For challenge graphs `sharedvars` and
   `globalvars` are fresh empty tables on every delivery (no retail challenge handler uses them). Progression graphs:
   `self` = {}, `globalvars` = one persistent table (the only Lua table in the save), one graph at a time, FIFO, each
-  until `complete` (not ported yet).
+  until `complete`.
 * `self` (MultiDataProviderMetaTable__index 0x82D9ED98): the challenges record, then its global data, then its local
   data; the first whose CLASS defines the field supplies it (absent everywhere: nil). Type table
   (BuildAttributeTypeTable 0x82D9D100): numbers, booleans, text; enums of the game table as numbers; RefSpec userdata
@@ -265,7 +262,8 @@ presentation group / highlight reel has played, a teleport fade has ended; defau
   the next update unless told not to), CompleteChallenge 0x82BD2090 (reset pending when global-data field
   0x122DB7B0F026DBEC is 0 or 3; the host's sub-controllers are told; the graph itself gets no message), terminate
   (`terminatechallenge` synchronously, then reset). Global activities (the octree of walk-in challenges, suspend / resume
-  around a main challenge) are not ported yet.
+  around a main challenge) are the host's here: the Own the Spots and the walk-in teleports (sections 58, 59), the world's own scripts in
+  `challenge::WorldScripts`.
 * HOST differences, deliberate: handlers run under pcall; `print` (a no-op in TU3) is shown while tracing; a dispatch
   that queues more than 100,000 events is cut.
 
@@ -358,8 +356,8 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   (OnSequenceComplete 0x82C6DB50), so it means "a landed sequence". The port polls predicates every tick, so in the
   challenges whose graph groups the list itself (`Mission::graph_group`: 1-Ups, Own the Lot activities) an always-true
   predicate counts only on the tick a sequence is landed without a wipeout (INFERRED).
-* `Objectives.ResetObjective` on a completed objective makes it live again (INFERRED from the 1-Up and Domination graphs,
-  which reset the objective after every `objectivecomplete` and add several sequences up).
+* `Objectives.ResetObjective` on a completed objective makes it live again (82C73EB8; the 1-Up and Domination graphs reset the
+  objective after every `objectivecomplete` and add several sequences up).
 * The pro rides the challenge's recorded lines and scores what it lands there, times `AI.SetScoreBiasMultiplier` (easy 0.95 ... extreme 1.15), through
   its own ScoreModule as a contest's skaters do (CONTESTS.md 3; until 2026-12-26 the points were made up). What it does not land
   throws it off its board, and `cMsgWipeout` (82DF0878 sends everybody's) ends its run as the player's does: "<name> bailed", three
@@ -383,8 +381,8 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   (`Random.GetRandomNumberRange(SoloRunAIScoreMin, SoloRunAIScoreMax)`; several records store the range descending, which
   TU3's formula handles and the port's clamp did not: every solo AI scored exactly Max; fixed). Rounds where everybody skates:
   the graph only sees each skater's own `cMsgSequenceBegin / cMsgSequenceComplete / cMsgAirCompleted / cMsgGrindCompleted`
-  and spot-volume trigger messages. The port's challenge riders do no tricks, so `ChallengeBridge` posts those messages from
-  a MODEL (INFERRED, a stand-in): per AI and round 4 sequences (cumulative) or 3 attempts (best single); round total =
+  and spot-volume trigger messages. A rider posts them as it lands its recorded line's tricks (CONTESTS.md 3). Where nobody rides (no line
+  file, a headless run without `--ride`), `ChallengeBridge` posts them from a MODEL (INFERRED, a stand-in): per AI and round 4 sequences (cumulative) or 3 attempts (best single); round total =
   family rate x RoundTime, the rate (points per second) taken from the solo ranges of the same family (street University /
   Downtown 22-39, vert 44-67, street Industrial and demos 83-167, vert Industrial 56-94, Maloof 48-68, skate.Park 5 500-686,
   Danny Way DLC 300-400); best-single rounds 0.45 of that (the tuning knob); the metric rounds (air height / distance,
@@ -418,7 +416,7 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
   `Unlock.UnlockProgressionReward(name, true)` (the board-sales milestones); `FERewardSummary.GetMilestoneUnlockInfo()`
   gives the names / icons / descriptions. It opens after the rewards overlay; A pages it and leaves after the last page,
   which clears the saved list (0x826504E0 / 0x827CD150). `--test-milestone <reward>` shows one (test hook). The teammate
-  screen (state 66) is not ported.
+  screen (state 66): section 17.
 
 ## 16. The whole career in the game; what the story reaches (2026-11-14 night)
 
@@ -565,10 +563,11 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   location names). Nothing the career grants is unreferenced.
 * DONE from it: a new profile (no UnlockablesBackEnd in SKATER.P) now gets the 43 starting unlocks, as TU3 seeds them when a
   profile is created (`main.cpp`, UNLOCK_SAVE new profile). INFERRED: the records' "new" byte.
-* OPEN from it (not traced in TU3): the actions `otl_complete` (reward `skate_ambassador`), `tutorial_unlock_complete`
-  (`cac_path_tutorial`) and `branding_level_10_complete` (logo tier 10) never become active in the port; `cac_path_adfilm`
-  needs the ten team films below; `filmpack` / `SKATE_SHARE_PACK` / world and location locks are granted but nothing in the
-  port reads them; `cac_shoe_emerica_promo` is granted as CLOTHING_UNLOCK while the part gates on CLOTHING_SPONSOR.
+* Left from it: the actions `otl_complete` (reward `skate_ambassador`), `tutorial_unlock_complete` (`cac_path_tutorial`) and
+  `branding_level_10_complete` (logo tier 10) never become active, in TU3's data either; `cac_path_adfilm` needs the ten team
+  films below; `SKATE_SHARE_PACK` opens the online sharing pages (8261BC30, 8261E4A0, 8271CED8 ...), `filmpack` rows of the replay
+  editor (8250B218): nothing in the port reads these two, places and worlds are locked (section 67); `cac_shoe_emerica_promo` is granted as
+  CLOTHING_UNLOCK while the part gates on CLOTHING_SPONSOR.
 * THE TEAM FILMS: the catalogue left out the ten `film_anyw_*` records (template `anywhere_films`, no world stream), the
   teammates' films the progression activates when teammates join. They are in the catalogue now (555 challenges); they start
   and run headless (`challenge_running`, no missing native). NOT YET: played or completed anywhere, and
@@ -841,7 +840,7 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   starts inside it. The bridge's volume watch only recorded where the player first stood, and the graph's
   `Trigger.ResetTriggerVolumeState(spot)` (run_round's state enter) was not acted on: no enter, so every line of the
   final round scored 0. Now the reset forgets who is inside that volume and the player standing in it enters it on the
-  next test (INFERRED from the script's use; the native is not traced). Seen headless
+  next test (82DD7EB8; TU3 does the same at the start of an activity, 8256CA5C, and of a round, 82856DB8). Seen headless
   (`skate3_challenge_bridge_check <data> street_mmcn_01 --frames 13200 --choice 5800:continue --choice 12300:continue`):
   `[12636] player enters volume 0x2c701706003d093a`, then `ChallengeManager.SetManualsAreConnectors(true, 0)`. The
   check's `--sequence` posted the enter itself, which is why it always scored.
@@ -1348,9 +1347,7 @@ for natives whose effect the player would see. These are now acted on (each chec
   marker set / use while on; `SetSessionMarker` (0x82D4E3D8) sets one at the player; `ClearSessionMarker` (0x82D4E400)
   clears it. Reset at each challenge start. Checked on photo_anyw_11 (log `MARKER set refused`).
 * **Race position** (479676a): `Race.GetEstimatedTimeToFinish(0)` answered 1 s, so the player was always first. Now
-  the player's ETA = the recorded seconds left on the longest AI chain from the node nearest the player (the riders'
-  `rider_seconds_left` is the same measure on their own chains; HOST: retail estimates it from the racer's gate
-  progress, not traced). The DPO position = 1 + the riders with a smaller ETA. Standing at the start: 6 / 6.
+  everybody's is the original's: the metres left through the splits at 9 m/s (section 54, "The race manager"; RACES.md).
 * **`ChallengeSpeech.PlaySkaterSpeech(index, id, n)`** (n: section 68; b73bc50, RECOVERED 0x82843C58 -> ChallengeAudioManager::
   PlaySkaterSpeech 82D54658): index 0 is the player (character 0), else the rider's characters_marquee record field
   117BF4CD5C49C4C5 (eSk8Characters; vault data/db/skatercollections; Cardiel 18, Busenitz 15), Unknown 0x27 without

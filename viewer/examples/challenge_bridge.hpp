@@ -102,8 +102,6 @@ public:
     // ==== career story ==== ChallengeSpeech.PlaySkaterSpeech: the speech character (eSk8Characters) of skater `index` (0 the player)
     std::function<int(int)> skater_speech_character;
     std::function<bool(int)> teammate_is_male; // the created skater in that place of the team (1 to 4)
-    // The state graphs (by name: "objectives_shared", "tutorials" ...) the bridge runs; empty = every graph.
-    void set_driven_graphs(std::set<std::string> names) { driven_ = std::move(names); }
     bool running() const { return running_; }
     // ==== manuals connect ==== whether a manual keeps a skater's combo going while this challenge runs (the scoring's
     // manuals_are_connectors): the challenge's own rule from its start, changed by ChallengeManager.SetManualsAreConnectors. Where it
@@ -448,7 +446,6 @@ public:
         if (n == "NIS.KillNIS" && presents_nis) return stop_scenes();
         if (n == "NIS.ResetNISPlayerIndexes") { nis_players_.clear(); return; }
         if (n == "NIS.SubmitNISPlayerIndex") { nis_players_.push_back(integer(r, 0)); return; }
-        // ==== career story ==== a challenge voice line (Managers: every ChallengeSpeech native ends here): character, id, param
         // ==== career story ==== Trigger.ResetTriggerVolumeState(volume): the volume forgets who is inside, so a skater who
         // already stands in it enters it again on the next test (contest_shared run_round calls it for every spot volume: a
         // sequence scores only after triggerentercollision set hitSpotVol, and at the Maloof park the round starts inside
@@ -1367,7 +1364,7 @@ private:
     std::map<int, missions::Point> riders_;                    // challenge AI skaters
     std::map<int, missions::Point> last_points_;               // each skater's feet at the last trigger test
     std::vector<std::uint64_t> player_volumes_;
-    std::set<std::string> not_acted_, unanswered_, skipped_, driven_;
+    std::set<std::string> not_acted_, unanswered_, skipped_;
 
     static challenge::Runtime& with_offline_natives(challenge::Runtime& runtime) {
         challenge::bind_offline_natives(runtime);
@@ -2142,13 +2139,6 @@ private:
         indicator_groups_.clear();
         trigger_indicators_.clear();
         race_marks_.clear();
-        // The graph families the game can answer so far (set_driven_graphs): the others stop where they wait for a message
-        // nothing sends yet (a photo's NIS, a race's gates, contest rounds ...), so the host's own flow keeps running them.
-        if (const auto* candidate = runtime_.activity(id); candidate && !driven_.empty() && !driven_.contains(candidate->graph.name)) {
-            std::cout << "CHALLENGE_HOST " << id << ": retail state graph " << candidate->graph.name << " is not driven by the game yet; the host's own challenge flow runs" << std::endl;
-            host_.set_retail_graph(false);
-            return;
-        }
         if (!runtime_.start_main(id)) {
             std::cout << "CHALLENGE_HOST " << id << ": no retail state graph; the host's own challenge flow runs" << std::endl;
             host_.set_retail_graph(false);
