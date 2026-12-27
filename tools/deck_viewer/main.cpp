@@ -3837,7 +3837,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // the first to the second of these seconds, at its own speed (SceneReplayTimeController 8282A318), while the game stands. It
             // is as long as that, 1.5 s at least (Scene::Init 8282A8F8), and its camera take is stretched to it (ConnectScene 826726A8).
             std::optional<std::array<double,2>> replay;
-            double length()const{return replay?(std::max)(1.5,(*replay)[1]-(*replay)[0]):tracks.front().length>0.?tracks.front().length:1.;}
+            // ==== cutscenes ==== an edited scene (trick_guide.hpp CameraTrack::edit): the piece on show, in whose take `time` is; `age`: the real seconds since the scene began
+            std::size_t piece=0;double age=0.;
+            const assets::trick_guide::CameraTrack& track()const{const auto& edit=tracks.front().edit;return edit.empty()?tracks.front():tracks[edit[piece].track];}
+            double length()const{return replay?(std::max)(1.5,(*replay)[1]-(*replay)[0]):track().length>0.?track().length:1.;}
+            double end()const{const auto& edit=tracks.front().edit;return edit.empty()?length():edit[piece].to;}
+            double heard()const{return tracks.front().run(piece,time);}
+            void play(double seconds){
+                time+=seconds*assets::trick_guide::time_scale(track(),(std::min)(1.,time/length()));
+                while(tracks.front().cut(piece,time))std::cout<<"STORY_NIS "<<name<<" cut "<<piece<<": take "<<tracks.front().edit[piece].track<<" at "<<time<<" s"<<std::endl;
+                time=(std::min)(time,end());}
             // ==== career story ==== a PHOTO scene (photo-viewfinder-report.md, RECOVERED): it comes in through BLOOM_TO_WHITE
             // (RunReplayNIS), and each PhotoShot key of its FREEZE channel (the track's photo_marks) runs ICEUserChannelFreeze::FireEvent
             // 0x8267F168: the scene stands for FREEZE_TIME 10 frames (INFERRED 1/3 s), sub_8267F778 puts in the B&W photo grade (kept to
@@ -13602,25 +13611,25 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     nis_fade_out-=options.screenshot?1.0/60.0:frame_seconds;
                     menu->set_screen_fade(static_cast<float>((std::max)(0.,nis_fade_out)),nis_fade_white);}
                 if(story_nis&&menu){
-                    const auto& track=story_nis->tracks.front();
-                    const double length=story_nis->length();
+                    const auto& track=story_nis->track();
                     const double nis_dt=options.screenshot?1.0/60.0:frame_seconds;
                     const WORD pad=pad_state.Gamepad.wButtons;
-                    const auto play_on=[&]{story_nis->time=(std::min)(length,story_nis->time+nis_dt*assets::trick_guide::time_scale(track,(std::min)(1.,story_nis->time/length)));};
                     // TU3: RunBasicNIS fades to black (1 s), the scene fades up while it already plays (1 s); StopNIS fades to black
                     // (1 s), unloads the scene at full black, and gameplay fades up (1 s). A skip takes the same path. A scene that
                     // follows another starts from the black it left.
                     if(story_nis->lead>0.&&(nis_fade_out>0.||(!story_nis->fade&&!story_nis->white))){story_nis->lead=0.;nis_fade_out=0.;}
                     if(!story_nis->speech_queued){story_nis->speech_queued=true;nis_speech.reset(); // TU3 AudioQueueForStart 82826C98: queued before the scene starts
+                        if(const auto& edit=story_nis->tracks.front().edit;!edit.empty())story_nis->time=edit.front().from;
                         if(voices_on()&&!track.audio.empty()){
                             // ==== career story ==== what the take plays (command 2; a 1 only loads it; research/CAREER_STORY.md 70): recordings, by who speaks and id, and the lines
                             // of the speech projects (ids below 5000), said when their time comes. A sound track of its own ends what is being said (824A63F0).
                             const auto& recordings=nis_bank();
                             std::vector<viewer::nis_speech::Scene::Event> events;
-                            for(const auto& event:track.audio)if(event.command==2){
+                            const double begins=story_nis->time,until=story_nis->end(); // (an edited scene plays what its first piece holds: no later one has a sound that is not on yet)
+                            for(const auto& event:track.audio)if(event.command==2&&event.start<=until){
                                 const auto [speaker,line]=event.post?std::pair(99,event.id):challenge_bridge?challenge_bridge->scene_line(event.character,event.id):std::pair(event.character,event.id);
                                 if(line==0)continue;
-                                (event.post||line>=5000?events:story_nis->talk).push_back({event.start,speaker,line});
+                                (event.post||line>=5000?events:story_nis->talk).push_back({(std::max)(0.,event.start-begins),speaker,line});
                                 if(event.post&&recordings&&recordings->has(speaker,line)){
                                     challenge_speech.reset();spch_voices={};
                                     if(music_system)music_system->scene_track(line);}}
@@ -13630,10 +13639,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // the Dialogue slider (TU3: the Master object's DMix input 3); the scene's own sound track (speaker 99) has the volume of its kind of scene
                         const float loud=std::clamp(menu->game_settings().dialog_volume,0.f,1.f)*(story_nis->ending>=0.?static_cast<float>((std::max)(0.,story_nis->ending)):1.f);
                         const float own_track=board_audio?board_audio->story_volume(6,viewer::audio::kNisTrackOutput[static_cast<std::size_t>(scene_kind())]):1.f;
-                        if(nis_speech)nis_speech->update(story_nis->time,[&](int speaker){return loud*(speaker==99?own_track:loudness(4,speaker));});
+                        if(nis_speech)nis_speech->update(story_nis->heard(),[&](int speaker){return loud*(speaker==99?own_track:loudness(4,speaker));});
                         if(nis_speech)for(auto& recording:std::exchange(nis_speech->started,{}))menu->say_subtitle(std::move(recording));
                         if(challenge_bridge)std::erase_if(story_nis->talk,[&](const auto& said){
-                            if(story_nis->time<said.start)return false;
+                            if(story_nis->heard()<said.start)return false;
                             challenge_bridge->say_in_scene(said.speaker,said.id,story_nis->players);
                             return true;});}
                     bool finish=false,gone=false;
@@ -13647,12 +13656,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const double at=track.photo_marks[(std::min)(static_cast<std::size_t>((std::max)(0,*shot)),track.photo_marks.size()-1)];
                             if(at!=story_nis->time){story_nis->time=at;std::cout<<"STORY_NIS "<<story_nis->name<<" photo "<<*shot+1<<" of "<<track.photo_marks.size()<<" at "<<at<<" s"<<std::endl;}}
                     }else if(story_nis->ending<0.){
+                        story_nis->age+=nis_dt;
                         if(story_nis->freeze>0.)story_nis->freeze-=nis_dt; // a PhotoShot's freeze, a stand of the take: the scene stands
-                        else play_on();
+                        else story_nis->play(nis_dt);
                         if(track.jump&&menu->end_challenge_active()&&story_nis->time>=(*track.jump)[0])story_nis->time=(*track.jump)[1]; // a celebration goes round under its results
                         if(story_nis->next_stand<track.stands.size()&&story_nis->time>=track.stands[story_nis->next_stand][0])story_nis->freeze=track.stands[story_nis->next_stand++][1];
                         if(story_nis->freeze<=0.){ // (the overlay channel is not read while the scene stands: 82675B68)
-                            int id=0;for(const auto& [start,overlay]:track.overlays)if(story_nis->time>=start*length)id=overlay;
+                            int id=0;for(const auto& [start,overlay]:story_nis->track().overlays)if(story_nis->time>=start*story_nis->length())id=overlay;
                             if(id!=story_nis->overlay){
                                 story_nis->overlay=id;
                                 const auto* active=mission_host->active_mission();
@@ -13669,16 +13679,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool skip=story_nis->skippable&&!story_nis->hold&&(story_nis->skip_at_once||story_nis->time>2.0)&&((((pad&~story_nis->buttons)&XINPUT_GAMEPAD_A)!=0)||action=="accept");
                         gone=story_nis->challenge&&challenge_bridge&&!challenge_bridge->running();                 // the challenge is gone: no fade
                         const bool killed=gone||(story_nis->challenge&&challenge_bridge&&challenge_bridge->take_nis_kill()); // NIS.KillNIS
-                        menu->set_screen_fade((story_nis->fade||story_nis->white)?static_cast<float>((std::max)(0.,1.-story_nis->time)):0.f,story_nis->white);
-                        if(skip||killed||(story_nis->time>=length&&!menu->end_challenge_active())){
+                        menu->set_screen_fade((story_nis->fade||story_nis->white)?static_cast<float>((std::max)(0.,1.-story_nis->age)):0.f,story_nis->white);
+                        if(skip||killed||(story_nis->time>=story_nis->end()&&!menu->end_challenge_active())){
                             std::cout<<"STORY_NIS "<<story_nis->name<<(killed?" stopped":skip?" skipped":" ended")<<" at "<<story_nis->time<<" s"<<std::endl;
                             if(story_nis->hold&&story_nis->challenge&&!gone&&!killed&&!skip){ // hold the last frame; the graph goes on to the result
-                                story_nis->time=length;story_nis->held=true;challenge_bridge->nis_finished();menu->set_cutscene(false);
+                                story_nis->held=true;challenge_bridge->nis_finished();menu->set_cutscene(false);
                                 std::cout<<"STORY_NIS "<<story_nis->name<<" held on its last frame"<<std::endl;}
                             else if(gone||!story_nis->fade)finish=true;else story_nis->ending=1.;
                             story_nis->skipped=skip&&!killed;}
                     }else{ // (it plays on until the screen is black)
-                        play_on();story_nis->ending-=nis_dt;menu->set_screen_fade(static_cast<float>(1.-(std::max)(0.,story_nis->ending)),story_nis->white);
+                        story_nis->play(nis_dt);story_nis->ending-=nis_dt;menu->set_screen_fade(static_cast<float>(1.-(std::max)(0.,story_nis->ending)),story_nis->white);
                         if(story_nis->ending<=0.)finish=true;}
                     story_nis->buttons=pad;
                     if(finish){
@@ -15033,7 +15043,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== subtitles ==== the film or the cutscene on show has a list of its own words
                 if(boot_seq&&boot_seq->movie)menu->follow_subtitles(boot_seq->film,boot_seq->movie->position(boot_seq->ms/1000.));
                 else if(story_movie)menu->follow_subtitles(story_movie_file,story_movie->position(story_movie_seconds));
-                else if(story_nis&&story_nis->lead<=0.)menu->follow_subtitles(story_nis->name,story_nis->time);
+                else if(story_nis&&story_nis->lead<=0.)menu->follow_subtitles(story_nis->name,story_nis->heard());
                 else menu->follow_subtitles({},0.);
 #endif
                 {const skate3::viewer::frame_profile::Scope profile_hud(skate3::viewer::frame_profile::hud);menu->frame(viewer,menu_buttons,options.screenshot?1.0/60.0:frame_seconds);} // HOST diagnostic scope
@@ -16414,7 +16424,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 nis_alone=story_nis&&story_nis->cast_alone&&story_nis->lead<=0.;
                 if(const bool hide=nis_alone&&story_nis->no_props;hide!=dropper_live::props_hidden){dropper_live::props_hidden=hide;dropper_live::rebuild(viewer,options.map.stem().string(),nullptr,false);}
                 if(story_nis&&!story_nis->tracks.empty()&&story_nis->lead<=0.){ // (not during the fade to black before the scene)
-                    const auto& track=story_nis->tracks.front();
+                    const auto& track=story_nis->track();
                     // a take authored around the player (SPACE 2 with a gameplay avatar: the race win highlight orbits PlayerHips) takes the
                     // live skater's position (HOST: the board body + the bind hip height 0.921 m; the story takes are in world space)
                     const auto& nis_body=lab.body();

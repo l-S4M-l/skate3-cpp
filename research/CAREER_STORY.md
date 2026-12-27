@@ -549,6 +549,14 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   A key's TANGENT_* scales its slope (0: the move eases in and out there); an element whose description names no CUBIC_* runs straight from key to key.
   Port: `trick_guide::evaluate`, `nis_camera` in viewer/examples/replay_host.hpp (Party Play's intros too). Not ported: the focus (142 takes blur what is
   out of it), the light's direction (channel 29, 14 scenes).
+* Edited scenes (RECOVERED: `ICEManager::SetPlaybackCamera` 828F49D0, `ICETake::SetSubTake` 828F11C0, `ICEManager::Update` 828F4D10): a group may hold an
+  "assembly" take beside its ordinary ones (channel 35), and then that is what is played: per interval a take (TAKE_NUMBER), the moment it is entered at
+  (TAKE_START) and whether there is one at all (CONTAINS_SUBTAKE). Every cut sets the SCENE's time to that moment, so the cast jumps with the camera; the
+  subtitles' clock (8282BA80) and the sounds that are already playing run on. The interval without a take ends the scene (`HandleCameraFinished`
+  82827558). Six of the story's scenes are edited: 14_ProChallenge_Koston (three pieces, 30.8 s) and the lessons' intros tut_sksc_01 (five pieces of
+  four takes, 11.4 s instead of 22.3), _06 (11.3), _07 (15.0), _10 (16.9), _11 (11.4). Port: `CameraTrack::edit`.
+* A scene that has ended stops (8282BA80 PLAY_STATE_STOPPED): camera and cast stand while it fades to black; one that is skipped plays on in the fade. The
+  fade up at its start lasts one second of real time (82795720), however slowly the scene itself runs or whether it stands (a photo's flashes).
 
 ## 21. The story's presentations keep their order across teleports (2026-11-14 late)
 

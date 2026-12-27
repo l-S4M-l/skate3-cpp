@@ -49,6 +49,16 @@ struct CameraTrack {
     // interval's LENS_OVERRIDE is on; the near plane always) and channel 4 (the hand shake: type, strength, speed; UpdateShake 0x828F2410)
     std::optional<replay::Channel<replay::LensKey, replay::OverrideSelector>> lens;
     std::optional<replay::Channel<replay::ShakeKey>> shake;
+    // An edited scene (channel 35, an "assembly" take; kept here on the group's first track): the pieces of the group's takes it shows, `from` and
+    // `to` in seconds of the take. Empty: the scene is its first take. A cut moves the scene's time, for camera and cast alike, to the next piece's
+    // own moment (ICEManager::Update 0x828F4D10); the scene ends with the last piece.
+    struct Piece {
+        std::size_t track = 0;
+        double from = 0.0, to = 0.0;
+    };
+    std::vector<Piece> edit;
+    bool cut(std::size_t& piece, double& moment) const; // past the piece's end: on to the next one, what is over carried along
+    double run(std::size_t piece, double moment) const; // how long the scene has run then: its sounds and subtitles, which no cut moves
     std::optional<double> loop_param;                               // channel 34: the FREEZE_CMD 9 (TrickGuideLoop) boundary
     // Channel 7 (ICEUserChannelOverlays::UpdateFrameBegin 0x82675B68): per interval its start parameter (0..1) and element 109, the
     // eSk8HUDNISState id posted to the FE (cMsgNISFEEvent 0x4EB59F71) when it changes (ids below 49): 0 Clear, 2 SpotFound_BottomLeft ...

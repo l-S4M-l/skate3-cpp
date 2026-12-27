@@ -100,6 +100,31 @@ int main(int argc, char** argv) {
             if (!near(last.dutch * 360., -17.8, .05) || !near(last.near_plane, .1476, 1e-4) || !near(last.lens, 35.5161, 1e-3) || last.shake.type != 0.f) fail("a photo's intro: its tilt");
         }
     }
+    // an edited scene: the first Skate School lesson's intro is cut together from five pieces of four takes, its time jumps with each cut and it ends
+    // with the last one, after half of its takes' length; its sounds run on
+    {
+        const auto lesson = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("tut_sksc_01"));
+        const std::vector<std::size_t> order{2, 3, 0, 0, 1};
+        if (lesson.size() != 4 || lesson[0].edit.size() != order.size()) fail("tut_sksc_01: its edit");
+        else {
+            const auto& edit = lesson[0].edit;
+            for (std::size_t i = 0; i < order.size(); ++i)
+                if (edit[i].track != order[i]) fail("tut_sksc_01: piece " + std::to_string(i) + " shows take " + std::to_string(edit[i].track));
+            if (!near(edit[0].from, .564, .001) || !near(edit[0].to, 5.421, .001) || !near(edit[4].from, 18.788, .001) || !near(edit[4].to, 20.376, .001)) fail("tut_sksc_01: its moments");
+            std::size_t piece = 0;
+            double time = edit[0].from, before = 0.;
+            for (int step = 0; time < edit[piece].to; ++step) {
+                if (!near(lesson[0].run(piece, time), before, 1e-6)) fail("tut_sksc_01: its sounds are moved by a cut");
+                time += .05;
+                before += .05;
+                while (lesson[0].cut(piece, time)) if (time < edit[piece].from || time > edit[piece].from + .05) fail("tut_sksc_01: a cut lands wrong");
+                if (step > 1000) break;
+            }
+            if (piece != 4 || !near(before, 11.37, .05)) fail("tut_sksc_01: ends after " + std::to_string(before) + " s");
+        }
+        const auto koston = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("14_ProChallenge_Koston"));
+        if (koston.size() != 2 || koston[0].edit.size() != 3 || koston[0].edit[1].track != 1 || !near(koston[0].edit[2].from, 21.799, .001)) fail("14_ProChallenge_Koston: its edit");
+    }
     // the flashes of a photo: those the picker offers, and the ones that leave a copy of the skater standing (a "sequence" photo's)
     for (const auto& [scene, shots, copies] : {std::tuple{"photo_generic_mid", 8u, 0u}, std::tuple{"photo_generic_seq_wide", 0u, 8u}}) {
         const auto take = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash(scene));

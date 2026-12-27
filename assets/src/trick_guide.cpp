@@ -49,9 +49,11 @@ constexpr Element kElements[148] = {
 // The elements read here (RegisterElements: tag, default, min, max).
 enum : int { EYE_X = 0, LOOK_X = 3, DUTCH = 6, TANGENT_EYE = 7, TANGENT_LOOK = 8, LENS_LENGTH = 9, LENS_LENGTH_AUX = 10, TANGENT_LENS = 12,
              CLIPPING_NEAR = 14, SHAKE_AMPLITUDE = 23, SHAKE_FREQUENCY = 24, TIME_SCALE = 25, CUBIC_EYE = 87, CUBIC_LOOK = 88, SPACE_EYE = 89,
-             SPACE_LOOK = 90, AVATAR_EYE = 91, AVATAR_LOOK = 92, AVATAR_ORBIT = 93, AVOID_STATIC = 95, LENS_OVERRIDE = 101, SHAKE_TYPE = 107, OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143, FREEZE_FRAMES = 144 };
+             SPACE_LOOK = 90, AVATAR_EYE = 91, AVATAR_LOOK = 92, AVATAR_ORBIT = 93, AVOID_STATIC = 95, LENS_OVERRIDE = 101, SHAKE_TYPE = 107,
+             OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143, FREEZE_FRAMES = 144,
+             TAKE_START = 145, TAKE_NUMBER = 146, CONTAINS_SUBTAKE = 147 };
 constexpr int kChannels = 37, kHeader = 20 + 4 * kChannels; // ICETakeData: Next, Prev, Group, f32 Length, Allocated, 37 x {u16, u16}
-constexpr int kLensChannel = 1, kShakeChannel = 4, kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34;
+constexpr int kLensChannel = 1, kShakeChannel = 4, kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34, kEditChannel = 35;
 constexpr unsigned kTrickGuideLoop = 9; // FREEZE_CMD token 9 (0x83025C20 + 36 -> "TrickGuideLoop")
 
 // ICEElementDesc::Init 0x82C8E860 (float32 maths) / GetValue 0x82C8EA70 for a data type 3 element.
@@ -221,6 +223,19 @@ SkateMap load_set(const std::filesystem::path& big_dir, bool rgba, std::size_t* 
 
 std::string anim_entry(std::string_view anim) { return "data/scene/trickguide/" + std::string(anim) + "1.abin"; }
 
+bool CameraTrack::cut(std::size_t& piece, double& moment) const {
+    if (piece + 1 >= edit.size() || moment < edit[piece].to) return false;
+    moment += edit[piece + 1].from - edit[piece].to;
+    ++piece;
+    return true;
+}
+double CameraTrack::run(std::size_t piece, double moment) const {
+    if (edit.empty()) return moment;
+    moment -= edit[piece].from;
+    while (piece > 0) { --piece; moment += edit[piece].to - edit[piece].from; }
+    return moment;
+}
+
 std::pair<std::vector<std::uint32_t>, std::vector<float>> CameraTrack::PostChannel::at(double param) const {
     if (ends.empty() || keys.empty()) return {};
     std::size_t i = 0;
@@ -287,7 +302,8 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
         if (o + 4 > d.size()) throw std::runtime_error("truncated");
         return d[o] | d[o + 1] << 8 | d[o + 2] << 16 | static_cast<std::uint32_t>(d[o + 3]) << 24;
     };
-    const Quantised dutch(0.f, -.25f, .25f, 10), tangent(1.f, 0.f, 8.f, 6), lens(24.f, 10.f, 500.f, 9), near_clip(.05f, .05f, 100.f, 12), unit(0.f, 0.f, 1.f, 7);
+    const Quantised dutch(0.f, -.25f, .25f, 10), tangent(1.f, 0.f, 8.f, 6), lens(24.f, 10.f, 500.f, 9), near_clip(.05f, .05f, 100.f, 12), unit(0.f, 0.f, 1.f, 7),
+        part(0.f, 0.f, 1.f, 16);
     try {
         // ICEManager::LoadCameraSet 0x828F51E8 (little endian on disc: PlatEndianSwap 0x828EDD80): u32 0x80000000, u32 size, then
         // context sets {u32 context, u32 size, groups {u32, u32 size, u32 scene hash, u32 takes, ICETakeData...}}
@@ -300,10 +316,14 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                 const std::uint32_t esz = u32(p + 4), hash = u32(p + 8), takes = u32(p + 12);
                 if (hash == scene) {
                     std::size_t t = p + 16;
+                    std::optional<TakeReader> edit; // LoadCameraSet keeps these takes on the group's AssemblyList, which SetPlaybackCamera 0x828F49D0 asks first
                     for (std::uint32_t k = 0; k < takes; ++k) {
                         const TakeReader r(d, t);
                         t += r.size;
-                        if (r.ni[35] != 0) continue; // an assembly take (LoadCameraSet keeps them on the group's AssemblyList)
+                        if (r.ni[kEditChannel] != 0) {
+                            if (!edit) edit.emplace(r);
+                            continue;
+                        }
                         CameraTrack track;
                         track.length = r.length();
                         auto& cam = track.camera;
@@ -406,6 +426,17 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             }
                         if (!track.cubic && notes) notes->push_back("camera track " + std::to_string(tracks.size()) + ": a linear interval (evaluated as cubic)");
                         tracks.push_back(std::move(track));
+                    }
+                    if (edit && !tracks.empty()) { // ICETake::SetSubTake 0x828F11C0: from TAKE_START for as long as the interval lasts; one without a take ends the scene
+                        double begin = 0.0;
+                        for (unsigned i = 0; i < edit->ni[kEditChannel] && edit->raw(CONTAINS_SUBTAKE, i) != 0; ++i) {
+                            const double until = i + 1 < edit->ni[kEditChannel] ? edit->params[kEditChannel][i] / 65535.0 : 1.0;
+                            const std::size_t number = edit->raw(TAKE_NUMBER, i);
+                            if (number >= tracks.size()) break;
+                            const double from = part(edit->raw(TAKE_START, i)) * tracks[number].length;
+                            tracks.front().edit.push_back({number, from, from + (until - begin) * edit->length()});
+                            begin = until;
+                        }
                     }
                     return tracks;
                 }
