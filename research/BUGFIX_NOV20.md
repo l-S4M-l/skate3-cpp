@@ -174,7 +174,7 @@ missing (the rig published `grinding = false`, so SkaterIsGrinding never held).
 TU3 (all RECOVERED; graph from miscload.big `data/script/camera/Default_cameragraph.stategraph`, checked token by token against
 `cameragraph_low.xml` / `cameragraph_high.xml`):
 - CameraManager update 8252FEB0 copies ProfileBackEnd +188 into the camera globals `*(0x83085450)` +20 every update (unless a
-  forced type, CameraManager +972 != 2). Default_cameragraph: CameraLow when IsCameraTypeActive (82DF4F70) type 0 or observer,
+  forced type, CameraManager +972 != 2: the races', RACES.md 1). Default_cameragraph: CameraLow when IsCameraTypeActive (82DF4F70) type 0 or observer,
   CameraHigh when type 1. Both share WipeOut and OffBoard; then Skitching (bl_skitching / bl_high_skitching), NPC_Security
   (never: SkaterIsUnderThreat 82DF5050 returns false), OnBoard.
 - High OnBoard, in order: FixedInAir (fixed_in_air 1 / 1), HandPlant (handplant), HighBoneless (boneless and launch incline >

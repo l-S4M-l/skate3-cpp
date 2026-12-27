@@ -294,6 +294,8 @@ public:
         const auto it = components_.find(kMiniMapHud);
         return it != components_.end() ? it->second : host_.minimap();
     }
+    // The challenge is seen from the high camera whatever the player's options say, from its start to its end (82530318, 825303A8, RECOVERED): the races.
+    bool high_camera() const { return running_ && high_camera_; }
     // What is on it. In a challenge: the skater to follow (`leader`) or the opponents in their colours, and the challenge's own marks.
     std::vector<assets::MiniMapIcon> minimap_icons(const std::optional<missions::Point>& leader) const {
         const auto* mission = host_.active_mission();
@@ -1358,6 +1360,7 @@ private:
     std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
     bool marker_set_blocked_ = false, marker_use_blocked_ = false, marker_set_request_ = false, marker_clear_request_ = false; // SessionMarker.*
     struct { bool set{}, use{}, use_in_bail{}, gone_at_the_end{}; } marker_rules_; // the running challenge's
+    bool high_camera_{};
     bool marker_spawn_request_ = false, marker_return_request_ = false, marker_on_arrival_ = false, player_moving_ = false;
     std::optional<PlayerMove> player_move_;
     std::optional<missions::Mission::EndPlace> end_place_;
@@ -2177,6 +2180,8 @@ private:
         multiplier_active_ = !contest && !(record && record->challenge_type == 2) && flag(0xCB837EEF50958FBBull, false, true); // (a demo is a contest here)
         marker_rules_ = {flag(assets::attrib_hash64("AllowSessionMarkersToBeSet"), false, true), flag(0x91506D129D7148B7ull, false, true),
                          flag(0xDD99F44939E70AF9ull, false, true), flag(0x533BAABDFE3B8A70ull, false, true)};
+        const auto* camera = activity_->records.global_data ? db_.field(activity_->records.global_data, std::uint64_t{0x4AF3B2B0313D4F2Bull}) : nullptr;
+        high_camera_ = camera && !camera->array && camera->raw.size() >= 4 && camera->as_int32() == 0; // (1 would be the low one: no record has it; 2 the player's own)
         // What the voices ask about it (82488330): its host and sponsor, and in a team contest what the announcers call the two teams: the player's is 1
         // against a sponsor's; Goofy (9) and Regular (10) go by the player's stance.
         const auto number = [&](std::uint64_t key, int otherwise) {

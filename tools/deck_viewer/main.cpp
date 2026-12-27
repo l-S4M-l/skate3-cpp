@@ -12057,6 +12057,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // ==== high camera ==== the Options Camera Angle (GameSettings +0xBC = ProfileBackEnd +188), which CameraManager 8252FEB0 copies
             // into the camera globals every update: Default_cameragraph runs CameraLow (0) or CameraHigh (1).
             s.camera_type=static_cast<unsigned>(menu?menu->game_settings().camera_angle:menu_options.settings.camera_angle)==1u?1u:0u;
+#if defined(SKATE3_HAS_CHALLENGE)
+            if(challenge_bridge&&challenge_bridge->high_camera())s.camera_type=1; // (a race)
+#endif
             camera_was_air=host_trajectory;
             ++camera_ticks;
             camera_previous2=camera_previous;camera_previous=camera_current;camera_rig->update(s,static_cast<float>(lab.timestep()));camera_current=camera_rig->view();
