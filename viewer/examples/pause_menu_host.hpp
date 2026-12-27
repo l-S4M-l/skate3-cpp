@@ -1456,9 +1456,11 @@ public:
         if(hud_spotfound_){if(!pause_fe->active()&&!loading_outro){hud_spotfound_->update(dt);hud_spotfound_->render(pause_vertices,pause_batches);} // ==== Party Play ==== spot intro banner
             for(const auto& cue:std::exchange(hud_spotfound_->sounds,{}))dispatch_sound(cue);}
         if(hud_tutorial_&&!hud_off&&!building&&!loading_outro){hud_tutorial_->update(dt);hud_tutorial_->render(pause_vertices,pause_batches);} // ==== career chain ==== tutorial callout
-        // Nothing else of the HUD beside the open LB quick menu (82668A40: HUDManager2's group filter, +796 = "phonelist"); it all runs on.
+        // Nothing of the HUD beside the open LB quick menu (82668A40: HUDManager2's group filter, +796 = "phonelist") nor on the pages that are
+        // no part of the pause menu (the front end's bit of its +24): a sign-up poster, the rewards, a new teammate, the map tutorial. It all runs on.
         const bool quick_menu=phone_list&&phone_list->is_open();
-        if(quick_menu){pause_vertices.erase(pause_vertices.begin()+hud_vertices,pause_vertices.end());pause_batches.erase(pause_batches.begin()+hud_batches,pause_batches.end());}
+        const bool page=reward_summary_active()||milestone_unlock_active()||teammate_unlock_active()||map_tutorial_on_||entry_model.view==assets::MissionEntryModel::View::confirmation;
+        if(quick_menu||page){pause_vertices.erase(pause_vertices.begin()+hud_vertices,pause_vertices.end());pause_batches.erase(pause_batches.begin()+hud_batches,pause_batches.end());}
         if(!hud_off&&!loading_outro)for(const auto& a:chase_arrows_){ // ==== peds ==== ChaseArrowMan: RenderOnScreenArrow 825E31F8 / RenderOffScreenArrow 825E2DF0
             // the quad hangs below its anchor, its corners turned by pi (RotatePoint): the picture upside down (uv turned over)
             const float hw=a.size*.5f,h=a.size,c=std::cos(a.angle),s=std::sin(a.angle);
@@ -1508,7 +1510,7 @@ public:
             const bool flag=overlay==manual_meter_.get()?settings_.manual_meter:settings_.trick_analyzer;
             if(overlay==manual_meter_.get())manual_meter_->set_enabled(flag&&hud);else trick_analyzer_->set_enabled(flag&&hud);
             overlay->update(dt);
-            if(!pause_fe->active()&&!loading_outro&&flag&&hud&&!challenge_no_hud_&&!quick_menu)overlay->render(pause_vertices,pause_batches);
+            if(!pause_fe->active()&&!loading_outro&&flag&&hud&&!challenge_no_hud_&&!quick_menu&&!page)overlay->render(pause_vertices,pause_batches);
         }
         if(phone_list){if(pause_fe->active())phone_list->close();else if(!loading_outro){phone_list->update(dt);phone_list->render(pause_vertices,pause_batches);}}
         // (the sign-up prompt stays under the reward screens: not drawn while one is open)

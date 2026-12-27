@@ -1829,7 +1829,8 @@ RECOVERED (82C0FDD0 FixupActiveComponents, 82C0F870 HUDManager2::Update, 828501E
 * The whole HUD is off while one of HUDManager2's bits (+24) is set: 1 the front end, 4 a cutscene, 8 a challenge's fade, 0x10 / 0x20 loading, 0x40 the results
   (827CFBA8 / 827CFC58). The front end's bit goes with its state table (83026088, 24 bytes a state, +8): on in every page but the object dropper's and the park
   editor's (states 53, 54), and those switch it on themselves only without a running challenge (825C79E0). So a park lesson's goals and the minimap stay on
-  screen while the player builds.
+  screen while the player builds, and nothing of the HUD stands beside a sign-up poster (27), the rewards (64-66) or the map tutorial (71): no trick or
+  stance name, no place name. The components' own updates run on below (82C0F870).
 * The group filter (+796): only groups of that name are shown. The one user is the LB quick menu: open it sets "phonelist" (82668A40), a group with nothing
   else in it, closed "all" again (82668998, 82667EB8). So nothing else of the HUD is on screen beside it, in free roam too.
 
