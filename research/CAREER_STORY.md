@@ -2600,6 +2600,10 @@ Section 42 took the scripts' `ChallengeMusic.PlayMusic` calls for all there is, 
 run also reaches the music by itself: `Challenge.NotifyChallengeRunning` (82840600) is TriggerMissionMusic(11, the challenge), and the end page's Continue and
 Quit are trigger 12 (825F13F8). The bridge had only logged the first ("not acted on").
 
+It also ends what the camera man or an announcer is still saying about the start (8248B918 sets the AudioSystem's +941, 82485588 then calls
+`StopAllSpeechOnInstance(1)` 82C5F1F8), where local data D35023F4C43A6421 is on: all contests, ftl_univ_02 / 03, photo_univ_08 / 09 and film_skpk_univ_01.
+A line the same handler asks for afterwards (a contest's elimination round) is said.
+
 RECOVERED (MusicSystem = `*830CFDE4`, AudioSystem = `*830CFDC4`):
 
 * **What a challenge plays** = its local data `44754347A934FDCD` (AudioSystem +1048; 0 without a challenge): **3 songs of its own** (221 records: films and photos,

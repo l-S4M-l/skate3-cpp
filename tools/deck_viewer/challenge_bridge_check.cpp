@@ -1056,11 +1056,16 @@ int main(int argc, char** argv) try {
                 for (const float sound : {2.f, 5.f}) bridge.request({"ChallengeSFX.PlayChallengeSFX", {sound}});
                 listen();
             }
+            const auto said = [&](float who) { bridge.request({"ChallengeSpeech.PlayMissionSpeech", {who, 703.f, -1.f}}); };
+            (void)bridge.take_hush(), (void)bridge.take_speech_requests();
+            said(40.f), bridge.request({"Challenge.NotifyChallengeRunning", {}}), said(35.f);
+            const bool hush = challenge == "street_univ_01" || challenge == "ftl_univ_02"; // (the run's start cuts off who is still talking)
+            const bool cut = bridge.take_hush() == hush && bridge.take_speech_requests().size() == (hush ? 1u : 2u);
             const std::vector<int> expected = wanted[0] == 1 ? std::vector<int>{-2} : wanted[0] != 3 ? std::vector<int>{} : wanted[2] ? std::vector<int>{11, -1, 12} : std::vector<int>{11, 12};
-            if (before == 0 && std::array<int, 3>{music.kind, music.photo, music.restarts} == wanted && heard == expected) continue;
+            if (before == 0 && std::array<int, 3>{music.kind, music.photo, music.restarts} == wanted && heard == expected && cut) continue;
             std::cout << "MUSIC " << challenge << ": " << before << " then " << music.kind << ' ' << music.photo << ' ' << music.restarts << ", triggers";
             for (const int trigger : heard) std::cout << ' ' << trigger;
-            std::cout << '\n';
+            std::cout << (cut ? "" : ", the voices at the run's start") << '\n';
             tuned = false;
         }
         std::cout << "MUSIC of a challenge: " << (tuned ? "ok" : "WRONG") << std::endl;

@@ -9863,6 +9863,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // Once per physics tick, and once per frame while the challenge holds the game (`held_game`).
         const auto speak_challenge_lines=[&](double seconds,bool held_game=false){
             auto lines=challenge_bridge->take_speech_requests();
+            if(challenge_bridge->take_hush()){spch_voices[2]={};spch_voices[3]={};}
             const float volume=menu?std::clamp(menu->game_settings().dialog_volume,0.f,1.f):1.f;
             spch_time+=seconds;
             if(!voices_on())lines.clear();

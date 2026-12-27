@@ -696,6 +696,10 @@ public:
         }
         if (n == "Challenge.NotifyChallengeRunning") { // 82840600
             music_triggers_.push_back({11});
+            if (hush_) { // 8248B918: what the camera man or an announcer is still saying ends here (StopAllSpeechOnInstance 1)
+                std::erase_if(speech_requests_, [](const MissionSpeech& line) { return line.id < 5000 && (line.character == 40 || line.character == 35 || line.character == 36); });
+                hushed_ = true;
+            }
             return;
         }
         if (n == "ChallengeSFX.PlayChallengeSFX") { // 8248AD20: the contests' own; of these only ContestUnload is acted on (the crowds' sounds are not in the port)
@@ -1335,9 +1339,11 @@ public:
             for (const auto& [who, line] : lines) managers_.speak(*activity_, who, line);
         return std::exchange(speech_requests_, {});
     }
+    bool take_hush() { return std::exchange(hushed_, false); } // the run has begun: whoever was still talking about it is cut off
 private:
     std::vector<AiTeleport> ai_teleports_;
     std::vector<MissionSpeech> speech_requests_;
+    bool hush_ = false, hushed_ = false;                      // a run's start cuts the voices off (the contests and most of the story's first challenges)
     reactions::Challenge speech_;                             // the running challenge for the voices: what does not change while it runs
     int intro_line_ = 0;                                      // what the announcer says over a team contest's introduction
     std::vector<int> speech_parts_;                           // per round, which sentences about the overall standings fit it (1, 2, 3 ...)
@@ -2187,6 +2193,7 @@ private:
         speech_.team = flag(0x68341E15DD55A179ull, false);
         speech_.team_bits = {bit(!sides ? 1 : player_regular ? 10 : 9), bit(!sides ? rival : player_regular ? 9 : 10)};
         intro_line_ = number(0xE217420CB92B15D8ull, 0);
+        hush_ = flag(0xD35023F4C43A6421ull, false, true);
         sound_ = {speech_.type, flag(0xF819DAE74AA347B5ull, false, true), flag(0xF80366582AB8737Full, false, true)};
         music_ = {number(0x44754347A934FDCDull, 0), speech_.type == 37 || speech_.type == 38, flag(0xBEAFE2539CC67A68ull, false, true)};
         if (const auto first = contest_round(1); first && first->cumulative && speech_.type == 2) speech_.target = first->target;
