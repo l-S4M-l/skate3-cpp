@@ -527,7 +527,8 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   * `current_player` is the live skater (TU3 `InstanceCharacter` 8282C9A0 borrows his presentation entity): his skin
     follows the CAC clip, his board the clip's `SKATEBOARD_ROOT` bone.
 * A female created skater plays the scene's `_Female` file (TU3 828248E8 swaps `_Player` / `_Male` in the file name).
-* Since then: passers-by and props of a cast, the twist joints (section 53), speech, the cutscenes a CHALLENGE asks for with their cast
+* Since then: passers-by (in the first colour of each of their model's two lists, `ColorizedSkaterPresEntity` 82784DD0; without a record 0.5
+  grey) and props of a cast, the twist joints (section 53), speech, the cutscenes a CHALLENGE asks for with their cast
   (2026-12-27: no scene of 25 challenges in a row left a member out).
 * A scene without the player (the Skate Coach's, all of the School's lessons, Fairfax's intro) draws its cast all the same: the viewer lays the
   player's board and body far below the world and the shadow maps take their height range from the cast. (From 2026-12-23 to 27 nobody was

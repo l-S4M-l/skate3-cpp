@@ -1638,6 +1638,22 @@ static std::filesystem::path living_world_model(const std::string& recipe,bool v
     if(const auto built=livingworld_recipe_model(recipe,game_big_dir,vehicle?"vehicle":"livingworld",lod))return *built;
     return {};
 }
+// ==== cutscenes ==== the two clothes colours of a scene's passer-by: the FIRST of each of its model's lists, grey without a record
+// (ColorizedSkaterPresEntity 0x82784DD0; on the street and in the stands any of them)
+static std::array<std::array<float,3>,2> cutscene_colours(const std::string& recipe,const std::filesystem::path& game_big_dir){
+    std::array<std::array<float,3>,2> colours{{{.5f,.5f,.5f},{.5f,.5f,.5f}}};
+    const auto db=assets::shared_attrib_database(game_big_dir/"db.big");
+    const auto* models=db->find_collection("livingworld_models","default");
+    if(models)for(const auto& c:db->collections()){
+        if(c.class_key!=models->class_key)continue;
+        const auto name=db->resolve_field(c,0x62F7C585686F3371ull);
+        if(!name||!name->value||!name->value->is_text()||name->value->text()!=recipe)continue;
+        for(std::size_t i=0;i<2;++i)if(const auto list=db->resolve_field(c,i?0x12026E2EED18CC8Dull:0xDF76D7D773857EDBull);list&&list->value)
+            if(const auto all=list->value->vector4_array();!all.empty())std::copy_n(all.front().begin(),3,colours[i].begin());
+        break;
+    }
+    return colours;
+}
 // ==== retail direct ==== a world's living-world file (<world>.s3census / .s3rain / .s3navmesh / .s3roads / .s3aipath): a checkout's
 // converted private/livingworld/<world><ext> (tools/livingworld) when it has one, else the one the game builds from the world stream
 // into local/cache/livingworld (living_world_data.hpp: once per world, again when its archive or db.big changes). Empty: none.
@@ -3812,7 +3828,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // (cast_scene). `twist`: a skater's clip leaves out the twist and helper joints, TU3 works them out (8282EDB8 -> 82474A80).
         // `board`: the cast member's own board (his recipe's SkateBoard part, a model instance of its own) riding the clip's
         // SKATEBOARD_ROOT bone (`board_bone`), every board joint on that bone as the living world's AI skaters carry theirs
-        struct NisActor{std::size_t instance=0;std::shared_ptr<lw::ClipBank> bank;lw::Binding binding;const anim::ClipFrames* clip=nullptr;render::Mat4 world{};float start=0.f;
+        struct NisActor{std::size_t instance=0;std::array<std::array<float,3>,2> colours{{{1.f,0.f,0.f},{0.f,0.f,1.f}}};std::shared_ptr<lw::ClipBank> bank;lw::Binding binding;const anim::ClipFrames* clip=nullptr;render::Mat4 world{};float start=0.f;
             std::optional<std::size_t> board;std::size_t board_slots=0;int board_bone=-1;
             std::optional<std::array<std::size_t,helpers::SlotCount>> twist;
             std::vector<render::Mat4> globals(float at,const helpers::TwistRatios& ratios)const{
@@ -3900,8 +3916,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::int32_t speech_score_tick=-1; // the last tick of the scoring module they have looked at
         double nis_fade_out=0.; // gameplay fades up from black after a scene (the OUT effect StopNISTransitionInCallback 0x82820828 starts)
         bool nis_fade_white=false; // ... or from white: a replay's end (StopNIS 82820978: BLOOM_TO_WHITE for a scene with a replay)
-        // `entry`: its place in the scene's cast list; `board`: the instance of its board (marquee characters whose recipe has one)
-        struct CutsceneActor{std::string scene;std::size_t entry=0,instance=0;std::optional<std::size_t> board;};
+        // `entry`: its place in the scene's cast list; `board`: the instance of its board (marquee characters whose recipe has one);
+        // `colours`: a passer-by's clothes (i_colorize_red / _blue; the others' textures have their own)
+        struct CutsceneActor{std::string scene;std::size_t entry=0,instance=0;std::optional<std::size_t> board;std::array<std::array<float,3>,2> colours{{{1.f,0.f,0.f},{0.f,0.f,1.f}}};};
         std::vector<CutsceneActor> cutscene_cast;
         if(retail_career&&options.game_big_dir&&!scene_picker){
             // the story scenes with a cast, while the challenge whose completion plays them is still ahead (RECOVERED from the
@@ -3941,7 +3958,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(const auto own=model->parent_path()/(model->stem().string()+".board.s3skater");skate3::io::exists(own)){
                                 boards.emplace(entry.schema,options.extra_actor_models.size());options.extra_actor_models.push_back(own);++board_models;}
                         }
-                        CutsceneActor actor{scene,k,found->second,std::nullopt};
+                        CutsceneActor actor{scene,k,found->second};
                         if(const auto b=boards.find(entry.schema);b!=boards.end()){actor.board=b->second;++count[2];}
                         cutscene_cast.push_back(std::move(actor));++count[1];
                     }else if(entry.category=="livingworld"){
@@ -3957,7 +3974,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto key=entry.schema+"#"+std::to_string(repeats[entry.schema]++);
                         auto found=instances.find(key);
                         if(found==instances.end()){found=instances.emplace(key,options.extra_actor_models.size()).first;options.extra_actor_models.push_back(model);++peds;}
-                        cutscene_cast.push_back({scene,k,found->second,std::nullopt});++count[1];
+                        cutscene_cast.push_back({scene,k,found->second,std::nullopt,cutscene_colours(entry.schema,*options.game_big_dir)});++count[1];
                     }else{std::cout<<"STORY_NIS cast "<<entry.schema<<" ("<<scene<<", "<<entry.category<<"): not placed"<<std::endl;++count[3];}
                 }
             }
@@ -13596,7 +13613,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 skin=viewer.character_joint_names();inverse_bind=viewer.character_joint_inverse_bind();
                                 parents=character_skin_parents.size()==skin.size()?character_skin_parents:viewer.character_joint_parents();
                             }else{
-                                if(skater==-2){actor.instance=member->instance;actor.board=member->board;}
+                                if(skater==-2){actor.instance=member->instance;actor.board=member->board;actor.colours=member->colours;}
                                 else{
                                     const auto lent=lw_system&&mission_host->active_mission()?lw_system->lend_rider(skater,rider_model(mission_host->active_mission()->id,skater)):std::nullopt;
                                     if(!lent)throw std::runtime_error("challenge skater "+std::to_string(skater)+" has no model");
@@ -16958,7 +16975,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         // ==== cutscenes ==== a cast member's look: the look slot belongs to the model's bundle, which a sign-up
                         // character of the same model shares, and the pass above writes opacity 0 for a sign-up that is not shown
                         // (user play 2026-11-15, 04_Meet_Photographers: Atiba and the ambassador cast shadows but were not drawn)
-                        if(story_nis)for(const auto& actor:story_nis->actors){viewer.set_extra_actor_look(actor.instance,{1.f,0.f,0.f},{0.f,0.f,1.f},1.f);if(actor.board)viewer.set_extra_actor_look(*actor.board,{1.f,0.f,0.f},{0.f,0.f,1.f},1.f);}
+                        if(story_nis)for(const auto& actor:story_nis->actors){viewer.set_extra_actor_look(actor.instance,actor.colours[0],actor.colours[1],1.f);if(actor.board)viewer.set_extra_actor_look(*actor.board,{1.f,0.f,0.f},{0.f,0.f,1.f},1.f);}
 #endif
                         viewer.set_zombie_look(lw_system->zombie_mode()); // ==== cheat codes ==== the yellow grade (PostFX 0x827F4D28 / VisualFX_Animation 0x827F5450)
                         { // diagnostics (with SKATE3_GPU_TIMING / SKATE3_RENDER_STATS): pedestrians drawn at LOD 2 (research/RENDER_CULL_LOD.md 1.4)

@@ -1242,7 +1242,7 @@ is still the dynamic-lit stand-in.
   2026-10-31: black shirt with the swirl, charcoal jeans, untouched orange shoes and camera gear).
 - Colours: `livingworld_models` arrays `Num_Colors1` 827B32C0 (field ...DF76D7D773857EDB, red mask) and `Num_Colors2`
   827B3330 (...12026E2EED18CC8D, blue mask), Vector4 rgb + 1, first definition up the parent chain (default model:
-  (1, 0, 0) and (0, 0, 1), the identity). `Pedestrian::InitModels` 82E34EB8 / `Vehicle::InitModels` 82C3CB30 draw
+  (1, 0, 0) and (0, 0, 1), the identity). In a cutscene always the first of each list (82784DD0). `Pedestrian::InitModels` 82E34EB8 / `Vehicle::InitModels` 82C3CB30 draw
   `RandomImpl() % count` for each (colour index bytes), the replay data carries the two indices and
   `CreatePresPedestrian` 827BB978 / `CreatePresVehicle` 827BC080 read the entries with `GetData(key, index)` into the
   presentation entity unchanged (+1168 red, +1184 blue; the bind to the shader constants is not traced). University:
