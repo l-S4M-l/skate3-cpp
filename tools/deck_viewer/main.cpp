@@ -5417,7 +5417,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(challenge_bridge)challenge_bridge->seed(std::random_device{}()); // ==== contests ==== solo rounds: other AI scores every session
             if(challenge_bridge&&score_feed.loaded()){ // ==== contests ==== the AI contestants are scored by what they ride
                 challenge_bridge->contest_scoring=&score_feed.retail();
-                if(lw_system)lw_system->rider_judge=[&](int id,viewer::challenge_rider::Rider& track,bool at_node,float dt){challenge_bridge->judge_rider(id,track,at_node,dt);};}
+                if(lw_system){lw_system->rider_judge=[&](int id,viewer::challenge_rider::Rider& track,bool at_node,float dt){challenge_bridge->judge_rider(id,track,at_node,dt);};
+                    lw_system->rider_hit=[&](int id){challenge_bridge->hit_rider(id);};}}
 #endif
         }
         std::shared_ptr<skate3::viewer::physical_leader::Leader> physical_leader; // ==== career story ==== (attach_grinds below)

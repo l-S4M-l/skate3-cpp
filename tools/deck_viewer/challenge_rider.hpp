@@ -145,6 +145,33 @@ inline std::array<float, 2> lane(const AiPath& line, std::size_t node, bool grin
     return out;
 }
 
+// Where a skater that has fallen may get back onto its line (Path::FindSafeNodeIndex 82455728), RECOVERED: from node `from` on the first of
+// three gentle ground nodes in a row, 45 frames after a take-off and 15 after the air, outside an air, a flip and a grind.
+// HOST: the take-off is a flight's first node (the original's is the one with a recorded trajectory).
+inline std::size_t safe_node(const AiPath& line, std::size_t from) {
+    const std::size_t last = line.nodes.size() - 1;
+    from = (std::min)(from, last);
+    int take_off = 7200, landing = 7200, run = 0; // frames since
+    int doing = 0;
+    bool air = false;
+    for (std::size_t k = 0; k <= last; ++k) {
+        const auto& n = line.nodes[k];
+        const bool was = std::exchange(air, (n.flags & kAir) != 0);
+        const int type = n.trick_class;
+        const bool ground_trick = n.event == 1 && (type == 5 || type == 8 || type == 9 || n.trick == 60 || (n.trick >= 67 && n.trick <= 69)); // (82455348)
+        take_off = air && !was ? 0 : ground_trick ? 7200 : take_off + n.frames;
+        landing = air ? 0 : landing + n.frames;
+        if (n.event == 1) doing = type;
+        else if (n.event == 2) doing = 0;
+        if (k < from) continue;
+        const float flat = n.velocity[0] * n.velocity[0] + n.velocity[2] * n.velocity[2]; // (82063A48, 8231A844: steeper than 45 degrees)
+        const bool steep = flat > 0.001f && n.velocity[1] * n.velocity[1] / flat >= 1.f;
+        run = take_off > 45 && landing > 15 && !steep && (doing == 0 || doing == 4 || doing == 8) ? run + 1 : 0; // (none, a grab, a manual)
+        if (run == 3) return k - 2;
+    }
+    return last;
+}
+
 // Upright, facing along the ground.
 inline std::array<float, 4> facing(const V3& z) {
     const V3 x = unit(npc_feet::cross({0.f, 1.f, 0.f}, z)), y = npc_feet::cross(z, x);
@@ -260,7 +287,8 @@ public:
     // It has bailed on its line: it is off its board for `seconds`, then back on it (8246EE30, 8246EA90) at the node `back` of that line,
     // at the recorded speed (8246E558), or (nullopt) where place() put it.
     void fall(float seconds, std::optional<std::size_t> back) {
-        if (!goal_ || line_ == own_.get()) return;
+        if (!goal_) return;
+        if (back && line_ == own_.get()) back = goal_->node; // (on its way over to a line: where it would have joined it)
         const auto& n = line_->nodes;
         const V3 off = sub(position(), living_world::sample_path(*line_, seconds_).position);
         std::vector<V3> at;
@@ -294,6 +322,7 @@ public:
         take(std::move(out));
     }
     bool down() const { return down_ > 0.f; }
+    float down_for() const { return down_; } // seconds until it is back
     // What it is on (nullptr before place()): a recorded line, or one of its own.
     const AiPath* line() const { return line_; }
     std::size_t node() const { return node_; }

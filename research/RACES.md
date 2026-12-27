@@ -12,6 +12,9 @@ end_heat, killed_it, cleanup_heat, build_results, outro_nis, cleanup_challenge, 
 
 - `Include321` is false in all 13 records: there is no 3-2-1 and no false start.
 - `RaceGateSkipable` is true: a missed gate costs nothing, a split may be skipped forward. Bails are only counted.
+  The opponents have them too, by the rule of CONTESTS.md 3 (the roll 8246A8D4 asks for no challenge type): of the 23 to 54 landings a race
+  has, most are certain; `*_races` profiles lose one in ten. Up again 3.0 s (0C7F6466F4191E92) later, less the line's time back to the
+  node behind the fall. In the port's rehearsal 0 to 6 falls a race.
 - A racer who reaches the last split is pinned and timed. The heat ends when the local player finishes, or at `TimeLimit`.
   Racers still on the way then get their count-up time + `Race.GetEstimatedTimeToFinish`.
 - Place points come from the script; a team race is decided by the team's sum. Won = place 1 (team race: team 1) with a time;

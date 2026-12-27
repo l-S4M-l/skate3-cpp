@@ -759,7 +759,7 @@ checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..m
 * **Can't collide with the leader**: the AI skaters' capsules were in the solve (trunk only, 60 kg) but nothing reacted.
   The body capsule now covers the whole skater (75 kg) and a touch of the player's skeleton at a closing speed of 2.5 m/s
   or more bails the player through the living-world push (HOST threshold, INFERRED; TU3: both are full actors and the
-  ordinary impact feedback bails). The AI skater itself rides on (no AI bail yet). Until section 55's way round a challenge's opponents never looked
+  ordinary impact feedback bails). A challenge's opponent and the leader go down too (section 55). Until section 55's way round a challenge's opponents never looked
   out for the player and ran them over from behind.
 * **Challenge start teleport "bugs out sometimes"**: an accept on the board used the host deck drop (it only replaced the
   deck's transform). It now uses the game's teleport (Teleporting 702 -> 100), as the story's teleports and the session
@@ -2139,6 +2139,10 @@ Pedestrians (82463C08), vehicles (82464000, which it can also skitch) and props 
 
 **A race's pace** (`CalculateRubberBandingForRace` 8246F0F0, `AdjustDesiredSpeed` 82470830): gap = the player's estimated time to the finish - the racer's.
 Within 2 s nothing; from there to 5 s up to 12.5 % faster when the player is ahead, slower when behind; while the player bails, slower.
+
+**Falls** (CONTESTS.md 3): a landing that fails, in a contest, a 1-Up and a race alike; and, INFERRED, when it and the player run into one another (both are full
+actors with the same feedback; the port takes the player's own condition, 2.5 m/s). Leaders and the player's team mates never fail a landing (their profiles say
+100 %). A race puts a fallen one back behind the fall, everything else ahead of it. HOST: it steps off, runs its speed out and stands until it fades.
 
 **Port.** `challenge_rider.hpp` (`Rider`: the choice, the way over, the lane, the pace), `ChallengeLines` (names, branches, DLC packs), `ChallengeBridge::ai_filter` /
 `race_gap`, `npc_intents::race_rubber_band`, `lw::System::ride_on`. HOST: the skater is computed, not simulated. It goes over on a curve of its own at a skater's acceleration

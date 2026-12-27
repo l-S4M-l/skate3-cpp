@@ -322,6 +322,7 @@ struct PhysicalLeaderIo {
         std::string tree;               // the Motion graph's current tree (telemetry)
         std::string sig;                // this tick's intents, short (telemetry)
         bool ragdoll = false;           // the pose's mapped bones come from his physical parts (a wipeout): no foot planting
+        float opacity = 1.f;            // it fades out over a bail's last second
     };
     struct Band { float min = 5.f, max = 15.f, wipeout = -1.f, scale = 0.125f; }; // CalculateRubberBandingForFollow (ai_skater db.big)
     virtual ~PhysicalLeaderIo() = default;
@@ -330,6 +331,7 @@ struct PhysicalLeaderIo {
                        const std::unordered_map<int, std::string>& trick_names, bool regular) = 0;
     // dt seconds of game time; pinned: the countdown (physics runs, no intents); follower: the player for the rubber band.
     virtual void update(float dt, bool pinned, const std::optional<std::array<float, 3>>& follower, bool follower_wiping, const Band& band) = 0;
+    virtual void knock() = 0; // the player has run into it: it bails
     virtual const Output& output() const = 0;
 };
 
@@ -610,6 +612,7 @@ public:
     // Asked about every rider (its AI id): when it has come to a node of its line, and after each of its updates of `dt` seconds (a contest
     // scores its tricks, contest_ai.hpp, and may make it fall).
     std::function<void(int rider, challenge_rider::Rider& track, bool at_node, float dt)> rider_judge;
+    std::function<void(int rider)> rider_hit; // the player and that rider have run into one another
     bool has_riders() const { return std::any_of(ais_.begin(), ais_.end(), [](const AiSlot& a) { return a.rider > 0; }); }
     void pin_leader() { if (AiSlot* a = leader_slot(); a && a->active) a->pinned = true; }
     void unpin_leader() { if (AiSlot* a = leader_slot(); a && a->active) a->pinned = false; }
@@ -1296,8 +1299,7 @@ public:
     // The AI skaters' bodies near `centre`. In TU3 an ambient AI skater is a full actor in the same simulation: its board
     // (collision group 4) meets the player's board and its skeleton (group 5) the player's skeleton, each the ragdoll too
     // (the native group table). HOST: the port's AI skaters are played back, not simulated, so each is a body capsule from
-    // the hips to the head (0.2 m, 60 kg) and a board capsule (0.06 m along the deck) that the player runs into; the AI
-    // skater itself rides on (it has no bail).
+    // the hips to the head (0.2 m, 60 kg) and a board capsule (0.06 m along the deck) that the player runs into (ai_touched).
     std::vector<Capsule> ai_collision(const std::array<float, 3>& centre, float range) const {
         std::vector<Capsule> out;
         if (!skater_bank_) return out;
@@ -1345,7 +1347,7 @@ public:
     // The player's skeleton met an AI skater's body. TU3: both are full actors, the contact is an impact on the player's
     // skeleton and the ordinary wipeout feedback bails him (the AI skater bails too: ai_skater bail times). HOST: the port's
     // AI skaters are played back, so a touch of the body at a closing speed of `kAiBumpSpeed` or more bails the player (the
-    // living-world push, away from the AI skater); the AI skater rides on. INFERRED threshold.
+    // living-world push, away from the AI skater), and a challenge's opponent or leader goes down too; an ambient one rides on. INFERRED threshold.
     static constexpr float kAiBumpSpeed = 2.5f;
     void ai_touched(std::size_t slot, bool skeleton_on_body, const std::array<float, 3>& at, const std::array<float, 3>& velocity) {
         ++ai_contacts_;
@@ -1359,6 +1361,9 @@ public:
         takedown_push_ = std::array<float, 3>{nx, 0.f, nz};
         ++ai_bumps_;
         std::cout << "LIVING_WORLD AI skater bump: " << a.model.stem().string() << " closing " << closing << " m/s -> the player bails\n";
+        if (a.rider > 0) {
+            if (rider_hit && a.track.on()) rider_hit(a.rider);
+        } else if (a.leader && !a.pinned && physical_leader_) physical_leader_->knock();
     }
     std::size_t ai_bumps() const { return ai_bumps_; }
     std::size_t ai_contacts() const { return ai_contacts_; }
@@ -4175,6 +4180,7 @@ private:
             a.node = a.track.node();
             return other;
         };
+        const bool was_down = a.track.down();
         bool changed = a.track.advance(rider_lines_, tick, [&](std::size_t node) {
             follow();
             if (a.line->nodes[node].event == 1) ai_trick(a, node);
@@ -4183,6 +4189,9 @@ private:
         });
         if (rider_judge) rider_judge(a.rider, a.track, false, dt);
         changed |= follow(); // (it may have thrown it off)
+        // it fades out over its last second down and is there again at once (UpdateWipingOut 8246EA90, UpdateSkaterOpacity 82594488)
+        if (a.track.down()) a.fade = (std::min)(a.fade, a.track.down_for());
+        else if (was_down) a.fade = 1.f;
         if (a.join_time >= 0.f) a.join_time += dt;
         if (changed) { // its place runs on without a jump: body and deck turn onto the new line (ai_join_blend)
             a.join_q = a.root_q;
@@ -4233,6 +4242,7 @@ private:
         a.airborne = o.airborne;
         a.physical_deck = o.deck;
         a.ragdoll = o.ragdoll;
+        a.fade = o.opacity;
         a.board_pos = std::array<float, 3>{o.deck[12], o.deck[13], o.deck[14]};
         a.air_board_q.reset();
         leader_link_ = std::min(physical_base_link_ + o.link, leader_route_.empty() ? std::size_t{0} : leader_route_.size() - 1);

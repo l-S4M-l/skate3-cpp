@@ -5,7 +5,8 @@
 // cMsgSequenceBegin / SequenceComplete / AirCompleted / GrindCompleted from its OWN Score2 output; there is no AI branch. So the port's
 // ScoreModule (scoring.hpp) runs over what each contestant is seen doing on the challenge's recorded lines.
 //  - whether it bails: UpdateAirborneStatus 8246A8D4 rolls once when an air ends, for the last trick issued in it (82460460, its
-//    character's ai_skater_profiles record); the wipeout and the respawn 8246EE30 / 8246EA90 / 824553D8.
+//    character's ai_skater_profiles record), in a contest, a 1-Up and a race alike; the wipeout and the respawn 8246EE30 / 8246EA90,
+//    in a race behind the fall (824553D8), else ahead of it (82455728).
 // INFERRED: the score input comes from the recorded line. TU3's contestant is a physical skater who follows that line and does the
 // recorded tricks, so what its physics makes of it is missing here: no bails of its own making, no clean / sketchy landing scale, no
 // gap points (they need the ground under it), riding fakie unknown.
@@ -33,7 +34,7 @@ struct Event {
     std::array<std::int8_t, scoring::kTrickTypeCount> types{}; // sequence_end: Trick.GetNumTrickType
 };
 
-// The node an AI that fell at `node` rides on from (824553D8, searched backwards), RECOVERED: more than 2 nodes in a row on the
+// The node an AI that fell at `node` in a race rides on from (824553D8, searched backwards), RECOVERED: more than 2 nodes in a row on the
 // ground, not inside a trick (or more than 3 nodes clear of one), not on a steep piece; else the line's start.
 template <class TypeOf>
 std::size_t respawn_node(const AiPath& line, std::size_t node, const TypeOf& type_of) {
@@ -74,6 +75,7 @@ public:
         bool manuals_connect = false;  // ChallengeManager.SetManualsAreConnectors: setup_round turns it off, a spot volume on
         bool multiplier = true;        // 82761548: the round adds up
         bool respawn_at_start = false; // AI.SetAIRespawnBehaviour(true, StartLocation)
+        bool race = false;             // challenge types 19 and 20
     };
     Contestant(const RetailScoring& data, const Profile& profile, std::uint32_t seed)
         : data_(&data), profile_(profile), seed_(seed), module_(std::make_unique<scoring::ScoreModule>(data.catalog, data.tricks, data.tuning)) {}
@@ -97,6 +99,8 @@ public:
         for (time_ += dt; time_ > 0.999f / 60.f; time_ -= 1.f / 60.f) step(rider, rules, say);
     }
 
+    void knock() { bails_ = true; } // somebody has run into it
+
 private:
     const RetailScoring* data_;
     Profile profile_;
@@ -117,11 +121,12 @@ private:
         using FS = scoring::FilteredState;
         using TT = scoring::TrickType;
         if (std::exchange(bails_, false)) { // the request of the last tick: it goes down
-            // for 2 s (ECEC585830D72610) plus the line time to the respawn node (behind it, so less), 1.5 .. 7.9 s
+            // for 2 s (ECEC585830D72610; in a race 3: 0C7F6466F4191E92) plus the line time to the respawn node, 1.5 .. 7.9 s
             std::optional<std::size_t> back;
-            float wait = 2.f;
+            float wait = rules.race ? 3.f : 2.f;
             if (!rules.respawn_at_start) {
-                back = respawn_node(*rider.line(), rider.node(), [this](int id) { return type_of(id); });
+                back = rules.race ? respawn_node(*rider.line(), rider.node(), [this](int id) { return type_of(id); })
+                                  : challenge_rider::safe_node(*rider.line(), rider.node() + 2);
                 wait = std::clamp(wait + rider.line()->time[*back] - rider.seconds(), 1.5f, 7.9f);
             }
             rider.fall(wait, back);

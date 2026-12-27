@@ -59,8 +59,9 @@ What a contestant rides (R unless marked):
   pct[difficulty] x factor^(180s turned) from the `ai_skater_profiles` record (class E9407D230E506420, reached by field 1540C7101EAEF5A6 of
   the `ai_characters` record; the trick's difficulty is `scoring_trick` +0x74). The open sequence and that air's reward are lost.
   In the port the skater then steps off, runs its speed out along the line and stands (HOST: TU3's tumbles, its own physics).
-* Up again at respawn_node 824553D8 after clamp(2.0 s + the line's time to it, 1.5, 7.9) (8246EF78 / 8246EE30 / 8246EA90), or at the
-  start slot when the round asked for it (`AI.SetAIRespawnBehaviour`).
+* Up again after clamp(2.0 s + the line's time to it, 1.5, 7.9) (8246EF78 / 8246EE30 / 8246EA90; a race: 3.0 s) at the node FindRespawnNode
+  8246ED68 names: the first safe one from its own + 2 on (82455728); only a race looks back (824553D8). Or at the start slot when the round
+  asked for it (`AI.SetAIRespawnBehaviour`). It fades out over the last second and is there again at once (82594488).
 
 I, not proven: TU3's contestant is a physical skater steered along that line. The port feeds the scorer from the recorded nodes, so these
 are missing: falls its physics makes, the clean / sketchy landing scale, gap points, whether it rides fakie. The size is right: over all contests the 60 s totals lie on
@@ -78,8 +79,8 @@ a round's standings would settle it.
 
 The old model (a draw from the ranges) stays for a contestant without a rider: the rounds without a usable line (`street_dwtn_04`,
 `street_dwgh_01`, `vert_dwgh_01`, `vert_ind_01`: no path file; `vert_dwtn_03` round 3: its names are not in the file) and the headless tools without
-`--ride` / `--contest`. Unknown: the round `vert_univ_04` names no paths, all of the file's are used (I); a teammate's own bail profile (the default one
-is used). The recorded tricks are scored also in a round whose skaters swap theirs (`tRoundPaths` +804, HOST).
+`--ride` / `--contest`. Unknown: the round `vert_univ_04` names no paths, all of the file's are used (I). The player's own team mates are the
+characters `teammate_01` .. `_04` (83043F24), who land everything (100 %). The recorded tricks are scored also in a round whose skaters swap theirs (`tRoundPaths` +804, HOST).
 
 ## 4. Props
 

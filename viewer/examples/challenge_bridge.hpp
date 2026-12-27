@@ -1242,10 +1242,12 @@ public:
     // The game's draws differ from session to session (TU3's one generator runs with the game); the headless checks stay repeatable.
     void seed(std::uint32_t value) { random_.emplace(value); pro_seed_ = value; }
     // A challenge rider is on its way (the living world's rider_judge: it has come to a node of its line, else it has ridden for `dt`):
-    // in a round where everybody skates at once, and in its own run of a 1-Up, it scores what it lands, and what it does not land throws it off its board.
+    // in a round where everybody skates at once, and in its own run of a 1-Up, it scores what it lands. There and in a race what it does not
+    // land throws it off its board.
     void judge_rider(int id, challenge_rider::Rider& track, bool at_node, float dt) {
         const bool contest = contest_state_ == "run_round" && contest_run_type_ != 1 && contest_run_type_ != 2, turn = pro_run_ && pro_run_->id == id;
-        if (!contest_scoring || (!contest && !turn) || pinned_.contains(id) || (!track.on() && !track.down())) return;
+        const bool race = running_ && managers_.race_active();
+        if (!contest_scoring || (!contest && !turn && !race) || pinned_.contains(id) || (!track.on() && !track.down())) return;
         auto it = contestants_.find(id);
         if (it == contestants_.end()) {
             pro_seed_ = pro_seed_ * 1664525u + 1013904223u;
@@ -1253,16 +1255,19 @@ public:
             contest_ai_.erase(id); // (his score model)
             if (turn) pro_run_->landings.clear();
         }
-        if (!track.down()) down_.erase(id);
-        else if (down_.insert(id).second) { // 82DF0878 tells of everybody's fall: a 1-Up's run is over with it
+        if (!track.down()) {
+            if (down_.erase(id)) runtime_.post(challenge::Message{challenge::hash32("cMsgWipeoutOver"), {{"PlayerID", static_cast<float>(id)}}});
+        } else if (down_.insert(id).second) { // 82DF0878 tells of everybody's fall: a 1-Up's run is over with it
             runtime_.post(challenge::Message{challenge::hash32("cMsgWipeout"), {{"PlayerID", static_cast<float>(id)}, {"IsAPhysicsTeleport", false}}});
             const auto rider = riders_.find(id);
             const auto me = host_.last_point();
             fallen_ = {id, rider == riders_.end() ? 1e9f : std::hypot(rider->second[0] - me[0], rider->second[1] - me[1], rider->second[2] - me[2])};
         }
         if (at_node) it->second.passed(track);
-        else it->second.ride(track, dt, {trick_types_, manuals_connect(id), multiplier_active_, contest_respawn_at_start_}, [&](const contest_ai::Event& e) { contest_event(id, e); });
+        else it->second.ride(track, dt, {trick_types_, manuals_connect(id), multiplier_active_, contest_respawn_at_start_, race}, [&](const contest_ai::Event& e) { contest_event(id, e); });
     }
+    // The player and it have run into one another: it goes down as well.
+    void hit_rider(int id) { if (const auto it = contestants_.find(id); it != contestants_.end() && !pinned_.contains(id)) it->second.knock(); }
     // The first spot volume of the running round (null: it has none, everywhere inside its boundary counts).
     const missions::Volume* contest_spot() const {
         if (const auto* mission = host_.active_mission(); mission && !contest_spots_.empty())
@@ -1746,13 +1751,14 @@ private:
             }
         return out;
     }
-    // How often he lands a trick (RECOVERED: 8245FFD8 from the character's `ai_skater_profiles` record, 82460460): his `ai_characters`
-    // record (ai_character: the order is shuffled) names the profile. A player's own team mate, or one without: `default`.
+    // How often it lands a trick (RECOVERED: 8245FFD8 from the character's `ai_skater_profiles` record, 82460460): its `ai_characters`
+    // record (ai_character: the order is shuffled) names the profile. The player's own team mates are `teammate_01` .. (83043F24, 8256D838).
     contest_ai::Profile contest_profile(int id) const {
         contest_ai::Profile out;
-        const auto record = ai_character(id);
-        if (!record || !character_exists(*record)) return out;
-        const auto* spec = db_.field(ai_records_.at(*record), std::uint64_t{0x1540C7101EAEF5A6ull});
+        const auto mate = teammate_index(id);
+        const auto record = ai_character(id).value_or(mate ? "teammate_0" + std::to_string(*mate + 1) : std::string{});
+        if (!character_exists(record)) return out;
+        const auto* spec = db_.field(ai_records_.at(record), std::uint64_t{0x1540C7101EAEF5A6ull});
         const auto profile = spec ? db_.find("data/db/skatercollections", spec->refspec().class_key, spec->refspec().key) : assets::ChallengeDb::Ref{};
         if (!profile) return out;
         const auto number = [&](std::uint64_t key, float fallback) { const auto* v = db_.field(profile, key); return v ? v->as_float() : fallback; };

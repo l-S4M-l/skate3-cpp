@@ -45,7 +45,9 @@ at ~1.2 s (whether a second StartPath on a running path restarts it is not trace
 The player is teleported to the marker (`Teleport.TeleportLocalPlayerToSessionMarker`), wherever that is; the leader always goes back to
 the start.
 
-## 3. The leader bails (RECOVERED structure, not portable yet)
+## 3. The leader bails (RECOVERED structure)
+
+(The port has it since the leader is physical: CAREER_STORY.md 44. It also goes down when the player runs into it.)
 
 A retail leader bails only through its physics (research/follow_mission_animation/21 L-22): `PathController::HandleWipeouts 8246EF78`
 reacts to the physics "wiping out" flag edge -> `WipeoutBegin 8246EE30` (max duration `ai_skater/default` follow 3.0 s,

@@ -242,6 +242,25 @@ int main() {
         rider.fall(1.5f, std::nullopt);
         ride(rider, lines, 1.6f);
         check(!rider.down() && rider.on() && rider.position()[2] < 0.5f, "or from where it was placed");
+        rider.place(spot({0.f, 0.f, -9.f}));
+        ride(rider, lines, 0.5f);
+        rider.fall(1.5f, 1);
+        check(rider.down() && rider.down_for() == 1.5f, "it falls on its way over to a line too");
+        ride(rider, lines, 1.6f);
+        check(!rider.down() && rider.on() && rider.position()[2] > -0.5f && rider.position()[2] < 1.f, "and gets up where it would have joined it");
+    }
+    { // where it may get back on: three nodes in a row, clear of the take-off, the air and the trick
+        auto line = straight({}, ahead, 6.f, 20.f);
+        const auto frames = static_cast<std::size_t>(line.nodes[1].frames);
+        check(safe_node(line, 4) == 4, "plain ground: the node asked for");
+        for (std::size_t k = 10; k < 14; ++k) line.nodes[k].flags = kAir;
+        const auto clear = (std::max)(std::size_t{10} + 45 / frames + 1, std::size_t{13} + 15 / frames + 1);
+        check(safe_node(line, 11) == clear, "45 frames after the take-off and 15 after the air");
+        check(safe_node(line, 5) == 5 && safe_node(line, 8) == clear, "three in a row before the take-off, or after the landing");
+        line.nodes[clear].event = 1; line.nodes[clear].trick = 90; line.nodes[clear].trick_class = 2;
+        line.nodes[clear + 2].event = 2;
+        check(safe_node(line, 11) == clear + 2, "not inside a trick");
+        check(safe_node(line, 1000) == line.nodes.size() - 1, "past the end: the last node");
     }
     std::printf(failures ? "%d challenge rider check(s) failed\n" : "challenge rider checks passed\n", failures);
     return failures ? 1 : 0;
