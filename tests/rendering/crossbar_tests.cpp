@@ -769,9 +769,9 @@ void test_challenge_hud() {
             }
         central.show_place("ID_LOT_UN_09");
         run(central, 1.);
-        require(drawn() && up(central, "mcDistrict") && label(central, "mcDistrict.mcDistrictTitle.labelText") == u"Peterson Pavilion", "the name of the place the player rode into");
+        require(up(central, "mcDistrict") && label(central, "mcDistrict.mcDistrictTitle.labelText") == u"Peterson Pavilion", "the name of the place the player rode into"); // (letters alone: no font here)
         run(central, 3.);
-        require(!drawn(), "which goes by itself");
+        require(!up(central, "mcDistrict"), "which goes by itself");
         for (const auto& m : central.missing()) std::cout << "  hudcentral native not answered: " << m << '\n';
         require(central.missing().empty(), "the messages' natives are answered");
     }
@@ -887,6 +887,25 @@ void test_challenge_hud() {
             run(page, 1.);
             require(shows(units ? u"24.3 ft" : u"8.1 m"), "a distance in the player's units");
         }
+
+        EndChallengeScreen small(movie(authored, "source/screens/hudComponents/endchallenge_small", textures, fonts, &loc, cache)); // the same page twice in one session
+        const auto result = [&](std::vector<Option> options, bool killed) {
+            small.setup(std::move(options), true, killed);
+            small.open();
+            run(small, 1.);
+            std::u16string words;
+            const std::function<void(const AptInstance&)> look = [&](const AptInstance& clip) {
+                if (clip.visible()) words += clip.text() + u"|", clip.for_each_child(look);
+            };
+            look(small.player()->root());
+            const auto frame = small.player()->root().find("mPanel")->current_frame();
+            small.close();
+            run(small, 1.);
+            return std::pair{words, frame};
+        };
+        const auto owned = result({Option::ContinueRetry, Option::RetryQuit}, false), killed = result({Option::MoreActivities, Option::ContinueRetry, Option::RetryQuit}, true);
+        require(owned.first.find(u"More Activities") == std::u16string::npos && killed.first.find(u"More Activities") != std::u16string::npos && owned.second != killed.second,
+                "an end page shows its own challenge's buttons and stamp, not the first one's");
     }
     {
         ManualMeterHud meter(load("manualmeter"));

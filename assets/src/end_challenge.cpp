@@ -29,12 +29,13 @@ std::string_view end_page_sound(bool won, const std::vector<EndChallengeTable>& 
     return tables.front().group == 1 ? "contest_leaderboard" : won ? "contest_win" : "contest_lose";
 }
 EndChallengeScreen::EndChallengeScreen(std::shared_ptr<const AptMovieContext> movie, std::string name)
-    : RetailScreen(std::move(movie), std::move(name), {"Mission", "Audio", "HUDComponents", "FELeaderboard", "MagazinePromo"}) {}
+    : RetailScreen(std::move(movie), std::move(name), {"Mission", "Audio", "HUDComponents", "FELeaderboard", "MagazinePromo"}) {
+    rebuild_each_open_ = true; // the movies read their result, table, buttons and layout while they are built
+}
 void EndChallengeScreen::set_magazine(int state, std::string asset) {
     magazine_ = true;
     magazine_state_ = state;
     magazine_asset_ = std::move(asset);
-    rebuild_each_open_ = true; // every page starts from the movie's first frame (the page clips are set by SetState once)
 }
 void EndChallengeScreen::set_photo_selection(int count, bool selectable, int page) {
     photo_ = true;
@@ -43,7 +44,6 @@ void EndChallengeScreen::set_photo_selection(int count, bool selectable, int pag
     photo_layout_ = page < 0 || page > 4 ? 0 : page < 3 ? 1 : 2; // 826186D8, widescreen (3 more on a standard screen); a billboard has none
     photo_index_ = 0;
     photo_effects.clear();
-    rebuild_each_open_ = true; // the constructor reads Mission.GetChallengePhotoLayout once: build the movie afresh each open
 }
 // The native FE state's first SetState: highlight photo 0 in the bar (FrontEnd.OpenPhotoSelection 828544E0 sets +84 = 0).
 void EndChallengeScreen::on_open() {

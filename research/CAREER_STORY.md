@@ -652,6 +652,8 @@ Spec: session notes `tu3-contest-hud-results.md` (movies, their natives, TU3's d
   teams `endchallenge_teams`). TU3's leaderboard state object always exists, so `FrontEnd.Results_*` always write; rows go
   into the block that is active at the call (final standings / a round's results); the contest graph fills Final and then
   Round, so the screen opens on the round's table and Next shows the final standings. The table IS the dialog.
+* RECOVERED: this movie, `endchallenge_small` and `challengefailed_small` read everything in their constructor (the table with their own
+  `SetState(6)`), so each opening needs a movie built afresh, as TU3's OpenScreen loads one (`EndChallengeScreen`, `rebuild_each_open_`).
 * RECOVERED: the buttons (`SetEndChallengeOption` 82855548) belong to the active block too, and `GetNumEndMissionOptions` 825BC6A0,
   `GetEndMissionOptionText` 825BC700 and the input 825F12E8 read them there: a round has Next and Highlight Reel, the standings Continue and
   Previous. Highlight Reel posts `cMsgHUDGotoHighlightReel`: the graph plays the reel once more and opens its results again. When the page
