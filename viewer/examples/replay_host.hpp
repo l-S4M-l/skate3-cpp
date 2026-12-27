@@ -418,6 +418,7 @@ inline render::FreeFlyCamera nis_camera(const assets::trick_guide::CameraPose& s
 }
 // The picture of a scene `param` (0..1) into its take (research/CAREER_STORY.md 20): Scene::Init 0x8282A8F8 switches the ICE picture on for every scene until
 // it is unloaded, so TU3 draws it with post-effect set 4414 (the lens with its round dark edge) and with the take's own colours and bloom where it keys them.
+// (Its focus goes by the camera: nis_blur.)
 inline DebugViewer::ReplayLook nis_look(const assets::trick_guide::CameraTrack& track, double param) {
     static const bool no_lens = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_NO_LENS") == 0 && e; std::free(e); return on; }(); // test aid (A / B)
     DebugViewer::ReplayLook look;
@@ -440,6 +441,11 @@ inline DebugViewer::ReplayLook nis_look(const assets::trick_guide::CameraTrack& 
         look.bloom_threshold = bloom.threshold;
     }
     return look;
+}
+// ... and what is out of its focus. `more`: the photo picker's depth of field (0 to 0.2), which adds to the take's own (0x826766B4: x 3; 0x827F42F0: x 5).
+inline std::optional<std::array<float, 3>> nis_blur(const assets::trick_guide::CameraPose& shot, float more = 0.f) {
+    if (!shot.blur) return std::nullopt;
+    return std::array<float, 3>{shot.blur->from, shot.blur->full, 15.f * std::clamp(shot.blur->strength + more, 0.f, 1.f)};
 }
 
 } // namespace skate3::viewer::host

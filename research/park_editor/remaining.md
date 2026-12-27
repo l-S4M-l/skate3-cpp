@@ -886,7 +886,7 @@ Labels R / I / NOT FOUND. PostFX = RenderMan+0x100; offsets below are PostFX's.
   the bloom tint are identity / weight 0), lerped back to the unmatrixed colour by f_StencilLerpMod x sat(2 stencil), and alpha =
   max(sat(\|100 mv\|^2 (1 - sat((2 - 0.2 z) sat(2 stencil - 1))) sat(1 - 2 stencil)), 1 / 255, f_maxCoC x DOF) where mv is the pixel's
   camera-motion uv displacement over one frame (static-world reprojection) and z its view depth: **camera motion blur weight; the CoC DOF
-  is off (f_maxCoC = 0)**; stencil >= 128 (park items, characters) gets no motion weight. Effect 8 downsamples it (alpha-weighted 2 x 2),
+  is off (f_maxCoC = 0; only a cutscene's camera sets it, CAREER_STORY.md 20)**; stencil >= 128 (park items, characters) gets no motion weight. Effect 8 downsamples it (alpha-weighted 2 x 2),
   blurs along the motion (9 taps, step ((100 mv.x - 1.5) L + 1.5, 100 mv.y L) x t / w, L = sat(\|100 mv\|)) and vertically with radius
   max(f_maxCoC x a, 0.1); the uber shows lerp(offscreen, DOF, DOF.a) (HOM, vignette, overlay, tint, scanline inactive) x (1, 1, 1, 0).
   So a park world gets: the visualfx scene multiplier 1.41412354 (fast uber: 1.41), motion blur of the world (not of the characters /

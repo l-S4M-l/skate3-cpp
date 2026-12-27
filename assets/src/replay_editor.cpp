@@ -45,6 +45,7 @@ template <> constexpr int element_count<TimeKey>() { return 1; }
 template <> constexpr int element_count<ShakeKey>() { return 3; }
 template <> constexpr int element_count<LensKey>() { return 2; }
 template <> constexpr int element_count<BloomKey>() { return 2; }
+template <> constexpr int element_count<FocusKey>() { return 4; }
 float& element(CameraKey& k, int e) {
     switch (e) {
     case 0: return k.eye.x; case 1: return k.eye.y; case 2: return k.eye.z;
@@ -56,6 +57,7 @@ float& element(TimeKey& k, int) { return k.scale; }
 float& element(ShakeKey& k, int e) { return e == 0 ? k.type : e == 1 ? k.amplitude : k.frequency; }
 float& element(LensKey& k, int e) { return e == 0 ? k.lens : k.near_plane; }
 float& element(BloomKey& k, int e) { return e == 0 ? k.intensity : k.threshold; }
+float& element(FocusKey& k, int e) { return e == 0 ? k.nearest : e == 1 ? k.farthest : e == 2 ? k.falloff : k.intensity; }
 template <> constexpr int element_count<BrightnessKey>() { return 2; }
 template <> constexpr int element_count<ContrastKey>() { return 2; }
 template <> constexpr int element_count<SaturateKey>() { return 2; }
@@ -81,6 +83,7 @@ template <> bool integer_element<ShakeKey>(int e) { return e == 0; }
 template <class K> float tangent(const K&, int) { return 1.f; } // the key's TANGENT_* for this element (its description's +64)
 float tangent(const CameraKey& k, int e) { return e >= 3 && e <= 5 ? k.tangent_look : k.tangent_eye; }
 float tangent(const LensKey& k, int) { return k.tangent; }
+float tangent(const FocusKey& k, int) { return k.tangent; }
 } // namespace
 
 template <class K, class S>
@@ -178,6 +181,7 @@ template struct Channel<SaturateKey, OverrideSelector>;
 template struct Channel<TintKey, OverrideSelector>;
 template struct Channel<LensKey, OverrideSelector>;
 template struct Channel<BloomKey, OverrideSelector>;
+template struct Channel<FocusKey, FocusSelector>;
 
 CameraType camera_type(const CameraSelectors& s) { // GetCamera 0x82508CE8
     if (s.eye_space == 0) return s.look_avatar == 4 ? CameraType::follow : CameraType::game;

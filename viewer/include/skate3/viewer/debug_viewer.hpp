@@ -473,6 +473,7 @@ public:
         // (+0x94 threshold, +0x98 intensity; ICE defaults 1.4 / 0.5) where the take's bloom channel is on.
         bool fisheye = false;
         std::optional<float> bloom_threshold, bloom_intensity;
+        std::optional<std::array<float, 3>> blur; // what is out of the scene camera's focus: from where it blurs, from where wholly (m), how much (f_maxCoC)
     };
     void set_replay_look(std::optional<ReplayLook>);
     // ==== cameraman ==== Game Settings > Cameraman (ProfileBackEnd +0xA5): while on, TU3's PostFX 0x827F4D28 picks post-effect set

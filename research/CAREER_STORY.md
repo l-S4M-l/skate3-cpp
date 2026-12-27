@@ -547,8 +547,14 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   * CLIPPING_NEAR, the near plane, 0.05 to 0.66 m, always applied (CLIPPING_FAR never is);
   * the hand shake (`UpdateShake` 828F2410, REPLAY_EDITOR.md 4): 26 scenes, the pros' intros mostly type 6, celebrations 2 and 13.
   A key's TANGENT_* scales its slope (0: the move eases in and out there); an element whose description names no CUBIC_* runs straight from key to key.
-  Port: `trick_guide::evaluate`, `nis_camera` in viewer/examples/replay_host.hpp (Party Play's intros too). Not ported: the focus (142 takes blur what is
-  out of it), the light's direction (channel 29, 14 scenes).
+  Port: `trick_guide::evaluate`, `nis_camera` in viewer/examples/replay_host.hpp (Party Play's intros too). Not ported: the light's direction (channel 29,
+  14 scenes).
+* The focus (RECOVERED: channel 3, `ICEUserChannelRawFocus::UpdateFrameEnd` 826765C0 -> CameraPresentation +4076 .. +4088, which `Scene::Init` puts in charge ->
+  `PostFX::SetParameters` 827F4220): 142 takes blur what lies beyond it. With m the middle of NEAR_FOCUS and FAR_FOCUS (RAWFOCUS_RELATIVE: the distance to what the
+  camera looks at) and d their distance the blur begins at m / 2 + d metres and is full 2 x BLUR_FALLOFF further on; f_maxCoC = 15 x BLUR_INTENSITY. Nearly
+  every challenge intro blurs its far background a little (0.09); the celebrations blur nearly everything (0.2 from 0.2 m on) from the moment their
+  results lie over them; the photo scenes blur nothing until the picker's X adds to it. Port: `CameraPose::blur`, `nis_blur`, the park worlds' blur
+  passes (park_postfx.frag). Channel 2 (a focus by aperture) is keyed by no take.
 * Edited scenes (RECOVERED: `ICEManager::SetPlaybackCamera` 828F49D0, `ICETake::SetSubTake` 828F11C0, `ICEManager::Update` 828F4D10): a group may hold an
   "assembly" take beside its ordinary ones (channel 35), and then that is what is played: per interval a take (TAKE_NUMBER), the moment it is entered at
   (TAKE_START) and whether there is one at all (CONTAINS_SUBTAKE). Every cut sets the SCENE's time to that moment, so the cast jumps with the camera; the
@@ -836,7 +842,7 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
 * **The photo picker** (fdbfb23, 6b358af). The result of a photo challenge is the game's `challenge/photoselect` movie
   over the held photo scene: RT / LT step the shot (the take's FREEZE_CMD token-4 PhotoShot marks; the scene stands at
   that mark), the brightness and saturation rows drive the replay look. Later: contrast (section 30), the camera sticks
-  (section 38), the magazine page (section 37). NOT YET: depth of field.
+  (section 38), the magazine page (section 37). (Depth of field: section 38.)
 * **A sign-up character's second spot** (1c95113). An OnStart 2 character (the photographers) stands at his
   `<challenge>_photographer` AlternateLocation while his challenge runs.
 * **Opponents are the challenge's own competitors** (992fa33, b7c5f10). RECOVERED: `Competitors` -> `ai_characters` ->
@@ -953,8 +959,7 @@ Session notes: teammate-report.md, photo-picker-rest-report.md.
   data/db/skatercollections): D-pad up / down brightness (`C8D671C4`) -0.2 .. 0.2 (9 steps), D-pad left / right contrast
   (`6B442E64`) -0.5 .. 1.0 (9), LB / RB saturation (`810D2AF9`) -1 .. 1 (9), clamped at the ends and starting at the 0 entry;
   Y resets; RT / LT wrap round the shots. The game reads the tables from db.big at run time (the retail values stand in when
-  the collection is missing). NOT done: depth of field (X, `B1AD85CB`: 5 steps, round and round; the port has no
-  depth-of-field pass). The camera sticks: section 38, the magazine page: section 37.
+  the collection is missing). Depth of field (X, `B1AD85CB`: 5 steps, round and round): section 38. The camera sticks: section 38, the magazine page: section 37.
 * **Living-world voices.** A mission line whose speaker has no sentence in the main cast bank is looked up in
   `livingworldspeech.big` by the same speaker rule (not seen in a run yet).
 
@@ -1069,7 +1074,7 @@ the npc are doing is just really ass".
 
 ### Left open on this branch, and why
 
-* Photo picker: depth of field (the port has no depth-of-field pass). The magazine page: section 37.
+* (Photo picker: depth of field done 2026-12-27, section 38.) The magazine page: section 37.
 * Folding in the party-play branch: the user's decision (that branch waits for his own test).
 * Everything here is checked in hidden scripted runs, telemetry and headless tools only; the user has not played it.
 
@@ -1211,8 +1216,9 @@ The picker movie shows the hints "LS Rotate camera" and "RS Zoom camera". Until 
 - The magazine page keeps what was set (the photo behind and on the page is the same view).
 - Test hook: `--mission-entry-input F:photo_rotate` (12 degrees to the right) and `F:photo_zoom` (5 degrees closer).
 
-Still not done in the picker: depth of field (X). TU3 cycles 0, 0.05, 0.1, 0.15, 0.2 and posts
-`cMsgNISPhotoAdjustDOFIntensity`; the port's renderer has no depth-of-field pass.
+Depth of field (X, since 2026-12-27): TU3 cycles 0, 0.05, 0.1, 0.15, 0.2 and posts `cMsgNISPhotoAdjustDOFIntensity` (82822F80 -> ScenePhotoCustomizer),
+which 826766B4 adds to the take's BLUR_INTENSITY (0 in every photo take): the background blurs from half the distance to the skater plus 10 m on
+(section 20, the focus).
 
 ## 39. The follow leader against retail: feet, body, start, trail, end countdown (2026-11-16, user report 5)
 
@@ -1916,7 +1922,7 @@ holds pinned samples back when the recording goes on past them, main.cpp plays t
 this the picture was the last seconds before the reel whatever was pinned, reels in a given order were over at once, the reel after a
 Retry was stopped at its first frame (the graph's KillNIS for the end screen stayed pending), and the camera of the film, lot and Hall of
 Meat replays looked past the skater (eye and look were both carried by the eye's space).
-NOT ported: the definition's speed flag (+4, photo_indu_06), depth of field. HOST: the copies of a sequence wear what the skater wore when
+NOT ported: the definition's speed flag (+4, photo_indu_06). HOST: the copies of a sequence wear what the skater wore when
 the district was loaded.
 
 ## 53. Cutscenes: who is in the picture, what is written over it, a won contest's results (2026-12-22, story audit)

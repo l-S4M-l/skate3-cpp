@@ -53,7 +53,7 @@ enum : int { EYE_X = 0, LOOK_X = 3, DUTCH = 6, TANGENT_EYE = 7, TANGENT_LOOK = 8
              OVERLAY_ID = 109, SPEECH_CMD = 138, SPEECH_ID = 139, SPEECH_CHARACTER = 140, POST_CMD = 141, POST_ID = 142, FREEZE_CMD = 143, FREEZE_FRAMES = 144,
              TAKE_START = 145, TAKE_NUMBER = 146, CONTAINS_SUBTAKE = 147 };
 constexpr int kChannels = 37, kHeader = 20 + 4 * kChannels; // ICETakeData: Next, Prev, Group, f32 Length, Allocated, 37 x {u16, u16}
-constexpr int kLensChannel = 1, kShakeChannel = 4, kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34, kEditChannel = 35;
+constexpr int kLensChannel = 1, kFocusChannel = 3, kShakeChannel = 4, kTimeChannel = 5, kOverlayChannel = 7, kSpeechChannel = 32, kPostChannel = 33, kFreezeChannel = 34, kEditChannel = 35;
 constexpr unsigned kTrickGuideLoop = 9; // FREEZE_CMD token 9 (0x83025C20 + 36 -> "TrickGuideLoop")
 
 // ICEElementDesc::Init 0x82C8E860 (float32 maths) / GetValue 0x82C8EA70 for a data type 3 element.
@@ -371,6 +371,15 @@ std::vector<CameraTrack> load_camera_tracks(const std::filesystem::path& scene_b
                             for (std::size_t i = 0; i < c.intervals.size(); ++i) // the type is the interval's (it never changes within a take)
                                 for (const int at : {c.intervals[i].key0, c.intervals[i].key1}) c.keys.at(static_cast<std::size_t>(at)).type = static_cast<float>(r.raw(SHAKE_TYPE, i));
                         }
+                        if (r.nk[kFocusChannel] > 1) {
+                            const Quantised metres(0.f, 0.f, 10000.f, 16);
+                            auto& c = track.focus.emplace();
+                            c.keys.resize(r.nk[kFocusChannel]);
+                            for (std::size_t i = 0; i < c.keys.size(); ++i)
+                                c.keys[i] = {metres(r.raw(18, i)), metres(r.raw(19, i)), unit(r.raw(20, i)), unit(r.raw(21, i)), tangent(r.raw(22, i))};
+                            r.intervals(kFocusChannel, c);
+                            for (std::size_t i = 0; i < c.intervals.size(); ++i) c.intervals[i].selectors = {static_cast<int>(r.raw(105, i)), static_cast<int>(r.raw(106, i))};
+                        }
                         { // the grade channels (ICE::RegisterElements quantisation: default, min, max, bits)
                             const Quantised contrast(1.f, 0.f, 50.f, 16), midpoint(.5f, 0.f, 1.f, 8), saturate(0.f, -1.f, 10.f, 8),
                                 tint_xy(0.f, -1.f, 1.f, 8), tint_z(1.f, 0.f, 1.f, 8);
@@ -506,6 +515,18 @@ CameraPose evaluate(const CameraTrack& track, double param, const Avatars& a) {
         pose.near_plane = l.near_plane;
     }
     if (track.shake) pose.shake = track.shake->value(param);
+    if (track.focus) {
+        const int own = track.focus->at(param);
+        if (const auto& selectors = track.focus->intervals[static_cast<std::size_t>(own)].selectors; selectors.on) {
+            // ICEUserChannelRawFocus::UpdateFrameEnd 0x826765C0: the middle of what is sharp (relative: the distance to what the camera looks at) and its
+            // depth; PostFX::SetParameters 0x827F4220 blurs from half that middle plus the depth on
+            const auto f = track.focus->value_in(own, param);
+            const float middle = selectors.relative ? std::hypot(pose.look[0] - pose.eye[0], pose.look[1] - pose.eye[1], pose.look[2] - pose.eye[2])
+                                                    : std::max(0.f, (f.nearest + f.farthest) * .5f);
+            const float from = middle * .5f + std::max(0.f, f.farthest - f.nearest);
+            pose.blur = middle < .01f ? CameraPose::Blur{100.f, 200.f, f.intensity} : CameraPose::Blur{from, from + f.falloff * 2.f, f.intensity};
+        }
+    }
     return pose;
 }
 

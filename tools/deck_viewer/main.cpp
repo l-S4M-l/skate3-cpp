@@ -3864,15 +3864,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // The picker's effects are STEPS of float tables (TU3 input handler sub_82617458: an index per effect into the Attrib
         // collection nis_custom_photo, class 5CFA2765DFA23B43 of data/db/skatercollections, read here from db.big): brightness
         // (D-pad up / down, field ..C8D671C4, 9 values -0.2 .. 0.2), contrast (D-pad right / left, ..6B442E64, -0.5 .. 1.0),
-        // saturation (RB / LB, ..810D2AF9, -1 .. 1); each clamped at the table's ends, starting at its 0 entry; Y resets all
-        // (cMsgNISPhotoReset). INFERRED: which table is which effect (glyph order and value ranges). NOT done: depth of field
-        // (X: field F35B9698B1AD85CB, the port has no DOF pass).
-        std::array<std::vector<float>,3> photo_tables;std::array<int,3> photo_steps{-1,-1,-1};bool photo_tables_read=false;
+        // saturation (RB / LB, ..810D2AF9, -1 .. 1); each clamped at the table's ends, starting at its 0 entry; depth of field (X,
+        // F35B9698B1AD85CB, 0 .. 0.2, round and round: cMsgNISPhotoAdjustDOFIntensity); Y resets all
+        // (cMsgNISPhotoReset). INFERRED: which table is which of the first three (glyph order and value ranges).
+        std::array<std::vector<float>,4> photo_tables;std::array<int,4> photo_steps{-1,-1,-1,-1};bool photo_tables_read=false;
         // ==== career story ==== the magazine page after the photo picker (magazine_cover.hpp): the open challenge's cover
         // data, and the frame captured without UI for its picture
         std::optional<viewer::magazine::Cover> magazine_cover;
         const auto magazine_shot=std::make_shared<std::optional<render::Capture>>();
-        float photo_brightness=0.f,photo_saturation=0.f;bool photo_look_set=false; // ==== career story ==== the photo picker's picture effects (0 = as shot)
+        float photo_brightness=0.f,photo_saturation=0.f,photo_focus=0.f; // ==== career story ==== the photo picker's picture effects (0 = as shot)
+        std::optional<viewer::DebugViewer::ReplayLook> scene_look;       // the picture of the scene on show
         // ==== career story ==== the picker's camera (ScenePhotoCustomizer): turned about world up and downwards, and added to the field
         // of view (radians); kept from shot to shot until Y or the picker's end
         std::array<float,2> photo_turn{};float photo_lens=0.f;
@@ -13821,22 +13822,23 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!menu->end_popup_active()&&(edge(XINPUT_GAMEPAD_Y)||action=="photo_edit"))menu->edit_magazine_photo();
                     if(menu->photo_index()&&!menu->magazine_open()&&!menu->magazine_waiting()){ // ==== career story ==== the picker's picture effects on the held scene (RECOVERED: its input 82617458
                         // steps through the lists of nis_custom_photo): D-pad up / down brightness, LB / RB saturation, D-pad left / right contrast,
-                        // 0 = as shot. Depth of field (X) is NOT done.
+                        // 0 = as shot, X depth of field.
                         if(!photo_tables_read){photo_tables_read=true;
-                            static constexpr std::uint32_t fields[3]{0xC8D671C4u,0x810D2AF9u,0x6B442E64u}; // brightness, saturation, contrast
+                            static constexpr std::uint32_t fields[4]{0xC8D671C4u,0x810D2AF9u,0x6B442E64u,0xB1AD85CBu}; // brightness, saturation, contrast, depth of field
                             if(retail_challenges&&retail_challenges->db)if(const auto* vault=retail_challenges->db->vault("data/db/skatercollections"))
                                 for(const auto& collection:vault->collections()){
                                     if(collection.class_key!=0x5CFA2765DFA23B43ull)continue;
-                                    for(const auto& value:collection.values)for(std::size_t k=0;k<3;++k){
+                                    for(const auto& value:collection.values)for(std::size_t k=0;k<4;++k){
                                         if(!photo_tables[k].empty()||!value.array||(static_cast<std::uint32_t>(value.field)!=fields[k]&&static_cast<std::uint32_t>(value.field>>32)!=fields[k]))continue;
                                         for(const auto& item:value.array->items)if(item.size()>=4)
                                             photo_tables[k].push_back(std::bit_cast<float>(std::uint32_t(item[0])<<24|std::uint32_t(item[1])<<16|std::uint32_t(item[2])<<8|std::uint32_t(item[3])));}}
-                            static constexpr const char* names[3]{"brightness","saturation","contrast"};
-                            for(std::size_t k=0;k<3;++k){
+                            static constexpr const char* names[4]{"brightness","saturation","contrast","depth of field"};
+                            for(std::size_t k=0;k<4;++k){
                                 if(photo_tables[k].empty()){ // (db.big without the collection: the retail values)
                                     if(k==0)photo_tables[k]={-0.2f,-0.15f,-0.1f,-0.05f,0.f,0.05f,0.1f,0.15f,0.2f};
                                     else if(k==1)photo_tables[k]={-1.f,-0.75f,-0.5f,-0.25f,0.f,0.25f,0.5f,0.75f,1.f};
-                                    else photo_tables[k]={-0.5f,-0.375f,-0.25f,-0.125f,0.f,0.25f,0.5f,0.75f,1.f};
+                                    else if(k==2)photo_tables[k]={-0.5f,-0.375f,-0.25f,-0.125f,0.f,0.25f,0.5f,0.75f,1.f};
+                                    else photo_tables[k]={0.f,0.05f,0.1f,0.15f,0.2f};
                                     std::cout<<"PHOTO_PICKER "<<names[k]<<" table not found in nis_custom_photo: the retail values stand in"<<std::endl;}
                                 else{std::cout<<"PHOTO_PICKER "<<names[k]<<" steps (nis_custom_photo):";for(const float v:photo_tables[k])std::cout<<' '<<v;std::cout<<std::endl;}}}
                         const auto photo_step=[&](std::size_t k,int by){
@@ -13848,7 +13850,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         adjust(XINPUT_GAMEPAD_DPAD_UP,0,1,photo_brightness,"photo_bright");adjust(XINPUT_GAMEPAD_DPAD_DOWN,0,-1,photo_brightness,"photo_bright");
                         adjust(XINPUT_GAMEPAD_RIGHT_SHOULDER,1,1,photo_saturation,"photo_saturation");adjust(XINPUT_GAMEPAD_LEFT_SHOULDER,1,-1,photo_saturation,"photo_saturation");
                         adjust(XINPUT_GAMEPAD_DPAD_RIGHT,2,1,photo_contrast,"photo_contrast");adjust(XINPUT_GAMEPAD_DPAD_LEFT,2,-1,photo_contrast,"photo_contrast");
-                        if(edge(XINPUT_GAMEPAD_Y)){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_turn={};photo_lens=0.f;}
+                        if(edge(XINPUT_GAMEPAD_X)){
+                            photo_steps[3]=(photo_steps[3]<0?1:photo_steps[3]+1)%static_cast<int>(photo_tables[3].size()); // (the list begins with its 0)
+                            photo_focus=photo_tables[3][static_cast<std::size_t>(photo_steps[3])];menu->queue_fe_record("photo_dof");}
+                        if(edge(XINPUT_GAMEPAD_Y)){photo_brightness=photo_saturation=photo_contrast=photo_focus=0.f;photo_steps={-1,-1,-1,-1};photo_turn={};photo_lens=0.f;}
                         { // The movie's hints "LS Rotate camera" / "RS Zoom camera" (RECOVERED: the screen's update 82617100, 60 a second, sends
                           // cMsgNISPhotoAvatarMove {LX x -0.4, LY x -0.4} and cMsgNISPhotoAdjustLens {RY x -0.2}, degrees, for a stick
                           // past 0.2; ScenePhotoCustomizer adds them up, within 30 degrees each way and 10 for the lens: 8282A250,
@@ -14132,17 +14137,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // neutral: +0.2 burnt the picture white against the user's retail clip; photo-viewfinder-report.md)
                     const bool magazine_capture=menu->take_magazine_capture(); // (that frame is the printed photo: no lens on it, HOST)
                     const bool picked=story_nis&&(menu->photo_index()||(story_nis->held&&!story_nis->photo_grade)); // (also between the magazine page's answer and the scene's end)
-                    std::optional<viewer::DebugViewer::ReplayLook> look;
+                    const bool had_look=scene_look.has_value();auto& look=scene_look;look.reset();
                     if(story_nis&&story_nis->lead<=0.&&!magazine_capture)look=viewer::host::nis_look(story_nis->track(),(std::min)(1.,story_nis->time/story_nis->length()));
-                    if(picked&&(photo_brightness!=0.f||photo_saturation!=0.f||photo_contrast!=0.f)){ // (untouched: the picture as shot)
+                    if(picked&&(photo_brightness!=0.f||photo_saturation!=0.f||photo_contrast!=0.f||photo_focus!=0.f)){ // (untouched: the picture as shot)
                         if(!look)look.emplace();
                         if(photo_contrast!=0.f){look->contrast_near=look->contrast_far=photo_contrast;look->midpoint_near=look->midpoint_far=0.5f;}
                         if(photo_brightness!=0.f)look->brightness_near=look->brightness_far=photo_brightness;
                         if(photo_saturation!=0.f)look->saturate=photo_saturation;}
                     else if(look&&story_nis->photo_grade&&!picked){look->saturate=-1.f;look->contrast_near=look->contrast_far=2.f;look->midpoint_near=look->midpoint_far=0.4f;}
-                    if(look||photo_look_set)viewer.set_replay_look(look);
-                    photo_look_set=look.has_value();
-                    if(!picked){photo_brightness=photo_saturation=photo_contrast=0.f;photo_steps={-1,-1,-1};photo_turn={};photo_lens=0.f;}
+                    if(look||had_look)viewer.set_replay_look(look);
+                    if(!picked){photo_brightness=photo_saturation=photo_contrast=photo_focus=0.f;photo_steps={-1,-1,-1,-1};photo_turn={};photo_lens=0.f;}
                     // ==== career story ==== the magazine page: the picker's confirm asks for the photo. One frame is drawn without
                     // UI (with the picker's look), then the challenge's photo effect layers are laid over it and the crop becomes the
                     // "photo:career" image the page movie loads (TU3 827E1F58 on the render thread; here on the CPU: HOST).
@@ -16370,7 +16374,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     {static float logged=0.f;if(std::fabs(shot.dutch)>logged+.005f){logged=std::fabs(shot.dutch);std::cout<<"PARTY_PLAY NIS dutch "<<shot.dutch*360.f<<" deg at frame "<<viewer.presented_frames()<<'\n';}}
                     viewer.set_gameplay_camera(nc);viewer.set_gameplay_camera_previous(nc);frame_camera=nc;
                     // the take's grade (the spot intros' blue, grey "night vision" shots), its bloom (the flashes at the cuts) and the lens (research/PARTY_PLAY.md section 13)
-                    viewer.set_replay_look(viewer::host::nis_look(*take->first,take->second));}
+                    auto look=viewer::host::nis_look(*take->first,take->second);look.blur=viewer::host::nis_blur(shot);
+                    viewer.set_replay_look(look);}
 #endif
                 // --mission-leader-cam (HOST diagnostic): frame the FTL leader for animation captures.
                 if(fixed_camera_at&&fixed_camera_look){FreeFlyCamera fc=cam;fc.position=*fixed_camera_at;fc.look_at(*fixed_camera_look);fc.roll=0.f;viewer.set_gameplay_camera(fc);frame_camera=fc;}
@@ -16433,6 +16438,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     static const auto shakes=assets::replay::load_shake_takes(*options.game_big_dir/"scene.big");
                     auto nc=viewer::host::nis_camera(shot,story_nis->time,shakes);nc.fov_y=std::clamp(nc.fov_y+photo_lens,0.05f,2.2f);
                     viewer.set_gameplay_camera(nc);viewer.set_gameplay_camera_previous(nc);frame_camera=nc;nis_focus=shot.eye;
+                    if(scene_look){scene_look->blur=viewer::host::nis_blur(shot,photo_focus);viewer.set_replay_look(scene_look);}
                     // ==== career story ==== a sequence photo's flash (PhotoShot_FixedFrame, FireEvent 8267F168): only with the skater in the
                     // picture (HOST: a metre around his hips), and a copy of him and his board stays where he is (UpdateFrameEnd 8267EDF8)
                     while(reel_sample&&story_nis->next_copy<track.copy_marks.size()&&story_nis->time>=track.copy_marks[story_nis->next_copy]){

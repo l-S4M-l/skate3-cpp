@@ -126,6 +126,19 @@ int main(int argc, char** argv) {
         if (koston.size() != 2 || koston[0].edit.size() != 3 || koston[0].edit[1].track != 1 || !near(koston[0].edit[2].from, 21.799, .001)) fail("14_ProChallenge_Koston: its edit");
         // the picture: its second piece begins white (brightness 1) and clears within a fifth of a second
         else if (!koston[1].brightness || !near(koston[1].brightness->at(20.137 / koston[1].length).second[0], .92, .05) || koston[1].brightness->at(.66).second[0] != 0.f) fail("14_ProChallenge_Koston: its flash");
+        // what is out of focus: a Hall of Meat's intro blurs its far background a little, a celebration nearly everything once its results are up, a photo what is
+        // well behind the skater, but only as far as the picker's X asks for it
+        const auto blur = [&](const char* scene, double param) {
+            const auto takes = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash(scene));
+            if (takes.empty()) { fail(std::string(scene) + ": no take"); return trick_guide::CameraPose{}; }
+            return trick_guide::evaluate(takes[0], param, {.player = {3.f, 1.f, 4.f}});
+        };
+        const auto sign = blur("HOM_dwtn_01", .5), party = blur("RaceEnd_TiredSkaters", .5), photo = blur("photo_generic_mid", .5);
+        if (!sign.blur || !near(sign.blur->from, 136.8, .3) || sign.blur->full != sign.blur->from || !near(sign.blur->strength, .09, .01)) fail("HOM_dwtn_01: its focus");
+        if (!party.blur || !near(party.blur->from, .19, .02) || !near(party.blur->full, 2.19, .02) || !near(party.blur->strength, .2, .01)) fail("RaceEnd_TiredSkaters: its focus");
+        const double away = std::hypot(photo.look[0] - photo.eye[0], photo.look[1] - photo.eye[1], photo.look[2] - photo.eye[2]);
+        if (!photo.blur || !near(photo.blur->from, away / 2. + 10.07, .02) || photo.blur->strength != 0.f) fail("photo_generic_mid: its focus");
+        if (blur("highlight_generic_left", .5).blur) fail("highlight_generic_left: a take without a focus blurs");
         // an Own the Spot's intro: the bloom's threshold falls into each cut, which washes the picture out, and the second shot is grey
         const auto spot = trick_guide::load_camera_tracks(big / "scene.big", trick_guide::scene_hash("ots_univ_01_intro"));
         if (spot.empty() || !spot[0].bloom || !spot[0].saturate) fail("ots_univ_01_intro: its colours");

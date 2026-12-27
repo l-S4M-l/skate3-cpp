@@ -95,7 +95,8 @@ default constants). renderer/shaders/park_postfx.frag transcribes the five
 programs from the translated listings; the constants come from db.big
 (postfx/main, post_fx/colour_matrix, the bloom collection) and TU3's code
 (viewer/src/debug_viewer.cpp load_park_postfx); the blur matrices and 9-tap
-weights are built per frame by the renderer. f_maxCoC is 0 in postfx/main, so
+weights are built per frame by the renderer. In play f_maxCoC is 0 (postfx/main; a
+cutscene's camera sets it: research/CAREER_STORY.md section 20, the focus), so
 the CoC depth of field is off: what shows is camera motion blur of the world
 (characters, stencil 255, and marked park items stay sharp). HOST: the depth /
 stencil adapters, the port's bloom graph as f_bloom_texture, output alpha 1.

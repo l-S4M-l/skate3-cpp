@@ -49,6 +49,7 @@ struct CameraTrack {
     // interval's LENS_OVERRIDE is on; the near plane always) and channel 4 (the hand shake: type, strength, speed; UpdateShake 0x828F2410)
     std::optional<replay::Channel<replay::LensKey, replay::OverrideSelector>> lens;
     std::optional<replay::Channel<replay::ShakeKey>> shake;
+    std::optional<replay::Channel<replay::FocusKey, replay::FocusSelector>> focus; // channel 3: what the camera is focused on
     // An edited scene (channel 35, an "assembly" take; kept here on the group's first track): the pieces of the group's takes it shows, `from` and
     // `to` in seconds of the take. Empty: the scene is its first take. A cut moves the scene's time, for camera and cast alike, to the next piece's
     // own moment (ICEManager::Update 0x828F4D10); the scene ends with the last piece.
@@ -119,6 +120,10 @@ struct CameraPose {
     float dutch = 0.f;                   // turns (ICE DUTCH)
     float lens = 24.f;                   // mm
     float near_plane = 0.05f;            // m (CLIPPING_NEAR)
+    struct Blur {
+        float from = 0.f, full = 0.f, strength = 0.f;
+    };
+    std::optional<Blur> blur;            // what lies beyond the focus: blurred from `from` metres on, wholly from `full`; strength 0..1. None: all sharp
     replay::ShakeKey shake{};            // the hand shake: not in eye / look yet (viewer/examples/replay_host.hpp nis_camera)
     float fov_y_radians() const;         // 2 atan(15.960001 / lens) (ICELITEUserChannelLens 0x82684C68; I: ICE the same)
 };
