@@ -485,9 +485,7 @@ flow, a staged plan).
   A story cutscene plays in the movie queue's order when the end screen is left; a challenge's cutscene plays when its graph
   asks and the graph waits for it (`cMsgNISChallengeNotify` / the presentation group's finish) - only when the scene has no
   cast (the directory says so); a scene with a cast still finishes at once there.
-* NOT YET (stages 2+): the cast (actors posed by the scene's clips; blocker: the clips' face part has scale channels the
-  RAW decoder does not read), the ICE audio / speech / letterbox / fade channels. So the four story scenes with a cast play
-  as their camera move without the actors.
+* Since then: the cast (section 20), the sound tracks and the spoken lines (sections 53 and 70).
 * Seen in the game (hidden runs): `nis1` `billboard_1` (7 s, the Hartley Stadium billboard), `nis3` accepting `ots_univ_01`
   plays `ots_univ_01_intro` (7 s) and the graph goes on. Test hook: `--play-movie nis:<scene>`.
 
@@ -529,10 +527,8 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   * `current_player` is the live skater (TU3 `InstanceCharacter` 8282C9A0 borrows his presentation entity): his skin
     follows the CAC clip, his board the clip's `SKATEBOARD_ROOT` bone.
 * A female created skater plays the scene's `_Female` file (TU3 828248E8 swaps `_Player` / `_Male` in the file name).
-* NOT YET: the pedestrians
-  and props of a cast (`livingworld`: 4 distant passers-by in 02, the props of 04), the procedural twist joints, speech
-  (EALayer3 not ported), the cutscenes a CHALLENGE asks for when they have a cast (race start / end celebrations with
-  `dynamic` members still finish at once).
+* Since then: passers-by and props of a cast, the twist joints (section 53), speech, the cutscenes a CHALLENGE asks for with their cast
+  (2026-12-27: no scene of 25 challenges in a row left a member out).
 * Fades (RECOVERED, session notes `nis-fade.md`; in the game): every fade is 1.0 s, linear (`StartTransition`
   0x82795720). `RunBasicNIS` fades to black, the scene fades up while it already plays; `StopNIS` 82820978 fades to black,
   unloads the scene at full black, gameplay fades up; a skip takes the same path; PHOTO_OUTRO scenes have no fade. HOST:
@@ -604,7 +600,7 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   CLOTHING_UNLOCK while the part gates on CLOTHING_SPONSOR.
 * THE TEAM FILMS: the catalogue left out the ten `film_anyw_*` records (template `anywhere_films`, no world stream), the
   teammates' films the progression activates when teammates join. They are in the catalogue now (555 challenges); they start
-  and run headless (`challenge_running`, no missing native). NOT YET: played or completed anywhere, and
+  and run headless (`challenge_running`, no missing native; how they are started: the next section).
   `research/career_story_ids.txt` / CAREER_CHAIN.md predate them. `skate3_retail_catalog_check --left-out` lists every
   challenge row the catalogue does not hold (138 of 683: class templates, the DLC rows whose world stream no archive ships).
 * A NEW TEAMMATE'S SKATER (TU3 state 66, session notes `tu3-teammate-unlock.md`): when the "New Teammate!" screen is ready
@@ -790,9 +786,9 @@ checked in hidden scripted runs only (session notes NOTES.md, runs ftl4, moa1..m
 * **"Shingo in Shingo's Turn is Reda"**: NOT changed. The retail record of `ftl_univ_03` names Giovanni Reda as the leader
   (HostCharacter 104, the same competitor record as PCU Tour) and its description says Shingo films the player following
   Reda. Shingo would be the filmer, which the port does not spawn. To settle against retail footage.
-* Found on the way, NOT done: 44 of 401 challenge groups hold real static geometry in `cPres_Global.xsf` (contest props:
+* Found on the way (done in section 27): 44 of 401 challenge groups hold real static geometry in `cPres_Global.xsf` (contest props:
   `street_univ_01`, `street_dtwn_01`, `street_indu_*_props`, `vert_*`, `promo_jump_shark_hull_*`, some photo / film / otl /
-  hom groups); the port loads a group's Sim only, and the viewer has no run-time world-mesh add.
+  hom groups).
 
 ## 27. Poster rewards, the 1-Up result, challenge hulls, the photo ending (2026-11-15 evening)
 
@@ -803,7 +799,7 @@ Commits 434a23c, fe63156, a6fa250, e616f35. Checked in hidden scripted runs only
   InitRewards shows them. Seen: First Thrasher Photo "Own it ... Reward 7500" cross-fading with "Kill it ... Reward 9375".
 * **Street contest type line**: seen in a run ("Campus Competition / Jam", `street_univ_02`). That contest is a TEAM contest
   (`LeaderboardHUDInit(..., 4, teams = true)`, two Competitors): the fourth name is the player's teammate and the box
-  should be the team layout. NOT YET.
+  is the team layout (sections 25 and 54).
 * **The 1-Up result screen** (fe63156; `challenge/throwdownresults`, FE screen 24). The freeze was the UI player, not the
   movie: frame 0's action constructs the screen and the constructor ends with `gotoAndPlay('intro')` = frame 0;
   `AptInstance::goto_frame` queued the frame's actions again for a goto to the current frame, so the constructor ran for
@@ -854,8 +850,7 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   line of the round (section 55). HOST: its score is the bridge's timer model, not its tricks.
 * **Team challenges** (461a885 and the result screen after it). The Competitors list is the OPPOSING team; `Online.SetTeam`
   / `Teams.SetName` give the sides and names; the standings box uses the movie's team layout; the result is screen 35
-  `hudComponents/endchallenge_teams` (both panels, team scores). NOT YET: team logos, the teammate picker, the teammate's
-  own model (he rides as an ambient skater).
+  `hudComponents/endchallenge_teams` (both panels, team scores). The teammate is the one the player picks, with its own model.
 * **Voice lines.** RECOVERED: every ChallengeSpeech native ends in `AudioSystem::PlayMissionSpeech(character, id, param)`.
   An id of 5000 or more is a stream of `nis.big`, by its speaker (one line at a time; played through `nis_speech`: seen
   `challenge line 30/8575` at the start of Shingo's Turn). A lower id is an SPCH event of one of four projects:
