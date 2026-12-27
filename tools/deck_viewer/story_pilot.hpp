@@ -3,10 +3,13 @@
 // It takes the story's own next sign-up, else the listed challenges (--career-activate opens locked ones), else an active one, as the Challenge Map's
 // "Sign up"; lets a challenge run for a moment and has it won; answers every page, skips every scene; and leaves one picture of each step in DIR
 // (the log's STORY_PILOT lines name them). It goes on through world loads and ends the run when it is through. main.cpp says what is up.
+// An id may end in +retry (won, then Retry), +lose (nothing done until it is lost, then Retry), +restart or +quit (the pause menu's rows; signed up
+// for again): what a player may do, once; then the challenge is won.
 #include <array>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -21,6 +24,7 @@ public:
     int left{};                              // challenges it may still start
     std::vector<std::string> wanted;
     std::set<std::string> played;
+    std::map<std::string, std::string> detour; // by challenge; "again": its Retry is chosen
     std::vector<std::array<float, 3>> route; // a race's gates, a timed run's volumes: where the player is put, one after the other
     std::size_t place{};
 
@@ -29,7 +33,10 @@ public:
         left = std::stoi(std::string(spec.substr(0, colon)));
         for (auto rest = colon == std::string_view::npos ? std::string_view{} : spec.substr(colon + 1); !rest.empty();) {
             const auto comma = rest.find(',');
-            wanted.emplace_back(rest.substr(0, comma));
+            const auto id = rest.substr(0, comma);
+            const auto plus = id.find('+');
+            wanted.emplace_back(id.substr(0, plus));
+            if (plus != std::string_view::npos) detour[wanted.back()] = id.substr(plus + 1);
             rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
         }
     }

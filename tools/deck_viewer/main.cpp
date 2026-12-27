@@ -13369,7 +13369,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     const auto* running=mission_host->active_mission();
                     static const std::set<std::string> play{"challenge_running","run_challenge","run_round","run_heat","perform_run"};
                     const bool playing=running&&bridge.running()&&play.contains(bridge.state())&&(!bridge.pinned(0)||bridge.hold().pinned),scene=story_nis&&!story_nis->held;
+                    const auto detour=running?pilot.detour.find(running->id):pilot.detour.end();const bool astray=detour!=pilot.detour.end();
                     const auto on_show=[&]()->std::string{
+                        if(menu->end_popup_active())return "question";
                         if(menu->end_challenge_active())return (end_screen_lost?"lost ":menu->magazine_open()?"magazine ":menu->photo_index()?"photos ":"end ")+(running?running->id:std::string{})+(scene?" over "+story_nis->name:std::string{});
                         if(story_movie)return "film "+story_movie_name;
                         if(scene)return "scene "+story_nis->name;
@@ -13383,7 +13385,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(pilot.seconds()>200.||(pilot.seconds()>80.&&!playing)){
                         std::cout<<"STORY_PILOT stuck: "<<pilot.step()<<std::endl;
                         if(bridge.running())bridge.quit();else replay_test_quit=true;
-                    }else if(menu->end_challenge_active()){if(pilot.due(scene?4.:2.2,2.))action=end_screen_lost?"decline":"accept";}
+                    }else if(menu->end_popup_active()){if(pilot.due(1.2,.8))action=pilot.turns()==1?"down":"accept";} // (Yes)
+                    else if(menu->end_challenge_active()){if(pilot.due(scene?4.:2.2,2.)){
+                        const bool again=astray&&!menu->photo_index();action=end_screen_lost!=again?"decline":"accept";if(again)detour->second="again";}}
                     else if(story_movie||scene){if(pilot.due(4.,2.))action="accept";}
                     else if(menu->reward_summary_active()||menu->milestone_unlock_active()){if(pilot.due(2.2,1.5))action="accept";}
                     else if(menu->teammate_unlock_active()){if(pilot.due(2.2,.7))action=pilot.turns()<3?"down":"accept";} // (Continue is the third row)
@@ -13392,6 +13396,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const bool counted=!pilot.played.insert(mission_host->definition().id).second;
                             const auto* game=mission_host->lot_choice(); // (a lot's list: down to the next one to do)
                             if(!counted&&--pilot.left<0)replay_test_quit=true;else action=game&&game!=mission_host->next_lot_activity(mission_host->definition())?"down":"accept";}
+                    }else if(playing&&astray&&detour->second!="retry"){
+                        if(detour->second=="again")pilot.detour.erase(detour);
+                        else if(detour->second!="lose"&&pilot.due(5.,1.)){
+                            const bool quit=detour->second=="quit";career_pause_row=quit?"QuitChallenge":"RestartChallenge";pilot.detour.erase(detour);
+                            if(quit){pilot.played.erase(running->id);++pilot.left;}}
                     }else if(playing){ // (what challenge_bridge_check's sweep does, at a player's pace)
                         const auto* activity=bridge.runtime().activity(running->id);const std::string kind=activity?activity->graph.name:std::string{};
                         const bool contest=kind=="contest_shared",timed=contest&&bridge.contest_run_type()>=3;
