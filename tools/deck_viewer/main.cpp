@@ -13628,7 +13628,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(skater>0&&lw_system)lw_system->return_riders(actor.instance);
                             std::cout<<"STORY_NIS cast "<<k<<' '<<entry.schema<<" not shown: "<<error.what()<<std::endl;}
                     }
-                    std::cout<<"STORY_NIS "<<nis.name<<": "<<nis.actors.size()+(nis.player?1:0)<<" of "<<info.entries.size()<<" in the picture"<<std::endl;
+                    std::cout<<"STORY_NIS "<<nis.name<<": "<<nis.actors.size()+(nis.player?1:0)<<" of "<<info.entries.size()<<" people set up"<<std::endl;
                 };
                 if(!story_nis&&nis_fade_out>0.&&menu){ // gameplay comes back from black or white
                     nis_fade_out-=options.screenshot?1.0/60.0:frame_seconds;

@@ -1013,23 +1013,25 @@ struct DebugViewer::Impl {
     std::optional<FreeFlyCamera> gameplay_camera_previous; // set_gameplay_camera_previous: the motion blur's previous camera
 
     // Per-frame inputs of the retail shadows (research/SHADOWS.md). `board_world`
-    // maps board-root bind space to world (the posed deck part).
-    void apply_retail_shadows(const Mat4& board_world) {
+    // maps board-root bind space to world (the posed deck part). `player` false: a cutscene without it, its people stand in.
+    void apply_retail_shadows(const Mat4& board_world, bool player) {
         if (options.dynamic_shadows) {
             // 827FC4D0 centres the depth range on the flagged scene instance's AABB
             // (INFERRED: the player skater): the posed character, else the board.
-            const std::size_t end = std::min(player_vertex_end, posed_board.size()); // the player only, not the living world actors
+            const std::size_t end = player ? std::min(player_vertex_end, posed_board.size()) : 0; // the player only, not the living world actors
             const std::size_t first = character && end > board_vertex_count ? board_vertex_count : 0;
             CasterBounds casters{{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
+            const auto cover = [&](const Vec3& lo, const Vec3& hi) {
+                casters.minimum = {std::min(casters.minimum.x, lo.x), std::min(casters.minimum.y, lo.y), std::min(casters.minimum.z, lo.z)};
+                casters.maximum = {std::max(casters.maximum.x, hi.x), std::max(casters.maximum.y, hi.y), std::max(casters.maximum.z, hi.z)};
+            };
             for (std::size_t i = first; i < end; ++i) {
-                const auto& v = posed_board[i].position;
-                casters.minimum = {std::min(casters.minimum.x, v[0]), std::min(casters.minimum.y, v[1]), std::min(casters.minimum.z, v[2])};
-                casters.maximum = {std::max(casters.maximum.x, v[0]), std::max(casters.maximum.y, v[1]), std::max(casters.maximum.z, v[2])};
+                const Vec3 v{posed_board[i].position[0], posed_board[i].position[1], posed_board[i].position[2]};
+                cover(v, v);
             }
-            if (end > first) {
-                const Vec3 middle = (casters.minimum + casters.maximum) * 0.5f;
-                params.skater_middle = {middle.x, middle.y, middle.z, 1.f};
-            }
+            if (!player) for (const auto& actor : extra_actors) if (!actor.poses.empty()) cover(actor.box_min, actor.box_max);
+            const Vec3 middle = (casters.minimum + casters.maximum) * 0.5f;
+            params.skater_middle = {middle.x, middle.y, middle.z, 1.f};
             // 827FFFB0: a park world (S+0 = 1, outside Create-A-Skater) reads rendering/csm_park_edit, whose near-set fields are
             // cascade_shadowmap's (inherited); research/SHADOWS.md 9.
             const auto& settings = park_shadow_world() ? retail_shadows->park_cascades : retail_shadows->cascades;
@@ -2875,9 +2877,13 @@ struct DebugViewer::Impl {
                 if (!part) { complete = false; break; }
                 poses[i] = skater_view_projection(identity, *part, snapshot->conventions.quaternion_order, 1.f);
             }
-            params.show_board = complete;
-            if (complete) {
-                if (rigid_board->board_rig) {
+            // Without the player (a cutscene that leaves it out, the park editor) its board and body lie far below the world: the other
+            // people are in the same stream.
+            constexpr float below = -1.0e4f;
+            params.show_board = complete || std::any_of(extra_actors.begin(), extra_actors.end(), [](const ExtraActor& a) { return !a.poses.empty(); });
+            if (params.show_board) {
+                if (!complete) poses.fill({0,0,0,0, 0,0,0,0, 0,0,0,0, 0,below,0,1});
+                else if (rigid_board->board_rig) {
                     if (board_wobble_tilt != 0.f || board_wobble_squish != 0.f) {
                         // wobble.rs apply: deck x R_z(tilt), then along the rolled Y by the squish.
                         auto& deck = poses[6];
@@ -2904,7 +2910,7 @@ struct DebugViewer::Impl {
                 // (research/PERFORMANCE.md). The vertices are bit-identical to the old copy-out skinning.
                 const auto skin_start = std::chrono::steady_clock::now();
                 const std::size_t board_size = rigid_board->vertices.size();
-                const bool body_posed = character && character_poses.size() == character->skin->joint_names.size();
+                const bool body_posed = complete && character && character_poses.size() == character->skin->joint_names.size();
                 const std::size_t body_size = character ? character->vertices.size() : 0;
                 const std::size_t head = board_size + body_size;
                 actor_offsets.resize(extra_actors.size());
@@ -2941,8 +2947,11 @@ struct DebugViewer::Impl {
                     const std::span body(posed_board.data() + board_size, body_size);
                     if (body_posed) {
                         apply_character_cloth(body);
-                    } else std::copy(character->vertices.begin(), character->vertices.end(), body.begin());
-                    params.board_stream_includes_actor = body_posed;
+                    } else {
+                        std::copy(character->vertices.begin(), character->vertices.end(), body.begin());
+                        if (!complete) for (auto& v : body) { v.position[0] = 0.f; v.position[1] = below; v.position[2] = 0.f; }
+                    }
+                    params.board_stream_includes_actor = body_posed || !complete;
                     params.show_skater = false;
                 }
                 player_vertex_end = head;
@@ -2997,7 +3006,7 @@ struct DebugViewer::Impl {
                 params.actor_instances = actor_views;
                 params.actor_looks = actor_looks;
                 params.board_view_projection = params.view_projection;
-                if (retail_shadows) apply_retail_shadows(poses[6]);
+                if (retail_shadows) apply_retail_shadows(poses[6], complete);
             }
         }
 
