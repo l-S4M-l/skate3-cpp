@@ -2117,13 +2117,16 @@ looks like the Follow the Leader's (TU3: its own record `trail_skatewith`).
 ## 55. How the opponents ride (2026-12-23, story audit)
 
 RECOVERED from TU3's assembly unless marked (`Sk8::AI::PathController`, `NavMeshController`). A challenge's AI skaters ride recorded lines
-(`AIPATH_Challenge_ch_<id>.rx2`: miscload.big, or the DLC pack that brings the challenge: street_mmcn_01, vert_dwmc_01, demo_dwmc_01 / 02).
+(`AIPATH_Challenge_ch_<kind>_<world>_<number>.rx2`: miscload.big, or the DLC pack that brings the challenge: street_mmcn_01, vert_dwmc_01, demo_dwmc_01 / 02).
+The name is not the challenge's id: 82566548 puts it together from the type (table 8302C9E0, names 830432B0), the world record's four letters
+(`C978FE3DBACCBB4A`) and the global data's number `ED61FAD882B39551`. All ids of the career spell the same but the last Downtown race's:
+`race_dwtn_03_ol` has the number 3, so it rides the lines of `race_dwtn_03`.
 
 **Which lines.** One filter for all of a challenge's AI skaters. `AI.FilterReset` 8284A598 = every line. `AI.FilterPaths(self, tRoundPaths)` 8284A4C8 = the
 round's own: 200 names (`ch_<id>_<description>_<serial>`, the description may be missing) and at +800 "every line of this challenge"; matched on
 description and serial (82458138, 82457620). A contest's rounds list 6 to 83 names; every race but race_indu_01 takes all. +804 above 0 = the skaters do
 other tricks than the recorded ones (mode RandomSwap at `AI.StartPath(id, may branch)` 8284A708). vert_dwtn_03's round 3 names 22 lines its file does not have:
-the opponents stand, in TU3 too. street_dwtn_04 and race_dwtn_03_ol have no file.
+the opponents stand, in TU3 too. street_dwtn_04 has no file (its number is the default 1; the original has it switched off).
 
 **The next line** (`FindNewPath` 8246C7F8), at `AI.StartPath` and at a line's end: the lines of the filter that START within 4.0 m (ai_skater
 4F87E7A70DA11691) of where the last one ended, 16 at most; else the one that starts nearest, however far. **A branch** (`CheckForBranch` 8246BEE0): at a node with a

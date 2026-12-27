@@ -3,7 +3,7 @@
 //
 // RECOVERED (TU3; research/FTL_LEADER.md): challenge AI lines are `content\aipaths\AIPATH_Challenge_<challenge>.rx2`
 // (824597B8 loads them as AIPathID class 1 "challenge" paths into Sk8::AIPath::PathManager). The retail files sit in
-// data/big/miscload.big as data/content/aipaths/AIPATH_Challenge_ch_<mission id>.rx2. Each is an RW4 arena (big endian:
+// data/big/miscload.big as data/content/aipaths/AIPATH_Challenge_ch_<kind>_<world>_<number>.rx2. Each is an RW4 arena (big endian:
 // record count at 0x20, directory offset at 0x30, 24-byte entries (offset, ?, size, ?, ?, type id)) holding one
 // pegasus::tAIPathData record (type 0x00EB0014), the same layout as the district Sim streams (the full format is in the
 // tools/livingworld/aipath_data.py docstring: 96-byte paths, 44-byte nodes, 40-byte ext nodes, relative pointers).
@@ -64,6 +64,9 @@ inline std::array<float, 4> quat(const std::vector<std::uint8_t>& b, std::size_t
 // nullopt when the archive has no AI lines for this challenge (most challenge types have none).
 inline std::optional<ChallengeLines> load_challenge_lines(const std::filesystem::path& big_dir, std::string_view challenge) {
     using namespace challenge_lines_detail;
+    // The original asks by kind, world and number ("ch_%s_%s_%02u", 82566548, 824572D0; the number: global data ED61FAD882B39551), so the
+    // career's race_dwtn_03_ol, whose number is 3, rides the lines of race_dwtn_03. No file is named `_ol`.
+    if (challenge.ends_with("_ol")) challenge.remove_suffix(3);
     ChallengeLines out;
     out.entry = "data/content/aipaths/AIPATH_Challenge_ch_" + std::string(challenge) + ".rx2";
     std::vector<std::uint8_t> arena;
