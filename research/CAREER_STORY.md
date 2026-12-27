@@ -1404,8 +1404,9 @@ for natives whose effect the player would see. These are now acted on (each chec
   new catalogue list (`kChallengeIndicator`, with the ribbon_indicator key) shown while a group holds an AddIndicator.
   Every ribbon_spline_colour texture pair is read from miscboot.big vitextures.rx2 (8 load; the finish is red).
   race_univ_02: 10 gates + the finish drawn (blue gate frames across the ditch, the red finish), 8 chevrons.
-  HOST / not ported: SplineIndicator::Update's own distance cull; what flag bits 29 / 30 (gate / finish) change in
-  the renderer. The minimap's race icons: section 62.
+  No difference: SplineIndicator::Update's own distance cull (827B1B70: where the far fade ends) and flag bits 29 / 30 (gate / finish; UpdateGateSplines 827AF4E0
+  does not read them). The random flicker and wobble of that function are off in every style a ribbon_indicator names. In a skate.Park the far fade ends ten times
+  further away; the location ribbons (the anywhere photo's camera) are drawn there too. The minimap's race icons: section 62.
 
 Checked and not a bug: in leader-cam runs a racer 700 m from the player seems to crouch with no board. The world
 there is drawn at the far LOD (streaming centres on the player) whose ground lies above the real surface; telemetry

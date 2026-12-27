@@ -14571,8 +14571,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // scaled by 2 x the volume extent / the spline's bounding-box size (GetTransformMatrix 0x827AF330: the shape fills the
                     // box), not billboarded, no range limit (all gates of the group, at most 32). The location ribbons (the race's own
                     // VisualIndicators: chevrons) as the sign-up emblems above (400 m, nearest 22). Textures: the gate's ribbon_spline_colour
-                    // (the finish's is red), the blue pair when it has none (the `default` key). HOST: Update's own distance cull is not ported.
-                    else if(options.game_big_dir&&!park_session::live&&challenge_bridge&&challenge_bridge->running()&&trail_textures&&
+                    // (the finish's is red), the blue pair when it has none (the `default` key). (Update's own distance cull lies where the far fade ends.)
+                    else if(options.game_big_dir&&challenge_bridge&&challenge_bridge->running()&&trail_textures&& // (in a skate.Park too: draw_marker_ribbons adds them to its own)
                             (!challenge_bridge->trigger_indicators().empty()||challenge_bridge->challenge_indicators_shown()||!challenge_bridge->world_scripts().indicators().empty()||mission_host->photographer())){
                         static std::vector<std::uint8_t> gate_rx2;static bool gate_rx2_read=false;
                         if(!gate_rx2_read){gate_rx2_read=true;try{const assets::BigArchive load(*options.game_big_dir/"miscload.big");
@@ -14600,7 +14600,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             render::SplineBlock block;
                             for(std::size_t k=0;k<3;++k){block.mat_world[k][0]=axes[0][k];block.mat_world[k][1]=axes[1][k];block.mat_world[k][2]=axes[2][k];block.mat_world[k][3]=at[k];}
                             block.intensity[0]=rs.intensity[0];block.intensity[1]=rs.intensity[1];
-                            const float clip[4]{rs.graph[0],rs.graph[1]-rs.graph[0],rs.graph[2],rs.graph[3]-rs.graph[2]};
+                            const float clip[4]{rs.graph[0],rs.graph[1]-rs.graph[0],rs.graph[2],rs.graph[3]*(park_session::live?10.f:1.f)-rs.graph[2]}; // 0x827B1B70
                             for(std::size_t k=0;k<4;++k)block.clip_values[k]=clip[k];
                             const float w=rs.half_width;
                             const float offsets[6][3]{{0.f,0.f,-w},{0.f,0.f,w},{0.f,-w,0.f},{0.f,w,0.f},{-w,0.f,0.f},{w,0.f,0.f}};
