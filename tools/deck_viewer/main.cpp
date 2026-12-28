@@ -372,13 +372,16 @@ static void career_story_save_discovery(skate3::viewer::host::RetailCareer& care
     if(profile.path().empty())return;
     try{
         auto& leaf=profile.ensure_component(save_tag::challenge_group,kSaveChallengeDiscoveryTag,1);
-        auto section=std::make_unique<SaveChallengeDiscovery>(leaf.tuples.empty()?SaveChallengeDiscovery{}:decode_save_challenge_discovery(leaf));
+        auto section=std::make_unique<SaveChallengeDiscovery>();
+        if(!leaf.tuples.empty())try{*section=decode_save_challenge_discovery(leaf);}catch(const std::exception&){} // earlier builds wrote a first spot's count without the spot: begin again
         section->flag=true;
+        std::erase_if(section->entries,[](const auto& entry){return entry.first==0;}); // the padding
         for(const auto& [key,state]:career.discovery()){
             const auto it=std::find_if(section->entries.begin(),section->entries.end(),[&](const auto& entry){return entry.first==key;});
             if(it!=section->entries.end())it->second=std::max(it->second,static_cast<std::uint32_t>(state));
             else if(section->entries.size()<512)section->entries.emplace_back(key,static_cast<std::uint32_t>(state));}
         std::sort(section->entries.begin(),section->entries.end());
+        section->entries.resize(512); // as 8255C6A0 writes it
         encode_save_challenge_discovery(*section,leaf);
         profile.mark_dirty();profile.write();
         std::cout<<"CAREER_DISCOVERY written: "<<career.discovery().size()<<" discovered spot(s)"<<std::endl;

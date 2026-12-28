@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
+#include <utility>
 
 namespace skate3::assets {
 namespace {
@@ -79,7 +80,9 @@ struct Wr {
     template <class T, class F> void list(const std::vector<T>& v, F each) {
         if (n >= limit) return;
         u32(static_cast<std::uint32_t>(v.size()));
+        const auto fields = std::exchange(limit, std::numeric_limits<std::size_t>::max()); // whole, also when it has grown since it was read
         for (const auto& e : v) each(e);
+        limit = fields;
     }
 };
 template <class T, class F> T decode_with(const MemcardChunk& leaf, F visit) {

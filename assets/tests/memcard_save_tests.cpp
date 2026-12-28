@@ -244,6 +244,15 @@ void check_skeleton() {
             throw std::runtime_error("startup: profile leaves not in loader order");
         (void)decode_memcard_save(encode_memcard_save(startup.save()));
     }
+    // a list that has grown since it was read is written whole
+    {
+        MemcardChunk leaf;
+        encode_save_challenge_discovery({}, leaf);
+        auto spots = decode_save_challenge_discovery(leaf);
+        spots.entries.emplace_back(0x1234u, 1u);
+        encode_save_challenge_discovery(spots, leaf);
+        if (decode_save_challenge_discovery(leaf).entries != spots.entries) throw std::runtime_error("a grown list lost its new entry");
+    }
     // a skater made in the port (no recipe) keeps its slot
     CacBackEndData cac;
     cac.records[0] = CacRecordData::fresh(true);

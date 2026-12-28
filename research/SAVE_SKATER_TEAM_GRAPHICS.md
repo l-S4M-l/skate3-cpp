@@ -481,6 +481,11 @@ All 148 saves hold n = 1, state 87,400,884. Load: ReadUInt size (non-zero), Read
 
 Load keeps only entries with key != 0 (`map[key] = state`, stops at 512).
 
+Port (`career_story_load_discovery` / `career_story_save_discovery` in `tools/deck_viewer/main.cpp`): the same 512 entries. Builds up to v0.1.3 wrote the
+count of a list that had grown but not its new entries (`save_components.cpp`, `Wr::list`): with the first spot found the section held "1" and no spot, could
+not be read again and was never written again; a save from the original, whose 512 entries are always there, took no new spot at all. Such a section
+starts again with the next spot that is found; the ones lost before have to be found again.
+
 ---
 
 ## 7. Team, and what else touches these slots

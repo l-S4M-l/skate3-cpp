@@ -35,7 +35,8 @@ inline constexpr std::array<std::uint32_t, 8> kSaveRegistry{0xA87DCAF2u, 0x00009
 inline constexpr std::uint32_t kSaveVersionTag = 0x2F201190u, kSaveVersionValue = 0x401; // IMemcardSavable::SaveMemcardSaveVersion
 
 struct SaveLeafRest {
-    std::size_t tuples = std::numeric_limits<std::size_t>::max(); // tuples the leaf had (max = write every field)
+    // tuples the leaf had (max = write every field). A list is always written whole; one that grows in front of other fields: raise it
+    std::size_t tuples = std::numeric_limits<std::size_t>::max();
     std::vector<std::vector<std::uint8_t>> extra;                  // tuples after the known fields, kept
 };
 // A fixed 32-byte name buffer (NUL-terminated; the game leaves stale bytes after the NUL on a shorter rename).
