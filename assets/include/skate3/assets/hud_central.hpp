@@ -212,7 +212,8 @@ public:
     bool outro_complete() const { return outro_complete_; } // ScreenManager.OutroComplete since the last show (map_tutorial's end)
     std::uint32_t root_frame() const;
     std::vector<std::string> sounds;                 // Audio.PlaySound names, drained by the host
-    std::vector<std::string> requests;               // Render.* / Mission.SetKilledItShakeActivation calls (not ported), drained by the host
+    std::vector<std::string> requests;               // Render.* calls (not ported), drained by the host
+    bool shake = false;                              // Mission.SetKilledItShakeActivation: the stamp hits (killedit's frames 73 to 86), the camera shakes
     AptValue global(std::string_view) override;
     AptValue invoke(const AptValue&, std::string_view, std::span<const AptValue>) override;
 private:

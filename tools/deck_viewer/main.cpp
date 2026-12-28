@@ -12153,6 +12153,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
             if(challenge_bridge&&challenge_bridge->high_camera())s.camera_type=1; // (a race)
 #endif
+            s.killed_it_shake=menu&&menu->killed_it_screen()&&menu->killed_it_screen()->shake; // ==== career story ==== the "KILLED IT" stamp hits
             camera_was_air=host_trajectory;
             ++camera_ticks;
             camera_previous2=camera_previous;camera_previous=camera_current;camera_rig->update(s,static_cast<float>(lab.timestep()));camera_current=camera_rig->view();

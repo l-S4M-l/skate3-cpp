@@ -101,6 +101,9 @@ struct CameraSubject {
     // ledge side from those and the deck velocity (`velocity`, SkateboardMotion +80 = Subject+256) when a grind starts.
     bool grinding = false, grind_ledge = false;
     CamVec grind_direction{1, 0, 0}, grind_high_side{};
+    // ==== career story ==== Subject+689: the "KILLED IT" stamp hits (Mission.SetKilledItShakeActivation 825C0178). CameraMan::PreUpdate
+    // 82DFEAA8 then shows the second shake recording (camera/2.shk, on 50 times the speed) instead of the first.
+    bool killed_it_shake = false;
 };
 
 // ==== camera ==== Sk8::Behaviours::SlowMotionController (Begin 82BB1DD8 / Update 82BB1EE0 / End 82BB20A8), the Low graph's only

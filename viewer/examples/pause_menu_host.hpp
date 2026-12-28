@@ -1417,7 +1417,7 @@ public:
         if(owned_it_){for(const auto& cue:owned_it_->sounds)dispatch_sound(cue);owned_it_->sounds.clear();owned_it_->requests.clear();}
         if(photo_treatment_){for(const auto& cue:photo_treatment_->sounds)dispatch_sound(cue);photo_treatment_->sounds.clear();photo_treatment_->requests.clear();}
         if(killed_it_){for(const auto& cue:killed_it_->sounds)dispatch_sound(cue);killed_it_->sounds.clear();
-            for(const auto& r:killed_it_->requests)std::cout<<"KILLED_IT movie request "<<r<<" (render effect / camera shake not ported)\n";killed_it_->requests.clear();}
+            for(const auto& r:killed_it_->requests)std::cout<<"KILLED_IT movie request "<<r<<" (render effect not ported)\n";killed_it_->requests.clear();}
         for(auto* screen:{end_challenge_.get(),end_failed_.get(),end_table_.get(),end_throwdown_.get(),end_photo_.get(),end_teams_.get(),end_magazine_.get()})if(screen){for(const auto& cue:screen->sounds)dispatch_sound(cue);screen->sounds.clear();}
         if(reward_summary_){for(const auto& cue:reward_summary_->sounds)dispatch_sound(cue);reward_summary_->sounds.clear();}
         if(milestone_unlock_){for(const auto& cue:milestone_unlock_->sounds)dispatch_sound(cue);milestone_unlock_->sounds.clear();}

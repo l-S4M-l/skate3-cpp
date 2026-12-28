@@ -38,7 +38,7 @@ framing (anchor change keeps the camera in place), positioning (distance tracker
 angle trackers, roll about the view axis. FOV = atan(35/(2 lens))*114.59 deg, divided by sqrt(aspect+1).
 Ported later: world collision (exact TU3 swept-sphere query, `camera_sweep.cpp`) and the drop predictor (see Verification).
 Ported later: wall avoidance (path evaluators, trail breadcrumbs; `pillar` scenario).
-Ported later: shake (`.shk` samples + landing impulse).
+Ported later: shake (`.shk` samples + landing impulse; the second recording for the "KILLED IT" stamp: CAREER_CHAIN.md 12.1).
 Ported later: the look stick (2026-10-30, "Look stick" below). Ported later: the WipeOut states and the
 wipeout subject (2026-10-31, research/BAILS.md "The bail camera"). Not ported: grind/manual states. (2026-10-28: the Low graph's OffBoard branch and its OnBoard HandPlant state are transcribed in
 `choose()`, fed by the deck viewer's TU3 subject off the board / in the hand plant; compass headings 6 (orbit), 7

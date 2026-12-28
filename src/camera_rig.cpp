@@ -1751,9 +1751,12 @@ struct CameraRig::Impl {
             const float speed = length(V{rig.velocity[0], 0.f, rig.velocity[2]});
             const float distance = length(sub(rig.anchor, rig.positioner.position));
             frame.basis = shake[0].update(dt, speed, distance, orientation.basis, enabled, shake_samples[0], S);
-            if (!shake_samples[1].empty()) shake[1].update(dt, speed, distance, orientation.basis, enabled, shake_samples[1], S);
             rig.offset = shake[0].translation;
-
+            if (!shake_samples[1].empty()) { // 82DFFE00..82DFFEC4: both run every tick, the flag picks the one that shows
+                const bool hit = host.killed_it_shake;
+                const Basis hit_basis = shake[1].update(dt, hit ? speed * 50.f : speed, distance, orientation.basis, hit, shake_samples[1], S);
+                if (hit) { frame.basis = hit_basis; rig.offset = shake[1].translation; }
+            }
         }
         instant_changes = reset || state.instant_frames > 0;
         if (reset) { state.options &= ~0x80u; state.flags |= 2; }

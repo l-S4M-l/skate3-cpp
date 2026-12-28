@@ -431,6 +431,7 @@ KilledItScreen::KilledItScreen(std::shared_ptr<const AptMovieContext> movie, std
 }
 KilledItScreen::~KilledItScreen() = default;
 void KilledItScreen::state(int value) {
+    shake = false; // (a stamp taken away in the middle of its blow)
     const AptValue args[] = {AptValue::of(value)};
     player_->call_method(screen_, "SetState", args);
     player_->flush_actions();
@@ -472,7 +473,8 @@ AptValue KilledItScreen::invoke(const AptValue& object, std::string_view method,
     if (object.text == "_global.Progression") { requests.push_back("Progression." + std::string(method)); return {}; }
     if (object.text == "_global.FELanguage" && method == "GetLanguage") return AptValue::of(apt_language());
     if (object.text == "_global.Audio" && method == "PlaySound") { if (!args.empty()) sounds.push_back(args[0].to_string()); return {}; }
-    if (object.text.starts_with("_global.Render") || (object.text == "_global.Mission" && method == "SetKilledItShakeActivation")) {
+    if (object.text == "_global.Mission" && method == "SetKilledItShakeActivation") { shake = !args.empty() && args[0].to_boolean(); return {}; }
+    if (object.text.starts_with("_global.Render")) {
         std::string line = object.text.substr(8) + "." + std::string(method);
         for (const auto& a : args) line += " " + a.to_string();
         requests.push_back(std::move(line));

@@ -196,7 +196,7 @@ std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std:
         }
         return AptValue{};
     }
-    if (object == "Mission" && method == "SetKilledItShakeActivation") return AptValue{}; // the win frame's effect hook (no-op)
+    if (object == "Mission" && method == "SetKilledItShakeActivation") return AptValue{}; // the winning team's blow: the game stands under the page, its camera too
     if (object == "HUDComponents") { // PhotoSelect_* (FrontEnd.OpenPhotoSelection state data +92 / +88)
         if (method == "PhotoSelect_GetNumPhotos") return AptValue::of(photo_count_);
         if (method == "PhotoSelect_IsSelectionAvail") return AptValue::of(photo_selectable_);

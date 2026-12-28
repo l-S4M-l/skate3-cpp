@@ -4,6 +4,7 @@
 #include "skate3/assets/crossbar_menu.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/game_data.hpp"
+#include "skate3/assets/hud_central.hpp"
 #include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/loading_screen.hpp"
 #include "skate3/assets/pause_submenus.hpp"
@@ -261,6 +262,19 @@ void test_frontend(const RetailFrontendFiles& frontend, const std::filesystem::p
     model.two = false;
     dpo.set(model);
     check(!clip("mDPO.mSecondary")->visible(), "the DPO movie shows a second DPO nobody asked for");
+
+    // The "KILLED IT" stamp's movie shakes the camera while it lands (its frames 73 to 86 of 16 ms); without the stamp nothing shakes
+    KilledItScreen stamp(load_movie(load_movie, "source/screens/challenge/killedit"));
+    const auto shaken = [&](int ticks) { int count = 0; for (; ticks > 0; --ticks) { stamp.update(1. / 60.); count += stamp.shake; } return count; };
+    check(shaken(120) == 0, "the KILLED IT movie shakes the camera before it is shown");
+    stamp.show(1);
+    const int waiting = shaken(66), landing = shaken(20);
+    std::cout << "KILLED IT stamp: " << waiting << " ticks of shake in its first 66, " << landing << " in the next 20\n";
+    check(waiting == 0 && landing >= 12 && landing <= 14 && shaken(120) == 0, "the KILLED IT movie does not shake the camera while it lands");
+    stamp.show(1);
+    while (!stamp.shake) stamp.update(1. / 60.);
+    stamp.hide();
+    check(shaken(60) == 0, "the camera shakes on after the KILLED IT stamp is gone");
 }
 }
 

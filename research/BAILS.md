@@ -187,6 +187,7 @@ Evidence: the agent report `research/private/bail-physics-2026-11-11/agent-repor
    MissionCmdTranslator::Initialize 825BAD80): the "Killed It" challenge celebration. When set, ShakeEffect[1]
    (`camera/2.shk`, speed input x 50) replaces ShakeEffect[0] (`camera/1.shk`) as the camera shake (CameraMan::Update
    82DFEE80). It is 0 in free skate and in every bail, where the port's shake[0]-only output is equivalent.
+   Ported 2026-12-28 for the "KILLED IT" stamp: CAREER_CHAIN.md 12.1.
 4. **The wipeout root** (RECOVERED): PhysOut Skeleton+432 is written only by Skeleton::FillPhysOut (82BE2100..2124) from
    GetEffectiveAnimToWorldTransform 82BE3650 = Skeleton+0x2E90 (X / Z negated under Processed2476 bit 2), and in state
    300 +0x2E90 is written once per tick by UpdateRootTransformsWipeout 82BDFBE8 before the ragdoll drive step. The

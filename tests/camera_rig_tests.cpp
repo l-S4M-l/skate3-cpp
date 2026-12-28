@@ -124,6 +124,25 @@ int main(int argc, char** argv) {
         check(road_b < chase_b - 0.5f && road_a < chase_a, "at speed on a road the camera sits closer and lower than the chase (road_fast)");
     }
 
+    { // ==== career story ==== the "KILLED IT" stamp's blow: the second shake recording takes the first one's place while it is asked for
+        const std::vector<std::array<float, 8>> still(2, {0, 0, 0, 1, 0, 0, 0, 1}), sideways{{0, 0, 0, 1, -10, 0, 0, 1}, {0, 0, 0, 1, 10, 0, 0, 1}};
+        CameraRig plain(profile), struck(profile);
+        for (CameraRig* r : {&plain, &struck}) { r->set_shake_samples(0, still); r->set_shake_samples(1, sideways); }
+        float rz = 0.f, before = 0.f, most = 0.f, after = 0.f;
+        for (int i = 0; i < 600; ++i) {
+            rz += 4.5f / 60.f;
+            CameraSubject s = ride(rz, 4.5f);
+            plain.update(s, 1.f / 60.f);
+            s.killed_it_shake = i >= 480 && i < 493;
+            struck.update(s, 1.f / 60.f);
+            const float apart = std::fabs(struck.view().position[0] - plain.view().position[0]);
+            float& part = i <= 480 ? before : i < 494 ? most : after;
+            part = std::max(part, apart);
+        }
+        std::printf("KILLED IT blow: %.4f m before, %.3f m under it, %.4f m after\n", before, most, after);
+        check(before == 0.f && most > .5f && most < 3.4f && after < .01f, "the KILLED IT stamp jolts the camera for as long as its movie says");
+    }
+
     if (argc > 3) { // differential vs the Rust skate-core CameraMan on the shared scenarios
         std::ifstream sc(argv[2]), rs(argv[3]);
         std::string line;

@@ -177,7 +177,7 @@ Two things move the Low camera at speed. Both are in TU3's code and the port run
      samples span 0.012 / 0.013 / 0.022 rad, so at full amplitude the camera sways up to ~16 deg peak to peak over the 3 s loop.
      Port, 40 m/s: shake on minus shake off on the same deterministic ride = yaw -6.0..+2.1 deg, pitch -5.7..+2.4 deg,
      position up to 40 cm within ~1 s.
-   - Not ported: the Motorized 0.88 and the Subject+689 / 2.shk variant (both outside Easy free skate).
+   - Not ported: the Motorized 0.88 (outside Easy free skate). The Subject+689 / 2.shk variant came with the "KILLED IT" stamp (2026-12-28, CAREER_CHAIN.md 12.1).
 
 2026-11-12: the user means the **fast buzz** (1.). Checked further, still no port difference (R):
 - The camera subject on the board is the raw deck in TU3 too: the publisher 82DF69C0 sets the physical transform from

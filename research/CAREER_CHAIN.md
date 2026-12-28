@@ -389,7 +389,14 @@ catalogue could be lost (first point; also in DIY Skate Park, which is in the ma
   - Owned It keeps the central message.
   - The end screen opens after 3.3 s for Killed It and 3.1 s for Owned It (previously a fixed 3 s). (Since the retail graphs run in the port they
     show and hide the badge themselves: 12.3.)
-  - The camera shake and render effect requests are logged as `KILLED_IT movie request` and are not ported.
+  - The render effect: the movie defines the call and never makes it, nothing is missing.
+  - The camera shake (2026-12-28; until then only logged). The movie's root frame 73 sets it, frame 86 takes it back (16 ms a frame): it starts 1.17 s after
+    the stamp and lasts 12 to 13 ticks. RECOVERED (CameraMan::PreUpdate 82DFEAA8, 82DFFC2C..82DFFF30): both shake recordings run every tick, `camera/2.shk`
+    with 50 times the speed while Subject+689 is set (825C0178 -> challenge systems +448, byte 14 -> 8252FF7C), and the flag picks the one whose turn and
+    offset are used. 2.shk has no turns, only offsets of up to 25 units x 0.05 x the amplitude (up to 6): the camera is thrown about by a metre or more for a
+    moment, and stays where it is for a tick whenever it would have gone through a wall or the ground. For a player who stands still it is a slow drift of some 15 cm.
+    Port: `KilledItScreen::shake`, `CameraSubject::killed_it_shake`. HOST: taking the stamp away ends it.
+    "OWNED" has none. The team result page (hudComponents/endchallenge_teams) asks for it too, but the game and its camera stand still under every end page.
 - Verified: a hidden scratch run (photo_univ_02 force_kill) logged KILLED_IT shown, then endchallenge_small (Killed It), then KILLED_IT hidden.
   The screenshot shows the original stamp.
   - Release viewer SHA-256 DD7D7C8ECAD200E100C748CC576A2784B23B9B148FAB77C803C345A01634D7B4, copied to the Playtest folder.
