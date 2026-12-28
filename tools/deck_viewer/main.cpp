@@ -2152,7 +2152,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::filesystem::path character_model="private/skater-skinned.s3skater";bool draw_character=true;
         unsigned actor_test_copies=0; // --actor-test N: diagnostic copies of the posed character (living world actor pool render check)
         std::size_t lw_policy_peds=40,lw_policy_ai=3; // --lw-peds N / --lw-ai N: pedestrian pool cap / ambient AI skaters (TU3 40 / 3)
-        std::optional<Vec3> fixed_camera_at,fixed_camera_look;
+        std::optional<Vec3> fixed_camera_at,fixed_camera_look;std::vector<std::array<Vec3,2>> fixed_cameras;
         std::vector<std::array<float,2>> stream_path; float stream_speed=15.f,stream_height=25.f; // ==== world streaming ==== --stream-path test
         bool mission_leader_cam=false; // --mission-leader-cam: HOST diagnostic, the inspection camera frames the FTL leader
         bool mission_leader_chase=false; // --mission-leader-chase: HOST capture, a trailing camera on the FTL leader (recording his run)
@@ -2350,7 +2350,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(arg=="--marker-test"&&i+1<argc){const std::string v=argv[++i];const auto comma=v.find(',');marker_test=std::pair{std::stoull(v.substr(0,comma)),std::stoull(v.substr(comma+1))};continue;}
             if(arg=="--mission-leader-cam"){mission_leader_cam=true;continue;}
             if(arg=="--mission-leader-chase"){mission_leader_chase=true;continue;}
-            if(arg=="--fixed-camera"&&i+2<argc){fixed_camera_at=vec3_arg(argv[++i]);fixed_camera_look=vec3_arg(argv[++i]);continue;} // HOST capture: --fixed-camera x,y,z lx,ly,lz
+            if(arg=="--fixed-camera"&&i+2<argc){const Vec3 at=vec3_arg(argv[++i]),look=vec3_arg(argv[++i]);fixed_cameras.push_back({at,look});
+                fixed_camera_at=fixed_cameras.front()[0];fixed_camera_look=fixed_cameras.front()[1];continue;} // HOST capture: --fixed-camera x,y,z lx,ly,lz (given again: the next one every 150 pictures)
             // ==== world streaming ==== (research/WORLD_STREAMING_TEXTURES.md) the converted package's RGBA textures as before / no Tex stream
             if(arg=="--no-world-textures"){options.world_textures=false;continue;}
             if(arg=="--skate-package"){options.skate_package=true;continue;} // ==== world streaming ==== the converted .skate (HOST fallback) instead of the world stream
@@ -16277,6 +16278,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     viewer.set_replay_look(look);}
 #endif
                 // --mission-leader-cam (HOST diagnostic): frame the FTL leader for animation captures.
+                if(fixed_cameras.size()>1){const auto& stop=fixed_cameras[std::min<std::size_t>(viewer.presented_frames()/150,fixed_cameras.size()-1)];fixed_camera_at=stop[0];fixed_camera_look=stop[1];}
                 if(fixed_camera_at&&fixed_camera_look){FreeFlyCamera fc=cam;fc.position=*fixed_camera_at;fc.look_at(*fixed_camera_look);fc.roll=0.f;viewer.set_gameplay_camera(fc);frame_camera=fc;}
                 if(mission_leader_cam&&lw_system)if(const auto lp=lw_system->leader_position()?lw_system->leader_position():lw_system->rider_position(1)){ // (no follow leader: challenge rider 1)
                     FreeFlyCamera lc=cam;const Vec3 at{(*lp)[0],(*lp)[1]+.9f,(*lp)[2]};
