@@ -283,6 +283,10 @@ public:
         const auto it = components_.find(component);
         return it != components_.end() && it->second;
     }
+    // The badge the graph has up, and the grey picture under KILLED IT (Effects.StartKilledItEffect: an Own the Spot asks for none).
+    bool owned_it_shown() const { return running_ && component_visible(kOwnedItHud); }
+    bool killed_it_shown() const { return running_ && component_visible(kKilledItHud); }
+    bool killed_it_picture() const { return running_ && killed_it_picture_; }
     // The newest HUD group that has a component decides over it, and what a group never showed is hidden (82C0FDD0, 82C0F870, RECOVERED): the
     // names of the tricks, which are the game's own otherwise, are not seen in a Hall of Meat or a race.
     bool trick_display_hidden() const {
@@ -690,6 +694,7 @@ public:
             }
             return;
         }
+        if (n == "Effects.StartKilledItEffect" || n == "Effects.StopKilledItEffect") { killed_it_picture_ = n == "Effects.StartKilledItEffect"; return; }
         if (n == "ChallengeMusic.PlayMusic") {
             music_triggers_.push_back({integer(r, 0), r.activity && r.activity->graph.name == "race_shared"});
             return;
@@ -1095,6 +1100,7 @@ private:
     std::set<int> pinned_, spawned_, started_;
     AiFilter ai_filter_;
     std::map<int, bool> components_;
+    bool killed_it_picture_{};
     std::vector<std::string> film_tricks_;
     bool trick_context_ = true, reset_scoring_ = false;
     std::optional<Letters> letters_;
@@ -2263,6 +2269,7 @@ private:
             std::shuffle(competitor_order_.begin(), competitor_order_.end(), std::mt19937(random_ ? static_cast<std::uint32_t>((*random_)()) : pro_seed_));
         }
         components_.clear();
+        killed_it_picture_ = false;
         film_tricks_.clear();
         trick_context_ = true;
         hud_timer_.reset();

@@ -807,6 +807,36 @@ int main(int argc, char** argv) try {
                               put_back("race_indu_01", "race_indu_01_barriervolume_01", "race_indu_01_spawnloc_01", false) &&
                               put_back("race_indu_03", "race_indu_03_barriervolume_06", "race_indu_03_spawnloc_06", true);
         std::cout << "BACK ON THE COURSE of a race: " << (returned ? "ok" : "WRONG") << std::endl;
+        // OWNED and KILLED IT stay for as long as the graph has them up, and only a film's, photo's or race's KILLED IT turns the picture grey: the ticks
+        // of each, once the goals of the own (0) or a kill group are met.
+        using Ticks = std::array<int, 3>;
+        const auto badges = [&](const char* id, std::size_t group) {
+            Ticks up{};
+            const auto* m = catalog.find(id);
+            if (!m || !m->start) return up;
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            viewer::host::GameplayTelemetry telemetry;
+            telemetry.on_ground = true;
+            for (int frame = 0; frame < 3600; ++frame) {
+                host.step({(*m->start)[12], (*m->start)[13], (*m->start)[14]}, ++telemetry.tick, &telemetry);
+                bridge.advance(1.f / 60.f);
+                if (bridge.take_player_move()) bridge.player_arrived();
+                const bool own = bridge.owned_it_shown(), kill = bridge.killed_it_shown();
+                up[0] += own, up[1] += kill, up[2] += bridge.killed_it_picture();
+                if (up[0] + up[1] && !own && !kill) break;
+                auto* goals = host.objective_runtime();
+                if (!goals || group >= goals->group_count() || !goals->group_evaluation(group) || bridge.pinned(0) || frame % 30) continue;
+                for (std::size_t i = 0; i < goals->group_size(group); ++i)
+                    if (goals->group_status(group, i) != missions::ObjectiveStatus::complete) { goals->set_group_status(group, i, missions::ObjectiveStatus::complete); break; }
+            }
+            return up;
+        };
+        const std::array badge_ticks{badges("film_univ_02", 1), badges("hom_univ_01_sp", 1), badges("tut_sksc_03", 0)};
+        const bool badged = badge_ticks == std::array{Ticks{0, 199, 199}, Ticks{0, 199, 0}, Ticks{211, 0, 0}};
+        std::cout << "BADGES of a film, a Hall of Meat and a lesson: " << (badged ? "ok" : "WRONG") << std::endl;
+        if (!badged) for (const auto& up : badge_ticks) std::cout << "  owned " << up[0] << ", killed " << up[1] << ", grey " << up[2] << " ticks" << std::endl;
         // A Domination's spot belongs to who lands a line there as its goal asks, and the better one counts: its marker, its place on the round minimap and
         // the score box say so.
         const auto dominated = [&] {
@@ -1416,7 +1446,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && returned && dominated && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && returned && badged && dominated && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

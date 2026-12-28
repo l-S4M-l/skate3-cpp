@@ -387,7 +387,8 @@ catalogue could be lost (first point; also in DIY Skate Park, which is in the ma
   - A Killed It completion shows the stamp instead of the central "Challenge Complete!" text. Replacing the text is INFERRED; the corner
     is INFERRED as kIntro_TopLeft.
   - Owned It keeps the central message.
-  - The end screen opens after 3.3 s for Killed It and 3.1 s for Owned It (previously a fixed 3 s).
+  - The end screen opens after 3.3 s for Killed It and 3.1 s for Owned It (previously a fixed 3 s). (Since the retail graphs run in the port they
+    show and hide the badge themselves: 12.3.)
   - The camera shake and render effect requests are logged as `KILLED_IT movie request` and are not ported.
 - Verified: a hidden scratch run (photo_univ_02 force_kill) logged KILLED_IT shown, then endchallenge_small (Killed It), then KILLED_IT hidden.
   The screenshot shows the original stamp.
@@ -452,7 +453,12 @@ catalogue could be lost (first point; also in DIY Skate Park, which is in the ma
   - `render::FrameParams::killed_it_rows / killed_it_mix`. Park worlds lerp their visualfx FxMatrix rows (`write_park_post_uniform`).
   - The open world's fast uber (`bloom.frag` stage 5, flag 4) applies lerp(identity, rows) to scene x 1.41 + bloom, before the LUT.
     HOST: TU3 switches to post set 4414 there, which the port does not run.
-  - main.cpp starts the effect with the KILLED IT stamp and stops it when the stamp leaves (killed_it/timerexpired).
+  - Both badges and the grey picture follow the graph (2026-12-28; before, every win had its badge for 3.1 / 3.3 s and every kill the grey picture):
+    `HUD2.Show` of component 24 / 25 and `Effects.Start / StopKilledItEffect`. Ticks counted over all 555 challenges: films, photos, follow
+    challenges and Halls of Meat OWNED 187, KILLED IT 199; lessons 211; races KILLED IT 380 (through `killed_it` and `cleanup_heat`), the grey
+    picture 181 of them; an Own the Spot KILLED IT 187 (its script takes OwnedItHUDDisplayTime for a kill and KilledItHUDDisplayTime for a win).
+    Only films, photos and races ask for the grey picture; an Own the Spot and a Hall of Meat do not. Contests, 1-Ups and a lot's games have no badge
+    (a lot's last game does). A challenge left while its badge is up takes it along.
   - Verified: the hidden scratch screenshot under the stamp is desaturated and high-contrast.
   - Owned It does not start it (INFERRED; the result selector's branch is not traced).
 - Rewards overlay:

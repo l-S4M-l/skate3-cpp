@@ -14317,11 +14317,22 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(*finished!=0||end)graph_continue_frames=2;}
                 }
                 const bool host_flow=!challenge_bridge; // (the retail graphs open their own end screens: here a message that is over is just that)
+                if(menu&&challenge_bridge){ // ==== career story ==== the badges and the grey picture stay for as long as the graph has them up
+                    const auto follow=[&](assets::KilledItScreen* badge,bool on,const char* name){
+                        if(!badge||badge->showing()==on)return;
+                        if(on)badge->show();else badge->hide();
+                        if(on&&mission_complete_shot)mission_shots.emplace_back(viewer.presented_frames()+60,*mission_complete_shot);
+                        std::cout<<name<<(on?" shown":" hidden")<<" (retail state graph)"<<std::endl;};
+                    follow(menu->owned_it_screen(),challenge_bridge->owned_it_shown(),"OWNED_IT");
+                    follow(menu->killed_it_screen(),challenge_bridge->killed_it_shown(),"KILLED_IT");
+                    if(const bool on=challenge_bridge->killed_it_picture();on!=killed_it_effect_frames.has_value()){
+                        if(on)killed_it_effect_frames=0;else{killed_it_effect_frames.reset();viewer.set_killed_it_effect({},0.f);}
+                        std::cout<<"KILLED_IT effect "<<(on?"on":"off")<<" (retail state graph)"<<std::endl;}}
 #else
                 const bool host_flow=true;
 #endif
                 if(menu&&menu->hud_central_screen()){auto* central=menu->hud_central_screen();
-                    if(mission_host->presented_wins()!=central_completions){central_completions=mission_host->presented_wins();
+                    if(host_flow&&mission_host->presented_wins()!=central_completions){central_completions=mission_host->presented_wins();
                         const auto message=mission_host->central_complete_message();
                         const auto audio=mission_host->central_complete_audio_hook();
                         // the celebration crest replaces the central text: KilledItHUD for a kill, OwnedItHUD (screens/challenge/ownthespot,
@@ -14356,7 +14367,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const bool killed_it=mission_host->last_completed_killed_it();
                         if(menu->open_end_challenge({assets::EndMissionOption::ContinueRetry,assets::EndMissionOption::RetryQuit,assets::EndMissionOption::Unknown},true,killed_it))
                             std::cout<<"MISSION_END_SCREEN endchallenge_small opened ("<<(killed_it?"Killed It":"Owned It")<<", A Continue, B Retry)"<<'\n';}
-                    if((central->showing()||(menu->killed_it_screen()&&menu->killed_it_screen()->showing())||(menu->owned_it_screen()&&menu->owned_it_screen()->showing()))&&hud_clock>=central_hide_at){central->hide();std::cout<<"HUD_CENTRAL hidden"<<'\n';
+                    if(!host_flow){if(central->showing()&&hud_clock>=central_hide_at){central->hide();std::cout<<"HUD_CENTRAL hidden"<<'\n';}}
+                    else if((central->showing()||(menu->killed_it_screen()&&menu->killed_it_screen()->showing())||(menu->owned_it_screen()&&menu->owned_it_screen()->showing()))&&hud_clock>=central_hide_at){central->hide();std::cout<<"HUD_CENTRAL hidden"<<'\n';
                         if(killed_it_effect_frames){killed_it_effect_frames.reset();viewer.set_killed_it_effect({},0.f);std::cout<<"KILLED_IT effect off (StopKilledItEffect)"<<'\n';}
                         if(menu->killed_it_screen()&&menu->killed_it_screen()->showing()){menu->killed_it_screen()->hide();std::cout<<"KILLED_IT hidden (SetState 0)"<<'\n';}
                         if(menu->owned_it_screen()&&menu->owned_it_screen()->showing()){menu->owned_it_screen()->hide();std::cout<<"OWNED_IT hidden (SetState 0)"<<'\n';}}
