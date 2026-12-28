@@ -138,13 +138,14 @@ struct Mission {
     struct EndpointIndicator {
         std::uint64_t spline_guid;
         std::array<float,16> transform;
+        std::uint64_t ribbon_indicator{}, ribbon_colour{}; // (as a SplineIndicator's)
     };
     std::optional<EndpointIndicator> endpoint_indicator;
     // S3MIS016: every objective's spline VisualIndicators (ribbon_indicator / ribbon_spline, e.g. the glowing grind
     // spline of film_univ_05). `objective` indexes `objectives`.
     struct SplineIndicator { std::uint32_t objective{}; std::uint32_t source{}; /* 0: visual_indicators_sk82 shape at a locator; 1: world-space spline in the challenge arena (grind highlight) */ std::uint64_t spline_guid{}; std::array<float,16> transform{};
         std::vector<std::array<std::array<float,4>,4>> segments; /* source 1: the arena cubic (a,b,c,d), world space */
-        std::uint64_t ribbon_indicator{}; /* ==== career story ==== source 0: the ribbon_indicator collection key (its style and shape) */ };
+        std::uint64_t ribbon_indicator{}, ribbon_colour{}; /* ==== career story ==== source 0: the ribbon_indicator (style and shape) and ribbon_spline_colour keys */ };
     std::vector<SplineIndicator> spline_indicators;
     // ==== career story ==== `objective` of a contest round's indicator: kRoundIndicator + the round's number (1-based)
     static constexpr std::uint32_t kRoundIndicator = 0x10000u;
@@ -255,8 +256,8 @@ public:
     // ==== career story ==== every locator by name (run-time catalogue only), for the places a challenge's graph names
     void add_locator(std::string_view name,Locator);
     // The challenge's own (its hulls' groups), else its district's, else another group's: TU3 asks the arenas that are loaded, and
-    // the names are unique but for a few hall of meat markers. nullptr: no such place.
-    const Locator* locator(const Mission&,std::string_view name) const;
+    // the names are unique but for a few hall of meat markers. `loaded`: not another group's. nullptr: no such place.
+    const Locator* locator(const Mission&,std::string_view name,bool loaded=false) const;
     // Where position `slot` of a locator is (RECOVERED cLocationManager::GetSpawnLocation 82910EB0).
     std::optional<std::array<float,16>> place(const Mission&,std::string_view name,int slot=0) const;
 private:

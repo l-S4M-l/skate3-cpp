@@ -39,10 +39,11 @@ void decode_block(const std::uint8_t* b,SkateTexture& out,std::uint32_t bx,std::
     }
 }
 }
-std::vector<SkateTexture> decode_rx2_ui_textures(std::span<const std::uint8_t> bytes,std::string source_name) {
+std::vector<SkateTexture> decode_rx2_ui_textures(std::span<const std::uint8_t> bytes,std::string source_name,std::string_view only) {
     const auto arena=parse_rx2(bytes,std::move(source_name));
     std::vector<SkateTexture> out; out.reserve(arena.textures.size());
     for(const auto& src:arena.textures) {
+        if(!only.empty()&&src.name!=only) continue;
         if(src.format!=20) throw std::runtime_error("RX2 UI: expected retail DXT5 texture format 20: "+src.name);
         if(!src.width||!src.height||src.width>8192||src.height>8192) throw std::runtime_error("RX2 UI: invalid dimensions: "+src.name);
         const std::uint32_t bw=(src.width+3)/4,bh=(src.height+3)/4;
@@ -100,8 +101,7 @@ std::optional<SkateTexture> decode_rx2_texture(std::span<const std::uint8_t> byt
         if(src.name!=name) continue;
         if(src.format==4) return decode_rx2_rgb565_texture(bytes,name);
         if(src.format==20) {
-            for(auto& t:decode_rx2_ui_textures(bytes,std::string(name))) if(t.name==name) return std::move(t);
-            return std::nullopt;
+            return std::move(decode_rx2_ui_textures(bytes,std::string(name),name).front());
         }
         if(src.format!=6) throw std::runtime_error("RX2: unsupported texture format "+std::to_string(src.format)+": "+src.name);
         if(!src.width||!src.height||src.width>8192||src.height>8192) throw std::runtime_error("RX2: invalid dimensions: "+src.name);

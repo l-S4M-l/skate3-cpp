@@ -745,6 +745,27 @@ int main(int argc, char** argv) try {
         for (const auto& m : catalog.missions)
             if (m.skaters_on_map != (m.challenge_type == 19 || m.challenge_type == 23)) { std::cout << m.id << ": other skaters on the minimap\n"; dials = false; }
         std::cout << "MINIMAP: " << (dials ? "ok" : "WRONG") << " (" << around.size() << " icons in University)" << std::endl;
+        // The markers the graphs put up: a contest round's until its results page is left, each as its record says.
+        const auto markers = [&](const char* challenge, std::string_view state) {
+            const auto* m = catalog.find(challenge);
+            if (!m) return std::vector<viewer::host::ChallengeBridge::Marker>{};
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            for (int frame = 0; frame < 20000 && bridge.state() != state; ++frame) {
+                bridge.advance(1.f / 60.f);
+                if (bridge.take_player_move()) bridge.player_arrived();
+                if (bridge.take_end_dialog()) bridge.end_choice(viewer::host::ChallengeBridge::Choice::continue_);
+            }
+            return bridge.markers();
+        };
+        const auto round_up = markers("street_dwtn_01", "run_round");
+        std::size_t of_round = 0;
+        for (const auto* m = catalog.find("street_dwtn_01"); const auto& vi : m ? m->spline_indicators : decltype(m->spline_indicators){})
+            if (vi.objective == missions::Mission::kRoundIndicator + 1)
+                of_round += std::any_of(round_up.begin(), round_up.end(), [&](const auto& up) { return up.ribbon == vi.ribbon_indicator && up.colour == vi.ribbon_colour && up.at == vi.transform; }) ? 1u : 100u;
+        const bool marked = of_round > 0 && of_round == round_up.size() && markers("street_dwtn_01", "cleanup_round").empty();
+        std::cout << "MARKERS of a contest's round: " << (marked ? "ok" : "WRONG") << " (" << round_up.size() << ")" << std::endl;
         // The pause menu is off while a challenge sets up and fades, and there with the HUD where the player skates, in every kind of graph. There the
         // session marker follows the challenge's record, and at the end it goes or stays.
         struct Play { const char* state; bool set, use, use_in_bail, gone_at_the_end; };
@@ -1302,7 +1323,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

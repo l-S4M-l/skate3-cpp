@@ -366,5 +366,5 @@ clips approximate; the Shingo's Turn leader model is still Reda (HostCharacter m
   first frame.
 - Indicator shapes (visual_indicators_sk82 arrows): INFERRED 90-degree turn about local Y, (x, y, z) -> (-z, y, x), so
   the shape faces the locator's +X. The PCU end arrow by the clock tower (ftl_univ_02_vi_01, yaw 135, +X to the
-  south-west) now faces the arriving skater (`work/ftl-claude-verify-20261103/arrow/sw-250.png`). This resolves 7.3
-  pending the trace of SplineIndicator::SetLocalToWorldMatrix 0x827B14E0. World-space arena splines are not turned.
+  south-west) now faces the arriving skater (`work/ftl-claude-verify-20261103/arrow/sw-250.png`). SUPERSEDED (2026-12-28,
+  CAREER_STORY.md section 76): 0x827B14E0 takes the locator's matrix as it is; that arrow turns to the camera (header bit 0).

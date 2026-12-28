@@ -351,10 +351,10 @@ mark the spot once the turn runs.
   `tVisualEditorData` item is 80 bytes: +0 type (0 location, 1 spline), +0x10 spline guid, +0x18 Locator, +0x20 ribbon_indicator
   RefSpec, +0x38 ribbon_spline_colour RefSpec. GetVisibleIndicators 0x82D5D478 always takes the running challenge's groups,
   nearest 22 within 400 m. Spot Battle: 4 locators (ots_dwtn_10_vis_1..4), ribbon_indicator `arrow` (spline 0001AE2203E38707 of
-  miscload.big visual_indicators_sk82.rx2, Offset (0, 1, 0), not a billboard), colour `default` (visual_indicator_blue /
+  miscload.big visual_indicators_sk82.rx2, Offset (0, 1, 0), header flags 9: it turns to the camera), colour `default` (visual_indicator_blue /
   _bg_blue). Drawn as TU3's location ribbon (VDWriter::AddLocationRibbon -> VIPresentation 0x827AEF08 -> SplineIndicator; the
-  sign-up emblems' code, now shared in tools/deck_viewer/location_ribbon.hpp). **I** the locator's rotation as the shape's axes
-  and the Offset added in world space (SetLocalToWorldMatrix 0x827B14E0 not traced). Type 1 items (skate's arena spline): section 14.
+  sign-up emblems' code, now shared in tools/deck_viewer/location_ribbon.hpp): the Offset along the locator's axes, the shape's centre there (R,
+  CAREER_STORY.md section 76). Type 1 items (skate's arena spline): section 14.
 - **Waiting players' ghosts**: TU3 draws a skater that is not collidable at opacity 0.5 (sub_8278C4D8; technique `ghost`, a
   depth pre-pass then SrcAlpha / InvSrcAlpha), and Ghost::UpdateActorInfo 0x8266CA50 ghosts a teleported skater standing still
   (R; who spawns the Ghost object offline was not found). **P** One skater is simulated, so each waiting player (placed, not on
@@ -633,8 +633,8 @@ mark the spot once the turn runs.
   the Sim stream, 16 segments, header flags 8; `party_play::Host::arena_spline` searches the group named after the challenge, then the
   groups holding its trigger volumes, every stream; `skate3_attrib_field_probe --arena-splines missions.big GROUP` lists them). The
   port's finder had only taken world-space splines with flag bit 0 or 1; looked up by id it now takes any flags. Built as Spline::InitFromSplineHeader 0x827B0490 does (find_indicator_spline_tu3) and drawn with the location ribbon's
-  SplineBlock at the spline's centre on world axes. INFERRED: the item has no ribbon_indicator of its own, so the class's `default`
-  collection (D7EDBD362D7D2152) gives the ribbon, as an Attrib lookup of an empty RefSpec does; colour `default` (visual_indicator_blue).
+  SplineBlock at the spline's centre on world axes. R: a line always has the look and the colour `default` (visual_indicator_blue),
+  whatever its record names (827AA288, 827AE4C8, 827AE9C8).
 - **Loading stalls (HOST).** SKATE3_FRAME_PROFILE on a party load: the steady frame time equals a party-less scene's; the stalls were a
   2 s frame when the party started (the challenge database and the 471 mission groups read on the game thread) and about 0.6 s per pro
   swap (DebugViewer::replace_character rebuilds and re-uploads the whole visual map), three of them around the intro (the career

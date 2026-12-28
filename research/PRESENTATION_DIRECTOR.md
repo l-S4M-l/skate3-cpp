@@ -116,7 +116,7 @@ Connect the Pipes, the ten people at the bus stop of Commuter Calamity.
   828A57B8: the handle, 0 when it fails. The person is an ordinary pedestrian whose AI graph has the substate `WorldScripting` (826A8B88 /
   826A8CB0) in the place of the wandering: it stands where it was put, still warns, flees, chases, looks on and falls, and stands where it got
   up again (the speed back to its place is 0). `ShowVI(handle, indicator, colour, height)` 828A5BA0 puts a `ribbon_indicator` over it that goes
-  along with it (828A80F8 -> 828A5A90); `HideVI`, `Unspawn` take it away.
+  along with it (828A80F8 -> 828A5A90: the person's place + `height`; the ribbon's own `Offset` comes on top); `HideVI`, `Unspawn` take it away.
 * **`Pedestrian.GetState`** 828A9B18, asked by the goals: `KnockDown` (1) from the fall until the person starts to get up, and only when the local
   player's body or board touched it (82E38FB8; not a shove, another skater or a car); a stagger is no knock-down (8269DA00). Else `Idle` (0).
 * A command graph lists its own `execute` first, then the default graph's `initial` (-> execute) and `complete`.

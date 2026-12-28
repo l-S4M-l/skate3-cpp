@@ -304,7 +304,7 @@ public:
                     std::optional<skate3::viewer::IndicatorSplineTu3> found;
                     world.for_each_asset(stream, 0, [&](const sa::StreamAsset& asset) {
                         if (found) return;
-                        try { found = skate3::viewer::find_indicator_spline_tu3(asset.data, guid, true); } catch (const std::exception&) {}
+                        try { found = skate3::viewer::find_indicator_spline_tu3(asset.data, guid); } catch (const std::exception&) {}
                     });
                     if (found) return found;
                 }

@@ -158,7 +158,8 @@ byte +3977 of the goal), true by default; every other native passes true. `objec
 for the group that is not on the card (the Kill It goals of a first play, the Own It goals when it is played again to kill it: 43 challenges
 have lines in both). So a film or a lesson with steps (`ObjectiveFlow`) shows the lines of the step that is due, not of all of them. The
 challenge's hulls are always loaded by then (`IsChallengeAcceptOperationDone` 0x82DD5920). `VisualIndicatorMode` Manual (dominations alone)
-leaves them to `VisualIndicators.SetObjectiveVisualIndicator` 0x82D508B0: not in the port.
+leaves them to the graph: it adds each one itself (`AddIndicator`) and calls `VisualIndicators.SetObjectiveVisualIndicator` 0x82D508B0 only with
+false, at its end. The catalogue lists no lines for these goals. How a marker looks and where it stands: CAREER_STORY.md section 76.
 
 ## Volumes
 

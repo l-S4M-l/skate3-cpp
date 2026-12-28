@@ -4090,9 +4090,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             return lw_system->start_leader(std::move(route),at);};
         bool leader_wiping=false;std::optional<int> leader_indicator;
         ftl_ribbon::Trail ftl_trail;ftl_ribbon::Style trail_style;bool trail_textures=false; // ==== missions ==== follow trail
-        std::map<std::uint64_t,std::pair<std::uint32_t,std::uint32_t>> ribbon_colour_textures; // ==== career story ==== ribbon_spline_colour key -> (front, back)
-        std::uint64_t endpoint_guid{};
-        std::optional<std::vector<viewer::IndicatorCubic>> endpoint_spline;
+        std::map<std::uint64_t,location_ribbon::Textures> ribbon_colour_textures; // ==== career story ==== ribbon_spline_colour key -> (front, back)
         std::unordered_map<int,lw::Scorable> leader_scorables; // ==== missions ==== TU3 scorable table
         std::uint64_t mission_spawn_accepts=0; // ==== missions ==== accepts already placed at the authored start
         bool timer_logged=false,timer_shot=false; // ==== missions ==== countdown diagnostics
@@ -4663,17 +4661,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(colour&&background){trail_style.colour_texture=menu->add_texture(std::move(*colour));trail_style.background_texture=menu->add_texture(std::move(*background));trail_textures=true;
                         std::cout<<"MISSION_TRAIL textures visual_indicator_blue / visual_indicator_bg_blue from miscboot.big vitextures.rx2"<<'\n';}
                     // ==== career story ==== every ribbon_spline_colour's front / back texture (a race's gates: the finish is red), as the
-                    // skate.Park ribbons below read them (GetFrontTextureAsset 827ACFE8: layout text 8E38A3CD0186F8DA; GetBackTextureAsset
-                    // 827ACF38: FF4DCA217E05B9BC), only the ones whose two textures are in vitextures.rx2
+                    // skate.Park ribbons below read them, with the same two stand-ins (a domination's grey has no back)
                     if(const auto* db=park_session::database(options.game_big_dir)){
                         std::size_t read=0;
                         for(const auto& c:db->collections()){
                             if(c.class_key!=0xF0DB8767D611AF94ull)continue;
-                            const auto text=[&](std::uint64_t field)->std::string{const auto f=db->resolve_field(c,field);return f&&f->value&&f->value->is_text()?f->value->text():std::string{};};
-                            const std::string front=text(0x8E38A3CD0186F8DAull),back=text(0xFF4DCA217E05B9BCull);
-                            if(front.empty()||back.empty())continue;
-                            decltype(assets::decode_rx2_texture(bytes,front)) front_image,back_image;
-                            try{front_image=assets::decode_rx2_texture(bytes,front);back_image=assets::decode_rx2_texture(bytes,back);}catch(const std::exception&){continue;} // (a format the UI decoder does not take)
+                            const auto image=[&](std::uint64_t field,const char* otherwise){
+                                const auto f=db->resolve_field(c,field);
+                                auto found=f&&f->value&&f->value->is_text()?assets::decode_rx2_texture(bytes,f->value->text()):std::nullopt;
+                                return found?std::move(found):assets::decode_rx2_texture(bytes,otherwise);};
+                            auto front_image=image(0x8E38A3CD0186F8DAull,"visual_indicator_orange.Texture"),back_image=image(0xFF4DCA217E05B9BCull,"visual_indicator_background.Texture");
                             if(!front_image||!back_image)continue;
                             ribbon_colour_textures[c.key]={menu->add_texture(std::move(*front_image)),menu->add_texture(std::move(*back_image))};++read;}
                         std::cout<<"MISSION_TRAIL "<<read<<" ribbon_spline_colour texture pairs"<<'\n';}}
@@ -4684,7 +4681,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 try {
                     const auto& endpoint = *mission_host->definition().endpoint_indicator;
                     const auto spline = viewer::load_indicator_spline(*options.game_big_dir, endpoint.spline_guid);
-                    if (spline) std::cout << "MISSION_ENDPOINT decoded " << spline->size() << " retail cubic segments\n";
+                    if (spline) std::cout << "MISSION_ENDPOINT decoded " << spline->segments << " retail cubic segments\n";
                     else std::cout << "MISSION_ENDPOINT retail spline unavailable\n";
                 } catch (const std::exception& e) {
                     std::cout << "MISSION_ENDPOINT retail spline unavailable: " << e.what() << '\n';
@@ -13222,14 +13219,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ribbon (location_ribbon.hpp, research/PARTY_PLAY.md 8). RECOVERED: GetVisibleIndicators 0x82D5D478 always takes the
                     // running challenge's own groups, nearest first, at most 22 within 400 m. The shape: the ribbon_indicator's
                     // ribbon_spline record of miscload.big visual_indicators_sk82.rx2; colour `default` = visual_indicator_blue / _bg_blue.
-                    if(trail_textures&&options.game_big_dir){
-                        static std::vector<std::uint8_t> vi_rx2;static bool vi_read=false;
-                        static std::map<std::uint64_t,location_ribbon::Style> styles;
-                        static std::map<std::uint64_t,std::optional<viewer::IndicatorSplineTu3>> splines;
-                        if(!vi_read){vi_read=true;
-                            try{const assets::BigArchive load(*options.game_big_dir/"miscload.big");
-                                if(const auto* en=load.find("data/content/world/models/visual_indicators_sk82.rx2"))vi_rx2=load.read(*en);}catch(const std::exception&){}}
-                        const auto& cam=viewer.camera().position;
+                    if(const auto* db=trail_textures&&options.game_big_dir?park_session::database(options.game_big_dir):nullptr){
+                        const location_ribbon::Textures blue{trail_style.colour_texture,trail_style.background_texture};
+                        const auto& cam=viewer.camera().position;const auto fw=viewer.camera().forward();
                         std::vector<std::pair<float,party_play::Host::Indicator>> visible;
                         for(const auto& n:party->indicators()){
                             if(!n.placed||n.type!=0)continue;
@@ -13237,48 +13229,20 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(d2<400.f*400.f)visible.push_back({d2,n});}
                         std::sort(visible.begin(),visible.end(),[](const auto& a,const auto& b){return a.first<b.first;});
                         if(visible.size()>22)visible.resize(22);
-                        location_ribbon::Frame frame;
-                        const auto* db=park_session::database(options.game_big_dir);
+                        location_ribbon::Frame frame;if(park_session::live)frame.far_scale=10.f;
                         for(const auto& [d2,n]:visible){
-                            auto st=styles.find(n.ribbon_indicator);
-                            if(st==styles.end())st=styles.emplace(n.ribbon_indicator,db?location_ribbon::style_of(*db,n.ribbon_indicator):location_ribbon::Style{}).first;
-                            if(!st->second.valid)continue;
-                            auto sp=splines.find(st->second.spline);
-                            if(sp==splines.end()){std::optional<viewer::IndicatorSplineTu3> sh;
-                                try{if(!vi_rx2.empty())sh=viewer::find_indicator_spline_tu3(vi_rx2,st->second.spline);}catch(const std::exception&){}
-                                sp=splines.emplace(st->second.spline,std::move(sh)).first;}
-                            if(!sp->second||sp->second->control_points.empty())continue;
-                            const std::array<float,3> at{n.at[12]+st->second.offset[0],n.at[13]+st->second.offset[1],n.at[14]+st->second.offset[2]};
-                            // SplineIndicator::SetLocalToWorldMatrix 0x827B14E0 with the locator's matrix (INFERRED: its rotation rows are the
-                            // shape's axes); a billboard shape (spline header bit 0) turns toward the camera as the sign-up emblems do.
-                            float axes[3][3]{{n.at[0],n.at[1],n.at[2]},{n.at[4],n.at[5],n.at[6]},{n.at[8],n.at[9],n.at[10]}};
-                            if(sp->second->flags&1u){const auto fw=viewer.camera().forward();viewer::billboard_axes(axes,fw.x,fw.y,fw.z);} // SplineIndicator::Cull 0x827B1A00
-                            frame.add(*sp->second,st->second.ribbon,axes,at,trail_style.colour_texture,trail_style.background_texture);
+                            const auto own=ribbon_colour_textures.find(n.colour);
+                            frame.place(location_ribbon::look_of(*db,*options.game_big_dir,n.ribbon_indicator),n.at,{fw.x,fw.y,fw.z},own!=ribbon_colour_textures.end()?own->second:blue);
                         }
                         // type 1: a world-space arena spline (S.K.A.T.E.'s glowing outline of the arena on the ground; the user's retail capture).
-                        // The spline is the challenge's own mission group's EB0021 record (party_play::Host::arena_spline), its control points
-                        // about its centre (Spline::InitFromSplineHeader 0x827B0490), so the block sits at that centre on world axes; the ribbon
-                        // is the item's ribbon_indicator style. INFERRED: GetVisibleIndicators' 400 m / 22 limit counts it as one node.
+                        // The spline is the challenge's own mission group's EB0021 record (party_play::Host::arena_spline).
                         static std::map<std::uint64_t,std::optional<viewer::IndicatorSplineTu3>> arena_splines;
                         for(const auto& n:party->indicators()){
                             if(n.type!=1||!n.spline)continue;
-                            auto st=styles.find(n.ribbon_indicator);
-                            if(st==styles.end())st=styles.emplace(n.ribbon_indicator,db?location_ribbon::style_of(*db,n.ribbon_indicator):location_ribbon::Style{}).first;
-                            // INFERRED: an item without a ribbon_indicator of its own (a spline item has no shape) reads the class's default
-                            // collection (key D7EDBD362D7D2152, "default": the default visualindicators ribbon), as an Attrib lookup of an
-                            // empty RefSpec does
-                            if(!st->second.ribbon.valid){auto dst=styles.find(0xD7EDBD362D7D2152ull);
-                                if(dst==styles.end())dst=styles.emplace(0xD7EDBD362D7D2152ull,db?location_ribbon::style_of(*db,0xD7EDBD362D7D2152ull):location_ribbon::Style{}).first;
-                                st=dst;}
-                            {static std::set<std::uint64_t> logged;if(logged.insert(n.spline).second)std::cout<<"PARTY_PLAY arena spline item: ribbon_indicator "<<std::hex<<n.ribbon_indicator<<" colour "<<n.colour<<std::dec<<", ribbon "<<(st->second.ribbon.valid?"valid":"missing")<<"\n";}
-                            if(!st->second.ribbon.valid)continue;
                             auto sp=arena_splines.find(n.spline);
                             if(sp==arena_splines.end()){sp=arena_splines.emplace(n.spline,party->arena_spline(n.spline)).first;
                                 std::cout<<"PARTY_PLAY arena spline "<<std::hex<<n.spline<<std::dec<<": "<<(sp->second?std::to_string(sp->second->segments)+" segments":std::string("not found in the challenge's mission group"))<<"\n";}
-                            if(!sp->second||sp->second->control_points.empty())continue;
-                            const float world_axes[3][3]{{1.f,0.f,0.f},{0.f,1.f,0.f},{0.f,0.f,1.f}};
-                            const std::array<float,3> centre{sp->second->centre[0],sp->second->centre[1],sp->second->centre[2]};
-                            frame.add(*sp->second,st->second.ribbon,world_axes,centre,trail_style.colour_texture,trail_style.background_texture);
+                            if(sp->second)frame.line(*sp->second,location_ribbon::look_of(*db,*options.game_big_dir,location_ribbon::kDefault),blue);
                         }
                         static std::size_t party_drawn=~std::size_t{0};if(frame.blocks.size()!=party_drawn){party_drawn=frame.blocks.size();std::cout<<"PARTY_PLAY indicators drawn "<<frame.blocks.size()<<"\n";}
                         std::vector<render::RibbonVertex> ribbon;std::vector<render::RibbonBatch> ribbon_batches;frame.append_to(ribbon,ribbon_batches);
@@ -14441,109 +14405,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(!mission_host->follow_remaining())timer_logged=timer_shot=false;
                 if(trail_textures){ // ==== missions ==== the follow trail ribbon (follow_trail.hpp), rebuilt each frame against the camera
                     std::vector<render::RibbonVertex> ribbon;std::vector<render::RibbonBatch> ribbon_batches;
-                    mission_splines_keep.clear();
+                    location_ribbon::Frame frame;if(park_session::live)frame.far_scale=10.f;
                     const auto& cam=viewer.camera().position;
                     ftl_trail.build(trail_style,{cam.x,cam.y,cam.z},ribbon,ribbon_batches);
-                    // Indicator shape (visual_indicators_sk82) in its locator frame. INFERRED (user retail observation,
-                    // 2026-11-03): the shape's facing axis is local -Z, but retail faces it along the locator's +X (the PCU
-                    // end arrow by the clock tower faces the arriving skater), i.e. a 90-degree turn about local Y:
-                    // (x, y, z) -> (-z, y, x). SplineIndicator::SetLocalToWorldMatrix 0x827B14E0 is not traced yet.
-                    // World-space arena splines (grind highlights) are not turned.
-                    const auto arrow_local=[](const viewer::IndicatorCubic& segment,float t,int axis,bool shape){
-                        const auto component=[&](int a){return ((segment[0][a]*t+segment[1][a])*t+segment[2][a])*t+segment[3][a];};
-                        if(!shape)return component(axis);
-                        return axis==0?-component(2):axis==2?component(0):component(1);};
-                    // A billboard shape (its visual_indicators_sk82 header bit 0; user play 2026-11-20: "the arrows on challenges should
-                    // follow the camera like billboards"): SplineIndicator::Cull 0x827B1A00's rows from the camera's view direction, the
-                    // locator's Y column kept, no host turn. Rows = local axes in world (the transform's columns).
-                    const auto billboard_rows=[&](std::uint64_t guid,const auto& transform,float (&rows)[3][3]){
-                        if(!options.game_big_dir||!(viewer::indicator_spline_flags(*options.game_big_dir,guid)&1u))return false;
-                        for(int axis=0;axis<3;++axis)for(int row=0;row<3;++row)rows[axis][row]=transform[axis*4+row];
-                        const auto fw=viewer.camera().forward();viewer::billboard_axes(rows,fw.x,fw.y,fw.z);
-                        static std::set<std::uint64_t> told;if(told.insert(guid).second)std::cout<<"MISSION_INDICATOR spline "<<std::hex<<guid<<std::dec<<" billboards (header bit 0) at "<<transform[12]<<','<<transform[13]<<','<<transform[14]<<std::endl;
-                        return true;};
-                    // User's retail-reference correction: the endpoint arrow appears when the leader reaches its endpoint.
-                    const auto& mission_definition=mission_host->definition();
-                    if (mission_host->finish_arrow_shown() && mission_definition.endpoint_indicator && options.game_big_dir) {
-                        const auto& endpoint=*mission_definition.endpoint_indicator;
-                        if (endpoint_guid!=endpoint.spline_guid) {
-                            endpoint_guid=endpoint.spline_guid;
-                            endpoint_spline.reset();
-                            try {
-                                endpoint_spline=viewer::load_indicator_spline(*options.game_big_dir, endpoint_guid);
-                                if(endpoint_spline) std::cout<<"MISSION_ENDPOINT placed "<<endpoint_spline->size()
-                                    <<" segments at "<<endpoint.transform[12]<<','<<endpoint.transform[13]<<','<<endpoint.transform[14]<<'\n';
-                            } catch (const std::exception& e) {
-                                std::cout<<"MISSION_ENDPOINT unavailable: "<<e.what()<<'\n';
-                            }
-                        }
-                        if (endpoint_spline && !endpoint_spline->empty()) {
-                            // Owned cubic coefficients and transform. Strip width and leader-end visibility
-                            // use the provisional host presentation until the SplineIndicator draw path is ported.
-                            std::vector<ftl_ribbon::V3> points;
-                            float bb[3][3]{};const bool billboard=billboard_rows(endpoint.spline_guid,endpoint.transform,bb);
-                            const auto sample=[&](const viewer::IndicatorCubic& segment,float t) {
-                                ftl_ribbon::V3 world{};
-                                for (int row=0;row<3;++row) {
-                                    world[row]=endpoint.transform[12+row];
-                                    for (int axis=0;axis<3;++axis)
-                                        world[row]+=billboard?bb[axis][row]*arrow_local(segment,t,axis,false):endpoint.transform[axis*4+row]*arrow_local(segment,t,axis,true);
-                                }
-                                points.push_back(world);
-                            };
-                            for (const auto& segment:*endpoint_spline)
-                                for (int k=0;k<trail_style.samples;++k)
-                                    sample(segment,static_cast<float>(k)/trail_style.samples);
-                            sample(endpoint_spline->back(),1.f);
-                            ftl_ribbon::Trail::build_strip(points,trail_style,{cam.x,cam.y,cam.z},false,ribbon,ribbon_batches);
-                        }
-                    }
-                    // ==== missions ==== S3MIS016 objective spline VisualIndicators (the glowing grind spline of
-                    // film_univ_05): the same retail ribbon_spline data and strip as the FTL endpoint, drawn while the
-                    // objective is live (82C73FC8). HOST: the SplineIndicator draw path (827B1B70) is not ported; style = trail.
-                    if(mission_host->follow_active()&&options.game_big_dir){
-                        static std::map<std::uint64_t,std::optional<std::vector<viewer::IndicatorCubic>>> spline_cache;
-                        const auto& md=mission_host->definition();
-                        {static std::string logged;if(logged!=md.id){logged=md.id;std::cout<<"MISSION_INDICATOR "<<md.id<<" has "<<md.spline_indicators.size()<<" spline indicators:";for(const auto& v:md.spline_indicators)std::cout<<" [obj "<<v.objective<<" src "<<v.source<<(mission_host->guides_up(v.objective)?" up]":"]");std::cout<<std::endl;}}
-                        for(const auto& vi:md.spline_indicators){
-                            if(vi.objective==missions::Mission::kChallengeIndicator){ // ==== career story ==== the challenge's own: while its graph has them up
-#if defined(SKATE3_HAS_CHALLENGE)
-                                if(vi.source==0&&vi.ribbon_indicator)continue; // (a location ribbon: drawn with the race gates below, as TU3's location ribbons)
-                                if(!challenge_bridge||!challenge_bridge->running()||!challenge_bridge->challenge_indicators_shown())continue;
-#else
-                                continue;
-#endif
-                            }else
-                            if(vi.objective>=missions::Mission::kRoundIndicator){ // ==== career story ==== a contest round's own: while that round is the current one
-#if defined(SKATE3_HAS_CHALLENGE)
-                                if(!challenge_bridge||!challenge_bridge->running()||challenge_bridge->contest_round()!=static_cast<int>(vi.objective-missions::Mission::kRoundIndicator))continue;
-#else
-                                continue;
-#endif
-                            }else
-                            if(!mission_host->guides_up(vi.objective))continue;
-                            if(md.endpoint_indicator&&md.endpoint_indicator->spline_guid==vi.spline_guid)continue; // drawn above
-                            auto found=spline_cache.find(vi.spline_guid);
-                            if(found==spline_cache.end()){
-                                std::optional<std::vector<viewer::IndicatorCubic>> loaded;
-                                try{if(vi.source==1)loaded=std::vector<viewer::IndicatorCubic>(vi.segments.begin(),vi.segments.end());else if(auto sp=viewer::load_indicator_spline(*options.game_big_dir,vi.spline_guid))loaded=std::vector<viewer::IndicatorCubic>(sp->begin(),sp->end());}
-                                catch(const std::exception& e){std::cout<<"MISSION_INDICATOR unavailable: "<<e.what()<<std::endl;}
-                                std::cout<<"MISSION_INDICATOR spline "<<std::hex<<vi.spline_guid<<std::dec<<" objective "<<vi.objective<<' '<<(loaded?loaded->size():0)<<" segments"<<std::endl;
-                                found=spline_cache.emplace(vi.spline_guid,std::move(loaded)).first;
-                            }
-                            if(!found->second||found->second->empty())continue;
-                            std::vector<ftl_ribbon::V3> points;
-                            float bb[3][3]{};const bool billboard=vi.source==0&&billboard_rows(vi.spline_guid,vi.transform,bb);
-                            const auto sample=[&](const viewer::IndicatorCubic& segment,float t){
-                                ftl_ribbon::V3 world{};
-                                for(int row=0;row<3;++row){world[row]=vi.transform[12+row];
-                                    for(int axis=0;axis<3;++axis)world[row]+=billboard?bb[axis][row]*arrow_local(segment,t,axis,false):vi.transform[axis*4+row]*arrow_local(segment,t,axis,vi.source==0);}
-                                points.push_back(world);};
-                            for(const auto& segment:*found->second)for(int k=0;k<trail_style.samples;++k)sample(segment,static_cast<float>(k)/trail_style.samples);
-                            sample(found->second->back(),1.f);
-                            ftl_ribbon::Trail::build_strip(points,trail_style,{cam.x,cam.y,cam.z},false,ribbon,ribbon_batches);
-                        }
-                    }
                     // ==== missions ==== sign-up indicators (research/CHALLENGE_SIGNUP_CHARACTERS.md secs. 6-7): each available challenge's
                     // SignUpIndicator (cChallengeSignUpManager::ReevaluateActivityPrereqs 82D53F70 -> AddLocationIndicator 82D4F0B0 at its sign-up
                     // locator), from private/missions/signup-indicators.tsv (tools/mission_data/export_signup_indicators.py). Which ones
@@ -14575,7 +14439,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(d2<400.f*400.f)visible.push_back({d2,&e});}
                         std::sort(visible.begin(),visible.end(),[](const auto& a,const auto& b){return a.first<b.first;});
                         if(visible.size()>22)visible.resize(22);
-                        location_ribbon::Frame frame;
                         const auto* db=park_session::database(options.game_big_dir);
                         for(const auto& [d2,e]:visible){
                             auto sp=emblem_splines.find(e->guid);
@@ -14593,124 +14456,89 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(spline.flags&1u){const auto fw=viewer.camera().forward();viewer::billboard_axes(axes,fw.x,fw.y,fw.z);}
                             frame.add(spline,rs,axes,e->at,trail_style.colour_texture,trail_style.background_texture); // location_ribbon.hpp
                         }
-                        frame.append_to(ribbon,ribbon_batches); // 0x827AFC80: every back (darken) pass, then every front (default) pass
                         static std::size_t last_drawn=~std::size_t{0};if(frame.blocks.size()!=last_drawn){last_drawn=frame.blocks.size();std::cout<<"SIGNUP_INDICATORS drawn "<<frame.blocks.size()<<" of "<<visible.size()<<" within 400 m\n";}
-                        viewer.set_ribbon_splines(std::move(frame.blocks));
                     }
-#if defined(SKATE3_HAS_CHALLENGE)
-                    // ==== career story ==== a race's gates and its own location ribbons (the user's retail race clip: glowing gates down the
-                    // line). RECOVERED (race-gate-indicators-report.md, session notes): AddTriggerIndicator nodes -> VDWriter::AddRaceGate
-                    // 0x827A9F48 -> VIPresentation::UpdateGateSplines 0x827AF4E0: the gate's ribbon_indicator shape (its ribbon_spline, in
-                    // miscload.big visual_indicators_sk82.rx2) at the trigger volume's centre in the volume's own orientation, each axis
-                    // scaled by 2 x the volume extent / the spline's bounding-box size (GetTransformMatrix 0x827AF330: the shape fills the
-                    // box), not billboarded, no range limit (all gates of the group, at most 32). The location ribbons (the race's own
-                    // VisualIndicators: chevrons) as the sign-up emblems above (400 m, nearest 22). Textures: the gate's ribbon_spline_colour
-                    // (the finish's is red), the blue pair when it has none (the `default` key). (Update's own distance cull lies where the far fade ends.)
-                    else if(options.game_big_dir&&challenge_bridge&&challenge_bridge->running()&&trail_textures&& // (in a skate.Park too: draw_marker_ribbons adds them to its own)
-                            (!challenge_bridge->trigger_indicators().empty()||challenge_bridge->challenge_indicators_shown()||!challenge_bridge->world_scripts().indicators().empty()||mission_host->photographer())){
-                        static std::vector<std::uint8_t> gate_rx2;static bool gate_rx2_read=false;
-                        if(!gate_rx2_read){gate_rx2_read=true;try{const assets::BigArchive load(*options.game_big_dir/"miscload.big");
-                            if(const auto* en=load.find("data/content/world/models/visual_indicators_sk82.rx2"))gate_rx2=load.read(*en);}catch(const std::exception&){}}
-                        const auto* db=park_session::database(options.game_big_dir);
-                        struct GateLook{park_editor::RibbonSettings settings;std::optional<viewer::IndicatorSplineTu3> spline;};
-                        static std::map<std::uint64_t,GateLook> looks; // by ribbon_indicator key
-                        const auto look_of=[&](std::uint64_t ribbon)->const GateLook&{
-                            auto it=looks.find(ribbon);if(it!=looks.end())return it->second;
-                            GateLook look;std::uint64_t guid=0;
-                            if(db)if(const auto* ind=db->find_collection(0x3297556BECB605E2ull,ribbon)){
-                                look.settings=park_editor::ribbon_settings_of(*db,*ind);
-                                if(const auto f=db->resolve_field(*ind,0x8D090C8B5931547Aull);f&&f->value&&f->value->raw.size()>=24)
-                                    if(const auto* spline=db->find_collection(0xFB5FDAB5DC2BD228ull,f->value->refspec().key))
-                                        if(const auto g=db->resolve_field(*spline,0x1AFE1B981FB92727ull);g&&g->value&&g->value->raw.size()>=8)
-                                            for(std::size_t b=0;b<8;++b)guid=guid<<8|g->value->raw[b];}
-                            try{if(guid&&!gate_rx2.empty()){look.spline=viewer::find_indicator_spline_tu3(gate_rx2,guid);if(!look.spline)look.spline=viewer::find_indicator_spline_tu3(gate_rx2,guid,true);}}catch(const std::exception&){}
-                            std::cout<<"RACE_GATES ribbon_indicator "<<std::hex<<ribbon<<" spline "<<guid<<std::dec<<": "<<(look.spline?std::to_string(look.spline->segments)+" segments, flags "+std::to_string(look.spline->flags):std::string("no spline"))
-                                     <<", style "<<(look.settings.valid?"valid":"missing")<<std::endl;
-                            return looks.emplace(ribbon,std::move(look)).first->second;};
-                        std::vector<render::SplineBlock> blocks;std::vector<render::RibbonVertex> back_v,front_v;std::vector<render::RibbonBatch> back_b,front_b;
-                        const auto add=[&](const GateLook& look,const float (&axes)[3][3],const std::array<float,3>& at,std::uint64_t colour_key){
-                            if(!look.spline||look.spline->control_points.empty()||!look.settings.valid)return;
-                            const auto& spline=*look.spline;const auto& rs=look.settings;
-                            render::SplineBlock block;
-                            for(std::size_t k=0;k<3;++k){block.mat_world[k][0]=axes[0][k];block.mat_world[k][1]=axes[1][k];block.mat_world[k][2]=axes[2][k];block.mat_world[k][3]=at[k];}
-                            block.intensity[0]=rs.intensity[0];block.intensity[1]=rs.intensity[1];
-                            const float clip[4]{rs.graph[0],rs.graph[1]-rs.graph[0],rs.graph[2],rs.graph[3]*(park_session::live?10.f:1.f)-rs.graph[2]}; // 0x827B1B70
-                            for(std::size_t k=0;k<4;++k)block.clip_values[k]=clip[k];
-                            const float w=rs.half_width;
-                            const float offsets[6][3]{{0.f,0.f,-w},{0.f,0.f,w},{0.f,-w,0.f},{0.f,w,0.f},{-w,0.f,0.f},{w,0.f,0.f}};
-                            for(std::size_t k=0;k<6;++k)for(std::size_t a=0;a<3;++a)block.pos_offset[k][a]=offsets[k][a];
-                            for(std::size_t i=0;i<spline.control_points.size()&&i<71;++i)for(std::size_t a=0;a<4;++a)block.cp[i][a]=block.cp[71+i][a]=spline.control_points[i][a];
-                            const auto block_index=static_cast<std::uint32_t>(blocks.size());blocks.push_back(block);
-                            const auto rebuilt=viewer::indicator_spline_tu3_stream(spline,rs.samples);
-                            const auto& vertices=rebuilt?*rebuilt:spline.vertices;
-                            const auto depth_stencil=park_editor::ribbon_depth_stencil(0,false);
-                            const std::uint32_t strips=rs.cross?3u:1u;
-                            const auto stream=[&](std::uint32_t texture,std::vector<render::RibbonVertex>& out,std::vector<render::RibbonBatch>& batches,render::RibbonProgram program){
-                                render::RibbonBatch batch;batch.first_vertex=static_cast<std::uint32_t>(out.size());
-                                for(const auto& v:vertices){render::RibbonVertex x;x.position[0]=v[0];x.position[1]=v[1];x.position[2]=v[2];x.texture=texture;out.push_back(x);}
-                                batch.vertex_count=static_cast<std::uint32_t>(out.size())-batch.first_vertex;
-                                batch.program=program;batch.depth_stencil=depth_stencil;batch.spline_block=block_index;
-                                for(int chunk=0;chunk<rs.chunks;++chunk)for(std::uint32_t s=0;s<strips;++s){batch.strip=s;batches.push_back(batch);}};
-                            const auto textures=ribbon_colour_textures.find(colour_key);
-                            const bool own=textures!=ribbon_colour_textures.end();
-                            stream(own?textures->second.second:trail_style.background_texture,back_v,back_b,render::RibbonProgram::spline_darken);
-                            stream(own?textures->second.first:trail_style.colour_texture,front_v,front_b,render::RibbonProgram::spline_default);};
+                    // ==== career story ==== the running challenge's markers, as TU3 draws them (RECOVERED, research/CAREER_STORY.md 76): a goal's
+                    // while it is live (SetObjectiveStatus 82C73FC8), what the graph has put up (its own, a contest round's, a domination's spots), the
+                    // finish arrow of a follow challenge, the photographer's camera and the people of the world scripts. Of those at a place the nearest
+                    // 22 within 400 m (82D5D478; the point of interest = the camera, PROVISIONAL), of the arena's lines 16 (VDWriter).
+                    else if(const auto* db=options.game_big_dir?park_session::database(options.game_big_dir):nullptr){
                         const auto& md=mission_host->definition();
-                        std::size_t gates_drawn=0,gates_wanted=0;
-                        for(const auto& [volume_id,node]:challenge_bridge->trigger_indicators()){
-                            if(gates_wanted>=32)break; // (VDWriter's 32 gate slots)
-                            ++gates_wanted;
-                            static std::map<std::pair<std::uint64_t,int>,std::optional<viewer::host::ChallengeBridge::GateStyle>> styles;
-                            auto st=styles.find({volume_id,node.mode});
-                            if(st==styles.end()){st=styles.emplace(std::pair{volume_id,node.mode},challenge_bridge->gate_style(volume_id,node.mode)).first;
-                                std::cout<<"RACE_GATES volume "<<std::hex<<volume_id<<" mode "<<std::dec<<node.mode<<": "<<(st->second?"ribbon "+park_session::hex_id(st->second->ribbon)+" colour "+park_session::hex_id(st->second->colour):std::string("no gate record"))<<std::endl;}
-                            if(!st->second)continue;
-                            const missions::Volume* box=nullptr;for(const auto& v:md.volumes)if(v.id==volume_id){box=&v;break;}
-                            if(!box){static std::set<std::uint64_t> told;if(told.insert(volume_id).second)std::cout<<"RACE_GATES volume "<<std::hex<<volume_id<<std::dec<<" is not among the challenge's volumes"<<std::endl;continue;}
-                            const auto& look=look_of(st->second->ribbon);
-                            if(!look.spline)continue;
-                            {static std::set<std::uint64_t> placed;if(placed.insert(volume_id).second)std::cout<<"RACE_GATES "<<box->name<<" at "<<box->center[0]<<','<<box->center[1]<<','<<box->center[2]<<" half "<<box->half[0]<<','<<box->half[1]<<','<<box->half[2]<<std::endl;}
-                            const float half[3]{box->half[0],box->half[1],box->half[2]};
-                            float axes[3][3];
-                            for(int i=0;i<3;++i){
-                                const float size=look.spline->bbox_max[static_cast<std::size_t>(i)]-look.spline->bbox_min[static_cast<std::size_t>(i)];
-                                const float scale=size>1e-4f?2.f*half[i]/size:1.f;
-                                const auto& a=box->axes[static_cast<std::size_t>(i)];
-                                axes[i][0]=a[0]*scale;axes[i][1]=a[1]*scale;axes[i][2]=a[2]*scale;}
-                            add(look,axes,{box->center[0],box->center[1],box->center[2]},st->second->colour);++gates_drawn;
+                        const auto fw=viewer.camera().forward();
+                        const location_ribbon::Textures blue{trail_style.colour_texture,trail_style.background_texture};
+                        const auto look=[&](std::uint64_t ribbon)->const location_ribbon::Look&{return location_ribbon::look_of(*db,*options.game_big_dir,ribbon);};
+                        struct Placed{float distance;std::uint64_t ribbon,colour;std::array<float,16> at;};
+                        std::vector<Placed> placed;std::vector<const missions::Mission::SplineIndicator*> lines;
+                        const auto place=[&](std::uint64_t ribbon,std::uint64_t colour,const std::array<float,16>& at){
+                            const float dx=cam.x-at[12],dy=cam.y-at[13],dz=cam.z-at[14],d2=dx*dx+dy*dy+dz*dz;
+                            if(d2<400.f*400.f&&ribbon_colour_textures.contains(colour))placed.push_back({d2,ribbon,colour,at});}; // (one without a colour is never drawn: 827A9E18)
+                        for(const auto& vi:md.spline_indicators){
+                            if(vi.objective>=missions::Mission::kRoundIndicator||!mission_host->guides_up(vi.objective))continue;
+                            if(vi.source==1)lines.push_back(&vi);
+                            else if(!md.endpoint_indicator||md.endpoint_indicator->spline_guid!=vi.spline_guid)place(vi.ribbon_indicator,vi.ribbon_colour,vi.transform);
                         }
-                        std::size_t ribbons_drawn=0;
-                        const auto ribbon_at=[&](std::uint64_t ribbon_key,const std::array<float,16>& m,float up,std::uint64_t colour_key){
-                            const auto& look=look_of(ribbon_key);
-                            if(!look.spline)return;
-                            float axes[3][3]{{m[0],m[1],m[2]},{m[4],m[5],m[6]},{m[8],m[9],m[10]}};
-                            if(look.spline->flags&1u){const auto fw=viewer.camera().forward();viewer::billboard_axes(axes,fw.x,fw.y,fw.z);} // Cull 0x827B1A00
-                            add(look,axes,{m[12],m[13]+up,m[14]},colour_key);++ribbons_drawn;};
-                        // a world script's indicator goes along with its person (828A80F8 -> 828A5A90)
-                        if(lw_system)for(const auto& [person,vi]:challenge_bridge->world_scripts().indicators())
-                            if(const auto place=lw_system->scripted_place(person))ribbon_at(vi.ribbon,*place,vi.height,vi.colour);
-                        if(const auto& camera=mission_host->photographer())ribbon_at(0xA4603BEC53481746ull,*camera,0.f,0); // the location indicator "anywhere_photo" where the player has put the camera down
-                        if(challenge_bridge->challenge_indicators_shown()){
-                            std::vector<std::pair<float,const missions::Mission::SplineIndicator*>> nearby;
-                            for(const auto& vi:md.spline_indicators){
-                                if(vi.objective!=missions::Mission::kChallengeIndicator||vi.source!=0||!vi.ribbon_indicator)continue;
-                                const float dx=cam.x-vi.transform[12],dy=cam.y-vi.transform[13],dz=cam.z-vi.transform[14],d2=dx*dx+dy*dy+dz*dz;
-                                if(d2<400.f*400.f)nearby.push_back({d2,&vi});}
-                            std::sort(nearby.begin(),nearby.end(),[](const auto& a,const auto& b){return a.first<b.first;});
-                            if(nearby.size()>22)nearby.resize(22);
-                            for(const auto& [d2,vi]:nearby)ribbon_at(vi->ribbon_indicator,vi->transform,0.f,0);
+                        // User's retail-reference correction: the endpoint arrow appears when the leader reaches its endpoint.
+                        if(const auto& end=md.endpoint_indicator;end&&mission_host->finish_arrow_shown())place(end->ribbon_indicator,end->ribbon_colour,end->transform);
+                        if(const auto& camera=mission_host->photographer())place(0xA4603BEC53481746ull,location_ribbon::kDefault,*camera); // "anywhere_photo", where the player has put the camera down
+                        std::size_t gates_drawn=0;
+#if defined(SKATE3_HAS_CHALLENGE)
+                        if(challenge_bridge&&challenge_bridge->running()){
+                            for(const auto& marker:challenge_bridge->markers()){
+                                if(!marker.line)place(marker.ribbon,marker.colour,marker.at);
+                                else for(const auto& vi:md.spline_indicators)if(vi.source==1&&vi.spline_guid==marker.line){lines.push_back(&vi);break;}
+                            }
+                            // a world script's indicator goes along with its person (828A80F8 -> 828A5A90)
+                            if(lw_system)for(const auto& [person,vi]:challenge_bridge->world_scripts().indicators())
+                                if(auto at=lw_system->scripted_place(person)){(*at)[13]+=vi.height;place(vi.ribbon,vi.colour,*at);}
+                            // A race's gates (the user's retail race clip: glowing gates down the line). RECOVERED (race-gate-indicators-report.md,
+                            // session notes): AddTriggerIndicator nodes -> VDWriter::AddRaceGate 0x827A9F48 -> VIPresentation::UpdateGateSplines
+                            // 0x827AF4E0: the gate's ribbon_indicator shape at the trigger volume's centre in the volume's own orientation, each axis
+                            // scaled by 2 x the volume extent / the spline's bounding-box size (GetTransformMatrix 0x827AF330: the shape fills the
+                            // box), not billboarded, no range limit (all gates of the group, at most 32). Textures: the gate's ribbon_spline_colour
+                            // (the finish's is red), the blue pair when it has none.
+                            std::size_t gates_wanted=0;
+                            for(const auto& [volume_id,node]:challenge_bridge->trigger_indicators()){
+                                if(gates_wanted>=32)break; // (VDWriter's 32 gate slots)
+                                ++gates_wanted;
+                                static std::map<std::pair<std::uint64_t,int>,std::optional<viewer::host::ChallengeBridge::GateStyle>> styles;
+                                auto st=styles.find({volume_id,node.mode});
+                                if(st==styles.end()){st=styles.emplace(std::pair{volume_id,node.mode},challenge_bridge->gate_style(volume_id,node.mode)).first;
+                                    std::cout<<"RACE_GATES volume "<<std::hex<<volume_id<<" mode "<<std::dec<<node.mode<<": "<<(st->second?"ribbon "+park_session::hex_id(st->second->ribbon)+" colour "+park_session::hex_id(st->second->colour):std::string("no gate record"))<<std::endl;}
+                                if(!st->second)continue;
+                                const missions::Volume* box=nullptr;for(const auto& v:md.volumes)if(v.id==volume_id){box=&v;break;}
+                                if(!box){static std::set<std::uint64_t> told;if(told.insert(volume_id).second)std::cout<<"RACE_GATES volume "<<std::hex<<volume_id<<std::dec<<" is not among the challenge's volumes"<<std::endl;continue;}
+                                const auto& gate=look(st->second->ribbon);
+                                if(!gate.shape||!gate.style.ribbon.valid)continue;
+                                {static std::set<std::uint64_t> told;if(told.insert(volume_id).second)std::cout<<"RACE_GATES "<<box->name<<" at "<<box->center[0]<<','<<box->center[1]<<','<<box->center[2]<<" half "<<box->half[0]<<','<<box->half[1]<<','<<box->half[2]<<std::endl;}
+                                const float half[3]{box->half[0],box->half[1],box->half[2]};
+                                float axes[3][3];
+                                for(int i=0;i<3;++i){
+                                    const float size=gate.shape->bbox_max[static_cast<std::size_t>(i)]-gate.shape->bbox_min[static_cast<std::size_t>(i)];
+                                    const float scale=size>1e-4f?2.f*half[i]/size:1.f;
+                                    const auto& a=box->axes[static_cast<std::size_t>(i)];
+                                    axes[i][0]=a[0]*scale;axes[i][1]=a[1]*scale;axes[i][2]=a[2]*scale;}
+                                const auto own=ribbon_colour_textures.find(st->second->colour);
+                                const auto& pair=own!=ribbon_colour_textures.end()?own->second:blue;
+                                frame.add(*gate.shape,gate.style.ribbon,axes,{box->center[0],box->center[1],box->center[2]},pair.first,pair.second);++gates_drawn;
+                            }
                         }
-                        const auto base_back=static_cast<std::uint32_t>(ribbon.size());ribbon.insert(ribbon.end(),back_v.begin(),back_v.end());
-                        for(auto b:back_b){b.first_vertex+=base_back;ribbon_batches.push_back(b);}
-                        const auto base_front=static_cast<std::uint32_t>(ribbon.size());ribbon.insert(ribbon.end(),front_v.begin(),front_v.end());
-                        for(auto b:front_b){b.first_vertex+=base_front;ribbon_batches.push_back(b);}
-                        static std::pair<std::size_t,std::size_t> last{~std::size_t{0},0};
-                        if(last!=std::pair{gates_drawn,ribbons_drawn}){last={gates_drawn,ribbons_drawn};std::cout<<"RACE_GATES drawn "<<gates_drawn<<" of "<<gates_wanted<<" gates, "<<ribbons_drawn<<" location ribbons"<<std::endl;}
-                        mission_splines_keep=blocks;
-                        viewer.set_ribbon_splines(std::move(blocks));
-                    }
 #endif
-                    else if(options.game_big_dir&&!park_session::live)viewer.set_ribbon_splines({});
+                        std::sort(placed.begin(),placed.end(),[](const auto& a,const auto& b){return a.distance<b.distance;});
+                        if(placed.size()>22)placed.resize(22);
+                        for(const auto& p:placed)frame.place(look(p.ribbon),p.at,{fw.x,fw.y,fw.z},ribbon_colour_textures.at(p.colour));
+                        if(lines.size()>16)lines.resize(16);
+                        static std::map<std::uint64_t,viewer::IndicatorSplineTu3> line_shapes;
+                        for(const auto* vi:lines){
+                            const auto [shape,first]=line_shapes.try_emplace(vi->spline_guid);
+                            if(first)shape->second=viewer::indicator_line_of(vi->segments);
+                            frame.line(shape->second,look(location_ribbon::kDefault),blue);
+                        }
+                        static std::string last_drawn;
+                        if(auto drawn=md.id+": "+std::to_string(gates_drawn)+" gates, "+std::to_string(placed.size())+" markers, "+std::to_string(lines.size())+" lines";drawn!=last_drawn){last_drawn=std::move(drawn);std::cout<<"MISSION_INDICATOR drawn for "<<last_drawn<<std::endl;}
+                    }
+                    frame.append_to(ribbon,ribbon_batches); // 0x827AFC80: every back (darken) pass, then every front (default) pass
+                    mission_splines_keep=frame.blocks;
+                    if(options.game_big_dir)viewer.set_ribbon_splines(std::move(frame.blocks));
                     for(const auto& shot:mission_shots)if(viewer.presented_frames()==shot.first&&!ribbon.empty())std::cout<<"MISSION_TRAIL ribbon "<<ribbon.size()<<" vertices, "<<ribbon_batches.size()<<" batches, first "<<ribbon.front().position[0]<<","<<ribbon.front().position[1]<<","<<ribbon.front().position[2]<<" texture "<<ribbon.front().texture<<" camera "<<cam.x<<","<<cam.y<<","<<cam.z<<" leader "<<(lw_system&&lw_system->leader_position()?(*lw_system->leader_position())[0]:0.f)<<std::endl;
                     // ==== career story ==== kept for the park editor's ribbon pass, which draws later this frame (draw_marker_ribbons)
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -17208,19 +17036,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     {
                         // The Spline each location ribbon draws (Spline::InitFromSplineHeader 0x827B0490 from the EB0021 header of its GUID:
                         // viewer::find_indicator_spline_tu3; the park ribbons are in miscload.big visual_indicators_sk82.rx2, flagged 2).
-                        static std::map<std::pair<std::uint64_t,bool>,std::optional<viewer::IndicatorSplineTu3>> marker_splines;
-                        // world_space: the park markers' splines (flagged 2); a sign-up emblem's is read as it is
-                        const auto spline_of=[&](std::uint64_t guid,bool world_space)->const std::optional<viewer::IndicatorSplineTu3>&{
-                            auto it=marker_splines.find({guid,world_space});
+                        static std::map<std::uint64_t,std::optional<viewer::IndicatorSplineTu3>> marker_splines;
+                        const auto spline_of=[&](std::uint64_t guid)->const std::optional<viewer::IndicatorSplineTu3>&{
+                            auto it=marker_splines.find(guid);
                             if(it!=marker_splines.end())return it->second;
                             std::optional<viewer::IndicatorSplineTu3> found;std::string where;
                             try{
                                 const assets::BigArchive load(*options.game_big_dir/"miscload.big");
                                 if(const auto* e=load.find("data/content/world/models/visual_indicators_sk82.rx2"))
-                                    if((found=viewer::find_indicator_spline_tu3(load.read(*e),guid,world_space)))where="miscload.big visual_indicators_sk82.rx2";
+                                    if((found=viewer::find_indicator_spline_tu3(load.read(*e),guid)))where="miscload.big visual_indicators_sk82.rx2";
                             }catch(const std::exception&){}
                             if(!found)for(const auto* a:park_session::archive_list())if(const auto* e=a->find(park_session::hex_id(guid)+".rx2")){
-                                try{found=viewer::find_indicator_spline_tu3(a->read(*e),guid,world_space);}catch(const std::exception&){} if(found){where=e->path;break;}}
+                                try{found=viewer::find_indicator_spline_tu3(a->read(*e),guid);}catch(const std::exception&){} if(found){where=e->path;break;}}
                             if(!found){ // every *indicator*.rx2 of the boot / load archives and the park packs
                                 std::vector<std::unique_ptr<assets::BigArchive>> extra;
                                 for(const char* n:{"miscload.big","miscboot.big"})try{extra.push_back(std::make_unique<assets::BigArchive>(*options.game_big_dir/n));}catch(const std::exception&){}
@@ -17230,7 +17057,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     std::string lower=e.path;for(auto& ch:lower)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
                                     const auto id_hex=park_session::hex_id(guid).substr(10); // the low 8 hex digits
                                     if(lower.find("indicator")==std::string::npos&&lower.find(id_hex)==std::string::npos)continue;
-                                    try{found=viewer::find_indicator_spline_tu3(a->read(e),guid,world_space);}catch(const std::exception&){}
+                                    try{found=viewer::find_indicator_spline_tu3(a->read(e),guid);}catch(const std::exception&){}
                                     if(found){where=a->path().filename().string()+" "+e.path;break;}}
                                     if(found)break;}
                             }
@@ -17238,7 +17065,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                               <<" control points, "<<found->vertices.size()<<" strip vertices, centre "<<found->centre[0]<<','<<found->centre[1]<<','
                                               <<found->centre[2]<<" ("<<where<<")\n";
                             else std::cout<<"PARK ribbon spline "<<park_session::hex_id(guid)<<": not found\n";
-                            return marker_splines.emplace(std::pair{guid,world_space},std::move(found)).first->second;
+                            return marker_splines.emplace(guid,std::move(found)).first->second;
                         };
                         // VIPresentation 0x827AEF08 (each location ribbon: its spline, the indicator matrix, the front / back textures of its
                         // ribbon_spline_colour, the technique pair of its ribbon_spline_technique key: park_editor::ribbon_depth_stencil),
@@ -17262,7 +17089,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(location_ribbons==22)break; // VDWriter::AddLocationRibbon 827A9E18: eastl::fixed_vector<VDWriter_LocationRibbon, 22>
                             const auto* vi=m.door?nullptr:park_editor::marker_of(m.recipe);
                             if(!m.door&&(!vi||!vi->spline||!vi->ribbon.valid))continue;
-                            const auto& spline=spline_of(m.door?park_editor::teleport_door.spline:vi->spline,!m.door);
+                            const auto& spline=spline_of(m.door?park_editor::teleport_door.spline:vi->spline);
                             if(!spline||spline->control_points.empty()||spline->vertices.empty())continue;
                             const auto& st=m.door?park_editor::teleport_door.ribbon:vi->ribbon;
                             if(!st.cross&&!m.door)continue; // INFERRED: every park indicator has the cross (smallarrow); the single strip's

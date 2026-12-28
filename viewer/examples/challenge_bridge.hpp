@@ -725,8 +725,18 @@ public:
         if (n == "Icon.SetVisibility") { if (const auto mark = race_marks_.find(pointer(0)); mark != race_marks_.end()) mark->second.visible = boolean(r, 1); return; }
         if (n.starts_with("VisualIndicators.")) {
             const void* group = pointer(0);
-            if (n == "VisualIndicators.AddIndicator") { indicator_groups_[group].insert(pointer(1)); return; }
-            if (n == "VisualIndicators.RemoveIndicator") { if (const auto up = indicator_groups_.find(group); up != indicator_groups_.end()) up->second.erase(pointer(1)); return; }
+            const bool add = n == "VisualIndicators.AddIndicator", colour = n == "VisualIndicators.ChangeIndicatorColour";
+            if (add || colour || n == "VisualIndicators.RemoveIndicator" || n == "VisualIndicators.ChangeRibbonIndicator") { // 82D4F720, 82D50148, 82D4F7E8, 82D50208
+                const auto marker = marker_of(pointer(1));
+                if (!marker) return;
+                auto& up = markers_[group];
+                const auto at = std::find_if(up.begin(), up.end(), [&](const Marker& m) { return m.line == marker->line && m.locator == marker->locator; });
+                if (add) { if (at == up.end()) up.push_back(*marker); } // (a place has one marker in a group: the first stays)
+                else if (at == up.end()) return;
+                else if (n == "VisualIndicators.RemoveIndicator") up.erase(at);
+                else if (const auto key = volume(2)) (colour ? at->colour : at->ribbon) = key;
+                return;
+            }
             if (n == "VisualIndicators.AddTriggerIndicator") { if (const auto id = volume(1)) trigger_indicators_[id] = {group, integer(r, 2)}; return; }
             if (n == "VisualIndicators.RemoveTriggerIndicator") { trigger_indicators_.erase(volume(1)); return; }
             if (n == "VisualIndicators.RemoveByType") {
@@ -735,7 +745,7 @@ public:
                 return;
             }
             if (n == "VisualIndicators.DeleteGroup" || n == "VisualIndicators.ClearAllIndicators") {
-                indicator_groups_.erase(group);
+                markers_.erase(group);
                 std::erase_if(trigger_indicators_, [&](const auto& t) { return t.second.group == group; });
                 return;
             }
@@ -1137,15 +1147,15 @@ private:
 public:
     struct AiTeleport { int id{}; std::array<float, 16> at{}; }; // AI.SpawnAIAtLocation / RepositionAI: he stands there until AI.StartPath
     std::vector<AiTeleport> take_ai_teleports() { return std::exchange(ai_teleports_, {}); }
-    // The contest round whose indicators are up (1-based; 0 none): the graph adds them in setup_round and removes them when
-    // the round is cleaned up, so the coming round counts from its set-up and the results screen shows none.
     // ==== career story ==== VisualIndicators the graph keeps in its groups (RECOVERED natives: AddIndicator 0x82D500A8 group,
     // tVisualIndicator; AddTriggerIndicator 0x82D50418 group, volume id, mode (eChallengeIndicators: a race gate 2, the finish 4),
     // ribbon record; RemoveTriggerIndicator 0x82D504E0; RemoveByType 0x82D50678 (every member of that type); DeleteGroup).
-    // The challenge's own indicators are shown while a group holds one (HOST: which record a pointer names is not resolved: the
-    // catalogue's list of the challenge's own field is shown whole).
-    bool challenge_indicators_shown() const {
-        return std::any_of(indicator_groups_.begin(), indicator_groups_.end(), [](const auto& group) { return !group.second.empty(); });
+    // One marker: a line of the challenge's arena (its spline's guid), or a ribbon_indicator in a ribbon_spline_colour at a locator.
+    struct Marker { std::uint64_t line{}, ribbon{}, colour{}; std::string locator; std::array<float, 16> at{}; };
+    std::vector<Marker> markers() const {
+        std::vector<Marker> out;
+        for (const auto& [group, up] : markers_) out.insert(out.end(), up.begin(), up.end());
+        return out;
     }
     // ==== career story ==== ChallengeMusic.PlayMusic(self, trigger) (0x82845670 -> AudioInterface vtbl[13]: Lua TriggerMissionMusic
     // 8248B198): eSk8MissionMusicTrigger 0 Countdown, 1 Start, 2 HalfWay, 3 ThreeQuarters, 4 StraightAway, 5 Abort, 6 AlmostOver,
@@ -1227,9 +1237,6 @@ public:
         return out;
     }
     const std::map<std::uint64_t, TriggerIndicator>& trigger_indicators() const { return trigger_indicators_; }
-    int contest_round() const {
-        return contest_state_ == "setup_round" || contest_state_ == "countdown" || contest_state_ == "run_round" ? contest_round_ : 0;
-    }
     // An AI skater on the player's side (Online.SetTeam): his index among the player's teammates (0-based, by id).
     std::optional<int> teammate_index(int id) const {
         if (id <= 0 || teams_.empty()) return std::nullopt;
@@ -1367,7 +1374,7 @@ private:
     std::optional<missions::Mission::EndPlace> end_place_;
     bool fresh_world_ = false;
     missions::ChallengeFades loading_;                        // only its loading fader: the Managers fade the challenge
-    std::map<const void*, std::set<const void*>> indicator_groups_; // VisualIndicators groups and what the graph has put in them
+    std::map<const void*, std::vector<Marker>> markers_;      // by VisualIndicators group
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic and the game's own
     Music music_;
     Sound sound_;
@@ -1400,6 +1407,17 @@ private:
         if (!from || from >= e.heap.size()) return {};
         const auto* begin = reinterpret_cast<const char*>(e.heap.data()) + from;
         return std::string(begin, std::find(begin, reinterpret_cast<const char*>(e.heap.data()) + e.heap.size(), '\0'));
+    }
+    // The marker of a VisualIndicators record (tVisualEditorData, 80 bytes: +0 the kind, +16 the line's guid, +24 the locator's name, +40 / +64 the keys).
+    std::optional<Marker> marker_of(const void* record) const {
+        const auto element = runtime_.element(record);
+        const auto* mission = host_.active_mission();
+        if (!mission || element.bytes.size() < 72) return std::nullopt;
+        const auto key = [&](std::size_t at) { return std::uint64_t{word(element, at)} << 32 | word(element, at + 4); };
+        if (word(element, 0) == 1) return Marker{key(16), 0, 0, {}, {}};
+        const auto name = words(element, 24);
+        const auto* locator = catalog_.locator(*mission, name, true); // (one in another challenge's arena is not there)
+        return locator ? std::optional{Marker{0, key(40), key(64), name, locator->matrix}} : std::nullopt;
     }
     // Position slot `slot` of the place a request names (its 2nd argument).
     std::optional<std::array<float, 16>> place(const challenge::Request& r, int slot) const {
@@ -2152,7 +2170,7 @@ public:
 private:
     void start(const std::string& id, bool black) {
         marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = false; // (the overrides are the activity's)
-        indicator_groups_.clear();
+        markers_.clear();
         trigger_indicators_.clear();
         race_marks_.clear();
         if (!runtime_.start_main(id)) {

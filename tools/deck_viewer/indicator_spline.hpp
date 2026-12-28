@@ -7,63 +7,14 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
 namespace skate3::viewer {
 
 using IndicatorCubic = std::array<std::array<float, 4>, 4>;
-
-// The EB0021 spline with `guid` in one RW4 buffer (an .rx2 model or a challenge arena .xsf).
-// `world_space`: a challenge-arena grind highlight (flag bit 1, coefficients in world space), else the authored
-// indicator shape (flag bit 0, local to its locator).
-inline std::optional<std::vector<IndicatorCubic>> find_indicator_spline(
-    const std::vector<std::uint8_t>& bytes, std::uint64_t guid, bool world_space = false) {
-    const auto word = [&](std::size_t offset) {
-        if (offset > bytes.size() || bytes.size() - offset < 4)
-            throw std::runtime_error("indicator spline: truncated RX2");
-        return (std::uint32_t{bytes[offset]} << 24) | (std::uint32_t{bytes[offset+1]} << 16) |
-               (std::uint32_t{bytes[offset+2]} << 8) | bytes[offset+3];
-    };
-    const std::size_t directory = word(0x30);
-    const std::size_t records = word(0x20);
-    if (directory > bytes.size() || records > (bytes.size() - directory) / 24)
-        throw std::runtime_error("indicator spline: invalid RW4 directory");
-    for (std::size_t i = 0; i < records; ++i) {
-        const auto record = directory + i * 24;
-        if (word(record + 20) != 0x00EB0021) continue;
-        const std::size_t base = word(record);
-        const std::size_t size = word(record + 8);
-        if (base > bytes.size() || size > bytes.size() - base || size < 16)
-            throw std::runtime_error("indicator spline: invalid RW4 record");
-        const std::size_t headers = word(base + 8);
-        const std::size_t count = word(base);
-        if (headers > size || count > (size - headers) / 64)
-            throw std::runtime_error("indicator spline: invalid header table");
-        for (std::size_t j = 0; j < count; ++j) {
-            const auto header = base + headers + j * 64;
-            const auto id = (std::uint64_t{word(header + 8)} << 32) | word(header + 12);
-            if (id != guid) continue;
-            // TU3 827B0684 / 827B0958: authored cubic data requires flag bit 0.
-            // film_univ_05's grind spline 2C701707002600AB carries flag 2 (Claude 2026-11-03, INFERRED: world-space highlight).
-            if ((word(header + 48) & (world_space ? 3u : 1u)) == 0) return std::nullopt;
-            const std::size_t segments = (std::min)(word(header + 52), 64u);
-            const std::size_t payload = word(header + 56);
-            if (payload > size || segments > (size - payload) / 64)
-                throw std::runtime_error("indicator spline: invalid coefficient table");
-            std::vector<IndicatorCubic> result(segments);
-            for (std::size_t k = 0; k < segments; ++k)
-                for (std::size_t c = 0; c < 4; ++c)
-                    for (std::size_t axis = 0; axis < 4; ++axis)
-                        result[k][c][axis] = std::bit_cast<float>(
-                            word(base + payload + k * 64 + c * 16 + axis * 4));
-            return result;
-        }
-    }
-    return std::nullopt;
-}
 
 // Sk8::VisualIndicator::Spline as Spline::InitFromSplineHeader 0x827B0490 builds it from the EB0021 header (RECOVERED, TU3 ASM
 // 0x827B0684..0x827B0B88, research/park_editor/remaining.md 6.3.2): numSegs = min(header +0x34, 64); mBB = header +0x10 / +0x20,
@@ -79,8 +30,43 @@ struct IndicatorSplineTu3 {
     std::vector<std::array<float, 4>> control_points;            // n + 7 (the first half; the second half is the same)
     std::vector<std::array<float, 3>> vertices;                  // 20 (n + 4)
 };
-inline std::optional<IndicatorSplineTu3> find_indicator_spline_tu3(
-    const std::vector<std::uint8_t>& bytes, std::uint64_t guid, bool world_space = false) {
+inline IndicatorSplineTu3 indicator_spline_of(std::span<const IndicatorCubic> cubics, const std::array<float, 4>& bbox_min,
+                                              const std::array<float, 4>& bbox_max, std::uint32_t flags) {
+    IndicatorSplineTu3 s;
+    s.flags = flags;
+    s.segments = static_cast<std::uint32_t>((std::min)(cubics.size(), std::size_t{64}));
+    s.bbox_min = bbox_min;
+    s.bbox_max = bbox_max;
+    for (std::size_t a = 0; a < 4; ++a) s.centre[a] = (s.bbox_max[a] + s.bbox_min[a]) * 0.5f; // vaddfp, vmulfp by 0.5
+    if (s.segments == 0) return s;
+    const auto sub = [&](std::array<float, 4> v) { for (std::size_t a = 0; a < 4; ++a) v[a] -= s.centre[a]; return v; };
+    auto last = sub(cubics[0][3]);
+    s.control_points.assign(4, last);
+    for (const auto& c : cubics.first(s.segments)) {
+        std::array<float, 4> e{};
+        for (std::size_t a = 0; a < 4; ++a) e[a] = (c[0][a] + c[1][a]) + (c[2][a] + c[3][a]); // (s0 + s1) + (s2 + s3), as 827B09F0..09FC
+        last = sub(e);
+        s.control_points.push_back(last);
+    }
+    for (int k = 0; k < 3; ++k) s.control_points.push_back(last);
+    const std::uint32_t vertex_count = 20u * (s.segments + 4u);
+    s.vertices.reserve(vertex_count);
+    float x = 0.f; // f0 (0.0, 0x82165A10), += 0.1f (0x820641A8) per pair
+    for (std::uint32_t v = 0; v < vertex_count; v += 2) {
+        s.vertices.push_back({x, x, 0.f});
+        s.vertices.push_back({x + 71.f, x, 1.f});
+        x = x + 0.1f;
+    }
+    return s;
+}
+// A line of a challenge's arena from the catalogue's cubics (world space), about its first point: `centre` is where it stands.
+inline IndicatorSplineTu3 indicator_line_of(std::span<const IndicatorCubic> cubics) {
+    if (cubics.empty()) return {};
+    const auto& p = cubics[0][3];
+    return indicator_spline_of(cubics, {p[0], p[1], p[2], 0.f}, {p[0], p[1], p[2], 0.f}, 0);
+}
+// The EB0021 spline with `guid` in one RW4 buffer: a marker's shape (visual_indicators_sk82.rx2) or a line of a challenge arena (.xsf).
+inline std::optional<IndicatorSplineTu3> find_indicator_spline_tu3(const std::vector<std::uint8_t>& bytes, std::uint64_t guid) {
     const auto word = [&](std::size_t offset) {
         if (offset > bytes.size() || bytes.size() - offset < 4)
             throw std::runtime_error("indicator spline: truncated RX2");
@@ -111,43 +97,13 @@ inline std::optional<IndicatorSplineTu3> find_indicator_spline_tu3(
             const auto header = base + headers + j * 64;
             const auto id = (std::uint64_t{word(header + 8)} << 32) | word(header + 12);
             if (id != guid) continue;
-            // as find_indicator_spline for the shapes; a world-space arena spline asked for by its id is taken whatever its flags (S.K.A.T.E.'s
-            // arena outlines carry flag 8, film_univ_05's grind highlight flag 2: Party Play section 14)
-            if (!world_space && (word(header + 48) & 1u) == 0) return std::nullopt;
-            IndicatorSplineTu3 s;
-            s.flags = word(header + 48);
-            s.segments = (std::min)(word(header + 52), 64u);
+            std::vector<IndicatorCubic> cubics((std::min)(word(header + 52), 64u));
             const std::size_t payload = word(header + 56);
-            if (payload > size || s.segments > (size - payload) / 64)
+            if (payload > size || cubics.size() > (size - payload) / 64)
                 throw std::runtime_error("indicator spline: invalid coefficient table");
-            s.bbox_min = vec(header + 16);
-            s.bbox_max = vec(header + 32);
-            for (std::size_t a = 0; a < 4; ++a) s.centre[a] = (s.bbox_max[a] + s.bbox_min[a]) * 0.5f; // vaddfp, vmulfp by 0.5
-            const auto sub = [&](std::array<float, 4> v) { for (std::size_t a = 0; a < 4; ++a) v[a] -= s.centre[a]; return v; };
-            const std::uint32_t n = s.segments;
-            const std::uint32_t vertex_count = 20u * (n + 4u);
-            if (vertex_count != 0) { // 0x827B0958 (the 0x827B0738 branch for a zero count is unreachable: n + 4 >= 4)
-                const auto p0 = sub(vec(base + payload + 0x30));
-                s.control_points.assign(4, p0);
-                std::array<float, 4> last = p0;
-                for (std::uint32_t k = 0; k < n; ++k) {
-                    const auto at = base + payload + std::size_t(k) * 64;
-                    const auto c0 = vec(at), c1 = vec(at + 0x10), c2 = vec(at + 0x20), c3 = vec(at + 0x30);
-                    std::array<float, 4> e{};
-                    for (std::size_t a = 0; a < 4; ++a) e[a] = (c0[a] + c1[a]) + (c2[a] + c3[a]); // (s0 + s1) + (s2 + s3), as 827B09F0..09FC
-                    last = sub(e);
-                    s.control_points.push_back(last);
-                }
-                for (int k = 0; k < 3; ++k) s.control_points.push_back(last);
-            }
-            s.vertices.reserve(vertex_count);
-            float x = 0.f; // f0 (0.0, 0x82165A10), += 0.1f (0x820641A8) per pair
-            for (std::uint32_t v = 0; v < vertex_count; v += 2) {
-                s.vertices.push_back({x, x, 0.f});
-                s.vertices.push_back({x + 71.f, x, 1.f});
-                x = x + 0.1f;
-            }
-            return s;
+            for (std::size_t k = 0; k < cubics.size(); ++k)
+                for (std::size_t c = 0; c < 4; ++c) cubics[k][c] = vec(base + payload + k * 64 + c * 16);
+            return indicator_spline_of(cubics, vec(header + 16), vec(header + 32), word(header + 48));
         }
     }
     return std::nullopt;
@@ -171,12 +127,12 @@ inline std::optional<std::vector<std::array<float, 3>>> indicator_spline_tu3_str
     return out;
 }
 
-inline std::optional<std::vector<IndicatorCubic>> load_indicator_spline(
+inline std::optional<IndicatorSplineTu3> load_indicator_spline(
     const std::filesystem::path& big_dir, std::uint64_t guid) {
     const assets::BigArchive archive(big_dir / "miscload.big");
     const auto* entry = archive.find("data/content/world/models/visual_indicators_sk82.rx2");
     if (!entry) return std::nullopt;
-    return find_indicator_spline(archive.read(*entry), guid);
+    return find_indicator_spline_tu3(archive.read(*entry), guid);
 }
 
 // SplineIndicator::Cull 0x827B1A00 (RECOVERED, career-story billboard-report.md + the y store below): a billboard spline (header
@@ -193,24 +149,6 @@ inline void billboard_axes(float (&axes)[3][3], float forward_x, float /*forward
     for (float& c : n) c /= l;
     axes[0][0] = n[2]; axes[0][1] = n[1]; axes[0][2] = -n[0];
     axes[2][0] = n[0]; axes[2][1] = n[1]; axes[2][2] = n[2];
-}
-
-// The header flags of a miscload.big visual_indicators_sk82.rx2 spline (0 when it is not there), read once per guid.
-inline std::uint32_t indicator_spline_flags(const std::filesystem::path& big_dir, std::uint64_t guid) {
-    static std::vector<std::uint8_t> rx2;
-    static bool read = false;
-    static std::map<std::uint64_t, std::uint32_t> flags;
-    if (const auto it = flags.find(guid); it != flags.end()) return it->second;
-    if (!read) {
-        read = true;
-        try {
-            const assets::BigArchive archive(big_dir / "miscload.big");
-            if (const auto* entry = archive.find("data/content/world/models/visual_indicators_sk82.rx2")) rx2 = archive.read(*entry);
-        } catch (const std::exception&) {}
-    }
-    std::uint32_t f = 0;
-    try { if (!rx2.empty()) if (const auto s = find_indicator_spline_tu3(rx2, guid)) f = s->flags; } catch (const std::exception&) {}
-    return flags.emplace(guid, f).first->second;
 }
 
 } // namespace skate3::viewer

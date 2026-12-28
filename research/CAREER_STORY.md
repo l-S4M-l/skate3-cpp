@@ -888,10 +888,10 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
 * **A round's section markers.** RECOVERED: `setup_round` adds `CurRound.VisualIndicators[i]`, the same 80-byte
   tVisualIndicator records as an objective's (round 1 of the Maloof jam: one kind-1 arena spline around the section and
   six ribbon indicators over its rails). The catalogue now follows `ContestRounds` through the game's database and gives
-  a round's indicators the tag `Mission::kRoundIndicator + round`; the game draws them from the round's set-up to its
-  end. Seen: the blue outline and the six arrows in an overhead shot of round 1. Without them a player could not tell
-  where a line scores. NOT checked: other contests' rounds in play (4 kind-1 splines of `street_dwtn_03` are not in its
-  arena group).
+  a round's indicators the tag `Mission::kRoundIndicator + round`; the game draws them from the round's set-up until its
+  results page is left (`cleanup_round`). Seen: the blue outline and the six arrows in an overhead shot of round 1. Without
+  them a player could not tell where a line scores. NOT checked: other contests' rounds in play. What is drawn, and the 4
+  lines of `street_dwtn_03` that are in no arena: section 76.
 * **"characters are still missing in the cutscene" (04_Meet_Photographers).** The look slot (colourise + opacity)
   belongs to a model's bundle and is shared by its instances; the living world writes opacity 0 for a sign-up character
   that is not shown, and the cast member of the same model (Atiba, the ambassador) then drew at opacity 0 while still
@@ -1410,8 +1410,8 @@ for natives whose effect the player would see. These are now acted on (each chec
   Port: the bridge keeps the trigger nodes by volume (`trigger_indicators()`), each gate's style from the gate record's
   RibbonInstance (local data RaceHeats[] -> Legs[] -> Gates[]; the finish RaceFinalGateRibbon); main.cpp draws them
   with the sign-up emblems' SplineBlock path at the mission volume's box. The challenge's own VisualIndicators are a
-  new catalogue list (`kChallengeIndicator`, with the ribbon_indicator key) shown while a group holds an AddIndicator.
-  Every ribbon_spline_colour texture pair is read from miscboot.big vitextures.rx2 (8 load; the finish is red).
+  catalogue list too (`kChallengeIndicator`); drawn is exactly what the graph has put up, in its own look and colour (section 76).
+  Every ribbon_spline_colour texture pair is read from miscboot.big vitextures.rx2 (the finish is red).
   race_univ_02: 10 gates + the finish drawn (blue gate frames across the ditch, the red finish), 8 chevrons.
   No difference: SplineIndicator::Update's own distance cull (827B1B70: where the far fade ends) and flag bits 29 / 30 (gate / finish; UpdateGateSplines 827AF4E0
   does not read them). The random flicker and wobble of that function are off in every style a ribbon_indicator names. In a skate.Park the far fade ends ten times
@@ -2812,3 +2812,37 @@ Port: `assets::team_brands` reads the objects, `use_team_surface` gives each rec
 `DebugViewer::set_team_pictures` puts pictures into the slots without a world load, `tools/deck_viewer/team_brand.hpp` says which. Log line `TEAM_BRAND`; ctest `team_brand`
 (the disc's counts, the parks' pieces, the tiers, the posters). HOST: a team without a logo shows the class's default (checkerboard and bones). NOT YET: types 2 and 4; in
 Party Play, which has no career here, the walls keep their own pictures.
+
+## 76. Goal markers (2026-12-28, story audit)
+
+The arrows, barricades, chevrons and brackets at the spots of a goal, a round or a challenge. The port drew a strip of its own for them, and only for the shapes that turn
+to the camera: 716 goal markers and 50 markers of contest rounds were never drawn (`film_univ_04`, `film_dwtn_01`, `street_dwtn_01`, about 38 games of the lots, ...). The
+others were always blue and never faded; the big arrow stood 0.34 m too high, the medium one 0.16 m too low, the photographer's and people's a metre too low.
+
+RECOVERED:
+
+* **The record** (`tVisualEditorData`, 80 bytes): +0 kind (0 at a locator, 1 a line of an arena), +4 its `eChallengeIndicators` number (only `RemoveByType` asks for it),
+  +16 the line's GUID, +24 the locator's name, +40 the `ribbon_indicator`, +64 the `ribbon_spline_colour`.
+* **Natives.** `AddIndicator` 82D500A8 -> 82D4F720: a place has one marker in a group, the first stays. `RemoveIndicator` 82D500F8 -> 82D4F7E8.
+  `ChangeIndicatorColour` 82D50148 and `ChangeRibbonIndicator` 82D50208 change a marker that is up. Drawn: those of the running challenge's groups within 400 m, the
+  nearest 22 (82D5D478). One whose keys are not all known is skipped (827A9E18): a few of the packs' lots name no colour.
+* **Place.** 827AB790 adds the `ribbon_indicator`'s `Offset` (4374C0E6F4CB45ED) along the locator's own axes; the CENTRE of the shape's box stands there (827B0490 takes it
+  off, 827B14E0 is the place's matrix as it is). Bit 0 of the shape's header: it turns to the camera (827B1A00); every other one keeps the locator's axes. About the locator:
+  `arrow` -0.36 to 2.36 m, `arrow_medium` 0.17 to 1.83 m, `barricade` -1.36 to 1.36 m.
+* **Seen** from 2 to 13 m on (it fades in) up to 90 to 100 m, by the `visualindicators` record the ribbon_indicator names; ten times as far in a skate.Park.
+* **A line** keeps nothing but its GUID: look and colour are always `default`, whatever its record names (827AA288, 827AE4C8, 827AE9C8); at most 16.
+* **Colours.** `ribbon_spline_colour` front 8E38A3CD0186F8DA, back FF4DCA217E05B9BC; one that is missing is `visual_indicator_orange` / `visual_indicator_background`
+  (827ACFE8, 827ACF38). `domination` (grey) has only a front.
+* **When.** A goal's while it is enabled or active (OBJECTIVE_ENGINE.md); a round's from `setup_round` to `cleanup_round`, so they stand behind its results page; the
+  challenge's own as its graph adds them. The goals of a Domination (`VisualIndicatorMode` 16F350C53880EAA9 = 1) never by themselves: the graph adds them.
+* **Where a place is looked for**: in the arenas that are loaded, so the challenge's own, those of `RequiredChallengeHulls` and the world's. For a place that is in none of
+  them the marker gets the identity (82D4F328): it stands in the world's origin.
+
+Port: `ChallengeBridge::markers()` = what the graph has put up; `location_ribbon.hpp` `look_of`, `place`, `line` draw every marker (sign-ups and Party Play too). The
+catalogue looks in the loaded arenas, so the places of hom_dwtn_02 / 05, hom_univ_03 / 04 / 05, tut_sksc_11, five of street_dwtn_02 and 19 of the Art Gallery's lot are
+there now, and the 17 lines of that lot, which are in its world's cells. Log lines `MISSION_INDICATOR`; check: the MARKERS row of `skate3_challenge_bridge_check --props`.
+
+Left out, with a warning of the catalogue: 60 markers that name the place of another challenge (street_dwtn_04's 24, film_dwtn_06, otl_indu_01_gap_02, otl_univ_03_trick_02,
+...: copied lists) or one that is nowhere (the follow challenges' `ftl_dt_01_dest_vi_01`), 30 of the test placeholders, 4 lines of street_dwtn_03 that are in no arena. The
+original heaps those markers up in the world's origin. HOST: the finish arrow of a follow challenge waits for its leader. The old converted bundle (`--mission-bundle`) names
+neither look nor colour: its markers are no longer drawn.

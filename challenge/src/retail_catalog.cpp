@@ -813,7 +813,8 @@ struct ArchiveScan {
 // directory's cSim_*.xsf in archive order, an arena once per directory).
 //  `global_only`: read only cSim_Global.xsf (HOST limit, the base world streams: see build_retail_catalog).
 //  `mission_data`: 0 = volumes only; 1 = also locations and splines for every directory (missions.big, as export.py);
-//                  2 = for directories under data/content/missions/ (a DLC pack).
+//                  2 = for directories under data/content/missions/ (a DLC pack), the splines for its world streams too (the lines of the Art
+//                  Gallery's Own the Lot are in the world's cells; the three big districts have none).
 ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mission_data, unsigned workers) {
     std::map<std::string, std::vector<const assets::BigEntry*>> by_dir;
     for (const auto& e : big.entries()) by_dir[dir_name(e.path)].push_back(&e);
@@ -858,6 +859,11 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
                         if (!is_arena(data)) continue;
                         const auto dict = arena_dictionary(data);
                         arena_triggers(data, dict, group, result.triggers);
+                        try {
+                            if (mission_data) arena_splines(data, dict, group, result.splines);
+                        } catch (const std::exception& error) {
+                            result.warnings.push_back(archive_name + ":" + *job.dir + " splines: " + error.what());
+                        }
                         if (!with_locations) continue;
                         try {
                             arena_locations(data, dict, [&](std::string locator, const std::array<float, 16>& matrix, std::vector<std::array<float, 16>> slots) {
@@ -865,11 +871,6 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
                             });
                         } catch (const std::exception& error) {
                             result.warnings.push_back(archive_name + ":" + *job.dir + " locations: " + error.what());
-                        }
-                        try {
-                            arena_splines(data, dict, group, result.splines);
-                        } catch (const std::exception& error) {
-                            result.warnings.push_back(archive_name + ":" + *job.dir + " splines: " + error.what());
                         }
                         try {
                             arena_world_scripts(data, dict, group, result.scripts);
@@ -1548,7 +1549,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         std::uint32_t kind{};
         std::uint64_t guid{};
         std::string locator;
-        std::uint64_t ribbon{}; // ==== career story ==== the ribbon_indicator key (kind 0)
+        std::uint64_t ribbon{}, colour{}; // ==== career story ==== the ribbon_indicator and ribbon_spline_colour keys (kind 0)
         bool valid = false;
     };
     const auto indicators_in = [&](const AttribValue* value) { // a VisualIndicators field (an objective's, a contest round's)
@@ -1568,6 +1569,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             } else if (ind.kind == 0 && be64(raw, 32) == k.c_ribbon_indicator) {
                 ind.locator = heap_string(f.value->heap, be32(raw, 24)); // TU3 AddVisualIndicator 82D4F7C4: +0x18 is the location record
                 ind.ribbon = be64(raw, 40);
+                ind.colour = be64(raw, 64);
                 if (!ind.locator.empty()) {
                     // ribbon_indicator -> its ribbon_spline reference -> the spline's GUID (base records, own fields)
                     if (const auto ri = ribbon_indicators.find(be64(raw, 40)); ri != ribbon_indicators.end())
@@ -1586,19 +1588,21 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         return out;
     };
     const auto indicators = [&](int record) {
+        // VisualIndicatorMode 1 (the dominations' goals): only the graph puts them up (SetObjectiveStatus 82C73FC8)
+        if (const auto mode = model.field(record, 0x16F350C53880EAA9ull, scope); mode && !mode.value->array && mode.value->as_int32() == 1) return std::vector<Indicator>{};
         const auto f = model.field(record, k.visual_indicators, scope);
         return indicators_in(f ? f.value : nullptr);
     };
     if (follow_distance > 0) {
-        std::vector<std::pair<std::uint64_t, std::array<float, 16>>> endpoints;
+        std::vector<missions::Mission::EndpointIndicator> endpoints;
         for (const int r : records)
             for (const auto& ind : indicators(r)) {
                 if (!ind.valid || ind.kind != 0 || !group_locators) continue;
                 for (const auto* l : *group_locators)
-                    if (l->name == ind.locator && std::find(endpoints.begin(), endpoints.end(), std::pair{ind.guid, l->matrix}) == endpoints.end())
-                        endpoints.emplace_back(ind.guid, l->matrix);
+                    if (l->name == ind.locator && std::none_of(endpoints.begin(), endpoints.end(), [&](const auto& e) { return e.spline_guid == ind.guid && e.transform == l->matrix; }))
+                        endpoints.push_back({ind.guid, l->matrix, ind.ribbon, ind.colour});
             }
-        if (endpoints.size() == 1) m.endpoint_indicator = missions::Mission::EndpointIndicator{endpoints[0].first, endpoints[0].second};
+        if (endpoints.size() == 1) m.endpoint_indicator = endpoints[0];
         else if (endpoints.size() > 1) warn(m.id + ": Ambiguous endpoint indicator");
     }
     // ---- sign-up camera (prepare_district.py:194)
@@ -1639,6 +1643,22 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     // inside its SpotVolumes and shows where they are with its own VisualIndicators (contest_shared setup_round:
     // VisualIndicators.AddIndicator(group, CurRound.VisualIndicators[i])): the same tVisualIndicator records as an
     // objective's. A round's indicators carry `objective` = kRoundIndicator + the round's number (1-based).
+    // Where: in any arena the challenge has loaded (tut_sksc_11's stand in its second hull's, five Hall of Meats' in the asset group's), else in the
+    // world; one in another challenge's arena is not there (TU3: cLocationManager::GetLocationInfo finds nothing, 82D4F328).
+    std::vector<std::string> loaded{own_group, asset_group};
+    loaded.insert(loaded.end(), m.required_hulls.begin(), m.required_hulls.end());
+    loaded.push_back(lower(info.world_stream));
+    const auto marker_place = [&](const std::string& name) -> std::optional<std::array<float, 16>> {
+        for (const auto& group : loaded)
+            if (const auto at = spatial.mission_locators_by_group.find(group); at != spatial.mission_locators_by_group.end())
+                for (const auto* l : at->second)
+                    if (l->name == name) return l->matrix;
+        const auto* l = spatial.first(info.world_stream, name);
+        if (!l) return std::nullopt;
+        std::array<float, 16> out{};
+        for (std::size_t i = 0; i < 16; ++i) out[i] = static_cast<float>(l->matrix[i]);
+        return out;
+    };
     std::vector<std::pair<std::vector<Indicator>, std::uint32_t>> indicator_lists;
     for (std::size_t index = 0; index < objectives.size(); ++index) indicator_lists.push_back({indicators(objectives[index]), static_cast<std::uint32_t>(index)});
     // (the records an array field lists, followed as the game's database does it, as the run-time bridge reads them)
@@ -1685,28 +1705,26 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             out.source = ind.kind;
             out.spline_guid = ind.guid;
             out.ribbon_indicator = ind.ribbon;
+            out.ribbon_colour = ind.colour;
             if (ind.kind == 1) {
-                auto it = spatial.mission_splines_by_key.find({own_group, ind.guid});
-                if (it == spatial.mission_splines_by_key.end()) it = spatial.mission_splines_by_key.find({asset_group, ind.guid}); // (the asset group, above)
-                if (it == spatial.mission_splines_by_key.end() || it->second->segments.empty()) {
-                    if (ind.guid) warn(m.id + ": Kind-1 indicator spline " + hex16(ind.guid) + " is not in the challenge's arena");
+                const MissionSpline* line = nullptr;
+                for (const auto& group : loaded)
+                    if (const auto it = spatial.mission_splines_by_key.find({group, ind.guid}); !line && it != spatial.mission_splines_by_key.end()) line = it->second;
+                if (!line || line->segments.empty()) {
+                    if (ind.guid) warn(m.id + ": Kind-1 indicator spline " + hex16(ind.guid) + " is not in the challenge's arenas");
                     continue;
                 }
                 out.transform = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-                for (const auto& segment : it->second->segments) {
+                for (const auto& segment : line->segments) {
                     std::array<std::array<float, 4>, 4> s{};
                     for (std::size_t i = 0; i < 16; ++i) s[i / 4][i % 4] = segment[i];
                     out.segments.push_back(s);
                 }
                 m.spline_indicators.push_back(std::move(out));
-            } else if (group_locators) {
-                for (const auto* l : *group_locators)
-                    if (l->name == ind.locator) {
-                        out.transform = l->matrix;
-                        m.spline_indicators.push_back(std::move(out));
-                        break;
-                    }
-            }
+            } else if (const auto at = marker_place(ind.locator)) {
+                out.transform = *at;
+                m.spline_indicators.push_back(std::move(out));
+            } else warn(m.id + ": indicator locator " + ind.locator + " is not in the challenge's arenas");
         }
     // ---- type, map tags, sign-up extent, Own the Spot requirements
     if (const auto f = model.field(g, k.challenge_type, scope); f && !f.value->array && f.value->raw.size() >= 4) m.challenge_type = be32(f.value->raw, 0);
@@ -1961,21 +1979,18 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     {
         // ==== career story ==== the props' operations and the world scripts: only what is in a stream the challenge has loaded counts
         // (its own groups' and its world's), as TU3 asks its trigger groups (8255EBE0) and its script instances (82D031D0)
-        const auto loaded = [&](const std::string& group) {
-            return group == own_group || group == asset_group || group == lower(info.world_stream) ||
-                   std::find(m.required_hulls.begin(), m.required_hulls.end(), group) != m.required_hulls.end();
-        };
+        const auto is_loaded = [&](const std::string& group) { return std::find(loaded.begin(), loaded.end(), group) != loaded.end(); };
         if (const auto operations = model.field(g, 0x915C7BF8B06D5A58ull, scope); operations && operations.value->array) // DmoResetOperations
             for (const auto raw : operations.value->array->items) {
                 if (raw.size() < 24) continue;
                 const auto it = spatial.trigger_index.find(be64(raw, 16));
-                if (it == spatial.trigger_index.end() || !loaded(it->second->group)) continue;
+                if (it == spatial.trigger_index.end() || !is_loaded(it->second->group)) continue;
                 if (auto v = volume_of(*it->second); v.supported) m.prop_operations.push_back({be32(raw, 0), std::move(v)});
             }
         m.redo_props_on_restart = number_of(local_field(0x53688086474E81EBull)).is_true();
         m.static_props = number_of(model.field(g, 0x198A0E276E56A9D6ull, scope)).is_true();
         for (const auto& s : spatial.mission_scripts)
-            if (loaded(s.group)) m.world_scripts.push_back(s.script);
+            if (is_loaded(s.group)) m.world_scripts.push_back(s.script);
     }
     if (const auto flow = model.field(g, Keys::objective_flow, scope); flow && !flow.value->array && flow.value->raw.size() == 8) {
         m.flow_type = be32(flow.value->raw, 0);
