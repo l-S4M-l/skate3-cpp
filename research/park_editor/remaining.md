@@ -877,6 +877,9 @@ Labels R / I / NOT FOUND. PostFX = RenderMan+0x100; offsets below are PostFX's.
   layout +0x74: NOT FOUND); f_MotionBlur_Intensity = (postfx/main BF9461E3A8A4C420 = 100, 0, 0, 0); f_FxMatrix* = ApplyFX_NEW 827F13D8 of
   post_fx/colour_matrix's near / far fields (contrast 1, midpoint 0.5, saturation 1, add 0, modulate 1: identity rows); f_NISLerp_Mult /
   Add = (-0.02, 0.02) / (2, -1) (distance near 50 / far 100); f_maxCoC = (postfx/main `maxCoC` = 0, 0, 0, 0); f_StencilLerpMod.x = 1.
+  In a cutscene and in the Replay Editor (the ICE branch, 827F48A0-827F48C0) two of them are the take's: f_MotionBlur_Intensity =
+  MOTION_BLUR_VALUE (un-keyed 1: no blur by the camera's motion) and f_StencilLerpMod.x = CHARACTER_EFFECT_MASK_VALUE (un-keyed 0: the
+  characters take the colour matrix too). No take of the game keys the mask; only otl_univ_01_intro keys the blur, to 0.
   postfx_uberPS: f_Hom_Params (1, 0, 0, 0), f_Hom_Vig_Params (1, 1, 1, 1), f_ScanlineOffset 0, f_bTint (0, 1, ..), f_OverlayAdd 0,
   f_FinalMult (1, 1, 1, 0); f_tint_texture null, f_overlay_texture `xray.Texture` (inert with f_OverlayAdd 0). The blur matrices
   (SetParameters_MotionBlur, R): Z = E2 Pj^-1 C P^-1 Pj E1 (row vectors; C / P the current / previous camera-to-world matrices rebased

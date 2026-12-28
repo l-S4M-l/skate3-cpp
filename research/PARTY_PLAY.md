@@ -555,7 +555,9 @@ mark the spot once the turn runs.
     data/content/textures/globaltextures.rx2: 512 x 2, row 0 black at u < 0.06 rising to white by u = 0.31.
   - I: f_Fisheye_Warp = postfx/main's three floats SetParameters loads into PostFX+0x440 every frame (Hash ..5E35E90C 0.72,
     ..09FC3D00 0.9, ..5DF6C989 1.0): the effect's parameter table binds by a name hash that was not resolved, so the member behind c1
-    is inferred; the ICE branch lerps +0x440 with the WarpMultiplier (default 1, read as unchanged). f_VignetteUVOffset (0, 0.25, 0,
+    is inferred; the ICE branch lerps +0x440 with the WarpMultiplier: warp x m + (0, 1, 0) x (1 - m) (827F4198), m = FISHEYE_MULTIPLIER
+    x 4.7619 where a take overrides it (82679430; only the seven win celebrations do: .24 to .78 of the lens, so hardly a dark edge),
+    else 1. f_VignetteUVOffset (0, 0.25, 0,
     0) and f_bTint (0, 1, 0, 0) (PostFX+0xD66 = 1, as the uber pass's): with Warp.z = 1 the vignette's black edge is at |p| = 0.94,
     which is where the retail capture (2560 x 1440) has it on every clean ray (0.916 - 0.942).
   - Bloom (R): the take's channel 13 (override 114 on in every interval) writes ICEUserChannelBloom's live threshold / intensity

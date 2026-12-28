@@ -423,12 +423,15 @@ inline DebugViewer::ReplayLook nis_look(const assets::trick_guide::CameraTrack& 
     static const bool no_lens = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_NO_LENS") == 0 && e; std::free(e); return on; }(); // test aid (A / B)
     DebugViewer::ReplayLook look;
     look.scene = true;
-    look.fisheye = !no_lens;
     const auto keyed = [&](const std::optional<assets::trick_guide::CameraTrack::PostChannel>& channel, std::size_t override_flag) {
         if (!channel) return std::vector<float>{};
         auto [flags, values] = channel->at(param);
         return override_flag < flags.size() && flags[override_flag] ? std::move(values) : std::vector<float>{};
     };
+    if (!no_lens) { // FISHEYE_MULTIPLIER: only the win celebrations key it, .21 is the whole lens (82679430: x 4.7619)
+        const auto v = keyed(track.fisheye, 0);
+        look.fisheye = v.empty() ? 1.f : v[1] / .21f;
+    }
     if (const auto v = keyed(track.brightness, 0); !v.empty()) { look.brightness_far = v[0]; look.brightness_near = v[1]; }
     if (const auto v = keyed(track.contrast, 0); !v.empty()) { look.contrast_far = v[0]; look.midpoint_far = v[1]; look.contrast_near = v[2]; look.midpoint_near = v[3]; }
     if (const auto v = keyed(track.saturate, 0); !v.empty()) look.saturate = v[1];

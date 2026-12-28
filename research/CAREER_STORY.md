@@ -568,8 +568,11 @@ Map of the port's character pipeline for this: session notes `nis-actors-pipelin
   from its first frame until it is unloaded in the black `PostFX` 827F4D28 draws it with post-effect set 4414: the lens with its round dark edge
   (PARTY_PLAY.md 13), and in `SetParameters` 827F3D20 the take's own colours where it keys them, else those of play (SetDefaults 827A73C8 equals
   post_fx/colour_matrix). Keyed: contrast, saturation, tint and bloom in the 24 Own the Spot intros (blue and grey shots with a white flash at every
-  cut), brightness in Koston's (white at its cuts). Port: `nis_look` in viewer/examples/replay_host.hpp, for every scene. The glow
-  is the original's too (docs/rendering/SKY_POSTFX.md "Bloom"): in a scene only what is far brighter than white glows, but strongly.
+  cut), brightness in Koston's (white at its cuts) and at the end of 03_Reda_Leaves_Shingo (black from 40.9 s to 43.8 s: "later"), the lens
+  in the win celebrations (a quarter to three quarters of it, so hardly a dark edge). Port: `nis_look` in viewer/examples/replay_host.hpp,
+  for every scene. The glow is the original's too (docs/rendering/SKY_POSTFX.md "Bloom"): in a scene only what is far brighter than white
+  glows, but strongly. The figures take all of it like the world, and the camera's own motion blurs nothing (827F48A0; in play the
+  figures keep their own colours and a park's picture has motion blur).
 * The picture's brightness (RECOVERED: `PostFX` 827F0D00, docs/rendering/SKY_POSTFX.md "EXPOSURE"): the original measures every picture and moves its exposure
   until the average is right, so faces and white shirts in the sun keep their drawing. At the fixed maximum 2.5 of the port they were burnt white. Port: every
   scene has the original's live exposure (`LiveExposure`), which settles in the black before the scene comes up. HOST: play keeps the maximum.

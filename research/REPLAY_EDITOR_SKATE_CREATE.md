@@ -138,6 +138,8 @@ the side-session notes `replay-colour-fx.md`).
   0x827F13D8 near (0x827F4364) and far (0x827F43A8) with contrast, midpoint, **saturate = the near intensity + 1 for both**
   (0x827F4384 `lfs f0,0x10(r29)`), brightness (one value for r, g, b) and the block's colour (+0x20 / +0x60) as modulate; the result is
   the f_FxMatrix rows of `postfx_visualfxPS`. Green Screen ON: the default branch (game Attrib post-fx, no keyed colours).
+  The skater takes the colours like the world, and the camera's motion blurs nothing (0x827F48A0, park_editor/remaining.md 6.2.4;
+  until 2026-12-28 the port kept the values of play, so a black and white replay had a coloured skater).
 - R Effect set 0x827F4D28: **4414** (0x113E) while ICELITEManager::IsEditorOn; Green Screen: `(set & ~0x17) | 2` (0x827F5038), i.e.
   no bloom. 0x827F50B0 has no branch for 0x20 / 0x1000, so the passes are set 286's (bloom 4, visualfx 0x100, effect 8, full uber 2).
 - R Tint (0x82688E78, slot 7 of vtable 0x823075D8): override on -> RenderMan +0x347BC / C0 / C4 / C8 = elements 65, 66, 69, 68 and byte

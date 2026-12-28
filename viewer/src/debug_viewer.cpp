@@ -3067,9 +3067,10 @@ struct DebugViewer::Impl {
             // postfx_basictex_fisheyePS (the noise bit 0x80 stays off). I: f_Fisheye_Warp = postfx/main's warp, f_VignetteUVOffset
             // (0, 0.25, 0, 0) (row 0 of the 512 x 2 gradient, offset 0: the retail capture's black edge at r = 0.94), f_bTint
             // (0, 1, 0, 0) (PostFX+0xD66 = 1, as the uber pass's). Only for the hosts that ask (the Replay Editor's look keeps none).
-            if (look.fisheye && lens_warp) {
+            if (look.fisheye > 0.f && lens_warp) {
+                const float part = look.fisheye; // 0x827F4198: the rest of the way to (0, 1, 0), no lens at all
                 q.lens.enabled = true;
-                q.lens.warp[0] = (*lens_warp)[0]; q.lens.warp[1] = (*lens_warp)[1]; q.lens.warp[2] = (*lens_warp)[2]; q.lens.warp[3] = 0.f;
+                q.lens.warp[0] = (*lens_warp)[0] * part; q.lens.warp[1] = (*lens_warp)[1] * part + 1.f - part; q.lens.warp[2] = (*lens_warp)[2] * part; q.lens.warp[3] = 0.f;
                 q.lens.vignette_uv_offset[0] = 0.f; q.lens.vignette_uv_offset[1] = 0.25f; q.lens.vignette_uv_offset[2] = 0.f; q.lens.vignette_uv_offset[3] = 0.f;
                 q.lens.tint[0] = 0.f; q.lens.tint[1] = 1.f; q.lens.tint[2] = 0.f; q.lens.tint[3] = 0.f;
             }
@@ -3119,6 +3120,10 @@ struct DebugViewer::Impl {
                 apply_fx(f.c, f.m, s, f.b, f.k, &q.park_postfx.visualfx[10]);
                 q.park_postfx.visualfx[13] = {-1.f / 110.f, 1.f / 110.f, 0.f, 0.f};
                 q.park_postfx.visualfx[14] = {150.f / 110.f, -40.f / 110.f, 0.f, 0.f};
+                // 0x827F48A0: MOTION_BLUR_VALUE and CHARACTER_EFFECT_MASK_VALUE as no take changes them. The camera's own motion blurs
+                // nothing (1; play has 100), and the figures take the colours too: a fade to black takes them along (0; play has 1).
+                q.park_postfx.visualfx[5] = {1.f, 0.f, 0.f, 0.f};
+                q.park_postfx.visualfx[16] = {};
                 if (look.tint && (*look.tint)[3] > 0.f) { // 0x827FE770: a full-screen quad, colour (R, G, B, A), alpha blended
                     replay_overlay.clear();
                     const float corners[6][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}};

@@ -186,6 +186,16 @@ int main() {
         check(rolled.roll > .01f && none(rolled.yaw) && none(rolled.pitch), "QUAT_Z: leaning to the right");
         check(moved.position.x < 0.f && moved.position.y > 0.f && moved.position.z < 0.f && std::fabs(moved.position.y + 2.f * moved.position.x) < 1e-5f, "POS: right, up and back");
     }
+    // ==== cutscenes ==== The lens of a scene (FISHEYE_MULTIPLIER, 82679430): whole where the take leaves it alone.
+    {
+        skate3::assets::trick_guide::CameraTrack track;
+        check(skate3::viewer::host::nis_look(track, .5).fisheye == 1.f, "a scene has the whole lens");
+        track.fisheye.emplace();
+        track.fisheye->ends = {.5, 1.}; track.fisheye->key0 = {0, 1}; track.fisheye->flags = {{0u}, {1u}};
+        track.fisheye->keys = {{1.f, 1.f, 1.f}, {1.f, .21f, 1.f}, {1.f, 0.f, 1.f}};
+        check(skate3::viewer::host::nis_look(track, .25).fisheye == 1.f, "FISHEYE_OVERRIDE off: the whole lens");
+        check(std::fabs(skate3::viewer::host::nis_look(track, .75).fisheye - .5f) < 1e-5f, "and half of it halfway from .21 to 0");
+    }
     if (failures) { std::printf("replay_recorder_tests: %d failure(s)\n", failures); return EXIT_FAILURE; }
     std::printf("replay_recorder_tests: all passed\n");
     return EXIT_SUCCESS;
