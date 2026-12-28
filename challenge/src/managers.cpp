@@ -1315,8 +1315,9 @@ void Managers::bind_misc() {
             return call.push(answer ? *answer : Value{call.string(1)});
         });
     }
-    // Handles the scripts only pass back: the teleport sign-up HUD group and the minimap race icons.
-    for (const auto& [module, name] : {std::pair{"HUD2", "SetupTeleportHUD"}, std::pair{"Map", "AddRaceGate"}, std::pair{"Map", "AddRaceCheckPoint"}, std::pair{"Map", "AddRaceFinish"}}) {
+    // Handles the scripts only pass back: the teleport sign-up HUD group and the minimap's icons.
+    for (const auto& [module, name] : {std::pair{"HUD2", "SetupTeleportHUD"}, std::pair{"Map", "AddRaceGate"}, std::pair{"Map", "AddRaceCheckPoint"}, std::pair{"Map", "AddRaceFinish"},
+                                       std::pair{"Map", "AddObjectiveVisualIndicatorToMap"}}) {
         const auto full = std::string(module) + "." + name;
         runtime_.bind(module, name, [this, full](Call& call) {
             auto request = make_request(full, call);

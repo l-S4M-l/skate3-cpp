@@ -210,7 +210,7 @@ struct Mission {
     std::vector<std::uint64_t> lot_activity_keys;
     std::uint64_t lot_parent_key{};
     std::uint32_t lot_activity_kind{};
-    // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups, demos, races),
+    // owned_objectives is the list the retail graph groups itself (Objectives / ObjectivesSolo: Own the Lot activities, 1-Ups, demos, races, dominations),
     // not an ObjectivesOwned group: only the retail graph can run such a challenge.
     bool graph_group{};
     // ==== career story ==== an Own the Spot's OTSTriggerBoundary (C2A054ABF59E414C): the trigger volume whose first visit

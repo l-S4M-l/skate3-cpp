@@ -301,8 +301,7 @@ public:
         const auto* mission = host_.active_mission();
         if (!running_ || !mission) return host_.minimap_icons();
         std::vector<assets::MiniMapIcon> out, marks;
-        if (mission->skaters_on_map) { // 8254E540, 824FF8A8: the team's colour, else the skater's own
-            static constexpr std::array<std::array<float, 3>, 6> kColours{{{.502f, 0.f, 0.f}, {0.f, .325f, .651f}, {.875f, .639f, 0.f}, {.188f, .518f, .086f}, {.29f, 0.f, .502f}, {.89f, .439f, 0.f}}};
+        if (mission->skaters_on_map) { // 8254E540: the team's colour, else the skater's own
             auto skaters = riders_;
             if (leader) skaters[1] = *leader;
             for (const auto& [id, at] : skaters) {
@@ -313,9 +312,8 @@ public:
         }
         for (const auto& [name, icon] : host_.event_icons())
             if (const auto* locator = catalog_.locator(*mission, name)) host_.add_minimap_icon(marks, icon, locator->matrix[12], locator->matrix[14]);
-        for (const auto& [handle, mark] : race_marks_)
-            if (const auto volume = std::find_if(mission->volumes.begin(), mission->volumes.end(), [&](const auto& v) { return v.id == mark.volume; }); mark.visible && volume != mission->volumes.end())
-                host_.add_minimap_icon(marks, mark.icon, volume->center[0], volume->center[2]);
+        for (const auto& [handle, mark] : map_marks_)
+            if (mark.visible) host_.add_minimap_icon(marks, mark.icon, mark.x, mark.z, mark.colour);
         if (const auto most = static_cast<std::size_t>((std::max)(mission->map_marks, 0)); most && marks.size() > most) { // 8268DF68: the nearest ones
             const auto me = host_.last_point();
             const auto far_off = [&](const assets::MiniMapIcon& icon) { return std::hypot(icon.x - me[0], icon.z - me[2]); };
@@ -718,16 +716,34 @@ public:
         // last argument is the mark's handle (Managers).
         if (n.starts_with("Map.AddRace")) {
             const auto named = text(r, 1);
-            race_marks_[pointer(r.args.size() - 1)] = {volume(0), !named.empty() ? named : n == "Map.AddRaceGate" ? "race_gate" : n == "Map.AddRaceFinish" ? "race_final" : "race_spotgate"};
+            if (const auto* mission = host_.active_mission())
+                for (const auto& v : mission->volumes)
+                    if (v.id == volume(0))
+                        map_marks_[pointer(r.args.size() - 1)] = {v.center[0], v.center[2], !named.empty() ? named : n == "Map.AddRaceGate" ? "race_gate" : n == "Map.AddRaceFinish" ? "race_final" : "race_spotgate"};
             return;
         }
-        if (n == "Map.RemoveRaceObject") { race_marks_.erase(pointer(0)); return; }
-        if (n == "Icon.SetVisibility") { if (const auto mark = race_marks_.find(pointer(0)); mark != race_marks_.end()) mark->second.visible = boolean(r, 1); return; }
+        // A goal's marker on it: a Domination's spot (82849DE8), white or in its owner's colour (82849F40).
+        if (n == "Map.AddObjectiveVisualIndicatorToMap") {
+            const auto* g = managers_.group(pointer(0));
+            const auto goal = static_cast<std::size_t>(integer(r, 1)), which = static_cast<std::size_t>(integer(r, 2));
+            const auto* markers = g && goal < g->objectives.size() ? runtime_.db().field(g->objectives[goal].record, "VisualIndicators") : nullptr;
+            if (markers && markers->array && which < markers->array->items.size())
+                if (const auto marker = marker_of({markers->array->items[which], markers->heap}); marker && !marker->line)
+                    map_marks_[pointer(r.args.size() - 1)] = {marker->at[12], marker->at[14], "challenge_friendfilm_visualindicator"};
+            return;
+        }
+        if (n == "Map.ChangeMapIconPlayerColour") {
+            const auto skater = static_cast<std::size_t>(integer(r, 1));
+            if (const auto mark = map_marks_.find(pointer(0)); mark != map_marks_.end()) mark->second.colour = skater < kColours.size() ? kColours[skater] : MapMark{}.colour;
+            return;
+        }
+        if (n == "Map.RemoveRaceObject" || n == "Map.RemoveObjectiveVisualIndicatorFromMap") { map_marks_.erase(pointer(0)); return; }
+        if (n == "Icon.SetVisibility") { if (const auto mark = map_marks_.find(pointer(0)); mark != map_marks_.end()) mark->second.visible = boolean(r, 1); return; }
         if (n.starts_with("VisualIndicators.")) {
             const void* group = pointer(0);
             const bool add = n == "VisualIndicators.AddIndicator", colour = n == "VisualIndicators.ChangeIndicatorColour";
             if (add || colour || n == "VisualIndicators.RemoveIndicator" || n == "VisualIndicators.ChangeRibbonIndicator") { // 82D4F720, 82D50148, 82D4F7E8, 82D50208
-                const auto marker = marker_of(pointer(1));
+                const auto marker = marker_of(runtime_.element(pointer(1)));
                 if (!marker) return;
                 auto& up = markers_[group];
                 const auto at = std::find_if(up.begin(), up.end(), [&](const Marker& m) { return m.line == marker->line && m.locator == marker->locator; });
@@ -1379,8 +1395,10 @@ private:
     Music music_;
     Sound sound_;
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
-    struct RaceMark { std::uint64_t volume{}; std::string icon; bool visible = true; };
-    std::map<const void*, RaceMark> race_marks_;              // a race's gates and finish on the round minimap, by handle
+    // A challenge's own marks on the round minimap, by handle: a race's gates and finish, a Domination's spots.
+    struct MapMark { float x{}, z{}; std::string icon; std::array<float, 3> colour{1.f, 1.f, 1.f}; bool visible = true; };
+    std::map<const void*, MapMark> map_marks_;
+    static constexpr std::array<std::array<float, 3>, 6> kColours{{{.502f, 0.f, 0.f}, {0.f, .325f, .651f}, {.875f, .639f, 0.f}, {.188f, .518f, .086f}, {.29f, 0.f, .502f}, {.89f, .439f, 0.f}}}; // 824FF8A8: the skaters'
     bool board_teams_ = false;
     std::vector<std::string> shown_rows_;
     std::map<int, missions::Point> riders_;                    // challenge AI skaters
@@ -1409,8 +1427,7 @@ private:
         return std::string(begin, std::find(begin, reinterpret_cast<const char*>(e.heap.data()) + e.heap.size(), '\0'));
     }
     // The marker of a VisualIndicators record (tVisualEditorData, 80 bytes: +0 the kind, +16 the line's guid, +24 the locator's name, +40 / +64 the keys).
-    std::optional<Marker> marker_of(const void* record) const {
-        const auto element = runtime_.element(record);
+    std::optional<Marker> marker_of(const challenge::Runtime::Element& element) const {
         const auto* mission = host_.active_mission();
         if (!mission || element.bytes.size() < 72) return std::nullopt;
         const auto key = [&](std::size_t at) { return std::uint64_t{word(element, at)} << 32 | word(element, at + 4); };
@@ -2172,7 +2189,7 @@ private:
         marker_set_blocked_ = marker_use_blocked_ = marker_set_request_ = false; // (the overrides are the activity's)
         markers_.clear();
         trigger_indicators_.clear();
-        race_marks_.clear();
+        map_marks_.clear();
         if (!runtime_.start_main(id)) {
             std::cout << "CHALLENGE_HOST " << id << ": no retail state graph; the host's own challenge flow runs" << std::endl;
             host_.set_retail_graph(false);

@@ -807,6 +807,58 @@ int main(int argc, char** argv) try {
                               put_back("race_indu_01", "race_indu_01_barriervolume_01", "race_indu_01_spawnloc_01", false) &&
                               put_back("race_indu_03", "race_indu_03_barriervolume_06", "race_indu_03_spawnloc_06", true);
         std::cout << "BACK ON THE COURSE of a race: " << (returned ? "ok" : "WRONG") << std::endl;
+        // A Domination's spot belongs to who lands a line there as its goal asks, and the better one counts: its marker, its place on the round minimap and
+        // the score box say so.
+        const auto dominated = [&] {
+            const auto* m = catalog.find("dom_univ_01");
+            if (!m || !m->start) return false;
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            viewer::host::GameplayTelemetry telemetry;
+            const auto play = [&](missions::Point at, int frames) {
+                while (frames-- > 0) {
+                    host.step(at, ++telemetry.tick, &telemetry);
+                    bridge.advance(1.f / 60.f);
+                    if (bridge.take_player_move()) bridge.player_arrived();
+                }
+            };
+            const missions::Point start{(*m->start)[12], (*m->start)[13], (*m->start)[14]};
+            for (int frame = 0; frame < 3600 && bridge.state() != "run_challenge"; ++frame) play(start, 1);
+            // How many spots are the player's on the ground and on the map, and what the box says.
+            using Shown = std::tuple<std::size_t, std::size_t, std::size_t, std::size_t, std::string>;
+            const auto shown = [&] {
+                const auto markers = bridge.markers();
+                const auto icons = bridge.minimap_icons(std::nullopt);
+                const auto box = bridge.dpo_model();
+                const auto mine = [](const auto& marker) { return marker.ribbon == 0x769C2AEE9C86C11Aull && marker.colour == 0x5D7D090ED988F3D3ull; };
+                const auto red = [&](const auto& icon) { return icon.colour[0] == .502f && std::any_of(markers.begin(), markers.end(), [&](const auto& marker) { return mine(marker) && marker.at[12] == icon.x && marker.at[14] == icon.z; }); };
+                return Shown{markers.size(), std::count_if(markers.begin(), markers.end(), mine), icons.size(), std::count_if(icons.begin(), icons.end(), red),
+                             box ? box->boxes[0].title + " " + std::to_string(std::lround(box->boxes[0].first)) + "/" + std::to_string(std::lround(box->boxes[0].second)) : std::string("-")};
+            };
+            const auto land = [&](const char* spot, float points) {
+                missions::Point in = start;
+                for (const auto& volume : m->volumes)
+                    if (volume.name == spot) in = volume.center;
+                telemetry.in_sequence = true;
+                play(start, 2);
+                play(in, 10);
+                telemetry.in_sequence = false;
+                telemetry.events.sequence_ended = telemetry.events.sequence_completed = true;
+                telemetry.events.sequence_points = points;
+                play(in, 1);
+                telemetry.events = {};
+                play(in, 5);
+                return shown();
+            };
+            const bool open = shown() == Shown{10, 0, 9, 0, "-"};
+            const bool taken = land("dom_univ_01_spot_1_volume_1", 500.f) == Shown{10, 1, 9, 1, "#Player 500/500"};
+            const bool asks = land("dom_univ_01_spot_2_volume_1", 800.f) == Shown{10, 1, 9, 1, "# 0/0"}; // (this one wants a grind)
+            const bool best = land("dom_univ_01_spot_1_volume_1", 300.f) == Shown{10, 1, 9, 1, "#Player 300/500"} && land("dom_univ_01_spot_1_volume_1", 900.f) == Shown{10, 1, 9, 1, "#Player 900/900"};
+            play(start, 5);
+            return open && taken && asks && best && shown() == Shown{10, 1, 9, 1, "-"};
+        }();
+        std::cout << "SPOTS of a Domination: " << (dominated ? "ok" : "WRONG") << std::endl;
         // The pause menu is off while a challenge sets up and fades, and there with the HUD where the player skates, in every kind of graph. There the
         // session marker follows the challenge's record, and at the end it goes or stays.
         struct Play { const char* state; bool set, use, use_in_bail, gone_at_the_end; };
@@ -1364,7 +1416,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && returned && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && returned && dominated && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

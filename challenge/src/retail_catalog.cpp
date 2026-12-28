@@ -1962,11 +1962,11 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;
     }
-    if (owned_refs.empty() && (info.template_name.find("1ups") != std::string::npos || m.challenge_type == 2 || m.challenge_type == 19)) {
+    if (owned_refs.empty() && (info.template_name.find("1ups") != std::string::npos || m.challenge_type == 2 || m.challenge_type == 19 || m.challenge_type == 51)) {
         // ==== career story ==== the 1-Up graph makes one group per skater with Objectives.MakeObjectives(id) over the shared
         // Objectives list (1up_sequence_anywhere: a landed sequence); the player's group runs these predicates. A demo (2) has one too, for
         // its card: "Stoke the crowd", which its script never completes. So has a race (19): it is never shown and decides nothing, but its
-        // hints bring back who fell off the course (research/RACES.md).
+        // hints bring back who fell off the course (research/RACES.md). A Domination's (51) are its spots.
         for (const auto key : ref_keys(model.field(g, k.objectives, scope)))
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;

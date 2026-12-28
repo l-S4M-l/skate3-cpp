@@ -2432,7 +2432,7 @@ labels "hudintro" / "hudoutro" are asked for by nobody). The game draws into its
   place (the follow challenges' finish, "race_final"). A race adds its gates (`Map.AddRaceGate(volume, icon = "race_gate")` 82849B78, the one
   after next grey), the split it ends at (AddRaceCheckPoint, "race_spotgate") or the finish (AddRaceFinish, "race_final"), hides all but the
   next ones with `Icon.SetVisibility`, and the challenge's group draws the nearest `MaxMiniMapIcons` of the visible ones (local data, races 3;
-  8254DB30, 8268DF68).
+  8254DB30, 8268DF68). A Domination adds its spots (section 77).
 
 Port: `assets/src/hud_minimap.cpp` (the dial), `MissionHost::minimap_icons`, `ChallengeBridge::minimap_icons` / `minimap_shown`, main.cpp.
 HOST: the middle is the board's place, the original takes the drawn skater's hips.
@@ -2853,7 +2853,16 @@ A graph that makes its goals' group with `Objectives.MakeObjectives(player)` tak
 games, 1-Ups and demos only; for the other two kinds that have one, `Managers::attach` found no group ("no catalogue group matches") and nothing in it was ever judged:
 
 * four races, whose hidden goal puts a racer back who fell off the course (RACES.md 1, "Off the course");
-* the dominations.
+* the dominations: only `dom_univ_01` is part of the story, its 119th challenge. Nothing reacted to what was landed at a spot.
+
+A Domination alone, RECOVERED (graph `domination`; 180 s; it always ends Abandoned, so it can be played but not won): nine spots, each a goal that is tested when a line
+lands (`EnteredVolume` of its box, most with a grind in the line). A line that beats the spot's best score takes the spot: `CentralMessageHALIDDominationOwned` the first
+time, `...ScoreIncreased` later, "dominating" with all nine; its markers turn from the grey arrow into the crown (`domination_object`) in the skater's colour; the board
+counts the spots; the goal is reset for the next line. Inside a spot's `ScoringBoundary` the score box shows its owner and "line / best". The round minimap has an icon
+per spot: `Map.AddObjectiveVisualIndicatorToMap(group, goal, marker)` 82849DE8 puts the `fe_map_icons` record `challenge_friendfilm_visualindicator` (picture
+`mini_teleport`) at that marker's locator (nothing for a line or a goal without markers), `ChangeMapIconPlayerColour(icon, skater)` 82849F40 gives it the skater's colour,
+white for -1, `RemoveObjectiveVisualIndicatorFromMap` 82849FE0 takes it away. The record's Bool F9517DA499A8AE45, which it alone has as false, is read by nothing that was
+found. Check: the SPOTS row of `skate3_challenge_bridge_check --props`.
 
 Every other `Objectives` list of the data belongs to one of the kinds above or is a template's or a placeholder's own (`anywhere_films`, `follow_the_leaders`, `hom_ind_01`).
 `LineTerminationCondition` of `street_indu_02`'s first round is only read for the contest kind `Best_Line`, which no round has.
