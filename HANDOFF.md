@@ -4694,8 +4694,8 @@ folder's world-dmos-tu3.md.
   510 / 465 / 498 props); now a record belongs to the map whose stream holds its locator; an autosave leaves the leaf unchanged. build-dropper-held Release (all modules ON) clean; ctest 162 / 162
   (world_dmos_census added). Logs and scripts: private/world-dmos/.
 - PROVISIONAL / open: 826B9D58's priority / overlap / eviction rules not ported; objects spawn asleep (the BodyState is NOT FOUND);
-  no new SKATER.P records for moved world objects (existing ones are rewritten); the 8 models only in the worlddmo.big bundles are not
-  loaded (32 instances); no cell streaming in the port (the whole map is loaded, a culled object's locator keeps its transform);
+  no new SKATER.P records for moved world objects (existing ones are rewritten); 32 instances name a model that is nowhere
+  on the disc and stay empty, as in TU3; no cell streaming in the port (the whole map is loaded, a culled object's locator keeps its transform);
   mission DMOs and DLC worlds not run.
 
 PARK EDITOR HELD ITEMS: COLLISION AND THE GRAB HITCH (2026-11-09, Claude side session, branch `dropper-held` off main df7608b,

@@ -22,8 +22,9 @@ function-by-function read of those dumps: the shared notes `world-dmos-tu3.md` (
   compared as a full u64: 90 of the 96 distinct ids appear in the worlddmo.big packs' Instance_DMO records (`DMO_Global`,
   `DMO_<District>`; the other 6 not there). The same id names the model's own `0x<id>.rx2` in `content/parkassets.big`
   (`data/content/dynamic/model/dynamic/dmo_*/`): 1427 of the 1459 instances have it (all of University, DownTown 786 / 800, Industrial
-  162 / 180). Missing there: UR_MailBox_DMO, UR_Bench_DMO, TrafficBarrier_DMO, PicnicTable_Wood, DMO_RailLong_Low, DMO_Glbl_woodenPalette
-  (they exist only in the worlddmo.big packs, which bundle several models per Pres asset: not decoded by the port).
+  162 / 180). Missing there: UR_MailBox_DMO, UR_Bench_DMO, TrafficBarrier_DMO, PicnicTable_Wood, DMO_RailLong_Low, DMO_Glbl_woodenPalette.
+  They are nowhere (searched 2026-12-28 by id and by name through every archive of the disc and the packs, worlddmo.big's packs included): the ids stand only in the
+  placements and, five of them, in db.big's `dmo_models`. TU3 spawns nothing whose model is not in its ModelMan (826B9D58), so these places are empty there too.
 
 ## 2. What TU3 does with it (R unless marked)
 
@@ -92,8 +93,6 @@ Log lines: `WORLD_DMOS <world> (...): N tDMOData entries, L locators, M of K mod
 
 ## 5. Open
 
-* The 8 models only in the worlddmo.big packs (32 instances in DownTown / Industrial): the packs' Pres assets bundle several models
-  (vertex / index buffers per model, research/DMO_BLENDER_EXPORT.md); decoding a bundle into the dropper's object is not done.
 * 826B9D58's priority / overlap rules and the full-pool eviction; new persistence records (AddLocatorToPersistence's safety /
   priority test and the record's world field).
 * Mission DMOs (`content/missions.big` streams) and the DLC worlds' streams: the reader handles any WorldStream, not run on DLC maps.

@@ -14,7 +14,8 @@ Status labels: RECOVERED (read from the user's retail data / binary), INFERRED, 
 * The model id is the LOD-0 `arenaid` of an object in the dynamic recipe (`data/content/parkassets.big` ->
   `recipe/dynamic/dynamic_db_x946ad45d_000.xml`, `<mod n="..."><lod idx="0" arenaid="...">`), the same catalogue the object dropper uses
   (research/OBJECT_DROPPER.md). 966 of 980 instances resolve this way; not in the dynamic catalogue: `PicnicTable_Wood` x8,
-  `DMO_Glbl_woodenPalette` x4, `DMO_UN_HurdleTall` x2 (MISSION_SYSTEM_AUDIT.md 2026-11-07 registry cross-check has candidates).
+  `DMO_Glbl_woodenPalette` x4, `DMO_UN_HurdleTall` x2: no archive holds a model with these ids, so their places stay empty,
+  in the original too (WORLD_DMOS.md 1).
 * Some groups also carry DMO reset operations (`challenge_global_data` `tDMOResetInfo`, `DMO.RunDMOOperations` in contest scripts;
   `private/mission-data/dmo-reset-operations.json`). The FTL groups have none.
 
