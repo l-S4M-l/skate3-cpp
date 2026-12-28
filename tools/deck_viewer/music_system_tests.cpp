@@ -94,6 +94,13 @@ int main(int argc, char** argv) {
         wait(0.2f);
         expect(world() && !music.quiet(), "and the next one begins");
 
+        music.set_zone(std::pair{skate3::assets::attrib_hash64("all_licensed"), 0.f});
+        wait(0.1f);
+        expect(music.vol_type() == 4 && music.playing(), "a skate park's list has a volume of its own");
+        music.set_zone(std::nullopt);
+        wait(0.1f);
+        expect(world(), "and not outside it");
+
         const auto contest = [&] { music.challenge_trigger(Music::Challenge::countdown); music.challenge_trigger(Music::Challenge::start); music.mission_running(); };
         music.mission_music(1, false);
         wait(1.f);

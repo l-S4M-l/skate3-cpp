@@ -564,7 +564,7 @@ public:
         const float gain = quiet() ? 0.f : level * song_volume_ * track_fade_;
         if (std::abs(gain - last_gain_) > 0.001f || dt <= 0.f) { stream_->set_gain(gain, quiet() ? mission_fade() : 0.05f); last_gain_ = gain; }
     }
-    int vol_type() const { return state_ == kPlayer ? 6 : state_ == kChallenge ? 2 : state_ == kRace ? 1 : state_ == kMission ? 7 : on_world_ ? 3 : 5; } // GetMusicVolType: player -> MusicPlayer, 8 -> Contest, 6 -> Race, 9 -> 7, DJ 3
+    int vol_type() const { return state_ == kPlayer ? 6 : state_ == kChallenge ? 2 : state_ == kRace ? 1 : state_ == kMission ? 7 : on_world_ ? 3 : zone_ && zone_->channel_map == 4 ? 4 : 5; } // GetMusicVolType: player -> MusicPlayer, 8 -> Contest, 6 -> Race, 9 -> 7, DJ 3, a skate park's list 4
     // SFXObj_Music in5: music really playing (mEnableMusic and a PATH node).
     bool playing() const { return song_id_ && !paused_ && node_ >= 0; }
     // The song that started since the last call (the chyron / Music Player refresh).

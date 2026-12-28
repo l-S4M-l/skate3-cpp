@@ -2653,6 +2653,7 @@ RECOVERED (MusicSystem = `*830CFDE4`, AudioSystem = `*830CFDC4`):
   and 21 (outputs 6 to 11, 19, 22 and 26 are its low-pass frequencies): chase -5, race -11.1, contest -8.5, DJ -12.5, skatepark -8, the zones' lists -12, Music
   Player -10, a challenge's own songs -9, film replay -10 dB, all of them linear in the Music slider. The port took the type itself as the output number: right for
   the first four, 2 dB too loud for the zones' lists, and a frequency for the Music Player (the slider did nothing there) and the challenges' songs.
+  A zone's list with channel map 4 (`all_licensed`, `deerman_playlist`) is a skate park's, type 4 (GetMusicVolType 824A02E0): 4 dB louder than the port had it until 2026-12-28.
 * **A contest's songs** come from the list its record names, `874EC914B4D34708`: `contest_playlists` in all 29 (the same 46 songs, 12 of them at another
   loudness). The port took `challenge_playlist`.
 * **A contest's end.** Its last state (`complete` 81c5c1f052) plays `ChallengeSFX` ContestUnload: PlayMissionSFX 8248AD20 case 5 stops the crowds and is
