@@ -3,6 +3,7 @@
 // packed-tail positions follow Xenia's GetPackedMipOffset, and the block decoders mirror park_models.cpp's reference decoders.
 #include "skate3/assets/xenos_texture.hpp"
 
+#include "skate3/assets/jpeg.hpp"
 #include "skate3/assets/rx2_world.hpp"
 
 #include <algorithm>
@@ -123,6 +124,52 @@ void decode_unit(GpuTextureFormat f, const std::uint8_t* s, Px* out) {
         break;
     }
     }
+}
+
+// The ends are the block's colours at the longer diagonal of their box; each texel takes the nearest of the four steps between them.
+void encode_colour_block(const Px* px, std::uint8_t* out) {
+    std::array<int, 3> lo{255, 255, 255}, hi{};
+    for (unsigned i = 0; i < 16; ++i)
+        for (std::size_t c = 0; c < 3; ++c) { lo[c] = std::min<int>(lo[c], px[i][c]); hi[c] = std::max<int>(hi[c], px[i][c]); }
+    std::size_t widest = 0;
+    for (std::size_t c = 1; c < 3; ++c) if (hi[c] - lo[c] > hi[widest] - lo[widest]) widest = c;
+    for (std::size_t c = 0; c < 3; ++c) { // a channel that falls where the widest one rises
+        int together = 0;
+        for (unsigned i = 0; i < 16; ++i) together += (2 * px[i][c] - lo[c] - hi[c]) * (2 * px[i][widest] - lo[widest] - hi[widest]);
+        if (together < 0) std::swap(lo[c], hi[c]);
+    }
+    const auto packed = [](const std::array<int, 3>& v) { return static_cast<unsigned>((((v[0] * 31 + 127) / 255) << 11) | (((v[1] * 63 + 127) / 255) << 5) | ((v[2] * 31 + 127) / 255)); };
+    unsigned c0 = packed(hi), c1 = packed(lo);
+    if (c0 < c1) std::swap(c0, c1);
+    std::array<std::uint8_t, 8> block{std::uint8_t(c0), std::uint8_t(c0 >> 8), std::uint8_t(c1), std::uint8_t(c1 >> 8), 0xE4}; // 0xE4: steps 0, 1, 2, 3
+    Px steps[16];
+    colour_block(block.data(), false, steps);
+    for (unsigned y = 0; y < 4; ++y) {
+        block[4 + y] = 0;
+        for (unsigned x = 0; x < 4; ++x) {
+            unsigned best = 0;
+            int least = 1 << 30;
+            for (unsigned s = 0; s < 4; ++s) {
+                int distance = 0;
+                for (std::size_t c = 0; c < 3; ++c) { const int d = int(px[y * 4 + x][c]) - steps[s][c]; distance += d * d; }
+                if (distance < least) { least = distance; best = s; }
+            }
+            block[4 + y] = static_cast<std::uint8_t>(block[4 + y] | (best << (2 * x)));
+        }
+    }
+    std::copy(block.begin(), block.end(), out);
+}
+
+// The header a picture in a save does not keep: one format, only the size and the levels differ.
+Rx2Texture saved_dxt1(std::uint32_t width, std::uint32_t height, std::uint32_t levels, std::size_t size) {
+    Rx2Texture t;
+    t.name = "saved picture";
+    t.format = 18; t.endian = 1; t.tiled = true; t.dimension = 1;
+    t.width = width; t.height = height;
+    t.fetch[4] = (levels - 1) << 6;
+    t.fetch[5] = 1u << 11; // packed small levels
+    t.data_size = static_cast<std::uint32_t>(size);
+    return t;
 }
 
 // Flips the valid rows (`rows` of 4) inside one block.
@@ -301,6 +348,30 @@ GpuTexture extract_xenos_texture(std::span<const std::uint8_t> rx2, const Rx2Tex
         }
     }
     return out;
+}
+
+std::vector<std::uint8_t> pack_saved_dxt1(std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t levels) {
+    if (rgba.size() != std::size_t(width) * height * 4) fail("a picture of another size");
+    std::uint64_t end = 0;
+    const auto layout = xenos_texture_layout(saved_dxt1(width, height, levels, 0), &end);
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(end));
+    JpegImage level{width, height, {rgba.begin(), rgba.end()}};
+    for (const auto& L : layout) {
+        if (L.width != level.width || L.height != level.height) level = resize_bilinear(level, L.width, L.height);
+        for (std::uint32_t by = 0; by * 4 < L.height; ++by)
+            for (std::uint32_t bx = 0; bx * 4 < L.width; ++bx) {
+                Px px[16];
+                for (std::uint32_t i = 0; i < 16; ++i)
+                    std::memcpy(px[i].data(), &level.rgba[(std::size_t(std::min(by * 4 + i / 4, L.height - 1)) * L.width + std::min(bx * 4 + i % 4, L.width - 1)) * 4], 4);
+                std::uint8_t* block = out.data() + L.offset + tiled_offset(bx + L.tail_x, by + L.tail_y, L.pitch_blocks, 3);
+                encode_colour_block(px, block);
+                for (unsigned i = 0; i < 8; i += 2) std::swap(block[i], block[i + 1]);
+            }
+    }
+    return out;
+}
+GpuTexture unpack_saved_dxt1(std::span<const std::uint8_t> stored, std::uint32_t width, std::uint32_t height, std::uint32_t levels) {
+    return extract_xenos_texture(stored, saved_dxt1(width, height, levels, stored.size()));
 }
 
 std::vector<std::uint8_t> decode_xenos_block(std::span<const std::uint8_t> rx2, const Rx2Texture& t, std::uint32_t bx, std::uint32_t by) {

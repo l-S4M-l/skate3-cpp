@@ -1753,7 +1753,7 @@ survey reports (runtime, inventory, movies, DLC, TU3 state-graph runtime): the c
   skate3_magazine_check <data dir> [--challenge RECORD --out x.jpg], ctest magazine_cover. Seen in hidden runs: full page,
   Thrasher page, billboard with a teammate's name. Not seen: team name / logo layers (no team in the test profiles),
   a two page spread in the game. Differences left: B retries without the confirm popup, Y (Edit) does nothing, the
-  saved career photo is not written. IDA WARNING: two working copies of the database were damaged by headless runs in
+  saved career photo is written for the five billboard challenges only (CAREER_STORY.md 75). IDA WARNING: two working copies of the database were damaged by headless runs in
   this work (sk83_tu3-career-story-team.i64, then -mag.i64: "Database is empty", error 1228); make a fresh copy from a
   good one for the next batch and keep runs short. Still open on the branch: photo depth of field and camera sticks,
   real trick scoring for contest opponents, the party-play fold-in (the user's call), the user's retest.

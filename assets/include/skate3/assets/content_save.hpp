@@ -98,10 +98,14 @@ std::vector<std::uint8_t> build_park_block(const SavedPark&);
 std::vector<std::uint8_t> build_park_body(const SavedPark&);
 std::vector<std::uint8_t> build_content_header(std::span<const std::uint8_t> thumbnail_jpeg); // .H: 15384 bytes (JPEG <= 15360)
 std::vector<std::uint8_t> build_saved_park_info(const SavedParkInfo&);                         // one 224-byte DDATA record
+// A career photo (8251F000 / 82527708): the .B payload = the JPEG (under 153,600 bytes), then the picture the city's walls show
+// (pack_saved_dxt1 of 512 x 256 texels, 6 levels), zero padded to 260,124 bytes; the DDATA record = the item's id (the rest: not read).
+std::vector<std::uint8_t> build_career_photo_body(std::span<const std::uint8_t> jpeg, std::span<const std::uint8_t> dxt);
+std::vector<std::uint8_t> build_career_photo_info(std::uint32_t id);
 // Seals a payload's CRC word (ea_memcard_payload_crc) and, for Xbox files, adds the 0x1C-byte MC02 wrapper.
 std::vector<std::uint8_t> content_file(std::vector<std::uint8_t> payload, bool xbox = true);
 
-// A content container folder the port writes (the same files as the Xbox STFS package, MC02-wrapped): INDEX (452 bytes),
+// A content container folder the port writes (the same files as the Xbox STFS package, MC02-wrapped): INDEX (452 bytes, CFOTO 456),
 // DDATA (30724 bytes: the records of the ids in INDEX order, then zero), <id>.H, <id>.B.
 class ContentFolder {
 public:

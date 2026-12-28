@@ -290,14 +290,17 @@ callback 0x82614940 stamps `logo_watermark` and calls `RequestSave(1)`). Save le
 Class vtable 0x822FDFD0, prefix "CFOTO". `SaveData` 0x8251ECA8, `OnSaveDone` 0x8251EDA8, `LoadData` 0x8251EE28, `GenerateSaveData` 0x8251F000,
 `PopulateHeaderGameData` 0x8251F298, index populate 0x8251F410 (`SetIndexBuffer(2)`, writes `ABCD0002`), index load 0x8251F5B8, body load 0x8251F688
 (allocs "FullCompressedPhoto" 153600 and "FullDxtPhoto" 106496), DDATA load 0x8251F950 (288-byte records), populate 0x8251FA48. No `RequestSave(2)`
-call exists in TU3 (the four `RequestSave` sites use types 1, 3, 4, 4); reading goes through `MemcardAssetManager::RequestCareerPhotoByName` /
-`...ThumbByName` 0x82526250 / 0x825266B0 (`FEMemcardTextureData::Load` 0x825E3B78). The PS3 sample is a photo of exactly this class (I: the PS3
-build routes its photo saves here); how the Xbox build produces CFOTO packages: NF.
+call exists in TU3 (the four `RequestSave` sites use types 1, 3, 4, 4): the photo picker queues the save itself (0x82618290) when the player goes on from a
+photo challenge's picture, file id = the challenge's photo number (`challenge_global_data` A4473FA9B19FAEC9, 1 to 47; 0: none). Reading goes through
+`MemcardAssetManager::RequestCareerPhotoByName` / `...ThumbByName` 0x82526250 / 0x825266B0 (`FEMemcardTextureData::Load` 0x825E3B78) and, for the billboards of
+the city, 0x827CA698 (CAREER_STORY.md 75). The PS3 sample is a photo of exactly this class (I: the PS3 build routes its photo saves here).
+The port writes the five billboard photos (`build_career_photo_body`, `ContentFolder`).
 
 **Body** `[CRC][u32 jpegBytes][JPEG][u32 dxtBytes][16-byte texture header][DXT data]`, payload up to 4+4+153600+4+16+106496 = 260124 (Xbox) / 292188
 (PS3 sample). PS3 `2C.B`: CRC 0x8D598C22, jpegBytes 34446 (JPEG 1152 x 640), dxtBytes 87360, header `00000200 00000100 55720086 00000006`
 (width 512, height 256, format word, 6 mips) and 87360 = 65536 + 16384 + 4096 + 1024 + 256 + 64 = DXT1 512 x 256 with a full mip chain down
-to 8 x 4 (the poster texture the game draws). Xbox texel layout (tiled / swapped): NF.
+to 8 x 4 (the poster texture the game draws). Xbox: format word 0x1A200152 = DXT1, tiled, bytes swapped in pairs, small levels packed (`pack_saved_dxt1`; I for
+this body, checked on the team photos of real saves, which have the same word; 512 x 256 gives exactly the 106496 bytes above).
 **INDEX** `[CRC][ABCD0002][ids x 112]` (456). **H** as 2.4 (PS3 thumb 160 x 89, 2107 bytes).
 **DDATA** PS3 record 0 (320-byte stride; Xbox is 288): `+0 u32 id = 0x2C`, `+0x10 u32 1`, `+0x14 title "The fag"` (NUL terminated), rest heap bytes.
 The title buffer length and the other fields are NF (the Xbox keyboard title flow was not traced).

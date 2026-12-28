@@ -5,8 +5,11 @@
 #include "skate3/assets/rx2_world.hpp"
 #include "skate3/assets/xenos_texture.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -60,6 +63,40 @@ void layout_sizes() {
     require(refused, "mip address mismatch refused");
 }
 
+// A picture packed as the saves keep it comes back, every level of it: a ramp (one channel falls where another rises) and one colour.
+void saved_picture() {
+    const std::uint32_t w = 128, h = 256;
+    std::vector<std::uint8_t> ramp, plain;
+    for (std::uint32_t y = 0; y < h; ++y)
+        for (std::uint32_t x = 0; x < w; ++x) {
+            ramp.insert(ramp.end(), {std::uint8_t(x * 2), std::uint8_t(y), std::uint8_t(255 - x * 2), 255});
+            plain.insert(plain.end(), {200, 40, 90, 255});
+        }
+    const auto stored = pack_saved_dxt1(ramp, w, h, 8);
+    require(stored.size() == 40960, "a team photo card's size in the save");
+    require(pack_saved_dxt1(std::vector<std::uint8_t>(512 * 256 * 4), 512, 256, 6).size() == 106496, "a career photo's size in the save");
+    const auto back = unpack_saved_dxt1(stored, w, h, 8), one = unpack_saved_dxt1(pack_saved_dxt1(plain, w, h, 8), w, h, 8);
+    require(back.format == GpuTextureFormat::bc1 && back.levels.size() == 8, "saved picture: format and levels");
+    for (std::uint32_t l = 0; l < 8; ++l) {
+        const std::uint32_t lw = back.levels[l].width, lh = back.levels[l].height;
+        const auto texels = decode_texture_level(back, l), colour = decode_texture_level(one, l);
+        int worst = 0, off = 0;
+        for (std::uint32_t y = 0; y < lh; ++y)
+            for (std::uint32_t x = 0; x < lw; ++x) {
+                const auto *p = &texels[(std::size_t(y) * lw + x) * 4], *q = &colour[(std::size_t(y) * lw + x) * 4];
+                const int r = int(((x * 2 + 1) << l) - 1), g = int(((y * 2 + 1) << l) / 2);
+                worst = std::max({worst, std::abs(p[0] - r), std::abs(p[1] - g), std::abs(p[2] - (255 - r)), 255 - p[3]});
+                off = std::max({off, std::abs(q[0] - 200), std::abs(q[1] - 40), std::abs(q[2] - 90), 255 - q[3]});
+            }
+        // a block's colours lie on one line: the green of a block's corner may be off by its whole ramp (3 texels), and 5 bits a channel
+        require(worst <= 8 + (3 << l), "saved picture: level " + std::to_string(l) + " is off by " + std::to_string(worst));
+        require(off <= 5, "saved picture: one colour, level " + std::to_string(l) + " is off by " + std::to_string(off));
+    }
+    bool refused = false;
+    try { (void)unpack_saved_dxt1(std::span(stored).first(4096), w, h, 8); } catch (const std::exception&) { refused = true; }
+    require(refused, "saved picture: a cut one is refused");
+}
+
 // Fills every level with pseudo-random blocks, flips, and checks each decoded level is the mirror of the unflipped decode.
 void flip_matches_decode(GpuTextureFormat format, std::uint32_t w, std::uint32_t h) {
     GpuTexture g;
@@ -99,6 +136,7 @@ void flip_matches_decode(GpuTextureFormat format, std::uint32_t w, std::uint32_t
 
 int main() try {
     layout_sizes();
+    saved_picture();
     for (const auto f : {GpuTextureFormat::bc1, GpuTextureFormat::bc2, GpuTextureFormat::bc3, GpuTextureFormat::bc5, GpuTextureFormat::b5g6r5,
                          GpuTextureFormat::b8g8r8a8, GpuTextureFormat::r8}) {
         flip_matches_decode(f, 64, 16);

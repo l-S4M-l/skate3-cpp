@@ -77,7 +77,10 @@ int main(int argc, char** argv) {
         }
 
         assets::set_cas_createacharacter(data / "content" / "createacharacter.big");
-        viewer::team_brand::TeamBrand brand(data / "big");
+        const auto photos = std::filesystem::temp_directory_path() / "skate3_team_brand_test";
+        std::filesystem::remove_all(photos);
+        const assets::ChallengeDb challenges(data / "big" / "db.big");
+        viewer::team_brand::TeamBrand brand(challenges, data / "big", photos);
         std::array<std::uint8_t, 64> bits{};
         const std::string mongo = "0x2c7f38180037006a";
         const auto fresh = brand.update(bits, mongo);
@@ -109,6 +112,28 @@ int main(int argc, char** argv) {
                         for (std::uint32_t x = 0; x < t.width; ++x) file.write(reinterpret_cast<const char*>(&rgba[(std::size_t(y) * t.width + x) * 4]), 3);
                 }
         }
+        // the player's photo of a billboard challenge: red above blue
+        const auto wall = key("0101_challenge_photo_anyw_11");
+        viewer::magazine::Picture shot{1280, 648, {}};
+        for (std::uint32_t y = 0; y < shot.height; ++y)
+            for (std::uint32_t x = 0; x < shot.width; ++x) shot.rgba.insert(shot.rgba.end(), {std::uint8_t(y < 324 ? 200 : 0), 0, std::uint8_t(y < 324 ? 0 : 200), 255});
+        brand.save_photo("photo_univ_08", shot);
+        check(!brand.update(bits, "") && !std::filesystem::exists(photos), "a photo no wall shows is not kept");
+        brand.save_photo("photo_anyw_11", shot);
+        const auto locked = brand.update(bits, "");
+        check(locked && !locked->contains(wall), "a photo before its billboard is unlocked");
+        bits[101 / 8] |= 1 << (101 % 8);
+        viewer::team_brand::TeamBrand next_start(challenges, data / "big", photos);
+        for (auto* at : {&brand, &next_start}) {
+            const auto shown = at->update(bits, "");
+            check(shown && shown->contains(wall) && !shown->contains(key("0102_challenge_photo_anyw_21")), "the photo on its billboard, at once and after a restart");
+            if (!shown || !shown->contains(wall)) continue;
+            const auto& t = *shown->at(wall);
+            const auto rgba = assets::decode_texture_level(t, 0);
+            check(t.width == 512 && t.height == 256 && t.levels.size() == 6 && t.rows_flipped && rgba[2] > 180 && rgba[rgba.size() - 4] > 180, "a billboard photo: size, levels, bottom up");
+        }
+        check(assets::ContentFolder::open_or_create(photos, assets::ContentKind::career_photo).ids() == std::vector<std::uint32_t>{32}, "the photo's number in the save");
+        std::filesystem::remove_all(photos);
     } catch (const std::exception& e) {
         std::printf("FAIL %s\n", e.what());
         return 1;

@@ -4,6 +4,7 @@
 #include "skate3/assets/content_save.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/assets/memcard_save.hpp"
+#include "skate3/assets/xenos_texture.hpp"
 #include <algorithm>
 #include <bit>
 #include <cstdio>
@@ -385,6 +386,25 @@ std::vector<std::uint8_t> build_saved_park_info(const SavedParkInfo& i) { // DDA
     return r;
 }
 
+std::vector<std::uint8_t> build_career_photo_body(std::span<const std::uint8_t> jpeg, std::span<const std::uint8_t> dxt) {
+    constexpr std::size_t kSize = 260124; // GetDataBufferSize 8251FC08
+    Out o;
+    o.u32(0); // the CRC: content_file
+    o.u32(static_cast<std::uint32_t>(jpeg.size()));
+    o.bytes(jpeg);
+    o.u32(static_cast<std::uint32_t>(dxt.size()));
+    for (const std::uint32_t word : {512u, 256u, kSavedDxt1, 6u}) o.u32(word);
+    o.bytes(dxt);
+    if (o.b.size() > kSize) throw std::runtime_error("content save: a career photo that is too large");
+    o.zeros(kSize - o.b.size());
+    return std::move(o.b);
+}
+std::vector<std::uint8_t> build_career_photo_info(std::uint32_t id) {
+    std::vector<std::uint8_t> r(288, 0);
+    put32(r, 0, id);
+    return r;
+}
+
 std::vector<std::uint8_t> content_file(std::vector<std::uint8_t> payload, bool xbox) { // Sk8::GetCRC, then SaveFile's MC02 header
     if (payload.size() < 4) throw std::runtime_error("content save: payload without a CRC word");
     put32(payload, 0, ea_memcard_payload_crc(payload));
@@ -434,8 +454,10 @@ std::uint32_t ContentFolder::next_id() const { // AssignNextSaveIndexName: the l
     return ids_.empty() ? 1u : ids_.back() + 1u;
 }
 void ContentFolder::write_index_and_ddata() const {
-    std::vector<std::uint8_t> index(452, 0);
-    for (std::size_t k = 0; k < ids_.size() && k < 112; ++k) put32(index, 4 + 4 * k, ids_[k]);
+    const std::size_t first = kind_ == ContentKind::career_photo ? 8 : 4; // 8251F410: a word before the career photos' ids
+    std::vector<std::uint8_t> index(first + 448, 0);
+    if (first == 8) put32(index, 4, 0xABCD0002u);
+    for (std::size_t k = 0; k < ids_.size() && k < 112; ++k) put32(index, first + 4 * k, ids_[k]);
     std::vector<std::uint8_t> ddata(30724, 0);
     for (std::size_t k = 0; k < records_.size(); ++k) {
         const std::size_t at = 4 + k * record_size();

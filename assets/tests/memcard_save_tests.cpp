@@ -603,6 +603,24 @@ static int unlock_new_marks() {
     return 0;
 }
 
+// A career photo's folder as the port writes it: read back by the reader of the console's containers.
+static int career_photo_folder() {
+    const auto folder = std::filesystem::temp_directory_path() / "skate3_career_photo_test";
+    std::filesystem::remove_all(folder);
+    const std::vector<std::uint8_t> jpeg{0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9}, dxt(106496, 7);
+    for (const std::uint32_t id : {34u, 30u, 34u}) // the second photo of 34 replaces its first
+        ContentFolder::open_or_create(folder, ContentKind::career_photo).put(id, build_career_photo_info(id), build_content_header(jpeg), build_career_photo_body(jpeg, dxt));
+    const auto back = ContentContainer::open(folder, ContentKind::career_photo);
+    const auto body = back.read(34, 'B');
+    const auto photo = parse_photo_body(ContentKind::career_photo, body);
+    const std::vector<std::uint8_t> header{0, 0, 2, 0, 0, 0, 1, 0, 0x1A, 0x20, 1, 0x52, 0, 0, 0, 6}; // 512 x 256, DXT1 tiled, 6 levels
+    const bool ok = back.ids == std::vector<std::uint32_t>{30, 34} && back.record(1).size() == 288 && back.record(1)[3] == 34 && std::filesystem::file_size(folder / "INDEX") == 0x1C + 456 &&
+        content_crc_ok(body) && body.size() == 260124 && photo.jpeg == jpeg && photo.dxt == dxt && photo.dxt_header == header && content_thumbnail(back.read(34, 'H')) == jpeg;
+    std::filesystem::remove_all(folder);
+    std::printf(ok ? "career photo folder: ok\n" : "FAIL career photo folder: not read back as written\n");
+    return ok ? 0 : 1;
+}
+
 // ==== skate.Park piece order ==== TU3's terrain hash (fixed_hash_map, 709 buckets, key = the serial, new nodes at the bucket head;
 // research/park_editor/collision_bake.md 2.4): the walk that the collision rebuild 828671C0 and the block A writer 82867F48 use, and
 // SkateParkView's list (the rebuilt hash order, then later Adds).
@@ -671,6 +689,7 @@ int main(int argc, char** argv) {
     try {
         if (unlock_new_marks()) return 1;
         if (park_terrain_order()) return 1;
+        if (career_photo_folder()) return 1;
         return run(argc, argv);
     } catch (const std::exception& e) {
         std::printf("FAIL uncaught: %s\n", e.what());

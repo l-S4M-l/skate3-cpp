@@ -63,6 +63,12 @@ std::vector<std::uint8_t> decode_texture_level(const GpuTexture&, std::uint32_t 
 // as stored), without extracting the texture: a cheap pre-check before extract_xenos_texture + decode_texture_level.
 std::vector<std::uint8_t> decode_xenos_block(std::span<const std::uint8_t> rx2, const Rx2Texture&, std::uint32_t bx, std::uint32_t by);
 
+// ==== career story ==== A picture inside a save (a billboard photo, a team photo card): D3DFORMAT 0x1A200152 = DXT1, tiled, bytes
+// swapped in pairs, the small levels packed. `rgba`: rows top down; every level is half the one before.
+inline constexpr std::uint32_t kSavedDxt1 = 0x1A200152u;
+std::vector<std::uint8_t> pack_saved_dxt1(std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t levels);
+GpuTexture unpack_saved_dxt1(std::span<const std::uint8_t> stored, std::uint32_t width, std::uint32_t height, std::uint32_t levels);
+
 // The Xenos storage layout of one texture (exposed for tests / the inspection tool).
 struct XenosLevelLayout {
     std::uint32_t width{}, height{};        // texels

@@ -3898,7 +3898,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // data, and the frame captured without UI for its picture
         std::optional<viewer::magazine::Cover> magazine_cover;
         const auto magazine_shot=std::make_shared<std::optional<render::Capture>>();
-        std::optional<viewer::team_brand::TeamBrand> team_brand; // ==== career story ==== the team's logo and posters in this world (team_brand.hpp)
+        viewer::magazine::Picture magazine_photo; // the page's finished picture
+        std::optional<viewer::team_brand::TeamBrand> team_brand; // ==== career story ==== the team's logo, posters and photos in this world (team_brand.hpp)
         float photo_brightness=0.f,photo_saturation=0.f,photo_focus=0.f; // ==== career story ==== the photo picker's picture effects (0 = as shot)
         std::optional<viewer::DebugViewer::ReplayLook> scene_look;       // the picture of the scene on show
         // ==== career story ==== the picker's camera (ScenePhotoCustomizer): turned about world up and downwards, and added to the field
@@ -13911,6 +13912,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 *choice==assets::EndMissionOption::HighlightReel?Choice::highlights:Choice::continue_;
                             if(of_photo){
                                 if(story_nis)story_nis->photo_grade=false; // (the picture stays as it was picked)
+                                if(of_page&&answer==Choice::continue_&&team_brand)try{team_brand->save_photo(challenge_bridge->id(),magazine_photo);} // (before the story's scene of the billboard)
+                                    catch(const std::exception& e){std::cout<<"TEAM_BRAND photo not saved: "<<e.what()<<std::endl;}
                                 challenge_bridge->photo_taken(of_page?std::optional(answer):std::nullopt);
                             }else challenge_bridge->end_choice(answer);}
 #endif
@@ -14229,6 +14232,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             assets::SkateTexture texture;texture.name="photo:career";texture.width=fitted.width;texture.height=fitted.height;texture.rgba=std::move(fitted.rgba);
                             viewer.update_ui_texture(*menu->career_photo_slot(),texture);
                             std::cout<<"MAGAZINE photo "<<frame.width<<'x'<<frame.height<<" -> composite "<<picture.width<<'x'<<picture.height<<std::endl;}
+                        magazine_photo=std::move(picture);
                         menu->show_magazine();}}
                 if(menu&&menu->hud_objective_screen()){auto objective_box=mission_host->objective_hud_model();
                     if(menu->photo_index())objective_box={}; // ==== career story ==== the photo picker has the bottom of the screen: no objective box under it
@@ -14241,9 +14245,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(retail_career&&mission_host&&mission_host->retail_career()){ // ==== career story ==== the progression graphs; what they unlocked goes into the save's UNLOCKABLES
                     retail_career->update();
-                    // ==== career story ==== every tier of board sales puts the team's logo and posters in more places
-                    if(menu&&menu->team_screen()&&options.game_big_dir)try{
-                        if(!team_brand)team_brand.emplace(*options.game_big_dir);
+                    // ==== career story ==== every tier of board sales puts the team's logo and posters in more places, a billboard challenge its photo
+                    if(menu&&menu->team_screen()&&options.game_big_dir&&retail_challenges&&retail_challenges->db)try{
+                        if(!team_brand)team_brand.emplace(*retail_challenges->db,*options.game_big_dir,native_profile_dir/"CFOTO_SKATER");
                         if(auto pictures=team_brand->update(retail_career->progression().brand_bits,menu->team_screen()->logo_asset())){
                             const auto records=pictures->size();const auto shown=viewer.set_team_pictures(std::move(*pictures));
                             std::cout<<"TEAM_BRAND "<<records<<" records show, "<<shown<<" pictures of this world"<<std::endl;}
