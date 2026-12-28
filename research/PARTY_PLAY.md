@@ -81,7 +81,7 @@ tried without it).
 | Spot visual indicators (blue arrows) | VisualIndicators natives -> party_play_host.hpp `indicator_add`, drawn by main.cpp with `location_ribbon.hpp` | R (section 8) |
 | Waiting players' ghosts | main.cpp `party_ghosts` (extra actors), DebugViewer `swap_with_extra_actors`; solid / knocked over: party_ghost_body.hpp | R look, P one simulated skater (section 8); R rules, H split simulation (section 12) |
 | Countdown pin (AI.PinAI / UnpinAI) | party_play_host.hpp `pin_player`, main.cpp `control_tick` | R message, I neutral pad |
-| Ready screen | `PartyPlayStartScreen` (pause_submenus.cpp), FE blur (normal floors) behind it | R natives, I A -> hudcomplete, I blur request |
+| Ready screen | `PartyPlayStartScreen` (pause_submenus.cpp), FE blur (normal floors) behind it | R natives, I A -> hudcomplete, R blur (section 11) |
 | Central messages / timer | hud2/hudcentral, hud2/hudtimer (existing hosts) | R movies |
 | 3-2-1-GO | hud2/hudcountdown, `HudCountdownScreen` (hud_countdown.cpp) | R movie / native, I count = whole seconds left |
 | Leaderboard (scores, ranks, letters, turn) | hud2/leaderboardhud, `HudLeaderboardScreen` (hud_leaderboard.cpp), `ChallengeHud::Leaderboard` | R data / natives, I SetState order (section 6) |
@@ -292,8 +292,8 @@ The user's retail Party Play video (Spot Battle, The Ninth Dimension, 2 players)
   screens and unpins on hudcomplete; 1up unpins in perform_run. **I** The port keeps one flag and gives the skater a neutral pad
   while it is set (the capture shows the skater standing through the 3-2-1).
 - **Ready screen overlay.** The capture shows the world blurred and dark behind "Round 1 / Player 2 ready! Press A to
-  begin.": the FE background blur. FE state 32's OnEnter 0x8260FD88 only calls SetScreen(68, 0); **I** who requests the blur for
-  it was not found. The port holds the blur while the screen is open (and not while the pause menu has it). Corrected on
+  begin.": the FE background blur. FE state 32's OnEnter 0x8260FD88 only calls SetScreen(68, 0); The blur is
+  the state's own: byte 4 of its row (0x83026088 + 32 x 24), which the FE manager puts into +461. The port holds the blur while the screen is open (and not while the pause menu has it). Corrected on
   2026-11-15 (section 11): at its NORMAL tint floors (90 / 85 / 81), not the dark floor (30) first used here.
 - **Timer text.** **R** TimerHUD::UpdateTime 0x82663940 -> GetTimeFromFloat 0x82663BC0: ceil(max(t, 0)) whole seconds, hundredths
   always 0; EA::Localizer BuildTimeFormatString 0x8290EB38 prints a field only when it is non-zero or after a printed field; a
@@ -419,7 +419,7 @@ mark the spot once the turn runs.
   black level) and comes back the same way after A. Only the normal floors split the channels; the dark set stays grey at 0.014.
   The port held the dark set; it now holds the normal floors (`hold_pause_blur(false)`): measured x0.124 / 0.111 / 0.101 on its
   own ready screen (spot11 frame 770 v 900), against retail's 0.114 / 0.100 / 0.080 (the video's dark end reads 5-20 % lower;
-  the old dark version measured 0.013). **I** who requests the blur for FE state 32 (as before). The port's FE update is 30 Hz
+  the old dark version measured 0.013). The port's FE update is 30 Hz
   (11 updates to the floor, 0.37 s); the capture's quicker fade is its frame rate.
 - **Timer digits (R).** BuildTimeFormatString 0x8290EB38: a field is max(TimeFormatInfo width, digits) wide and every width is 2
   (ID_COMMON_TIME_FORMAT "hh:mm:ss.ff"): "02" under 10 s (the user), "20", "01:20". rendering_tests checks "02", "09", "20",

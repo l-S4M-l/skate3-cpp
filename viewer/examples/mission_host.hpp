@@ -693,7 +693,7 @@ public:
     assets::HudObjectiveModel objective_hud_model()const{
         assets::HudObjectiveModel model;
         const auto* mission=active_mission();if(!mission)return model;
-        model.visible=!retail_graph_||graph_card_||!graph_rows_.empty();model.activity_title=mission->title;
+        model.visible=!retail_graph_||graph_card_;model.activity_title=mission->title;
         model.skatepark_tutorial=mission->object_dropper; // Mission.IsInSkateParkTutorial 825C0550
         const auto group=card_group();const auto& goals=runtime_->group_objectives(group);
         model.set_ups=runtime_->card_set_ups(group);
@@ -710,10 +710,6 @@ public:
             model.checkbox_rows.push_back(goal.checkbox_row);
             model.fractions.push_back({runtime_->group_fraction(group,place),goal.fraction_total});
         }
-        // ==== career story ==== the retail graph's score HUD (HUD2 DPO and leaderboard components: the 1-Up's leader / run score and
-        // letters, an accumulation target, contest standings) as plain rows of this box until those HUD movies are ported (HOST).
-        for(const auto& row:graph_rows_){
-            model.objectives.push_back(row);model.states.push_back(3);model.checkbox_rows.push_back(false);model.fractions.emplace_back();}
         return model;
     }
     assets::HudDistanceModel distance_hud_model()const{
@@ -828,7 +824,7 @@ public:
         for(const auto& d:catalog_.map_districts)for(const auto& location:d.locations)if(location.id==id&&iequals(location_world(d,location),active_district_)){runtime_.reset();entries_.leave();reset();const auto& s=location.transform;teleport_matrix_=s;std::cout<<"MISSION_MAP location "<<location.id<<" locator="<<location.locator<<" district="<<location_world(d,location)<<'\n';return {s[12],s[13],s[14]};}
         const auto* m=catalog_.find(id);if(freeplay_||!m||!m->start||m->start_district()!=active_district_||(!content_browser_&&!career_available(id)))throw std::runtime_error("Invalid or locked map mission entry");
         runtime_.reset();entries_.leave();initial_=m;reset();const auto& s=m->arrival?*m->arrival:*m->start;teleport_matrix_=s; // "Go there": the challenge's MapStartLocation / Location
-        std::cout<<"MISSION_MAP teleport "<<m->id<<" (HOST locator reset; native travel pending)\n";return {s[12],s[13],s[14]};
+        std::cout<<"MISSION_MAP teleport "<<m->id<<'\n';return {s[12],s[13],s[14]};
     }
     // ==== missions ==== FrontEndState_EndChallengeOptions OptionSelect 825F13F8 Retry: run the challenge again from its
     // authored start (the accept edge in the viewer re-places the player and the leader). The career keeps its progress.
@@ -1207,7 +1203,6 @@ public:
     void set_retail_graph(bool on){retail_graph_=on;}
     // A ChallengeBridge drives this host's challenges (set once, by the bridge): an Own the Lot then starts its activities.
     void set_graph_flow(bool on){graph_flow_=on;}
-    void set_graph_rows(std::vector<std::string> rows){graph_rows_=std::move(rows);}
     void set_card_group(std::size_t group){card_group_=group;}
     std::size_t card_group()const{return card_group_.value_or(kill_it_replay_?1:0);}
     bool retail_graph()const{return retail_graph_;}
@@ -1320,7 +1315,6 @@ private:
     GraphFeed graph_feed_;
     std::optional<RetailCareer> retail_career_;
     bool graph_flow_{};
-    std::vector<std::string> graph_rows_;
     std::uint64_t dropper_filter_=0;std::optional<bool> dropper_enabled_;bool dropper_ui_=true,dropper_cursor_=true; // ==== career story ==== (present_event)
     std::function<void()> accept_hook_;std::uint64_t accept_hook_seen_{};
     std::uint64_t presented_wins_{};
@@ -1375,6 +1369,5 @@ public:
         return "MISSION: "+definition().title+" | objectives "+std::to_string(runtime_->group_completed(group,false,false))+"/"+std::to_string(runtime_->group_objectives(group).size())
             +(blocked?" | missing gameplay APIs "+std::to_string(blocked)+" ("+first+")":"")+(error_.empty()?"":" | "+error_);
     }
-    void draw(render::DebugDraw&)const{} // Original world-ribbon renderer not ported; no substitute marker art.
 };
 }

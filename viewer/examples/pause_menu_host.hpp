@@ -1490,7 +1490,7 @@ public:
             // The world behind it is the FE background blur at its normal floors (tint 90 / 85 / 81, FeBlur sub_825C08B0, the tint in
             // both blur passes: x0.125 / 0.111 / 0.101). The retail capture (60 fps, research/PARTY_PLAY.md 11) fades down in equal
             // steps on every channel (tint 240, 195, 165, 135, 105: 15 per FE update) and then splits R > G > B at x0.114 / 0.100 / 0.080,
-            // which only the normal floors do (the dark flag's 30 / 30 / 30 is x0.014, grey). INFERRED: who requests it for FE state 32.
+            // which only the normal floors do (the dark flag's 30 / 30 / 30 is x0.014, grey). FE state 32 asks for it itself (byte 4 of its row).
             if(party_start_->is_open()){if(!pause_fe->active())pause_fe->hold_pause_blur(false);party_blur_=true;}
             else if(std::exchange(party_blur_,false)&&!pause_fe->active())pause_fe->release_pause_blur();
         }

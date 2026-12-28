@@ -14445,10 +14445,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!timer)cd->hide();
                     cd->follow(timer,timer?challenge_bridge->countdown_seconds():std::nullopt);}
                 // ==== career story ==== the Leaderboard HUD (HUD2 component 10): the game's hud2/leaderboardhud movie shows the
-                // standings the graph keeps (contests, races, 1-Ups) instead of text rows in the objective box
+                // standings the graph keeps (contests, races, 1-Ups)
                 if(menu)if(auto* standings=menu->contest_leaderboard_screen()){
                     std::optional<assets::LeaderboardHudModel> model;
-                    if(challenge_bridge){challenge_bridge->leaderboard_movie=true;if(const auto* team=menu->team_screen()){challenge_bridge->local_player_name=team->player_name;challenge_bridge->team_name=team->team_name();}
+                    if(challenge_bridge){if(const auto* team=menu->team_screen()){challenge_bridge->local_player_name=team->player_name;challenge_bridge->team_name=team->team_name();}
                         if(challenge_bridge->running())model=challenge_bridge->leaderboard_model();}
                     if(model){
                         const auto words=[&](const std::string& key){
@@ -14466,7 +14466,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ... and the DPO HUD (HUD2 component 15: demos, best-line contests, 1-Ups) on the game's hud2/dpo movie
                 if(menu)if(auto* dpo=menu->contest_dpo_screen()){
                     std::optional<assets::DpoHudModel> model;
-                    if(challenge_bridge){challenge_bridge->dpo_movie=true;if(challenge_bridge->running())model=challenge_bridge->dpo_model();}
+                    if(challenge_bridge&&challenge_bridge->running())model=challenge_bridge->dpo_model();
                     dpo->set(std::move(model));}
 #endif
                 if(const auto left=mission_host->follow_remaining();left&&!timer_logged){timer_logged=true;std::cout<<"MISSION_TIMER countdown started at presented frame "<<viewer.presented_frames()<<" (hud2/hudtimer "<<(menu&&menu->hud_timer_screen()?menu->hud_timer_screen()->describe():std::string("not loaded"))<<")"<<'\n';}
@@ -16607,9 +16607,6 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             reset_since_snapshot=false;
 
             auto& draw = viewer.draw();
-#if defined(SKATE3_HAS_MISSIONS)
-            if(mission_host&&!menu_open)mission_host->draw(draw);
-#endif
             const auto volumes=lab.volumes();const auto bindings=lab.volume_bodies();
             // ==== cheat codes ==== outside free skate the toggles go off (0x8278E270 / 0x826BDB50); mcfly: the board without its
             // trucks and wheels (0x8278E270); the wipeout clock for the mini skater's hips (GetTimeInState while IsWipingOut)

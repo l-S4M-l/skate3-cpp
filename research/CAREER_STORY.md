@@ -394,9 +394,8 @@ All RECOVERED from TU3 (addresses beside each rule in the code and in the trace 
 * The player's answers the contest needs: `Trick.GetNumTrickType(0, type)` from the trick groups of the sequence's tricks
   (by name; fallback a grind / any air), `Trick.GetCompletedAirHeight(0)` from the scoring telemetry,
   `Trick.GetCompletedAirHorizontalDistance(0)` from take-off to landing (HOST measure).
-* Score HUD: the DPO HUD (title + one or two numbers) and the leaderboard HUD (value + rank per skater) of the graphs are
-  shown as extra rows of the objective box until their HUD movies are ported (HOST): the 1-Up's leader / run score and
-  letters, an Own the Lot target, contest standings. Central messages with `{0}` / `{1:points}` placeholders are filled from
+* Score HUD: the DPO HUD (title + one or two numbers: the 1-Up's leader / run score, an Own the Lot target) and the leaderboard HUD (value + rank
+  per skater, a 1-Up's letters) of the graphs have the game's own movies (hud2/dpo, hud2/leaderboardhud). Central messages with `{0}` / `{1:points}` placeholders are filled from
   the graph's arguments. Objectives with `DisplayInHUD` false have no row.
 * Seen in the game (hidden runs `oneup1`, `contest2`): a pro 1-Up through two rounds; a street contest's first round.
 

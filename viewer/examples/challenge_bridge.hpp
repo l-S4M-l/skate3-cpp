@@ -1498,7 +1498,6 @@ private:
             if (const auto dash = mission->title.find(" - "); dash != std::string::npos && dash > 0 && id == 1) return mission->title.substr(0, dash);
         return "Skater " + std::to_string(id + 1);
     }
-    // The score rows of the objective box: the DPO HUD's title and numbers, then the leaderboard HUD by rank.
 public:
     // The results tables for the standings screen (hudComponents/endchallengeoptions): the round's results first when the
     // graph filled them last, then the final standings (TU3: the screen opens on the active block, Next shows the other).
@@ -1571,18 +1570,15 @@ public:
         return tables;
     }
     // The Leaderboard HUD's data (HUD2 component 10) for the game's hud2/leaderboardhud movie; nullopt while it is not shown.
-    // `leaderboard_movie`: the game shows that movie, so graph_rows leaves the standings out of the objective box.
     // A 1-Up (the graph `1up`): its result is the throw-down screen (Mission.GetEndMissionThrowDownType 1).
     bool throwdown() const { return activity_ && activity_->graph.name == "1up"; }
-    // The DPO HUD's data (HUD2 component 15) for the game's hud2/dpo movie; `dpo_movie`: the game shows it (no text rows).
-    bool dpo_movie = false;
+    // The DPO HUD's data (HUD2 component 15) for the game's hud2/dpo movie.
     std::optional<assets::DpoHudModel> dpo_model() const {
         if (!component_visible(kDpoHud) || dpo_ == assets::DpoHudModel{}) return std::nullopt;
         auto model = dpo_;
         model.units = host_.units();
         return model;
     }
-    bool leaderboard_movie = false;
     std::string local_player_name; // the profile name (TU3 PlayersBackEnd name of the local player); empty: "Player"
     // ==== career story ==== team challenges: the save's team name (Progression.GetTeamName), the teammates' names in roster
     // order (TeamData member records), and the game's string table for Localize.ConvertText (key -> text, UTF-8)
@@ -1625,6 +1621,7 @@ public:
         return model;
     }
 private:
+    // The score boxes in words, for the trace: the DPO HUD's title and numbers, then the leaderboard HUD by rank.
     std::vector<std::string> graph_rows() const {
         std::vector<std::string> rows;
         const auto number = [](float value) {
@@ -1634,7 +1631,7 @@ private:
             std::snprintf(text, sizeof text, "%.2f", value);
             return std::string(text);
         };
-        if (const auto boxes = dpo_movie ? std::nullopt : dpo_model())
+        if (const auto boxes = dpo_model())
             for (std::size_t i = 0; i < (boxes->two ? 2u : 1u); ++i) {
                 const auto& box = boxes->boxes[i];
                 const auto part = [&](float value) { return number(box.format == 2 ? std::floor(value) : value); }; // (a time: whole seconds)
@@ -1645,7 +1642,7 @@ private:
                     if (!value.empty()) rows.push_back(value);
                 }
             }
-        if (const auto board = leaderboard_movie ? std::nullopt : leaderboard_model()) {
+        if (const auto board = leaderboard_model()) {
             if (board->teams)
                 for (const auto& team : board->team) rows.push_back(std::to_string(team.rank) + " " + team.name + (team.highlight ? " *" : "") + ": " + number(team.number));
             auto order = board->rows;
@@ -2458,16 +2455,13 @@ private:
         }
         // (a clock whose timer is over stands at 00 until the graph puts it away: GetTime 82D57DE0 gives -1)
         host_.set_graph_timer(hud_timer_ && component_visible(kTimerHud) ? std::optional(seconds_of(hud_timer_).value_or(0.f)) : std::nullopt);
-        {
-            auto rows = graph_rows();
-            if (trace_ && rows != shown_rows_) {
+        if (trace_)
+            if (auto rows = graph_rows(); rows != shown_rows_) {
                 std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] score rows:";
                 for (const auto& row : rows) std::cout << " [" << row << ']';
                 std::cout << std::endl;
-                shown_rows_ = rows;
+                shown_rows_ = std::move(rows);
             }
-            host_.set_graph_rows(std::move(rows));
-        }
         host_.set_graph_distance_meter(component_visible(kDistanceMeter));
         host_.set_graph_card(component_visible(kObjectiveHud));
         if (finished_) {

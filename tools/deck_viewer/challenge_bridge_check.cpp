@@ -939,7 +939,6 @@ int main(int argc, char** argv) try {
             if (!m) { carded = false; continue; }
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
-            bridge.dpo_movie = bridge.leaderboard_movie = true; // as in the game: the score boxes are movies of their own
             host.restart(m->id);
             std::string up_in;
             int in_state = 0;
@@ -1347,7 +1346,6 @@ int main(int argc, char** argv) try {
             const auto at_goal = std::find_if(m->volumes.begin(), m->volumes.end(), [](const auto& volume) { return volume.name == "hom_dwtn_06_volume_1"; });
             viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
             viewer::host::ChallengeBridge bridge(db, catalog, host, false);
-            bridge.dpo_movie = true;
             viewer::host::GameplayTelemetry falling;
             const auto step = [&](int count) {
                 for (; count > 0; --count) {
