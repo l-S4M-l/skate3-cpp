@@ -78,6 +78,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "challenge_ai_lines.hpp" // ==== missions ==== follow-the-leader lines
 #include "nis_speech.hpp"         // ==== cutscenes ==== the scenes' speech (nis.big)
 #include "magazine_cover.hpp"     // ==== career story ==== the magazine / billboard picture of a cover photo challenge
+#include "team_brand.hpp"         // ==== career story ==== the team's logo and posters around the city
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
 #include "challenge_reactions.hpp" // ==== career story ==== what the original's code has them say by itself
 #include "indicator_spline.hpp"
@@ -3891,6 +3892,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // data, and the frame captured without UI for its picture
         std::optional<viewer::magazine::Cover> magazine_cover;
         const auto magazine_shot=std::make_shared<std::optional<render::Capture>>();
+        std::optional<viewer::team_brand::TeamBrand> team_brand; // ==== career story ==== the team's logo and posters in this world (team_brand.hpp)
         float photo_brightness=0.f,photo_saturation=0.f,photo_focus=0.f; // ==== career story ==== the photo picker's picture effects (0 = as shot)
         std::optional<viewer::DebugViewer::ReplayLook> scene_look;       // the picture of the scene on show
         // ==== career story ==== the picker's camera (ScenePhotoCustomizer): turned about world up and downwards, and added to the field
@@ -14266,6 +14268,13 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
 #if defined(SKATE3_HAS_CHALLENGE)
                 if(retail_career&&mission_host&&mission_host->retail_career()){ // ==== career story ==== the progression graphs; what they unlocked goes into the save's UNLOCKABLES
                     retail_career->update();
+                    // ==== career story ==== every tier of board sales puts the team's logo and posters in more places
+                    if(menu&&menu->team_screen()&&options.game_big_dir)try{
+                        if(!team_brand)team_brand.emplace(*options.game_big_dir);
+                        if(auto pictures=team_brand->update(retail_career->progression().brand_bits,menu->team_screen()->logo_asset())){
+                            const auto records=pictures->size();const auto shown=viewer.set_team_pictures(std::move(*pictures));
+                            std::cout<<"TEAM_BRAND "<<records<<" records show, "<<shown<<" pictures of this world"<<std::endl;}
+                    }catch(const std::exception& e){std::cout<<"TEAM_BRAND not shown: "<<e.what()<<std::endl;}
                     // ==== career story ==== a popup a progression graph waits on, on the game's own popup (popup/sk8popup): yes / no
                     // (Popup.ShowYesNoPopup: No is the default selection), or the note after a Skate School lesson (Notifications101.Show101)
                     if(menu)if(const auto popup=retail_career->take_popup()){

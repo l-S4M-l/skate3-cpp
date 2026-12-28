@@ -124,6 +124,15 @@ int main(int argc, char** argv) {
             SkateLoadOptions o; o.render_only_collision = true;
             ref = load_skate_map(objects / (asset + ".skate"), o);
         } catch (const std::exception& e) { report.bad("reference load", asset, e.what()); continue; }
+        // a picture of the player's team stands in a slot of its own, after the others: the converted maps know only the texture it starts with
+        for (const auto& s : pm.map.team_surfaces) {
+            const auto start = static_cast<std::uint32_t>(std::find_if(pm.map.textures.begin(), pm.map.textures.end(), [&](const auto& t) { return t.name == s.start; }) - pm.map.textures.begin() + 1);
+            for (auto& material : pm.map.materials) {
+                for (auto& t : material.textures) if (t == s.texture) t = start;
+                if (material.retail) for (auto& b : material.retail->bindings) if (b.texture == s.texture) b.texture = start;
+            }
+        }
+        pm.map.textures.resize(pm.map.textures.size() - pm.map.team_surfaces.size());
         ++loaded;
         for (const auto& n : pm.notes) ++note_kinds[n.substr(0, n.find(':'))];
         const SkateMap& m = pm.map;

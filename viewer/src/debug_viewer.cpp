@@ -912,6 +912,26 @@ struct DebugViewer::Impl {
         else if (const BodyTransform* b2 = follow_id ? body(*follow_id) : nullptr) f = {b2->position[0], b2->position[1], b2->position[2]};
         return f;
     }
+    // A streamed copy came in or went: the map's texture, and the team's surfaces that show it for now.
+    void show_streamed(const assets::WorldTextureStream::Change& c) {
+        if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
+        for (const auto& s : team_surfaces)
+            if (s.start == c.key && !team_pictures.contains(s.brand)) renderer->stream_map_texture(s.texture, c.high);
+    }
+    std::size_t show_team_pictures() {
+        if (!renderer || team_surfaces.empty()) return 0;
+        std::unordered_map<std::string_view, std::shared_ptr<const assets::GpuTexture>> streamed;
+        const auto current = world_textures ? world_textures->current() : std::vector<assets::WorldTextureStream::Change>{};
+        for (const auto& c : current) streamed.emplace(c.key, c.high);
+        std::size_t shown = 0;
+        for (const auto& s : team_surfaces) {
+            const auto picture = team_pictures.find(s.brand);
+            const auto copy = streamed.find(s.start);
+            renderer->stream_map_texture(s.texture, picture != team_pictures.end() ? picture->second : copy != streamed.end() ? copy->second : nullptr);
+            shown += picture != team_pictures.end();
+        }
+        return shown;
+    }
     void stream_world_textures() {
         if (!world_textures || world_texture_ids.empty()) return;
         const std::array<float, 3> f = stream_focus_point();
@@ -931,7 +951,7 @@ struct DebugViewer::Impl {
         std::size_t in = 0, out = 0;
         for (const auto& c : changes) {
             (c.high ? in : out) += 1;
-            if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
+            show_streamed(c);
         }
         if (jump) renderer->flush_streamed_textures();
         const auto st = world_textures->stats();
@@ -963,6 +983,8 @@ struct DebugViewer::Impl {
     // ==== world streaming ==== (research/WORLD_STREAMING_TEXTURES.md)
     std::unique_ptr<assets::WorldTextureStream> world_textures;
     std::unordered_map<std::string, std::uint32_t> world_texture_ids; // streamed key -> one-based map texture id
+    std::vector<assets::SkateMap::TeamSurface> team_surfaces;         // the loaded map's
+    std::unordered_map<std::uint64_t, std::shared_ptr<const assets::GpuTexture>> team_pictures; // set_team_pictures
     std::optional<assets::WorldSky> native_sky; // the world row's sky read from the game data (native districts)
     std::string district_cache_identity; // the loaded district's source (stream archive / package: path, size, time) for the load caches
     std::optional<std::array<float, 3>> stream_focus_override;
@@ -1326,11 +1348,9 @@ struct DebugViewer::Impl {
         std::vector<assets::SkateTexture> textures = live_map->textures;
         textures.insert(textures.end(), std::make_move_iterator(merged.textures.begin()), std::make_move_iterator(merged.textures.end()));
         renderer->upload_visual_map(data, textures);
-        if (world_textures) { // ==== world streaming ==== the re-upload dropped the swapped-in copies: give them back
-            for (const auto& c : world_textures->current())
-                if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
-            renderer->flush_streamed_textures();
-        }
+        if (world_textures) for (const auto& c : world_textures->current()) show_streamed(c); // ==== world streaming ==== the re-upload dropped the swapped-in copies: give them back
+        show_team_pictures();
+        renderer->flush_streamed_textures();
         for (auto& v : next.vertices) v.material += static_cast<std::uint32_t>(live_map->materials.size());
         if (next_rigid) {
             board_vertex_count = next_rigid->vertices.size();
@@ -2028,11 +2048,13 @@ struct DebugViewer::Impl {
                 auto& model = *loaded[i];
                 std::vector<std::uint32_t> remap(model.textures.size() + 1, 0);
                 for (std::size_t t = 0; t < model.textures.size(); ++t) {
-                    const auto key = content(model.textures[t]);
+                    const auto team = std::find_if(model.team_surfaces.begin(), model.team_surfaces.end(), [&](const auto& s) { return s.texture == t + 1; });
+                    const auto key = content(model.textures[t]) ^ (team != model.team_surfaces.end() ? team->brand : 0); // the team's pictures stay slots of their own
                     if (const auto found = by_content.find(key); found != by_content.end()) { remap[t + 1] = found->second; ++shared; continue; }
                     skate->textures.push_back(std::move(model.textures[t]));
                     remap[t + 1] = static_cast<std::uint32_t>(skate->textures.size());
                     by_content.emplace(key, remap[t + 1]);
+                    if (team != model.team_surfaces.end()) skate->team_surfaces.push_back({remap[t + 1], team->brand, team->start});
                 }
                 park_material_bases[options.park_palette[i].arena] = static_cast<std::uint32_t>(skate->materials.size());
                 for (auto material : model.materials) {
@@ -2204,6 +2226,7 @@ struct DebugViewer::Impl {
             if (skate && world_textures) // map texture ids are one-based in upload order: the map's own textures come first
                 for (std::size_t i = 0; i < skate->textures.size(); ++i)
                     if (world_textures->known(skate->textures[i].name)) world_texture_ids.emplace(skate->textures[i].name, static_cast<std::uint32_t>(i + 1));
+            team_surfaces = skate ? skate->team_surfaces : std::vector<assets::SkateMap::TeamSurface>{};
             const std::array<float, 3> map_spawn = skate ? skate->spawn : std::array<float, 3>{};
             if(skate)textures=std::move(skate->textures);
             if(skater)textures.insert(textures.end(),std::make_move_iterator(skater->textures.begin()),std::make_move_iterator(skater->textures.end()));
@@ -2223,8 +2246,7 @@ struct DebugViewer::Impl {
                 const auto at = options.stream_focus ? *options.stream_focus : options.camera ? std::array<float, 3>{(*options.camera)[0], (*options.camera)[1], (*options.camera)[2]} : map_spawn;
                 world_textures->set_focus(at[0], at[2]);
                 const auto changes = world_textures->load_focus_blocking(std::chrono::milliseconds(5000));
-                for (const auto& c : changes)
-                    if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
+                for (const auto& c : changes) show_streamed(c);
                 renderer->flush_streamed_textures();
                 stream_last_focus = std::array<float, 2>{at[0], at[2]};
                 const auto st = world_textures->stats();
@@ -3424,6 +3446,11 @@ void DebugViewer::follow(std::optional<std::uint32_t> id) {
     if (id) impl_->last_follow_id = id;
 }
 void DebugViewer::set_stream_focus(std::optional<std::array<float, 3>> focus) { impl_->stream_focus_override = focus; }
+std::size_t DebugViewer::set_team_pictures(std::unordered_map<std::uint64_t, std::shared_ptr<const assets::GpuTexture>> pictures) {
+    impl_->join_render();
+    impl_->team_pictures = std::move(pictures);
+    return impl_->show_team_pictures();
+}
 void DebugViewer::set_replay_stream_focus(std::optional<std::array<Vec3, 2>> points) { impl_->replay_stream_focus = points; }
 void DebugViewer::set_gameplay_camera(const render::FreeFlyCamera& camera) {
     impl_->gameplay_camera = camera; impl_->host_gameplay_camera = true; impl_->gameplay_camera_previous.reset();

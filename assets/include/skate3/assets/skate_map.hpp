@@ -181,6 +181,14 @@ struct SkateMap {
     // HOST (not a wire field): read from the retail world stream with every vertex's RX2 frame already applied
     // (world_district.hpp load_district); the .s3frames sidecar made for the converted package does not apply to it.
     bool frames_applied = false;
+    // HOST (not a wire field): the pictures of the player's team in the world (research/CAREER_STORY.md 75). Each has a texture of its
+    // own, a copy of the one its material names, so the host can show the team's logo or a poster there.
+    struct TeamSurface {
+        std::uint32_t texture{}; // one-based
+        std::uint64_t brand{};   // the challenge_team_brand record
+        std::string start;       // the material's own texture
+    };
+    std::vector<TeamSurface> team_surfaces;
 };
 
 struct SkateLoadOptions {
@@ -196,6 +204,9 @@ struct SkateLoadOptions {
 // (zstd and storage transforms) is rejected explicitly.
 SkateMap parse_skate_map(std::span<const std::uint8_t> bytes, const SkateLoadOptions& = {});
 SkateMap load_skate_map(const std::filesystem::path&, const SkateLoadOptions& = {});
+// A material that shows a picture of the player's team: every use of the texture `start` (one-based, 0 = none) gets a team surface
+// instead, one per record and start (827CA188 replaces the texture in every parameter that holds it).
+void use_team_surface(SkateMap& map, SkateMaterial& material, std::uint64_t brand, std::uint32_t start);
 
 // HOST (skate.Park editor): appends a render-only object map (tools/park/convert_park_objects.py) to `map`, rotated by `yaw`
 // radians about +Y and moved to `position`: its textures, materials, vertices, indices and collision triangles, with the

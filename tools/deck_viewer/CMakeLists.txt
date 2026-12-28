@@ -90,6 +90,13 @@ add_executable(skate3_magazine_cover_tests magazine_cover_tests.cpp)
 target_link_libraries(skate3_magazine_cover_tests PRIVATE skate3_assets)
 target_compile_definitions(skate3_magazine_cover_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 add_test(NAME magazine_cover COMMAND skate3_magazine_cover_tests)
+# ==== career story ==== the player's team in the world: a district's surfaces and their pictures, on the game's data
+add_executable(skate3_team_brand_tests team_brand_tests.cpp)
+target_link_libraries(skate3_team_brand_tests PRIVATE skate3_assets)
+target_compile_definitions(skate3_team_brand_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(SKATE3_GAME_DATA_DIR)
+  add_test(NAME team_brand COMMAND skate3_team_brand_tests "${SKATE3_GAME_DATA_DIR}")
+endif()
 # The kinematic skater's feet-on-board step (npc_feet.hpp).
 add_executable(skate3_npc_feet_tests npc_feet_tests.cpp)
 target_link_libraries(skate3_npc_feet_tests PRIVATE skate3_anim_host)

@@ -370,7 +370,7 @@ catalogue could be lost (first point; also in DIY Skate Park, which is in the ma
   `AnywherePhoto.HasUserPlacedPhotographer` / `GetDistanceToPhotographer`, the
   bumper inputs, and photographer placement (not ported). The reward unlocks,
   brand tiers, billboard celebration screen and teammate unlock are not
-  ported.
+  ported. (Those four are since then: CAREER_STORY.md.)
 
 ### 12.1 Killed It stamp; why nothing follows the first TSM photo (2026-11-12)
 

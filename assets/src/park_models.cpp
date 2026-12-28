@@ -825,6 +825,7 @@ ParkModel ParkModelLibrary::load(std::uint64_t arena_id, const ParkModelOptions&
     map.version = 14;
     map.name = asset;
     map.environment.assign(std::begin(kEnvironment), std::end(kEnvironment));
+    const auto brands = team_brands(bytes, arena);
     for (auto& md : meshes) {
         if (md.faces.empty()) continue;
         const auto material_id = static_cast<std::uint32_t>(map.materials.size() + 1);
@@ -870,6 +871,11 @@ ParkModel ParkModelLibrary::load(std::uint64_t arena_id, const ParkModelOptions&
             m.retail_definition = retail_bytes(r);
             m.retail = std::move(r);
         }
+        if (const auto b = g ? brands.find(g->name_guid) : brands.end(); b != brands.end())
+            if (const auto start = texture_ids.find(hex_id(b->second[1])); start != texture_ids.end()) {
+                use_team_surface(map, m, b->second[0], start->second);
+                if (model.textures.size() < map.textures.size()) model.textures.push_back(ParkTextureInfo(model.textures[start->second - 1]));
+            }
         map.materials.push_back(std::move(m));
         const auto base = static_cast<std::uint32_t>(map.geometry.vertices.size());
         for (auto& v : md.vertices) { v.material = material_id; map.geometry.vertices.push_back(v); }

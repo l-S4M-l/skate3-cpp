@@ -2385,8 +2385,7 @@ with a career that never was), `--rewards` (every challenge's payments against i
 * Progression natives: UnlockTier, UnlockTeammate, MilestoneEarned, Show101, ShowYesNoPopup, AllowDiscovery, career photos and now
   Attrib.RefSpec / TeleportLocalToWorld act. Without effect: Achievement.GrantAchievement (Xbox LIVE), SkateFeed.SendMessage (the
   online feed), Progression.HideScreen / UnhideScreen (0x82838628: the fader held black around the billboard cutscenes),
-  Discovery.SetDiscoveryStatus (only dwgh_starting_stategraph, which nothing starts). The brand tiers are kept and saved; the
-  world's billboards by tier are not drawn.
+  Discovery.SetDiscoveryStatus (only dwgh_starting_stategraph, which nothing starts). The brand tiers: section 75.
 
 ## 61. The scenes of a first sign-up (2026-12-24): the Own the Lot ambassador, the contest series, every lot's own
 
@@ -2785,3 +2784,31 @@ field 29302E3C6B9C3A87) into `_global.districtzone` and has `hud2/hudcentral` sh
 Port: `audio_region_data.hpp` builds the layer's tiles from the district's world stream beside the sounds' layers (`places`), `HudCentralScreen::show_place`, main.cpp next to the
 round minimap; log line `PLACE <name>`. Tests: ctest `place_names`, `crossbar_tests.cpp`. The DLC worlds' own names are not read (their streams are inside the packs), Party Play
 shows none.
+
+## 75. Your team around the city (2026-12-28, story audit)
+
+With the board sales the team's logo and its posters come up on walls, signs, shop fronts, flags and billboards. The port kept and saved the tiers and drew none of it.
+
+RECOVERED. A model of the world may hold an object of type 0x00EB0028: {count, 16, 0, 0}, then {model, material, texture, `challenge_team_brand` record} as four u64
+each (RegArena 827C9A30). TeamBrandPresentation gives every texture parameter of that material which holds that texture the record's picture (827CA188), while the record
+is always visible (Bool F256F51F547BECD6) or its bit (4632B6D0D476D3AB) is set in the profile's 512 (827C9BE8). If not, or when there is no such picture, the surface keeps
+its material's own texture: mostly `2C70170A00060009`, 16 x 16 and transparent; 221 begin with a real advertisement or poster.
+
+| Type (5F64C810E0CBABD3) | Picture |
+|---|---|
+| 1 | the team's logo: text C25F26D48CEABD7C of its `challenge_team_logos` record (both `current` and `current_park` are the profile's), `createacharacter.big` `texture/<id>.rx2`, 256 x 128 with alpha |
+| 8 | the team's poster, tall or wide (93E37058C47BFF0F): `skater_photo` / `photo_effects` records `teambrand_poster_tall` / `_wide` (827CB598): a finished picture from fedynamic.big with the logo laid on it; nobody is photographed |
+| 4 | the photo of a member of the team (03892E2C3BDAEA39): TeamData slot 2 x member, `team_banner` |
+| 2 | the player's own picture of a billboard challenge (photo_anyw_01 / 11 / 21 / 31 / 41) |
+| 16 | a challenge's own picture (street_indu_03, street_dwtn_03, vert_indu_03): in none of the game's archives, so these walls never change |
+
+Bits: 204 to 223 = level 1 to 20, one bit for the level's logos and both posters; 100 to 104 the billboards; 400 the player's photo (always visible), 401 to 404 the team
+mates'; 203 the logo in the skate parks (always visible). The story gives 25 tiers; level 10 is never given (UNLOCK_ACCOUNTING.md).
+
+Where: University 897 surfaces (90 records of the stream), Downtown 1,500 (98), Industrial 660 (65), and six pieces of the skate parks (`an_BrandedPoleFlag`,
+`ao_BrandedMediatower`, `ba_BrandedBillboardWide`, `ar_BrandedTent_SVM`, `bf_BrandedBillBoardWallMount`, `bg_BillBoardStand`): the logo as the decal of a black banner.
+
+Port: `assets::team_brands` reads the objects, `use_team_surface` gives each record and start texture a slot of its own in the map (`SkateMap::team_surfaces`),
+`DebugViewer::set_team_pictures` puts pictures into the slots without a world load, `tools/deck_viewer/team_brand.hpp` says which. Log line `TEAM_BRAND`; ctest `team_brand`
+(the disc's counts, the parks' pieces, the tiers, the posters). HOST: a team without a logo shows the class's default (checkerboard and bones). NOT YET: types 2 and 4; in
+Party Play, which has no career here, the walls keep their own pictures.

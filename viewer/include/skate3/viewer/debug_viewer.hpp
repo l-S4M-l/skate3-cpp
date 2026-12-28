@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Embeddable diagnostic viewer for physics / gameplay testing.
@@ -269,6 +270,9 @@ public:
     // ==== world streaming ==== the stream focus (TU3: the local skater; the scene camera in scene-controlled cases). nullopt (the
     // default): the skater body (options.skater_body_id), else the followed body, else the camera.
     void set_stream_focus(std::optional<std::array<float, 3>>);
+    // ==== career story ==== the pictures of the player's team in the world (SkateMap::team_surfaces), by their challenge_team_brand
+    // record; a surface whose record is not in it shows its material's own texture. Returns how many show a team picture.
+    std::size_t set_team_pictures(std::unordered_map<std::uint64_t, std::shared_ptr<const assets::GpuTexture>>);
     // Replay-only presentation focus: camera and recorded skater, in world space. Empty restores gameplay streaming.
     void set_replay_stream_focus(std::optional<std::array<Vec3, 2>>);
     void set_gameplay_camera(const render::FreeFlyCamera&);

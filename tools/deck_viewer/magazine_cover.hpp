@@ -51,6 +51,26 @@ struct Cover {
 
 inline constexpr std::uint64_t kLayersField = 0x0D381BFD790DB130ull; // photo_effects: the PhotoEffectLayer array
 
+inline std::vector<Layer> read_layers(const assets::AttribDatabase& db, const assets::AttribCollection& record) {
+    std::vector<Layer> layers;
+    if (const auto field = db.resolve_field(record, kLayersField); field && field->value && field->value->array)
+        for (const auto& item : field->value->array->items) {
+            if (item.size() < 56) continue;
+            const auto word = [&](std::size_t at) { return std::uint32_t(item[at]) << 24 | std::uint32_t(item[at + 1]) << 16 | std::uint32_t(item[at + 2]) << 8 | std::uint32_t(item[at + 3]); };
+            const auto real = [&](std::size_t at) { const std::uint32_t bits = word(at); float value; std::memcpy(&value, &bits, 4); return value; };
+            Layer layer;
+            layer.type = static_cast<int>(word(0));
+            layer.word1 = word(4); layer.word2 = word(8);
+            layer.shadow = item[12] != 0;
+            layer.x = real(16); layer.y = real(20); layer.w = real(24); layer.h = real(28);
+            layer.colour = {real(32), real(36), real(40), real(44)};
+            if (const auto pointer = word(48)) layer.text = field->value->heap_string(pointer);
+            layer.rotation = real(52);
+            layers.push_back(std::move(layer));
+        }
+    return layers;
+}
+
 // The cover a photo_effects record makes, or nothing when it is not below `magazine` or `billboard` (then the picker's
 // confirm is the plain continue, sub_826181C8).
 inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::uint64_t record, bool widescreen) {
@@ -68,21 +88,7 @@ inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::ui
     cover.page = 0; // sub_8264ECE8 falls through to 0
     for (const auto& [name, page] : kClasses)
         if (below(name)) { cover.page = page >= 3 && widescreen ? page + 1 : page; cover.family = std::string(name); break; }
-    if (const auto field = db.resolve_field(*collection, kLayersField); field && field->value && field->value->array)
-        for (const auto& item : field->value->array->items) {
-            if (item.size() < 56) continue;
-            const auto word = [&](std::size_t at) { return std::uint32_t(item[at]) << 24 | std::uint32_t(item[at + 1]) << 16 | std::uint32_t(item[at + 2]) << 8 | std::uint32_t(item[at + 3]); };
-            const auto real = [&](std::size_t at) { const std::uint32_t bits = word(at); float value; std::memcpy(&value, &bits, 4); return value; };
-            Layer layer;
-            layer.type = static_cast<int>(word(0));
-            layer.word1 = word(4); layer.word2 = word(8);
-            layer.shadow = item[12] != 0;
-            layer.x = real(16); layer.y = real(20); layer.w = real(24); layer.h = real(28);
-            layer.colour = {real(32), real(36), real(40), real(44)};
-            if (const auto pointer = word(48)) layer.text = field->value->heap_string(pointer);
-            layer.rotation = real(52);
-            cover.layers.push_back(std::move(layer));
-        }
+    cover.layers = read_layers(db, *collection);
     return cover;
 }
 inline std::optional<Cover> read_cover(const assets::AttribDatabase& db, std::string_view record, bool widescreen) { return read_cover(db, assets::attrib_hash64(record), widescreen); }
