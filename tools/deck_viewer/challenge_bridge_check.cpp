@@ -1147,15 +1147,24 @@ int main(int argc, char** argv) try {
             (void)bridge.take_speech_requests();
             bridge.skater_speech_character = [](int skater) { return skater == 1 ? 7 : skater == 2 ? 100 : 0x27; }; // a pro, the first teammate, somebody without a voice
             bridge.teammate_is_male = [](int) { return false; };
+            using Said = std::pair<int, int>; // who, which line (the first teammate's own one)
             const auto who = [&](const std::vector<int>& cast) {
                 bridge.say_in_scene(39, 910, cast);
                 const auto asked = bridge.take_speech_requests();
-                return asked.empty() ? -1 : asked.front().scene ? asked.front().character : -2;
+                return asked.empty() ? Said{-1, 0} : asked.front().scene ? Said{asked.front().character, asked.front().id} : Said{-2, 0};
             };
             const auto intro = bridge.scene_line(0, 7257), other = bridge.scene_line(0, 7253);
-            const std::array<int, 3> cast{who({2, 1}), who({1, 0, 2}), who({1, 0, 3})};
-            if (intro == wanted[0] && other == wanted[1] && cast == std::array{7, 94, -1}) continue;
-            std::cout << "VOICES " << challenge << ": introduction " << intro.first << '/' << intro.second << ", another line " << other.first << '/' << other.second << ", in a scene " << cast[0] << ' ' << cast[1] << ' ' << cast[2] << '\n';
+            const bool cast = who({2, 1}) == Said{7, 910} && who({1, 0, 2}) == Said{94, 912} && who({1, 0, 3}) == Said{-1, 0} && who({}) == Said{-1, 0};
+            std::map<Said, int> taunts; // at the start of a round, by the two of them who can speak
+            bridge.seed(7);
+            for (int round = 0; round < 400; ++round) {
+                for (const float skater : {1.f, 2.f, 3.f}) bridge.request({"AI.SpawnAIAtLocation", {skater}});
+                bridge.request({"ChallengeSpeech.PlayMissionSpeech", {36.f, 403.f, 1.f, 36.f}});
+                for (const auto& said : bridge.take_speech_requests()) if (said.id != 403) ++taunts[{said.character, said.id}];
+            }
+            const int pro = taunts[{7, 400}], mate = taunts[{94, 414}];
+            if (intro == wanted[0] && other == wanted[1] && cast && taunts.size() == 2 && pro + mate == 400 && mate > 70 && mate < 130) continue;
+            std::cout << "VOICES " << challenge << ": introduction " << intro.first << '/' << intro.second << ", another line " << other.first << '/' << other.second << ", in a scene " << cast << ", taunts " << pro << " / " << mate << " of " << taunts.size() << " kinds\n";
             voiced = false;
         }
         for (const auto& [challenge, wanted] : std::map<std::string, std::array<bool, 2>>{{"street_mmcp_01", {true, true}}, {"vert_skp5_01", {true, false}}, {"street_univ_01", {false, false}}}) { // where they fill a big park

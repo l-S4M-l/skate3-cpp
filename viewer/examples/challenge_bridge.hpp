@@ -47,6 +47,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -490,12 +491,8 @@ public:
                 else line.words = {bit(line.param), 0u, line.param == -100 ? 1u : 0u};
             }
             speech_requests_.push_back(line);
-            if (line.id == 403) { // a round begins, and one of the pros who are there taunts the player: PlayMissionSpeech(39, 400), 824F8248. HOST: the challenge's own
-                std::vector<int> pros;
-                for (const int skater : spawned_)
-                    if (const int who = skater > 0 && skater_speech_character ? skater_speech_character(skater) : 0; who > 0 && who < 30) pros.push_back(who);
-                if (!pros.empty()) speech_requests_.push_back({pros[(random_ ? (*random_)() : pro_seed_) % pros.size()], 400, -1, 104, {}, speech_.type});
-            }
+            if (line.id == 403) // a round begins, and one of the skaters who are there taunts the player: PlayMissionSpeech(39, 400). HOST: the challenge's own
+                if (const auto [who, taunt] = one_of({spawned_.begin(), spawned_.end()}, 400); who != 39) speech_requests_.push_back({who, taunt, -1, 104, {}, speech_.type});
             return;
         }
         if (n == "ChallengeSpeech.SendContestPointsEarnedMsg") { // (id, points) 828440E0: the contest has just counted something: the announcers may praise it then
@@ -1328,22 +1325,26 @@ public:
         if (character == 0 && id == 7257) id = intro_line_;
         return {character == 0 && speech_.host != 104 ? speech_.host : character, id};
     }
-    // A line of the speech projects in a cutscene. 39, "one of the pros there", is somebody of its cast (the skaters the graph submitted), but never the first
-    // (824F7708): three times in four a pro where a street voice could speak too. A teammate has the street voice of its place in the team (824A9DC8).
+    // Line `id` by one of these skaters, 39 when none of them can speak: three times in four a pro where a street voice could too (824F7708, 824F8248). A teammate has
+    // the street voice of its place in the team (824A9DC8) and words of its own for two lines (824A50D4): 414 for the taunt 400, 912 for 910.
+    std::pair<int, int> one_of(const std::vector<int>& skaters, int id) {
+        std::array<std::vector<int>, 2> voices; // pros, street voices
+        for (const int skater : skaters)
+            if (const int who = skater > 0 && skater_speech_character ? skater_speech_character(skater) : 0; who >= 89) voices[1].push_back(who);
+            else if (who > 0 && who < 30) voices[0].push_back(who);
+        const auto draw = [&]() -> std::uint32_t { return random_ ? static_cast<std::uint32_t>((*random_)()) : pro_seed_; };
+        const auto& from = voices[voices[0].empty() || (!voices[1].empty() && draw() % 4 == 0) ? 1u : 0u];
+        if (from.empty()) return {39, id};
+        const int who = from[draw() % from.size()];
+        if (who < 100 || who > 103) return {who, id};
+        return {(teammate_is_male && !teammate_is_male(who - 99) ? std::array{94, 95, 93, 96} : std::array{90, 91, 92, 89})[static_cast<std::size_t>(who - 100)],
+                id == 400 ? 414 : id == 910 ? 912 : id};
+    }
+    // A line of the speech projects in a cutscene. 39, "one of the skaters there", is somebody of its cast (whom the graph submitted), but never the first.
     void say_in_scene(int character, int id, const std::vector<int>& cast) {
         if (character == 39) {
-            std::array<std::vector<int>, 2> voices; // pros, street voices
-            for (std::size_t k = 1; k < cast.size() && k < 5; ++k) {
-                int who = cast[k] > 0 && skater_speech_character ? skater_speech_character(cast[k]) : 0;
-                if (who >= 100 && who <= 103)
-                    who = (teammate_is_male && !teammate_is_male(who - 99) ? std::array{94, 95, 93, 96} : std::array{90, 91, 92, 89})[static_cast<std::size_t>(who - 100)];
-                if (who > 0 && who < 30) voices[0].push_back(who);
-                else if (who >= 89) voices[1].push_back(who);
-            }
-            const auto draw = [&]() -> std::uint32_t { return random_ ? static_cast<std::uint32_t>((*random_)()) : pro_seed_; };
-            const auto& from = voices[voices[0].empty() || (!voices[1].empty() && draw() % 4 == 0) ? 1u : 0u];
-            if (from.empty()) return;
-            character = from[draw() % from.size()];
+            std::tie(character, id) = one_of({cast.begin() + (cast.empty() ? 0 : 1), cast.begin() + static_cast<std::ptrdiff_t>((std::min)(cast.size(), std::size_t{5}))}, id);
+            if (character == 39) return;
         }
         speech_requests_.push_back({character, id, -1, speech_.host, {}, speech_.type, false, true});
     }

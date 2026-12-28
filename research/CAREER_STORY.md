@@ -2608,7 +2608,9 @@ contest do. The rules with their addresses are in `tools/deck_viewer/challenge_r
   sentence fits, so in the port both had always been silent, in every film. 498, a team contest's round: parameter 2 = the leading team's bit, parameter 3 = the round's; the port had
   the round in parameter 2 and named a wrong team. 425 / 426 / 403: the round's bit. The team's bit: 1 for the player's, `1 << (n - 1)` for the other
   (local data BD6238F76B018F7A); Goofy vs Regular has 9 and 10, by the player's stance. 403, the start of a round, also makes one of the skaters
-  there taunt the player (line 400, 824F8248).
+  there taunt the player (line 400, 824F8248, chosen as in section 70's scenes: three times in four a pro where a teammate could speak too). A teammate cheers instead: the
+  living world's `414_Team_Start` for 400, 912 for 910 (824A50D4). The port had only ever let a pro speak, and in a scene the teammate said the rivals' 910. HOST: only the
+  challenge's own skaters can be drawn; the original draws among all who are out skating.
 * **The pros of the story's 1-Ups** (lines 1201 to 1231, `PlaySkaterSpeech(index, id, n)` -> 824AC050) have a third parameter, `1 << (n - 1)`: 1205 how far
   the player leads, 1207 / 1215 / 1216 how hard the score is to beat, 1223 the letter just given; with n = 0 nothing fits and the pro is silent. The port left it out and
   drew one of all of them, so a pro could call the "P" when it was the "1". The script (`end_round`, c912346544) compares the number of letters with 1
