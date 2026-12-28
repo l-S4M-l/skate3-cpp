@@ -2846,3 +2846,14 @@ Left out, with a warning of the catalogue: 60 markers that name the place of ano
 ...: copied lists) or one that is nowhere (the follow challenges' `ftl_dt_01_dest_vi_01`), 30 of the test placeholders, 4 lines of street_dwtn_03 that are in no arena. The
 original heaps those markers up in the world's origin. HOST: the finish arrow of a follow challenge waits for its leader. The old converted bundle (`--mission-bundle`) names
 neither look nor colour: its markers are no longer drawn.
+
+## 77. Goals nobody judged (2026-12-28, story audit)
+
+A graph that makes its goals' group with `Objectives.MakeObjectives(player)` takes the challenge's `Objectives` list. The catalogue gave that list to tutorials, the lots'
+games, 1-Ups and demos only; for the other two kinds that have one, `Managers::attach` found no group ("no catalogue group matches") and nothing in it was ever judged:
+
+* four races, whose hidden goal puts a racer back who fell off the course (RACES.md 1, "Off the course");
+* the dominations.
+
+Every other `Objectives` list of the data belongs to one of the kinds above or is a template's or a placeholder's own (`anywhere_films`, `follow_the_leaders`, `hom_ind_01`).
+`LineTerminationCondition` of `street_indu_02`'s first round is only read for the contest kind `Best_Line`, which no round has.

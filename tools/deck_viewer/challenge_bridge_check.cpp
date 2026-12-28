@@ -766,6 +766,47 @@ int main(int argc, char** argv) try {
                 of_round += std::any_of(round_up.begin(), round_up.end(), [&](const auto& up) { return up.ribbon == vi.ribbon_indicator && up.colour == vi.ribbon_colour && up.at == vi.transform; }) ? 1u : 100u;
         const bool marked = of_round > 0 && of_round == round_up.size() && markers("street_dwtn_01", "cleanup_round").empty();
         std::cout << "MARKERS of a contest's round: " << (marked ? "ok" : "WRONG") << " (" << round_up.size() << ")" << std::endl;
+        // Who falls off a race's course, or rides down beside it, is put back on it.
+        const auto put_back = [&](const char* race_id, const char* trap, const char* place, bool fall) {
+            const auto* m = catalog.find(race_id);
+            const auto* back = m ? catalog.locator(*m, place) : nullptr;
+            if (!back || !m->start) return false;
+            const missions::Point start{(*m->start)[12], (*m->start)[13], (*m->start)[14]};
+            missions::Point in = start;
+            for (const auto& volume : m->volumes)
+                if (volume.name == trap) in = volume.center;
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            host.restart(m->id);
+            viewer::host::GameplayTelemetry telemetry;
+            telemetry.on_ground = true;
+            std::optional<viewer::host::ChallengeBridge::PlayerMove> put;
+            const auto play = [&](missions::Point at, int frames) {
+                while (frames-- > 0) {
+                    host.step(at, ++telemetry.tick, &telemetry);
+                    bridge.advance(1.f / 60.f);
+                    if (const auto move = bridge.take_player_move()) { put = move; bridge.player_arrived(); }
+                }
+            };
+            for (int frame = 0; frame < 3600 && bridge.state() != "run_heat"; ++frame) play(start, 1);
+            put.reset();
+            telemetry.on_ground = !fall;
+            telemetry.wiping_out = fall;
+            play(in, 10);
+            telemetry.wiping_out = false;
+            telemetry.wipeout_over = fall;
+            play(in, 1);
+            telemetry.wipeout_over = false;
+            telemetry.on_ground = true;
+            play(start, 60);
+            return bridge.state() == "run_heat" && put && put->at == back->matrix;
+        };
+        const bool returned = put_back("race_univ_04", "race_univ_04_reset_01_vol", "race_univ_04_reset_01_locators", true) &&
+                              !put_back("race_univ_04", "race_univ_04_reset_01_vol", "race_univ_04_reset_01_locators", false) &&
+                              put_back("race_dwtn_02", "race_dwtn_02_bail_gap_2_volume_1", "race_dwtn_02_bail_gap_2_respawn_1", true) &&
+                              put_back("race_indu_01", "race_indu_01_barriervolume_01", "race_indu_01_spawnloc_01", false) &&
+                              put_back("race_indu_03", "race_indu_03_barriervolume_06", "race_indu_03_spawnloc_06", true);
+        std::cout << "BACK ON THE COURSE of a race: " << (returned ? "ok" : "WRONG") << std::endl;
         // The pause menu is off while a challenge sets up and fades, and there with the HUD where the player skates, in every kind of graph. There the
         // session marker follows the challenge's record, and at the end it goes or stays.
         struct Play { const char* state; bool set, use, use_in_bail, gone_at_the_end; };
@@ -1323,7 +1364,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && returned && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;
