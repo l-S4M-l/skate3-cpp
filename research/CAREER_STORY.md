@@ -2218,6 +2218,8 @@ Then the loading screen, and the first sign-up opens by itself: when a world is 
   again, 82639890), once per profile (+108 & 4: until then the page shows none, 825A5528). In French the two names offered are the code's own, "La Legende" and
   "Nouv. Equipe" (82650EC0, 82704DD8). Then row 0 opens Create-A-Skater, row 1 the ten preset skaters (FE 68; A asks popup 293 `ID_CONFIRM_USE_PRESET`, which starts on No and which B does not leave), row 2 goes on. The page's menu is shown
   once (82FC8849): whoever comes back to it, with a skater or without, goes on to the film.
+  Before it is shown the wheel turns until the player's skater has been loaded and photographed (82650BA0: `team_profile`, `team_banner` and `cas_profile`, 82651020); its picture
+  stands beside "This is you, boss". Coming back with another skater, the three are taken again.
 - **Skipping a film** (ReceiveInput 8260B240, IsInterruptible 825E0680): once it has run longer than the threshold, A or Start shows "A Skip / B Cancel"
   (`main/fmv_popup`); then A skips and B puts the prompt away. Start alone never skips. The threshold is `ea_intro`'s 5 s for both films: `FEMoviePlayer::Play` 825E0790 reads a
   record's InterruptTime only when the record's `82D90FC57883ACCB` is 0, and it is set in theirs. A film without that flag (`ea_intro`, `filmer_end_outro`,
@@ -2227,7 +2229,7 @@ Then the loading screen, and the first sign-up opens by itself: when a world is 
 
 **Port.** `viewer/examples/new_career_flow.hpp`: the pages, the original's own movies (`PauseMenuOptions::new_career`). `tools/deck_viewer/main.cpp`: when (a readable
 save whose `mNewProfile` still stands and that has no team name, no skater of the player's own and no completed challenge, so an older one is not asked), the films, the trip to
-Create-A-Skater and the end (boot stage 20), whose trip carries the first sign-up (`MapTravelRequest::signup`). The answers are written once, when the last page is gone (`write_startup_profile`); a first start that is broken off begins again
+Create-A-Skater (the first for the photos of the default skater, before that page: step `member_photo`, 2026-12-28) and the end (boot stage 20), whose trip carries the first sign-up (`MapTravelRequest::signup`). The answers are written once, when the last page is gone (`write_startup_profile`); a first start that is broken off begins again
 (the save's profile data are written before the first page and mark it).
 
 HOST: B at the player's name and B in the preset list go back to the page (the original goes on to the film without a skater); an empty team name keeps the default (the original: popup

@@ -14920,7 +14920,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(previews){
                             for(std::size_t k=0;k<2;++k)if(const auto& frames=b.preview_frames[k];!frames.empty())
                                 viewer.update_ui_texture((*menu->camera_preview_slots())[k],frames[static_cast<std::size_t>(b.preview_ms*.02997)%frames.size()]);}
-                        if(flow.take_customize())menu->request_cas_enter(0,std::exchange(career.preset,std::nullopt)); // taken below in this frame (without the set the film simply follows)
+                        if(career.step==Step::member_photo){ // the first member's page shows its picture: 82650BA0 has it taken first, the wheel turning
+                            if(!std::exchange(career.photographed,true)&&team_photo_missing(0))menu->request_cas_enter(0,std::nullopt,true);
+                            else career.step=Step::first_member;}
+                        else if(flow.take_customize())menu->request_cas_enter(0,std::exchange(career.preset,std::nullopt)); // taken below in this frame (without the set the film simply follows)
                         else if(const char* film=flow.film()){
                             if(b.film!=film)load_film(film);
                             bool ended=false;

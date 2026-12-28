@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // A new career's first start (viewer/examples/new_career_flow.hpp) through the game's own pages; the films are only named here.
 #include "../../viewer/examples/pause_menu_host.hpp"
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -36,7 +37,10 @@ int main(){try{
     flow->keyboard().type('X');press(FeInput::select);check(career.answers.team_name=="New TeamX","The typed team name was not taken");
     check(career.step==Step::team_logo&&drawn(),"The logos do not follow");
     press(FeInput::right);check(!career.answers.team_logo,"Moving over a logo chose it");
-    press(FeInput::select);check(career.answers.team_logo&&career.step==Step::first_member&&drawn(),"A did not choose the logo");
+    press(FeInput::select);check(career.answers.team_logo&&career.step==Step::member_photo&&!drawn(),"A did not choose the logo, or the first member's page did not wait for its photo");
+    career.step=Step::first_member;run(); // (main.cpp's, once the set has taken it)
+    {std::vector<render::UiVertex> v;std::vector<render::UiBatch> b;flow->render(v,b);
+     check(std::any_of(v.begin(),v.end(),[&](const render::UiVertex& corner){return corner.texture==*host->portrait_slot();}),"The first member's page has no picture of the skater");}
 
     press(FeInput::down);press(FeInput::select);check(flow->keyboard().entering(),"The player's name is not asked");
     press(FeInput::back);check(career.step==Step::first_member&&!career.name_given,"B at the name did not go back to the page");

@@ -26,11 +26,12 @@ namespace skate3::viewer::host {
 
 // One per process: the trip to Create-A-Skater is another scene with another PauseMenuHost.
 struct NewCareer {
-    enum class Step { off, welcome, intro_film, team_page, team_name, team_logo, first_member, presets, coach_film, coach_frank, done };
+    enum class Step { off, welcome, intro_film, team_page, team_name, team_logo, member_photo, first_member, presets, coach_film, coach_frank, done };
     Step step = Step::off;
     assets::save_hooks::StartupProfile answers;
     std::optional<int> preset; // the preset skater picked, 0..9 (SavedRecipe<n>.bin)
     bool name_given = false;   // the player's name was asked (ProfileBackEnd +108 & 4)
+    bool photographed = false; // Create-A-Skater's set was asked for the first member's photos
     bool school = false;       // "Yes" to Coach Frank
     bool started = false;      // the boot's own screens are over
     bool active() const { return step != Step::off; }
@@ -71,7 +72,7 @@ protected:
     std::optional<assets::AptValue> native(std::string_view object, std::string_view method, std::span<const assets::AptValue> args) override {
         using assets::AptValue;
         if (object == "TeamManagement" && method == "GetTeamData") // 825C36B0: members, team name, logo asset, a photo per member
-            return array({AptValue::of(1), AptValue::of(team_name), AptValue::of(logo_asset.empty() ? std::string("0") : logo_asset), AptValue::of(std::string("0"))});
+            return array({AptValue::of(1), AptValue::of(team_name), AptValue::of(logo_asset.empty() ? std::string("0") : logo_asset), AptValue::of(std::string("portrait:0"))});
         if (object != "Game") return std::nullopt;
         if (method == "GetProfileName") return AptValue::of("#" + player_name);
         if (method == "OnMenuSelect" && args.size() > 1) { row = static_cast<int>(args[1].to_number()); return AptValue{}; }
@@ -158,7 +159,7 @@ public:
             break;
         case Step::presets: presets_.open(); break;
         case Step::coach_frank: coach_.open(); break;
-        default: break; // a film, or the end
+        default: break; // a film, the photo's trip to Create-A-Skater (main.cpp), or the end
         }
     }
 
@@ -201,7 +202,7 @@ public:
             logo_.input(in);
             if (!logo_name_.empty()) {
                 career.answers.team_logo = assets::attrib_hash64(std::exchange(logo_name_, {}));
-                go(Step::first_member);
+                go(Step::member_photo);
             }
             return;
         case Step::first_member:
