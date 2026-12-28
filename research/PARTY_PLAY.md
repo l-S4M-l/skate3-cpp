@@ -57,7 +57,8 @@ outputs under `research/private/tu3/symbols/partyplay/<name>/`).
   `challenge/throwdownresults` (Mission.GetEndMissionThrowDownType 1 = 1-Up frames, 2 = S.K.A.T.E.; GetWinState; GetTitle;
   options A / B / X = slots 0 / 1 / 2).
 - **R** End: spot_battle / hall_of_meat `leaderboard` state: Results_* then `SetEndChallengeOption` {Rematch 2, ExitPartyPlay 16,
-  AdjustSettings 17} and `OpenContinueRetryDialog` -> `hudcontinue` / `hudretry`; skate `show_results` the same way. The 1up
+  AdjustSettings 17} and `OpenContinueRetryDialog` -> `hudcontinue` / `hudretry`, without a lock: the world behind the page stands still
+  but is not blurred (BUGFIX_NOV20B.md 6, 2026-12-28); skate `show_results` the same way. The 1up
   party branch calls only `Online.OnlineChallengeComplete` and `Online.LeaveGame` (Flow message 15).
 
 ## 2. The port

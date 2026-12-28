@@ -63,7 +63,8 @@ public:
                      int team{-1}; }; // >= 0: a team's banner of this HUD2.eTeamMessageType; `colour` is the team, 0 red, 1 blue
     // FrontEnd.OpenContinueRetryDialog(won, killed) with the slots FrontEnd.SetEndChallengeOption stored (eSk8BEEndMissionOptions).
     struct EndDialog { bool won{}, killed{}; std::array<int, 4> options{}; std::string title;
-                       int photos{-1}; }; // >= 0: FrontEnd.OpenPhotoSelection(n), the photo picker with n shots
+                       int photos{-1};  // >= 0: FrontEnd.OpenPhotoSelection(n), the photo picker with n shots
+                       bool lit{}; };   // the world behind it is blurred (lit_)
     enum class Choice { continue_, retry, quit, highlights };
 
     ChallengeBridge(const assets::ChallengeDb& db, const missions::Catalog& catalog, MissionHost& host, bool trace = false)
@@ -194,6 +195,7 @@ public:
         loading_.loading_screen(true, false);
         photo_dip_ = 24; // 400 ms
         photo_answer_ = answer;
+        lit_ = true; // 82618488
     }
     // The pause menu's Quit Challenge: cMsgAbandonChallenge (global/abandonchallenge: quit speech, `complete` as Abandoned).
     bool quit() {
@@ -812,6 +814,8 @@ public:
         if (n == "HUD2.ClearModifiedCentralMessage") { last_modified_.clear(); centrals_.push_back({{}, 0, 0, true, {}}); return; }
         if (n == "HUD2.ShowChallengeFailedMessage") return; // (0x82850E28 sends the movie SetState 7, a state it does not have: nothing to see in TU3)
         if (n == "FrontEnd.OpenContinueRetryDialog") return open_results(boolean(r, 0), boolean(r, 1));
+        if (n == "Progression.LockForPresentation") { lit_ = lit_ || r.args.empty() || boolean(r, 0); return; } // 82838708 (true when left out)
+        if (n == "Progression.UnlockFromPresentation") { lit_ = false; return; }
         if (n == "FrontEnd.OpenPhotoSelection") { // (count): the photo challenges' result screen (pick a shot; Continue / Retry as stored)
             // The picker (challenge/photoselect) carries the graph's slots: A = slot 0 (Continue), B = slot 1 (Retry).
             EndDialog dialog;
@@ -1112,6 +1116,8 @@ private:
     std::optional<EndDialog> end_dialog_;
     std::string last_modified_;
     bool sim_paused_{}, pause_menu_{true}, won_presented_{}, killed_presented_{}, lost_reported_{}, was_wiping_{};
+    bool lit_{};                          // the front end's blur without the darkening (+462): every script asks for it before its end page, but a contest's round
+                                          // results do not (contest_shared/results_screen): there the world stands still and sharp
     int photo_dip_{};                     // photo_taken: the ticks left
     std::optional<Choice> photo_answer_;
     bool photo_plain_{};                  // the end page that is up is a photo's that has no magazine page
@@ -2122,6 +2128,7 @@ private:
         dialog.killed = killed;
         dialog.options = active_results().options;
         dialog.title = active_results().title;
+        dialog.lit = lit_;
         // A contest's round results (first slot Next 13) are not the challenge's result: no win / loss presentation yet.
         // ==== career story ==== a team contest's round dialog has Continue (0) first: it is the round's while the
         // script has not set Results_SetIsFinalResults(true).
@@ -2152,6 +2159,7 @@ private:
         last_modified_.clear();
         won_presented_ = lost_reported_ = killed_presented_ = photo_plain_ = false;
         photo_dip_ = 0;
+        lit_ = false;
         sim_paused_ = false;
         inside_.clear();
         camera_skater_ = 0;

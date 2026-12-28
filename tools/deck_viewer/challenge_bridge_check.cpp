@@ -1294,7 +1294,7 @@ int main(int argc, char** argv) try {
             bridge.photo_taken(Choice::retry);
             const float page_dip = black_after(bridge, 23), page_retried = black_after(bridge, 1);
             const auto kept = heard();
-            picked = first && dip > .4f && dip < .5f && waits && page && page->photos < 0 && page->won && page->options == std::array{10, 11, 12, 12} && page->title == "ID_CHALLENGE_PHOTO_UNIV_08_TITLE" && scene_gone && back == 0.f &&
+            picked = first && dip > .4f && dip < .5f && waits && page && page->photos < 0 && page->won && page->lit && page->options == std::array{10, 11, 12, 12} && page->title == "ID_CHALLENGE_PHOTO_UNIV_08_TITLE" && scene_gone && back == 0.f &&
                      songs == std::vector{12, viewer::host::ChallengeBridge::kMusicRestarted} && retried == 1.f && second && page_dip > .4f && page_dip < .5f && page_retried == 1.f && kept.empty();
             if (!picked)
                 std::cout << "PHOTO picker " << first << ", dip " << dip << ", waits " << waits << ", its page " << page.has_value() << ' ' << (page ? page->title : "") << ", scene gone " << scene_gone << ", then " << back
@@ -1368,7 +1368,7 @@ int main(int argc, char** argv) try {
         std::cout << "SCORE BOX of a Hall of Meat: " << (scored ? "ok" : "WRONG") << std::endl;
         // A contest's results: the round's table after every round, led or not, with its own buttons and the standings with theirs; the reel once more brings them back;
         // nothing is left of them when their page has closed. A team contest's last page has the buttons no script has set. A team's members
-        // are ranked among both teams, a race's have their times, a round of grind lengths is told in feet.
+        // are ranked among both teams, a race's have their times, a round of grind lengths is told in feet. Behind a round's page the world stays sharp.
         bool paged = false;
         if (const auto *single = catalog.find("street_univ_01"), *teams = catalog.find("street_indu_01"); single && teams) {
             using Choice = viewer::host::ChallengeBridge::Choice;
@@ -1398,7 +1398,7 @@ int main(int argc, char** argv) try {
             const auto round_page = [&] {
                 const auto dialog = next_page(host, bridge);
                 const auto tables = bridge.results_tables();
-                return dialog && dialog->won && tables.size() == 2 && tables[0].rows.size() == 4 && tables[0].self_rank == 4 &&
+                return dialog && dialog->won && !dialog->lit && tables.size() == 2 && tables[0].rows.size() == 4 && tables[0].self_rank == 4 &&
                        tables[0].options == std::vector{Option::Next, Option::HighlightReel, Option::Unknown, Option::Unknown} &&
                        tables[1].options == std::vector{Option::Continue, Option::Previous, Option::Unknown, Option::Unknown};
             };
@@ -1411,7 +1411,7 @@ int main(int argc, char** argv) try {
             team_host.restart(teams->id);
             auto last = next_page(team_host, team_bridge);
             int rounds = 0;
-            for (; last && last->won && last->options.front() == 0 && rounds < 9; ++rounds) team_bridge.end_choice(Choice::continue_), last = next_page(team_host, team_bridge);
+            for (; last && last->won && !last->lit && last->options.front() == 0 && rounds < 9; ++rounds) team_bridge.end_choice(Choice::continue_), last = next_page(team_host, team_bridge);
             const auto ranked = [](const std::optional<assets::EndChallengeTeams>& result) { // (nobody of a team shares a rank)
                 if (!result || result->teams[0].rows.empty() || result->teams[1].rows.empty()) return false;
                 for (const auto& side : result->teams)
@@ -1420,7 +1420,7 @@ int main(int argc, char** argv) try {
                 return result->teams[0].rows[0][0] == "#1" || result->teams[1].rows[0][0] == "#1";
             };
             const auto result = team_bridge.team_results();
-            const bool ended_right = last && last->options == std::array{10, 11, 12, 12} && ranked(result) && result->final_results;
+            const bool ended_right = last && last->lit && last->options == std::array{10, 11, 12, 12} && ranked(result) && result->final_results;
             const auto first_page = [&](const char* challenge) {
                 const auto* m = catalog.find(challenge);
                 if (!m) return std::optional<assets::EndChallengeTeams>{};

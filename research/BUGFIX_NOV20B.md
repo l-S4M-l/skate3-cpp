@@ -109,10 +109,15 @@ TU3 (bugfix-nov20b-endblur.md, RECOVERED): the result graph's end_options calls 
 sub_827CFBA8) before OpenContinueRetryDialog: PauseMan::Push(6) (the game pauses, rendering goes on: the frozen frame) and FE blur
 flag B (+462). The real blur update sub_825D8E68 has three branches: flag A = the dark ramp the port had, flag B = the radius ramp
 with the tint held at 255 (the measured no-darkening blur), neither = release. Unlock (827CFC58, PauseMan::Pull) comes with a retry
-or the challenge's exit after the reward / teammate screens. Not for photo challenges.
+or the challenge's exit after the reward / teammate screens.
 Fix: FeBlur::lit (flag B branch), PauseFrontEnd::hold_lit_blur; PauseMenuHost holds it (and presentation_locked() holds main.cpp's
-game ticks) while the result card (not photo) or the reward / milestone / teammate screens are open. (The bridge logs
-`Progression.LockForPresentation` as not acted on: the port follows the screens instead.)
+game ticks) while the result card (not the photo picker) or the reward / milestone / teammate screens are open.
+Who asks for flag B (2026-12-28, all scripts and all writers of +462): `end_options` of the goal challenges, contests, Skate School and freeskate, the results
+of a Hall of Meat, a 1-Up and a race, an Own the Spot's `complete`; the photo page when its photo is confirmed (82618488: a photo's own `end_options` locks
+without the blur, but by then it is on; the real game's capture shows the rewards after a photo blurred); the New Teammate page itself (8264F718).
+NOT a contest's round results (`contest_shared/results_screen` 1a392ce1b2), nor Party Play's Spot Battle and Hall of Meat (`leaderboard` 5fd335462c): there
+only the page's own pause holds (FE state 4, first byte of its row in 83026088), and the world stands still behind it, sharp. The port blurred all of them.
+Now `ChallengeBridge::lit_` follows the scripts' lock and goes with the page (`EndDialog::lit`, `open_end_challenge`).
 Check (hidden, PCU Tour, force_complete, shots every 15 frames): the crest bursts, shrinks to OWNED with stars, a short gap, the
 neon frame zoom over the frozen blurred undarkened world, the card (Congrats! / Aw Yeah! / Epic! are the movie's random comments).
 

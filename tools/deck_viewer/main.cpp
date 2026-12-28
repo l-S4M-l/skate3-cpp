@@ -13385,9 +13385,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         const auto title=party->challenge().title_id.empty()?std::string("#"):party->challenge().title_id;
                         // RECOVERED (FrontEndState_EndChallengeOptions::OnEnter 0x825F0CE8): throwdown types 1 / 2 (1-Up, S.K.A.T.E.) use
                         // challenge/throwdownresults (screen 24); the others the regular end options. Spot Battle / Hall of Meat show their
-                        // final standings on the leaderboard HUD (hud2/leaderboardhud), which stays up beside the end options.
+                        // final standings on the leaderboard HUD (hud2/leaderboardhud), which stays up beside the end options, over a sharp world
+                        // (their leaderboard/stateenter never locks the presentation).
                         if(type==1||type==2)party_end_open=menu->open_throwdown_results(slots,type,title,rows,true)||menu->open_end_challenge(slots,true,false);
-                        else party_end_open=menu->open_end_challenge(slots,true,false);
+                        else party_end_open=menu->open_end_challenge(slots,true,false,{},0,-1,std::nullopt,false);
                         party_end_frame=viewer.presented_frames(); // --menu-input endrel/N
                         party_shot("results",20);
                         std::cout<<"PARTY_PLAY end screen ("<<slots.size()<<" options, winner "<<ctx.winner<<")\n";
@@ -14362,7 +14363,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     else std::cout<<"MAGAZINE "<<shot_of->id<<": not a cover"<<std::endl;}
                                 catch(const std::exception& e){std::cout<<"MAGAZINE cover data not read: "<<e.what()<<std::endl;}
                         if(menu)menu->set_magazine_page(magazine_cover?magazine_cover->page:-1);
-                        if(menu&&menu->open_end_challenge({slots[0],slots[1],slots[2]},dialog->won,dialog->killed,challenge_bridge->results_tables(),challenge_bridge->throwdown()?1:0,dialog->photos,challenge_bridge->team_results()))
+                        if(menu&&menu->open_end_challenge({slots[0],slots[1],slots[2]},dialog->won,dialog->killed,challenge_bridge->results_tables(),challenge_bridge->throwdown()?1:0,dialog->photos,challenge_bridge->team_results(),dialog->lit))
                             std::cout<<"MISSION_END_SCREEN opened by the retail state graph ("<<(dialog->won?dialog->killed?"Killed It":"Owned It":"lost")<<")"<<std::endl;
                         else std::cout<<"MISSION_END_SCREEN could not open (retail state graph dialog)"<<std::endl;}
                     for(const auto& [name,value]:challenge_bridge->take_high_scores()){ // ChallengeStatus.SetHighScore -> the save's score map

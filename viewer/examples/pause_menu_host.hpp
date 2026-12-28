@@ -313,9 +313,9 @@ public:
     // `throwdown` 1 (a 1-Up) / 2 (S.K.A.T.E.): the result is challenge/throwdownresults (screen 24), won or lost.
     // `photos` >= 0: the photo picker challenge/photoselect (screen 89) with that many shots (FrontEnd.OpenPhotoSelection).
     // `teams`: a team challenge's result, hudComponents/endchallenge_teams (screen 35: TU3 opens it for every dialog of a team
-    // activity, won or lost, a round's or the final one).
+    // activity, won or lost, a round's or the final one). `lit`: the script has locked the presentation, the world behind the page is blurred.
     bool open_end_challenge(std::vector<assets::EndMissionOption> slots,bool won,bool killed_it,std::vector<assets::EndChallengeTable> tables={},int throwdown=0,int photos=-1,
-                            std::optional<assets::EndChallengeTeams> teams=std::nullopt){
+                            std::optional<assets::EndChallengeTeams> teams=std::nullopt,bool lit=true){
         if(photos<0&&end_photo_&&end_photo_->is_open()){end_photo_->close();magazine_wait_=false;} // (a photo that is no cover: its end page takes the picker's place)
         const std::string_view sound=photos<0?assets::end_page_sound(won,tables,teams):std::string_view{};
         auto* screen=won?end_challenge_.get():end_failed_.get();
@@ -325,6 +325,7 @@ public:
         else if(throwdown&&end_throwdown_&&!tables.empty()){screen=end_throwdown_.get();end_throwdown_->set_tables(std::move(tables));end_throwdown_->set_throwdown(throwdown);}
         else if(won&&end_table_&&!tables.empty()&&tables.front().rows.size()>=2){screen=end_table_.get();end_table_->set_tables(std::move(tables));}
         if(!screen)return false;
+        end_lit_=lit;
         if(hud_central)hud_central->hide_all(); // EndChallengeOptions::OnEnter 825F0CE8 clears the central HUD (SetState 5)
         if(!sound.empty())queue_fe_record(sound);
         screen->units=settings_.units;
@@ -346,7 +347,7 @@ public:
     bool end_challenge_active()const{return open_end_screen()!=nullptr;}
     bool take_final_standings(){return end_table_&&end_table_->take_final_shown();} // ==== career story ==== a round's results page has turned to the final standings
     bool presentation_locked()const{return presentation_lock_;} // ==== challenge result ==== Progression.LockForPresentation: the game is paused
-    bool presentation_lock_=false;
+    bool presentation_lock_=false,end_lit_=true;
     // ==== Party Play ==== the versus results (challenge/throwdownresults): rows, letters / ranks and the party's end options.
     bool open_throwdown_results(std::vector<assets::EndMissionOption> slots,int type,std::string title,std::vector<assets::ThrowdownRow> rows,bool won){
         if(!throwdown_results_)return false;throwdown_results_->setup(std::move(slots),type,std::move(title),std::move(rows),won);
@@ -1476,11 +1477,14 @@ public:
         for(auto* screen:{end_challenge_.get(),end_failed_.get(),end_table_.get(),end_throwdown_.get(),end_photo_.get(),end_teams_.get(),end_magazine_.get()})if(screen&&screen->is_open()){screen->update(dt);if(!pause_fe->active()&&!loading_outro)screen->render(pause_vertices,pause_batches);} // end-of-challenge result
         { // ==== challenge result ==== Progression.LockForPresentation (the result graph's end_options [9016fb36] -> 82838708 -> sub_827CFBA8,
           // before OpenContinueRetryDialog): PauseMan::Push(6) pauses the game (main.cpp holds its ticks on presentation_locked()) and FE blur
-          // flag B blurs the frozen frame without darkening it (sub_825D8E68). Not for photo challenges. UnlockFromPresentation (827CFC58)
+          // flag B blurs the frozen frame without darkening it (sub_825D8E68). Not for the photo picker, and not for a contest's round results: the
+          // page itself (FE state 4) holds the game there, and its script never locks. UnlockFromPresentation (827CFC58)
           // comes with a retry or with the challenge's exit after the reward / teammate screens (827CD298 ...): HOST, while those screens are open.
             // Nor over a celebration, which opens its results itself: there the graph locks with the answer.
-            const bool lock=(end_challenge_active()&&!cutscene_&&!(end_photo_&&end_photo_->is_open()))||reward_summary_active()||milestone_unlock_active()||teammate_unlock_active();
-            if(lock!=presentation_lock_){presentation_lock_=lock;pause_fe->hold_lit_blur(lock);std::cout<<"PRESENTATION "<<(lock?"locked (game paused, lit blur)":"unlocked")<<'\n';}
+            const bool result_up=end_challenge_active()&&!cutscene_&&!(end_photo_&&end_photo_->is_open()),after=reward_summary_active()||milestone_unlock_active()||teammate_unlock_active();
+            const bool lock=result_up||after,lit=after||(result_up&&end_lit_);
+            pause_fe->hold_lit_blur(lit);
+            if(lock!=presentation_lock_){presentation_lock_=lock;std::cout<<"PRESENTATION "<<(lock?lit?"locked (game paused, lit blur)":"locked (game paused)":"unlocked")<<'\n';}
         }
         if(party_start_){ // ==== Party Play ==== the ready screen (partyplay/partyplay_start, FE state 32)
             // The world behind it is the FE background blur at its normal floors (tint 90 / 85 / 81, FeBlur sub_825C08B0, the tint in
