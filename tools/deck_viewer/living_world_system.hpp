@@ -3870,7 +3870,6 @@ private:
         }
         // ==== career story ==== a challenge rider's own speed: it takes up the line's, and brakes where its graph pins it
         const float along = 60.f * npc_feet::length(n.velocity), own = a.rider == 0 ? v : a.track.speed() * (along > 0.3f ? v / along : 1.f);
-        const bool held = a.rider > 0 && a.pinned;
         npc_graph::Signals s;
         // ==== career story ==== held at the end of the route (HOST: the last node), the skater stands: no speed for the graph
         s.speed = a.rider > 0 ? own : a.leader && a.at_end ? 0.f : v * rate;
@@ -3905,7 +3904,7 @@ private:
         // look-ahead node; the rubber band scales the replay rate, which scales the measured and the desired speed alike.
         npc_intents::SpeedInputs si;
         si.speed = n.velocity[0] * eff_x + n.velocity[2] * eff_z < 0.f ? -own : own;
-        si.desired = held ? 0.f : a.rider > 0 ? desired * a.track.rate() : desired;
+        si.desired = a.rider > 0 ? desired * a.track.rate() : desired;
         si.follow_challenge = a.rider == 0;
         { const float dx = nodes[js].position[0] - n.position[0], dz = nodes[js].position[2] - n.position[2], run = std::hypot(dx, dz);
           si.gradient = run > 1e-4f ? (nodes[js].position[1] - n.position[1]) / run : 0.f; }
@@ -3937,7 +3936,7 @@ private:
         // (CheckForImpendingTrick: the next event within 60 frames) and the controller is not pushing, |steering error| < 45 degrees and not in a
         // manual (GeneratePerFrameTrickIntents 824696B8; doc 26 sec. 1). The same pair is used for flips and shuvits. The stock graph turns it into
         // B_ANTIC_INTO / B_ANTIC_CYC and the trick pulse then leaves through FromAntic (npc_graph_smoke SMOKE_TRICK=1).
-        if (!held && !a.trick_active && !air && !s.push && !s.new_push && a.grab_intents.empty() && a.grind_name.empty() && !s.offboard && std::fabs(err) < 0.7853982f && next_event < nodes.size()
+        if (!a.trick_active && !air && !s.push && !s.new_push && a.grab_intents.empty() && a.grind_name.empty() && !s.offboard && std::fabs(err) < 0.7853982f && next_event < nodes.size()
             && (nodes[next_event].trick_class == 1 || nodes[next_event].trick_class == 2)) {
             // AI::IsNollieType 82469048: the scorable's name starts with N / n.
             const auto nm = leader_trick_names_.find(nodes[next_event].trick);
@@ -3947,7 +3946,7 @@ private:
             }
         }
         // GeneratePerFrameTrickIntents 824696B8: Crouch from the node's flag bit 1 while not pushing, not anticipating and in no trick state.
-        s.crouch = !held && (n.flags & 2) != 0 && !s.push && !s.new_push && s.antic_mag <= 0.f && !a.trick_active && a.grab_intents.empty() && a.grind_name.empty() && !s.offboard;
+        s.crouch = (n.flags & 2) != 0 && !s.push && !s.new_push && s.antic_mag <= 0.f && !a.trick_active && a.grab_intents.empty() && a.grind_name.empty() && !s.offboard;
         if (a.slide_pending && !air) { // first grounded update: the slide / revert starts now
             a.slide_pending = false;
             a.held_timer = a.slide_hold;
@@ -3987,6 +3986,15 @@ private:
             while (j + 1 < nodes.size() && (nodes[j].flags & 4)) ++j;
             s.air = true;
             s.time_to_land = std::max(0.f, a.line->time[j] - a.seconds);
+        }
+        // ==== career story ==== AI.PinAI: Actor::GenerateActionGraphIntents 82594310 leaves a pinned skater's own intents out and sets
+        // ForceBrake alone, every tick: it brakes with its foot, then stands on the board with one foot down until the run starts.
+        if (a.rider > 0 && a.pinned) {
+            npc_graph::Signals only;
+            only.speed = s.speed; only.fakie = s.fakie; only.grind = s.grind; only.offboard = s.offboard; only.air = s.air; only.time_to_land = s.time_to_land;
+            only.held = {{"ForceBrake", 1.f}};
+            s = std::move(only);
+            a.graph_pushing = false;
         }
         a.sig = std::string(s.push ? "P" : "") + (s.brake ? "B" : "") + (s.antic_mag > 0.f ? "A" : "") + (s.trick_start ? "T" : "") + (s.air ? "^" : "") + (s.hold_pattern ? "H" : "") + (s.held.empty() ? "" : "G") + (a.manual != 0.f ? "M" : "");
         a.graph_accum += ai_dt_;

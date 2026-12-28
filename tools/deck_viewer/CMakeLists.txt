@@ -204,6 +204,9 @@ add_test(NAME npc_graph_smoke COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASS
 # The AI nose manual: Manual + BoardAdjust held in the air land straight in B_NOSE_MANUAL (no HoldPattern: the retail AI sends it only for variants).
 add_test(NAME npc_graph_smoke_manual COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
 set_tests_properties(npc_graph_smoke_manual PROPERTIES ENVIRONMENT "SMOKE_MANUAL=nose;SMOKE_NOHOLD=1" PASS_REGULAR_EXPRESSION "manual hold[\r\n]+  tick    0  RollingForwards +B_NOSE_MANUAL|npc graph smoke skipped")
+# A pinned skater brakes with its foot, then stands with one foot down, and pushes off from there.
+add_test(NAME npc_graph_smoke_pinned COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
+set_tests_properties(npc_graph_smoke_pinned PROPERTIES ENVIRONMENT "SMOKE_PIN=1" PASS_REGULAR_EXPRESSION "B_BRAKE_CYC[\r\n]+-- pinned[\r\n]+.*ForceBrake +R_STAND_IDLE2_N_0_CYC[\r\n]+-- push[\r\n]+.*B_PUSH_INTO|npc graph smoke skipped")
 add_executable(skate3_npc_line_replay npc_line_replay.cpp)
 add_executable(skate3_mission_dmo_check mission_dmo_check.cpp)
 target_link_libraries(skate3_mission_dmo_check PRIVATE skate3_assets)

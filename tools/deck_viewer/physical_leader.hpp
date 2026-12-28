@@ -644,6 +644,8 @@ private:
         pulses_.clear();
         if (air_) sig += '^';
 
+        if (pinned) intents.insert("ForceBrake", 1.f); // (82594310: a pinned skater brakes and stands with a foot down)
+
         // ---- the graphs
         graph_->set_intent_override(intents);
         const bool teleport_tick = teleported_;

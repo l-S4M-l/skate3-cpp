@@ -197,6 +197,12 @@ int main(int argc, char** argv) {
         if (std::getenv("SMOKE_TRICK")) { all.clear(); all.insert(all.end(), std::begin(trick_phases), std::end(trick_phases)); }
         if (std::getenv("SMOKE_SWITCH")) { all.clear(); all.insert(all.end(), std::begin(sw_phases), std::end(sw_phases)); }
         if (std::getenv("SMOKE_MANUAL")) { all.clear(); all.insert(all.end(), std::begin(manual_phases), std::end(manual_phases)); }
+        if (std::getenv("SMOKE_PIN")) { // SMOKE_PIN=1: a pinned skater (AI.PinAI): ForceBrake alone, rolling and then at a stop; the run's first push after it
+            Signals rolling, still;
+            rolling.speed = 6.f;
+            rolling.held = still.held = {{"ForceBrake", 1.f}};
+            all = {{"coast", 60, coast}, {"pinned, rolling", 60, rolling}, {"pinned", 120, still}, {"push", 60, push}};
+        }
         for (const auto& ph : all) {
             std::printf("-- %s\n", ph.name);
             for (int t = 0; t < ph.ticks; ++t) {

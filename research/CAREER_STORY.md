@@ -1275,7 +1275,8 @@ than the graph poses' (measured: 175 degrees apart).
 
 ### The start
 
-- Retail: the screen comes back with Reda standing on his board about 10 ft ahead; he waits about 1.5 s and pushes off.
+- Retail: the screen comes back with Reda standing on his board about 10 ft ahead, one foot on the ground (that is a pinned skater's ForceBrake, section 55
+  "Held"); he waits about 1.5 s and pushes off.
 - The port: the ambient spawn's 1 s fade-in left him a ghost through the countdown: a challenge's skater now starts
   at full opacity. His start slot floats 0.13 m over the ground (the locator's height): he now stands at the line's
   deck height. Seen in a hidden run: visible and standing from the first frame.
@@ -2198,6 +2199,11 @@ lanes under a metre, where the original has no way round either.
 `living_world = off` (the default) nobody rode in the Skate School (1up_sksc_01), the Black Box park (1up_bbpk_01), the Maloof parks (street_mmcp_01, vert_mmcp_01, street_mmcn_01), the
 Mega Park (vert_skp5_01) and the Danny Way compound (demo_dwmc_01, demo_dwmc_02, vert_dwmc_01): their opponents scored by the score model, unseen, and a 1-Up's camera stayed on the
 player. It is read now wherever a challenge brings opponents. The log line of the fault: "CHALLENGE_RIDER N: no free AI skater to ride".
+
+**Held (2026-12-28).** Races, contests, 1-Ups and follow challenges pin their AI skaters before every start and after every end (`AI.PinAI` 8284ADC8: `Sk8::Actor` +1904 bit
+0x4000000). `Actor::GenerateActionGraphIntents` 82594310 then leaves the skater's own intents out and sets `ForceBrake` alone, every tick, for an AI skater as for the player: it
+brakes with a foot, then stands on the board with one foot on the ground (`R_STAND_IDLE2_N_0_CYC`), until the run's first push. Seen in the user's recording of ftl_univ_03 (Reda, before
+the start). The port's opponents and its follow leader stood on the riding pose, both feet on the board. ctest `npc_graph_smoke_pinned`. HOST: an opponent still brakes at a fixed 6 m/s2.
 
 ## 56. A new career's first start (2026-12-23, story audit)
 
