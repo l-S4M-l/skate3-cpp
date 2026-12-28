@@ -106,6 +106,8 @@ public:
         challenge_playlist_ = load_playlist(db, "challenge_playlist");
         contest_playlist_ = load_playlist(db, "contest_playlists"); // (what every contest's record names)
         load_interactive(db); // the DJ controller's multiplier tables
+        overlays_ = music_dir / "overlays.big";
+        load_race(db);
         if (const auto* music = db.find_collection("aud_music", "default")) // the cutscenes whose sound track has music of its own
             if (const auto tracks = db.resolve_field(*music, 0xDAAD323592F6A45Dull); tracks && tracks->value && tracks->value->array)
                 for (const auto& item : tracks->value->array->items)
@@ -302,16 +304,17 @@ public:
     // ==== career story ==== MusicSystem::RaceTrigger 8249E498 (Point2PointRace / DeathRace / SpotRace; the race graph's
     // ChallengeMusic.PlayMusic), active state 6 on the game project (track 0x12000001), research notes
     // sounds-music-modes-tu3.md 1.2 and sounds-pathfinder-events.md (RECOVERED):
-    //  * COUNTDOWN, or START with no node playing -> 8249E8E8: the initial controller (aud_race layout +4, 75), event
+    //  * COUNTDOWN, or START with no node playing -> 8249E8E8: the initial controller (aud_race layout +4, 77), event
     //    0x23BE42D = one of the 8 race songs (racesection 5 + RANDOMSHORT % 8), BRANCHTO its 1st start marker (the intro;
     //    its end marker leads to the 2nd start, the body, which loops through an end marker with repeat 31);
     //  * WIN -> event 0x2C17631 = BRANCHTO the 3rd start (the win ending); LOSE / ABORT -> 0x288B48E = the 4th (lose ending);
-    //    soft: after the samples already queued; the ending's own end marker stops the track;
+    //    soft: after the playing sample and the next one (TU3's stream holds no more, 8295DC58); the ending's own end marker stops
+    //    the track; with it, on the next beat of what still plays, a cymbal (8249F130: the song's `raceoverlay` number, set as its intro begins, names a sound of overlays.big);
     //  * ENDROUND / OVER -> PATH_stop (a hard stop); EXIT (the host's, as for the song challenges) -> the default music.
     //  * the controller every update: CalculateRaceIntensity 8249E9B8 (speed mode, aud_race `default`): held at the initial
-    //    value for 5 s, then 127 x graph(clamp(speed km/h / 77, 0, 1)), slew-limited (1.0 up, 1.7 down per update, the
-    //    order UNCONFIRMED); 0 while bailed. The body's nodes take the mix A chain at <= 70, mix B above.
-    // HOST: the overlay samples (raceoverlay / overlays.big) are not played; the RNG is std::mt19937.
+    //    value for 5 s, then 127 x graph(clamp(speed km/h / 75, 0, 1)), slew-limited (1.0 up, 1.7 down per update); 0 at once
+    //    while bailed. The body's nodes take the mix A chain at <= 70, mix B above.
+    // HOST: the RNG is std::mt19937.
     enum class Race { countdown = 1, start = 2, win = 6, lose = 7, abort = 9, end_round = 10, over = 11, exit = 12 };
     bool race_music_available() const { return !game_.nodes().empty(); }
     void race_trigger(Race t) {
@@ -327,7 +330,8 @@ public:
             if (state_ != kRace || !song_id_) break;
             race_finished_ = true; race_after_ = 0;
             const auto start = game_.nth_start(static_cast<std::uint8_t>(race_section_), t == Race::win ? 3u : 4u);
-            if (start) { node_ = game_.next(*start, controller_).value_or(0xFFFF); repeat_node_ = -1; pump(); }
+            if (start) { stream_->keep(2); node_ = game_.next(*start, controller_).value_or(0xFFFF); repeat_node_ = -1; pump(); }
+            if (auto cymbal = overlay_.valid() ? overlay_.get() : nullptr) stream_->overlay(std::move(cymbal), 4, stream_->target_gain() * race_overlay_volume_); // (every node of a race song is a bar of four beats)
             std::cout << "MUSIC race " << (t == Race::win ? "win" : "lose") << " ending, section " << race_section_ << '\n';
             break;
         }
@@ -414,28 +418,29 @@ public:
         stream_->clear();
         state_ = kRace; on_game_ = true; on_world_ = false; paused_ = false; track_fade_ = 1.f; stream_->set_pitch(1.f);
         race_section_ = 5 + static_cast<int>((rng_() / 23u & 0xFFFFu) % 8u); // RANDOMSHORT % 8 (the event's `% -8`)
-        race_hold_ = 0.f; race_target_ = 75.f; controller_ = 75; race_finished_ = false; race_after_ = 0; repeat_node_ = -1;
+        race_hold_ = 0.f; race_target_ = race_intensity_.first; controller_ = static_cast<int>(race_target_); race_finished_ = false; race_after_ = 0; repeat_node_ = -1;
         const auto start = game_.nth_start(static_cast<std::uint8_t>(race_section_), 1);
         if (!start) { song_id_ = 0; return; }
         song_id_ = 0x52414345u; // (a tag: the race track plays; no song id)
         song_volume_ = 1.f;     // songFactor 1.0 in state 6
         node_ = game_.next(*start, controller_).value_or(0xFFFF);
         last_gain_ = -1.f;
+        if (const auto k = static_cast<std::size_t>(race_section_ - 5); k < race_overlays_.size()) overlay_ = std::async(std::launch::async, load_overlay, overlays_, race_overlays_[k]).share();
         std::cout << "MUSIC race song: game.mpf section " << race_section_ << " controller " << controller_ << '\n';
         pump();
     }
-    // CalculateRaceIntensity 8249E9B8, speed mode with aud_race `default` (RECOVERED values, sounds-music-modes-tu3.md 1.2).
-    void update_race_intensity() {
-        if (race_hold_ < 5.f) { race_hold_ += 1.f / 60.f; return; } // (the controller stays at the initial value)
-        static constexpr std::array<float, 8> gx{0.f, .148f, .288f, .349f, .436f, .607f, .80f, 1.f};
-        static constexpr std::array<float, 8> gy{0.f, .152f, .368f, .74f, 1.f, .997f, 1.f, 1.f};
-        const float x = std::clamp(race_speed_kmh_ / 77.f, 0.f, 1.f);
-        float y = gy.back();
-        for (std::size_t i = 1; i < gx.size(); ++i)
-            if (x <= gx[i]) { const float f = gx[i] > gx[i - 1] ? (x - gx[i - 1]) / (gx[i] - gx[i - 1]) : 1.f; y = gy[i - 1] + (gy[i] - gy[i - 1]) * f; break; }
-        float target = race_bailed_ ? 0.f : y * 127.f;
-        target = std::clamp(target, race_target_ - 1.7f, race_target_ + 1.f);
-        race_target_ = target;
+    // CalculateRaceIntensity 8249E9B8 in speed mode, with aud_race `default` (every race's record names it). TU3 counts each call as a sixtieth of a second.
+    void update_race_intensity(float dt) {
+        const auto& r = race_intensity_;
+        if (race_hold_ < r.hold) race_hold_ += dt; // (the controller stays at the initial value)
+        else {
+            const float x = std::clamp(race_speed_kmh_ / r.top_speed, 0.f, 1.f);
+            float y = r.y.back();
+            for (std::size_t i = 1; i < r.x.size(); ++i)
+                if (x <= r.x[i]) { const float f = r.x[i] > r.x[i - 1] ? (x - r.x[i - 1]) / (r.x[i] - r.x[i - 1]) : 1.f; y = r.y[i - 1] + (r.y[i] - r.y[i - 1]) * f; break; }
+            race_target_ = std::clamp(y * 127.f, race_target_ - r.fall * dt * 60.f, race_target_ + r.rise * dt * 60.f);
+        }
+        if (race_bailed_) race_target_ = 0.f;
         const int was = controller_;
         controller_ = std::clamp(static_cast<int>(race_target_), 0, 127);
         if ((was <= 70) != (controller_ <= 70)) std::cout << "MUSIC race controller " << controller_ << " (" << race_speed_kmh_ << " km/h): mix " << (controller_ <= 70 ? 'A' : 'B') << '\n';
@@ -526,7 +531,7 @@ public:
         if (mission_on_ && state_ == kEnvironment && default_state_ == kEnvironment && !paused_) start_mission_song();
         if (state_ == kEnvironment && !song_id_ && !paused_) start_world_song();
         if (state_ == kRace && !paused_) {
-            if (!race_finished_) update_race_intensity();
+            if (!race_finished_) update_race_intensity(dt);
             // after WIN / LOSE: a counter per update; past aud_music 0x112AAC36 (250) with no node -> controller 0, state NONE
             else if (++race_after_ > 250 && node_ < 0) { controller_ = 0; }
         }
@@ -572,7 +577,12 @@ private:
     MpfProject game_;          // ==== career story ==== game.mpf (race songs)
     bool on_game_{};           // the current track plays from game.mpf (a race)
     int race_section_{5}, race_after_{}, repeat_node_{-1}, repeat_count_{};
-    float race_hold_{}, race_target_{75.f}, race_speed_kmh_{};
+    float race_hold_{}, race_target_{}, race_speed_kmh_{};
+    struct RaceIntensity { float hold{5.f}, first{77.f}, top_speed{75.f}, rise{1.f}, fall{1.7f}; std::array<float, 8> x{}, y{}; } race_intensity_;
+    std::filesystem::path overlays_;
+    std::vector<std::string> race_overlays_; // the cymbal of each of the eight songs (all the same one)
+    float race_overlay_volume_{1.f};
+    std::shared_future<std::shared_ptr<const MusicPcm>> overlay_;
     bool race_finished_{}, race_bailed_{};
     int controller_{}, dj_controller_{15}, dj_gate_{};
     float bail_timer_{};
@@ -618,6 +628,45 @@ private:
             std::cout << ';';
         }
         std::cout << " calm " << calm_controller_ << " after " << calm_after_ << " s bailed, x3 again after " << x3_rearm_ << " s\n";
+    }
+    // aud_race `default` (CalculateRaceIntensity's layout) and aud_music `overlays` (8249EEA0's names, 8249F130's loudness).
+    void load_race(const assets::AttribDatabase& db) {
+        if (const auto* race = db.find_collection("aud_race", "default")) {
+            const auto number = [&](std::uint64_t key, float& out) { if (const auto f = db.resolve_field(*race, key); f && f->value) out = f->value->as_float(); };
+            number(0x1B241A8EEA6E0CD7ull, race_intensity_.hold); number(0x46C9C4F614F8ABE9ull, race_intensity_.first); number(0xE12D64B75EDD6E53ull, race_intensity_.top_speed);
+            number(0x93B2EC5047F559F4ull, race_intensity_.rise); number(0x48EC1CC5DE9B871Aull, race_intensity_.fall);
+            if (const auto f = db.resolve_field(*race, 0xEAD4643494A5FF26ull); f && f->value && f->value->raw.size() >= 64)
+                for (std::size_t i = 0; i < 16; ++i) {
+                    const auto* b = f->value->raw.data() + i * 4;
+                    (i < 8 ? race_intensity_.x[i] : race_intensity_.y[i - 8]) = std::bit_cast<float>(std::uint32_t(b[0]) << 24 | std::uint32_t(b[1]) << 16 | std::uint32_t(b[2]) << 8 | b[3]);
+                }
+        }
+        if (const auto* overlays = db.find_collection("aud_music", "overlays")) {
+            if (const auto f = db.resolve_field(*overlays, 0x2834CACED3DB5A4Eull); f && f->value) race_overlays_ = f->value->text_array();
+            if (const auto f = db.resolve_field(*overlays, 0xBD415D2388E07070ull); f && f->value) race_overlay_volume_ = f->value->as_float();
+        }
+    }
+    // A sound of overlays.big, a BIG4 archive: the count at 8, from 16 on each one's {offset, size, name, 0}, big-endian.
+    static std::shared_ptr<const MusicPcm> load_overlay(const std::filesystem::path& archive, const std::string& name) {
+        std::string why = "not found";
+        try {
+            const auto big = read(archive);
+            const auto word = [&](std::size_t at) { return std::uint32_t(big.at(at)) << 24 | std::uint32_t(big.at(at + 1)) << 16 | std::uint32_t(big.at(at + 2)) << 8 | big.at(at + 3); };
+            std::size_t at = 16;
+            for (auto left = word(8); left > 0; --left) {
+                const std::size_t offset = word(at), size = word(at + 4);
+                std::string entry;
+                for (at += 8; big.at(at) != 0; ++at) entry.push_back(static_cast<char>(big[at]));
+                ++at;
+                if (entry != name + ".snr") continue;
+                if (size < 8 || offset > big.size() || size > big.size() - offset) break;
+                const auto sample = std::span(big).subspan(offset, size);
+                if (auto pcm = decode_music(sample.first(8), std::make_shared<const std::vector<std::uint8_t>>(sample.begin() + 8, sample.end()), why)) return pcm;
+                break;
+            }
+        } catch (const std::exception& e) { why = e.what(); }
+        std::cout << "MUSIC overlay " << name << ": " << why << '\n';
+        return nullptr;
     }
     std::unordered_map<std::uint64_t, Playlist> zone_playlists_;
     const Playlist* zone_{};
@@ -791,7 +840,7 @@ private:
                 continue;
             }
             if (n.end()) { node_ = -1; break; }
-            // index 0xFFFE: a random decision controller for this node's branch (PATHI_nextnode); 0xFFFD: trigger (none present)
+            // index 0xFFFE: a random decision controller for this node's branch (PATHI_nextnode); 0xFFFD: names a race song's overlay (start_race_song)
             const bool control = n.index == 0xFFFE || n.index == 0xFFFD || n.index == 0xFFFC; // (0xFFFC: game.mpf's sample-less hop)
             if (!n.start() && !control) {
                 auto pcm = library_.segment(set, n.index);

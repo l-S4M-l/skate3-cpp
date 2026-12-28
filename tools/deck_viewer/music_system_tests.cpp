@@ -105,6 +105,26 @@ int main(int argc, char** argv) {
         wait(0.1f);
         expect(world() && !music.quiet(), "a contest's end");
 
+        music.mission_music(2, false); // a race: a song of its own, and on the next beat after its end a cymbal
+        music.race_trigger(Music::Race::countdown);
+        wait(0.1f);
+        expect(music.vol_type() == 1 && music.playing() && !music.quiet() && music.race_controller() == 77, "a race's song");
+        music.set_zone(std::nullopt, 0.f, true);
+        wait(0.1f);
+        expect(music.race_controller() == 0, "a fall takes the drive out of it at once");
+        music.set_zone(std::nullopt, 60.f);
+        wait(5.f);
+        const int drive = music.race_controller();
+        wait(0.5f);
+        expect(std::abs(music.race_controller() - drive - 30) <= 1, "back up by one a tick once the first five seconds are over");
+        music.race_trigger(Music::Race::win);
+        for (int i = 0; i < 300 && music.stats().overlays == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        expect(music.stats().overlays == 1, "the cymbal");
+        music.mission_music(0, false);
+        music.race_trigger(Music::Race::exit);
+        wait(0.1f);
+        expect(world() && !music.quiet(), "a race's end");
+
         settings.music_mode = 2; // the Music Player's songs go on in every challenge
         wait(0.1f);
         song = music.playing_song_id();

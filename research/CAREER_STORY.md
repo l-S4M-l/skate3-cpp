@@ -1440,30 +1440,39 @@ sounds-music-tu3.md 1.1 / 1.3, sounds-music-modes-tu3.md 1.2, sounds-pathfinder-
   (section 69), a race's is the host's, 3 s after the challenge stops. The old host rule stays only for runs without the challenge bridge.
 * Contests: ChallengeTrigger 8249E1E8 (state 8, ipod project), with the list the contest's record names (section 69).
 * **Races**: RaceTrigger 8249E498, state 6 on the game project (track 0x12000001), volume type Race (1):
-  - COUNTDOWN, or START with no node playing: the initial controller 75 (aud_race layout +4), event 0x23BE42D = one
+  - COUNTDOWN, or START with no node playing: the initial controller 77 (aud_race layout +4), event 0x23BE42D = one
     of the 8 race songs (section 5 + RANDOMSHORT % 8), its 1st start marker (the intro). The intro's end marker
     leads to the 2nd start (the body). The body is two parallel chains (the controller <= 70 mix A, > 70 mix B);
     its last node is index **0xFFFC** (a sample-less hop the reader did not accept: game.mpf failed to load with
     "node sample out of range") into a section-63 0xFFFE node that jumps back to one of six points of the body at
     random, so a race song loops for as long as the race runs.
-  - WIN -> event 0x2C17631 = the 3rd start (win ending), LOSE / ABORT -> 0x288B48E = the 4th (lose ending); soft
-    (after the queued samples); the ending's end marker stops the track. ENDROUND / OVER = PATH_stop.
-  - The controller every update (CalculateRaceIntensity 8249E9B8, speed mode, aud_race `default`): held 5 s at 75,
-    then 127 x the 8-point graph of clamp(speed km/h / 77, 0, 1), slew-limited 1.0 up / 1.7 down per update (order
-    UNCONFIRMED), 0 while bailed.
+  - WIN -> event 0x2C17631 = the 3rd start (win ending), LOSE / ABORT -> 0x288B48E = the 4th (lose ending); soft:
+    behind the playing sample and the next one, 1.1 to 3.0 s after the finish (the stream takes a new request only while
+    it holds at most one: 8295DC58, 8295E2F8); the ending's end marker stops the track. ENDROUND / OVER = PATH_stop.
+  - **The cymbal (2026-12-28):** right before that event 8249F130 plays one more sound, on the next beat of the playing
+    sample (`PATHSTATUS.timeleftinbeat`; every node of a race song is one bar of four beats). Which one: each song has a
+    node with index **0xFFFD** behind its first start ("post an event"), which sets the named value `raceoverlay` to 0..7;
+    8249E680 sees it, 8249F028 loads `data/audio/music/overlays.big|<name>.snr` (8249EEA0: aud_music `overlays`, field
+    2834CACED3DB5A4E: all eight are `Cymbal_Overlay`) and sets the value back to -1. Loudness: the Race volume x 1.2
+    (BD415D2388E07070), set once. It is a slow swell, loudest 2 s after it starts: about when the ending comes in.
+    overlays.big is a plain BIG4 archive; its sixteen `*_Overlay_Ending_*` are used by nothing, `Chase_Scratch` belongs to
+    the security chase. The port keeps its queue longer (below), so an ending first drops what waits behind the next sample.
+  - The controller every update (CalculateRaceIntensity 8249E9B8, speed mode, aud_race `default`, which every race's
+    record names; read from db.big): held 5 s at 77, then 127 x the 8-point graph of clamp(speed km/h / 75, 0, 1),
+    slew-limited 1.0 up / 1.7 down per update; 0 at once while bailed, also in the first 5 s, and up again from there.
   - End markers with branches on game.mpf follow them; a marker with repeat R decides by a counter loaded with R
     (INFERRED: once per stay on that marker). The ipod / world projects keep stopping at end markers.
-  HOST: the overlay samples (`raceoverlay`, overlays.big) are not played; the aud_race values are the recovered
-  defaults written in the code, not read from db.big.
 
-* The music stream is kept 3.5 s ahead by time (TU3: the next sample once less than the 3 s track latency is left,
-  PATHI_seeknextnode 829582A0; stream buffer 3.5 s), not two pieces: race samples are 1.2-1.6 s and the two-piece
-  queue ran dry on frame hitches (a whole race: 1.39M underrun frames, ~8 %; now 0).
+* HOST: the music stream is kept 3.5 s ahead by time (TU3: the playing sample and one more, asked for once less than the
+  3 s track latency is left, PATHI_seeknextnode 829582A0, on a thread of its own): race samples are 1.1-1.5 s and the
+  two-piece queue ran dry on frame hitches (a whole race: 1.39M underrun frames, ~8 %; now 0). So a race song follows the
+  speed up to 2 s later than in TU3.
 
-Checked (hidden runs, `--audio-out null`, race_univ_02): START -> `MUSIC race song: game.mpf section 6 controller 75`,
+Checked (hidden runs, `--audio-out null`, race_univ_02): START -> `MUSIC race song: game.mpf section 6 controller 75` (77 since 2026-12-28),
 volume type 1 (Race); the player standing -> controller 69 (mix A) after the hold; the race lost on time ->
-`MUSIC race 7` / `lose ending`; a whole race with 0 underruns (run music5). Not heard by a person yet; the win
-ending (the 3rd start) was not reached in a run. Contest street_univ_01 (run music6): countdown -> `MUSIC challenge 1`
+`MUSIC race 7` / `lose ending`; a whole race with 0 underruns (run music5). Not heard by a person yet. The win ending
+and the cymbal (2026-12-28): the ctest `challenge_music` and a recording of the engine alone (song 12: the ending 1.7 s
+after the win, the cymbal loudest 1.9 s after it; before 4.5 s and no cymbal); not yet in the game. Contest street_univ_01 (run music6): countdown -> `MUSIC challenge 1`
 (music off), run_round -> `MUSIC challenge 2`, a challenge_playlist song, volume type 2 (Contest). ctest 195 / 196 (the
 unrelated anim_stock_collections).
 

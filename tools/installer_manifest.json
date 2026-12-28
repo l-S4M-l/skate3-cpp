@@ -33,7 +33,7 @@
           "used_by": "MixMap runtime"
         },
         {
-          "path": "data/audio/music/{ipod,world,game}.mpf + {Ipod,World,Game}_Stream.mus",
+          "path": "data/audio/music/{ipod,world,game}.mpf + {Ipod,World,Game}_Stream.mus + overlays.big",
           "status": "retail-direct",
           "used_by": "viewer/src/music_system.hpp + music_stream.hpp (segments decoded as they play, eaac_decode.hpp); private/game-audio/music is only an optional converted copy"
         },
