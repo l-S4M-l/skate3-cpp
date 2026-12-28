@@ -65,8 +65,7 @@ wipeout events, and the port's leader is a kinematic replay with no physics body
   existing countdown unpin after 1.0 s (`leader_start_countdown = 1`); log `MISSION_LEADER respawned at StartLocation ...`. The second
   0.2 s StartPath is not modelled. Objective reset on marker use was already handled by `note_session_marker_used`.
 
-Open: the failure / retry path when the player falls too far behind (FTLMaxFollowDistance, distance warnings
-`ModuleFollowTheLeader::SetWarningInfo / RegisterDistanceCallback`) is a separate trace.
+(What happens when the player falls too far behind: section 8.)
 
 ## 5. Where the leader respawns, every case (summary, 2026-11-10)
 
@@ -85,9 +84,9 @@ its failure objectives only play Reda speech through `tChallengePresentationEven
 ShowTutorialCalloutHUD `ID_CHALLENGE_TUT_SCHOOL_HINT_01`, Wait 10 (strings resolved from challengebanks/main.bin). AllowObjectiveFailure
 is false, so none of them fails the challenge. The native FTL manager update (`825523E0`) measures `GetDistanceBetweenSkaters 82569678`
 each frame and writes it into the HUD's `distance` field; no loss branch there. objectives_shared has no distance loss either.
-CONFLICT: the port's out-of-range loss (`mission_host.hpp`, beyond FTLMaxFollowDistance for 1 s, not while wiping out) comes from the
-user's retail playtest of 2026-11-03; no data / code path for it is recovered. Kept, labelled PROVISIONAL; candidate source: the
-distance HUD movie (DistanceMeter) or a native path not yet found. The speech lines are not played by the port.
+CONFLICT (settled, section 8): the port's out-of-range loss (`mission_host.hpp`, beyond FTLMaxFollowDistance for 1 s, not while wiping
+out) comes from the user's retail playtest of 2026-11-03; no data / code path for it is recovered. The speech lines are not played by the
+port.
 
 ## 7. Fall-behind loss: user confirmation and where the trace stopped (2026-11-10)
 
@@ -98,3 +97,12 @@ bytecode, the follow failure objectives (speech only), the native FTL manager up
 `HUDComponentsCmdTranslator::sMethod_DistanceMeter_GetData 8265C978` and its data producer, `ModuleHUD2::SetupDistanceHUDData 82850320`
 (it is given FTLMaxFollowDistance), and any message the HUD distance component posts when the distance reaches its maximum.
 Work stopped here at the user's request (no more follow-mission work).
+
+## 8. Falling behind, settled (2026-12-28)
+
+RECOVERED: there is no loss by distance. The only code or data that uses FTLMaxFollowDistance (DB80C761B8EBE94D) is the script
+`objectives_shared/countdown/stateenter`, which hands it to `HUD2.SetupDistanceHUDData`: the distance turns red above 0.6 of it. What a
+player who fell behind sees is the leader's arrival: when it enters the FTLEndVolume (`challenge_running/triggerentercollision`), it stops,
+the distance goes and `ChallengeTimer.AddHUDCountdownTimer(10.0)` starts; at its end `challenge_running/timerexpired` says "Player LOSES!".
+The state's other losses: the film's time, 'out of bounds' after leaving the ChallengeBoundary, and too few points. Since 2026-11-15 the
+port runs these scripts; the 1 s rule of `mission_host.hpp` is left only in the fallback without them.

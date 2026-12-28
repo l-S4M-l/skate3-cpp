@@ -331,7 +331,8 @@ checkpoint, no commit.
 It. The one-shot career action does not refire on a replay (INFERRED retail behaviour). A held A cannot accept the
 poster: the edge latch syncs on the Continue tick.
 8.3 Fail rules:
-- The FTL out-of-range loss is PROVISIONAL: beyond FTLMaxFollowDistance for 1 s, paused during a wipeout.
+- There is no loss by distance (FTL_BAIL_AND_RESPAWN.md 8); the one of 1 s beyond FTLMaxFollowDistance is only in the fallback without the
+  retail scripts.
 - The 10 s FTLEndVolume timer is RECOVERED.
 - The distance meter text refreshes on every fifth 60 Hz update (826648D0, RECOVERED 2026-12-26).
 8.4 Leader animation (INFERRED): the leader is rooted in the line's recorded skater quaternion. Its board follows the
