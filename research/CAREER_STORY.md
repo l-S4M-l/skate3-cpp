@@ -2194,6 +2194,11 @@ With the way round (2026-12-27, one seed): a player who only stands where the ch
 (10.0). A player put into a rider's way 2.5 s ahead of it, in eight of them, is passed in 40 of 80 cases (8 of 92) and run over in 34 (69): on ledges and rails, before a pop, and in
 lanes under a metre, where the original has no way round either.
 
+**Everywhere (2026-12-28).** The skaters' animation bank (`OnBoard.abin`) was read only for a district with a follow leader, a called skater or ambient AI skaters. So with
+`living_world = off` (the default) nobody rode in the Skate School (1up_sksc_01), the Black Box park (1up_bbpk_01), the Maloof parks (street_mmcp_01, vert_mmcp_01, street_mmcn_01), the
+Mega Park (vert_skp5_01) and the Danny Way compound (demo_dwmc_01, demo_dwmc_02, vert_dwmc_01): their opponents scored by the score model, unseen, and a 1-Up's camera stayed on the
+player. It is read now wherever a challenge brings opponents. The log line of the fault: "CHALLENGE_RIDER N: no free AI skater to ride".
+
 ## 56. A new career's first start (2026-12-23, story audit)
 
 Until this a new profile was simply dropped at University's start behind Press Start. The original has a beginning there. RECOVERED: the new-career state's message

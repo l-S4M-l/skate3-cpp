@@ -3276,7 +3276,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     ais.push_back(*model);lw_cast_regular[c.recipe]=c.regular;cast+=(cast.empty()?"":", ")+c.recipe;}
                 std::cout<<"LIVING_WORLD AI skaters: "<<usable<<" usable ambient characters in db.big (characters_marquee), cast of "<<ais.size()<<" built from marquee.big: "<<(cast.empty()?"none":cast)<<'\n';
             }
-            if((policy.ambient_ai&&!ais.empty()||!called.empty()||!lw_leader_model.empty())&&!lw_skaters){
+            if((policy.ambient_ai&&!ais.empty()||!called.empty()||!lw_leader_model.empty()||!lw_other_leaders.empty())&&!lw_skaters){ // (a challenge's opponents ride where no follow leader is at home too: the Skate School, the Mega Park, the Maloof parks)
                 auto bank_path=anim_assets/"private/stock/data/anim/OnBoard.abin";
                 if(!skate3::io::exists(bank_path)&&skate3::io::exists("private/stock/data/anim/OnBoard.abin"))bank_path="private/stock/data/anim/OnBoard.abin";
                 lw_skaters.emplace(bank_path,"RIG_TPOSE");lw_skaters->set_lateral_x(true);}
