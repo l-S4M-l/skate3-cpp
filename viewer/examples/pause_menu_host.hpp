@@ -825,9 +825,9 @@ public:
     static assets::CasSession& cas_session(){static assets::CasSession s=[]{assets::CasSession c;c.open_sources=[]{return assets::cas_sources();};return c;}();return s;}
     // ==== saves ==== the player's profile, one real SKATER.P (assets/profile_save.hpp); main.cpp opens it once (--profile-dir)
     static assets::ProfileSave& profile_save(){static assets::ProfileSave s;return s;}
-    struct CasEnter{int slot;std::optional<int> preset;}; // whose skater (CAC slot: 0 the player, 1..4 the teammates); with a preset (0..9) that one becomes it, and the set only takes its picture
+    struct CasEnter{int slot;std::optional<int> preset;bool photo;}; // whose skater (CAC slot: 0 the player, 1..4 the teammates); with a preset (0..9) that one becomes it; photo: the set only takes its pictures
     std::optional<CasEnter> take_cas_enter(){return std::exchange(cas_enter_request_,std::nullopt);}
-    void request_cas_enter(int slot=0,std::optional<int> preset=std::nullopt){cas_enter_request_=CasEnter{slot,preset};}
+    void request_cas_enter(int slot=0,std::optional<int> preset=std::nullopt,bool photo=false){cas_enter_request_=CasEnter{slot,preset,photo||preset};}
     bool take_cas_exit(){return std::exchange(cas_exit_request_,false);}
     // Edit Skater runs as its own FE state (FrontEndState_CaC): no crossbar opens or plays its leave under it (that showed through
     // the createskater intro whenever the set loaded)

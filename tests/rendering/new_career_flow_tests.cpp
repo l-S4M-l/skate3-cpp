@@ -51,7 +51,7 @@ int main(){try{
     press(FeInput::down);press(FeInput::select);press(FeInput::back);press(FeInput::select);
     check(career.step==Step::presets&&!career.preset,"The preset skater's question does not start on No");
     press(FeInput::select);press(FeInput::down);press(FeInput::select);
-    check(career.preset&&*career.preset>0&&*career.preset<10&&film("coach_frank_intro"),"Yes did not take the preset skater");
+    check(career.preset&&*career.preset>0&&*career.preset<10&&!flow->film()&&flow->take_customize()&&film("coach_frank_intro"),"Yes did not take the preset skater, its photos and the film");
 
     flow->film_over();run();check(career.step==Step::coach_frank&&drawn(),"Coach Frank's question does not follow");
     press(FeInput::back);check(!flow->finished(),"B answered Coach Frank");

@@ -1738,8 +1738,12 @@ on the bench in 03). Not done: the scenes the story never plays (01_Reda_Welcome
   ID_PRESET_LISTING_TITLE, 2 ID_COMMON_CONTINUE (RECOVERED OnMenuSelect 0x8264FB90).
   * Preset Skaters: FE 68 ImportSkater (TeamSkater_Selection/import_skater) in mode 1: the Presets group (header + ID_TEAMMATE_PRESET_01..10);
     A asks popup 293 (No is marked, B does nothing), Yes installs data/cacrecipes/SavedRecipe<row-1>.bin in CAC slot t; then, or with B in
-    the list, the New Teammate page is back with no second name prompt. HOST: no picture is taken of the preset (it needs the
-    character-creator set), so the page and the card stay without one until the teammate is edited, or imported, in Edit Skaters.
+    the list, the New Teammate page is back with no second name prompt.
+  * THE TEAMMATE'S PHOTO (RECOVERED 82650170, 8264F750, the photo service 82652C38 / 82652DA8 / 82652EB8): the page shows it. When the save has none,
+    also after a preset was chosen, the page loads the skater and has `team_profile`, `team_banner` and `cas_profile` taken one after the other,
+    its wheel turning; a new name typed for Continue has them taken again (the banner carries the name). HOST (2026-12-28): the character-creator
+    set takes the first two before the page opens, the screen black with the wheel as for Import Skater; a new name goes over the photo that was kept.
+    A new career's preset player gets theirs the same way, before Coach Frank's film; their names are laid over it when the answers are written.
   * Customize Teammate: CasSession::cac_slot / switch_slot(t) (FrontEndState_CaC +6004 = slot, mode 0); the character-creator set
     shows the teammate's record; Finish takes the photo team_profile_0<t> (825372F8, member = CAS +24084), writes slot t (no record.txt mirror,
     no CAS statistics) and the New Teammate page is back, the name kept (it pops to state 66).

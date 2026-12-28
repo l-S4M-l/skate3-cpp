@@ -248,9 +248,9 @@ static void career_story_store(skate3::viewer::host::RetailCareer& career){
 // ==== career story ==== the Create-A-Skater slot the character-creator set edits (0 the player, 1..4 a teammate: Edit Skaters'
 // cards, the New Teammate page's Customize Teammate). File scope: these live across the scene loads into and out of the set.
 static int teammate_cas_slot=0;
-static bool cas_photo_trip=false;     // the slot has just been given a preset (Import Skater): the set takes its picture and is left again
+static bool cas_photo_trip=false;     // the set only takes the slot's photos (its skater is a preset) and is left again
 static int teammates_shown=0;         // New Teammate pages left with Continue since the rewards came (dword_83025EC8)
-static bool teammate_page_left=false; // Customize Teammate / Preset Skaters left that page: it comes back, the name kept
+static int teammate_page_left=0;      // that page comes back: 1 it was left for Customize Teammate / Preset Skaters, the name is kept; +2 the set was asked for the photo
 static std::optional<skate3::viewer::StoryPilot> story_pilot; // --story-pilot: one for the whole run
 // `chosen`: the Preset Skaters list's pick (0..9; ImportSkater mode 1 installs it over the slot's skater), else a random preset
 // into an empty slot.
@@ -278,6 +278,10 @@ static void career_story_assign_teammate(const std::optional<std::filesystem::pa
         profile.write();
         std::cout<<"CAREER_TEAM teammate "<<t<<": preset skater "<<preset<<" ("<<name<<", "<<bytes.size()<<" bytes) installed in Create-A-Skater slot "<<t<<std::endl;
     }catch(const std::exception& error){std::cout<<"CAREER_TEAM teammate "<<t<<" not given a skater: "<<error.what()<<std::endl;}
+}
+static bool team_photo_missing(int member){
+    try{const auto photo=skate3::assets::save_hooks::read_team_slot(skate3::viewer::host::PauseMenuHost::profile_save(),static_cast<unsigned>(2*member+1));return !photo||photo->bytes.empty();}
+    catch(const std::exception&){return false;}
 }
 static constexpr std::array<float,4> kUniversityStart{308.682f,74.088f,-438.965f,-63.29f}; // x, y, z, heading (University start below)
 static std::optional<std::filesystem::path> build_player_skater(const std::optional<std::filesystem::path>& game_big_dir);
@@ -661,9 +665,13 @@ struct CasPhotoJob {
     std::vector<anim::Sqt> locals;   // the photo pose, CAS clip bone order
     assets::SkateTexture backdrop;   // the background at the reserved slot's size
     std::optional<render::FreeFlyCamera> camera;
-    std::optional<std::vector<std::uint8_t>> photo; // the finished photo (spec width x height RGBA); the card's: the 1280 x 720 frame under `layers`
-    viewer::magazine::Cover layers;
+    std::optional<std::vector<std::uint8_t>> photo; // the finished photo (spec width x height RGBA); the card's: the whole 1280 x 720 frame
+    viewer::magazine::Cover layers;                 // the card's, over `frame` (kept: a new name goes over it again)
+    viewer::magazine::Picture frame;
 };
+static const std::string& photo_dump(){ // HOST diagnostic: the photos as PNGs (SKATE3_PHOTO_DUMP=<path stem>)
+    static const std::string stem=[]{char* e=nullptr;std::size_t n=0;std::string s;if(_dupenv_s(&e,&n,"SKATE3_PHOTO_DUMP")==0&&e)s=e;std::free(e);return s;}();
+    return stem;}
 static CasPhotoJob& cas_photo(){static CasPhotoJob j;return j;}
 // The photo's data, pose and background from the retail files (db.big, data/anim/cac_edit_*.abin, fedynamic.big).
 static void start_cas_photo(CasPhotoJob& job,const std::filesystem::path& big_dir,const std::vector<std::string>& bones,bool male,
@@ -679,11 +687,11 @@ static void start_cas_photo(CasPhotoJob& job,const std::filesystem::path& big_di
     const auto bank=game_file(std::string("anim/")+(male?"cac_edit_male.abin":"cac_edit_female.abin"));
     auto pose=viewer::host::cas_photo_pose(bank,job.spec.pose_animation,male?"CAC_MALE":"CAC_FEMALE",bones);
     job.locals=std::move(pose.locals);
-    {char* e=nullptr;std::size_t n=0;if(_dupenv_s(&e,&n,"SKATE3_PHOTO_DUMP")==0&&e&&*e){ // HOST diagnostic: the pose's locals (bone t q s)
-        skate3::io::ofstream out(std::string(e)+".pose.txt");
+    if(!photo_dump().empty()){ // HOST diagnostic: the pose's locals (bone t q s)
+        skate3::io::ofstream out(photo_dump()+".pose.txt");
         for(std::size_t b=0;b<job.locals.size();++b){const auto& s=job.locals[b];out<<b<<' '<<bones[b];
             for(const float v:{s.translation[0],s.translation[1],s.translation[2],s.rotation[0],s.rotation[1],s.rotation[2],s.rotation[3],s.scale[0],s.scale[1],s.scale[2]})out<<' '<<v;out<<'\n';}
-    }std::free(e);}
+    }
     const assets::BigArchive fe(game_file("big/fedynamic.big"));
     const auto* entry=fe.find(job.spec.background_archive_path());
     if(!entry)throw std::runtime_error("no "+job.spec.background_archive_path()+" in fedynamic.big");
@@ -796,6 +804,16 @@ static viewer::magazine::Picture lay_photo_layers(viewer::host::PauseMenuHost& m
     auto picture=viewer::magazine::compose(cover,frame,sources,&notes);
     for(const auto& note:notes)std::cout<<"MAGAZINE "<<note<<std::endl;
     return picture;
+}
+// The team card (TeamData slot 2 x member): the member's name and the team's logo, as they are now, over the photo.
+static void save_team_card(viewer::host::PauseMenuHost& menu,const std::optional<std::filesystem::path>& big_dir,const CasPhotoJob& job){
+    if(auto& save=viewer::host::PauseMenuHost::profile_save();!save.path().empty())try{
+        const auto card=viewer::magazine::fit(lay_photo_layers(menu,big_dir,job.layers,job.frame,job.member),job.spec.width,job.spec.height);
+        if(!photo_dump().empty())render::write_png_rgba(photo_dump()+".card.png",card.rgba,card.width,card.height);
+        assets::save_hooks::collect_team_slot(static_cast<unsigned>(2*job.member),{card.width,card.height,assets::kSavedDxt1,job.spec.mips,assets::pack_saved_dxt1(card.rgba,card.width,card.height,job.spec.mips)},save);
+        save.write();
+        std::cout<<"CAS_PHOTO saved to the profile's TeamData slot "<<2*job.member<<'\n';
+    }catch(const std::exception& e){std::cout<<"CAS_PHOTO team card not saved: "<<e.what()<<'\n';}
 }
 // ==== object dropper ==== live props (research/OBJECT_DROPPER.md). The open-world dropper places objects straight into the running
 // game: drawn through the renderer's dynamic prop buffer and solid through the collision world's dynamic triangles (HOST: no reload).
@@ -13551,12 +13569,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // (0x826504E0: after the last milestone page; without pages straight after the overlay). Leaving it clears the
                 // tracker's saved part (0x827CD150's last branch).
                 if(std::exchange(teammate_after_milestones,false)&&retail_career&&menu){
-                    const bool back=std::exchange(teammate_page_left,false);
+                    const int left=std::exchange(teammate_page_left,0);
                     const int pending=retail_career->pending_teammates()-teammates_shown;
                     assets::TeammateUnlockModel model;model.teammates=retail_career->team_size();model.index=(std::max)(1,model.teammates-pending);
                     for(int t=model.index;pending>0&&t<model.teammates;++t)career_story_assign_teammate(options.game_big_dir,t); // HOST: all that are left at once (TU3: each on its page)
                     menu->teammate_name_prompt=retail_career->interactive_popups; // a scripted hidden run does not type a name
-                    if(pending>0&&menu->open_teammate_unlock(model,back))std::cout<<"REWARDS unlock_teammate opened (teammate "<<model.index<<" of a team of "<<model.teammates<<")"<<std::endl;
+                    // The page shows the teammate's photo; without one 82650170 has it taken first, the page's wheel turning. HOST: the set takes it before the page is there.
+                    if(pending>0&&!(left&2)&&team_photo_missing(model.index)){
+                        teammate_page_left=left|2;menu->request_cas_enter(model.index,std::nullopt,true);
+                        std::cout<<"REWARDS unlock_teammate: the photos of teammate "<<model.index<<" first"<<std::endl;}
+                    else if(pending>0&&menu->open_teammate_unlock(model,(left&1)!=0))std::cout<<"REWARDS unlock_teammate opened (teammate "<<model.index<<" of a team of "<<model.teammates<<")"<<std::endl;
                     else{if(pending>0)std::cout<<"REWARDS unlock_teammate unavailable: "<<pending<<" new teammate(s) not shown"<<std::endl;rewards_done();}
                 }
                 if(menu&&menu->teammate_unlock_active()){
@@ -13568,14 +13590,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     teammate_buttons=pad;
                     if((in&&menu->teammate_unlock_input(*in))||menu->teammate_unlock_poll()){
                         std::cout<<"REWARDS unlock_teammate closed"<<std::endl;
-                        if(const auto named=menu->take_teammate_name())menu->name_teammate(named->first,named->second);
+                        if(const auto named=menu->take_teammate_name()){menu->name_teammate(named->first,named->second);
+                            if(const auto& job=cas_photo();job.member==named->first&&!job.frame.empty()){save_team_card(*menu,options.game_big_dir,job);team_brand.reset();}} // 8264F750: the card with the new name
                         if(auto* screen=menu->teammate_unlock())for(const auto& m:screen->missing())std::cout<<"REWARDS unlock_teammate native not answered: "<<m<<'\n';
                         // ==== career story ==== the row (TU3 OnMenuSelect 0x8264FB90, teammate-rows-report.md): 1 Preset Skaters pushes
                         // FE 68 ImportSkater (mode 1, slot t) and comes back here; 0 Customize Teammate pushes FE 15 Create-A-Skater on
                         // CAC slot t (the character-creator set) and comes back as well; Continue goes to the next new teammate's page (8264FCF8)
                         const int row=menu->teammate_chosen_row();
                         if(row==1&&menu->open_teammate_presets())std::cout<<"REWARDS unlock_teammate: Preset Skaters (ImportSkater, teammate "<<menu->teammate_index()<<")"<<std::endl;
-                        else if(row==0){teammate_page_left=true;menu->request_cas_enter(menu->teammate_index());
+                        else if(row==0){teammate_page_left=1;menu->request_cas_enter(menu->teammate_index());
                             std::cout<<"REWARDS unlock_teammate: Customize Teammate (Create-A-Skater on CAC slot "<<menu->teammate_index()<<")"<<std::endl;}
                         else if(++teammates_shown<(retail_career?retail_career->pending_teammates():0))teammate_after_milestones=true;
                         else rewards_done();}
@@ -13585,7 +13608,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(!menu->teammate_presets_open()){
                         if(const auto preset=menu->take_teammate_preset())career_story_assign_teammate(options.game_big_dir,menu->teammate_index(),*preset);
                         else std::cout<<"REWARDS Preset Skaters left with B: the teammate stays as they are"<<std::endl;
-                        teammate_page_left=teammate_after_milestones=true;}
+                        teammate_page_left=1;teammate_after_milestones=true;}
                 }
 #endif
 #if defined(SKATE3_HAS_CHALLENGE)
@@ -14870,7 +14893,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(previews){
                             for(std::size_t k=0;k<2;++k)if(const auto& frames=b.preview_frames[k];!frames.empty())
                                 viewer.update_ui_texture((*menu->camera_preview_slots())[k],frames[static_cast<std::size_t>(b.preview_ms*.02997)%frames.size()]);}
-                        if(flow.take_customize())menu->request_cas_enter(); // taken below in this frame (without the set the film simply follows)
+                        if(flow.take_customize())menu->request_cas_enter(0,std::exchange(career.preset,std::nullopt)); // taken below in this frame (without the set the film simply follows)
                         else if(const char* film=flow.film()){
                             if(b.film!=film)load_film(film);
                             bool ended=false;
@@ -14899,16 +14922,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 std::ostringstream at;at<<kUniversityStart[0]<<','<<kUniversityStart[1]<<','<<kUniversityStart[2];travel->spawn_at=at.str();travel->spawn_yaw=std::to_string(kUniversityStart[3]);
                             }
                             travel->signup=mission_host&&mission_host->career_available(travel->id); // 827CF960: a new profile is signed up for its first lesson or challenge
-                            if(career.preset)try{
-                                career_story_assign_teammate(options.game_big_dir,0,*career.preset);
-                                auto& cas=viewer::host::PauseMenuHost::cas_session();
-                                if(cas.ensure_loaded()&&cas.switch_slot(0))if(const auto built=build_player_skater(options.game_big_dir))travel->character=*built;
-                            }catch(const std::exception& error){std::cout<<"NEW_CAREER preset skater not built: "<<error.what()<<std::endl;}
                             static constexpr std::array<const char*,3> modes{"easy","normal","hardcore"};
                             travel->physics_mode=modes[static_cast<std::size_t>(std::clamp(career.answers.difficulty,0,2))];
                             career.answers.new_profile=false; // written only now: a first start that was broken off begins again
                             try{auto& save=viewer::host::PauseMenuHost::profile_save();assets::save_hooks::write_startup_profile(career.answers,save);save.write();}
                             catch(const std::exception& error){std::cerr<<"NEW_CAREER answers not written: "<<error.what()<<'\n';}
+                            if(auto* team=menu->team_screen()){team->read_save();if(const auto& job=cas_photo();!job.frame.empty())save_team_card(*menu,options.game_big_dir,job);} // (its photo was taken before the names were written)
                             menu->game_settings().camera_angle=career.answers.camera_height;career.step=Step::off;
                             std::cout<<"NEW_CAREER done: "<<travel->physics_mode<<", camera "<<(career.answers.camera_height?"high":"low")<<", team \""<<career.answers.team_name<<"\", "<<(career.school?"Skate School":"University")<<std::endl;
                             carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();next_map=*travel;carried_loader=std::move(menu);break;
@@ -15334,7 +15353,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(const auto enter=menu->take_cas_enter()){
                     if(!cas_set_ready(options.game_big_dir))std::cout<<"CAS no character-creator set (the game's data/big/miscload.big)\n";
                     else{
-                        teammate_cas_slot=enter->slot;cas_photo_trip=enter->preset.has_value();
+                        teammate_cas_slot=enter->slot;cas_photo_trip=enter->photo;
                         if(enter->slot>0||enter->preset)career_story_assign_teammate(options.game_big_dir,enter->slot,enter->preset);
                         auto& cas=viewer::host::PauseMenuHost::cas_session();cas.ensure_loaded();
                         const std::filesystem::path shown=skate3::io::exists(cas_custom)&&cas_banks_current(cas_custom)?std::filesystem::absolute(cas_custom):character_model;
@@ -15349,13 +15368,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         }
                         // ==== career story ==== a teammate, or a preset just put into a slot: the set edits CAC slot t (FrontEndState_CaC +6004 = t,
                         // mode 0); it opens with the player's model and the live builder swaps in that skater (a revision not shown yet)
+                        bool enters=true;
                         if(teammate_cas_slot>0||cas_photo_trip){
                             if(cas.switch_slot(teammate_cas_slot)){cas_shown_revision=cas.revision-1;if(cas_photo_trip)cas.swap_revision=cas.revision;}
-                            else{std::cout<<"CAS slot "<<teammate_cas_slot<<" holds no skater, Create-A-Skater edits the player"<<std::endl;teammate_cas_slot=0;cas_photo_trip=false;}}
-                        carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
-                        MapTravelRequest to{};to.map=cas_set;to.scene=true;to.cas=true;to.character=shown;
-                        next_map=to;carried_loader=std::move(menu);
-                        std::cout<<"CAS entering the character-creator set ("<<shown.string()<<")\n";break;
+                            else{std::cout<<"CAS slot "<<teammate_cas_slot<<" holds no skater"<<(cas_photo_trip?": no photo":", Create-A-Skater edits the player")<<std::endl;teammate_cas_slot=0;enters=!std::exchange(cas_photo_trip,false);}}
+                        if(enters){
+                            carried_window=viewer.share_window();carried_renderer=viewer.share_renderer();
+                            MapTravelRequest to{};to.map=cas_set;to.scene=true;to.cas=true;to.character=shown;
+                            next_map=to;carried_loader=std::move(menu);
+                            std::cout<<"CAS entering the character-creator set ("<<shown.string()<<")\n";break;}
                     }
                 }
                 if(cas_scene){
@@ -17654,21 +17675,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             std::cout<<"CAS_PHOTO shown from the profile's TeamData slot "<<2*member+1<<'\n';
                         }
                     }catch(const std::exception& e){std::cout<<"CAS_PHOTO saved photo unreadable: "<<e.what()<<'\n';}
-                static const auto photo_dump=[]{char* e=nullptr;std::size_t n=0;std::string s;if(_dupenv_s(&e,&n,"SKATE3_PHOTO_DUMP")==0&&e)s=e;std::free(e);return s;}();
                 auto& job=cas_photo();
                 if(job.photo&&menu&&menu->portrait_slot()){ // the capture came back: TeamManager 827CB700 -> the member's slot, saved
-                    const unsigned slot=static_cast<unsigned>(2*job.member+(job.card?0:1));
-                    if(auto& save=Menu::profile_save();!save.path().empty())try{
-                        assets::SaveTeamData::Slot saved;
-                        if(job.card){
-                            const auto card=viewer::magazine::fit(lay_photo_layers(*menu,options.game_big_dir,job.layers,{1280,720,std::move(*job.photo)},job.member),job.spec.width,job.spec.height);
-                            saved={card.width,card.height,assets::kSavedDxt1,job.spec.mips,assets::pack_saved_dxt1(card.rgba,card.width,card.height,job.spec.mips)};
-                            if(!photo_dump.empty())render::write_png_rgba(photo_dump+".card.png",card.rgba,card.width,card.height);
-                        }else saved=assets::team_photo_slot(*job.photo,pw,ph);
-                        assets::save_hooks::collect_team_slot(slot,saved,save);save.write();
-                        std::cout<<"CAS_PHOTO saved to the profile's TeamData slot "<<slot<<'\n';
-                    }catch(const std::exception& e){std::cout<<"CAS_PHOTO not saved: "<<e.what()<<'\n';}
-                    if(!job.card)show_photo(job.member,std::move(*job.photo));
+                    if(job.card){job.frame={1280,720,std::move(*job.photo)};save_team_card(*menu,options.game_big_dir,job);}
+                    else{
+                        const unsigned slot=static_cast<unsigned>(2*job.member+1);
+                        if(auto& save=Menu::profile_save();!save.path().empty())try{
+                            assets::save_hooks::collect_team_slot(slot,assets::team_photo_slot(*job.photo,pw,ph),save);save.write();
+                            std::cout<<"CAS_PHOTO saved to the profile's TeamData slot "<<slot<<'\n';
+                        }catch(const std::exception& e){std::cout<<"CAS_PHOTO not saved: "<<e.what()<<'\n';}
+                        show_photo(job.member,std::move(*job.photo));}
                     job.photo.reset();job.step=0;
                     if(std::exchange(job.card,true))job.done=true;
                     else try{ // 827CB3B8 asks for the team card after it
@@ -17682,7 +17698,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     frame.backdrop=cas_photo_backdrop(*job.camera,viewer.render_aspect(),job.spec,*menu->photo_backdrop_slot());
                     // TU3 8278E960 renders the photo into RenderMan +664 and 827E2738 reads that target back (TextureHelper::Extract):
                     // the viewer draws it into its own off-screen target (draw_offscreen) and nothing of it reaches the window.
-                    frame.done=[&job,aspect=viewer.render_aspect(),dump=photo_dump](const render::Capture& c){
+                    frame.done=[&job,aspect=viewer.render_aspect()](const render::Capture& c){
                         try{
                             if(c.width==0||c.height==0||c.rgba.size()<static_cast<std::size_t>(c.width)*c.height*4)throw std::runtime_error("empty capture");
                             if(std::abs(aspect-16.f/9.f)>0.01f)std::cout<<"CAS_PHOTO the frame is "<<c.width<<'x'<<c.height<<", not 16:9: TU3's 1280 x 720 frame is stretched\n";
@@ -17694,9 +17710,9 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             for(std::size_t i=3;i<job.photo->size();i+=4)(*job.photo)[i]=255; // A8R8G8B8 of the 8888 target: opaque (the capture's alpha is 255)
                             std::cout<<"CAS_PHOTO captured off screen "<<c.width<<'x'<<c.height<<" -> crop "<<rect.x<<','<<rect.y<<' '<<rect.w<<'x'<<rect.h<<" of 1280x720 -> "
                                      <<job.spec.width<<'x'<<job.spec.height<<'\n';
-                            if(!dump.empty()){ // HOST diagnostic: the full frame and the photo as PNGs (SKATE3_PHOTO_DUMP=<path stem>)
-                                render::write_png_rgba(dump+".frame.png",c.rgba,c.width,c.height);
-                                render::write_png_rgba(dump+".png",*job.photo,job.spec.width,job.spec.height);
+                            if(!photo_dump().empty()){
+                                render::write_png_rgba(photo_dump()+".frame.png",c.rgba,c.width,c.height);
+                                render::write_png_rgba(photo_dump()+".png",*job.photo,job.spec.width,job.spec.height);
                             }
                         }catch(const std::exception& e){std::cout<<"CAS_PHOTO capture failed: "<<e.what()<<'\n';job.step=0;job.done=true;}
                     };

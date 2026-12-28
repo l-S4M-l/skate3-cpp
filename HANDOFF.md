@@ -80,8 +80,7 @@ STORY MODE AUDITED AND FIXED AGAINST THE REAL GAME (2026-12-22 to 27, Claude sid
   after a win, a Skate School lesson, a pro's intro.
 - NOT STORY, SEEN ON THE WAY: Party Play still multiplies the score in Spot Battles, 1-Ups, S.K.A.T.E. and dominations, and its Hall of Meat battles count a goal of several steps once; the New Park page has no button sounds; a changed park is left for
   another one without the original's question.
-- OPEN: the player is moved at the accept, TU3 moves them before the poster opens; no spectators on foot and no crowd sounds at contests;
-  a preset teammate has no photo until edited or imported in Edit Skaters.
+- OPEN: the player is moved at the accept, TU3 moves them before the poster opens; no spectators on foot and no crowd sounds at contests.
 
 DOWNTOWN'S NEON SIGNS STOOD ON BLACK BOXES (2026-12-26, branch `neon-signs` on top of main d76c9521, from the Community Edition's of the same name;
   merged into cpp main, not pushed, in no playtest or release; user: "Yes, port it")
@@ -215,8 +214,7 @@ MISSION SYSTEMS, THEIR POINTS, PROS / NPCS (2026-12-22, five of twelve parts on 
   --frames 3000 --mission-shot-at 1000 a.png`.
 - KNOWN GAPS: contests without a usable recorded line keep the score model (street_dwtn_04,
   street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); pros always draw their finest model (up to 20 load per district,
-  about 190 MB more at worst, estimated); a skater made from a preset (a new career, the New Teammate page) has no photo until it
-  was in Edit Skater once (CAS_SKATER_PHOTO.md 5).
+  about 190 MB more at worst, estimated).
   Opponents' difficulty was never compared with the real game.
 - TRAP: a worktree below %LOCALAPPDATA% / %TEMP% builds stale code. MSBuild's file tracker ignores files there, so a header edit rebuilds
   nothing and the build still says exit 0. Build outside AppData.

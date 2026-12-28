@@ -175,6 +175,7 @@ public:
         }
         if (question_.is_open()) {
             if (question_.input(in)) question_.close();
+            customize_ = career.preset.has_value(); // (the set takes the preset skater's photos)
             if (career.preset) go(Step::coach_film);
             return;
         }
@@ -247,7 +248,7 @@ public:
         skip_ = false;
         go(new_career().step == Step::intro_film ? Step::team_page : Step::coach_frank);
     }
-    bool take_customize() { return !page_open() && std::exchange(customize_, false); } // the trip to Create-A-Skater, now that the page is gone
+    bool take_customize() { return !page_open() && std::exchange(customize_, false); } // the trip to Create-A-Skater's set, now that the page is gone
     bool finished() const { return new_career().step == Step::done && !page_open(); }
     bool prompt_shown() const { return prompt_.shown; }
     const assets::WelcomeSetupScreen& welcome() const { return welcome_; }
