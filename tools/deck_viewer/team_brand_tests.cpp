@@ -80,7 +80,10 @@ int main(int argc, char** argv) {
         const auto photos = std::filesystem::temp_directory_path() / "skate3_team_brand_test";
         std::filesystem::remove_all(photos);
         const assets::ChallengeDb challenges(data / "big" / "db.big");
-        viewer::team_brand::TeamBrand brand(challenges, data / "big", photos);
+        assets::ProfileSave profile; // teammate 1 has a photo, the player has none
+        const std::vector<std::uint8_t> white(std::size_t(128) * 256 * 4, 255);
+        assets::save_hooks::collect_team_slot(2, {128, 256, assets::kSavedDxt1, 8, assets::pack_saved_dxt1(white, 128, 256, 8)}, profile);
+        viewer::team_brand::TeamBrand brand(challenges, data / "big", photos, profile);
         std::array<std::uint8_t, 64> bits{};
         const std::string mongo = "0x2c7f38180037006a";
         const auto fresh = brand.update(bits, mongo);
@@ -112,6 +115,12 @@ int main(int argc, char** argv) {
                         for (std::uint32_t x = 0; x < t.width; ++x) file.write(reinterpret_cast<const char*>(&rgba[(std::size_t(y) * t.width + x) * 4]), 3);
                 }
         }
+        const auto mate = key("0401_team_photo_teammate_1");
+        check(other && !other->contains(mate), "a teammate's photo before the teammate joins");
+        bits[401 / 8] |= 1 << (401 % 8);
+        const auto joined = brand.update(bits, "");
+        check(joined && joined->contains(mate) && joined->at(mate)->levels.size() == 8 && assets::decode_texture_level(*joined->at(mate), 7) == std::vector<std::uint8_t>(2 * 4, 255), "a teammate's photo out of the save");
+        check(joined && !joined->contains(key("0400_team_photo_player")), "no photo of the player: the wall keeps its own picture");
         // the player's photo of a billboard challenge: red above blue
         const auto wall = key("0101_challenge_photo_anyw_11");
         viewer::magazine::Picture shot{1280, 648, {}};
@@ -123,7 +132,7 @@ int main(int argc, char** argv) {
         const auto locked = brand.update(bits, "");
         check(locked && !locked->contains(wall), "a photo before its billboard is unlocked");
         bits[101 / 8] |= 1 << (101 % 8);
-        viewer::team_brand::TeamBrand next_start(challenges, data / "big", photos);
+        viewer::team_brand::TeamBrand next_start(challenges, data / "big", photos, profile);
         for (auto* at : {&brand, &next_start}) {
             const auto shown = at->update(bits, "");
             check(shown && shown->contains(wall) && !shown->contains(key("0102_challenge_photo_anyw_21")), "the photo on its billboard, at once and after a restart");

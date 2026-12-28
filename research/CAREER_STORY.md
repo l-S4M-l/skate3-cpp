@@ -2798,7 +2798,7 @@ its material's own texture: mostly `2C70170A00060009`, 16 x 16 and transparent; 
 |---|---|
 | 1 | the team's logo: text C25F26D48CEABD7C of its `challenge_team_logos` record (both `current` and `current_park` are the profile's), `createacharacter.big` `texture/<id>.rx2`, 256 x 128 with alpha |
 | 8 | the team's poster, tall or wide (93E37058C47BFF0F): `skater_photo` / `photo_effects` records `teambrand_poster_tall` / `_wide` (827CB598): a finished picture from fedynamic.big with the logo laid on it; nobody is photographed |
-| 4 | the photo of a member of the team (03892E2C3BDAEA39): TeamData slot 2 x member, `team_banner` |
+| 4 | the photo of a member of the team (03892E2C3BDAEA39; 0 the player): TeamData slot 2 x member, the `team_banner` photo |
 | 2 | the player's own picture of a billboard challenge (photo_anyw_01 / 11 / 21 / 31 / 41; the record's `Challenge`): the career photo with the number A4473FA9B19FAEC9 of its `challenge_global_data` (30, 32, 34, 36, 38; 827CA698) |
 | 16 | a challenge's own picture (street_indu_03, street_dwtn_03, vert_indu_03): in none of the game's archives, so these walls never change |
 
@@ -2810,14 +2810,19 @@ Where: University 897 surfaces (90 records of the stream), Downtown 1,500 (98), 
 
 Port: `assets::team_brands` reads the objects, `use_team_surface` gives each record and start texture a slot of its own in the map (`SkateMap::team_surfaces`),
 `DebugViewer::set_team_pictures` puts pictures into the slots without a world load, `tools/deck_viewer/team_brand.hpp` says which. Log line `TEAM_BRAND`; ctest `team_brand`
-(the disc's counts, the parks' pieces, the tiers, the posters). HOST: a team without a logo shows the class's default (checkerboard and bones). NOT YET: type 4; in
-Party Play, which has no career here, the walls keep their own pictures.
+(the disc's counts, the parks' pieces, the tiers, the posters). HOST: a team without a logo shows the class's default (checkerboard and bones). NOT YET: in Party Play,
+which has no career here, the walls keep their own pictures.
 
 **The billboards.** Winning one of the five challenges unlocks its record, and a scene of 7 s (`billboard_1` to `_5`) shows the billboard: with the photo just taken. The
 port kept no photo, so the scene and the billboards showed their placeholder. TU3 (82618290, called at 82617194 once the photo page is answered) saves the finished picture
 as a career photo under the challenge's number, except after a Retry (state +100 = 2): the last photo the player goes on with. The port does the same at the page's Continue
 (`TeamBrand::save_photo`): folder `CFOTO_SKATER` of the profile, the console's own format (SAVE_PHOTOS_REPLAYS_PARKS.md 3.3); without a saved photo a billboard keeps its
 picture. Only these five are kept: the other career photos are shown by skate.Reel alone. Log line `TEAM_BRAND photo of <challenge> saved as <number>`.
+
+**The team's photos.** One wall for each member in University and one in Industrial. The photo is taken with the one for the Edit Skaters card, when Edit Skater ends
+(827CB3B8, CAS_SKATER_PHOTO.md): another pose and camera, the member's name upwards on the left, the team's logo below. The port now takes both (`lay_photo_layers`, also
+the magazine page's); a save of the original shows its own at once. The name and the logo stay as they were when the photo was taken, in the original too. Its saves hold
+an all black player's photo in 63 of 118 cases (I: taken before the skater of a new career was there); the port shows such a photo as it is.
 
 ## 76. Goal markers (2026-12-28, story audit)
 

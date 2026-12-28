@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// ==== career story ==== the player's team in the world: its logo and its posters, in more places with every tier of board sales, and
-// the photos the player took for the billboards (research/CAREER_STORY.md 75).
+// ==== career story ==== the player's team in the world: its logo and its posters, in more places with every tier of board sales, the
+// photos the player took for the billboards and the photos of the team itself (research/CAREER_STORY.md 75).
 //
 // TU3's TeamBrandPresentation: a surface of the world (arena object 0x00EB0028, SkateMap::team_surfaces) names a
 // challenge_team_brand record. While the record is always visible or its bit is set (TeamBrandManager, Progression::brand_bits)
@@ -17,6 +17,8 @@
 #include "skate3/assets/jpeg.hpp"
 #include "skate3/assets/rx2_ui_textures.hpp"
 #include "skate3/assets/rx2_world.hpp"
+#include "skate3/assets/save_components.hpp"
+#include "skate3/assets/save_hooks.hpp"
 #include "skate3/assets/save_icon_state.hpp"
 #include "skate3/assets/skater_photo.hpp"
 #include "skate3/assets/xenos_texture.hpp"
@@ -65,8 +67,9 @@ inline Texture poster(const assets::AttribDatabase& db, const assets::BigArchive
 
 class TeamBrand {
 public:
-    // `photos`: the save's folder of career photos (CFOTO_SKATER).
-    TeamBrand(const assets::ChallengeDb& challenges, const std::filesystem::path& big_dir, std::filesystem::path photos)
+    // `photos`: the save's folder of career photos (CFOTO_SKATER). `profile`: the save with the team's photos (new ones are taken in Edit
+    // Skater, in a scene of its own: every world finds them here).
+    TeamBrand(const assets::ChallengeDb& challenges, const std::filesystem::path& big_dir, std::filesystem::path photos, const assets::ProfileSave& profile)
         : big_dir_(big_dir), photo_dir_(std::move(photos)), db_(assets::shared_attrib_database(big_dir / "db.big")) {
         const auto brands = assets::attrib_hash64("challenge_team_brand");
         for (const auto& c : db_->collections()) {
@@ -74,9 +77,9 @@ public:
             const auto word = [&](std::uint64_t field) { const auto f = db_->resolve_field(c, field); return f && f->value ? f->value->as_u32() : 0u; };
             const auto always = db_->resolve_field(c, 0xF256F51F547BECD6ull);
             const auto type = word(0x5F64C810E0CBABD3ull), bit = word(0x4632B6D0D476D3ABull);
-            // 1 the logo, 2 the player's photo of a billboard challenge, 8 a poster. Not here: 4 the team's photos. The pictures of 16
-            // (three challenges' own) are in none of the game's archives: those surfaces never change.
-            if ((type != 1 && type != 2 && type != 8) || bit >= 512) continue;
+            // 1 the logo, 2 the player's photo of a billboard challenge, 4 the photo of a member of the team, 8 a poster. The pictures of
+            // 16 (three challenges' own) are in none of the game's archives: those surfaces never change.
+            if ((type != 1 && type != 2 && type != 4 && type != 8) || bit >= 512) continue;
             Record r{c.key, type, bit, always && always->value && !always->value->raw.empty() && always->value->raw[0] != 0, word(0x93E37058C47BFF0Full) != 0};
             if (type == 2) { // 827CA698: the photo's number stands in the challenge's global data
                 const auto next = [&](const assets::ChallengeDb::Ref& from, const char* name) {
@@ -90,7 +93,12 @@ public:
                 r.challenge = challenge.collection->key;
                 r.photo = number->as_u32();
             }
-            records_.push_back(r);
+            if (type == 4) { // 827C9F00: the member's TeamData slot (128 x 256, 8 levels); an unused one leaves the wall its own picture
+                const auto slot = assets::save_hooks::read_team_slot(profile, 2 * word(0x03892E2C3BDAEA39ull));
+                if (!slot || slot->format != assets::kSavedDxt1 || slot->bytes.size() != 40960) continue;
+                r.own = saved_picture(slot->bytes, 128, 256, 8);
+            }
+            records_.push_back(std::move(r));
         }
     }
     // The pictures to show from now on; nothing while they stay the same. `logo`: the team's, an asset id as text ("0x2c7f...").
@@ -102,7 +110,7 @@ public:
         Pictures out;
         for (const auto& r : records_)
             if (r.always || (bits[r.bit >> 3] >> (r.bit & 7) & 1) != 0)
-                if (const auto& picture = r.type == 1 ? logo_picture_ : r.type == 2 ? photo(r.photo) : posters_[r.wide]) out.emplace(r.key, picture);
+                if (const auto& picture = r.type == 1 ? logo_picture_ : r.type == 2 ? photo(r.photo) : r.type == 4 ? r.own : posters_[r.wide]) out.emplace(r.key, picture);
         return out;
     }
     // The photo the player goes on with (82618290; none after a Retry): a billboard challenge's stays in the save and is on its billboards
@@ -122,15 +130,17 @@ public:
     }
 
 private:
-    struct Record { std::uint64_t key{}; std::uint32_t type{}, bit{}; bool always{}, wide{}; std::uint64_t challenge{}; std::uint32_t photo{}; };
+    struct Record { std::uint64_t key{}; std::uint32_t type{}, bit{}; bool always{}, wide{}; std::uint64_t challenge{}; std::uint32_t photo{}; Texture own{}; };
+    static Texture saved_picture(std::span<const std::uint8_t> stored, std::uint32_t width, std::uint32_t height, std::uint32_t mips) {
+        auto texture = std::make_shared<assets::GpuTexture>(assets::unpack_saved_dxt1(stored, width, height, mips));
+        assets::flip_texture_rows(*texture);
+        return texture;
+    }
     const Texture& photo(std::uint32_t number) { // none saved: the wall keeps its own picture
         const auto [at, fresh] = photos_.try_emplace(number);
         if (fresh) try {
-            if (const auto body = assets::ContentFolder::open_or_create(photo_dir_, assets::ContentKind::career_photo).read(number, 'B'); !body.empty()) {
-                auto texture = std::make_shared<assets::GpuTexture>(assets::unpack_saved_dxt1(assets::parse_photo_body(assets::ContentKind::career_photo, body).dxt, 512, 256, 6));
-                assets::flip_texture_rows(*texture);
-                at->second = std::move(texture);
-            }
+            if (const auto body = assets::ContentFolder::open_or_create(photo_dir_, assets::ContentKind::career_photo).read(number, 'B'); !body.empty())
+                at->second = saved_picture(assets::parse_photo_body(assets::ContentKind::career_photo, body).dxt, 512, 256, 6);
         } catch (const std::exception& e) { std::printf("TEAM_BRAND photo %u not read: %s\n", number, e.what()); }
         return at->second;
     }

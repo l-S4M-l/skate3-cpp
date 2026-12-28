@@ -274,7 +274,7 @@ static void career_story_assign_teammate(const std::optional<std::filesystem::pa
         if(!cac_record_valid(record))throw std::runtime_error(name+" does not decode to a valid skater");
         slot=std::move(record);
         profile.set_skaters(cac);profile.mark_dirty();
-        if(chosen)save_hooks::collect_team_slot(static_cast<unsigned>(2*t+1),{},profile); // the old skater's photo goes with it
+        if(chosen)for(const int photo:{0,1})save_hooks::collect_team_slot(static_cast<unsigned>(2*t+photo),{},profile); // the old skater's photos go with it
         profile.write();
         std::cout<<"CAREER_TEAM teammate "<<t<<": preset skater "<<preset<<" ("<<name<<", "<<bytes.size()<<" bytes) installed in Create-A-Skater slot "<<t<<std::endl;
     }catch(const std::exception& error){std::cout<<"CAREER_TEAM teammate "<<t<<" not given a skater: "<<error.what()<<std::endl;}
@@ -644,21 +644,25 @@ static std::array<float,6> cas_custom_graphic(const std::array<float,4>& p){
 static viewer::host::CasLiveSkater& cas_live_skater(){static viewer::host::CasLiveSkater s;return s;}
 // ==== skater photo ==== TU3's Edit Skaters card photo (research/CAS_SKATER_PHOTO.md). Edit Skater's Finish (825372F8) requests the
 // skater's `team_profile_0<member>` photo before the set closes; SkaterPresentationPhoto renders it (pose, camera, background, no post)
-// and TeamManager 827CB700 stores it in TeamData slot 2 x member + 1, saved with the profile; the team screen shows it (82640EB0).
+// and TeamManager 827CB700 stores it in TeamData slot 2 x member + 1, saved with the profile; the team screen shows it (82640EB0). A
+// second one, `team_banner_0<member>`, gets the skater's name and the team's logo laid over it and goes into slot 2 x member: the team
+// photos on the city's walls (team_brand.hpp).
 // Here: the pose is held for a few frames (the presentation interpolates), then the photo is drawn into the renderer's own
 // off-screen target and read back (DebugViewer::PhotoFrame -> VulkanRenderer::draw_offscreen). Those frames present nothing
 // (DebugViewer::set_presentation_held): the window keeps the last frame before Finish until the set is left.
 struct CasPhotoJob {
     static constexpr int kHold = 4;  // frames with the photo pose before the photo frame
     int member = 0;                  // 0 the player, 1..4 a teammate
-    int step = 0;                    // 0 idle, 1..kHold posing (the photo frame at kHold), kHold + 1 waiting for the capture
+    int step = 0;                    // 0 idle, 1..kHold posing (the photo frame at kHold), above: waiting for the capture
+    bool card = false;               // the second photo, the team card
     bool exit_after = false;         // Edit Skater's Finish waits for it
     bool done = false;
     assets::SkaterPhotoSpec spec;
     std::vector<anim::Sqt> locals;   // the photo pose, CAS clip bone order
     assets::SkateTexture backdrop;   // the background at the reserved slot's size
     std::optional<render::FreeFlyCamera> camera;
-    std::optional<std::vector<std::uint8_t>> photo; // the finished photo (spec width x height RGBA)
+    std::optional<std::vector<std::uint8_t>> photo; // the finished photo (spec width x height RGBA); the card's: the 1280 x 720 frame under `layers`
+    viewer::magazine::Cover layers;
 };
 static CasPhotoJob& cas_photo(){static CasPhotoJob j;return j;}
 // The photo's data, pose and background from the retail files (db.big, data/anim/cac_edit_*.abin, fedynamic.big).
@@ -669,7 +673,9 @@ static void start_cas_photo(CasPhotoJob& job,const std::filesystem::path& big_di
         if(path.empty())throw std::runtime_error("the game's "+relative+" was not found");
         return path;};
     const auto db_shared = assets::shared_attrib_database(game_file("big/db.big")); const auto& db = *db_shared;
-    job.spec=assets::load_skater_photo(db,"team_profile",static_cast<unsigned>(job.member));
+    const char* photo=job.card?"team_banner":"team_profile";
+    job.spec=assets::load_skater_photo(db,photo,static_cast<unsigned>(job.member));
+    if(const auto* effects=db.find_collection("photo_effects",photo))job.layers.layers=viewer::magazine::read_layers(db,*effects);
     const auto bank=game_file(std::string("anim/")+(male?"cac_edit_male.abin":"cac_edit_female.abin"));
     auto pose=viewer::host::cas_photo_pose(bank,job.spec.pose_animation,male?"CAC_MALE":"CAC_FEMALE",bones);
     job.locals=std::move(pose.locals);
@@ -738,6 +744,58 @@ static std::vector<render::RibbonVertex> cas_photo_backdrop(const render::FreeFl
         q.uv[0]=u;q.uv[1]=t;q.texture=texture;return q;};
     const auto a=vertex(r[0],r[1],0.f,0.f),b=vertex(r[2],r[1],1.f,0.f),c=vertex(r[2],r[3],1.f,1.f),d=vertex(r[0],r[3],0.f,1.f);
     return {a,b,c,a,c,d};
+}
+// ==== career story ==== `cover`'s layers over `frame` (magazine_cover.hpp): the overlay pictures of fedynamic.big, the team's name and logo and
+// the name of `skater` (0 the player, 1..4 a teammate), in the front end's own fonts.
+static viewer::magazine::Picture lay_photo_layers(viewer::host::PauseMenuHost& menu,const std::optional<std::filesystem::path>& big_dir,
+                                                  const viewer::magazine::Cover& cover,const viewer::magazine::Picture& frame,int skater){
+    std::optional<assets::BigArchive> frontend;
+    if(big_dir&&skate3::io::is_regular_file(*big_dir/"fedynamic.big"))frontend.emplace(*big_dir/"fedynamic.big");
+    viewer::magazine::Sources sources;
+    sources.image=[&](std::string_view name)->std::optional<viewer::magazine::Picture>{
+        if(!frontend)return std::nullopt;
+        const std::string file="data/fe/source/images/magazine/"+std::string(name)+".rx2";
+        const auto* entry=frontend->find(file);if(!entry)return std::nullopt;
+        auto decoded=assets::decode_rx2_ui_textures(frontend->read(*entry),file);
+        if(decoded.empty())return std::nullopt;
+        return viewer::magazine::Picture{decoded.front().width,decoded.front().height,std::move(decoded.front().rgba)};};
+    // type 5: the player's team logo (TU3 827E3070, key 0xFBE7577A; the port's copy is the FE logo picture)
+    if(const auto logo=menu.player_team_logo();!logo.empty())if(const auto* pixels=menu.fe_image_pixels(logo))
+        sources.looked_up=viewer::magazine::Picture{pixels->width,pixels->height,pixels->rgba};
+    // type 6: the team name; type 7: a skater's name (TU3 827C7330 / 827C7418)
+    const auto wide=[](std::string_view utf8){std::u32string out;
+        for(std::size_t i=0;i<utf8.size();){const auto c=static_cast<unsigned char>(utf8[i]);
+            const std::size_t n=c<0x80?1u:c<0xE0?2u:c<0xF0?3u:4u;char32_t code=n==1?c:c&(0xFFu>>(n+1));
+            for(std::size_t k=1;k<n&&i+k<utf8.size();++k)code=code<<6|(static_cast<unsigned char>(utf8[i+k])&0x3Fu);
+            out.push_back(code);i+=n;}
+        return out;};
+    if(const auto* team=menu.team_screen()){sources.text6=wide(team->team_name());if(skater<=0)sources.text7=wide(team->player_name);}
+    if(skater>0){const auto mates=menu.teammate_names();
+        sources.text7=wide(static_cast<std::size_t>(skater)<=mates.size()&&!mates[static_cast<std::size_t>(skater-1)].empty()?mates[static_cast<std::size_t>(skater-1)]:std::string("Teammate"));}
+    struct LayerFont{viewer::magazine::Picture atlas;viewer::magazine::Font font;std::map<char32_t,viewer::magazine::Glyph> glyphs;};
+    std::map<std::uint32_t,LayerFont> fonts;
+    sources.font=[&](std::uint32_t word1)->const viewer::magazine::Font*{
+        const std::uint32_t kind=word1==2?2u:0u;
+        if(const auto found=fonts.find(kind);found!=fonts.end())return found->second.atlas.empty()?nullptr:&found->second.font;
+        auto& made=fonts[kind];
+        const auto* binding=menu.magazine_font(kind);const auto* pixels=binding?menu.ui_texture(binding->atlas.slot):nullptr;
+        if(!binding||!pixels)return nullptr;
+        made.atlas=viewer::magazine::Picture{pixels->width,pixels->height,pixels->rgba};
+        made.font.atlas=&made.atlas;made.font.ascent=binding->metrics.ascent;
+        if(binding->native_layout){made.font.scale_x=binding->native_layout->scale_x;made.font.scale_y=binding->native_layout->scale_y;
+            made.font.offset_x=binding->native_layout->offset_x;made.font.offset_y=binding->native_layout->offset_y;}
+        else made.font.scale_x=made.font.scale_y=1.f/(std::max)(1.f,binding->metrics.line_height);
+        made.font.glyph=[binding,&made](char32_t code)->const viewer::magazine::Glyph*{
+            if(const auto known=made.glyphs.find(code);known!=made.glyphs.end())return &known->second;
+            const auto* g=code<0x10000u?binding->metrics.mapped_glyph(static_cast<std::uint16_t>(code)):nullptr;
+            if(!g)return nullptr;
+            return &(made.glyphs[code]=viewer::magazine::Glyph{g->u,g->v,g->width,g->height,g->advance,g->x_offset,g->y_offset});};
+        return &made.font;};
+    std::cout<<"MAGAZINE texts: team \""<<(menu.team_screen()?menu.team_screen()->team_name():std::string{})<<"\", name index "<<skater<<", logo "<<(sources.looked_up?"yes":"none")<<std::endl;
+    viewer::magazine::Notes notes;
+    auto picture=viewer::magazine::compose(cover,frame,sources,&notes);
+    for(const auto& note:notes)std::cout<<"MAGAZINE "<<note<<std::endl;
+    return picture;
 }
 // ==== object dropper ==== live props (research/OBJECT_DROPPER.md). The open-world dropper places objects straight into the running
 // game: drawn through the renderer's dynamic prop buffer and solid through the collision world's dynamic triangles (HOST: no reload).
@@ -14176,56 +14234,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(magazine_shot->has_value()){
                         viewer::magazine::Picture frame{(*magazine_shot)->width,(*magazine_shot)->height,std::move((*magazine_shot)->rgba)};
                         magazine_shot->reset();
-                        viewer::magazine::Picture picture=frame;viewer::magazine::Notes notes;
-                        if(magazine_cover)try{
-                            std::optional<assets::BigArchive> frontend;
-                            if(options.game_big_dir&&skate3::io::is_regular_file(*options.game_big_dir/"fedynamic.big"))frontend.emplace(*options.game_big_dir/"fedynamic.big");
-                            viewer::magazine::Sources sources;
-                            sources.image=[&](std::string_view name)->std::optional<viewer::magazine::Picture>{
-                                if(!frontend)return std::nullopt;
-                                const std::string file="data/fe/source/images/magazine/"+std::string(name)+".rx2";
-                                const auto* entry=frontend->find(file);if(!entry)return std::nullopt;
-                                auto decoded=assets::decode_rx2_ui_textures(frontend->read(*entry),file);
-                                if(decoded.empty())return std::nullopt;
-                                return viewer::magazine::Picture{decoded.front().width,decoded.front().height,std::move(decoded.front().rgba)};};
-                            // type 5: the player's team logo (TU3 827E3070, key 0xFBE7577A; the port's copy is the FE logo picture)
-                            if(const auto logo=menu->player_team_logo();!logo.empty())if(const auto* pixels=menu->fe_image_pixels(logo))
-                                sources.looked_up=viewer::magazine::Picture{pixels->width,pixels->height,pixels->rgba};
-                            // type 6: the team name; type 7: a skater's name, the profile's or teammate N's by the challenge's
-                            // Mission::teammate (TU3 827C7330 / 827C7418; 82616EC0 sends the index)
-                            const auto wide=[](std::string_view utf8){std::u32string out;
-                                for(std::size_t i=0;i<utf8.size();){const auto c=static_cast<unsigned char>(utf8[i]);
-                                    const std::size_t n=c<0x80?1u:c<0xE0?2u:c<0xF0?3u:4u;char32_t code=n==1?c:c&(0xFFu>>(n+1));
-                                    for(std::size_t k=1;k<n&&i+k<utf8.size();++k)code=code<<6|(static_cast<unsigned char>(utf8[i+k])&0x3Fu);
-                                    out.push_back(code);i+=n;}
-                                return out;};
-                            const auto* shot_of=mission_host->active_mission();const int name_index=shot_of?shot_of->teammate:0;
-                            if(const auto* team=menu->team_screen()){sources.text6=wide(team->team_name());if(name_index<=0)sources.text7=wide(team->player_name);}
-                            if(name_index>0){const auto mates=menu->teammate_names();
-                                sources.text7=wide(static_cast<std::size_t>(name_index)<=mates.size()&&!mates[static_cast<std::size_t>(name_index-1)].empty()?mates[static_cast<std::size_t>(name_index-1)]:std::string("Teammate"));}
-                            struct LayerFont{viewer::magazine::Picture atlas;viewer::magazine::Font font;std::map<char32_t,viewer::magazine::Glyph> glyphs;};
-                            std::map<std::uint32_t,LayerFont> fonts;
-                            sources.font=[&](std::uint32_t word1)->const viewer::magazine::Font*{
-                                const std::uint32_t kind=word1==2?2u:0u;
-                                if(const auto found=fonts.find(kind);found!=fonts.end())return found->second.atlas.empty()?nullptr:&found->second.font;
-                                auto& made=fonts[kind];
-                                const auto* binding=menu->magazine_font(kind);const auto* pixels=binding?menu->ui_texture(binding->atlas.slot):nullptr;
-                                if(!binding||!pixels)return nullptr;
-                                made.atlas=viewer::magazine::Picture{pixels->width,pixels->height,pixels->rgba};
-                                made.font.atlas=&made.atlas;made.font.ascent=binding->metrics.ascent;
-                                if(binding->native_layout){made.font.scale_x=binding->native_layout->scale_x;made.font.scale_y=binding->native_layout->scale_y;
-                                    made.font.offset_x=binding->native_layout->offset_x;made.font.offset_y=binding->native_layout->offset_y;}
-                                else made.font.scale_x=made.font.scale_y=1.f/(std::max)(1.f,binding->metrics.line_height);
-                                made.font.glyph=[binding,&made](char32_t code)->const viewer::magazine::Glyph*{
-                                    if(const auto known=made.glyphs.find(code);known!=made.glyphs.end())return &known->second;
-                                    const auto* g=code<0x10000u?binding->metrics.mapped_glyph(static_cast<std::uint16_t>(code)):nullptr;
-                                    if(!g)return nullptr;
-                                    return &(made.glyphs[code]=viewer::magazine::Glyph{g->u,g->v,g->width,g->height,g->advance,g->x_offset,g->y_offset});};
-                                return &made.font;};
-                            std::cout<<"MAGAZINE texts: team \""<<(menu->team_screen()?menu->team_screen()->team_name():std::string{})<<"\", name index "<<name_index<<", logo "<<(sources.looked_up?"yes":"none")<<std::endl;
-                            picture=viewer::magazine::compose(*magazine_cover,frame,sources,&notes);}
+                        viewer::magazine::Picture picture=frame;
+                        if(magazine_cover)try{ // (the name on it: the player's or the teammate's the challenge is about, Mission::teammate; 82616EC0)
+                            const auto* shot_of=mission_host->active_mission();
+                            picture=lay_photo_layers(*menu,options.game_big_dir,*magazine_cover,frame,shot_of?shot_of->teammate:0);}
                         catch(const std::exception& e){std::cout<<"MAGAZINE composite failed: "<<e.what()<<std::endl;picture=frame;}
-                        for(const auto& note:notes)std::cout<<"MAGAZINE "<<note<<std::endl;
                         if(menu->career_photo_slot()&&!picture.empty()){
                             using Host=viewer::host::PauseMenuHost;
                             auto fitted=viewer::magazine::fit(picture,Host::kCareerPhotoWidth,Host::kCareerPhotoHeight);
@@ -14247,7 +14260,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     retail_career->update();
                     // ==== career story ==== every tier of board sales puts the team's logo and posters in more places, a billboard challenge its photo
                     if(menu&&menu->team_screen()&&options.game_big_dir&&retail_challenges&&retail_challenges->db)try{
-                        if(!team_brand)team_brand.emplace(*retail_challenges->db,*options.game_big_dir,native_profile_dir/"CFOTO_SKATER");
+                        if(!team_brand)team_brand.emplace(*retail_challenges->db,*options.game_big_dir,native_profile_dir/"CFOTO_SKATER",viewer::host::PauseMenuHost::profile_save());
                         if(auto pictures=team_brand->update(retail_career->progression().brand_bits,menu->team_screen()->logo_asset())){
                             const auto records=pictures->size();const auto shown=viewer.set_team_pictures(std::move(*pictures));
                             std::cout<<"TEAM_BRAND "<<records<<" records show, "<<shown<<" pictures of this world"<<std::endl;}
@@ -17641,15 +17654,27 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             std::cout<<"CAS_PHOTO shown from the profile's TeamData slot "<<2*member+1<<'\n';
                         }
                     }catch(const std::exception& e){std::cout<<"CAS_PHOTO saved photo unreadable: "<<e.what()<<'\n';}
+                static const auto photo_dump=[]{char* e=nullptr;std::size_t n=0;std::string s;if(_dupenv_s(&e,&n,"SKATE3_PHOTO_DUMP")==0&&e)s=e;std::free(e);return s;}();
                 auto& job=cas_photo();
                 if(job.photo&&menu&&menu->portrait_slot()){ // the capture came back: TeamManager 827CB700 -> the member's slot, saved
-                    const unsigned slot=static_cast<unsigned>(2*job.member+1);
+                    const unsigned slot=static_cast<unsigned>(2*job.member+(job.card?0:1));
                     if(auto& save=Menu::profile_save();!save.path().empty())try{
-                        assets::save_hooks::collect_team_slot(slot,assets::team_photo_slot(*job.photo,pw,ph),save);save.write();
+                        assets::SaveTeamData::Slot saved;
+                        if(job.card){
+                            const auto card=viewer::magazine::fit(lay_photo_layers(*menu,options.game_big_dir,job.layers,{1280,720,std::move(*job.photo)},job.member),job.spec.width,job.spec.height);
+                            saved={card.width,card.height,assets::kSavedDxt1,job.spec.mips,assets::pack_saved_dxt1(card.rgba,card.width,card.height,job.spec.mips)};
+                            if(!photo_dump.empty())render::write_png_rgba(photo_dump+".card.png",card.rgba,card.width,card.height);
+                        }else saved=assets::team_photo_slot(*job.photo,pw,ph);
+                        assets::save_hooks::collect_team_slot(slot,saved,save);save.write();
                         std::cout<<"CAS_PHOTO saved to the profile's TeamData slot "<<slot<<'\n';
                     }catch(const std::exception& e){std::cout<<"CAS_PHOTO not saved: "<<e.what()<<'\n';}
-                    show_photo(job.member,std::move(*job.photo));job.photo.reset();
-                    job.step=0;job.done=true;
+                    if(!job.card)show_photo(job.member,std::move(*job.photo));
+                    job.photo.reset();job.step=0;
+                    if(std::exchange(job.card,true))job.done=true;
+                    else try{ // 827CB3B8 asks for the team card after it
+                        start_cas_photo(job,options.game_big_dir.value_or(std::filesystem::path{}),cas_names,Menu::cas_session().record.male,pw,ph);
+                        viewer.update_ui_texture(*menu->photo_backdrop_slot(),job.backdrop);
+                    }catch(const std::exception& e){std::cout<<"CAS_PHOTO team card not taken: "<<e.what()<<'\n';job.step=0;job.done=true;}
                 }else if(job.step>0&&job.step<CasPhotoJob::kHold)++job.step; // the pose settles in the presentation
                 else if(job.step==CasPhotoJob::kHold&&job.camera&&menu&&menu->photo_backdrop_slot()){ // the photo frame, off screen
                     viewer::DebugViewer::PhotoFrame frame;
@@ -17657,18 +17682,18 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     frame.backdrop=cas_photo_backdrop(*job.camera,viewer.render_aspect(),job.spec,*menu->photo_backdrop_slot());
                     // TU3 8278E960 renders the photo into RenderMan +664 and 827E2738 reads that target back (TextureHelper::Extract):
                     // the viewer draws it into its own off-screen target (draw_offscreen) and nothing of it reaches the window.
-                    frame.done=[&job,aspect=viewer.render_aspect()](const render::Capture& c){
+                    frame.done=[&job,aspect=viewer.render_aspect(),dump=photo_dump](const render::Capture& c){
                         try{
                             if(c.width==0||c.height==0||c.rgba.size()<static_cast<std::size_t>(c.width)*c.height*4)throw std::runtime_error("empty capture");
                             if(std::abs(aspect-16.f/9.f)>0.01f)std::cout<<"CAS_PHOTO the frame is "<<c.width<<'x'<<c.height<<", not 16:9: TU3's 1280 x 720 frame is stretched\n";
                             // TU3's photo target (1280 x 720 frame, layer rects scaled by its size), the crop, the bilinear resize
-                            const auto target=assets::photo_to_target_size(c.rgba,c.width,c.height);
+                            auto target=assets::photo_to_target_size(c.rgba,c.width,c.height);
+                            if(job.card){job.photo=std::move(target);return;}
                             const auto rect=assets::photo_crop_pixels(job.spec.crop,1280,720);
                             job.photo=assets::photo_extract(target,1280,720,rect,job.spec.width,job.spec.height);
                             for(std::size_t i=3;i<job.photo->size();i+=4)(*job.photo)[i]=255; // A8R8G8B8 of the 8888 target: opaque (the capture's alpha is 255)
                             std::cout<<"CAS_PHOTO captured off screen "<<c.width<<'x'<<c.height<<" -> crop "<<rect.x<<','<<rect.y<<' '<<rect.w<<'x'<<rect.h<<" of 1280x720 -> "
                                      <<job.spec.width<<'x'<<job.spec.height<<'\n';
-                            static const auto dump=[]{char* e=nullptr;std::size_t n=0;std::string s;if(_dupenv_s(&e,&n,"SKATE3_PHOTO_DUMP")==0&&e)s=e;std::free(e);return s;}();
                             if(!dump.empty()){ // HOST diagnostic: the full frame and the photo as PNGs (SKATE3_PHOTO_DUMP=<path stem>)
                                 render::write_png_rgba(dump+".frame.png",c.rgba,c.width,c.height);
                                 render::write_png_rgba(dump+".png",*job.photo,job.spec.width,job.spec.height);
@@ -17678,8 +17703,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     viewer.set_photo_frame(std::move(frame));
                     ++job.step;
                 }else if(job.step>CasPhotoJob::kHold&&!job.photo&&!job.done){
-                    static int waited=0; // HOST safety: a capture that never returns must not hold Edit Skater's exit
-                    if(++waited>30){waited=0;std::cout<<"CAS_PHOTO no capture; Edit Skater exits without a new photo\n";viewer.set_photo_frame(std::nullopt);job.step=0;job.done=true;}
+                    if(++job.step>CasPhotoJob::kHold+30){ // HOST safety: a capture that never returns must not hold Edit Skater's exit
+                        std::cout<<"CAS_PHOTO no capture; Edit Skater exits without a new photo\n";viewer.set_photo_frame(std::nullopt);job.step=0;job.done=true;}
                 }
                 // While the photo's pose and camera stand in for the set's (job.step > 0) and until Edit Skater leaves the set after it,
                 // nothing is presented: the window keeps the last frame before Finish (an import: the loading screen). TU3 never shows the photo.

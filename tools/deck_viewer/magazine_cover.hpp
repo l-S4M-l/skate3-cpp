@@ -204,8 +204,8 @@ inline Picture compose(const Cover& cover, const Picture& frame, const Sources& 
         if (text.empty()) return;
         const Font* font = sources.font ? sources.font(layer.word1) : nullptr;
         if (!font || !font->atlas || font->atlas->empty() || !font->glyph || font->scale_x <= 0.f || font->scale_y <= 0.f) { note("text layer without a font (word1 " + std::to_string(layer.word1) + ")"); return; }
-        // TU3 827E41C0 hands the font (x, y) and the vector (w, h); w = h in every record. INFERRED (the cFont bodies were
-        // not read): (w, h) is the glyph size, (x, y) the top left of the line, the rotation turns about (x, y).
+        // TU3 827E41C0 hands the font (x, y) and the vector (w, h); w = h in every record. (w, h) is the glyph size, (x, y) the top
+        // left of the line, the rotation turns about (x, y): as the names stand on the team cards of real saves.
         const float scale = (layer.w > 0.f ? layer.w : layer.h) * font->scale_x, scale_y = (layer.h > 0.f ? layer.h : layer.w) * font->scale_y;
         float advance = 0.f;
         for (const char32_t code : text) if (const auto* g = font->glyph(code)) advance += g->advance * scale;

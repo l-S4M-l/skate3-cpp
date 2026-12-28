@@ -215,7 +215,8 @@ MISSION SYSTEMS, THEIR POINTS, PROS / NPCS (2026-12-22, five of twelve parts on 
   --frames 3000 --mission-shot-at 1000 a.png`.
 - KNOWN GAPS: contests without a usable recorded line keep the score model (street_dwtn_04,
   street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); pros always draw their finest model (up to 20 load per district,
-  about 190 MB more at worst, estimated); the photos among the team's pictures in the city (CAREER_STORY.md 75).
+  about 190 MB more at worst, estimated); a skater made from a preset (a new career, the New Teammate page) has no photo until it
+  was in Edit Skater once (CAS_SKATER_PHOTO.md 5).
   Opponents' difficulty was never compared with the real game.
 - TRAP: a worktree below %LOCALAPPDATA% / %TEMP% builds stale code. MSBuild's file tracker ignores files there, so a header edit rebuilds
   nothing and the build still says exit 0. Build outside AppData.
