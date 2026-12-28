@@ -25,5 +25,7 @@ int main(int argc,char** argv){
         // gravity after the contact reaction, so a resting body reports vy ~ -g*dt;
         // rest is judged by bounded height without drift over the second half.
         if(std::string(argv[2])=="--flat"&&ticks>=300&&(f(w[5])<-.1f||f(w[5])>.2f||std::abs(f(w[5])-half_y)>.01f||!contact_ticks))throw std::runtime_error("Deck did not come to rest on analytic floor");
+        lab.reset(start);lab.tick(world); // a respawn starts ticks() over; what counts turns over a whole session needs total_ticks()
+        if(lab.ticks()!=1||lab.total_ticks()!=ticks+1u)throw std::runtime_error("total_ticks started over at a reset");
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

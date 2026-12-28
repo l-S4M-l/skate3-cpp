@@ -493,7 +493,7 @@ void DeckLab::tick(const CollisionWorld& world){
     if(skater_){constexpr PoseWords identity{one,0,0,0,0,one,0,0,0,0,one,0,0,0,0,0};
         skater_->observe(skater_part_transform(identity,bodies_[deck_index_],reference_skater_spawn_candidate()),profile_.simulation[40]);}
 #endif
-    ++ticks_;contacts_=constraints.size();
+    ++ticks_;++total_ticks_;contacts_=constraints.size();
 }
 void DeckLab::set_hook_target(const VectorWords& q,const BoardPose& pose){
     if(!hook_)throw std::logic_error("No hook drive on this lab");

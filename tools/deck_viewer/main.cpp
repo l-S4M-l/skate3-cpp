@@ -9432,7 +9432,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const auto c=wpo::vec_of(actor->com.centre_of_mass);hf.damped_com={c[0],c[1],c[2]};
 #endif
                         }
-                        if(hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.ticks()){ // the wipeout fill runs later in the tick: the latest one
+                        if(hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.total_ticks()){ // the wipeout fill runs later in the tick: the latest one
                             hf.skeleton_over=hom_wipe.over;hf.response_strength=hom_wipe.response;hf.countdown=hom_wipe.countdown;hf.teleport_requested=hom_wipe.teleport;
                             hf.bones_airborne=hom_wipe.airborne;}
                         hf.touching=hom_touching;
@@ -10185,7 +10185,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(publication.air_443)telemetry.time_to_grind=publication.air_184;
                     if(const auto& pad=tick_pads[tick_device<tick_pads.size()?tick_device:0]){
                         telemetry.pad=pad_telemetry(*pad);}
-                    const bool wipe_known=hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.ticks(); // the wipeout fill runs later in the tick: the latest one
+                    const bool wipe_known=hom_wipe.tick!=~0ull&&hom_wipe.tick+1>=lab.total_ticks(); // the wipeout fill runs later in the tick: the latest one
                     telemetry.wipeout_over=t.wiping_out&&wipeout&&(wipeout->state.over||(wipe_known&&(hom_wipe.countdown||hom_wipe.teleport)));
                     if(hom_bonus){ // the Hall of Meat scorer's bail
                         const bool scoring=hom_bonus->wiping(),was_scoring=std::exchange(mission_bail_scoring,scoring);
@@ -10501,7 +10501,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             return std::nullopt;});
                     }
                 }
-                mission_host->step({player_at[0],player_at[1],player_at[2]},lab.ticks(),score_feed.loaded()?&telemetry:nullptr);
+                mission_host->step({player_at[0],player_at[1],player_at[2]},lab.total_ticks(),score_feed.loaded()?&telemetry:nullptr);
                 if(!mission_host->active_mission()&&(!park_editor::locked.empty()||park_editor::catalog_filter||park_editor::cached_orientation)){ // challenge over: the editor is the player's again
                     if(park_editor::catalog_filter)park_editor::catalog_filter_dirty=true;
                     park_editor::locked.clear();park_editor::catalog_filter.reset();park_editor::cached_orientation.reset();std::cout<<"MISSION_TERRAIN editor controls released (challenge over)"<<'\n';}
@@ -10724,7 +10724,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     { // ==== Party Play ==== for the HoM bail bonus (82DAF1D8): Skeleton +599 / +580, State +68 / +69, and airborne = no bone on
                       // the world with normal.y > 0.33 (S2 bone order: bones 0..22 = parts 1..23, 23 = part 1's and 24 = part 23's specific
                       // contact; INFERRED: a contact this tick = a force above 0)
-                        hom_wipe.tick=lab.ticks();hom_wipe.over=w.over_599;hom_wipe.response=w.response_strength_580;
+                        hom_wipe.tick=lab.total_ticks();hom_wipe.over=w.over_599;hom_wipe.response=w.response_strength_580;
                         hom_wipe.countdown=w.teleport_countdown_68;hom_wipe.teleport=w.request_teleport_69;hom_wipe.push_off=w.response_change_588;
                         bool airborne=true;
                         for(std::size_t i=0;i<25;++i){const std::size_t part=i==23?1u:i==24?23u:i+1u;const auto& c=o.feedback.bones[part];const bool sub=i>=23;
@@ -12322,7 +12322,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             if(world_spawner::hand&&world_spawner::hand->active())return;              // HOST: the open-world spawner holds the live list
             if(park_editor::hand&&park_editor::hand->active())return;                  // (and the skate.Park editor, which ticks the game too since dropper-time)
             const bool initial=!world_dmos::filled;
-            const auto ticks=static_cast<std::uint64_t>(lab.ticks());
+            const auto ticks=static_cast<std::uint64_t>(lab.total_ticks()); // (with ticks(), which a respawn starts over, a new place stayed without its objects until the count had caught up)
             bool due=initial;
             if(ticks>=world_dmos::next_tick){
                 const auto first=world_dmos::next_tick,span=ticks-first+1;
@@ -14275,7 +14275,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ==== career story ==== the object dropper is not a pause: a challenge's objectives drive the dropper (DIY Skate Park's
                     // "Open the Park Editor" completes inside it and its next objective opens New Object; diy-park-report.md)
                     // (its clock is the simulation's, also in slow motion; real time only while the simulation is held)
-                    if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f,
+                    if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.total_ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f,
                         found_slot>=0&&frame_pads[static_cast<std::size_t>(found_slot)]?pad_telemetry(*frame_pads[static_cast<std::size_t>(found_slot)]):viewer::host::GameplayTelemetry::Pad{});
                     if(challenge_bridge->take_marker_clear()){session_marker.clear();marker_props.clear();std::cout<<"MARKER cleared by the challenge (cMsgClearSessionMarker)"<<std::endl;}
                     if(menu)for(const auto& sound:challenge_bridge->take_ui_sounds())menu->queue_fe_sound(static_cast<std::uint32_t>(assets::attrib_hash64(sound)>>32)); // 8257C490 -> PlayMenuSound
@@ -16775,7 +16775,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const std::array<float,3> listener{ped_cam.position.x,ped_cam.position.y,ped_cam.position.z};
                             lw_system->take_speech(ped_cues,listener);
                             if(ped_voices&&!(menu&&menu->replay_active())){
-                                const viewer::ped_speech::Speaker::Context context{static_cast<double>(lab.ticks())*lab.timestep(),
+                                const viewer::ped_speech::Speaker::Context context{static_cast<double>(lab.total_ticks())*lab.timestep(),
                                     std::hypot(lw_velocity[0],lw_velocity[2])*3.6f,lw_system->zombie_mode()};
                                 for(const auto& c:ped_cues){
                                     const float distance=std::hypot(c.at[0]-listener[0],c.at[1]-listener[1],c.at[2]-listener[2]);
@@ -16932,7 +16932,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             const float length=std::sqrt(way.x*way.x+way.y*way.y+way.z*way.z);if(length<=0.f)return std::nullopt;
                             if(const auto hit=viewer.collision().debug_raycast(top,way*(1.f/length),length))return missions::Point{hit->point.x,hit->point.y,hit->point.z};
                             return std::nullopt;});}
-                    stands.update(viewer,(static_cast<double>(lab.ticks())+alpha)*step);}
+                    stands.update(viewer,(static_cast<double>(lab.total_ticks())+alpha)*step);}
                 if(reel_sample){ // ==== career story ==== a replay's scene: the recorded skater, people and cars (and no recording of the playback)
                     joints=reel_sample->joints;
                     if(!reel_live_actors)reel_live_actors=viewer::host::ReplayRecorder::record_actors(viewer);
