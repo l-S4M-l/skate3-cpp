@@ -1371,6 +1371,7 @@ public:
     reactions::Challenge speech_facts() const {
         auto facts = speech_;
         if (!running_) return facts;
+        if (goofy_vs_regular_ && !player_regular) std::swap(facts.team_bits[0], facts.team_bits[1]); // (the stance is known only after a start on arrival)
         if (hud_timer_ && component_visible(kTimerHud)) facts.left = seconds_of(hud_timer_).value_or(0.f);
         facts.solo_run = contest_run_type_ == 1 || contest_run_type_ == 2;
         for (const auto& [id, entry] : board_) {
@@ -2283,7 +2284,7 @@ private:
         speech_.host = number(assets::attrib_hash64("HostCharacter"), 104);
         speech_.sponsor = bit(number(0x3C660B69FEC6AE3Dull, 0));
         speech_.team = flag(0x68341E15DD55A179ull, false);
-        speech_.team_bits = {bit(!sides ? 1 : player_regular ? 10 : 9), bit(!sides ? rival : player_regular ? 9 : 10)};
+        speech_.team_bits = {bit(sides ? 10 : 1), bit(sides ? 9 : rival)}; // (a Regular's: speech_facts)
         intro_line_ = number(0xE217420CB92B15D8ull, 0);
         hush_ = flag(0xD35023F4C43A6421ull, false, true);
         sound_ = {speech_.type, flag(0xF819DAE74AA347B5ull, false, true), flag(0xF80366582AB8737Full, false, true), 0, flag(0x4C89D137B3D2944Eull, false, true)};

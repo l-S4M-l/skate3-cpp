@@ -1102,7 +1102,10 @@ int main(int argc, char** argv) try {
             host.restart(m->id);
             bridge.advance(1.f / 60.f);
             const auto heard = bridge.speech_facts();
-            if (before == 55 && heard.type == wanted.type && heard.host == wanted.host && heard.team == wanted.team && heard.team_bits == wanted.team_bits && heard.target == wanted.target && heard.sponsor == wanted.sponsor) continue;
+            bridge.player_regular = false; // (the game tells the stance after the start when a challenge starts on arrival)
+            auto goofy_bits = bridge.speech_facts().team_bits;
+            if (m->id == "street_indu_03") std::swap(goofy_bits[0], goofy_bits[1]);
+            if (goofy_bits == wanted.team_bits && before == 55 && heard.type == wanted.type && heard.host == wanted.host && heard.team == wanted.team && heard.team_bits == wanted.team_bits && heard.target == wanted.target && heard.sponsor == wanted.sponsor) continue;
             std::cout << "VOICES " << challenge << ": type " << before << " then " << heard.type << ", host " << heard.host << ", team " << heard.team << ' ' << heard.team_bits[0] << '/' << heard.team_bits[1] << ", target "
                       << heard.target << ", sponsor " << heard.sponsor << '\n';
             voiced = false;

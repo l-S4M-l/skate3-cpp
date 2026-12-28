@@ -14209,6 +14209,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(skate_as(accepted->teammate,std::move(trip)))break;
                 }
                 if(challenge_bridge&&graph)challenge_bridge->player_regular=graph->natural_checkpoint_stance()==1; // ==== mission characters ==== (Goofy vs Regular: its scripts ask at once, the posters name the sides)
+                if(challenge_bridge&&menu)if(const auto* team=menu->team_screen()){ // (its first script takes both names, on the first frame too when it starts on arrival)
+                    challenge_bridge->local_player_name=team->player_name;challenge_bridge->team_name=team->team_name();}
 #endif
                 // ==== missions ==== accepting a challenge places the player at its retail-authored start locator
                 if(std::exchange(mission_spawn_accepts,mission_host->accepts())!=mission_host->accepts()){
@@ -14463,8 +14465,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // standings the graph keeps (contests, races, 1-Ups)
                 if(menu)if(auto* standings=menu->contest_leaderboard_screen()){
                     std::optional<assets::LeaderboardHudModel> model;
-                    if(challenge_bridge){if(const auto* team=menu->team_screen()){challenge_bridge->local_player_name=team->player_name;challenge_bridge->team_name=team->team_name();}
-                        if(challenge_bridge->running())model=challenge_bridge->leaderboard_model();}
+                    if(challenge_bridge&&challenge_bridge->running())model=challenge_bridge->leaderboard_model();
                     if(model){
                         const auto words=[&](const std::string& key){
                             const auto text=menu->localize(key);if(!text)return key;
