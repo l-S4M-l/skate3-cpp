@@ -17,9 +17,12 @@ Everything here is RECOVERED from the TU3 code unless marked; the addresses are 
   scoring HUD back and hides the callout. Marker locks, the minimap, the meters and the fade stay as they are. No message.
   For 70 and 71 the undoing of a "False" sets the flag again, so the forced display may stay on behind such a challenge (order INFERRED).
   Not copied: the port lets go of both.
-* A restart (82DBB060) undoes what the head group has done so far, backwards, and drops the activity's groups.
-* Port: `PresentationDirector` (viewer/examples/presentation_director.hpp), one for both kinds of groups. The restart's undo is the same
-  clean-up as a removal (INFERRED equal: the graphs' `restarted` state sets the rest itself).
+* A restart (82DBB060) undoes what the head group has done so far, backwards, and drops the activity's groups. For each event it makes the
+  same three calls (handler +4, +20, +28) as a removal, so one clean-up serves both.
+* Deleting ANY goal of a challenge (~cChallengeObjective 82C73C70 -> 82DBABA8) drops all of the challenge's groups too. The scripts delete goals
+  only where they drop the groups anyway, or at a challenge's end: no effect in the data, not ported. A goal that is merely DONE drops nothing:
+  a hint still in line starts afterwards. In the pump lesson that can freeze the picture for good; Restart in the pause menu gets out (as there).
+* Port: `PresentationDirector` (viewer/examples/presentation_director.hpp), one for both kinds of groups.
 
 ## 2. The events
 
