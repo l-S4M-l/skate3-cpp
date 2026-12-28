@@ -26,9 +26,9 @@ using living_world::AiPathNode;
 struct Profile { std::array<float, 3> land_percent{100.f, 90.f, 75.f}; float land_spin_factor = 1.f; };
 
 struct Event {
-    enum class Kind : std::uint8_t { sequence_begin, sequence_end, air, grind } kind{};
+    enum class Kind : std::uint8_t { sequence_begin, sequence_end, air, grind, points } kind{};
     bool wiped = false;
-    float score = 0.f;                  // sequence_end: Scoring2 +108
+    float score = 0.f;                  // sequence_end: Scoring2 +108; points: what this tick has brought
     float height = 0.f, distance = 0.f; // air; grind: distance = its length
     int tricks = 0;                     // sequence_end, with the taps
     std::array<std::int8_t, scoring::kTrickTypeCount> types{}; // sequence_end: Trick.GetNumTrickType
@@ -178,6 +178,7 @@ private:
         }
         module_->step(in);
         const auto& state = module_->state();
+        if (state.points_awarded > 0) say(Event{.kind = Event::Kind::points, .score = static_cast<float>(state.points_awarded)});
         for (const auto& e : module_->events()) {
             Event out;
             switch (e.type) {

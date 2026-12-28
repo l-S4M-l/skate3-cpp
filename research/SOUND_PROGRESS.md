@@ -585,7 +585,8 @@ below-normal priority, one hidden viewer, at most 3 builds machine-wide (scripts
 ### Next (pick up here)
 
 (Updated 2026-11-10 night; done since: rattle, clothing, bail body hits, hands, manual landing, push lift, seams, rolling
-layers, Treatment / teleport static, world emitters, random one-shots, music zones, Replay Editor cues.)
+layers, Treatment / teleport static, world emitters, random one-shots, music zones, Replay Editor cues; 2026-12-28 a contest's crowd,
+CONTESTS.md 8.)
 1. Music: a PathFinder event executor in path_mpf.hpp (spec: side-session-notes `sounds-pathfinder-events.md`; DJ songs
    use the start-marker shortcut today), the DJ x3 stinger / multiplier layers, chase (game.mpf, needs a security-chase state in the port) and race
    (needs playable races), challenge replay excerpts (ipod.mpf section 2, event 0x37F4CB), overlays.big stingers,

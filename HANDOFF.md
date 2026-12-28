@@ -40,7 +40,7 @@ STORY MODE AUDITED AND FIXED AGAINST THE REAL GAME (2026-12-22 to 27, Claude sid
   shadow frame (27), the `nis` shader programs (softer skin and shadow). The cast's shoulders, forearms and hips bend as the original's (7f539aa5).
 - SOUND (68 to 73): the camera man, Reda and the announcers react to what is skated (b3e09423); challenges play their own songs (13ae5b35), cutscenes their own sound tracks (8273c583);
   voices as loud as in the original, music and speech give way to each other (ab2c4cd1); the Subtitles option works (88510fbd); result pages, questions and menus have their sounds (e201da4e).
-  Missing: the crowd's sounds, the announcers' echo, how loud the menus' sounds are.
+  A contest's crowd cheers and gasps (CONTESTS.md 8). Missing: the announcers' echo, how loud the menus' sounds are.
 - PRESENTATION: casts, titles and results over a win's scene (74ced416), the end replay shows the trick (b3da4b0b), sequence and billboard photos
   (5244ae01, 5cfd011b), lessons' displays (d6443e3e), message places and sounds (2d55053b), posters and the camera man speak (e8de0add, 2d28ae35);
   the first contest and every Own the Lot begin with their own scenes, and no timer runs under a cutscene (f4273f15); the DLC packs'
@@ -80,7 +80,7 @@ STORY MODE AUDITED AND FIXED AGAINST THE REAL GAME (2026-12-22 to 27, Claude sid
   after a win, a Skate School lesson, a pro's intro.
 - NOT STORY, SEEN ON THE WAY: Party Play still multiplies the score in Spot Battles, 1-Ups, S.K.A.T.E. and dominations, and its Hall of Meat battles count a goal of several steps once; the New Park page has no button sounds; a changed park is left for
   another one without the original's question.
-- OPEN: the player is moved at the accept, TU3 moves them before the poster opens; no spectators on foot and no crowd sounds at contests.
+- OPEN: the player is moved at the accept, TU3 moves them before the poster opens; no spectators on foot at contests.
 
 DOWNTOWN'S NEON SIGNS STOOD ON BLACK BOXES (2026-12-26, branch `neon-signs` on top of main d76c9521, from the Community Edition's of the same name;
   merged into cpp main, not pushed, in no playtest or release; user: "Yes, port it")

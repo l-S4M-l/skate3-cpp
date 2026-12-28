@@ -1,5 +1,6 @@
 // The music system on the game's own files, heard by nobody: which song plays when around a story challenge (research/CAREER_STORY.md 69), and what the
-// Music Player and Off make of it.
+// Music Player and Off make of it. And when a contest's crowd is heard (research/CONTESTS.md 8).
+#include "../../viewer/src/crowd_audio.hpp"
 #include "../../viewer/src/mixmap_runtime.hpp"
 #include "../../viewer/src/music_system.hpp"
 #include "../../viewer/src/story_mix.hpp"
@@ -209,7 +210,82 @@ int main(int argc, char** argv) {
         expect(mixer.pitch_4096(audio::mixmap_keys::obj(1, 0), 3) == pitch && std::abs(decibels(1, 1, 7) - board) < 0.1f, "and everything as before");
         expect(audio::nis_kind(4, true, 7) == 7 && audio::nis_kind(4, true, 8) == 6 && audio::nis_kind(4, true, 31) == 1 && audio::nis_kind(25, true, 8) == 6 && audio::nis_kind(25, false, 8) == 3
                    && audio::nis_kind(27, false, 19) == 10 && audio::nis_kind(1, false, 55) == 11, "the kinds of cutscenes");
-        std::cout << "music around a challenge: " << (ok ? "ok" : "WRONG") << std::endl;
+
+        struct Mixer { // what the crowd asks of the game's
+            audio::MixMapRuntime& map;
+            void mix_input(std::uint32_t key, std::size_t input, std::int32_t value) { map.set_input(key, input, value); }
+            void mix_input_f32(std::uint32_t key, std::size_t input, float value) { map.set_input_f32(key, input, value); }
+            std::int32_t mix_level(std::uint32_t key, std::size_t output) { return map.level(key, output); }
+            std::int32_t mix_raw(std::uint32_t key, std::size_t output) { return map.raw(key, output); }
+            std::int32_t mix_pitch(std::uint32_t key, std::size_t output) { return map.pitch_4096(key, output); }
+        } mix{mixer};
+        const auto audiofiles = data / "audio" / "audiofiles.big", db_big = data / "big" / "db.big";
+        std::vector<audio::EmitterRecord> places;
+        audio::load_map_emitters(*skate3::assets::shared_attrib_database(db_big), skate3::assets::BigArchive(audiofiles), "University", nullptr, nullptr, nullptr, &places);
+        audio::CrowdAudio crowd(audiofiles, db_big);
+        const std::array<float, 3> spot{304.9f, 10.3f, 415.3f}; // street_univ_01's
+        int samples = 0;
+        const auto heard = [&](float seconds, int points = 0, bool falling = false) { // how loud it has been
+            auto& engine = audio::rwac::AudioEngine::get();
+            std::array<float, audio::rwac::FRAME_SAMPLES * 2> out{};
+            double sum = 0;
+            for (int tick = 0; tick < std::lround(seconds * 60.f); ++tick) {
+                crowd.player(tick == 0 ? points : 0, falling, false);
+                crowd.update(places, spot, {0.f, 0.f, 1.f}, spot, 1.f / 60.f, mix);
+                mixer.tick(1.f / 60.f);
+                const auto guard = engine.lock();
+                for (samples += 800; samples >= static_cast<int>(audio::rwac::FRAME_SAMPLES); samples -= static_cast<int>(audio::rwac::FRAME_SAMPLES)) {
+                    engine.render_stereo(out);
+                    for (const float s : out) sum += static_cast<double>(s) * s;
+                }
+            }
+            return std::sqrt(sum / (seconds * 96000.));
+        };
+        constexpr double kLoud = .004, kQuiet = .0002;
+        const auto cheers = [&](const char* what, float seconds = 2.f, int points = 0, bool falling = false) { // and dies away
+            const double loud = heard(seconds, points, falling);
+            heard(6.f);
+            const double after = heard(.5f);
+            if (loud < kLoud || after > kQuiet) std::cout << what << ": " << loud << ", after it " << after << '\n';
+            expect(loud > kLoud && after < kQuiet, what);
+        };
+        const auto silent_at = [&](const char* what, int points) { const double loud = heard(2.f, points); if (loud > kQuiet) std::cout << what << ": " << loud << '\n'; expect(loud < kQuiet, what); };
+        expect(places.size() == 20, "the University's crowd places");
+        silent_at("no crowd without a contest", 500);
+        crowd.load(skate3::assets::attrib_hash64("small_crowd_pro_besttrick"), {3, 4, 2}, 32u, 32u);
+        crowd.scene(14);
+        silent_at("a contest's first scene", 0);
+        crowd.countdown();
+        cheers("the opening cheer");
+        silent_at("a small trick", 5);
+        cheers("a good line", 2.f, 400);
+        cheers("a fall", 2.f, 0, true);
+        crowd.other(400);
+        cheers("another skater's line");
+        crowd.countdown();
+        cheers("the second round's opening cheer");
+        cheers("a good line in it", 2.f, 400);
+        crowd.countdown(); // (a third round would be somewhere else)
+        heard(8.f);
+        silent_at("a line where no crowd stands in this round", 400);
+        crowd.restart();
+        silent_at("a Restart", 0);
+        crowd.countdown();
+        heard(1.f);
+        cheers("a good line after it", 2.f, 400);
+        crowd.unload(mix);
+        silent_at("a contest's crowd is gone with it", 400);
+        crowd.load(skate3::assets::attrib_hash64("xgames_besttrick"), {6, 7, 8}, 4u, 4u); // an arena: it is everywhere, and murmurs
+        crowd.countdown();
+        heard(9.f);
+        const double murmur = heard(1.f), roar = heard(2.f, 1250);
+        std::cout << "an arena murmurs " << murmur << " and roars " << roar << '\n';
+        expect(murmur > kLoud && roar > murmur * 1.5, "an arena");
+        crowd.unload(mix);
+        heard(2.f);
+        silent_at("an arena's crowd is gone", 400);
+
+        std::cout << "music around a challenge, and a contest's crowd: " << (ok ? "ok" : "WRONG") << std::endl;
         return ok ? 0 : 1;
     } catch (const std::exception& e) {
         std::cerr << "music system tests: " << e.what() << '\n';

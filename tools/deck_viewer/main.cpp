@@ -126,6 +126,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "../../viewer/src/aems_clothing.hpp"
 #include "../../viewer/src/aems_treatment.hpp"
 #include "../../viewer/src/world_emitters.hpp"
+#include "../../viewer/src/crowd_audio.hpp" // ==== contests ==== the crowd's cheers and gasps
 #include "../../viewer/src/aems_seams.hpp"
 #include "../../viewer/src/wheels_audio.hpp"
 #if defined(SKATE3_HAS_MISSIONS)
@@ -4881,6 +4882,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         std::unique_ptr<viewer::audio::AemsBoardSlideAudio> board_slide_audio;
         std::unique_ptr<viewer::audio::WorldAmbienceAudio> ambience_audio;
         std::unique_ptr<viewer::audio::WorldEmitters> world_emitters; // the map's .ems sound emitters (c_emitter)
+        std::unique_ptr<viewer::audio::CrowdAudio> crowd_audio; // ==== contests ==== the crowd at its places
 #if defined(SKATE3_HAS_CHALLENGE)
         // ==== career story ==== the district's named places (the painted layer district_locations), with the sound off too
         std::optional<viewer::audio::AudioRegions> place_regions;std::optional<std::uint64_t> place_under,place_named; // the one under the player; the last one named
@@ -5112,6 +5114,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         audio_region_dir("private/game-audio/regions-emitters",&viewer::audio_region_data::Files::emitters),menu_options.audio_volume);});
                     std::cout<<"WORLD_EMITTERS ready: retail .ems sound emitters, c_emitter banks and c_emitter_utility"
                              <<(audio_engine?" (on the audio engine from audiofiles.big)":skate3::io::is_directory(emitters_decoded)?"":" (no decoded emitter samples: reverb volumes and music zones only)")<<'\n';
+                    if(audio_engine)crowd_audio=std::make_unique<viewer::audio::CrowdAudio>(audiofiles,db_path);
                 }catch(const std::exception& e){std::cerr<<"WORLD_EMITTERS unavailable: "<<e.what()<<'\n';}
             }else std::cout<<"WORLD_EMITTERS unavailable: needs decoded private/game-audio/emitters (tools/prepare_audio.py --only emitters)\n";
             // ==== music ==== Sk8::Audio::MusicSystem (viewer/src/music_system.hpp): one per process, so the song carries across
@@ -10306,6 +10309,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     if(want.empty()&&menu&&menu->end_challenge_active())want=mission_dmo_id;
 #if defined(SKATE3_HAS_CHALLENGE)
                     if(challenge_bridge){react_to_play(telemetry);speak_challenge_lines(static_cast<double>(lab.timestep()));}
+                    if(crowd_audio)crowd_audio->player(static_cast<int>(telemetry.events.points_awarded),telemetry.wiping_out,telemetry.events.air_wiped);
                     { // ==== career story ==== the challenge's hulls: its own groups from the accept to its end (TU3 loads them in
                       // wait_for_assetload), a contest round's props between the graph's Load / UnloadAdditionalChallengeHull
                         if(challenge_bridge)for(auto& [group,load]:challenge_bridge->take_hull_requests()){
@@ -11443,6 +11447,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 if(world_emitters&&board_audio){ // EmitterSystem: the camera is the listener
                     world_emitters->load_map(options.map.stem().string(),*board_audio);
                     world_emitters->update(spatial.camera_position,spatial.camera_forward,spatial.com_position,false,lab.timestep(),*board_audio);
+                    if(crowd_audio)crowd_audio->update(world_emitters->crowd_places(),spatial.camera_position,spatial.camera_forward,spatial.com_position,lab.timestep(),*board_audio);
                 }
                 if(ambience_audio){
                     try{ambience_audio->update(options.map.stem().string(),board_position[0],board_position[2],lab.timestep(),board_audio.get());}
@@ -13837,6 +13842,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         cast_scene(*story_nis,*info,at,direction,asked->players);
                     }
                     story_nis->type=info->type;story_nis->players=asked->players;
+                    if(crowd_audio&&!asked->frames)crowd_audio->scene(info->type); // ==== contests ==== (a replay scene leaves the crowd's places alone)
                     if(info->type==27)story_nis->skip_at_once=true;
                     story_nis->skippable=asked->skippable;
                     if(info->type==6){story_nis->fade=false;story_nis->hold=true;} // PHOTO_OUTRO: no fade (StopNIS; FRONTEND / VIEW_MODE scenes are not played here)
@@ -14329,6 +14335,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // (its clock is the simulation's, also in slow motion; real time only while the simulation is held)
                     if(!menu||!menu->active()||menu->end_challenge_active()||menu->object_dropper_open())challenge_bridge->advance(static_cast<std::uint64_t>(lab.total_ticks()),pad_sim_held?static_cast<float>(frame_seconds):0.f,
                         found_slot>=0&&frame_pads[static_cast<std::size_t>(found_slot)]?pad_telemetry(*frame_pads[static_cast<std::size_t>(found_slot)]):viewer::host::GameplayTelemetry::Pad{});
+                    for(const auto& cue:challenge_bridge->take_crowd_cues()){ // ==== contests ==== what its crowd has to know
+                        using Kind=viewer::host::ChallengeBridge::CrowdCue::Kind;
+                        if(!crowd_audio||!board_audio)continue;
+                        if(cue.kind==Kind::load)crowd_audio->load(cue.tuning,cue.banks,cue.scene_state,cue.round_state);
+                        else if(cue.kind==Kind::countdown)crowd_audio->countdown();
+                        else if(cue.kind==Kind::restart)crowd_audio->restart();
+                        else if(cue.kind==Kind::unload)crowd_audio->unload(*board_audio);
+                        else crowd_audio->other(cue.points);
+                    }
                     if(challenge_bridge->take_marker_clear()){session_marker.clear();marker_props.clear();std::cout<<"MARKER cleared by the challenge (cMsgClearSessionMarker)"<<std::endl;}
                     if(menu)for(const auto& sound:challenge_bridge->take_ui_sounds())menu->queue_fe_sound(static_cast<std::uint32_t>(assets::attrib_hash64(sound)>>32)); // 8257C490 -> PlayMenuSound
                     if(menu)for(const auto meter:challenge_bridge->take_meters())menu->show_meter(meter);

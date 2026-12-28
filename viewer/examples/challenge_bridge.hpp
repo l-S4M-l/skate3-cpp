@@ -696,6 +696,7 @@ public:
         if (n == "Effects.StartKilledItEffect" || n == "Effects.StopKilledItEffect") { killed_it_picture_ = n == "Effects.StartKilledItEffect"; return; }
         if (n == "ChallengeMusic.PlayMusic") {
             music_triggers_.push_back({integer(r, 0), r.activity && r.activity->graph.name == "race_shared"});
+            if (crowd_ && integer(r, 0) == 0) crowd_cues_.push_back({.kind = CrowdCue::Kind::countdown});
             return;
         }
         if (n == "Challenge.NotifyChallengeRunning") { // 82840600
@@ -706,8 +707,9 @@ public:
             }
             return;
         }
-        if (n == "ChallengeSFX.PlayChallengeSFX") { // 8248AD20: the contests' own; of these only ContestUnload is acted on (the crowds' sounds are not in the port)
-            if (integer(r, 0) == 5) music_triggers_.push_back({kContestUnloaded});
+        if (n == "ChallengeSFX.PlayChallengeSFX") { // 8248AD20: the contests' own; 3 ContestStart and 4 ContestEnd do nothing there either
+            if (integer(r, 0) == 2) load_crowd();
+            if (integer(r, 0) == 5) { music_triggers_.push_back({kContestUnloaded}); unload_crowd(); }
             return;
         }
         const auto pointer = [&](std::size_t i) -> const void* {
@@ -1191,6 +1193,17 @@ public:
     static constexpr int kContestUnloaded = -2; // a contest is over for good (ChallengeSFX ContestUnload in its last state): the world's music again
     struct MusicTrigger { int trigger{}; bool race{}; };
     std::vector<MusicTrigger> take_music_triggers() { return std::exchange(music_triggers_, {}); }
+    // ==== contests ==== what a contest's crowd (crowd_audio.hpp, CONTESTS.md 8) has to know: ContestLoad with the challenge's tuning, banks and the game
+    // states of its first scene and round, a round's countdown, the pause menu's Restart, ContestUnload, and what another skater scores.
+    struct CrowdCue {
+        enum class Kind : std::uint8_t { load, countdown, restart, unload, points } kind{};
+        std::uint64_t tuning{};
+        std::vector<int> banks{};
+        std::optional<std::uint32_t> scene_state{};
+        std::uint32_t round_state{};
+        int points{};
+    };
+    std::vector<CrowdCue> take_crowd_cues() { return std::exchange(crowd_cues_, {}); }
     // What plays while the challenge runs (MusicSystem::mission_music, CAREER_STORY.md 69): the record's music type, whether it is a photo, and
     // whether a Restart in the pause menu brings another song (the Skate School's lessons).
     struct Music { int kind{}; bool photo{}, restarts{}; };
@@ -1405,6 +1418,8 @@ private:
     missions::ChallengeFades loading_;                        // only its loading fader: the Managers fade the challenge
     std::map<const void*, std::vector<Marker>> markers_;      // by VisualIndicators group
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic and the game's own
+    std::vector<CrowdCue> crowd_cues_;
+    bool crowd_ = false;                                      // the running contest has one
     Music music_;
     Sound sound_;
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
@@ -1901,12 +1916,34 @@ private:
                       << " in the catalogue, " << testable << " testable, the player inside " << inside << std::endl;
         }
     }
+    // ==== contests ==== ContestLoad (8248AD20): the crowd of a contest whose global data has one (not the demos, vert_dwtn_03 ...)
+    void load_crowd() {
+        if (!activity_) return;
+        const auto& global = activity_->records.global_data;
+        const auto& local = activity_->records.local_data;
+        const auto* has = global ? db_.field(global, std::uint64_t{0xB2B79D0B0E1D8866ull}) : nullptr;
+        if (!has || has->raw.empty() || !has->raw.front() || !local) return;
+        CrowdCue cue{.kind = CrowdCue::Kind::load};
+        if (const auto* v = db_.field(local, std::uint64_t{0xBCC42BA112868865ull})) cue.tuning = v->refspec().key; // CrowdTuning
+        if (const auto* v = db_.field(local, std::uint64_t{0xFAF18C29FE10A934ull}); v && v->array)
+            for (const auto& bank : v->array->items) if (bank.size() >= 4) cue.banks.push_back(bank[3]);
+        if (const auto* v = db_.field(local, std::uint64_t{0x16BD53ABB0F7D19Dull})) cue.scene_state = v->as_u32(); // NISSpeaker
+        if (const auto* v = db_.field(local, std::uint64_t{0x232D684A392208D4ull})) cue.round_state = v->as_u32(); // ContestSpeaker
+        if (!cue.tuning) return;
+        crowd_ = true;
+        crowd_cues_.push_back(std::move(cue));
+    }
+    void unload_crowd() { if (std::exchange(crowd_, false)) crowd_cues_.push_back({.kind = CrowdCue::Kind::unload}); }
     // ==== contests ==== the messages of what contestant `skater` has done (82DF0878: grind, air, sequence, as the scorer has them)
     void contest_event(int skater, const contest_ai::Event& e) {
         using Kind = contest_ai::Event::Kind;
         const float frame = static_cast<float>(runtime_.frame()), id = static_cast<float>(skater);
         const auto bias = ai_bias_.find(skater); // (82DAC678: on everything it scores)
         const float score = bias == ai_bias_.end() ? e.score : std::floor(e.score * bias->second);
+        if (e.kind == Kind::points) {
+            if (crowd_) crowd_cues_.push_back({.kind = CrowdCue::Kind::points, .points = static_cast<int>(score)});
+            return;
+        }
         if (trace_ && e.kind == Kind::sequence_end)
             std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest skater " << skater << (e.wiped ? " bails: " : " lands a sequence: ") << score << " (" << e.tricks << " tricks)" << std::endl;
         if (e.kind == Kind::sequence_begin) runtime_.post(challenge::Message{challenge::hash32("cMsgSequenceBegin"), {{"PlayerID", id}}});
@@ -1930,6 +1967,7 @@ private:
             const float id = static_cast<float>(skater);
             if (trace_) std::cout << "CHALLENGE_BRIDGE [" << runtime_.frame() << "] contest skater " << skater << (event.kind == 0 ? " lands a sequence: " : event.kind == 1 ? " lands an air: " : " ends a grind: ") << event.value << std::endl;
             if (event.kind == 0) {
+                if (crowd_) crowd_cues_.push_back({.kind = CrowdCue::Kind::points, .points = static_cast<int>(event.value)});
                 const float frame = static_cast<float>(runtime_.frame());
                 if (!contest_spots_.empty())
                     runtime_.post(challenge::Message{challenge::hash32("cMsgTriggerEnterCollision"), {{"VolumeID", challenge::U64{contest_spots_.front()}}, {"PlayerID", id}}});
@@ -2189,6 +2227,7 @@ public:
             new_attempt();
             redo_props();
             if (music_.restarts) music_triggers_.push_back({kMusicRestarted});
+            if (crowd_) crowd_cues_.push_back({.kind = CrowdCue::Kind::restart});
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
             return;
         }
@@ -2330,6 +2369,7 @@ private:
         trick_types_.fill(true); // ==== contests ==== the activity's end: every type scores again (82D5B5C8)
         if (std::exchange(marker_rules_, {}).gone_at_the_end) marker_clear_request_ = true; // CompleteChallenge 82D573D8
         running_ = false;
+        unload_crowd();
         speech_ = {};
         sound_ = {};
         intro_line_ = 0;

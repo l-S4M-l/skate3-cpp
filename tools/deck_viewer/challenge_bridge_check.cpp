@@ -1234,6 +1234,37 @@ int main(int argc, char** argv) try {
             tuned = false;
         }
         std::cout << "MUSIC of a challenge: " << (tuned ? "ok" : "WRONG") << std::endl;
+        // A contest's crowd (crowd_audio.hpp): its data at the load, each round's countdown, the others' points, a Restart, and that it leaves with the
+        // contest. street_dwtn_04 has none.
+        bool crowded = true;
+        for (const std::string where : {"street_dwtn_01", "street_dwtn_04"}) {
+            const auto* m = catalog.find(where);
+            if (!m) { crowded = false; continue; }
+            viewer::host::MissionHost host(catalog, std::filesystem::path{}, m->id, m->district, true, false);
+            viewer::host::ChallengeBridge bridge(db, catalog, host, false);
+            std::string told;
+            const auto skate = [&](int ticks) {
+                for (; ticks > 0; --ticks) {
+                    bridge.advance(1.f / 60.f);
+                    if (bridge.take_player_move()) bridge.player_arrived();
+                    for (const auto& cue : bridge.take_crowd_cues()) {
+                        const std::string what{"LCRUp"[static_cast<int>(cue.kind)]};
+                        if (what != "p" || !told.ends_with('p')) told += what;
+                        if (what == "p" ? cue.points <= 0 : what == "L" && (cue.tuning != assets::attrib_hash64("small_crowd_am_besttrick") || cue.banks != std::vector<int>{3, 4, 1} || cue.scene_state != 4u || cue.round_state != 32u)) told += '?';
+                    }
+                }
+            };
+            host.restart(m->id);
+            skate(3600);
+            host.restart(m->id);
+            skate(900);
+            bridge.quit();
+            skate(600);
+            if (told == (where == "street_dwtn_01" ? "LCpRCU" : "")) continue;
+            std::cout << "CROWD " << where << ": " << told << '\n';
+            crowded = false;
+        }
+        std::cout << "CROWD of a contest: " << (crowded ? "ok" : "WRONG") << std::endl;
         // The screen is black from the accept (the poster's own fade comes first) or a Retry until the graph has everything in place.
         const auto black_after = [](viewer::host::ChallengeBridge& bridge, int ticks) {
             for (int step = 0; step < ticks; ++step) {
@@ -1453,7 +1484,7 @@ int main(int argc, char** argv) try {
             }
         }
         std::cout << "RESULTS of a contest: " << (paged ? "ok" : "WRONG") << std::endl;
-        return chosen && paged && scored && unfilled && picked && darkened && tuned && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && returned && badged && dominated && pausing && carded && ended && counting ? 0 : 1;
+        return chosen && paged && scored && unfilled && picked && darkened && tuned && crowded && voiced && ok && there && queue && scenes && grain && call && goals && replays && guided && clean && spelled && listed && lines_said && ups && placeless && sides && first_signups && ordered && grouped && pictured && locks && team && dials && marked && returned && badged && dominated && pausing && carded && ended && counting ? 0 : 1;
     }
     if (id == "--all") {
         bool tsv = false;

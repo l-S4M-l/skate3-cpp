@@ -25,7 +25,7 @@
         {
           "path": "data/audio/audiofiles.big",
           "status": "retail-direct",
-          "used_by": "Splice .bnk banks and AEMS .abk patch trees"
+          "used_by": "Splice .bnk banks and AEMS .abk patch trees; the maps' .ems sound places, a contest's crowd (viewer/src/crowd_audio.hpp) among them"
         },
         {
           "path": "data/audio/MixMapSK8.mxb",

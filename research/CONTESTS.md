@@ -131,5 +131,31 @@ the data). 20 contests have entries. R (cChallengeCrowdManager 82D59000 to 82D5B
 The port (`tools/deck_viewer/stands_crowd.hpp`, the bridge's `crowds()`): the same places and people. HOST: the people themselves instead of
 their pictures, as their low-detail models turned to the camera, a third of them posed in each frame; the six are drawn when the district loads, for the
 first of its contests with a crowd; each of the six comes in four sets of colours. Not in the port: the two to six spectators who stand somewhere
-on foot in a few contests (`SpectatorWaypoints`, 82BFF7B0) and the crowd's sounds. `vert_mmcp_01` and `vert_skp5_01` name volumes of the University:
-nobody stands there in the original either.
+on foot in a few contests (`SpectatorWaypoints`, 82BFF7B0). `vert_mmcp_01` and `vert_skp5_01` name volumes of the University: nobody stands there in
+the original either.
+
+### What is heard of them
+
+The sound knows nothing of these people: it has places of its own, in the maps' `.ems` files (eVolumeType 7: University 20, Downtown 25, Industrial 33, about
+a hundred voices each), and banks of its own (`crowds_hundreds_a / _b.abk`; an arena's `arena_ambience`, `arena_cheers`, `arena_ohhs`). R (AudioSystem
+8248ABE8 to 8248B8F0, the crowd's manager 824F3260 to 824F3A90, SFXObj_Crowd 824DF688 to 824E0F28, CheckForScore 824BFA48; Wispp's skate2-audio has the same rules
+in `world/crowd.rs` and `system_contest.rs`):
+
+* **Which contests:** those whose global data say so (`B2B79D0B0E1D8866`): the street and vert contests but `street_dwtn_04`, `vert_dwtn_03` and
+  `vert_univ_04`, and `demo_indu_01`. The local data name the crowd (`BCC42BA112868865` CrowdTuning, an `aud_crowds` record), its banks
+  (`FAF18C29FE10A934`, eCrowdSFX) and two game states (below). The two Maloof contests and the Mega Park's have an arena, all others a small crowd.
+* **Which places:** a place names the game states it is there in (the record's second word). A contest's first scene has the state of `16BD53ABB0F7D19D`
+  (4 without one), its first round that of `232D684A392208D4` (32 for the street contests, else 4), and every scene or round after that the next one, twice the number
+  (8248AF30, 8248B688). Restart begins again at the first round's (8248B7D0); a Retry on the end page goes on counting. MEASURED on the data: in 35 of the
+  41 rounds whose spot is known one to four places of exactly that round's state hold the spot, and in `street_dwtn_03`'s first one begins right beside it;
+  `street_univ_03` and the first two rounds of `vert_univ_02` have none.
+* **What it does:** it cheers for the points a skater has just been given, at `score x 1000 / 42E9E733427AF21D` (450 to 2000 points are the most it can do), another
+  skater's at 0.2 to 0.5 of that, and says nothing below 35. It gasps when the player falls: at once when the fall costs an air's points, else four updates in.
+  Each round's countdown has an opening cheer, still from the places open until then (824F36C0). An arena murmurs all the time and swells with the cheers.
+* **How loud:** by the distance from the camera, through the mixer's slot 7: a place of a hundred -12 dB up to 15 m, -16 dB at 50, -33 at 100, nothing at 150; an
+  arena -8 dB everywhere. Only the first five places the camera is in are heard. 30 updates a second.
+
+The port (`viewer/src/crowd_audio.hpp`; the bridge's `take_crowd_cues()`): the same places, rules and words. HOST: the three banks for the spectators on foot (three,
+five or ten of them) are not used; the banks stay loaded after a contest; a cheer is told for two updates instead of one, as the sound's own program looks only every
+32 ms. The contests' loudspeakers (eVolumeType 6, the announcers' echo) follow the same states and are not in the port. Tests: "CROWD of a contest" in
+`skate3_challenge_bridge_check --props`; ctest `challenge_music` plays the University's crowd for nobody and measures it.
