@@ -141,6 +141,12 @@ Industrial 1154, University 605 segments; the other maps have no RAIN data, so n
 `describe()` prints `blend=` (the top shot's filtered value). Not ported: FXBlurShot / FXSubjectOpacity (computed in the rig
 state, no renderer hook), the DeathRace and Grinding graph states.
 
+## Observer mode (another skater is watched), 2026-12-28
+
+RECOVERED: `CameraManager::Update` 8252FEB0 writes the camera type into the camera globals (`*(0x83085450)` +20, GameSettings +188) and beside it +28, "observer mode": the
+watched skater is not driven by the player's pad (set in OnLocalSkaterChanged 82530250). `Default_cameragraph.xml` takes `CameraLow` for `IsCameraTypeActive` 0 OR
+`IsInObserverMode`, else `CameraHigh`. So a 1-Up's pro is always seen from the Low graph. Port: `tools/deck_viewer/rider_camera.hpp`, CAREER_STORY.md 78.
+
 ## Inferred / host-provided
 Host values (deck viewer): board-under-skater = deck, head/feet from the hips, damped COM = COM, flat-floor ballistic trajectory
 (launch/landing/apex) for the air conditions, steering = host steer, stance via `--camera-goofy`, camera at 60 Hz interpolated with the body phase.

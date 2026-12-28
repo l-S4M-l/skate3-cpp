@@ -197,7 +197,7 @@ target_link_libraries(skate3_challenge_route_tests PRIVATE skate3_assets skate3_
 add_test(NAME challenge_route_chains COMMAND skate3_challenge_route_tests "${SKATE3_GAME_DATA_DIR}/big")
 add_executable(skate3_challenge_rider_tests challenge_rider_tests.cpp)
 target_link_libraries(skate3_challenge_rider_tests PRIVATE skate3_assets skate3_anim_host skate3_core)
-add_test(NAME challenge_rider_rules COMMAND skate3_challenge_rider_tests)
+add_test(NAME challenge_rider_rules COMMAND skate3_challenge_rider_tests "${SKATE3_P_camera_s3cam}")
 add_executable(skate3_npc_graph_smoke npc_graph_smoke.cpp)
 target_link_libraries(skate3_npc_graph_smoke PRIVATE skate3_anim_host)
 add_test(NAME npc_graph_smoke COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")

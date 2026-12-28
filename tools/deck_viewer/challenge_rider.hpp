@@ -45,6 +45,20 @@ using HeightUnder = std::function<std::optional<float>(float x, float y, float z
 // A node of a recorded line.
 struct Place { std::size_t line = 0, node = 0; };
 
+// The jump a line is in at `node`: the nodes it takes off and lands at, and its highest one. nullopt: it is on the ground there.
+struct Jump { std::size_t from = 0, top = 0, to = 0; };
+inline std::optional<Jump> jump_at(const AiPath& line, std::size_t node) {
+    const auto& n = line.nodes;
+    if (!(n[node].flags & kAir)) return std::nullopt;
+    Jump out{node, 0, node};
+    while (out.from > 0 && (n[out.from].flags & kAir)) --out.from;
+    while (out.to + 1 < n.size() && (n[out.to].flags & kAir)) ++out.to;
+    out.top = out.from;
+    for (std::size_t k = out.from; k <= out.to; ++k)
+        if (n[k].position[1] > n[out.top].position[1]) out.top = k;
+    return out;
+}
+
 // What a challenge's riders share: the recorded lines, which of them they may take (AI.FilterPaths: one filter for all, 82458138),
 // chance (0..1), and the corners of the way over the walkable mesh, its end last (empty: there is none).
 struct Lines {

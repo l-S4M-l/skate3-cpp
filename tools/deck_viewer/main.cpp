@@ -70,6 +70,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include "presentation_helpers.hpp" // ==== helpers ====
 #include "living_world.hpp" // ==== living world ====
 #include "living_world_system.hpp"
+#include "rider_camera.hpp" // ==== career story ==== the camera on a 1-Up's pro
 #include "stands_crowd.hpp" // ==== contests ==== the people in the stands
 #include "physical_leader.hpp" // ==== career story ==== the physical follow leader
 #include "world_dmos.hpp"
@@ -6284,14 +6285,23 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                      <<"), WipeoutGround 300 + ragdoll modes (LinearDrag "<<ws.ragdoll_drag[0]<<", TimeToRemoveDrives "<<ws.weights.remove_drives_time
                      <<" s); --host-wipeout keeps the HOST stand-ins\n";
 #if defined(SKATE3_HAS_MISSIONS)
-            if(lw_system&&lw_skaters)lw_system->let_fall=[&](std::size_t actor,const std::vector<Mat4>& globals,const Mat4& root,const std::array<float,3>& velocity,
-                    const std::vector<Mat4>& body,const std::vector<Mat4>& board)->std::optional<lw::System::FallingBody>{try{ // ==== career story ==== a challenge's opponent
+            const auto part_map=[&]()->const AnimationPartMap&{
                 if(!party_part_map)party_part_map=std::make_unique<AnimationPartMap>(AnimationPartMap::build(lab.skater()->profile(),lw_skaters->bone_names(),reference_skater_spawn_candidate()));
+                return *party_part_map;};
+            if(lw_system&&lw_skaters)lw_system->body_points=[&,part_map](const std::vector<Mat4>& globals,const Mat4& root){ // ==== career story ==== (the camera on a 1-Up's pro)
+                const auto parts=party_ghost::animation_parts(part_map(),globals);
+                const auto placed=[&](std::size_t k){const auto m=party_ghost::multiply(root,party_ghost::mat_of(parts[k]));return std::array<float,3>{m[12],m[13],m[14]};};
+                lw::System::BodyPoints points{placed(23),placed(1),placed(15),placed(19)};
+                for(std::size_t k=0;k<parts.size();++k)for(unsigned c=0;c<3;++c)points[4][c]+=party_ghost::fl(lab.skater()->weights.fractional[k])*placed(k)[c];
+                return points;};
+            if(lw_system&&lw_skaters)lw_system->let_fall=[&,part_map](std::size_t actor,const std::vector<Mat4>& globals,const Mat4& root,const std::array<float,3>& velocity,
+                    const std::vector<Mat4>& body,const std::vector<Mat4>& board)->std::optional<lw::System::FallingBody>{try{ // ==== career story ==== a challenge's opponent
                 const auto& names=viewer.extra_actor_joint_names(actor);
                 auto part=party_ghost::joint_parts(lab.skater()->profile(),names,lw_system->skater_skin_parents(names,viewer.extra_actor_joint_parents(actor)));
-                const std::shared_ptr<party_ghost::Sim> sim=party_ghost::tumble(profile,*lab.skater(),wipeout->s,*party_part_map,globals,root,velocity,part,body,board);
+                const std::shared_ptr<party_ghost::Sim> sim=party_ghost::tumble(profile,*lab.skater(),wipeout->s,part_map(),globals,root,velocity,part,body,board);
                 const auto at=[sim](std::size_t k){const auto m=party_ghost::part_frame(sim->lab->skater()->state.parts[k]);return std::array<float,3>{m[12],m[13],m[14]};};
-                return lw::System::FallingBody{[sim,&world]{party_ghost::tick(*sim,world,{});},[at]{return std::array{at(23),at(1)};},
+                return lw::System::FallingBody{[sim,&world]{party_ghost::tick(*sim,world,{});},
+                    [at,sim]{const auto& com=sim->lab->skater()->com.centre_of_mass;return lw::System::BodyPoints{at(23),at(1),at(15),at(19),std::array<float,3>{f(com[0]),f(com[1]),f(com[2])}};},
                     [sim,part=std::move(part)](std::vector<Mat4>& skin,std::vector<Mat4>& deck){party_ghost::follow(*sim,part,{},false,skin);party_ghost::follow(*sim,part,{},true,deck);}};
                 }catch(const std::exception& e){std::cerr<<"LIVING_WORLD an opponent stands instead of falling: "<<e.what()<<'\n';return std::nullopt;}};
 #endif
@@ -11909,7 +11919,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // Retail Low camera (research/CAMERA.md): shots, trackers and framing from the retail camera attributes.
         // HOST inputs: deck position/velocity from the lab, the player frame above as the subject frame, the graph's
         // ground reckoning up (deck up without the graph), flat-floor ballistic prediction, steer as animation lean.
-        std::optional<CameraRig> camera_rig;std::optional<deck_camera_road::RoadSurface> camera_road;CameraView camera_previous,camera_current;bool camera_started=false;std::uint64_t camera_ticks=0;bool camera_was_air=false;
+        std::optional<CameraRig> camera_rig;std::unique_ptr<viewer::RiderCamera> rider_camera;std::optional<deck_camera_road::RoadSurface> camera_road;CameraView camera_previous,camera_current;bool camera_started=false;std::uint64_t camera_ticks=0;bool camera_was_air=false;
         // The tick before camera_previous: the motion blur's previous camera is (camera_previous2 -> camera_previous) at the frame's
         // alpha, as TU3's interpolated CameraFrame carries mMatrixPrevious lerped with the same t (827A0080 / 828E1588,
         // research/park_editor/remaining.md 6.2.5).
@@ -16279,6 +16289,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             std::optional<FreeFlyCamera> frame_camera; // ==== replay editor ==== this frame's gameplay camera, recorded
             std::optional<viewer::host::ReplaySample> reel_sample;bool reel_playing=false; // ==== career story ==== a highlight reel's scene: the recorded frame shown
             bool nis_alone=false; // ==== cutscenes ==== only the scene's own cast is drawn
+            int watched=0; // ==== career story ==== the challenge's camera is on this other skater
             if(camera_rig&&camera_started){ // presentation: interpolate the tick-rate camera with the same phase as the bodies
                 const auto lerp3=[&](float a,float b){return std::lerp(a,b,alpha);};
                 FreeFlyCamera cam;cam.position={lerp3(camera_previous.position[0],camera_current.position[0]),lerp3(camera_previous.position[1],camera_current.position[1]),lerp3(camera_previous.position[2],camera_current.position[2])};
@@ -16324,21 +16335,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     FreeFlyCamera lc=cam;const Vec3 at{(*lp)[0],(*lp)[1]+.9f,(*lp)[2]};
                     lc.position=at+(inspection_offset?*inspection_offset:Vec3{2.5f,.6f,2.5f});lc.look_at(at+(inspection_look?*inspection_look:Vec3{}));lc.roll=0.f;viewer.set_gameplay_camera(lc);frame_camera=lc;}
 #if defined(SKATE3_HAS_CHALLENGE)
-                // ==== career story ==== the challenge's camera on another skater (Online / ChallengeManager.SwitchCamera(id): the
-                // pro's turn of a 1-Up). HOST: a trailing camera 4 m behind and 1.2 m over him (TU3: that skater's own gameplay camera).
-                {   static int chase_who=0;static Vec3 chase_eye{};
-                    const int who=challenge_bridge&&challenge_bridge->running()?challenge_bridge->camera_skater():0;
-                    const auto rider=who>0&&lw_system?lw_system->rider_position(who):std::nullopt;
-                    if(!rider)chase_who=0;
-                    else{
-                        const Vec3 at{(*rider)[0],(*rider)[1]+.9f,(*rider)[2]};
-                        if(chase_who!=who){chase_who=who;chase_eye=at+Vec3{0.f,1.2f,4.f};std::cout<<"CHALLENGE_CAMERA on skater "<<who<<std::endl;}
-                        float dx=at.x-chase_eye.x,dz=at.z-chase_eye.z;const float reach=std::sqrt(dx*dx+dz*dz);
-                        if(reach>1e-3f){dx/=reach;dz/=reach;}else{dx=0.f;dz=-1.f;}
-                        if(reach>12.f||reach<2.f||reach>4.f){const float keep=reach>12.f?4.f:reach<2.f?2.f:4.f;chase_eye.x=at.x-dx*keep;chase_eye.z=at.z-dz*keep;} // a teleport, too close, or trailing
-                        chase_eye.y+=(at.y+1.2f-chase_eye.y)*0.1f;
-                        FreeFlyCamera cc=cam;cc.position=chase_eye;cc.look_at(at);cc.roll=0.f;viewer.set_gameplay_camera(cc);frame_camera=cc;}
-                }
+                if(challenge_bridge&&challenge_bridge->running()&&!fixed_camera_at&&!mission_leader_cam)watched=challenge_bridge->camera_skater(); // (its camera: once the living world has moved it)
 #endif
                 // ==== career story ==== --mission-leader-chase (HOST capture camera): a trailing camera on the follow leader (4.5 m back
                 // along the line from him to the camera, 1.5 m up, eased), for recording his run.
@@ -16411,6 +16408,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             static std::map<std::size_t,int> board_traced;if(board_trace&&std::exchange(board_traced[actor.instance],static_cast<int>(story_nis->time*2.))!=static_cast<int>(story_nis->time*2.)){
                                 const auto hips=render::multiply(render::multiply(actor.world,actor.binding.alignment),globals.at(1));
                                 std::cout<<"NIS_BOARD t "<<story_nis->time<<" instance "<<actor.instance<<" board ("<<pose[12]<<','<<pose[13]<<','<<pose[14]<<") hips ("<<hips[12]<<','<<hips[13]<<','<<hips[14]<<")"<<std::endl;}}}}
+                if(nis_focus||debug_cam)watched=0;
 #else
                 const std::optional<std::array<float,3>> nis_focus;
 #endif
@@ -16798,6 +16796,21 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(const auto hit=viewer.collision().debug_raycast({x,y,z},{0.f,-1.f,0.f},depth))return hit->point.y; // HOST ground probe
                             return std::nullopt;});
                         if(const auto taken=lw_system->take_takedown())lw_takedown=taken; // ==== zombie takedown ==== the next tick bails the skater
+                        // ==== career story ==== a 1-Up's pro has its turn (Online / ChallengeManager.SwitchCamera(id)): that skater's own gameplay camera
+                        {   auto subject=watched>0&&camera_rig&&frame_camera?lw_system->rider_subject(watched):std::nullopt;
+                            if(!subject)rider_camera.reset();
+                            else{
+                                if(!rider_camera||rider_camera->who!=watched){rider_camera=std::make_unique<viewer::RiderCamera>(camera_rig->another(),watched);std::cout<<"CHALLENGE_CAMERA on skater "<<watched<<std::endl;}
+                                subject->on_road=camera_road&&camera_road->contains(subject->deck_position[0],subject->deck_position[2]);
+                                const int passed=static_cast<int>(std::lround(dt/lab.timestep()));rider_camera->update(*subject,passed);
+                                for(auto m:rider_camera->take_sim_rates()){if(m.ticks>0)m.ticks=passed;sim_rate.post(m);} // (it is asked once a picture)
+                                const auto seen=[&](std::size_t back){const auto v=rider_camera->view(alpha,back);FreeFlyCamera c=*frame_camera;
+                                    c.position={v.position[0],v.position[1],v.position[2]};c.yaw=v.yaw;c.pitch=v.pitch;c.roll=v.roll;c.fov_y=v.fov_y;return c;};
+                                frame_camera=seen(0);viewer.set_gameplay_camera(*frame_camera);viewer.set_gameplay_camera_previous(held?*frame_camera:seen(1));
+                                if(camera_trace_every&&viewer.presented_frames()%camera_trace_every==0)std::cout<<"CHALLENGE_CAMERA skater "<<watched<<" at "<<subject->board[0]<<','<<subject->board[1]<<','<<subject->board[2]
+                                    <<" from "<<frame_camera->position.x<<','<<frame_camera->position.y<<','<<frame_camera->position.z<<" yaw "<<frame_camera->yaw<<" "<<rider_camera->state()<<'\n';
+                            }
+                        }
                         { // ==== peds ==== the pedestrians' voices (ped_speech.hpp: livingworldspeech.big, played on an audio-state change)
                             static std::unique_ptr<viewer::ped_speech::Speaker> ped_voices;static bool ped_voices_tried=false;
                             static std::vector<lw::System::SpeechCue> ped_cues;

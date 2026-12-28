@@ -1781,6 +1781,14 @@ bool CameraRig::load_shake_file(int index, const std::filesystem::path& path) {
 float CameraRig::shake_impulse() const { return impl_->shake[0].impulse; }
 float CameraRig::avoidance_weight() const { return impl_->rig.heading_weight; }
 CameraRig::CameraRig(CameraRig&&) noexcept = default;
+CameraRig CameraRig::another() const {
+    CameraRig out(impl_->profile);
+    out.impl_->collision = impl_->collision;
+    out.impl_->positioner_collision = impl_->positioner_collision;
+    out.impl_->slow_settings = impl_->slow_settings;
+    for (int k : {0, 1}) out.impl_->shake_samples[k] = impl_->shake_samples[k];
+    return out;
+}
 std::string CameraRig::shot() const { return impl_->current.def.name; }
 void CameraRig::update(const CameraSubject& subject, float dt) {
     Impl& m = *impl_;

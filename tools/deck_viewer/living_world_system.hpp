@@ -30,6 +30,7 @@
 // lane change / parking decisions, the vision quad width, traffic lights (TU3: 4 global, 17 s cycle) and vehicle ground
 // fit (TU3: 3 rays; here: the road curve's height).
 #include "living_world.hpp"
+#include "skate3/camera_rig.hpp"
 #include "skate3/io/long_path.hpp"
 #include "skate3/anim/abin.hpp"
 #include "skate3/anim/animation_banks.hpp"
@@ -599,6 +600,59 @@ public:
         if (!a || !a->active) return std::nullopt;
         return std::array<float, 3>{a->actor.world[12], a->actor.world[13], a->actor.world[14]};
     }
+    // The points of a body the camera aims at: its hips, head, left and right foot, and its centre of mass.
+    using BodyPoints = std::array<std::array<float, 3>, 5>;
+    std::function<BodyPoints(const std::vector<Mat4>& globals, const Mat4& root)> body_points; // of a skater-bank pose (main.cpp: the physical skater's parts)
+    // What the gameplay camera reads of challenge rider `rider` (rider_camera.hpp): its recorded board and jumps, its graph and its body.
+    // HOST: the recorded skater frame's up stands for the reckoning's and for the ground's normal (the recorded board is tipped for the pop
+    // when it takes off and still settles when it lands), its Turn intent for the conditioned steering; a ledge it grinds has no side.
+    std::optional<research::CameraSubject> rider_subject(int rider) const {
+        const auto* a = rider_slot(rider);
+        if (!a || !a->active || !a->graph || !body_points) return std::nullopt;
+        namespace nf = npc_feet;
+        const auto axis = [](const std::array<float, 4>& q, std::size_t c) { const Mat4 m = pose_matrix(q, {}); return nf::V3{m[4 * c], m[4 * c + 1], m[4 * c + 2]}; };
+        const auto& line = *a->line;
+        const auto at = sample_path(line, a->seconds);
+        const float turned = at.flags & 1 ? -1.f : 1.f; // the effective deck (82453A58)
+        const auto body = a->falling ? a->falling->place()
+                                     : body_points(skater_bank_->globals(a->actor.locals(*skater_bank_)), render::multiply(a->actor.world, a->actor.binding.alignment));
+        research::CameraSubject s;
+        s.hips = body[0]; s.head = body[1]; s.left_foot = body[2]; s.right_foot = body[3]; s.com = body[4];
+        s.deck_position = s.board = a->track.position();
+        s.deck_x = nf::mul(axis(at.board, 0), turned); s.deck_y = axis(at.board, 1); s.deck_z = nf::mul(axis(at.board, 2), turned);
+        s.up = s.ground_normal = axis(at.skater, 1);
+        s.velocity = nf::mul(line.nodes[a->node].velocity, 60.f * a->track.clock());
+        s.graph_branches = s.wipeout_branch = true;
+        s.mirrored_stance = a->graph->mirrored(); s.riding_fakie = a->graph->riding_fakie();
+        s.steering = {a->turn, a->turn, a->turn, 0.f};
+        s.pushing = a->graph_pushing; s.pushable_speed = a->track.speed() < 6.f;
+        s.manual = a->manual != 0.f;
+        s.wiping_out = a->falling.has_value();
+        s.off_board = !s.wiping_out && (at.flags & 8);
+        s.grinding = !s.wiping_out && !a->grind_name.empty();
+        s.grind_direction = nf::unit(s.velocity);
+        if (s.wiping_out || s.off_board) { // its own root is followed, not the board
+            s.root_valid = true; s.use_skeleton_root = s.off_board;
+            s.root_x = axis(at.skater, 0); s.root_y = s.up; s.root_z = axis(at.skater, 2);
+            if (s.wiping_out) s.board = nf::sub(s.com, {0.f, 0.8f, 0.f}); // (UpdateRootTransformsWipeout 82BDFBE8)
+        }
+        if (const auto jump = s.wiping_out || s.grinding ? std::nullopt : challenge_rider::jump_at(line, a->node)) {
+            const auto &from = line.nodes[jump->from], &to = line.nodes[jump->to];
+            const float begun = line.time[jump->from], clock = (std::max)(a->track.clock(), 0.1f);
+            nf::V3 way = nf::sub(to.position, from.position);
+            way[1] = 0.f;
+            s.trajectory_valid = true; s.offboard_air = s.off_board;
+            s.launch_position = from.position; s.launch_normal = s.ground_normal = axis(from.skater, 1);
+            s.landing_position = to.position; s.landing_normal = axis(to.skater, 1);
+            s.apex_position = line.nodes[jump->top].position;
+            s.trajectory_heading = nf::length(way) > 0.01f ? nf::unit(way) : s.deck_z;
+            s.trajectory_time = (a->seconds - begun) / clock;
+            s.trajectory_duration = s.predicted_air_time = (line.time[jump->to] - begun) / clock;
+            s.apex_time = (line.time[jump->top] - begun) / clock;
+        }
+        s.in_ground_physics = !s.wiping_out && !s.off_board && !s.grinding && !s.trajectory_valid;
+        return s;
+    }
     // The challenge is over, or it took rider `only` out (AI.UnspawnAI): back to the ambient pool.
     void stop_riders(int only = 0) {
         for (auto& a : ais_)
@@ -616,7 +670,7 @@ public:
     // The body of a rider that has come off its board, falling in the game's physics (main.cpp, party_ghost_body.hpp tumble).
     struct FallingBody {
         std::function<void()> tick;                                                  // 1/60 s on
-        std::function<std::array<std::array<float, 3>, 2>()> place;                  // where its hips and its head are
+        std::function<BodyPoints()> place;
         std::function<void(std::vector<Mat4>& body, std::vector<Mat4>& board)> pose; // its palettes
     };
     // From the pose `globals` (skater bank) at `root`, drawn as `body` and `board`, at `velocity` m/s. Unset or empty: it steps off and stands.
@@ -1730,6 +1784,7 @@ private:
         std::string sig;           // telemetry: the leader graph's intents this update (P push, B brake, A anticipation, T trick pulse, ^ air, H hold)
         float graph_accum = 0.f;   // leader graph: seconds not yet ticked (the graph runs at the 60 Hz simulation tick)
         bool graph_pushing = false, graph_push_right = true;
+        float turn = 0.f; // the graph's Turn intent
         std::array<float, 2> raw_forward{0.f, 1.f};  // the recorded deck's +Z (x / z) of the last update
         // The route's links are separate recordings: at 11 of the 46 link seams of the six FTL routes the recorded deck turns 180 degrees in one node while
         // the effective deck (82453A58: deck with X / Z negated on flag bit 0) runs on (npc_line_replay, research/follow_mission_animation/33). A physical
@@ -3919,6 +3974,7 @@ private:
             s.held.push_back({"Manual", manual});
             s.push = s.new_push = false; s.brake = 0.f; a.graph_pushing = false; s.antic_mag = 0.f; s.crouch = false;
         }
+        a.turn = s.turn;
         s.pulses = a.pulse_intents;
         a.pulse_intents.clear();
         if (a.trick_active) {

@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // challenge_rider.hpp on made-up lines: which line a challenge's AI skater takes, and that it gets onto it without a jump or a stop.
+// rider_camera.hpp with the retail camera data: the camera on such a skater.
+// Usage: skate3_challenge_rider_tests [PROFILE.s3cam]
 #include "challenge_rider.hpp"
+#include "rider_camera.hpp"
 
 #include <cstdio>
+#include <filesystem>
 
 using namespace skate3::viewer;
 using namespace skate3::viewer::challenge_rider;
@@ -53,7 +57,7 @@ Ride ride(Rider& rider, const Lines& lines, float seconds, bool pinned = false) 
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const V3 ahead{0.f, 0.f, 1.f};
     { // the cost
         AiPaths paths;
@@ -249,6 +253,13 @@ int main() {
         ride(rider, lines, 1.6f);
         check(!rider.down() && rider.on() && rider.position()[2] > -0.5f && rider.position()[2] < 1.f, "and gets up where it would have joined it");
     }
+    { // the jump it is in
+        auto line = straight({}, ahead, 6.f, 3.f);
+        for (std::size_t k = 10; k < 16; ++k) { line.nodes[k].flags = kAir; line.nodes[k].position[1] = k < 13 ? 0.2f * static_cast<float>(k - 9) : 0.15f * static_cast<float>(16 - k); }
+        const auto jump = jump_at(line, 14);
+        check(jump && jump->from == 9 && jump->top == 12 && jump->to == 16, "from the last node on the ground to the first one back on it, over the highest");
+        check(!jump_at(line, 9) && !jump_at(line, 16), "none on the ground");
+    }
     { // where it may get back on: three nodes in a row, clear of the take-off, the air and the trick
         auto line = straight({}, ahead, 6.f, 20.f);
         const auto frames = static_cast<std::size_t>(line.nodes[1].frames);
@@ -261,6 +272,43 @@ int main() {
         line.nodes[clear + 2].event = 2;
         check(safe_node(line, 11) == clear + 2, "not inside a trick");
         check(safe_node(line, 1000) == line.nodes.size() - 1, "past the end: the last node");
+    }
+    if (argc > 1 && std::filesystem::exists(argv[1])) { // the camera on it
+        namespace rs = skate3::research;
+        const auto profile = rs::CameraProfile::read(argv[1]);
+        const auto riding = [](float z) {
+            rs::CameraSubject s;
+            s.deck_position = s.board = s.left_foot = s.right_foot = {0.f, 0.f, z};
+            s.com = s.hips = s.damped_com = {0.f, 0.95f, z};
+            s.head = {0.f, 1.6f, z};
+            s.velocity = {0.f, 0.f, 5.f};
+            s.graph_branches = true;
+            return s;
+        };
+        const auto apart = [](const rs::CameraView& a, const rs::CameraView& b) { return length(sub(a.position, b.position)) + std::abs(a.yaw - b.yaw) + std::abs(a.pitch - b.pitch); };
+        rs::CameraRig players(profile), alone(profile);
+        for (int k = 0; k < 60; ++k) players.update(riding(-0.1f * static_cast<float>(k)));
+        players.set_slow_motion({});
+        RiderCamera camera(players.another(), 1);
+        camera.update(riding(0.f), 0); // (the game stands still as it comes on)
+        alone.update(riding(0.f));
+        check(apart(camera.view(0.5f), alone.view()) < 1e-6f && camera.view(1.f).position[2] < -1.f, "it begins behind that skater, with nothing of the player's camera");
+        auto before = alone.view();
+        for (int k = 1; k <= 120; ++k) {
+            before = alone.view();
+            alone.update(riding(static_cast<float>(k) / 12.f));
+            if (k % 2 == 0) camera.update(riding(static_cast<float>(k) / 12.f), 2);
+        }
+        check(apart(camera.view(1.f), alone.view()) < 1e-3f && apart(camera.view(0.f), before) < 1e-3f, "two ticks at a time it goes as with one");
+        camera.update(riding(40.f), 1);
+        check(apart(camera.view(0.f), camera.view(1.f)) == 0.f && std::abs(camera.view(0.f).position[2] - 40.f) < 4.f, "a skater put somewhere else is cut to");
+        auto jump = riding(40.f);
+        jump.in_ground_physics = false;
+        jump.trajectory_valid = true;
+        jump.trajectory_duration = jump.predicted_air_time = 2.5f;
+        check(camera.take_sim_rates().empty(), "the game's clock is left alone");
+        camera.update(jump, 2);
+        check(!camera.take_sim_rates().empty(), "but for a jump of over two seconds");
     }
     std::printf(failures ? "%d challenge rider check(s) failed\n" : "challenge rider checks passed\n", failures);
     return failures ? 1 : 0;

@@ -187,6 +187,7 @@ public:
     explicit CameraRig(CameraProfile profile);
     ~CameraRig();
     CameraRig(CameraRig&&) noexcept;
+    CameraRig another() const; // for another skater: the same data and queries, nothing it has seen
     void update(const CameraSubject&, float dt = 1.f / 60.f);
     // Stock .shk samples (index 0 = normal camera, 1 = variant): eight floats per record. Without samples the camera does not shake.
     void set_shake_samples(int index, const std::vector<std::array<float, 8>>& rows);

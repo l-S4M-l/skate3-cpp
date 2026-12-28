@@ -932,8 +932,8 @@ Commits 08c83c2 and the one after it on `career-story`. Session notes: filmer-re
 * **The 1-Up pro rides and the camera goes to him.** `1up_univ_01` found "0 AI path chains" although its AIPATH file has
   12 paths: every path is fed by another, so the head search found none. A file without a head now gives each path as
   its own route (HOST: which line TU3 gives the pro each turn is not recovered). `Online.SwitchCamera(id)` /
-  `ChallengeManager.SwitchCamera(id)` put a trailing camera on that rider (HOST: 4 m behind, 1.2 m up; TU3 uses the
-  skater's own gameplay camera). A record names a locator that begins with a digit with a leading underscore
+  `ChallengeManager.SwitchCamera(id)` put the camera on that rider (its own gameplay camera since 2026-12-28, section 78).
+  A record names a locator that begins with a digit with a leading underscore
   (`_1up_univ_01_startlocator_round_1`); both spellings are tried for `AI.RepositionAI` (that locator was not found in the
   challenge's group then: a district locator; solved in section 49). Seen: Cardiel rides the pool
   on his turn with the camera on him, his score counts up, "The Legend, your turn!" brings the camera back.
@@ -2881,3 +2881,21 @@ found. Check: the SPOTS row of `skate3_challenge_bridge_check --props`.
 
 Every other `Objectives` list of the data belongs to one of the kinds above or is a template's or a placeholder's own (`anywhere_films`, `follow_the_leaders`, `hom_ind_01`).
 `LineTerminationCondition` of `street_indu_02`'s first round is only read for the contest kind `Best_Line`, which no round has.
+
+## 78. The camera on a 1-Up's pro (2026-12-28)
+
+The pro's turn was watched by a stand-in: 4 m behind, 1.2 m up, straight through walls (in v0.1.3 too). RECOVERED: `Online.SwitchCamera` / `ChallengeManager.SwitchCamera`
+82844960 make that skater the game's current one (input manager, vtable +40), and `CameraManager::OnLocalSkaterChanged` 82530250 gives it new camera men (82DF6590,
+82DF7B28: a hard cut, nothing of the player's camera). A skater that is not the player's is watched in "observer mode" (CAMERA.md): the Low graph with all its states,
+the walls and the trackers, whatever the player's Camera Angle says, and no look stick. The shot named `observer` in the camera data is used by no graph.
+
+Here a second `CameraRig` (`rider_camera.hpp`) is fed every tick with what the living world knows of that skater (`living_world_system.hpp` `rider_subject`): the recorded
+board, its jumps (`jump_at`: take-off, top and landing are the line's own nodes, so the prediction is exact), its body's hips, head, feet and centre of mass, its graph's
+stance, pushing, steering and manual, a grind, a run on foot, and its tumbling body when it falls. HOST: the up of the recorded skater stands for the ground's normal (the
+recorded board is tipped for the pop when it takes off: 21 degrees at the median, 54 at the 90th percentile, and still settles when it lands), a ledge has no side, the
+Turn intent counts unconditioned. The stream focus stays with the player. A jump of over 2 s (the Skate School 1-Up has one) is seen in slow motion, as the player's (PARTY_PLAY.md 18; not at the online
+speed).
+
+Checked without a picture, with a simple upright body: 3,000 ticks of each of the story's five 1-Ups on the pro's own lines: 1.9 m behind and 0.5 m over the board (median while it
+rides), never a wall between them, no jump but the walls' own pushes. Only those five (bbpk_01, dwtn_01, dwtn_05, sksc_01, univ_01) have a pro: the other 14 records name no
+`Competitors`, the story never offers them, and offline their script ends in the error of section 29.
