@@ -163,7 +163,7 @@ When the reworked physics lands, replace only the HOST stand-ins below. Neither 
 - **Build:** `work/audio-focus-build` was configured with `SKATE3_BUILD_MISSIONS=OFF`, so the newest game had no mission host. It is now ON (Lua 5.1.5 from `private/third-party`).
 - **Trick groups** (`Tricks.DidSpecificTrickGroup`):
   - Read at runtime from the retail vault class `challenge_trick_group` (field `Hash_033C23A65A34839D`, RefSpec[] → scoring_trick) in `assets/src/scoring_vault.cpp`. That gives 87 groups.
-  - `TrickGroups` (`tools/deck_viewer/scoring_retail.hpp`) resolves membership through descendant groups and trick-class inheritance (INFERRED from the data shape).
+  - `TrickGroups` (`tools/deck_viewer/scoring_retail.hpp`) resolves membership through descendant groups; the group has to list the trick itself, a parent record does not count (RECOVERED, `cChallengeTrickGroupManager::IsTrickInGroup` 0x82D58320). Only the callout group `fingerflips` lists a parent record, and no story goal uses it.
   - Retail-test checks: kickflip ∈ fliptricks, fs_50_50 ∈ grinds, nosemanual ∈ manual_group, bs_tailslide ∈ just_slides and grinds.
 - **Telemetry:** `ScoreFeed::telemetry()` → `GameplayTelemetry` → `MissionHost::step` (`viewer/examples/mission_host.hpp`). It covers:
   - in sequence; sequence completed (banked, not bailed, not teleport); wiping out; went off board;

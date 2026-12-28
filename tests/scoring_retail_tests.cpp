@@ -124,6 +124,8 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(bank_trick);
+        const auto& finger_flip = rs.trick_groups.of("tailgrab_fingerflip"); // ("fingerflips" lists only the tricks' parent record)
+        CHECK(finger_flip.contains("finger_flips") && finger_flip.contains("air_tricks") && !finger_flip.contains("fingerflips"));
     }
     { // stationary takeoff (COM speed across up below 4 m/s): x AirFromStationaryBonusScale 0.2 -> 20, clean -> 22
         Run r(rs); flip(r, "kickflip", 0, 1.f);
