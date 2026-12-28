@@ -264,7 +264,7 @@ public:
     // team logo image name ("" when none), and the native font of a text layer (TU3 827E41C0: word1 2 = futuraoverprint,
     // else futuraheavy; 3 = the debug font, which the port does not have: futuraheavy stands in).
     const assets::SkateTexture* fe_image_pixels(std::string_view name)const{const auto* binding=fe_image(name);return binding?ui_texture(binding->slot):nullptr;}
-    std::string player_team_logo()const{return end_teams_&&end_teams_->team_logo?end_teams_->team_logo(0,std::string{}):std::string{};}
+    std::string player_team_logo(){return team_logo(0,"own");} // (with any name: without one it is the red side of a challenge that names no teams)
     const assets::AptFontBinding* magazine_font(std::uint32_t word1)const{
         const auto bank=pause_fonts.find(word1==2?"Futura Overprint":"Futura Std Medium");
         if(bank==pause_fonts.end())return nullptr;
