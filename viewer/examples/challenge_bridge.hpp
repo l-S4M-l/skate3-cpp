@@ -1189,7 +1189,7 @@ public:
     // 7 Over, 8 Win, 9 Lose, 10 JumpShort. Only contest_shared and race_shared call it (graph-natives.tsv); `race`: the calling graph is
     // race_shared (RaceTrigger on the game project), else a contest's song (ChallengeTrigger on the ipod project). The game's own two: 11
     // ChallengeRunning, whenever a run begins (NotifyChallengeRunning), and 12 StopChallengeMusic, the end page's Continue or Quit.
-    static constexpr int kMusicRestarted = -1; // the pause menu's Restart, where it brings another song, and the Retry of a photo that is no magazine cover
+    static constexpr int kMusicRestarted = -1; // the pause menu's Restart, where it ends the song, and the Retry of a photo that is no magazine cover
     static constexpr int kContestUnloaded = -2; // a contest is over for good (ChallengeSFX ContestUnload in its last state): the world's music again
     struct MusicTrigger { int trigger{}; bool race{}; };
     std::vector<MusicTrigger> take_music_triggers() { return std::exchange(music_triggers_, {}); }
@@ -2226,7 +2226,7 @@ public:
             runtime_.restart_main();
             new_attempt();
             redo_props();
-            if (music_.restarts) music_triggers_.push_back({kMusicRestarted});
+            if (music_.restarts || music_.kind == 1 || music_.kind == 2) music_triggers_.push_back({kMusicRestarted}); // (a contest's and a race's always do)
             if (crowd_) crowd_cues_.push_back({.kind = CrowdCue::Kind::restart});
             std::cout << "CHALLENGE_HOST " << id_ << ": restarted by the host (restartchallenge)" << std::endl;
             return;

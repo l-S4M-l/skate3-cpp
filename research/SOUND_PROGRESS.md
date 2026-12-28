@@ -587,10 +587,9 @@ below-normal priority, one hidden viewer, at most 3 builds machine-wide (scripts
 (Updated 2026-11-10 night; done since: rattle, clothing, bail body hits, hands, manual landing, push lift, seams, rolling
 layers, Treatment / teleport static, world emitters, random one-shots, music zones, Replay Editor cues; 2026-12-28 a contest's crowd,
 CONTESTS.md 8.)
-1. Music: a PathFinder event executor in path_mpf.hpp (spec: side-session-notes `sounds-pathfinder-events.md`; DJ songs
-   use the start-marker shortcut today), the DJ x3 stinger / multiplier layers, chase (game.mpf, needs a security-chase state in the port) and race
-   (needs playable races), challenge replay excerpts (ipod.mpf section 2, event 0x37F4CB), overlays.big stingers,
-   Music in6 combo emphasis, the zone volume type (channel map 4).
+1. Music: a PathFinder event executor in path_mpf.hpp (spec: side-session-notes `sounds-pathfinder-events.md`; every song
+   uses the start-marker shortcut today), chase (game.mpf, needs a security-chase state in the port), Music in6 combo
+   emphasis. (Races, their cymbal and a contest's reel: CAREER_STORY.md 42 and 69.)
 2. Body slide: c_body_slide posts and runs but its Player nodes never get control 1 (SKATE3_AEMS_DEBUG=1 dumps the
    payload / players / inputs / global reads); cloth falls is quiet (peak 0.0067). Pre-landing treatment: Air +200
    (jump height) not published.

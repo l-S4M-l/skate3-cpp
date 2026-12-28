@@ -15082,7 +15082,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                            :viewer::audio::FeMusicState::in_game);
                     music_system->set_combo(music_combo_flags,music_combo_score); // the DJ controller's multiplier table, the x3 big moment
                     if(world_emitters)music_system->set_zone(world_emitters->music_zone(),music_speed_kmh,music_bailed,static_cast<float>(frame_seconds));
-                    if(board_audio)board_audio->set_music_inputs(music_system->playing(),gs.music_volume,music_system->zone_inside(),music_system->zone_latched(),music_system->mission_song());
+                    if(board_audio)board_audio->set_music_inputs(music_system->playing(),gs.music_volume,music_system->zone_inside(),music_system->zone_latched(),music_system->mission_song(),music_system->loading());
                     held_mixer_tick(); // ==== volume sliders ==== (above) before the Music object's output is read
                     const auto level=board_audio?board_audio->music_volume_level(static_cast<std::size_t>(music_system->vol_type()))
                                                 :static_cast<std::int32_t>(std::clamp(gs.music_volume,0.f,1.f)*32767.f);
@@ -15121,6 +15121,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                         case 5:music_system->challenge_trigger(C::abort);break;case 6:music_system->challenge_trigger(C::end_round);break;case 7:music_system->challenge_trigger(C::over);break;default:break;}
                                 }
                             }
+                            music_system->contest_replay(story_nis&&story_nis->replay&&story_nis->lead<=0.);
                             if(graph_music&&!challenge_bridge->running()&&!active){graph_music=false;exit_in=3.f;} // the challenge is over: EXIT after the end fade
                             if(exit_in>0.f&&(exit_in-=static_cast<float>(frame_seconds))<=0.f){if(music_system->in_challenge())music_system->challenge_trigger(C::exit);exit_in=-1.f;}
                         }else

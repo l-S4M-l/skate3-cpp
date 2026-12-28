@@ -101,6 +101,24 @@ int main(int argc, char** argv) {
         contest();
         wait(0.1f);
         expect(music.vol_type() == 2 && music.playing() && !music.quiet(), "a contest's song");
+        song = music.playing_song_id();
+        music.contest_replay(false);
+        music.challenge_trigger(Music::Challenge::over);
+        wait(0.1f);
+        expect(!music.playing() && !music.loading(), "a round's end stops it");
+        music.contest_replay(true);
+        wait(0.1f);
+        expect(music.playing() && music.playing_song_id() == song, "its best moments have the same song");
+        music.contest_replay(false);
+        wait(0.1f);
+        expect(!music.playing() && music.loading(), "and end it");
+        contest();
+        wait(0.1f);
+        expect(music.playing() && !music.loading(), "the next round's song");
+        music.mission_restarted();
+        expect(music.playing() && music.loading(), "a contest's Restart fades it out");
+        contest();
+        expect(music.playing() && !music.loading(), "until its first round begins again");
         music.mission_music(0, false);
         music.challenge_trigger(Music::Challenge::exit);
         wait(0.1f);
@@ -118,6 +136,10 @@ int main(int argc, char** argv) {
         const int drive = music.race_controller();
         wait(0.5f);
         expect(std::abs(music.race_controller() - drive - 30) <= 1, "back up by one a tick once the first five seconds are over");
+        music.mission_restarted();
+        expect(!music.playing(), "a race's Restart stops its song");
+        music.race_trigger(Music::Race::countdown);
+        wait(0.1f);
         music.race_trigger(Music::Race::win);
         for (int i = 0; i < 300 && music.stats().overlays == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         expect(music.stats().overlays == 1, "the cymbal");
@@ -178,6 +200,10 @@ int main(int argc, char** argv) {
             expect(loud[type] > 5000 && std::abs(half[type] * 2 - loud[type]) < loud[type] / 50 && silent[type] < 10, "every kind of music follows the Music slider");
         }
         std::cout << '\n';
+        mixer.set_input(object, 8, 32767); // (MusicSystem::loading)
+        const auto restarted = levels(32767);
+        expect(restarted[2] == 0 && restarted[1] == loud[1] && restarted[7] == loud[7], "a restarted contest's song fades out, no other kind of music");
+        mixer.set_input(object, 8, 0);
 
         // what the story does to the mixer (story_mix.hpp, research/CAREER_STORY.md 71)
         mixer.set_input(audio::mixmap_keys::master, 1, 32767);

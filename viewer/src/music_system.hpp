@@ -281,25 +281,37 @@ public:
     // ---- MusicSystem::ChallengeTrigger 8249E1E8 (Lua TriggerMissionMusic 8248B198 maps Countdown / Start / AlmostOver /
     // Over / Abort ... to these) for the contests (Demo, BestTrick, Jam, MegaRamp, StreetSkating). This and the race's do nothing
     // unless World music is on: the Music Player's songs go on in a contest, and Off stays silent.
-    enum class Challenge { countdown = 1, start = 2, abort = 9, end_round = 10, over = 11, exit = 12 };
+    enum class Challenge { countdown = 1, start = 2, abort = 9, end_round = 10, over = 11, exit = 12, replay_start = 13, replay_end = 14 };
     void challenge_trigger(Challenge t) {
         if (default_state_ != kEnvironment) return;
         std::cout << "MUSIC challenge " << static_cast<int>(t) << '\n';
         switch (t) {
         case Challenge::countdown: reset_stream(); state_ = kChallenge; challenge_waiting_ = true; break; // music off until START
         case Challenge::start: // active state 8 with a song from contest_playlists (volume type Contest)
-            challenge_waiting_ = false; state_ = kChallenge; track_fade_ = 1.f; paused_ = false; stream_->set_pitch(1.f);
+            challenge_waiting_ = loading_ = false; state_ = kChallenge; track_fade_ = 1.f; paused_ = false; stream_->set_pitch(1.f);
             start_song(choose_song(contest_playlist_, contest_history_), 0.f);
             break;
         case Challenge::end_round: track_fade_ = 0.f; stream_->set_gain(0.f, 3.f); last_gain_ = 0.f; break; // AlmostOver: 3000 ms
         case Challenge::abort: case Challenge::over: pause(false); break;                                  // ALL_PAUSE
         case Challenge::exit: // ALL_RESET: back to the default mode (a new world song)
-            reset_stream(); track_fade_ = 1.f; challenge_waiting_ = false; state_ = default_state_;
+            reset_stream(); track_fade_ = 1.f; challenge_waiting_ = loading_ = false; state_ = default_state_;
             if (state_ == kPlayer) play_player_song(current_player_song());
             break;
+        case Challenge::replay_start: // the last part of the round's own song
+            track_fade_ = 1.f; paused_ = false; stream_->set_pitch(1.f);
+            start_song(song_id_, 0.f, 2);
+            break;
+        case Challenge::replay_end: pause(false); loading_ = true; break;
         }
     }
     bool in_challenge() const { return state_ == kChallenge || state_ == kRace; }
+    // CheckForContestReplay 8249FA08, once per frame: `showing` = a contest's highlight reel runs.
+    void contest_replay(bool showing) {
+        if (state_ != kChallenge) reel_ = false;
+        else if (std::exchange(reel_, showing) != showing) challenge_trigger(showing ? Challenge::replay_start : Challenge::replay_end);
+    }
+    // SFXObj_Music in8 (+1621): the mixer fades a contest's song out, from a Restart or the end of a reel to the next round's start.
+    bool loading() const { return loading_; }
 
     // ==== career story ==== MusicSystem::RaceTrigger 8249E498 (Point2PointRace / DeathRace / SpotRace; the race graph's
     // ChallengeMusic.PlayMusic), active state 6 on the game project (track 0x12000001), research notes
@@ -365,8 +377,12 @@ public:
     // Trigger 11, whenever the run begins: a Retry keeps the song.
     void mission_running() { mission_on_ = mission_kind_ == 3 && !mission_over_; }
     // The pause menu's Restart in a Skate School lesson (+1666), and the Retry of a photo that is no magazine cover, whose song has been stopped (+1667): another song with
-    // the next run.
-    void mission_restarted() { mission_on_ = mission_over_ = false; mission_out_ = 0.f; drop_mission_song(); }
+    // the next run. A contest's song fades out and a race's stops (8248B7D0), whatever the graph does next.
+    void mission_restarted() {
+        if (mission_kind_ == 1) { loading_ = true; return; }
+        if (mission_kind_ == 2) { race_trigger(Race::over); return; }
+        mission_on_ = mission_over_ = false; mission_out_ = 0.f; drop_mission_song();
+    }
     // Trigger 12 (the end page's Continue or Quit), or the challenge is over.
     void stop_mission_music() {
         if (mission_kind_ != 3 || mission_over_) return;
@@ -672,7 +688,7 @@ private:
     const Playlist* zone_{};
     bool zone_inside_{}, zone_latched_{};
     Playlist challenge_playlist_, contest_playlist_;
-    bool challenge_waiting_{};
+    bool challenge_waiting_{}, loading_{}, reel_{};
     int mission_kind_{};                                      // ==== career story ==== (mission_music)
     bool mission_photo_{}, mission_on_{}, mission_over_{};
     float mission_out_{};                                     // seconds until the world's music is back
@@ -796,11 +812,11 @@ private:
         } else player_.current_index = ((player_.current_index % n) + delta + n) % n;
         play_player_song(current_player_song());
     }
-    // event 0x16D750 with `ipod` = the song's static index.
-    void start_song(std::uint32_t id, float volume) {
+    // event 0x16D750 with `ipod` = the song's static index; section 2 (event 0x37F4CB with `replay`) = its last part, 36 to 148 s.
+    void start_song(std::uint32_t id, float volume, std::uint8_t section = 1) {
         const int k = song_index(id);
         if (!k) { song_id_ = 0; return; }
-        const auto start = ipod_.nth_start(1, static_cast<std::uint32_t>(k));
+        const auto start = ipod_.nth_start(section, static_cast<std::uint32_t>(k));
         if (!start) { song_id_ = 0; return; }
         stream_->clear();
         on_game_ = false;
@@ -810,7 +826,7 @@ private:
         last_gain_ = -1.f;
         started_ = id;
         std::cout << "MUSIC song " << k << ' ' << ipod_songs_[static_cast<std::size_t>(k)].name << " (" << std::hex << id << std::dec
-                  << ") state " << state_ << " volume " << song_volume_ << '\n';
+                  << ") state " << state_ << " volume " << song_volume_ << (section == 2 ? ", its last part" : "") << '\n';
         pump();
     }
     // The PATH track: keep one sample queued beyond the one playing.

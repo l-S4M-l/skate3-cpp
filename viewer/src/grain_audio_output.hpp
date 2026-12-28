@@ -1053,11 +1053,12 @@ public:
     // SFXObj_Music::UpdateParams 824D1208: in5 = 0x7FFF while music really plays; in9 while a challenge's own song does (state 9);
     // in3 / in4 / in8 stay 0 in free skate (special audio state, XMP user music, end of event). Master (0x40000020) in1 = the user's
     // music volume x 32767. Written before the frame's tick.
-    void set_music_inputs(bool playing, float music_volume, bool zone_inside = false, bool zone_latched = false, bool challenge_song = false) {
+    void set_music_inputs(bool playing, float music_volume, bool zone_inside = false, bool zone_latched = false, bool challenge_song = false, bool contest_loading = false) {
         std::lock_guard lock(mutex_);
         if (!mixmap_) return;
         constexpr auto music = mixmap_keys::obj(0, 1, 0);
         mixmap_->set_input(music, 5, playing ? 32767 : 0);
+        mixmap_->set_input(music, 8, contest_loading ? 32767 : 0);
         mixmap_->set_input(music, 9, challenge_song ? 32767 : 0);
         // in0 = the music emitter zone's attenuation term, 32767 with no zone (the port places no music zones yet);
         // in1 / in2 (inside the zone's inner radius, latched) stay 0 outside zones (sounds-music-modes-tu3.md section 6).

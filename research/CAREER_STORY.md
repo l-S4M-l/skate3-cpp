@@ -2657,9 +2657,14 @@ RECOVERED (MusicSystem = `*830CFDE4`, AudioSystem = `*830CFDC4`):
   loudness). The port took `challenge_playlist`.
 * **A contest's end.** Its last state (`complete` 81c5c1f052) plays `ChallengeSFX` ContestUnload: PlayMissionSFX 8248AD20 case 5 stops the crowds and is
   CHALLENGE_EXIT, so the world has a new song at once. The port waited 3 s more.
+* **A contest's Restart and its best moments** (2026-12-28). Restart (8248B7D0) raises the MusicSystem's +1621 = SFXObj_Music input 8: the mixer takes a contest's song,
+  and no other kind of music, to nothing within a second, and the next round's start brings it back. A race's song stops at once (CHALLENGE_OVER). Under a contest's
+  highlight reel (CheckForContestReplay 8249FA08: a scene of the recorded run with a contest loaded) plays the last part of the round's own song: event 0x437F4CB, `replay` =
+  the song's number, a start marker of ipod.mpf's section 2, 36 to 148 s long and so longer than any reel. Then it stops, with +1621 again. The port kept the song
+  going after a Restart until the countdown, and had silence under the reel.
 * **Restart Song** in the LB quick menu (8249C168) starts the same song again, with World music too. The port took a new one.
 
-Port: `MusicSystem::mission_music`, `mission_running`, `mission_restarted`, `stop_mission_music`; `ChallengeBridge::music` and its triggers 11, 12 and -1; main.cpp's
+Port: `MusicSystem::mission_music`, `mission_running`, `mission_restarted`, `stop_mission_music`, `contest_replay`, `loading`; `ChallengeBridge::music` and its triggers 11, 12 and -1; main.cpp's
 music block. With music Off a film, a loading screen or a replay brought the music back (`resume`): not any more. Tests: ctest `challenge_music`
 (`skate3_music_system_tests`: the real lists and songs on the silent output) and the MUSIC row of `challenge_bridge_check --props`.
 HOST: the fades are linear and without TU3's distortion; a contest or race left before its countdown has the world's song back at once (TU3: silent until the next
