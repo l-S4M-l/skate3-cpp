@@ -214,9 +214,8 @@ MISSION SYSTEMS, THEIR POINTS, PROS / NPCS (2026-12-22, five of twelve parts on 
   "240:up,420:accept,600:accept" --challenge-trace --hidden --mute-audio --no-controller --no-startup-sequence --profile-dir <scratch>
   --frames 3000 --mission-shot-at 1000 a.png`.
 - KNOWN GAPS: contests without a usable recorded line keep the score model (street_dwtn_04,
-  street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); win celebrations show only the player; pros always draw their finest
-  model (up to 20 load per district, about 190 MB more at worst, estimated); Challenge Map row order (0x82647B80); the photos among the
-  team's pictures in the city (CAREER_STORY.md 75).
+  street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); pros always draw their finest model (up to 20 load per district,
+  about 190 MB more at worst, estimated); the photos among the team's pictures in the city (CAREER_STORY.md 75).
   Opponents' difficulty was never compared with the real game.
 - TRAP: a worktree below %LOCALAPPDATA% / %TEMP% builds stale code. MSBuild's file tracker ignores files there, so a header edit rebuilds
   nothing and the build still says exit 0. Build outside AppData.
