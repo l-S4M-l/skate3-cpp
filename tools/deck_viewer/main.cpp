@@ -2712,6 +2712,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         // HOST test plumbing (user 2026-11-11: "i keep hearing it"): a --hidden (scripted) run is silent like --mute-audio,
         // so automated runs never reach the speakers. --hidden-audio keeps the sound for work on the audio itself.
         if (options.hidden && !hidden_audio && !audio_out_chosen) menu_options.mute_audio = true;
+        // (--hidden --mute-audio --audio-out wav:FILE: the sound goes into the file, as little to the speakers as without it)
+        if (options.hidden && audio_out_chosen && viewer::audio::AudioOut::get().virtual_output()) menu_options.mute_audio = false;
         // HOST test plumbing (2026-11-11): the user plays on this PC while tests run; a --hidden run reading XInput took their pad
         // (a test skater sprinted / accepted a challenge on its own). Hidden runs ignore real controllers unless --hidden-controller.
         if (options.hidden && !hidden_controller) controller_enabled = false;
