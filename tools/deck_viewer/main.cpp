@@ -13387,7 +13387,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(bridge.running())bridge.quit();else replay_test_quit=true;
                     }else if(menu->end_popup_active()){if(pilot.due(1.2,.8))action=pilot.turns()==1?"down":"accept";} // (Yes)
                     else if(menu->end_challenge_active()){if(pilot.due(scene?4.:2.2,2.)){
-                        const bool again=astray&&!menu->photo_index();action=end_screen_lost!=again?"decline":"accept";if(again)detour->second="again";}}
+                        const auto button=[&](assets::EndMissionOption option)->std::string{ // (a contest's round has only Next and Continue)
+                            return menu->end_option_for(assets::FeInput::select)==option?"accept":menu->end_option_for(assets::FeInput::back)==option?"decline":"";};
+                        const auto again=astray?button(assets::EndMissionOption::Retry):std::string{},leave=button(assets::EndMissionOption::Quit);
+                        action=!again.empty()?again:!leave.empty()?leave:"accept";if(!again.empty())detour->second="again";}}
                     else if(story_movie||scene){if(pilot.due(4.,2.))action="accept";}
                     else if(menu->reward_summary_active()||menu->milestone_unlock_active()){if(pilot.due(2.2,1.5))action="accept";}
                     else if(menu->teammate_unlock_active()){if(pilot.due(2.2,.7))action=pilot.turns()<3?"down":"accept";} // (Continue is the third row)
