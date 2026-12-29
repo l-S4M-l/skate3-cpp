@@ -45,10 +45,9 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
     std::size_t link = 0, node = 0;
     float seconds = 0.f;
     std::array<float, 2> raw_forward{0.f, 1.f}, skel_forward{0.f, 1.f};
-    bool skel_valid = false, geo_fakie = false, trick_pulse = false, slide_pending = false, slide_trick = false, slide_pulse = false, slide_left = true;
-    float held_timer = -1.f, slide_hold = 0.f, trick_height = 1.f, since_air = 1.f;
+    bool skel_valid = false, geo_fakie = false, trick_pulse = false;
+    float trick_height = 1.f, since_air = 1.f;
     std::string gesture, grind, last_tree;
-    std::vector<std::pair<std::string, float>> held, pulses;
     ng::RunningTrick running; // as living_world_system.hpp ai_trick / start_early
     bool grab_shown = false;
     int pop_watch = -1, revert_watch = -1, grind_watch = -1;
@@ -87,7 +86,6 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
             const auto& e = nodes[k];
             const std::string nm = name_of(e.trick);
             if (e.trick_class != 1 && e.trick_class != 2) grind.clear();
-            if (!slide_pending) { held.clear(); pulses.clear(); held_timer = -1.f; }
             running = {e.trick_class, k};
             if (ng::holds_buttons(e.trick_class, true)) running.buttons = ng::trick_buttons(driver.collections(), nm).list;
             if (e.trick_class == 4) { ++r.grabs; grab_shown = false; }
@@ -100,13 +98,12 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
             } else if (e.trick_class == 5) {
                 grind.clear(); for (const char c : nm) grind.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c)))); ++r.grinds; grind_watch = 20;
             } else if (e.trick_class == 9 || e.trick_class == 11) {
-                const bool fs = nm == "fspowerslide", bs = nm == "bspowerslide", fr = nm == "fsrevert", br = nm == "bsrevert";
-                if (fs || bs) { held = {{"LeftSlide", -0.42f}, {"RightSlide", 0.42f}}; slide_left = fs == driver.mirrored(); slide_hold = 0.8f; slide_pulse = true; slide_trick = false; slide_pending = true; ++r.slides; }
-                else if (fr || br) { held = {{fr ? "SlideFs180" : "SlideBs180", 1.f}}; slide_hold = 0.5f; slide_pulse = false; slide_trick = true; slide_pending = true; ++r.reverts; revert_watch = 40; }
+                if (nm.ends_with("powerslide")) { running.buttons = {{"LeftSlide", -0.42f, 0, -1}, {"RightSlide", 0.42f, 0, -1}, {(nm == "fspowerslide") == driver.mirrored() ? "LeftSlideStart" : "RightSlideStart", 1.f, 0, -1}}; ++r.slides; }
+                else if (nm.ends_with("revert")) { running.buttons = {{"Trick", 1.f, 0, 0}, {nm == "fsrevert" ? "SlideFs180" : "SlideBs180", 1.f, 0, 0}}; ++r.reverts; revert_watch = 40; }
             }
         };
         for (std::size_t k = (std::max)(node, running.node) + 1; k <= i; ++k) {
-            if (nodes[k].event == 2) { leave(); grind.clear(); if (!slide_pending) { held.clear(); pulses.clear(); held_timer = -1.f; } }
+            if (nodes[k].event == 2) { leave(); grind.clear(); }
             else if (nodes[k].event == 1) start(k);
         }
         node = i;
@@ -164,23 +161,21 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         s.turn = grind.empty() ? ni::turn_intent(err, attrs) : 0.f;
         if (air) { s.push = s.new_push = false; s.brake = 0.f; s.turn = 0.f; }
         const int trick = running.cls;
-        if (s.offboard || !held.empty() || !grind.empty() || trick == 4 || trick == 7 || trick == 10 || trick == 12) { s.brake = 0.f; s.push = s.new_push = false; }
+        if (s.offboard || !grind.empty() || trick == 4 || trick == 7 || trick == 9 || trick == 10 || trick == 12) { s.brake = 0.f; s.push = s.new_push = false; }
         if (!s.push && trick != 8 && std::fabs(err) < 0.7853982f && next_event < nodes.size() && (nodes[next_event].trick_class == 1 || nodes[next_event].trick_class == 2)) {
             s.antic_mag = 1.f; s.antic_angle = name_of(nodes[next_event].trick).starts_with('n') ? 3.14159265f : 0.f;
         }
         s.crouch = (flags & 2) != 0 && !s.push && s.antic_mag <= 0.f && trick == 0;
         if (slide_probe > 0 && --slide_probe % 6 == 0 && std::getenv("REPLAY_SLIDES"))
             std::printf("      +%d ticks: err %.1f deg (name-rule %s, mirrored %d)\n", 30 - slide_probe, err * 57.29578f, slide_probe_left ? "Left" : "Right", int(driver.mirrored()));
-        if (slide_pending && !air && slide_pulse) {
+        const bool waits = air && (trick == 9 || trick == 11); // a slide or revert waits for the ground
+        if (trick == 9 && !waits && running.age == 0 && !running.buttons.empty()) {
             // Retail GeneratePerFrameTrickIntents state 9: LeftSlideStart when the steering error +824 >= 0, else RightSlideStart (doc 26 sec. 5).
-            const bool by_error = err >= 0.f;
-            ++r.slide_side_checks; r.slide_side_agree += by_error == slide_left ? 1 : 0;
-            slide_probe = 30; slide_probe_left = slide_left;
-            if (std::getenv("REPLAY_SLIDES")) std::printf("    slide link %zu node %zu: name-rule %s, error-rule %s (err %.1f deg)\n", link, i, slide_left ? "Left" : "Right", by_error ? "Left" : "Right", err * 57.29578f);
+            const bool by_error = err >= 0.f, left = running.buttons.back().intent == std::string("LeftSlideStart");
+            ++r.slide_side_checks; r.slide_side_agree += by_error == left ? 1 : 0;
+            slide_probe = 30; slide_probe_left = left;
+            if (std::getenv("REPLAY_SLIDES")) std::printf("    slide link %zu node %zu: name-rule %s, error-rule %s (err %.1f deg)\n", link, i, left ? "Left" : "Right", by_error ? "Left" : "Right", err * 57.29578f);
         }
-        if (slide_pending && !air) { slide_pending = false; held_timer = slide_hold; if (slide_pulse) pulses = {{slide_left ? "LeftSlideStart" : "RightSlideStart", 1.f}}; if (slide_trick) { pulses = {{"Trick", 1.f}}; if (!std::getenv("REPLAY_REVERT_HOLD")) { pulses.insert(pulses.end(), held.begin(), held.end()); held.clear(); held_timer = -1.f; } } }
-        if (held_timer > 0.f) { held_timer -= dt; if (held_timer <= 0.f) { held.clear(); held_timer = -1.f; } }
-        if (!slide_pending) s.held = held;
         since_air = air ? 0.f : since_air + dt;
         const auto manual_value = [&](std::size_t k) { return name_of(nodes[k].trick).find("nose") != std::string::npos ? 0.5f : -0.5f; };
         float manual = running.cls == 8 ? manual_value(running.node) : 0.f;
@@ -189,10 +184,9 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
             if (air) { s.held.push_back({"BoardAdjustAngle", manual > 0.f ? -2.677f : 0.257f}); s.held.push_back({"BoardAdjustMag", std::fabs(manual)}); }
         }
         if (manual != 0.f) { s.held.push_back({"Manual", manual}); s.push = s.new_push = false; s.brake = 0.f; s.antic_mag = 0.f; s.crouch = false; }
-        s.pulses = pulses; pulses.clear();
         if (trick_pulse) { s.trick = gesture; s.trick_start = true; s.trick_height = trick_height; trick_pulse = false; }
         if (air) { std::size_t j = i; while (j + 1 < nodes.size() && (nodes[j].flags & 4)) ++j; s.air = true; s.time_to_land = std::max(0.f, path.time[j] - seconds); }
-        running.hold(s.held);
+        if (!waits) running.hold(s.held);
         driver.tick(dt, s);
         running.scored(driver.scored_trick());
 

@@ -33,7 +33,7 @@ When the slide-start flag `+920` is set the Start pulse is chosen by the SIGN of
 | A-02 | anticipation window and gates (60 frames, no push, 45 deg steering gate, state != 8) vs CE 12 frames |
 | A-03 | `Crouch` never written |
 | A-04 | `Manual` intent / state 8 (manuals) not generated; CE has no manual |
-| A-05 | slide intents: direction rule, magnitude 0.42 on both sides, no `Sliding` |
+| A-05 | slide intents: ported 2026-12-29 (both sides at 0.42 and a Start on every tick to the EndTrick); replayed lines take the side from the recorded name (HOST) |
 | A-06 | per-frame scorable hold for classes 3, 4, 5, 7, 10, 12, 13: ported 2026-12-29 (sec. 9; `npc_graph::RunningTrick`) |
 | A-07 | state 6 `GrabWorld` not generated |
 

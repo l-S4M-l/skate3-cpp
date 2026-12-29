@@ -1771,18 +1771,11 @@ private:
         float foot_flip_cooldown = 0.f;
         npc_graph::RunningTrick running; // the recorded trick it is in, with the buttons it holds for it
         bool grabs = true;         // its ai_skater_profiles record knows grabs, finger flips and bonelesses
-        std::vector<std::pair<std::string, float>> slide_intents; // leader graph slide / revert: held Action-graph intents until the line's end event
-        std::vector<std::pair<std::string, float>> pulse_intents; // one-tick intents (slide start)
         std::string grind_name;    // leader graph grind: upper-cased scorable name while the line's grind event runs
         float since_air = 1.f;     // ==== career story ==== seconds since the line was last airborne (the manual's early Manual)
         std::optional<Mat4> physical_deck; // ==== career story ==== the physical leader's simulated deck (drawn instead of the recorded one)
         bool ragdoll = false;              // ==== career story ==== the physical leader is ragdolling (his pose from his physical parts)
         float manual = 0.f;        // ==== career story ==== graph manual (class 8, state 8): the held Manual intent (> 0 nose manual, < 0 tail manual), 0 = none
-        float held_timer = -1.f;   // > 0: the held intents expire after this many seconds (revert)
-        bool slide_pending = false; // slide / revert intents wait for the first grounded update (the recorded event node can lie in the landing's air tail)
-        float slide_hold = 0.f;     // seconds to hold once grounded
-        bool slide_pulse = false;
-        bool slide_left_start = true; // which Start pulse the pending powerslide writes (FS slide un-mirrored = Left)
         std::string sig;           // telemetry: the leader graph's intents this update (P push, B brake, A anticipation, T trick pulse, ^ air, H hold)
         float graph_accum = 0.f;   // leader graph: seconds not yet ticked (the graph runs at the 60 Hz simulation tick)
         bool graph_pushing = false, graph_push_right = true;
@@ -1798,7 +1791,6 @@ private:
         std::array<std::array<float, 3>, 6> body_last{}; // ... and its hips, head, hands and feet about the root, in world axes
         bool body_valid = false;
         bool skel_valid = false;
-        bool slide_trick_pulse = false; // a revert also writes Trick on its first tick (StartRevertTrick 8246A1E8)
         bool geo_fakie = false;     // the PHYSICAL board points against the travel (computed from the applied world orientation; hysteresis)
         bool switch_stance = false; // the line's current ground node is flagged switch / fakie (0x01)
         bool push_alt = false;      // the next push stroke is CYC2 (retail alternates CYC1 / CYC2)
@@ -3497,7 +3489,6 @@ private:
         a.manual = 0.f; // a new StartTrick replaces the manual state (+832)
         if (graph_ready(a)) {
             if (n.trick_class != 1 && n.trick_class != 2) a.grind_name.clear();
-            if (!a.slide_pending) { a.slide_intents.clear(); a.pulse_intents.clear(); a.held_timer = -1.f; }
             if (a.move == Move::trick_into || a.move == Move::trick_cycle) ai_end_trick(a, k);
             a.running = {n.trick_class, k};
             if (npc_graph::holds_buttons(n.trick_class, a.grabs)) a.running.buttons = buttons_of(a, n.trick).list;
@@ -3731,32 +3722,20 @@ private:
             return;
         }
     }
-    // Class 9 powerslide / class 11 revert (stock graph, npc_graph_smoke "revert intent" / "slide held"): fspowerslide holds Sliding +
-    // RightSlide with a one-tick RightSlideStart (SL_FS_INTO -> SL_FS_OUT), fsrevert holds SlideFs180 for ~0.5 s (B_FS_REVERT; held longer it
-    // re-enters). Only the FS variants seen in the retail lines are mapped; BS names fall back to the clip bridge.
+    // Class 9, a power slide: both slide values and a Start on every tick until its EndTrick (GeneratePerFrameTrickIntents 824696B8, doc 26 sec. 5);
+    // class 11, a revert: Trick with SlideFs180 / SlideBs180, once (StartRevertTrick 8246A1E8). TU3 takes the Start's side from the sign of its
+    // steering error, a replayed line from the recorded name (HOST): Left is the FS slide of a mirrored skater and the BS slide of the other.
     bool graph_slide_intents(AiSlot& a, const AiPathNode& n) {
         const auto nm = scorables_.find(n.trick);
-        if (nm == scorables_.end()) return false;
-        a.slide_intents.clear();
-        a.pulse_intents.clear();
-        // Retail powerslide intents (doc 26 sec. 5): LeftSlide = -0.42 AND RightSlide = +0.42 together, no Sliding, a one-tick Start pulse. Retail picks the Start
-        // side from the sign of its steering error; the kinematic leader takes it from the recorded FS / BS name instead (HOST).
-        // Harness: the Start side picks FS / BS through the actor's absolute mirrored state (mirrored: Left = SL_FS, un-mirrored: Left = SL_BS).
-        const bool mirrored = a.graph->mirrored();
-        const bool fs_slide = nm->second.name == "fspowerslide", bs_slide = nm->second.name == "bspowerslide";
-        const bool fs_revert = nm->second.name == "fsrevert", bs_revert = nm->second.name == "bsrevert";
-        a.slide_trick_pulse = false;
-        if (fs_slide || bs_slide) {
-            a.slide_intents = {{"LeftSlide", -0.42f}, {"RightSlide", 0.42f}};
-            a.slide_left_start = fs_slide == mirrored;
-            a.slide_hold = 0.8f; a.slide_pulse = true; // PROVISIONAL hold (the retail line ends the slide with event 2 / path deviation)
-        } else if (fs_revert || bs_revert) { // StartRevertTrick 8246A1E8: Trick plus SlideFs180 (scorable 4) or SlideBs180 (5), by the name alone
-            a.slide_intents = {{fs_revert ? "SlideFs180" : "SlideBs180", 1.f}};
-            a.slide_hold = 0.5f; a.slide_pulse = false; a.slide_trick_pulse = true; // B_FS_REVERT plays ~0.5 s; longer re-enters
-        } else return false;
-        a.slide_pending = true;
+        const std::string name = nm == scorables_.end() ? std::string() : nm->second.name;
+        if (name == "fspowerslide" || name == "bspowerslide")
+            a.running.buttons = {{"LeftSlide", -0.42f, 0, -1}, {"RightSlide", 0.42f, 0, -1}, {(name == "fspowerslide") == a.graph->mirrored() ? "LeftSlideStart" : "RightSlideStart", 1.f, 0, -1}};
+        else if (name == "fsrevert" || name == "bsrevert") a.running.buttons = {{"Trick", 1.f, 0, 0}, {name == "fsrevert" ? "SlideFs180" : "SlideBs180", 1.f, 0, 0}};
+        else return false;
         return true;
     }
+    // Its recorded moment can lie in the air tail of the landing: it waits for the ground.
+    static bool slides(const AiSlot& a) { return a.running.cls == 9 || a.running.cls == 11; }
     // Class 5: the stock motion graph enters Grinding when the filtered physical state is grind and IsGrinding grindName matches (MotionGraph
     // OnBoard.Grinding.<NAME>, MotionGraphIncludes/Grinds/Grinds.xml). The grind names are the scorable names upper-cased (bs_50_50 -> BS_50_50),
     // without the hand on the board (fs_salad_nosegrab): that comes from the trick's buttons.
@@ -3791,7 +3770,6 @@ private:
         a.running = {};
         if (a.manual != 0.f) { a.manual = 0.f; return; }
         if (!a.grind_name.empty()) { a.grind_name.clear(); return; }
-        if (!a.slide_intents.empty() && !a.slide_pending) { a.slide_intents.clear(); a.pulse_intents.clear(); a.held_timer = -1.f; return; }
         if (a.move == Move::trick_into || a.move == Move::trick_cycle) {
             if (!a.trick_out.empty() && skater_bank_->has_clip(a.trick_out)) {
                 a.actor.play(*skater_bank_, a.trick_out, 0.f, false, false, policy_.ai_blend);
@@ -3835,12 +3813,8 @@ private:
         a.foot_flip = false;
         a.foot_flip_cooldown = 0.f;
         a.running = {};
-        a.slide_intents.clear();
-        a.pulse_intents.clear();
         a.grind_name.clear();
         a.manual = 0.f;
-        a.held_timer = -1.f;
-        a.slide_pending = a.slide_pulse = a.slide_trick_pulse = false;
         a.sig.clear();
         a.graph_accum = 0.f;
         a.graph_pushing = false;
@@ -3950,11 +3924,10 @@ private:
         a.graph_pushing = push;
         s.turn = a.grind_name.empty() ? npc_intents::turn_intent(err, attrs_) : 0.f;
         if (air) { s.push = s.new_push = false; s.brake = 0.f; s.turn = 0.f; a.graph_pushing = false; }
-        // No push / brake while a held slide or revert intent is active (telemetry graph slide: a brake intent next to Sliding / SlideFs180).
         if (s.offboard) { s.brake = 0.f; s.push = false; s.new_push = false; a.graph_pushing = false; } // walking: no push / brake intents
-        // GeneratePushIntents 8246B4C8: nor in a grab, a no-comply, a hippy jump or a boneless.
+        // GeneratePushIntents 8246B4C8: nor in a grab, a no-comply, a hippy jump or a boneless. HOST: nor in a power slide.
         const int trick = a.running.cls;
-        if (!a.slide_intents.empty() || !a.grind_name.empty() || trick == 4 || trick == 7 || trick == 10 || trick == 12) { s.brake = 0.f; s.push = false; s.new_push = false; a.graph_pushing = false; }
+        if (!a.grind_name.empty() || trick == 4 || trick == 7 || trick == 9 || trick == 10 || trick == 12) { s.brake = 0.f; s.push = false; s.new_push = false; a.graph_pushing = false; }
         // Tricks: retail writes AnticMag = 1 and AnticAngle = 0 (Ollie anticipation; pi for a nollie) every update while a pop is impending
         // (CheckForImpendingTrick: the next event within 60 frames) and the controller is not pushing, |steering error| < 45 degrees and not in a
         // manual (GeneratePerFrameTrickIntents 824696B8; doc 26 sec. 1). The same pair is used for flips and shuvits. The stock graph turns it into
@@ -3967,16 +3940,6 @@ private:
         }
         // GeneratePerFrameTrickIntents 824696B8: Crouch from the node's flag bit 1 while not pushing, not anticipating and in no trick state.
         s.crouch = (n.flags & 2) != 0 && !s.push && s.antic_mag <= 0.f && trick == 0;
-        if (a.slide_pending && !air) { // first grounded update: the slide / revert starts now
-            a.slide_pending = false;
-            a.held_timer = a.slide_hold;
-            if (a.slide_pulse) a.pulse_intents = {{a.slide_left_start ? "LeftSlideStart" : "RightSlideStart", 1.f}};
-            // StartRevertTrick is a one-shot and state 11 writes nothing per frame (doc 26 sec. 4): Trick + SlideFs180 / SlideBs180 for one tick, no hold,
-            // so pushing is not blocked after it (npc_graph_smoke SMOKE_REVERT_HOLD=0 plays the same B_*_REVERT as the 0.5 s hold).
-            if (a.slide_trick_pulse) { a.pulse_intents = {{"Trick", 1.f}}; a.pulse_intents.insert(a.pulse_intents.end(), a.slide_intents.begin(), a.slide_intents.end()); a.slide_intents.clear(); a.held_timer = -1.f; }
-        }
-        if (a.held_timer > 0.f) { a.held_timer -= ai_dt_; if (a.held_timer <= 0.f) { a.slide_intents.clear(); a.held_timer = -1.f; } }
-        s.held = a.slide_pending ? std::vector<std::pair<std::string, float>>{} : a.slide_intents;
         // ==== career story ==== Manual (GeneratePerFrameTrickIntents 824696B8, doc 26 sec. 3): in the manual itself (state 8) the held value every
         // update; while a manual node is impending (the next event within 60 frames) and the skater is in the air or landed under 5 frames ago, the
         // value already goes out, so a landing goes straight into the manual (the graph's ManualEngageTime > 0.2 s, ground.xml Turning.Manual), and
@@ -3994,8 +3957,6 @@ private:
             s.push = s.new_push = false; s.brake = 0.f; a.graph_pushing = false; s.antic_mag = 0.f; s.crouch = false;
         }
         a.turn = s.turn;
-        s.pulses = a.pulse_intents;
-        a.pulse_intents.clear();
         if (a.trick_active) {
             if (a.trick_pulse) { s.trick = a.gesture; s.trick_start = true; s.trick_height = a.trick_height; a.trick_pulse = false; }
             if (air) a.trick_seen_air = true;
@@ -4022,10 +3983,10 @@ private:
         try {
             for (const auto held = s.held; a.graph_accum >= 1.f / 60.f; a.graph_accum -= 1.f / 60.f) {
                 s.held = held;
-                a.running.hold(s.held);
+                if (!s.air || !slides(a)) a.running.hold(s.held);
                 a.graph->tick(1.f / 60.f, s);
                 a.running.scored(a.graph->scored_trick());
-                s.trick_start = false; s.pulses.clear();
+                s.trick_start = false;
             }
         } catch (const std::exception& e) {
             a.graph_failed = true;
@@ -4198,10 +4159,6 @@ private:
             a.running = {}; // the held tricks of the recording it left
             a.grind_name.clear();
             a.manual = 0.f;
-            a.slide_intents.clear();
-            a.pulse_intents.clear();
-            a.held_timer = -1.f;
-            a.slide_pending = false;
         }
         ++ai_joins_;
         return true;
@@ -4283,7 +4240,7 @@ private:
             const bool other = a.line != a.track.line();
             if (other) { // the held tricks of the line it left
                 a.line = a.track.line();
-                a.running = {}; a.grind_name.clear(); a.manual = 0.f; a.slide_intents.clear(); a.pulse_intents.clear(); a.held_timer = -1.f; a.slide_pending = false;
+                a.running = {}; a.grind_name.clear(); a.manual = 0.f;
             }
             a.seconds = a.track.seconds();
             a.node = a.track.node();
@@ -4444,8 +4401,7 @@ private:
             const bool air = (a.line->nodes[i].flags & 4) != 0;
             // An ambient skater's air grab ends at the landing when the recording has no EndTrick for it (see ai_trick).
             if (!a.leader && graph_ready(a) && a.airborne && !air) {
-                if (a.running.node <= i) a.running = {};
-                if (!a.slide_pending) { a.slide_intents.clear(); a.pulse_intents.clear(); a.held_timer = -1.f; }
+                if (a.running.node <= i && !slides(a)) a.running = {};
                 if (a.move == Move::trick_into || a.move == Move::trick_cycle) ai_end_trick(a, i);
             }
             if (a.leader || graph_ready(a)) { // switch riding follows the line's flag on the ground; re-enter the ride leaf when it changes

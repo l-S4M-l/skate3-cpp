@@ -2232,7 +2232,8 @@ Who lands with a tweaked grab still in hand goes down: the graph's own rule (`Ha
 stayed in the bracing pose for the rest of the run; a rider that gets up starts with a fresh graph now. Checked with `skate3_npc_line_replay` on the chained lines of 51 challenges:
 1,411 of 1,471 grabs shown (the others are taps of a few ticks), 727 of 748 pops, 299 of 305 grinds; vert_dwtn_01 alone pops 11 of 11 (before 4), grinds 27 of 28 (before 6). Not shown, INFERRED as in
 the original: a late flip recorded less than about 0.45 s after its flick (the graph takes one only from `B_AIR_CYC`), and a late shove-it comes out as a late kickflip (the graph's own order). Not shown
-here either: 13 of the 3,672 recorded pops, whose moment lies after the take-off. Hand plants (class 6) are still not shown.
+here either: 13 of the 3,672 recorded pops, whose moment lies after the take-off. Hand plants (class 6) are still not shown. A power slide goes on to its EndTrick the same way (`graph_slide_intents`):
+it ended after 0.8 s, and recorded ones last up to 2.35 s (ftl_univ_01's line 2).
 
 ## 56. A new career's first start (2026-12-23, story audit)
 
