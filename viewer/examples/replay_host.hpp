@@ -20,6 +20,8 @@
 #include <array>
 #include <cmath>
 #include <deque>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -254,6 +256,13 @@ public:
         return true;
     }
     bool empty() const { return samples_.size() < 2; }
+    // The frames from `from` to `to`, on the same clock, without the living world's actors.
+    ReplayRecorder cut(double from, double to) const {
+        ReplayRecorder out;
+        for (auto it = std::lower_bound(samples_.begin(), samples_.end(), from, [](const ReplaySample& s, double v) { return s.time < v; }); it != samples_.end() && it->time <= to; ++it)
+            out.samples_.push_back({it->time, it->cut, it->snapshot, it->joints, it->camera, it->hips, {}});
+        return out;
+    }
     double first() const { return samples_.empty() ? 0.0 : samples_.front().time; }
     double seconds() const { return samples_.size() < 2 ? 0.0 : samples_.back().time - samples_.front().time; }
     std::size_t size() const { return samples_.size(); }
@@ -325,6 +334,34 @@ public:
 private:
     std::deque<ReplaySample> samples_;
     double offset_ = 0.0; // recording clock - game presentation time (grows at each reset, see capture)
+};
+
+// ==== career story ==== the highlights of a running challenge (HighlightReel.AddHighlightUsingDefinition), each cut out of the
+// recording as soon as its last frame is in. TU3 pins the frames in DataSysMan so that the recording cannot run over them; here they are
+// copied.
+class HighlightClips {
+public:
+    static constexpr double kShortest = 1.5; // a replay scene lasts as long as its highlight, at least this (0x8282ABF0)
+    void pin(int id, double now, double before, double after) { pending_.push_back({id, now - before, now + after}); }
+    // `now`: take what is there even when a highlight's last frame has not come yet
+    void update(const ReplayRecorder& recording, bool now = false) {
+        std::erase_if(pending_, [&](const Pending& p) {
+            if (!now && recording.first() + recording.seconds() < p.to) return false;
+            clips_[p.id] = std::make_shared<const ReplayRecorder>(recording.cut(p.from, p.to));
+            return true;
+        });
+    }
+    std::shared_ptr<const ReplayRecorder> find(int id) const {
+        const auto it = clips_.find(id);
+        return it == clips_.end() || it->second->empty() ? nullptr : it->second;
+    }
+    static double length(const ReplayRecorder& clip) { return std::max(kShortest, clip.seconds()); }
+    void clear() { pending_.clear(); clips_.clear(); }
+
+private:
+    struct Pending { int id{}; double from{}, to{}; };
+    std::vector<Pending> pending_;
+    std::map<int, std::shared_ptr<const ReplayRecorder>> clips_;
 };
 
 // The ICE camera of the editor for one rendered frame: the take's eye / look / lens, the shake of the clip, as the

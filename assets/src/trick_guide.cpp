@@ -393,7 +393,7 @@ replay::V3 to_world(int space, int av, replay::V3 v, const Avatars& a) {
 }
 } // namespace
 
-CameraPose evaluate(const CameraTrack& track, double param, const Avatars& a) {
+CameraPose evaluate(const CameraTrack& track, double param, const Avatars& a, const std::array<float, 16>* scene) {
     const auto& cam = track.camera;
     CameraPose pose;
     if (cam.intervals.empty() || cam.keys.size() < 2) return pose;
@@ -402,6 +402,12 @@ CameraPose evaluate(const CameraTrack& track, double param, const Avatars& a) {
     const auto k = cam.value_in(i, param);
     pose.eye = skate_of(to_world(s.eye_space, s.eye_avatar, k.eye, a));
     pose.look = skate_of(to_world(s.look_space, s.look_avatar, k.look, a));
+    const auto carry = [&](std::array<float, 3>& p) {
+        const auto& m = *scene;
+        p = {m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]};
+    };
+    if (scene && s.eye_space == 3) carry(pose.eye);
+    if (scene && s.look_space == 3) carry(pose.look);
     pose.dutch = k.dutch;
     pose.lens = k.lens;
     return pose;

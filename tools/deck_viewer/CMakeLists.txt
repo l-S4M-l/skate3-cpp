@@ -352,6 +352,10 @@ add_executable(skate3_replay_recorder_tests replay_recorder_tests.cpp)
 target_link_libraries(skate3_replay_recorder_tests PRIVATE skate3_debug_viewer skate3_assets)
 target_include_directories(skate3_replay_recorder_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../viewer/examples)
 add_test(NAME replay_recorder_tests COMMAND skate3_replay_recorder_tests)
+# ==== career story ==== the films' reels: the cameras of the replay scenes, as the retail takes key them
+add_executable(skate3_replay_scene_tests replay_scene_tests.cpp)
+target_link_libraries(skate3_replay_scene_tests PRIVATE skate3_assets)
+add_test(NAME replay_scene_cameras COMMAND skate3_replay_scene_tests "${SKATE3_GAME_DATA_DIR}")
 # ==== replay sound ==== the Replay Editor's recording of the game's sound (viewer/src/replay_sound.hpp), on made-up times
 add_executable(skate3_replay_sound_tests replay_sound_tests.cpp)
 if(MSVC)
@@ -448,6 +452,8 @@ if(TARGET skate3_missions)
     # ==== own the spot ==== every spot skated through its own objective (one point short, then the Kill It target), its goal and
     # target on screen; every Spot Battle played to its end by two auto-players
     add_test(NAME challenge_bridge_own_the_spots COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --all --only ots_ WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # a film's reel: one replay scene per objective, two of them the same scene at different places, each with its own highlight
+    add_test(NAME challenge_bridge_film_reel COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_indu_02 --frames 900 --sequence 200:5000 --sequence 260:5000 --sequence 320:4000 --sequence 380:4000 --sequence 440:4000 --expect-reel 4 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # ==== contests ==== whole contests won and lost by what the player lands (no forced objective); the contestants score their own lines
     foreach(contest street_univ_01 vert_univ_01)
       add_test(NAME challenge_bridge_${contest}_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ${contest} --contest 60000 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

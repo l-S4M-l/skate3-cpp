@@ -265,8 +265,7 @@ public:
         if (n == "NIS.EnterNISUsingDefinition" && presents_nis) {
             nis_queue_.push_back({-1, text(r, 0)});
             nis_kill_ = false;
-            if (r.args.size() >= 11) nis_overrides_[text(r, 0)] = {real(r, 5), real(r, 6), real(r, 7), real(r, 8), real(r, 9), real(r, 10)};
-            else nis_overrides_.erase(text(r, 0));
+            if (r.args.size() >= 11) nis_queue_.back().where = {real(r, 5), real(r, 6), real(r, 7), real(r, 8), real(r, 9), real(r, 10)};
             return;
         }
         if (n == "NIS.KillNIS" && presents_nis) { nis_kill_ = true; return; }
@@ -311,13 +310,19 @@ public:
             const int reel = integer(r, 0);
             const std::string scene = text(r, 1);
             if (!scene.empty()) {
-                if (r.args.size() >= 9 && boolean(r, 2)) nis_overrides_[scene] = {real(r, 3), real(r, 4), real(r, 5), real(r, 6), real(r, 7), real(r, 8)};
-                nis_queue_.emplace_back(-(1000 + reel), scene);
+                nis_queue_.push_back({-(1000 + reel), scene});
+                if (r.args.size() >= 9 && boolean(r, 2)) nis_queue_.back().where = {real(r, 3), real(r, 4), real(r, 5), real(r, 6), real(r, 7), real(r, 8)};
+                if (r.args.size() >= 10) nis_queue_.back().pin = integer(r, 9);
                 if (trace_) std::cout << "CHALLENGE_BRIDGE reel " << reel << " scene " << scene << std::endl;
             }
             return;
         }
         if (n == "HighlightReel.PlayScene") return;
+        if (n == "HighlightReel.AddHighlightUsingDefinition" && r.args.size() >= 3) { // (..., pin, seconds before, seconds after now)
+            const std::size_t at = r.args.size() - 3;
+            highlight_pins_.push_back({integer(r, at), real(r, at + 1), real(r, at + 2)});
+            return;
+        }
         // ==== career story ==== a contest round's props hull (contest_shared setup_round / cleanup_round): the argument points at
         // a tRequiredChallengeHull element, a heap string = the missions.big group. The game switches it on / off
         // (take_hull_requests); the completion message is posted by Managers at the call.
@@ -757,11 +762,14 @@ public:
     // The running contest round's Contest.eRunType (3 TimedRunSingle / 4 TimedRunMulti: the run must reach its end volume).
     int contest_run_type() const { return contest_run_type_; }
     bool presents_nis = false;
-    // The definition's LocationOverride of a requested cutscene (position x y z, direction x y z), when it has one.
-    std::optional<std::array<float, 6>> nis_override(const std::string& scene) const {
-        const auto it = nis_overrides_.find(scene);
-        return it == nis_overrides_.end() ? std::nullopt : std::optional<std::array<float, 6>>(it->second);
-    }
+    // The LocationOverride of the cutscene take_nis_request() handed over (position x y z, direction x y z), when its definition has
+    // one. A film's reel plays the same scene at several places, so it goes with the request, not with the scene's name.
+    std::optional<std::array<float, 6>> nis_override() const { return nis_queue_.empty() ? std::nullopt : nis_queue_.front().where; }
+    int nis_highlight() const { return nis_queue_.empty() ? -1 : nis_queue_.front().pin; } // ... and the highlight it plays, -1 for none
+    // ==== career story ==== the highlights the graph has pinned since the last call: what the recording holds from `before` seconds
+    // before now to `after` seconds after it.
+    struct HighlightPin { int pin{}; float before{}, after{}; };
+    std::vector<HighlightPin> take_highlight_pins() { return std::exchange(highlight_pins_, {}); }
     // ==== career story ==== which entry of the challenge's Competitors list AI skater `id` is: id - 1, except in a team
     // challenge, where the list is the opposing team in id order and the player's teammates are not in it (nullopt).
     std::optional<int> competitor_index(int id) const {
@@ -805,12 +813,12 @@ public:
     std::optional<std::string> take_nis_request() { // the next queued cutscene, once the one before it is done
         if (nis_playing_ || nis_queue_.empty()) return std::nullopt;
         nis_playing_ = true;
-        return nis_queue_.front().second;
+        return nis_queue_.front().scene;
     }
     void nis_finished() {
         nis_playing_ = false;
         if (!nis_queue_.empty()) {
-            if (nis_queue_.front().first <= -1000) reels_played_.insert(-nis_queue_.front().first - 1000);
+            if (nis_queue_.front().group <= -1000) reels_played_.insert(-nis_queue_.front().group - 1000);
             nis_queue_.pop_front();
         }
     }
@@ -819,7 +827,7 @@ public:
     bool take_nis_kill() { return std::exchange(nis_kill_, false); }
     bool finished(std::string_view what) override {
         if (presents_nis) { // a wait ends when no cutscene of it is queued or playing
-            const auto waits = [&](int group) { return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.first == group; }); };
+            const auto waits = [&](int group) { return std::any_of(nis_queue_.begin(), nis_queue_.end(), [&](const auto& entry) { return entry.group == group; }); };
             if (what == "nis") return !waits(-1);
             if (what.starts_with("presentation:") && waits(std::atoi(std::string(what.substr(13)).c_str()))) return false;
             if (what.starts_with("reel:")) { // a reel whose scenes the game plays (HighlightReel.PlayScene); one without is finished at once
@@ -899,8 +907,9 @@ private:
     int contest_round_{}, contest_run_type_{};
     std::array<std::int8_t, 14> sequence_types_{}; // the last ended sequence's tricks by Trick.eTrickType (Scoring2 +0x1676)
     float last_air_height_{}, last_air_distance_{};
-    std::deque<std::pair<int, std::string>> nis_queue_; // (presentation group id, or -1 for NIS.EnterNISUsingDefinition; scene name)
-    std::map<std::string, std::array<float, 6>> nis_overrides_;
+    struct QueuedScene { int group{}; std::string scene; std::optional<std::array<float, 6>> where; int pin = -1; };
+    std::deque<QueuedScene> nis_queue_; // (group: the presentation's id, -1 for NIS.EnterNISUsingDefinition, -(1000 + id) for a reel)
+    std::vector<HighlightPin> highlight_pins_;
     bool nis_playing_ = false, nis_kill_ = false;
     std::string dpo_title_;
     std::optional<float> dpo_a_, dpo_b_;

@@ -950,6 +950,7 @@ public:
         if(pause_fe->active())return false; // the sim is held (PauseMan) while a pause screen is up
         replay_rec_.capture(time,cut,snapshot,joints,camera,hips,actors_from);
         replay_model_.seconds=replay_rec_.seconds();
+        highlights_.update(replay_rec_);
         return true;
     }
     void clear_replay(){replay_rec_.clear();replay_model_.seconds=0.0;}
@@ -959,6 +960,10 @@ public:
     bool replay_recorded()const{return !replay_rec_.empty();}
     double replay_first_time()const{return replay_rec_.first();}
     double replay_last_time()const{return replay_rec_.first()+replay_rec_.seconds();}
+    // ... and the challenge's highlights: pinned as they happen (seconds before and after now), then the recording of one, for its scene
+    void pin_highlight(int id,double before,double after){highlights_.pin(id,replay_last_time(),before,after);}
+    std::shared_ptr<const ReplayRecorder> highlight(int id){highlights_.update(replay_rec_,true);return highlights_.find(id);}
+    void clear_highlights(){highlights_.clear();}
     double replay_shown_time()const{return replay_shown_time_;} // the editor's playhead, on the same clock
     ReplaySample replay_sample_at(double time)const{return replay_rec_.sample(time);}
     // Back (AptSelect, FE keycode 1 = Back.pressed; PS Select through the controller layer) opens the editor from play. TU3: not an FE
@@ -2931,6 +2936,7 @@ private:
     assets::ParkEditModel park_edit_;
     bool dropper_was_open_=false;
     ReplayRecorder replay_rec_;
+    HighlightClips highlights_;
     std::vector<std::pair<std::string,std::string>> retail_logos_; // ==== career story ==== (logo name, asset id text) read from the game
     assets::ReplayModel replay_model_;
     assets::ReplayEditorScreen* replay_screen_=nullptr;

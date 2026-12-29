@@ -775,8 +775,20 @@ void Managers::bind_presentation() {
         // (group, HighlightDefinition, failure, ...): the scene the highlight plays, kept for PlayHighlightReel
         if (const auto element = runtime_.element(call.pointer(2)); element.bytes.size() >= 144)
             if (auto scene = playback_scene(element.bytes, element.heap, call.boolean(3, false) ? 80 : 16); !scene.scene.empty()) h->scenes.push_back({pin, std::move(scene)});
+        // RECOVERED (0x82BCCEB0 -> cHighlightGroup 0x82BCDAA8): the highlight is the recording from `start` (the frame the sequence began;
+        // `last` without one) less the lead-in, to `last` (the frame the objective was met) plus the lead-out. Both are arguments in
+        // seconds, else the definition's floats +0 / +4. The game gets them as seconds before and after now: pin, before, after.
+        const float now = static_cast<float>(runtime_.frame());
+        const float last = static_cast<float>(call.integer(4, static_cast<int>(now))), start = static_cast<float>(call.integer(5, static_cast<int>(last)));
+        float lead_in = call.number(8), lead_out = call.number(9);
+        if (const auto element = runtime_.element(call.pointer(2)); element.bytes.size() >= 8) {
+            if (!(lead_in > 0.f)) lead_in = std::bit_cast<float>(be32(element.bytes, 0));
+            if (!(lead_out > 0.f)) lead_out = std::bit_cast<float>(be32(element.bytes, 4));
+        }
         auto request = make_request("HighlightReel.AddHighlightUsingDefinition", call);
         request.args.emplace_back(static_cast<float>(pin));
+        request.args.emplace_back((now - start) / 60.f + lead_in);
+        request.args.emplace_back((last - now) / 60.f + lead_out);
         host().request(request);
         return call.push(pin);
     });
@@ -803,13 +815,14 @@ void Managers::bind_presentation() {
             return 0;
         }
         // ==== career story ==== the reel's highlights as scenes for the game, in order (HighlightReel.PlayScene: reel id,
-        // scene, located, position, direction); the reel is finished when the game has played them (finished("reel:<id>")).
+        // scene, located, position, direction, pin); the reel is finished when the game has played them (finished("reel:<id>")).
         for (const auto& [pin, scene] : h->scenes) {
             Request play;
             play.name = "HighlightReel.PlayScene";
             play.activity = runtime_.current();
             play.args = {static_cast<float>(h->id), scene.scene, scene.located};
             for (const float v : scene.where) play.args.emplace_back(v);
+            play.args.emplace_back(static_cast<float>(pin));
             host().request(play);
             reel_scene_held_ = true;
         }

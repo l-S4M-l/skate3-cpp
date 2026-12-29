@@ -24,6 +24,8 @@
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
+//        [--expect-reel N]                    the scenes are taken as the game takes them; the reel at the end plays N, each at the place of its
+//                                             own definition and with the highlight the graph pinned for it; else exit 1
 //
 //   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv] [--only PART]   (ids that hold PART)
 //
@@ -101,7 +103,7 @@ int main(int argc, char** argv) try {
     if (argc < 3) {
         std::cerr << "usage: skate3_challenge_bridge_check <game data folder> <challenge id> [--frames N] [--trace] [--force FRAME[:GROUP]] "
                      "[--choice FRAME:continue|retry|quit] [--leader-arrive FRAME] [--wipeout FRAME] [--quit FRAME] [--restart FRAME] [--expect owned|killed|abandoned|running] "
-                     "[--goofy] [--expect-ai ID:NAME[|NAME...]]\n";
+                     "[--goofy] [--expect-reel N] [--expect-ai ID:NAME[|NAME...]]\n";
         return 2;
     }
     const std::filesystem::path data = argv[1];
@@ -123,6 +125,7 @@ int main(int argc, char** argv) try {
     std::string expect;
     std::optional<float> contest_score;
     bool goofy = false;                      // ==== mission characters ==== the local skater's natural stance
+    std::optional<std::size_t> expected_reel; // --expect-reel
     std::map<int, std::string> expected_ai;  // AI id -> the ai_characters names he may have, '|' between
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -142,6 +145,7 @@ int main(int argc, char** argv) try {
         else if (arg == "--expect") expect = next();
         else if (arg == "--contest") contest_score = static_cast<float>(std::atof(next().c_str()));
         else if (arg == "--goofy") goofy = true;
+        else if (arg == "--expect-reel") expected_reel = static_cast<std::size_t>(std::atoi(next().c_str()));
         else if (arg == "--expect-ai") {
             const auto spec = next();
             if (const auto colon = spec.find(':'); colon != std::string::npos) expected_ai[std::atoi(spec.c_str())] = spec.substr(colon + 1);
@@ -388,6 +392,10 @@ int main(int argc, char** argv) try {
     if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
+    std::map<int, viewer::host::ChallengeBridge::HighlightPin> pins; // --expect-reel
+    std::set<std::array<float, 6>> reel_places;
+    std::size_t reel_scenes = 0, reel_failures = 0;
+    bridge.presents_nis = expected_reel.has_value();
     const auto volume_named = [&](const std::string& part) -> const missions::Volume* {
         for (const auto& volume : mission->volumes) // (race_univ_02_racegate_FINISH beside .._FINISH_OL)
             if (volume.supported && volume.name == part) return &volume;
@@ -497,6 +505,25 @@ int main(int argc, char** argv) try {
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(1.f / 60.f);
+        for (const auto& pin : bridge.take_highlight_pins()) {
+            pins[pin.pin] = pin;
+            std::cout << "CHALLENGE_BRIDGE [" << frame << "] highlight " << pin.pin << ": from " << pin.before << " s before to " << pin.after << " s after\n";
+        }
+        while (expected_reel) {
+            const auto scene = bridge.take_nis_request();
+            if (!scene) break;
+            const auto place = bridge.nis_override();
+            const int highlight = bridge.nis_highlight();
+            if (highlight >= 0) {
+                ++reel_scenes;
+                std::cout << "CHALLENGE_BRIDGE [" << frame << "] reel scene " << *scene << " highlight " << highlight;
+                if (place) std::cout << " at " << (*place)[0] << ',' << (*place)[1] << ',' << (*place)[2];
+                std::cout << '\n';
+                const auto pin = pins.find(highlight);
+                if (!place || !reel_places.insert(*place).second || pin == pins.end() || !(pin->second.before > 0.f) || !(pin->second.after > 0.f)) ++reel_failures;
+            }
+            bridge.nis_finished();
+        }
         for (int skater = 1; skater < 7 && bridge.running(); ++skater)
             if (bridge.spawned(skater) && !ai.contains(skater)) {
                 ai[skater] = bridge.ai_character(skater).value_or("");
@@ -524,6 +551,10 @@ int main(int argc, char** argv) try {
               << " presented wins=" << host.presented_wins() << " end dialogs=" << dialogs << " central messages=" << centrals << " missing natives=" << bridge.runtime().missing_natives().size() << '\n';
     for (const auto& name : bridge.runtime().missing_natives()) std::cout << "CHALLENGE_BRIDGE missing native " << name << '\n';
     std::set<std::string> seen;
+    if (expected_reel && (reel_failures || reel_scenes != *expected_reel)) {
+        std::cout << "CHALLENGE_BRIDGE FAILED: the reel played " << reel_scenes << " scene(s), " << reel_failures << " of them without a place and a highlight of their own\n";
+        return 1;
+    }
     for (const auto& [skater, names] : expected_ai) {
         const auto who = ai.contains(skater) ? ai[skater] : std::string("nobody");
         if (("|" + names + "|").find("|" + who + "|") == std::string::npos || !seen.insert(who).second) {

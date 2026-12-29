@@ -289,12 +289,12 @@ static void career_story_name_teammate(int t,const std::string& name){
 }
 // ... and back whenever the career changed them (a teammate, a brand tier, a milestone).
 // ==== cutscenes ==== the scene directory (miscboot.big data/scene/scene_000.bin, Sk8::Scene::SceneBinDirectory; big-endian:
-// "scen", version, scene count, cast entry count, then 104-byte SceneBinProperties_t: +0 name hash, +4 type, +0x20 length,
+// "scen", version, scene count, cast entry count, then 104-byte SceneBinProperties_t: +0 name hash, +4 type, +6 a replay (0x8282A9F4), +0x20 length,
 // +0x24 cast count; session notes nis-survey.md 1.2): what a scene is and whether it has a cast.
 // A cast entry (180 bytes after the scene rows: +0 character char[32], +32 category char[16], +48 clip file char[64] under
 // data/, +112 clip name char[36], +148 offset f32 x3, +172 clip start offset in seconds; nis-survey.md 1.2).
 struct CareerStoryCastEntry{std::string schema,category,file,clip;std::array<float,3> offset{};float start=0.f;};
-struct CareerStorySceneInfo{std::uint8_t type=0;std::uint16_t cast=0;float length=0.f;std::array<float,3> location{};std::vector<CareerStoryCastEntry> entries;};
+struct CareerStorySceneInfo{std::uint8_t type=0;bool replay=false;std::uint16_t cast=0;float length=0.f;std::array<float,3> location{};std::vector<CareerStoryCastEntry> entries;};
 static std::optional<CareerStorySceneInfo> career_story_scene_info(const std::filesystem::path& big_dir,std::uint32_t hash){
     static std::map<std::uint32_t,CareerStorySceneInfo> scenes;static bool loaded=false;
     if(!loaded){loaded=true;
@@ -306,7 +306,7 @@ static std::optional<CareerStorySceneInfo> career_story_scene_info(const std::fi
                 if(bytes.size()>=16&&bytes[0]=='s'&&bytes[1]=='c'&&bytes[2]=='e'&&bytes[3]=='n'){
                     const std::size_t count=be32(8);
                     for(std::size_t i=0;i<count&&16+(i+1)*104<=bytes.size();++i){
-                        const std::size_t at=16+i*104;CareerStorySceneInfo info;info.type=bytes[at+4];
+                        const std::size_t at=16+i*104;CareerStorySceneInfo info;info.type=bytes[at+4];info.replay=bytes[at+6]!=0;
                         const std::uint32_t bits=be32(at+0x20);std::memcpy(&info.length,&bits,4);
                         info.cast=static_cast<std::uint16_t>(bytes[at+0x24]<<8|bytes[at+0x25]);
                         const auto f32_at=[&](std::size_t o){const std::uint32_t w=be32(o);float f;std::memcpy(&f,&w,4);return f;};
@@ -3759,12 +3759,12 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // the scene's point and looks at the skater; it cannot be skipped (TU3 IsSceneSkippable 82823368) and its last frame is
             // HELD under the result (the photo picker) until the graph's NIS.KillNIS or the challenge's end.
             bool look_at_player=false,hold=false,held=false;
-            // ==== career story ==== a highlight reel's scene (HIGHLIGHT type 4, PHOTO type 6) shows the RECORDED run, not the
+            // ==== career story ==== a replay scene (the directory's flag: the highlights, the photos, the films' reels) shows the RECORDED run, not the
             // live game (user play 2026-11-15: "ending playback ... shows the current game"): the skater and his board come
             // from the replay recording, the scene's last instant = the recording's last frame when the reel began (`reel_end`).
-            // INFERRED alignment: TU3 plays the highlight pinned by HighlightReel.AddHighlightUsingDefinition (start frame ..
-            // ChallengeReplay.GetLastFrameNumberWritten); the pin's frames are not carried to the host yet.
-            bool replay=false;
+            // INFERRED alignment, for a scene without a highlight of its own and for the photos. The others show `highlight`, what
+            // HighlightReel.AddHighlightUsingDefinition pinned (the sequence that met the objective), and last as long as it does.
+            bool replay=false;std::shared_ptr<const viewer::host::ReplayRecorder> highlight;
             // ==== career story ==== a PHOTO scene (photo-viewfinder-report.md, RECOVERED): it comes in through BLOOM_TO_WHITE
             // (RunReplayNIS), and each PhotoShot key of its FREEZE channel (the track's photo_marks) runs ICEUserChannelFreeze::FireEvent
             // 0x8267F168: the scene stands for FREEZE_TIME 10 frames (INFERRED 1/3 s), sub_8267F778 puts in the B&W photo grade (kept to
@@ -13095,12 +13095,15 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         nis.player=std::move(actor);
                     }catch(const std::exception& error){std::cout<<"STORY_NIS cast winner not shown: "<<error.what()<<std::endl;}
                 };
+                if(challenge_bridge&&menu){ // the highlights the graph pins as the objectives are met, for the reel at the end
+                    for(const auto& pin:challenge_bridge->take_highlight_pins())menu->pin_highlight(pin.pin,pin.before,pin.after);
+                    if(!challenge_bridge->running()&&!story_nis)menu->clear_highlights();}
                 if(!story_nis&&nis_fade_out>0.&&menu){ // gameplay comes back from black
                     nis_fade_out-=options.screenshot?1.0/60.0:frame_seconds;
                     menu->set_screen_fade(static_cast<float>((std::max)(0.,nis_fade_out)));}
                 if(story_nis&&menu){
                     const auto& track=story_nis->tracks.front();
-                    const double length=track.length>0.?track.length:1.;
+                    const double take=track.length>0.?track.length:1.,length=story_nis->highlight?viewer::host::HighlightClips::length(*story_nis->highlight):take;
                     const double nis_dt=options.screenshot?1.0/60.0:frame_seconds;
                     const WORD pad=pad_state.Gamepad.wButtons;
                     // TU3: RunBasicNIS fades to black (1 s), the scene fades up while it already plays (1 s); StopNIS fades to black
@@ -13136,7 +13139,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(at!=story_nis->time){story_nis->time=at;std::cout<<"STORY_NIS "<<story_nis->name<<" photo "<<*shot+1<<" of "<<track.photo_marks.size()<<" at "<<at<<" s"<<std::endl;}}
                     }else if(story_nis->ending<0.){
                         if(story_nis->freeze>0.)story_nis->freeze-=nis_dt; // a PhotoShot's freeze: the scene stands
-                        else story_nis->time+=nis_dt*assets::trick_guide::time_scale(track,(std::min)(1.,story_nis->time/length));
+                        else story_nis->time+=nis_dt*assets::trick_guide::time_scale(track,(std::min)(1.,story_nis->time/take));
                         if(story_nis->hold)while(story_nis->next_shot<track.photo_marks.size()&&story_nis->time>=track.photo_marks[story_nis->next_shot]){
                             ++story_nis->next_shot;story_nis->freeze=10.0/30.0;story_nis->photo_grade=true;
                             if(auto* snap=menu->photo_treatment_screen()){snap->show();
@@ -13189,14 +13192,17 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     story_nis=StoryNis{*scene,std::move(tracks),0.,pad_state.Gamepad.wButtons,true};menu->set_cutscene(true);
                     {   // the scene's frame: the definition's LocationOverride, else the directory's location (default direction)
                         std::array<float,3> at=info->location,direction{0.f,0.f,-1.f};
-                        if(const auto placed=challenge_bridge->nis_override(*scene)){at={(*placed)[0],(*placed)[1],(*placed)[2]};direction={(*placed)[3],(*placed)[4],(*placed)[5]};}
+                        if(const auto placed=challenge_bridge->nis_override()){at={(*placed)[0],(*placed)[1],(*placed)[2]};direction={(*placed)[3],(*placed)[4],(*placed)[5]};}
                         nis_place(*story_nis,*info,at,direction);
                     }
                     if(info->type==27)story_nis->skip_at_once=true;
-                    if((info->type==4||info->type==6)&&menu->replay_recorded()){
+                    if(info->replay&&menu->replay_recorded()){
                         if(!reel_end)reel_end=menu->replay_last_time();
                         story_nis->replay=true;
-                        std::cout<<"STORY_NIS "<<*scene<<": shows the recorded run, "<<(*reel_end-menu->replay_first_time())<<" s recorded"<<std::endl;}
+                        if(info->type!=6)story_nis->highlight=menu->highlight(challenge_bridge->nis_highlight());
+                        std::cout<<"STORY_NIS "<<*scene<<": shows the recorded run, "<<(*reel_end-menu->replay_first_time())<<" s recorded";
+                        if(const auto& clip=story_nis->highlight)std::cout<<", highlight "<<challenge_bridge->nis_highlight()<<" from "<<clip->first()-*reel_end<<" s for "<<clip->seconds()<<" s";
+                        std::cout<<std::endl;}
                     if(info->type==6){story_nis->fade=false; // PHOTO_OUTRO: no fade (StopNIS; FRONTEND / VIEW_MODE scenes are not played here)
                         story_nis->look_at_player=true;story_nis->hold=true;}
                     // ==== career story ==== a replay scene comes in through white (RunReplayNIS BeginTransition 6 = BLOOM_TO_WHITE): 1 s up
@@ -15786,17 +15792,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // a take authored around the player (SPACE 2 with a gameplay avatar: the race win highlight orbits PlayerHips) takes the
                     // live skater's position (HOST: the board body + the bind hip height 0.921 m; the story takes are in world space)
                     const auto& nis_body=lab.body();
-                    if(story_nis->replay&&reel_end&&menu){ // the recorded run at the scene's clock (the scene ends on the recording's last frame)
+                    if(const auto& clip=story_nis->highlight)reel_sample=clip->sample(clip->first()+story_nis->time);
+                    else if(story_nis->replay&&reel_end&&menu){ // the recorded run at the scene's clock (the scene ends on the recording's last frame)
                         const double length=track.length>0.?track.length:1.;
                         reel_sample=menu->replay_sample_at((std::max)(menu->replay_first_time(),*reel_end-length+(std::min)(length,story_nis->time)));}
                     const assets::trick_guide::Avatars nis_avatars{reel_sample?std::array<float,3>{reel_sample->hips.x,reel_sample->hips.y,reel_sample->hips.z}
                         :std::array<float,3>{std::bit_cast<float>(nis_body[4]),std::bit_cast<float>(nis_body[5])+0.921f,std::bit_cast<float>(nis_body[6])}};
-                    auto shot=assets::trick_guide::evaluate(track,track.length>0.?(std::min)(1.,story_nis->time/track.length):0.,nis_avatars);
-                    if(story_nis->scene_frame&&!track.camera.intervals.empty()&&track.camera.intervals.front().selectors.eye_space==3){
-                        // a take keyed in the scene frame (ICE SPACE 3; ICESceneBridge::GetOrientation / GetPosition): into the world
-                        const auto& m=*story_nis->scene_frame;
-                        const auto carry=[&](std::array<float,3>& p){p={m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12],m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13],m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]};};
-                        carry(shot.eye);if(!story_nis->look_at_player)carry(shot.look);}
+                    // a take keyed in the scene frame (ICE SPACE 3; ICESceneBridge::GetOrientation / GetPosition) is carried into the world by it
+                    auto shot=assets::trick_guide::evaluate(track,track.length>0.?(std::min)(1.,story_nis->time/track.length):0.,nis_avatars,story_nis->scene_frame?&*story_nis->scene_frame:nullptr);
                     if(story_nis->look_at_player)shot.look=nis_avatars.player; // a photo scene looks at the skater (take LOOK space 0; INFERRED)
                     float picker_lens=1.f;
                     if(menu&&menu->photo_index()){ // ==== career story ==== the picker's camera rotate / zoom (HOST, see the picker's input)

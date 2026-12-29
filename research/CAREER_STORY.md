@@ -830,12 +830,15 @@ contest-opponents-report.md, team-contests-report.md, challenge-speech-report.md
   that is not shown, and the cast member of the same model (Atiba, the ambassador) then drew at opacity 0 while still
   casting a shadow. The scene's cast now writes opacity 1 after the living-world pass. Not culling (same picture with
   `--no-frustum-cull` and `--no-anti-frustums`). Seen: Burnette and Atiba in `--play-movie nis:04_Meet_Photographers`.
-* **"ending playback ... shows the current game".** A highlight reel's scenes (HIGHLIGHT type 4, PHOTO type 6) now show
-  the recorded run: the skater's joints and the board come from the Replay Editor's recording (`ReplayRecorder`, 5400
-  frames), the camera's player avatar is the recorded hips, and nothing is recorded while a reel scene plays. INFERRED
-  alignment: the scene's last instant is the recording's last frame when the reel began (TU3 plays the pinned highlight
-  frames `HighlightStart .. ChallengeReplay.GetLastFrameNumberWritten`; the pins are not carried to the host). Checked
-  only for not breaking the photo ending (a hidden run's player never moves, so the picture is the same).
+* **"ending playback ... shows the current game".** A replay scene shows the recorded run: the skater's joints and the board come
+  from the Replay Editor's recording (`ReplayRecorder`, 5400 frames), the camera's player avatar is the recorded hips, and
+  nothing is recorded while a reel scene plays. RECOVERED: byte +6 of the scene's directory row says it is one (0x8282A9F4): the
+  highlights (type 4), the photos (type 6), the films' `Replay_Film_Generic_*` / `film_generic` (type 23) and `Replay_Generic_*`.
+  RECOVERED: a film pins one highlight per objective (`HighlightReel.AddHighlightUsingDefinition` 0x82BCCEB0): from the frame the
+  sequence began less a lead-in to the frame that met the objective plus a lead-out (0.5 s each), and its scene lasts as long as
+  that, at least 1.5 s (0x8282AB3C..0x8282AC08); each scene stands at its own definition's LocationOverride and its camera looks at the skater
+  (take LOOK space 2, in the world: not carried by the scene's frame). The port cuts the highlights out of the recording
+  (`HighlightClips`). INFERRED alignment, still, for the photos: the scene's last instant is the recording's last frame when the reel began.
 * **"Reda is sliding while off his board" (Shingo's Turn).** RECOVERED from the route: `ftl_univ_03`'s only off-board
   nodes are the last 1.9 s (path serial 11, nodes 25 to 40), starting 0.35 s after a landing. The graph was still in
   `BLEND_LAND / Straight`, which has no off-board exit, so he held the landing frame while the root went on, then stood

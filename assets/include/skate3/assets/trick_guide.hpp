@@ -93,7 +93,9 @@ struct CameraPose {
     float fov_y_radians() const;         // 2 atan(15.960001 / lens) (ICELITEUserChannelLens 0x82684C68; I: ICE the same)
 };
 // ICECameraMover::UpdateTransformationMatrix / TransformToWorld (0x828F36B0) at take parameter `param` (0..1).
-CameraPose evaluate(const CameraTrack&, double param, const Avatars&);
+// `scene` (column-major): the frame of a scene placed in the world. What the take keys in the scene frame (SPACE 3), the eye, the look or
+// both, is carried by it; what it keys about an avatar or in the world is there already.
+CameraPose evaluate(const CameraTrack& track, double param, const Avatars& avatars, const std::array<float, 16>* scene = nullptr);
 // ICEUserChannelTint::UpdateFrameEnd 0x8267A840: an ICE tint (X, Y, Z) as RGB, ICE::XYZ2HSV 0x828ED5C0 (hue = ICE::ATan(Y, X) as a
 // 16-bit turn / 65536, saturation = min(sqrt(X^2 + Y^2), 1), value = Z) then ICELITE::HSV2RGB 0x82C872B8 (the six-sector conversion).
 std::array<float, 3> ice_tint_rgb(float x, float y, float z);

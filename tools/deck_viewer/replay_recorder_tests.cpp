@@ -149,6 +149,36 @@ int main() {
         }
     }
 
+    // ==== career story ==== a challenge's highlights: each keeps its own part of the recording, whatever is recorded after it.
+    {
+        using skate3::viewer::host::HighlightClips;
+        ReplayRecorder run;
+        HighlightClips clips;
+        const auto ride = [&](int from, int to) { // hips.x = the second it was recorded at
+            for (int t = from; t < to; ++t) {
+                run.capture(t * step, t == 0, snapshot, joints, camera, {static_cast<float>(t * step), 0.f, 0.f});
+                clips.update(run);
+            }
+        };
+        ride(0, 601); // 10 s: a sequence begun at 7 s has just met an objective
+        clips.pin(1, run.first() + run.seconds(), 3.5, 0.5);
+        check(!clips.find(1), "a highlight waits for its last frame");
+        ride(601, 660);
+        const auto one = clips.find(1);
+        check(one && std::fabs(one->first() - 6.5) < 1.01 * step && std::fabs(one->seconds() - 4.0) < 2.01 * step, "it runs from the lead-in to the lead-out");
+        check(one && std::fabs(one->sample(one->first() + 2.0).hips.x - 8.5f) < 2e-2f, "2 s in: what the skater did then");
+        ride(660, 660 + static_cast<int>(ReplayRecorder::kFrames)); // 90 s more: the recording no longer holds it
+        clips.pin(2, run.first() + run.seconds(), 0.5, 0.5);
+        check(run.first() > 10.5 && clips.find(1) == one && std::fabs(one->sample(one->first()).hips.x - 6.5f) < 2e-2f, "it outlives the recording's 90 s");
+        clips.update(run, true);
+        const auto two = clips.find(2);
+        check(two && two->first() > one->first() + 80.0 && std::fabs(two->seconds() - 0.5) < 2.01 * step, "another objective has its own; taken early, it ends with the recording");
+        check(two && HighlightClips::length(*two) == HighlightClips::kShortest && HighlightClips::length(*one) == one->seconds(), "a scene lasts as long as its highlight, at least 1.5 s");
+        check(!clips.find(3), "no highlight, no clip");
+        clips.clear();
+        check(!clips.find(1) && one->size() > 200, "clear() forgets them; a scene keeps the one it plays");
+    }
+
     if (failures) { std::printf("replay_recorder_tests: %d failure(s)\n", failures); return EXIT_FAILURE; }
     std::printf("replay_recorder_tests: all passed\n");
     return EXIT_SUCCESS;
