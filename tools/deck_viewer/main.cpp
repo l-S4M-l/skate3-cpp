@@ -13564,16 +13564,14 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // ==== missions ==== accepting a challenge places the player at its retail-authored start locator.
                     // Prefer the mission-local start over the signup transform. The host deck spawn lift is +1 m.
                     // ==== career chain ==== objectives_shared countdown: AI.RepositionAI(LocalPlayerID, StartLocation, ..., SpawnOffboard) is a
-                    // real teleport. Off the board (or a SpawnOffboard challenge) the host drop below moved only the deck and left the off-board
-                    // body behind, which launched the skater (58 m/s) and tripped the retail distance failures: take the Actor::Teleport route.
-                    const bool accept_off_board=rf::state_category(state)==500u;
-                    const auto* accepted=mission_host->active_mission();
+                    // real teleport, on the board unless the challenge says otherwise (active_start_off_board). A player who accepted or restarted
+                    // on foot is put on his board too: the same Actor::Teleport, from any state.
                     // ==== career story ==== (user 2026-11-19: "sometimes in a challenge it spawns me in switch") the leading foot is the
                     // profile's natural stance (RepositionAI / Actor::Teleport with the profile stance, as the map's Location teleport):
                     // natural_checkpoint_stance() (1 regular, 0 goofy). The on-board accept passed foot 1, which is switch for a goofy
                     // skater; the off-board one kept whatever foot he last rode.
                     const auto natural_foot=graph?std::optional<std::uint32_t>(graph->natural_checkpoint_stance()):std::nullopt;
-                    if(const auto start_slot=mission_host->active_spawn_transform();start_slot&&(accept_off_board||(accepted&&accepted->spawn_offboard))&&location_teleport(*start_slot,false,natural_foot)){
+                    if(const auto start_slot=mission_host->active_spawn_transform();start_slot&&mission_host->active_start_off_board()&&location_teleport(*start_slot,false,natural_foot)){
                         std::cout<<"MISSION_SPAWN accepted at retail locator "<<(*start_slot)[12]<<','<<(*start_slot)[13]<<','<<(*start_slot)[14]<<" via Actor::Teleport (off board)"<<std::endl;
                     // ==== career story ==== on the board too (user play 2026-11-15: the start teleport "bugs out sometimes"): the same
                     // Actor::Teleport (Teleporting 702 -> 100) as the session marker and the story's teleports, which leaves whatever

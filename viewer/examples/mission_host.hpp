@@ -600,6 +600,10 @@ public:
         // exported for every challenge from missions.big. The sign-up locator is only a fallback.
         return mission.challenge_start || !mission.signup_district.empty() ? mission.challenge_start : mission.start;
     }
+    // Off the board only when the challenge's own data says so (SpawnOffboard), never because the player accepted or restarted on foot:
+    // RECOVERED: AI.RepositionAI 0x8284A950 reads its 7th argument (false when left out) and TeleportPlayerNow 0x82D550A8 hands
+    // onBoard = !argument to Actor::Teleport; the state the player was in is not looked at. The races never pass it.
+    bool active_start_off_board()const{return runtime_&&runtime_->mission().spawn_offboard;}
     std::optional<std::array<float,16>> active_leader_spawn_transform()const{
         if(!runtime_)return std::nullopt;
         return runtime_->mission().leader_start;

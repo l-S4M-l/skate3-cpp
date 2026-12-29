@@ -448,6 +448,13 @@ if(TARGET skate3_missions)
     # ==== own the spot ==== every spot skated through its own objective (one point short, then the Kill It target), its goal and
     # target on screen; every Spot Battle played to its end by two auto-players
     add_test(NAME challenge_bridge_own_the_spots COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --all --only ots_ WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # the player starts on his board, on every attempt, whatever he was doing before; only a challenge that authors SpawnOffboard starts on foot
+    foreach(start race_univ_01:board film_indu_02:board photo_univ_01:board film_univ_09:foot photo_indu_01:foot)
+      string(REPLACE ":" ";" start "${start}")
+      list(GET start 0 _start_id)
+      list(GET start 1 _start_side)
+      add_test(NAME challenge_bridge_start_${_start_id} COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ${_start_id} --frames 900 --restart 500 --expect-start ${_start_side} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    endforeach()
     # ==== contests ==== whole contests won and lost by what the player lands (no forced objective); the contestants score their own lines
     foreach(contest street_univ_01 vert_univ_01)
       add_test(NAME challenge_bridge_${contest}_won COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ${contest} --contest 60000 --frames 80000 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

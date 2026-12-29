@@ -24,6 +24,8 @@
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
+//        [--expect-start board|foot]          the player starts so in every attempt (one more per --restart): the graph's own AI.RepositionAI
+//                                             and the mission host, which places him, agree; else exit 1
 //
 //   skate3_challenge_bridge_check <game data folder> --all [--frames N] [--no-dlc] [--tsv] [--only PART]   (ids that hold PART)
 //
@@ -101,7 +103,7 @@ int main(int argc, char** argv) try {
     if (argc < 3) {
         std::cerr << "usage: skate3_challenge_bridge_check <game data folder> <challenge id> [--frames N] [--trace] [--force FRAME[:GROUP]] "
                      "[--choice FRAME:continue|retry|quit] [--leader-arrive FRAME] [--wipeout FRAME] [--quit FRAME] [--restart FRAME] [--expect owned|killed|abandoned|running] "
-                     "[--goofy] [--expect-ai ID:NAME[|NAME...]]\n";
+                     "[--goofy] [--expect-start board|foot] [--expect-ai ID:NAME[|NAME...]]\n";
         return 2;
     }
     const std::filesystem::path data = argv[1];
@@ -123,6 +125,7 @@ int main(int argc, char** argv) try {
     std::string expect;
     std::optional<float> contest_score;
     bool goofy = false;                      // ==== mission characters ==== the local skater's natural stance
+    std::string expected_start;              // --expect-start
     std::map<int, std::string> expected_ai;  // AI id -> the ai_characters names he may have, '|' between
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -142,6 +145,7 @@ int main(int argc, char** argv) try {
         else if (arg == "--expect") expect = next();
         else if (arg == "--contest") contest_score = static_cast<float>(std::atof(next().c_str()));
         else if (arg == "--goofy") goofy = true;
+        else if (arg == "--expect-start") expected_start = next();
         else if (arg == "--expect-ai") {
             const auto spec = next();
             if (const auto colon = spec.find(':'); colon != std::string::npos) expected_ai[std::atoi(spec.c_str())] = spec.substr(colon + 1);
@@ -378,6 +382,7 @@ int main(int argc, char** argv) try {
         std::cerr << "CHALLENGE_BRIDGE the sign-up did not accept: " << id << std::endl;
         return 1;
     }
+    int starts_seen = 0, start_failures = 0; // --expect-start
     missions::Point at{};
     if (mission->start) at = {(*mission->start)[12], (*mission->start)[13], (*mission->start)[14]};
     viewer::host::GameplayTelemetry telemetry;
@@ -497,6 +502,13 @@ int main(int argc, char** argv) try {
                               : it->second == "quit" ? viewer::host::ChallengeBridge::Choice::quit : viewer::host::ChallengeBridge::Choice::continue_);
         host.step(at, static_cast<std::uint64_t>(frame), &telemetry);
         bridge.advance(1.f / 60.f);
+        if (bridge.player_starts() != starts_seen) {
+            starts_seen = bridge.player_starts();
+            const auto side = [](bool off) { return std::string(off ? "foot" : "board"); };
+            const auto script = side(bridge.player_start_off_board()), game = side(host.active_start_off_board());
+            std::cout << "CHALLENGE_BRIDGE [" << frame << "] the player starts: " << script << " (the graph), " << game << " (the game)\n";
+            if (!expected_start.empty() && (script != expected_start || game != expected_start)) ++start_failures;
+        }
         for (int skater = 1; skater < 7 && bridge.running(); ++skater)
             if (bridge.spawned(skater) && !ai.contains(skater)) {
                 ai[skater] = bridge.ai_character(skater).value_or("");
@@ -524,6 +536,10 @@ int main(int argc, char** argv) try {
               << " presented wins=" << host.presented_wins() << " end dialogs=" << dialogs << " central messages=" << centrals << " missing natives=" << bridge.runtime().missing_natives().size() << '\n';
     for (const auto& name : bridge.runtime().missing_natives()) std::cout << "CHALLENGE_BRIDGE missing native " << name << '\n';
     std::set<std::string> seen;
+    if (!expected_start.empty() && (start_failures || bridge.player_starts() < 1 + static_cast<int>(restarts.size()))) {
+        std::cout << "CHALLENGE_BRIDGE FAILED: " << bridge.player_starts() << " start(s) of the player, " << start_failures << " of them not " << (expected_start == "foot" ? "on foot" : "on the board") << '\n';
+        return 1;
+    }
     for (const auto& [skater, names] : expected_ai) {
         const auto who = ai.contains(skater) ? ai[skater] : std::string("nobody");
         if (("|" + names + "|").find("|" + who + "|") == std::string::npos || !seen.insert(who).second) {

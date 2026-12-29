@@ -189,6 +189,8 @@ public:
     bool take_marker_set() { return std::exchange(marker_set_request_, false); }
     // AI.RepositionAI(local player, ..., repositionMarker = true): the marker goes to the challenge start once the player stands there.
     bool take_marker_spawn() { return std::exchange(marker_spawn_request_, false); }
+    int player_starts() const { return player_starts_; } // how many times the graph has placed the player (AI.RepositionAI) ...
+    bool player_start_off_board() const { return player_start_off_board_; } // ... and whether off his board, the last time
     bool take_marker_clear() { return std::exchange(marker_clear_request_, false); }
     bool component_visible(int component) const { // HUD2.Show (HUD2.eHUDComponent)
         const auto it = components_.find(component);
@@ -404,6 +406,8 @@ public:
             // start location after the move when it is 1 (objectives_shared make_objectives passes true): the challenge start becomes
             // the session marker, forced (PlayerUI::ReceiveSetSessionMarkerMsg 0x82899E08: force 1, on board 1).
             if (boolean(r, 3)) { marker_spawn_request_ = true; std::cout << "CHALLENGE_HOST the challenge start becomes the session marker (AI.RepositionAI repositionMarker)" << std::endl; }
+            player_start_off_board_ = boolean(r, 6);
+            ++player_starts_;
             // The accept (or a host restart) already placed the player and the leader for this attempt.
             if (std::exchange(placed_, false)) return;
             host_.graph_reposition();
@@ -1053,6 +1057,8 @@ private:
     std::array<std::string, 2> team_names_;                   // Teams.SetName, without the '#'
     bool marker_set_blocked_ = false, marker_use_blocked_ = false, marker_set_request_ = false, marker_clear_request_ = false; // SessionMarker.*
     bool marker_spawn_request_ = false; // AI.RepositionAI's repositionMarker
+    bool player_start_off_board_ = false; // AI.RepositionAI's 7th argument for the player, the last time the graph placed him
+    int player_starts_ = 0;               // ... and how many times it did
     std::map<const void*, bool> indicator_groups_;            // VisualIndicators groups the graph added an indicator to
     std::vector<MusicTrigger> music_triggers_;                // ChallengeMusic.PlayMusic
     std::map<std::uint64_t, TriggerIndicator> trigger_indicators_; // AddTriggerIndicator, by volume id
