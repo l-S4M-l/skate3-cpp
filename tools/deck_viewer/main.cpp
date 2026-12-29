@@ -9939,6 +9939,10 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     // Their positions go to the bridge every tick (trigger volumes: the splits and the finish; the estimated time to finish).
                     // HOST: which path TU3 gives which racer is not recovered (the chains in length order, round robin); the riders are
                     // the living world's ambient cast (they need AI skaters loaded: --living-world).
+                    const lw::GroundLine rider_ground=[&viewer](const std::array<float,3>& from,float depth)->std::optional<lw::GroundHit>{
+                        if(const auto hit=viewer.collision().debug_raycast({from[0],from[1],from[2]},{0.f,-1.f,0.f},depth))
+                            return lw::GroundHit{{hit->point.x,hit->point.y,hit->point.z},{hit->normal.x,hit->normal.y,hit->normal.z}};
+                        return std::nullopt;};
                     for(const int landed:lw_system->take_rider_landings())if(challenge_bridge&&challenge_bridge->running())challenge_bridge->rider_landed(landed); // ==== career story ==== the score model lands with the rider
                     if(challenge_bridge&&challenge_bridge->running()&&active&&!follow){
                         if(rider_accepts!=mission_host->accepts()){rider_accepts=mission_host->accepts();
@@ -9962,7 +9966,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     std::size_t roster=static_cast<std::size_t>(*mate);
                                     if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
                                     if(roster<teammate_models.size())own_model=teammate_models[roster];}
-                                if(!lw_system->start_rider(id,std::move(route),slot,own_model)){rider_failed.insert(id);
+                                if(!lw_system->start_rider(id,std::move(route),slot,own_model,rider_ground)){rider_failed.insert(id);
                                     std::cout<<"CHALLENGE_RIDER "<<id<<": no free AI skater to ride (the living world's AI skaters are not loaded)"<<std::endl;}
                             }
                             // ==== career story ==== AI.RepositionAI(id, location, position): the rider at that slot of the challenge's
@@ -10013,7 +10017,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                     std::size_t roster=static_cast<std::size_t>(*mate);
                                     if(team_choice_id==active->id&&roster<team_choice.size()&&team_choice[roster]>=0)roster=static_cast<std::size_t>(team_choice[roster]);
                                     if(roster<teammate_models.size())own_model=teammate_models[roster];}
-                                    lw_system->start_rider(id,std::move(route),spot,own_model);
+                                    lw_system->start_rider(id,std::move(route),spot,own_model,rider_ground);
                                     std::cout<<"CHALLENGE_RIDER "<<id<<" placed at "<<place->second.locator<<" slot "<<place->second.position<<" ("<<spot[12]<<','<<spot[13]<<','<<spot[14]
                                              <<"), chain "<<best<<" begins "<<std::sqrt(best_d)<<" m away"<<std::endl;
                                 }else std::cout<<"CHALLENGE_RIDER "<<id<<": locator "<<place->second.locator<<" is not in the challenge's group"<<std::endl;

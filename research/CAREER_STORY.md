@@ -1224,6 +1224,9 @@ than the graph poses' (measured: 175 degrees apart).
 - The port: the ambient spawn's 1 s fade-in left him a ghost through the countdown: a challenge's skater now starts
   at full opacity. His start slot floats 0.13 m over the ground (the locator's height): he now stands at the line's
   deck height. Seen in a hidden run: visible and standing from the first frame.
+  A challenge's opponents (`start_rider`) stand on the ground under their slot (`rider_stand.hpp`): the slots lie from on the
+  ground (race_univ_01: the wheels were 9 cm under it) to 1.9 m over it (race_dwtn_02), so the line's own height over its ground
+  is what counts, not its height. Measured on the 379 opponent slots of the three districts, 27 of them on a slope.
 - NOT fixed: after a RESTART the player's camera frames the player left of centre and the player's own body hides
   Reda for the countdown (he is there: the leader camera shows him). Retail frames the player right of centre. That
   is the player camera's framing after a teleport, not the leader.

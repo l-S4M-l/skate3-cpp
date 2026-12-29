@@ -41,6 +41,7 @@
 #include "npc_intents.hpp"
 #include "presentation_helpers.hpp"
 #include "skate3/assets/cheat_codes.hpp" // ==== cheat codes ==== zombie mode
+#include "rider_stand.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -447,8 +448,8 @@ public:
             }
             { // ==== career story ==== the locator floats over the ground (Shingo's Turn: 0.13 m over the line's deck height, events=1
               // "off the ground"); retail's AI is a physical skater and stands on the ground through the countdown: the line's height
-                const float deck_height = sample_path(*a->line, 0.f).position[1];
-                if (std::fabs(deck_height - a->actor.world[13]) < 0.5f) { a->actor.world[13] = deck_height; a->join_p[1] = deck_height; }
+                stand_at_line_height(a->actor.world, *a->line);
+                a->join_p[1] = a->actor.world[13];
             }
             const auto& m = *authored_spawn;
             const auto s0 = sample_path(*a->line, 0.f);
@@ -578,8 +579,9 @@ public:
     // rider stands. False when no ambient slot is free, without a skater bank or with an empty route.
     // `model`: the competitor's own character (loaded with the scene as a spare slot, the constructor's other_leaders); the
     // rider takes that slot when it is there and free, else an ambient one as before.
+    // `ground`: the world under the start slot; he stands on it (rider_stand.hpp) until he leaves for his line.
     bool start_rider(int rider, std::vector<const AiPath*> route, std::optional<std::array<float, 16>> authored_spawn = std::nullopt,
-                     const std::filesystem::path& model = {}) {
+                     const std::filesystem::path& model = {}, const GroundLine& ground = {}) {
         if (rider <= 0 || !skater_bank_ || route.empty()) return false;
         AiSlot* a = rider_slot(rider);
         if (!a && !model.empty())
@@ -597,14 +599,17 @@ public:
         place_leader(*a, 0);
         if (authored_spawn) { // the start slot of the challenge locator, eased onto the line like the leader
             a->actor.world = *authored_spawn;
-            a->join_p = {(*authored_spawn)[12], (*authored_spawn)[13], (*authored_spawn)[14]};
-            a->join_q = helpers::rotation_of(*authored_spawn);
+            if (a->line) a->join_height = stand_on_ground(a->actor.world, *a->line, ground);
+            a->join_ground = ground;
+            a->join_p = {a->actor.world[12], a->actor.world[13], a->actor.world[14]};
+            a->join_q = helpers::rotation_of(a->actor.world);
             a->join_time = 0.f;
             // the path's head can lie well away from the start slot (street_univ_01: about 30 m): he rides over at about 7 m/s
             if (a->line) {
                 const auto head = sample_path(*a->line, 0.f).position;
                 const float dx = head[0] - (*authored_spawn)[12], dy = head[1] - (*authored_spawn)[13], dz = head[2] - (*authored_spawn)[14];
                 a->join_seconds = (std::max)(policy_.ai_join_blend, std::sqrt(dx * dx + dy * dy + dz * dz) / 7.f);
+                if (a->join_height && !ground_leads_to_line(a->join_p, *a->line, a->join_seconds, *a->join_height, ground)) a->join_height.reset();
             }
         }
         a->pinned = true; // a spawned rider waits for AI.StartPath
@@ -1712,6 +1717,8 @@ private:
         float join_time = -1.f;      // < 0: not blending
         float join_seconds = 0.f;    // ==== career story ==== this join's own length (0: policy ai_join_blend): a rider far from his path's head rides over to it
         bool join_smooth = false;    // ==== career story ==== the join eases in and out (smoothstep): the leader's start from his slot, at rest at both ends
+        std::optional<float> join_height; // ==== career story ==== a challenge rider leaving his start slot: his height over the ground (rider_stand.hpp)
+        GroundLine join_ground;           // ... and that ground
         std::vector<std::size_t> truck_slots; // the board actor's joints under Truck_Front / Truck_Back (mcfly draws them at zero scale)
         mutable SnapTrack snap;      // diagnostics snaps=1
         std::array<float, 3> tele_prev{}; // telemetry only: the previous update's position
@@ -4061,7 +4068,7 @@ private:
         a.foot_flip = diag_.leader_goofy;
         a.skel_valid = false;
         a.deck_turn = false;
-        a.join_time = -1.f; a.join_smooth = false; a.join_seconds = 0.f;
+        a.join_time = -1.f; a.join_smooth = false; a.join_seconds = 0.f; a.join_height.reset();
         if (!a.active) a.fade = 0.f; // a new Actor (SkaterManager::SpawnAi 82598600)
         // ==== career story ==== (user play 2026-11-16, Shingo's Turn against retail: "the start is really buggy ... in retail he
         // just starts like on his board") a challenge's skater is THERE when the challenge starts: retail shows him standing on
@@ -4306,13 +4313,14 @@ private:
             auto p = sample.position;
             if (a.join_time >= 0.f) { // easing from the previous line's last pose
                 float w = std::clamp(a.join_time / (a.join_seconds > 0.f ? a.join_seconds : policy_.ai_join_blend), 0.f, 1.f);
-                if (w >= 1.f) { a.join_time = -1.f; a.join_seconds = 0.f; a.join_smooth = false; }
+                if (w >= 1.f) { a.join_time = -1.f; a.join_seconds = 0.f; a.join_smooth = false; a.join_height.reset(); }
                 if (a.join_smooth) w = w * w * (3.f - 2.f * w);
                 const float sign = a.join_q[0] * q[0] + a.join_q[1] * q[1] + a.join_q[2] * q[2] + a.join_q[3] * q[3] < 0.f ? -1.f : 1.f;
                 float len = 0.f;
                 for (unsigned c = 0; c < 4; ++c) { q[c] = a.join_q[c] + (sign * q[c] - a.join_q[c]) * w; len += q[c] * q[c]; }
                 for (auto& v : q) v /= std::sqrt(std::max(len, 1e-12f));
                 for (unsigned c = 0; c < 3; ++c) p[c] = a.join_p[c] + (p[c] - a.join_p[c]) * w;
+                if (a.join_height && a.join_time >= 0.f && !(sample.flags & (4 | 8))) p[1] = height_over_edge(p, *a.join_height, a.join_ground);
             }
             // The graph's skeleton root. Riding, the effective root follows the effective deck; effective deck = deck turned 180 degrees while board_flipped
             // (GetEffectiveTransform 82C01BF8) and effective root = skeleton root turned 180 degrees while mirrored (GetEffectiveRoot 82BE3650). With
