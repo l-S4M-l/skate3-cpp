@@ -253,6 +253,49 @@ int main(int argc, char** argv) {
         ride(rider, lines, 1.6f);
         check(!rider.down() && rider.on() && rider.position()[2] > -0.5f && rider.position()[2] < 1.f, "and gets up where it would have joined it");
     }
+    { // its recorder fell and lay there until they were put back 8 m to the side: it rides on upright, and over to that place
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 10.f)};
+        auto& line = paths.paths[0];
+        const float half = std::sqrt(0.5f);
+        const std::array<float, 4> lying{0.f, 0.f, half, half}, over{1.f, 0.f, 0.f, 0.f}; // on its side; upside down
+        for (std::size_t k = 30; k < 40; ++k) { line.nodes[k].skater = lying; line.nodes[k].board = over; }
+        for (std::size_t k = 40; k < line.nodes.size(); ++k) line.nodes[k].position[0] = 8.f;
+        line.nodes[40].velocity = {8.f, 0.f, 0.1f};
+        for (std::size_t k = 60; k < 64; ++k) line.nodes[k].skater = over; // ... in a handplant
+        line.nodes[60].event = 1; line.nodes[60].trick_class = 6;
+        line.nodes[63].event = 2;
+        stand_up(line);
+        bool up = true;
+        for (std::size_t k = 30; k < 40; ++k)
+            for (const auto& q : {line.nodes[k].skater, line.nodes[k].board}) { const auto m = living_world::pose_matrix(q, {}); up &= m[10] > 0.99f && (k < 32 || m[5] > 0.99f); }
+        check(up, "it stands on its wheels, facing as before");
+        check(line.nodes[29].skater == line.nodes[0].skater && line.nodes[61].skater == over, "nothing else is changed, a handplant neither");
+        const auto put = std::count_if(line.nodes.begin(), line.nodes.end(), [](const AiPathNode& n) { return (n.flags & kPutBack) != 0; });
+        check(put == 1 && (line.nodes[40].flags & kPutBack) && length(line.nodes[40].velocity) * 60.f < 7.f, "the place is marked, without the jump in its speed");
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({}));
+        const auto out = ride(rider, lines, 9.f);
+        check(out.longest_step < 1.5f && rider.position()[0] > 7.5f && rider.on() && rider.on()->node > 40, "no jump on its way there");
+        const HeightUnder ledge = [](float, float, float z, float) { return z < 23.6f ? std::optional(0.f) : std::nullopt; };
+        rider.place(spot({}));
+        for (int k = 0, held = 0; k < 600; ++k) {
+            Rider::Tick tick;
+            tick.dt = 1.f / 60.f; tick.started = true; tick.ground = &ledge;
+            held += held || (rider.on() && rider.on()->node >= 38); // the recording breaks off at the next one, and the ground ends there
+            tick.pinned = held && held < 60;
+            rider.advance(lines, tick, [](std::size_t) {});
+            if (held == 59) check(!rider.on() && rider.speed() == 0.f && rider.position()[2] < 23.6f, "held right there it stops");
+        }
+        check(rider.on().has_value(), "and it rides again when it is let go");
+        for (std::size_t k = 40; k < line.nodes.size(); ++k) line.nodes[k].velocity = {};
+        paths.paths.push_back(straight({0.f, 0.f, 26.f}, ahead, 6.f, 10.f));
+        const auto both = on(paths);
+        rider.place(spot({}));
+        ride(rider, both, 9.f);
+        check(rider.on() && rider.on()->line == 1 && rider.position()[0] < 1.f, "on to the next line where the recorder never got going again");
+    }
     { // the jump it is in
         auto line = straight({}, ahead, 6.f, 3.f);
         for (std::size_t k = 10; k < 16; ++k) { line.nodes[k].flags = kAir; line.nodes[k].position[1] = k < 13 ? 0.2f * static_cast<float>(k - 9) : 0.15f * static_cast<float>(16 - k); }

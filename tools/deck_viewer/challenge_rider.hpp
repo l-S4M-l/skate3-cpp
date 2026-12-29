@@ -10,7 +10,8 @@
 // HOST: here its place is computed. It goes over on a curve of its own, takes up the recording's speed at a skater's acceleration, and
 // what is left of a gap to the line fades as it rides on. It keeps the side of the lane it started on, passes who is in its way on the free
 // side of the lane, and slows down where there is none.
-// When it bails (contest_ai.hpp says when) it steps off and runs its speed out; the original's tumbles.
+// When it bails (contest_ai.hpp says when) it steps off and runs its speed out; the original's tumbles. Where the person who recorded a line
+// fell, it does not: stand_up.
 #pragma once
 #include "living_world.hpp"
 #include "living_world_nav.hpp"
@@ -22,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace skate3::viewer::challenge_rider {
@@ -37,7 +39,7 @@ using npc_feet::mul;
 using npc_feet::sub;
 using npc_feet::unit;
 
-enum : std::uint8_t { kAir = 4, kOffBoard = 8 }; // AiPathNode::flags
+enum : std::uint8_t { kAir = 4, kOffBoard = 8, kPutBack = 32 }; // AiPathNode::flags; the last is stand_up's own
 
 // The height of the first surface under (x, y, z), at most `depth` metres down.
 using HeightUnder = std::function<std::optional<float>(float x, float y, float z, float depth)>;
@@ -187,18 +189,62 @@ inline std::size_t safe_node(const AiPath& line, std::size_t from) {
 }
 
 // Upright, facing along the ground.
-inline std::array<float, 4> facing(const V3& z) {
-    const V3 x = unit(npc_feet::cross({0.f, 1.f, 0.f}, z)), y = npc_feet::cross(z, x);
+inline std::array<float, 4> facing(const V3& z, const V3& up = {0.f, 1.f, 0.f}) {
+    const V3 x = unit(npc_feet::cross(up, z)), y = npc_feet::cross(z, x);
     return helpers::rotation_of({x[0], x[1], x[2], 0.f, y[0], y[1], y[2], 0.f, z[0], z[1], z[2], 0.f, 0.f, 0.f, 0.f, 1.f});
 }
 
-// The way over to a line that begins ahead or out of reach, as a line of its own: from `from` on, through `corners`, to `start` beside the
-// line's first node, into its direction; no nodes when the ground does not lead there. On the board as fast as the bends allow (5 m/s2 sideways), 4 m/s2 of pushing and braking, at most
+// Some of the people who recorded the lines fell: from there on a line has them lying beside a board that rolls over, until it ends or they were
+// put back somewhere, metres away within a frame. The original's skater does not copy that. It is a physical one that is only pulled along the board's
+// way (8246DE38), so it stays upright, and more than a metre off the line it steers over to where that goes on (8246DB50, 8246BAA8). HOST: a Rider
+// is where the recording is, so the recording is mended: there the skater stands and the board is on its wheels, both facing as before, and
+// kPutBack marks the node where they were put back. The nodes' trick classes have to be known (a handplant is upside down, too).
+inline void stand_up(AiPath& line) {
+    auto& n = line.nodes;
+    const auto axis = [](const std::array<float, 4>& q, unsigned k) { const auto m = living_world::pose_matrix(q, {0.f, 0.f, 0.f}); return V3{m[4 * k], m[4 * k + 1], m[4 * k + 2]}; };
+    const auto flat = [](const V3& v) { return V3{v[0], 0.f, v[2]}; };
+    const auto speed = [&](std::size_t k) { return 60.f * length(n[k].velocity); };
+    for (std::size_t k = 1; k + 1 < n.size(); ++k) { // farther away than it rides in that time; the velocity of the node before or of this one has the jump in it
+        const float fast = (std::max)(speed(k - 1), speed(k)), around = (std::max)(k > 1 ? speed(k - 2) : 0.f, speed(k + 1));
+        if (fast < 25.f || fast < 3.f * around || length(flat(sub(n[k].position, n[k - 1].position))) < 0.6f + around * static_cast<float>(n[k].frames) / 60.f) continue;
+        n[k].flags |= kPutBack;
+        n[k].velocity = n[k + 1].velocity;
+        if (k > 1) n[k - 1].velocity = n[k - 2].velocity;
+    }
+    const auto on_board = [&](std::size_t k) { return !(n[k].flags & (kAir | kOffBoard)); };
+    const auto level = [&](std::size_t k) { return dot(axis(n[k].skater, 1), axis(n[k].board, 1)); }; // 1: it stands straight on its board
+    bool plant = false;
+    float planted = 0.f;
+    for (std::size_t k = 0; k < n.size(); ++k) {
+        if (n[k].event == 1) plant = n[k].trick_class == 6;
+        else if (n[k].event == 2) plant = false;
+        if (plant) planted = line.time[k] + 0.6f;
+        if (line.time[k] < planted || !on_board(k) || level(k) >= 0.5f || axis(n[k].skater, 1)[1] >= 0.5f) continue;
+        std::size_t from = k, to = k, rode = k; // the whole of the fall, and the last node before it that it rode at
+        while (from > 0 && !(n[from].flags & kPutBack) && on_board(from - 1) && level(from - 1) < 0.9f) --from;
+        while (to + 1 < n.size() && !(n[to + 1].flags & kPutBack) && on_board(to + 1) && level(to + 1) < 0.9f) ++to;
+        while (rode > 0 && (!on_board(rode) || level(rode) < 0.9f)) --rode;
+        V3 way = flat(heading(n[rode]));
+        way = length(way) > 0.05f ? unit(way) : V3{0.f, 0.f, 1.f};
+        const float skater = dot(axis(n[rode].skater, 2), way) < 0.f ? -1.f : 1.f, board = dot(axis(n[rode].board, 2), way) < 0.f ? -1.f : 1.f;
+        for (std::size_t i = from; i <= to; ++i) {
+            if (const V3 v = flat(n[i].velocity); length(v) * 60.f > 1.f) way = unit(mul(v, dot(v, way) < 0.f ? -1.f : 1.f)); // (rolling back it does not turn round)
+            const float t = i == 0 || (n[i].flags & kPutBack) ? 1.f : (std::min)(1.f, static_cast<float>(n[i].frames) / 8.f); // it leans no more within 8 frames
+            const auto& last = n[i ? i - 1 : 0].skater;
+            n[i].skater = facing(unit(add(mul(axis(last, 2), 1.f - t), mul(way, t * skater))), unit(add(mul(axis(last, 1), 1.f - t), V3{0.f, t, 0.f})));
+            n[i].board = facing(mul(way, board));
+        }
+        k = to;
+    }
+}
+
+// The way over to a line that begins (`onto`: its nodes) ahead or out of reach, as a line of its own: from `from` on, through `corners`, to `start`
+// beside the first node, into its direction; no nodes when the ground does not lead there. On the board as fast as the bends allow (5 m/s2 sideways), 4 m/s2 of pushing and braking, at most
 // 6 m/s or the line's own speed. On foot 6 m/s (physics_biped at full stick), 12 and 8 m/s2 as in the runs the lines have in them.
-inline AiPath way_over(const V3& from, const V3& forward, float speed, std::vector<V3> corners, const AiPath& line, const V3& start, bool on_foot, const HeightUnder* ground) {
-    const auto moving = std::find_if(line.nodes.begin(), line.nodes.end(), [](const AiPathNode& n) { return length(n.velocity) * 60.f > 0.5f; });
-    const V3 into = heading(moving == line.nodes.end() ? line.nodes.front() : *moving);
-    const float line_speed = (std::max)(1.5f, 60.f * length(line.nodes.front().velocity)), way = length(sub(start, from));
+inline AiPath way_over(const V3& from, const V3& forward, float speed, std::vector<V3> corners, std::span<const AiPathNode> onto, const V3& start, bool on_foot, const HeightUnder* ground) {
+    const auto moving = std::find_if(onto.begin(), onto.end(), [](const AiPathNode& n) { return length(n.velocity) * 60.f > 0.5f; });
+    const V3 into = heading(moving == onto.end() ? onto.front() : *moving);
+    const float line_speed = (std::max)(1.5f, 60.f * length(onto.front().velocity)), way = length(sub(start, from));
     const float top = on_foot ? 6.f : (std::max)(6.f, line_speed), end = (std::min)(top, line_speed), sideways = on_foot ? 12.f : 5.f, push = on_foot ? 8.f : 4.f;
     const float ease = on_foot ? 1.5f : 4.f; // how far the first and the last bend reach
     std::vector<V3> points{from};
@@ -311,7 +357,7 @@ public:
             at.push_back(add(living_world::sample_path(*line_, t).position, off));
             const auto k = living_world::node_at(*line_, t);
             const float recorded = recorded_speed(k);
-            if (fast.back() <= 0.f || recorded <= 0.f || (n[k + 1].flags & kAir)) break;
+            if (fast.back() <= 0.f || recorded <= 0.f || (n[k + 1].flags & (kAir | kPutBack))) break;
             t += fast.back() / recorded / 15.f;
             fast.push_back(heading(n[k])[1] < -0.35f ? fast.back() : (std::max)(0.f, fast.back() - 10.f / 15.f));
         }
@@ -365,7 +411,7 @@ public:
         bool changed = false;
         float left = tick.dt, metres = 0.f;
         for (int guard = 0; left > 0.f && guard < 1000; ++guard) {
-            if (node_ + 1 >= line_->nodes.size()) {
+            if (node_ + 1 >= line_->nodes.size() || (line_->nodes[node_ + 1].flags & kPutBack)) {
                 if (!next(lines, tick)) break;
                 changed = true;
                 passed(node_);
@@ -567,12 +613,14 @@ private:
         pace_ = *pace_ < wanted ? (std::min)(wanted, *pace_ + push * tick.dt) : (std::max)(wanted, *pace_ - brake * tick.dt);
         if (*pace_ == wanted) pace_.reset();
     }
-    // At the end of line(): the next one (AdvanceAndBranch 8246D3C0). False while it has none.
+    // At the end of line(): the next one (AdvanceAndBranch 8246D3C0). Where its recorder was put back: the rest of it, if they got going again there.
+    // False while it has none.
     bool next(const Lines& lines, const Tick& tick) {
         if (down_ > 0.f) { speed_ = 0.f; return false; }
         if (goal_ && line_ == own_.get()) { join(lines, *goal_); return true; } // it has come over
         const bool starts = !goal_ && line_ == own_.get();
-        const auto& end = line_->nodes.back();
+        const auto& end = line_->nodes[node_];
+        const bool rest = goal_ && std::any_of(line_->nodes.begin() + static_cast<std::ptrdiff_t>(node_) + 1, line_->nodes.end(), [](const AiPathNode& n) { return std::hypot(n.velocity[0], n.velocity[2]) * 60.f > 3.f; });
         const V3 forward = heading(end), from = position();
         if (tick.pinned) { // held: straight on while it still rolls
             goal_.reset();
@@ -588,31 +636,31 @@ private:
                 }
                 to = ahead;
             }
-            auto on = to == from ? AiPath{} : way_over(from, forward, speed_, {}, stand, to, false, tick.ground);
+            auto on = to == from ? AiPath{} : way_over(from, forward, speed_, {}, stand.nodes, to, false, tick.ground);
             if (on.nodes.empty()) { speed_ = 0.f; return false; }
             take(std::move(on));
             return true;
         }
-        goal_ = tick.started && lines.recorded ? find_line(lines, end.position, from, forward, tick.others) : std::nullopt;
+        goal_ = !tick.started || !lines.recorded ? std::nullopt : rest ? std::optional(Place{goal_->line, node_ + 1}) : find_line(lines, end.position, from, forward, tick.others);
         if (goal_ && starts && closes(lines)) // one after the other where there is no room for two
             for (const auto& other : tick.others)
                 if (other.on && other.on->line == goal_->line && length(sub(other.at, from)) < 2.5f) { goal_.reset(); break; }
         if (!goal_) { speed_ = 0.f; return false; }
         const auto& line = lines.recorded->paths[goal_->line];
-        const auto& first = line.nodes.front();
+        const auto& first = line.nodes[goal_->node];
         const V3 axis = challenge_rider::across(first);
         const float off = dot(sub(from, first.position), axis), left = 0.02f * static_cast<float>(first.width & 255), right = 0.02f * static_cast<float>(first.width >> 8);
         // (82468DD8) out of reach: 4.5 m from the first node and from both sides of its lane. On foot only when it is slower than 14 m/s.
         const bool away = (std::min)({length(sub(from, first.position)), length(sub(from, add(first.position, mul(axis, left)))), length(sub(from, sub(first.position, mul(axis, right))))}) > 4.5f;
         if (starts) own_side_ = off;
-        const auto open = lane(line, 0);
+        const auto open = lane(line, goal_->node);
         const V3 start = add(first.position, mul(axis, std::clamp(off, -open[1], open[0]))), gap = sub(start, from);
         const float way = length(gap), ahead = dot(gap, forward);
         if (away || (ahead > 0.5f && (speed_ < 1.f || way > 4.5f || way < 1.12f * ahead))) {
             const auto corners = away && lines.corners ? lines.corners(from, start) : std::vector<V3>{};
-            auto over = way_over(from, forward, speed_ / rate_, corners, line, start, !corners.empty() && speed_ < 14.f, tick.ground);
+            auto over = way_over(from, forward, speed_ / rate_, corners, std::span(line.nodes).subspan(goal_->node), start, !corners.empty() && speed_ < 14.f, tick.ground);
             if (over.nodes.empty()) { // (TU3's skater rides against what is in between until it is put onto the line: 8246F818)
-                over.nodes = {line.nodes.front()};
+                over.nodes = {first};
                 over.time = {0.f};
             }
             take(std::move(over));
@@ -649,7 +697,7 @@ private:
             const V3 way = sub(n[k + 1].position, n[k].position), to = sub(from, n[k].position);
             const float t = dot(way, way) > 0.f ? std::clamp(dot(to, way) / dot(way, way), 0.f, 1.f) : 0.f, off = length(sub(to, mul(way, t)));
             if (k == at.node || off < least) { least = off; node_ = k; seconds_ = line.time[k] + t * (line.time[k + 1] - line.time[k]); }
-            if (n[k + 1].event || (n[k + 1].flags & kAir)) break; // (what happens there is not skipped)
+            if (n[k + 1].event || (n[k + 1].flags & (kAir | kPutBack))) break; // (what happens there is not skipped)
         }
         line_ = &line;
         own_.reset();

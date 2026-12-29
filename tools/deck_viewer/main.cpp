@@ -5299,7 +5299,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         }catch(const std::exception& e){std::cout<<"LIVING_WORLD AI lines unavailable: "<<e.what()<<'\n';}
         if(lw_system)try{ // ==== living world ==== bind the population pools (and load the lines for the AI skaters)
             const auto file=lw_system->ai_skater_slots()&&!lw_paths?living_world_file(world.asset().name,".s3aipath",options.game_big_dir,session.retail_executable):std::filesystem::path{};
-            if(!file.empty())lw_paths=lw::AiPaths::load(file);
+            if(!file.empty()){lw_paths=lw::AiPaths::load(file);for(auto& path:lw_paths->paths)viewer::challenge_rider::stand_up(path);}
             // ==== Call Skater / skin ancestry ==== a skater actor's palette roots ride on their presentation-skeleton ancestor, as the
             // player's and the picker's do (most pros store their face joints as roots: the called pros' faces fell off their heads)
             lw_system->skater_skin_parents=[&anim_assets](const std::vector<std::string>& names,const std::vector<std::int32_t>& parents){
@@ -10462,6 +10462,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(rider_lines){ // (with their tricks' scorable class: see the leader's)
                                 if(leader_scorables.empty()&&session.retail_executable)leader_scorables=lw::load_scorables(*session.retail_executable);
                                 lw::apply_scorables(*rider_lines,leader_scorables);
+                                for(auto& path:rider_lines->lines.paths)viewer::challenge_rider::stand_up(path);
                                 lw_system->set_rider_lines(&rider_lines->lines);}}
                         if(const auto& filter=challenge_bridge->ai_filter();rider_lines&&std::exchange(rider_filter,filter.serial)!=filter.serial){
                             auto allowed=filter.every?std::vector<bool>(rider_lines->names.size(),true):rider_lines->allowed(filter.names);

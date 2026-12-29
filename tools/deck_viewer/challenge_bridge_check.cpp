@@ -1756,10 +1756,13 @@ int main(int argc, char** argv) try {
     struct Longest { float now = 0.f, most = 0.f; void add(bool on, float dt) { now = on ? now + dt : 0.f; most = (std::max)(most, now); } };
     struct Ridden { rider::Rider on; Longest stood, inside, off_ground; float metres = 0.f, jump = 0.f, farthest = 0.f; int lines = 0, tricks = 0, walls = 0, put = 0, knocks = 0; bool knocking = false; };
     std::map<int, Ridden> riders;
-    const auto recorded = ride ? viewer::living_world::load_challenge_lines(data / "big", id) : std::nullopt;
+    auto recorded = ride ? viewer::living_world::load_challenge_lines(data / "big", id) : std::nullopt;
     std::mt19937 chance(static_cast<unsigned>(ride));
     rider::Lines shared;
-    if (recorded) shared.recorded = &recorded->lines;
+    if (recorded) {
+        for (auto& path : recorded->lines.paths) rider::stand_up(path);
+        shared.recorded = &recorded->lines;
+    }
     shared.random = [&] { return std::uniform_real_distribution<float>(0.f, 1.f)(chance); };
     int filtered = -1;
     std::optional<CollisionWorld> world;

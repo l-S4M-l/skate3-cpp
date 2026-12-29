@@ -2205,6 +2205,15 @@ player. It is read now wherever a challenge brings opponents. The log line of th
 brakes with a foot, then stands on the board with one foot on the ground (`R_STAND_IDLE2_N_0_CYC`), until the run's first push. Seen in the user's recording of ftl_univ_03 (Reda, before
 the start). The port's opponents and its follow leader stood on the riding pose, both feet on the board. ctest `npc_graph_smoke_pinned`. HOST: an opponent still brakes at a fixed 6 m/s2.
 
+**Where a line's recorder fell (2026-12-29).** 26 of the 1,637 lines, in nine challenges (1up_dwtn_01, 1up_dwtn_05, photo_dwtn_03, race_dwtn_02, race_indu_02, street_dwtn_01, _02, _03,
+vert_dwtn_02), hold a fall of the person who recorded them: from there on both quaternions of a node lie or roll, mostly to the line's end. At ten places in eight of them the recorder was
+then put back somewhere, 1 to 25 m away within a frame; one velocity there has the jump in it (28 to 744 m/s). The data has no mark for either. The original's skater is a physical one that is
+only pulled along the line's board way (`GeneratePhysicsInput` 8246DE38) and leaves it when it is more than a metre off (`BlendToPath` 8246DB50): it rides through upright. The port's rider is where
+the recording is, so it lay on its side and slid (behind the finish of race_indu_02 for over a minute). HOST: `challenge_rider::stand_up` mends the lines as they are loaded: the skater stands, the
+board is on its wheels, both facing as before; at such a place the rider goes over to the rest of the line, or to the next one when the recorder never got going again there. Handplants (trick
+class 6) are upside down by right and stay. Left as recorded: the half metre by which a node drops where the recorder steps off the board in the air (the walker's root is lower than the
+board), and vert_dwtn_02's line 2, whose put-back place cannot be reached by riding: the rider is put there.
+
 ## 56. A new career's first start (2026-12-23, story audit)
 
 Until this a new profile was simply dropped at University's start behind Press Start. The original has a beginning there. RECOVERED: the new-career state's message
