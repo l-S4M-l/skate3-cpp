@@ -57,7 +57,7 @@
 // (I: 82763EE0 DmoGround #1, DmoGround #2, DmoDmo, then 827641A0 SkaterGround, SkaterDmo, SkaterSkater). Each job's TempContactBuffer
 // holds 50 rows (82779D60): when full it flushes (allowMultipleContactWrites 1), reducing that batch to at most 4 rows per coplanar
 // group (82779EB0 / 8277A208 / 827798F8) when the job's deferred-reduction byte is set: DmoGround #1 (the GroundPool: the static world
-// and the fused park) runs with it (82763EE0 r8 = 1), DmoGround #2 (the TerrainPool: every park terrain piece's own mesh) without (r8 =
+// and the fused park) and DmoDmo run with it (82763EE0 r8 = 1), DmoGround #2 (the TerrainPool: every park terrain piece's own mesh) without (r8 =
 // 0). No warm start (the compiled rows' accumulated impulses start at 0), no persistent manifold.
 //
 // The port: every prop with a body is in one pool. While the deck viewer's DeckLab ticks, the pool is its BodyPool (deck_lab.hpp): the
@@ -163,7 +163,7 @@ inline void configure(const rs::DeckProfile& p, const sa::AttribDatabase* db) {
     std::cout << "DMO_PHYSICS simulation: gravity " << fw(settings.simulation[36]) << ',' << fw(settings.simulation[37]) << ',' << fw(settings.simulation[38]) << " ("
               << gravity << "), dt " << fw(settings.simulation[40]) << ", " << settings.iterations << " iterations (82763E00 mode 3), MinEnergy 1e-05, CoolDown 2, freeze after "
               << settings.freeze_frames << " frames (8275DCC8 / 82DC2840); DMO-DMO padding 0.05 + 0.05 + 0.15, skater-DMO {0.5, 0.999, 0.01}, "
-              << settings.skater_dmo_rows << " rows (82764FE8 / 8277DA38 / 8277DBD0); ground #1 reduced, TerrainPool #2 unreduced (82763EE0)\n";
+              << settings.skater_dmo_rows << " rows (82764FE8 / 8277DA38 / 8277DBD0); ground #1 and DMO-DMO reduced, TerrainPool #2 unreduced (82763EE0)\n";
 }
 
 // ---- the body of one DMO model ----
@@ -911,6 +911,13 @@ inline rs::DeckLab::PoolContacts generate(const skate3::CollisionWorld& world, s
         }
     }
     std::sort(dmo_pairs.begin(), dmo_pairs.end());
+    // The job's TempContactBuffer: DmoDmo runs with allowMultipleContactWrites 1 (InitWorld 82765740) and deferred reduction 1
+    // (82763EE0 Run r8 = 1 -> 82DC1A4C job +0x41 -> buffer +0x328D), as DmoGround #1.
+    rs::TempContactBuffer pairs_buffer;
+    pairs_buffer.capacity = std::numeric_limits<std::uint32_t>::max();
+    pairs_buffer.distance_squared_threshold = uw(-1.f);
+    pairs_buffer.allow_flush = 1;
+    pairs_buffer.deferred_reduction = 1;
     for (const auto& [i, j] : dmo_pairs) {
             if (!meet(assembly[i], assembly[j]) || !groups_allow(bodies[i].shape.group, bodies[j].shape.group)) continue; // 8277AE98..AFD4
             const auto& ma = bodies[i].shape.material;
@@ -919,7 +926,7 @@ inline rs::DeckLab::PoolContacts generate(const skate3::CollisionWorld& world, s
                                              fw(ma.dynamic_friction) > fw(mb.dynamic_friction) ? ma.dynamic_friction : mb.dynamic_friction,
                                              fw(mb.restitution) > fw(ma.restitution) ? ma.restitution : mb.restitution};
             bool wrote = false;
-            for (std::size_t a = 0; a < gps[i].size(); ++a)
+            for (std::size_t a = 0; a < gps[i].size(); ++a) {
                 for (std::size_t c = 0; c < gps[j].size(); ++c) {
                     if (!meet(boxes[i][a], boxes[j][c])) continue;
                     rs::PairQueryRecord record;
@@ -928,11 +935,15 @@ inline rs::DeckLab::PoolContacts generate(const skate3::CollisionWorld& world, s
                     for (std::uint32_t k = 0; k < result.native_return; ++k) {
                         rs::VectorWords pa{}, pb{}, normal{};
                         for (std::size_t w = 0; w < 4; ++w) { pa[w] = record.words[12 + 8 * k + w]; pb[w] = record.words[16 + 8 * k + w]; normal[w] = record.words[8 + w]; }
-                        const auto contact = rs::generate_world_contact_candidate(pa, pb, normal, inputs[i], inputs[j], m, 0, q.feature);
+                        const auto slot = pairs_buffer.allocate(sink, q.feature); // 82779D60: a full buffer reduces and flushes
+                        if (!slot) break;
                         wrote = true;
-                        if (valid(contact)) keep(contact);
+                        pairs_buffer.records[*slot] = rs::generate_world_contact_candidate(pa, pb, normal, inputs[i], inputs[j], m, 0, q.feature);
+                        if (!valid(pairs_buffer.records[*slot])) --pairs_buffer.count;
                     }
                 }
+                pairs_buffer.flush(sink, q.feature); // 8277AAF0..AB48: after each box of the first assembly, at most 4 rows per coplanar group
+            }
             if (wrote) { if (frozen(bodies[i])) thaw_list[i] = true; if (frozen(bodies[j])) thaw_list[j] = true; }
         }
     // 3. SkaterDmoCollisionPipeline (8277DBD0 -> 8277DA38 -> 8277D4A8): the board's and the skater's volumes against each DMO's mesh
