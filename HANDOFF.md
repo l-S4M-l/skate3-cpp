@@ -1,3 +1,14 @@
+THE TEAMS' LOGOS STOOD ON BLACK BOXES (2026-12-29, branch `team-logo-alpha` on top of main 479cba95, from the Community Edition's of the same name;
+  merged into cpp main, not pushed, in no playtest or release; user: "teams logos arent transparent on team challenges, they are meant to be", "CE and cpp")
+- The career's team results, Edit Skaters' logo picker and the magazine covers loaded Edit Skater's thumbnail of a team's logo (fedynamic.big, picked by
+  its name): the logo on a dark tile, squashed. The game loads the logo's own texture by its id (createacharacter.big, TU3 825A5B20): cut out,
+  256 x 128. So does the port now, for the 42 logos and the nine sponsor teams'. research/CAREER_STORY.md section 32.
+- Checked: Release build of all targets without warnings, ctest 254 of 254 (-E world_query_candidate; `challenge_map_panel` has the new check, which fails on
+  the old code). The logo picker, the team's tab and the seven career results drawn before and after by the real renderer (validation on, no message),
+  three magazine covers by skate3_magazine_check's code. All 32 logo places on the game's own covers are 2 : 1, as these pictures are.
+- NOT checked: the career played in the running game (the user was playing).
+- For the next worktree: leave out -DSKATE3_RESEARCH_GESTURE_TESTS (main's build-vulkan-debug is gone, the build makes its own exe): with it eight tests fail.
+
 DOWNTOWN'S NEON SIGNS STOOD ON BLACK BOXES (2026-12-26, branch `neon-signs` on top of main d76c9521, from the Community Edition's of the same name;
   merged into cpp main, not pushed, in no playtest or release; user: "Yes, port it")
 - Downtown's neon cup, shop lettering and OPEN signs and Industrial's were solid cards, too bright and blown out: their material had no program of

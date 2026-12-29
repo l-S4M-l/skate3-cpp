@@ -13661,7 +13661,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 auto decoded=assets::decode_rx2_ui_textures(frontend->read(*entry),file);
                                 if(decoded.empty())return std::nullopt;
                                 return viewer::magazine::Picture{decoded.front().width,decoded.front().height,std::move(decoded.front().rgba)};};
-                            // type 5: the player's team logo (TU3 827E3070, key 0xFBE7577A; the port's copy is the FE logo picture)
+                            // type 5: the player's team logo (TU3 827E3070, key 0xFBE7577A)
                             if(const auto logo=menu->player_team_logo();!logo.empty())if(const auto* pixels=menu->fe_image_pixels(logo))
                                 sources.looked_up=viewer::magazine::Picture{pixels->width,pixels->height,pixels->rgba};
                             // type 6: the team name; type 7: a skater's name, the profile's or teammate N's by the challenge's
