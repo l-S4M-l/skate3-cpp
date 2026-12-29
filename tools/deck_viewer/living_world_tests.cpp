@@ -3,6 +3,7 @@
 //   skate3_living_world_tests
 //       the navmesh loader's tile-border bridges on a two-tile mesh built here: a walker crossing the 0.3 m gap between
 //       two tiles stays on the mesh at every step (before the bridges it was put back on the tile it came from).
+//       the ground a challenge's sign-up character stands on, for a locator high above it, on a slope and on stacked floors.
 //   skate3_living_world_tests --stock ASSET_ROOT DB_BIG
 //       the pedestrian locomotion (IntentGen + motion graph port) on the retail bank and the retail animation attributes:
 //       the four animation sets load with their speed rows, clips and branch windows; the walk is an open cycle played
@@ -10,7 +11,9 @@
 //       told to stop, comes to a stand through the stop clip, with no bone moving faster than a pose snap would.
 #include "living_world_locomotion.hpp"
 #include "living_world_nav.hpp"
+#include "living_world_system.hpp"
 #include "skate3/assets/game_data.hpp"
+#include "skate3/collision.hpp"
 #include "skate3/io/long_path.hpp"
 
 #include <cstdio>
@@ -29,6 +32,38 @@ void check(bool ok, const char* what, int line) {
     std::cout << "FAIL line " << line << ": " << what << '\n';
 }
 #define CHECK(c) check((c), #c, __LINE__)
+
+void signup_ground() {
+    skate3::CollisionAsset asset;
+    asset.name = "floors";
+    // a 20 m square whose height is `y` at z = 0 and rises by `slope` along z
+    const auto floor = [&](float x, float y, float slope) {
+        const auto at = [&](float dx, float z) { return skate3::Vec3{x + dx, y + slope * z, z}; };
+        skate3::Triangle a, b;
+        a.points = {at(-10.f, -10.f), at(-10.f, 10.f), at(10.f, 10.f)};
+        b.points = {at(-10.f, -10.f), at(10.f, 10.f), at(10.f, -10.f)};
+        asset.triangles.push_back(a);
+        asset.triangles.push_back(b);
+    };
+    floor(0.f, 5.f, 0.f);                                                // flat ground
+    floor(50.f, 5.f, .4f);                                               // a bank
+    floor(100.f, 5.f, 0.f); floor(100.f, 8.f, 0.f); floor(100.f, 11.f, 0.f); // a street, a platform over it and a roof
+    const skate3::CollisionWorld world(std::move(asset));
+    const auto stands = [&](float x, float y, float z) {
+        lw::Mat4 place{};
+        place[12] = x; place[13] = y; place[14] = z;
+        return lw::System::signup_ground([&](float px, float py, float pz, float depth) -> std::optional<float> {
+            if (const auto hit = world.debug_raycast({px, py, pz}, {0.f, -1.f, 0.f}, depth)) return hit->point.y;
+            return std::nullopt;
+        }, place);
+    };
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+    for (const float gap : {-.2f, 0.f, .4f, .99f, 1.09f, 1.402f, 2.234f}) CHECK(near(stands(1.f, 5.f + gap, 2.f), 5.f)); // photo_univ_01: 1.402 m
+    CHECK(near(stands(51.f, 5.f + .4f * 3.f + 1.4f, 3.f), 5.f + .4f * 3.f)); // the slope's own height there
+    CHECK(near(stands(101.f, 9.4f, 2.f), 8.f));                          // on the platform, not the street below or the roof above
+    CHECK(near(stands(101.f, 6.4f, 2.f), 5.f));                          // under it, on the street
+    CHECK(near(stands(300.f, 7.f, 0.f), 7.f));                           // no ground: where the locator is
+}
 
 void navmesh_bridges() {
     const auto file = std::filesystem::temp_directory_path() / "skate3_living_world_tests.s3navmesh";
@@ -148,7 +183,7 @@ void stock(const std::filesystem::path& assets_root, const std::filesystem::path
 int main(int argc, char** argv) {
     try {
         if (argc == 4 && std::string(argv[1]) == "--stock") stock(argv[2], argv[3]);
-        else if (argc == 1) navmesh_bridges();
+        else if (argc == 1) { signup_ground(); navmesh_bridges(); }
         else { std::cout << "usage: skate3_living_world_tests [--stock ASSET_ROOT DB_BIG]\n"; return 2; }
     } catch (const std::exception& e) {
         std::cout << "FAIL: " << e.what() << '\n';

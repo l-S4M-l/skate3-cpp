@@ -695,6 +695,14 @@ public:
     // runs an OnStart 0 (Remove) character is not allowed; RunMainActivity 82556B38 flags OnStart 1 (Keep) characters to stay.
     // PROVISIONAL: OnStart 2 (AlternateLocation) characters leave while their challenge runs (the alternate locator is empty in every record).
     // marquee.xml / Photographer.xml: DisableNavigation + LockToCurrentPosition, Motion.Default.Idle plays IdleBasicCyc (a remapped variant).
+    // Feet on the ground: the first surface under a line from 0.5 m above the locator, so the floor he stands on and not one below it or
+    // a roof. The locators sit up to 2.3 m above their ground, past the reach of the ambient pedestrians' 1.5 m probe; the line is as long
+    // as TU3's own placements' (AdjustSpawnPosition 82598428, GetGroundPositionAndOrientationAtLocation 828600C0: 500 m). Without any
+    // ground the locator's own height.
+    template <class Ground>
+    static float signup_ground(const Ground& ground, const Mat4& place) {
+        return ground(place[12], place[13] + 0.5f, place[14], 500.f).value_or(place[13]);
+    }
     template <class Available, class Ground>
     // `others_allowed`: the running challenge lets the other challenges' characters stand (its local-data Bool 16E7E79B28332502 is false:
     // IsAllowedToSpawnWithCurrentChallengeState 82556A68, RECOVERED; only the Own the Spot challenges); ignored while none runs.
@@ -723,9 +731,7 @@ public:
                 if (have.empty()) { if (!c.warned) { c.warned = true; std::cout << "SIGNUP_CHARACTER " << c.entity << " (" << c.challenge << "): no idle clip for " << c.anim_set << '\n'; } continue; }
                 c.actor.world = place;
                 c.at_alternate = moved;
-                // Feet on the ground as the ambient pedestrians (update_pedestrian: ground probe from 0.5 m above, 1.5 m deep); the locator
-                // can sit a little above it (playtest 2: "slightly floating").
-                c.actor.world[13] = ground(place[12], place[13] + 0.5f, place[14], 1.5f).value_or(place[13]);
+                c.actor.world[13] = signup_ground(ground, place);
                 c.actor.play(*ped_bank_, have[std::min(have.size() - 1, static_cast<std::size_t>(uniform(0.f, static_cast<float>(have.size()))))], uniform(0.f, 1.f), true, false, 0.f);
                 c.active = true;
                 c.fade = 0.f;

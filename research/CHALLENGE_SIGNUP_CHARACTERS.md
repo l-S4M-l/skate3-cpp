@@ -77,7 +77,7 @@ Not yet re-tested. Remaining small mismatch: the 10-11 deg rest differences of R
 
 **Jitter / floating (fixed, unverified).** The character applied the idle clip's root motion and reset to the locator every tick; now the
 clip time advances without root motion (`Pedestrian::advance_in_place`, marquee.xml LockToCurrentPosition). The locator can sit above the
-ground: the stand position's height comes from the ground probe like the ambient pedestrians (from 0.5 m above, 1.5 m deep).
+ground: the stand position's height comes from the ground probe like the ambient pedestrians (from 0.5 m above), but with a 500 m line: 19 of the 98 authored spots sit 1.09 - 2.23 m above their ground.
 
 **Sign-up indicator (RECOVERED data, implemented).** Every challenge's global `SignUpIndicator` is a ribbon_indicator: `signup` (229, the
 generic emblem; its spline resolves to the default `missing` spline GUID 00018E2B03E38707, the same as `skull`), `hallofmeat` (25),

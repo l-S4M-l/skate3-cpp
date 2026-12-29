@@ -334,7 +334,7 @@ add_test(NAME foot_ik_vs_rust COMMAND skate3_foot_ik_tests --vs-rust "${_foot_ik
 # (living_world_locomotion.hpp) on the retail pedestrian bank and db.big's livingworld_entity_animation.
 add_executable(skate3_living_world_tests living_world_tests.cpp)
 target_link_libraries(skate3_living_world_tests PRIVATE skate3_debug_viewer skate3_core skate3_anim_host skate3_assets)
-target_compile_definitions(skate3_living_world_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_definitions(skate3_living_world_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 add_test(NAME living_world_navmesh COMMAND skate3_living_world_tests)
 # ==== retail direct ==== the living world's district files built from the game data, compared with a converted reference folder
 # (run by hand: skate3_living_world_data_check <game data> <reference private/livingworld> <out> [world ...])
