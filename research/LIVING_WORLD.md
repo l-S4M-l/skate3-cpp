@@ -1575,6 +1575,8 @@ pulse with DontMirrorTrick, grabs, slides / reverts, grinds, crouch). It ran for
   hips, head, hands and feet far from where they were a tick ago and on the root turned round puts them back (under a quarter of
   the squared distance), the root turns with the pose. The recorded deck's direction and flag bit 0 are not used for it: they are
   the recorded player's stance and trick, and an ambient skater redraws its flips, so a recorded kickflip can be its shove-it.
+  "Keeps its facing" is the whole attitude against the last tick's (`going_on`, 2026-12-29). By the horizontal part of the forward axis,
+  as before, a body that passed the upright at the top of a vert air was turned half round, and back a moment later.
   Taking the facing from the recorded deck or from the graph's bits alone flipped the body 180 degrees in one tick about every 30 s
   of riding (10..11 times in two minutes of three skaters). The skater's own deck, for the controller rules (push direction, riding
   fakie), is the root turned back while bit 31 is set.

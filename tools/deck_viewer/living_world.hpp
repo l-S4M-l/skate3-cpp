@@ -780,6 +780,14 @@ inline AiPathSample sample_path(const AiPath& path, float seconds) {
     s.flags = a.flags;
     return s;
 }
+// Of an attitude and the same turned half round about its own up axis, the one that goes on from `last`. By the whole attitude: at the top of a
+// vert air or over the lip the forward axis passes the upright, and its horizontal part changes sign by itself.
+inline std::array<float, 4> going_on(const std::array<float, 4>& q, const std::array<float, 4>& last) {
+    const std::array<float, 4> round{-q[2], q[3], q[0], -q[1]};
+    float as_is = 0.f, turned = 0.f;
+    for (std::size_t k = 0; k < 4; ++k) { as_is += q[k] * last[k]; turned += round[k] * last[k]; }
+    return std::fabs(turned) > std::fabs(as_is) ? round : q;
+}
 // World matrix of a quaternion (x, y, z, w) at a position.
 inline Mat4 pose_matrix(const std::array<float, 4>& q, const std::array<float, 3>& t) {
     anim::Sqt s;

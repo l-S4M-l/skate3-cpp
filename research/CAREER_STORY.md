@@ -2222,6 +2222,10 @@ the board and the skater turned along the shortest arc (824548A0, 82454B28). The
 frames or more: 6 / 5 / 5 mm off the surface on average (University / DownTown / Industrial), straight 22 / 12 / 16; where one of the two is off by over 10 cm the curve is the nearer one 1,113
 times and the farther one 42 times. HOST: the flags are those of the node before (TU3: of the nearer one), because a rider's jumps and tricks begin and end at nodes.
 
+**Over the top (2026-12-29).** An opponent's body was turned half round in the air of a vert contest, and back a moment later: 98 times in the air and 63 times after a landing on the recorded lines of
+the 60 challenges that have any (vert_univ_02 and vert_mmcp_01 46 each). The rule that keeps its facing looked at the horizontal part of its forward axis, whose sign changes by itself where the body passes
+the upright. It compares the whole attitude now (`going_on`; LIVING_WORLD.md "Root of an ambient graph skater"): no half turn is left on any line.
+
 **A recorded trick's buttons (2026-12-29).** TU3's AI presses what the trick's own `scoring_trick` record lists, tick by tick (82470ED0; doc 26 section 9 of follow_mission_animation), and begins every
 grab, one-foot, foot plant and grind with a hand a quarter of a second before its recorded moment. A double or triple flip is the plain flip's flick held on (`HoldPattern`) until the skater's own score
 shows the trick; a late flip is an ollie's flick and a second one in the air. The port knew four of the 44 grabs that occur in the 493 challenges, one of them (`gnd_bsgrab`, 1,755 times) under a name

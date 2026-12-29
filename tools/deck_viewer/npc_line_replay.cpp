@@ -45,6 +45,7 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
     std::size_t link = 0, node = 0;
     float seconds = 0.f;
     std::array<float, 2> raw_forward{0.f, 1.f}, skel_forward{0.f, 1.f};
+    Quat root{};
     bool skel_valid = false, geo_fakie = false, trick_pulse = false;
     float trick_height = 1.f, since_air = 1.f;
     std::string gesture, grind, last_tree;
@@ -195,7 +196,7 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         raw_forward = forward(sample.board);
         Quat q = skater_frame ? sample.skater : sample.board;
         if (!skater_frame && driver.board_backward()) q = turned(q);
-        if (skater_frame && skel_valid) { const auto f = forward(q); if (f[0] * skel_forward[0] + f[1] * skel_forward[1] < 0.f) q = turned(q); }
+        if (skater_frame && skel_valid) q = lw::going_on(q, root);
         const auto f = forward(q);
         if (seam_debug && link != last_link) {
             const float vx = n.velocity[0], vz = n.velocity[2], vl = std::max(1e-5f, std::hypot(vx, vz));
@@ -206,10 +207,11 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         }
         prev_raw = raw_forward; prev_flags = flags;
         if (skel_valid) {
-            const float c = (f[0] * skel_forward[0] + f[1] * skel_forward[1]) / std::max(1e-5f, std::hypot(f[0], f[1]) * std::hypot(skel_forward[0], skel_forward[1]));
-            if (c < -0.5f) { ++r.yaw_jumps; if (r.notes.size() < 12) r.notes.push_back("yaw jump link " + std::to_string(link) + " node " + std::to_string(i) + " flags " + std::to_string(flags) + " tree " + driver.tree_name()); }
+            float c = 0.f; // the cosine of half the turn since the last tick
+            for (std::size_t j = 0; j < 4; ++j) c += q[j] * root[j];
+            if (std::fabs(c) < 0.5f) { ++r.yaw_jumps; if (r.notes.size() < 12) r.notes.push_back("yaw jump link " + std::to_string(link) + " node " + std::to_string(i) + " flags " + std::to_string(flags) + " tree " + driver.tree_name()); }
         }
-        skel_forward = f; skel_valid = true;
+        skel_forward = f; root = q; skel_valid = true;
 
         const std::string tree = driver.tree_name();
         if (tree.starts_with("B_WIPEOUT")) {

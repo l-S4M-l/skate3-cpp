@@ -27,10 +27,19 @@ bool pops_as_recorded() {
     const auto none = [&](std::size_t k) { return !lw::recorded_pop(path, k, table); };
     return is(0, 96, 98) && none(1) && none(2) && is(3, lw::kOllie, 105) && is(4, 96, 96) && none(5) && none(6);
 }
+// A body that goes over the top: its forward axis passes the upright, it does not turn round, whichever way round the recording has it.
+bool goes_over_the_top() {
+    using skate3::viewer::living_world::going_on;
+    const auto pitched = [](float degrees) { const float half = degrees * 0.00872665f; return std::array<float, 4>{std::sin(half), 0.f, 0.f, std::cos(half)}; };
+    const auto before = pitched(-85.f), after = pitched(-95.f);
+    const auto over = [&](const std::array<float, 4>& recorded) { const auto q = going_on(recorded, before); return std::fabs(q[0] * after[0] + q[3] * after[3]) > 0.999f; };
+    return over(after) && over({-after[2], after[3], after[0], -after[1]});
+}
 }
 
 int main(int argc, char** argv) {
     if (!pops_as_recorded()) { std::printf("FAIL recorded pops\n"); return 1; }
+    if (!goes_over_the_top()) { std::printf("FAIL a body going over the top\n"); return 1; }
     if (argc < 2 || !std::filesystem::exists(std::filesystem::path(argv[1]) / "miscload.big")) {
         std::printf("challenge route test skipped: miscload.big absent\n");
         return 0;

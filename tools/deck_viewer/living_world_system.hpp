@@ -4471,8 +4471,9 @@ private:
             if (ambient_root) {
                 q = sample.skater;
                 const Mat4 have = pose_matrix(q, {0.f, 0.f, 0.f});
-                const auto& along = a.skel_valid ? a.skel_forward : std::array<float, 2>{a.line->nodes[a.node].velocity[0], a.line->nodes[a.node].velocity[2]};
-                if (have[8] * along[0] + have[10] * along[1] < 0.f) q = {-q[2], q[3], q[0], -q[1]};
+                const auto& along = a.line->nodes[a.node].velocity;
+                if (a.skel_valid) q = going_on(q, a.root_q);
+                else if (have[8] * along[0] + have[10] * along[2] < 0.f) q = {-q[2], q[3], q[0], -q[1]};
                 if (graph_pose) {
                     if (ai_body_bones_[0] == -2)
                         for (std::size_t j = 0; j < ai_body_bones_.size(); ++j)
@@ -4522,10 +4523,7 @@ private:
             if (graph_pose && !skater_frame && !ambient_root && a.graph->board_backward()) q = {-q[2], q[3], q[0], -q[1]};
             // The recorded skater quaternion carries the recorded actor's own mirrored state, so it can be turned 180 degrees against what this actor needs: keep
             // whichever of the two turns continues the skeleton's facing through takeoff, flips, landing and off-board stretches.
-            if (a.leader && skater_frame && a.skel_valid) {
-                const Mat4 fm = pose_matrix(q, {0.f, 0.f, 0.f});
-                if (fm[8] * a.skel_forward[0] + fm[10] * a.skel_forward[1] < 0.f) q = {-q[2], q[3], q[0], -q[1]};
-            }
+            if (a.leader && !ambient_root && skater_frame && a.skel_valid) q = going_on(q, a.root_q);
             { const Mat4 fm = pose_matrix(q, {0.f, 0.f, 0.f}); a.skel_forward = {fm[8], fm[10]}; a.skel_valid = true; }
             // An ambient graph skater's deck is its own too: the skeleton root turned back while bit 31 is set. The controller rules
             // (the push direction, riding fakie: graph_locomotion) read it next tick instead of the recorded deck.
