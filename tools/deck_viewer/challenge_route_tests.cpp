@@ -2,14 +2,35 @@
 // Expected chain sizes (research/follow_mission_animation/21 L-16): ftl_univ_01 5, ftl_univ_02 7, ftl_univ_03 9 (one path is a twin take),
 // ftl_indu_01 7 (the 2 m join radius gave 1), ftl_indu_02 2 (the other four paths belong to another skater profile), ftl_dwtn_01 21 (2 m gave 4).
 // And a race's lines: their names and branches (race_dwtn_02: AA_0 leaves for AA_1, AA_2, AA_3 and line 1); the career's race_dwtn_03_ol
-// has those of race_dwtn_03.
+// has those of race_dwtn_03. And what a recorded pop is (recorded_pop).
 // Usage: skate3_challenge_route_tests GAME_BIG_DIR   (exit 0 + SKIP when miscload.big is absent)
 #include "challenge_ai_lines.hpp"
 
 #include <cstdio>
 #include <filesystem>
 
+namespace {
+// Kickflip, double, triple in one jump, then a late flip: the first event is a kickflip's flick held on to the triple, the next two are no
+// pops of their own, the last is an ollie's flick; an upgrade two seconds later belongs to no flick.
+bool pops_as_recorded() {
+    namespace lw = skate3::viewer::living_world;
+    const std::unordered_map<int, lw::Scorable> table{{96, {0, 2, "kickflip"}}, {97, {0, 2, "kickflip2", 96, 96}}, {98, {0, 2, "kickflip3", 97, 96}}, {105, {0, 2, "latekickflip", -1, lw::kOllie}}, {lw::kOllie, {0, 1, "ollie"}}};
+    lw::AiPath path;
+    for (const auto& [seconds, trick] : {std::pair{0.f, 96}, {.2f, 97}, {.4f, 98}, {3.f, 105}, {6.f, 96}, {8.f, 97}, {9.f, 7}}) {
+        lw::AiPathNode n{};
+        n.event = 1;
+        n.trick = static_cast<std::int16_t>(trick);
+        path.nodes.push_back(n);
+        path.time.push_back(seconds);
+    }
+    const auto is = [&](std::size_t k, int flick, int trick) { const auto pop = lw::recorded_pop(path, k, table); return pop && pop->flick == flick && pop->trick == trick; };
+    const auto none = [&](std::size_t k) { return !lw::recorded_pop(path, k, table); };
+    return is(0, 96, 98) && none(1) && none(2) && is(3, lw::kOllie, 105) && is(4, 96, 96) && none(5) && none(6);
+}
+}
+
 int main(int argc, char** argv) {
+    if (!pops_as_recorded()) { std::printf("FAIL recorded pops\n"); return 1; }
     if (argc < 2 || !std::filesystem::exists(std::filesystem::path(argv[1]) / "miscload.big")) {
         std::printf("challenge route test skipped: miscload.big absent\n");
         return 0;

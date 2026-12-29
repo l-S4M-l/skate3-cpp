@@ -6,6 +6,8 @@
 //   yaw-jumps    placed skeleton turns of more than 120 degrees between two ticks (the "instant 180")
 //   switches     B_SWITCH entries
 //   pops         recorded pop events whose trick reached a *_G clip
+//   grabs        recorded grabs (class 4) during which a grab tree was shown
+//   bails        landings the graph took for a wipe-out (a tweaked grab still in hand); the skater goes on with a fresh graph
 // Usage: skate3_npc_line_replay ASSET_ROOT GAME_DATA_DIR TU3_IMAGE regular|goofy CHALLENGE...   (exit 0 + SKIP when the inputs are absent)
 #define _CRT_SECURE_NO_WARNINGS
 #include "skate3/io/long_path.hpp"
@@ -16,6 +18,8 @@
 #include <cstdio>
 #include <cmath>
 #include <map>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -29,22 +33,24 @@ Quat turned(const Quat& q) { return {-q[2], q[3], q[0], -q[1]}; } // 180 degrees
 std::array<float, 2> forward(const Quat& q) { const auto m = lw::pose_matrix(q, {0.f, 0.f, 0.f}); return {m[8], m[10]}; }
 
 struct Report {
-    int ground = 0, flag_agree = 0, facing_samples = 0, facing_ok = 0, yaw_jumps = 0, switches = 0, pops = 0, pops_ok = 0;
+    int grabs = 0, grabs_ok = 0, bails = 0, ground = 0, flag_agree = 0, facing_samples = 0, facing_ok = 0, yaw_jumps = 0, switches = 0, pops = 0, pops_ok = 0;
     int short_runs = 0, mid_runs = 0, jit_ticks = 0, turn_flips = 0, push_toggles = 0, yaw_acc_n = 0, yaw_kinks = 0; float turn_delta = 0.f, yaw_acc2 = 0.f; int seam_turns = 0, slide_side_checks = 0, slide_side_agree = 0, mongo = 0, fakie_ticks = 0, ticks = 0, pushing = 0, braking = 0, grinds = 0, grinds_ok = 0, slides = 0, reverts = 0, reverts_ok = 0;
     std::vector<std::string> notes;
 };
 
-Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw::Scorable>& scorables, ng::GraphDriver& driver, bool verbose) {
+Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw::Scorable>& scorables, ng::GraphDriver& driver, const std::function<std::unique_ptr<ng::GraphDriver>()>& fresh, bool verbose) {
     Report r;
     const ni::AiSkaterAttributes attrs;
     const float dt = 1.f / 60.f;
     std::size_t link = 0, node = 0;
     float seconds = 0.f;
     std::array<float, 2> raw_forward{0.f, 1.f}, skel_forward{0.f, 1.f};
-    bool skel_valid = false, geo_fakie = false, trick_pulse = false, trick_active = false, trick_seen_air = false, slide_pending = false, slide_trick = false, slide_pulse = false, slide_left = true;
-    float held_timer = -1.f, slide_hold = 0.f, trick_height = 1.f;
+    bool skel_valid = false, geo_fakie = false, trick_pulse = false, slide_pending = false, slide_trick = false, slide_pulse = false, slide_left = true;
+    float held_timer = -1.f, slide_hold = 0.f, trick_height = 1.f, since_air = 1.f;
     std::string gesture, grind, last_tree;
     std::vector<std::pair<std::string, float>> held, pulses;
+    ng::RunningTrick running; // as living_world_system.hpp ai_trick / start_early
+    bool grab_shown = false;
     int pop_watch = -1, revert_watch = -1, grind_watch = -1;
     const bool seam_debug = std::getenv("REPLAY_SEAMS") != nullptr, no_seam_fix = std::getenv("REPLAY_NO_SEAM_FIX") != nullptr;
     bool deck_turn = false;
@@ -60,7 +66,7 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
     while (link < lines.route.size()) {
         const auto& path = lines.lines.paths[lines.route[link]];
         if (seconds >= path.seconds()) {
-            seconds -= path.seconds(); ++link; node = 0;
+            seconds -= path.seconds(); ++link; node = 0; running = {};
             // living_world_system.hpp next_leader_link: keep the deck continuous across a seam where the recording turns it 180 degrees.
             if (link < lines.route.size() && !no_seam_fix) {
                 auto last = lw::sample_path(path, path.seconds()); if (deck_turn) last.board = turned(last.board);
@@ -72,18 +78,25 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         }
         const auto& nodes = path.nodes;
         const std::size_t i = lw::node_at(path, seconds);
-        for (std::size_t k = node + 1; k <= i; ++k) {
+        const auto leave = [&] {
+            if (running.cls == 4 && !grab_shown && r.notes.size() < 12) r.notes.push_back("grab not shown (" + name_of(nodes[running.node].trick) + ") link " + std::to_string(link) + " node " + std::to_string(running.node) + " tree " + driver.tree_name());
+            running = {};
+        };
+        const auto start = [&](std::size_t k) {
+            leave();
             const auto& e = nodes[k];
-            if (e.event == 2) { grind.clear(); if (!slide_pending) { held.clear(); pulses.clear(); held_timer = -1.f; } continue; }
-            if (e.event != 1) continue;
             const std::string nm = name_of(e.trick);
+            if (e.trick_class != 1 && e.trick_class != 2) grind.clear();
+            if (!slide_pending) { held.clear(); pulses.clear(); held_timer = -1.f; }
+            running = {e.trick_class, k};
+            if (ng::holds_buttons(e.trick_class, true)) running.buttons = ng::trick_buttons(driver.collections(), nm).list;
+            if (e.trick_class == 4) { ++r.grabs; grab_shown = false; }
             if (e.trick_class == 1 || e.trick_class == 2) {
-                const auto g = ng::gesture_for_scorable(nm);
-                if (!g.empty()) { gesture = g; trick_pulse = trick_active = true; trick_seen_air = false; trick_height = 1.f; ++r.pops; pop_watch = 14; }
-            } else if (e.trick_class == 4) {
-                held.clear();
-                if (nm == "bsgrab" || nm == "bsgrab_right" || nm == "bsgrab_down") { held.push_back({"RightAirGrab", 1.f}); if (nm == "bsgrab_right") held.push_back({"TweakX", 1.f}); if (nm == "bsgrab_down") held.push_back({"TweakY", -1.f}); }
-                else if (nm == "gnd_bsgrab") held.push_back({"GroundBSGrab", 1.f});
+                if (const auto pop = lw::recorded_pop(path, k, scorables)) {
+                    running.buttons = ng::trick_buttons(driver.collections(), name_of(pop->trick)).list;
+                    if (pop->trick != pop->flick && pop->flick != lw::kOllie) running.becomes = name_of(pop->trick);
+                    gesture = name_of(pop->flick); trick_pulse = true; trick_height = 1.f; ++r.pops; pop_watch = 14;
+                }
             } else if (e.trick_class == 5) {
                 grind.clear(); for (const char c : nm) grind.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c)))); ++r.grinds; grind_watch = 20;
             } else if (e.trick_class == 9 || e.trick_class == 11) {
@@ -91,8 +104,18 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
                 if (fs || bs) { held = {{"LeftSlide", -0.42f}, {"RightSlide", 0.42f}}; slide_left = fs == driver.mirrored(); slide_hold = 0.8f; slide_pulse = true; slide_trick = false; slide_pending = true; ++r.slides; }
                 else if (fr || br) { held = {{fr ? "SlideFs180" : "SlideBs180", 1.f}}; slide_hold = 0.5f; slide_pulse = false; slide_trick = true; slide_pending = true; ++r.reverts; revert_watch = 40; }
             }
+        };
+        for (std::size_t k = (std::max)(node, running.node) + 1; k <= i; ++k) {
+            if (nodes[k].event == 2) { leave(); grind.clear(); if (!slide_pending) { held.clear(); pulses.clear(); held_timer = -1.f; } }
+            else if (nodes[k].event == 1) start(k);
         }
         node = i;
+        if (!running.early)
+            for (std::size_t j = i + 1; j < nodes.size() && path.time[j] - seconds < 1.f; ++j) {
+                if (nodes[j].event != 1) continue;
+                if (nodes[j].trick_class != 5 && (path.time[j] - seconds) * 60.f < static_cast<float>(ng::trick_buttons(driver.collections(), name_of(nodes[j].trick)).lead)) { start(j); running.early = true; }
+                break;
+            }
         auto sample = lw::sample_path(path, seconds);
         if (deck_turn) sample.board = turned(sample.board);
         const auto& n = nodes[i];
@@ -118,8 +141,10 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         ng::Signals s;
         s.speed = v;
         s.fakie = geo_fakie;
+        if (air && running.cls != 5) grind.clear();
         s.grind = grind;
         s.offboard = (flags & 8) != 0 && driver.tree_name() != "BLEND_LAND"; // as the viewer (living_world_system.hpp): the landing first, then off the board
+        if ((flags & 8) == 0 && driver.tree_name().starts_with("NB_")) driver = std::move(*fresh()); // and back on it with a new graph
         if (!s.grind.empty()) air = false;
         ni::SpeedInputs si;
         si.speed = n.velocity[0] * eff_x + n.velocity[2] * eff_z < 0.f ? -v : v;
@@ -138,12 +163,12 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         s.new_push = s.push;
         s.turn = grind.empty() ? ni::turn_intent(err, attrs) : 0.f;
         if (air) { s.push = s.new_push = false; s.brake = 0.f; s.turn = 0.f; }
-        if (s.offboard || !held.empty() || !grind.empty()) { s.brake = 0.f; s.push = s.new_push = false; }
-        if (!trick_active && !air && !s.push && held.empty() && grind.empty() && !s.offboard && std::fabs(err) < 0.7853982f && next_event < nodes.size() && (nodes[next_event].trick_class == 1 || nodes[next_event].trick_class == 2)) {
-            const std::string nm = name_of(nodes[next_event].trick);
-            if (!nm.empty() && !ng::gesture_for_scorable(nm).empty()) { s.antic_mag = 1.f; s.antic_angle = (nm[0] == 'n' || nm[0] == 'N') ? 3.14159265f : 0.f; }
+        const int trick = running.cls;
+        if (s.offboard || !held.empty() || !grind.empty() || trick == 4 || trick == 7 || trick == 10 || trick == 12) { s.brake = 0.f; s.push = s.new_push = false; }
+        if (!s.push && trick != 8 && std::fabs(err) < 0.7853982f && next_event < nodes.size() && (nodes[next_event].trick_class == 1 || nodes[next_event].trick_class == 2)) {
+            s.antic_mag = 1.f; s.antic_angle = name_of(nodes[next_event].trick).starts_with('n') ? 3.14159265f : 0.f;
         }
-        s.crouch = (flags & 2) != 0 && !s.push && s.antic_mag <= 0.f && !trick_active && held.empty() && grind.empty() && !s.offboard;
+        s.crouch = (flags & 2) != 0 && !s.push && s.antic_mag <= 0.f && trick == 0;
         if (slide_probe > 0 && --slide_probe % 6 == 0 && std::getenv("REPLAY_SLIDES"))
             std::printf("      +%d ticks: err %.1f deg (name-rule %s, mirrored %d)\n", 30 - slide_probe, err * 57.29578f, slide_probe_left ? "Left" : "Right", int(driver.mirrored()));
         if (slide_pending && !air && slide_pulse) {
@@ -156,10 +181,20 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         if (slide_pending && !air) { slide_pending = false; held_timer = slide_hold; if (slide_pulse) pulses = {{slide_left ? "LeftSlideStart" : "RightSlideStart", 1.f}}; if (slide_trick) { pulses = {{"Trick", 1.f}}; if (!std::getenv("REPLAY_REVERT_HOLD")) { pulses.insert(pulses.end(), held.begin(), held.end()); held.clear(); held_timer = -1.f; } } }
         if (held_timer > 0.f) { held_timer -= dt; if (held_timer <= 0.f) { held.clear(); held_timer = -1.f; } }
         if (!slide_pending) s.held = held;
+        since_air = air ? 0.f : since_air + dt;
+        const auto manual_value = [&](std::size_t k) { return name_of(nodes[k].trick).find("nose") != std::string::npos ? 0.5f : -0.5f; };
+        float manual = running.cls == 8 ? manual_value(running.node) : 0.f;
+        if (manual == 0.f && next_event < nodes.size() && nodes[next_event].trick_class == 8 && since_air < 5.f / 60.f) {
+            manual = manual_value(next_event);
+            if (air) { s.held.push_back({"BoardAdjustAngle", manual > 0.f ? -2.677f : 0.257f}); s.held.push_back({"BoardAdjustMag", std::fabs(manual)}); }
+        }
+        if (manual != 0.f) { s.held.push_back({"Manual", manual}); s.push = s.new_push = false; s.brake = 0.f; s.antic_mag = 0.f; s.crouch = false; }
         s.pulses = pulses; pulses.clear();
-        if (trick_active) { if (trick_pulse) { s.trick = gesture; s.trick_start = true; s.trick_height = trick_height; trick_pulse = false; } if (air) trick_seen_air = true; else if (trick_seen_air) trick_active = false; }
+        if (trick_pulse) { s.trick = gesture; s.trick_start = true; s.trick_height = trick_height; trick_pulse = false; }
         if (air) { std::size_t j = i; while (j + 1 < nodes.size() && (nodes[j].flags & 4)) ++j; s.air = true; s.time_to_land = std::max(0.f, path.time[j] - seconds); }
+        running.hold(s.held);
         driver.tick(dt, s);
+        running.scored(driver.scored_trick());
 
         // Placement, as living_world_system.hpp (graph pose).
         const bool skater_frame = (flags & 12) != 0;
@@ -183,6 +218,13 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
         skel_forward = f; skel_valid = true;
 
         const std::string tree = driver.tree_name();
+        if (tree.starts_with("B_WIPEOUT")) {
+            ++r.bails;
+            if (r.notes.size() < 12) r.notes.push_back("goes down link " + std::to_string(link) + " node " + std::to_string(i));
+            driver = std::move(*fresh());
+            running = {};
+        }
+        if (running.cls == 4 && !grab_shown && (tree.find("GRAB") != std::string::npos || tree.find("TWEAK") != std::string::npos)) { grab_shown = true; ++r.grabs_ok; }
         if ((trace_seam && ((link > 0 && seconds < 0.15f) || seconds > path.seconds() - 0.1f)) || (trace_link >= 0 && int(link) == trace_link && seconds >= trace_from && seconds <= trace_to))
             std::printf("    T link %zu t %.3f node %zu flags %d v %.1f vel(%.2f %.2f) raw(%.2f %.2f) geo_fakie %d push %d | tree %s/%s mirrored %d bit31 %d flipped %d fakie %d skel(%.2f %.2f)\n", link, seconds, i, flags, v,
                         n.velocity[0], n.velocity[2], raw_forward[0], raw_forward[1], int(geo_fakie), int(s.push), tree.c_str(), driver.state_name().c_str(), int(driver.mirrored()), int(driver.board_backward()), int(driver.board_flipped()), int(driver.riding_fakie()), f[0], f[1]);
@@ -196,7 +238,7 @@ Report replay(const lw::ChallengeLines& lines, const std::unordered_map<int, lw:
             if (verbose) std::printf("  link %zu node %3zu flags %2d %s\n", link, i, int(flags), tree.c_str());
             last_tree = tree;
         }
-        if (pop_watch >= 0) { if (tree.size() > 2 && (tree.compare(tree.size() - 2, 2, "_G") == 0 || tree.compare(tree.size() - 2, 2, "_A") == 0)) { ++r.pops_ok; pop_watch = -1; } else if (--pop_watch < 0 && r.notes.size() < 12) r.notes.push_back("pop not played (" + gesture + ") tree " + tree + " node " + std::to_string(i)); }
+        if (pop_watch >= 0) { if (tree.size() > 2 && (tree.starts_with("B_LATE_") || tree.compare(tree.size() - 2, 2, "_G") == 0 || tree.compare(tree.size() - 2, 2, "_A") == 0)) { ++r.pops_ok; pop_watch = -1; } else if (--pop_watch < 0 && r.notes.size() < 12) r.notes.push_back("pop not played (" + gesture + ") tree " + tree + " node " + std::to_string(i)); }
         if (revert_watch >= 0) { if (tree.find("REVERT") != std::string::npos) { ++r.reverts_ok; revert_watch = -1; } else --revert_watch; }
         if (grind_watch >= 0) { if (tree.find("GRIND") != std::string::npos || tree.find("SLIDE") != std::string::npos || tree.rfind("G_", 0) == 0) { ++r.grinds_ok; grind_watch = -1; } else if (--grind_watch < 0 && r.notes.size() < 12) r.notes.push_back("grind not entered (" + grind + ") tree " + tree + " node " + std::to_string(i) + " flags " + std::to_string(flags)); }
         ++r.ticks; r.pushing += s.push ? 1 : 0; r.braking += s.brake > 0.f ? 1 : 0;
@@ -260,13 +302,14 @@ int main(int argc, char** argv) {
         if (!lines) { std::printf("%s: no lines\n", argv[a]); ++failures; continue; }
         lw::apply_scorables(*lines, scorables);
         std::string why;
-        auto driver = ng::GraphDriver::load(root, data, why, regular);
+        const auto fresh = [&] { return ng::GraphDriver::load(root, data, why, regular); };
+        auto driver = fresh();
         if (!driver) { std::printf("FAIL load: %s\n", why.c_str()); return 1; }
         Report r;
-        try { r = replay(*lines, scorables, *driver, verbose); } catch (const std::exception& e) { std::printf("FAIL %s: %s\n", argv[a], e.what()); ++failures; continue; }
-        std::printf("%-12s %-7s seam-turns %d ticks %6d | flag-agree %5.1f%% | facing %5.1f%% fakie %4.1f%% | mongo %d | yaw-jumps %3d | switches %2d | pops %d/%d | grinds %d/%d | reverts %d/%d | slides %d | push %4.1f%% brake %4.1f%%\n",
+        try { r = replay(*lines, scorables, *driver, fresh, verbose); } catch (const std::exception& e) { std::printf("FAIL %s: %s\n", argv[a], e.what()); ++failures; continue; }
+        std::printf("%-12s %-7s seam-turns %d ticks %6d | flag-agree %5.1f%% | facing %5.1f%% fakie %4.1f%% | mongo %d | yaw-jumps %3d | switches %2d | pops %d/%d | grabs %d/%d | bails %d | grinds %d/%d | reverts %d/%d | slides %d | push %4.1f%% brake %4.1f%%\n",
                     argv[a], regular ? "regular" : "goofy", r.seam_turns, r.ticks, r.ground ? 100.f * r.flag_agree / r.ground : 0.f, r.facing_samples ? 100.f * r.facing_ok / r.facing_samples : 0.f, r.ground ? 100.f * r.fakie_ticks / r.ground : 0.f, r.mongo,
-                    r.yaw_jumps, r.switches, r.pops_ok, r.pops, r.grinds_ok, r.grinds, r.reverts_ok, r.reverts, r.slides, r.ticks ? 100.f * r.pushing / r.ticks : 0.f, r.ticks ? 100.f * r.braking / r.ticks : 0.f);
+                    r.yaw_jumps, r.switches, r.pops_ok, r.pops, r.grabs_ok, r.grabs, r.bails, r.grinds_ok, r.grinds, r.reverts_ok, r.reverts, r.slides, r.ticks ? 100.f * r.pushing / r.ticks : 0.f, r.ticks ? 100.f * r.braking / r.ticks : 0.f);
         if (r.jit_ticks) std::printf("    jitter: turn |d|/tick %.3f | turn sign flips/min %.1f | push toggles/min %.1f (runs <6 ticks %d, <15 ticks %d) | body yaw accel rms %.2f deg/tick^2, kinks>3deg %d\n",
                                      r.turn_delta / r.jit_ticks, 3600.f * r.turn_flips / r.jit_ticks, 3600.f * r.push_toggles / r.jit_ticks, r.short_runs, r.mid_runs, r.yaw_acc_n ? std::sqrt(r.yaw_acc2 / r.yaw_acc_n) : 0.f, r.yaw_kinks);
         if (!std::getenv("REPLAY_JITTER_ONLY")) for (const auto& note : r.notes) std::printf("    %s\n", note.c_str());

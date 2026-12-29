@@ -473,7 +473,7 @@
         {
           "path": "data/big/db.big classes scoring2_general, scoring2_states, scoring_trick, challenge_trick_group",
           "status": "retail-direct",
-          "used_by": "assets/src/scoring_vault.cpp at startup: the scoring2_general / scoring2_states / scoring_trick layout images read at TU3's layout offsets (ScoringTuning::from_layout, TrickDatabase), big-trick thresholds, mission objective trick groups (tools/deck_viewer/score_feed.hpp, research/SCORING_1TO1.md)"
+          "used_by": "assets/src/scoring_vault.cpp at startup: the scoring2_general / scoring2_states / scoring_trick layout images read at TU3's layout offsets (ScoringTuning::from_layout, TrickDatabase), big-trick thresholds, mission objective trick groups (tools/deck_viewer/score_feed.hpp, research/SCORING_1TO1.md); the intents an AI skater holds for a recorded trick and its head start (tools/deck_viewer/npc_graph_skater.hpp trick_buttons)"
         },
         {
           "path": "data/big/db.big scoring_wipeouts/default and TU3 original XEX image constants",

@@ -715,6 +715,28 @@ struct AiPaths {
         return out;
     }
 };
+// A row of TU3's scorable table (332 rows at 0x820862A8; challenge_ai_lines.hpp load_scorables): the trick's name and class, the trick a
+// double or triple flip grows out of (`up`) and the one whose flick starts it (`base`), each -1 for none.
+struct Scorable { std::uint32_t category = 0, cls = 0; std::string name; int up = -1, base = -1; };
+constexpr int kOllie = 128;
+// The flick a recorded pop starts with and the trick it turns into (PathController::StartAerialTrick 8246A080): a double or triple flip is
+// the plain flip's flick held on (GetRecordedAerialScorable 82469FA8: the upgrades recorded next, each within 120 frames of the one
+// before), a late flip starts with the ollie's. nullopt: an unknown trick, or an upgrade itself, whose own StartTrick does nothing.
+struct RecordedPop { int flick = -1, trick = -1; };
+inline std::optional<RecordedPop> recorded_pop(const AiPath& path, std::size_t k, const std::unordered_map<int, Scorable>& scorables) {
+    const auto own = scorables.find(path.nodes[k].trick);
+    if (own == scorables.end()) return std::nullopt;
+    RecordedPop pop{own->second.base < 0 ? own->first : own->second.base, own->first};
+    if (pop.flick != pop.trick && pop.flick != kOllie) return std::nullopt;
+    for (std::size_t j = k + 1, from = k; j < path.nodes.size() && (path.time[j] - path.time[from]) * 60.f < 120.f; ++j) {
+        if (path.nodes[j].event != 1) continue;
+        const auto next = scorables.find(path.nodes[j].trick);
+        if (next == scorables.end() || next->second.up != pop.trick) break;
+        pop.trick = next->first;
+        from = j;
+    }
+    return pop;
+}
 // The node at or before `seconds`.
 inline std::size_t node_at(const AiPath& path, float seconds) {
     std::size_t i = 0;

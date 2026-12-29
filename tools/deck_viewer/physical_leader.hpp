@@ -171,9 +171,9 @@ public:
     }
 
     void start(const std::vector<const lw::AiPath*>& route, const std::optional<std::array<float, 16>>& spawn,
-               const std::unordered_map<int, std::string>& names, bool regular) override {
+               const std::unordered_map<int, lw::Scorable>& scorables, bool regular) override {
         route_ = route;
-        names_ = names;
+        scorables_ = scorables;
         link_ = 0;
         t_ = 0.f;
         predicted_ = 0.f;
@@ -364,7 +364,7 @@ private:
         distance = length(sub(p, lw::sample_path(path, best_t).position));
         return best_t;
     }
-    std::string name_of(int trick) const { const auto i = names_.find(trick); return i == names_.end() ? std::string() : i->second; }
+    std::string name_of(int trick) const { const auto i = scorables_.find(trick); return i == scorables_.end() ? std::string() : i->second.name; }
     float manual_value(const lw::AiPathNode& n) const {
         const auto name = name_of(n.trick);
         return name.find("nose") != std::string::npos ? tuning_.manual : -tuning_.manual;
@@ -2084,7 +2084,7 @@ private:
     rf::BoardAnimation board_animation_;
     rf::BoardAnimationSettings board_animation_settings_{};
     std::vector<const lw::AiPath*> route_;
-    std::unordered_map<int, std::string> names_;
+    std::unordered_map<int, lw::Scorable> scorables_;
     std::size_t link_ = 0;
     float t_ = 0.f, predicted_ = 0.f, accumulator_ = 0.f, manual_ = 0.f, off_ = 0.f, narrowest_ = 0.5f;
     bool started_ = false, joined_ = false, done_ = false, air_ = false, takeoff_ = false;

@@ -1061,7 +1061,8 @@ vehicles; before 2026-10-31 they started at a HOST 5, half the population).
   8245FE58) among the bank's pops (KICKFLIP_IN, HEELFLIP_IN, POPSHUVIT, FSPOPSHUVIT_D, VARIAL*, INWARDHEELFLIP, HARDFLIP,
   360POPSHUVIT, FS360POPSHUVIT, 360FLIP_D, 360INWARDHEELFLIP; N_ variants for nollies), ollies keep OLLIE / NOLLIE;
   LOW or HIGH by the line's air time after the event (> 0.6 s); the pop plays `<T>_G` then `<T>_A`, held to the landing.
-  Grab events in the air play the grab cycle (GR_GRAB_N_BS / FS, MUTE, NOSE, TAIL, STALE, SEATBELT). On the ground the
+  Grab events in the air play the grab cycle (GR_GRAB_N_BS / FS, MUTE, NOSE, TAIL, STALE, SEATBELT; since 2026-12-29 only
+  without the graphs: with them every recorded trick is held by its own buttons, CAREER_STORY.md section 55). On the ground the
   push rule of `PathController::Update` 8246FA30: push when the speed is below 0.97 x the recorded speed 30 frames
   ahead and the heading error is under 40° (R_PUSH{L,H}SP_LSTR_N_0_INTO -> CYC2 strokes -> R_PUSH_{L,H}_N_OUT_BACK),
   else ride (R_IDLE_RIDE_N_0_CYC); 0.15 s crossfades between clips. The body rides the board frame on the ground and the
@@ -1645,8 +1646,7 @@ root; the zombie chase speed, lead, eye height, last-metres steering and the 0.6
 whose attack state or animation is missing is passed over.
 
 ### Open after this pass
-- AI skaters are still replayed lines: no physics, no bails, no reaction to being hit; grind names the Motion graph does not know and
-  the grab kinds without a mapped intent (mute, nose, tail, stale, seatbelt) use the clip bridge.
+- AI skaters are still replayed lines: no physics, no bails, no reaction to being hit; hand plants are not shown.
 - The Light arm-hit flinch channels; pedestrians alive when the cheat is entered use the zombie takedown table (TU3: their own
   entity's); the chase rows' other fields (alert, formation) and the non-zombie angry chase (security guards) are not ported.
 - The zombie filter's banding (8-bit scene target); zombie audio.

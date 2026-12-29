@@ -22,8 +22,8 @@ using living_world::AiPath;
 using living_world::AiPathNode;
 
 // How often it lands a trick, in percent by the trick's scoring_trick difficulty (0 / 1 / 2), times a factor for every 180 degrees turned:
-// its character's ai_skater_profiles record. These are the `default` profile's.
-struct Profile { std::array<float, 3> land_percent{100.f, 90.f, 75.f}; float land_spin_factor = 1.f; };
+// its character's ai_skater_profiles record; and whether it does grabs, finger flips and bonelesses at all. These are the `default` profile's.
+struct Profile { std::array<float, 3> land_percent{100.f, 90.f, 75.f}; float land_spin_factor = 1.f; bool grabs = true; };
 
 struct Event {
     enum class Kind : std::uint8_t { sequence_begin, sequence_end, air, grind, points } kind{};

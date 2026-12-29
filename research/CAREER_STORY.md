@@ -2222,6 +2222,18 @@ the board and the skater turned along the shortest arc (824548A0, 82454B28). The
 frames or more: 6 / 5 / 5 mm off the surface on average (University / DownTown / Industrial), straight 22 / 12 / 16; where one of the two is off by over 10 cm the curve is the nearer one 1,113
 times and the farther one 42 times. HOST: the flags are those of the node before (TU3: of the nearer one), because a rider's jumps and tricks begin and end at nodes.
 
+**A recorded trick's buttons (2026-12-29).** TU3's AI presses what the trick's own `scoring_trick` record lists, tick by tick (82470ED0; doc 26 section 9 of follow_mission_animation), and begins every
+grab, one-foot, foot plant and grind with a hand a quarter of a second before its recorded moment. A double or triple flip is the plain flip's flick held on (`HoldPattern`) until the skater's own score
+shows the trick; a late flip is an ollie's flick and a second one in the air. The port knew four of the 44 grabs that occur in the 493 challenges, one of them (`gnd_bsgrab`, 1,755 times) under a name
+nobody reads; the others were fixed clips held to the landing, finger flips, one-feet, foot plants and bonelesses were not shown, and a late flip was a second pop with any flip. Opponents, the ambient
+skaters and the clip-driven leader now press the same buttons (`npc_graph::RunningTrick`, `living_world::recorded_pop`). A skater whose `ai_skater_profiles` record says so (`6DBAF7AD6CDE6A16`, layout
++400: Dyrdek, Kennedy, Busenitz, Smith, Ladd, Fairfax in some challenges) does no grabs, finger flips and bonelesses, as in TU3.
+Who lands with a tweaked grab still in hand goes down: the graph's own rule (`HasTweak`), true for two of the 4,788 recorded landings (vert_dwtn_01's line 26, photo_dwtn_03's line 6). Before, its graph
+stayed in the bracing pose for the rest of the run; a rider that gets up starts with a fresh graph now. Checked with `skate3_npc_line_replay` on the chained lines of 51 challenges:
+1,411 of 1,471 grabs shown (the others are taps of a few ticks), 727 of 748 pops, 299 of 305 grinds; vert_dwtn_01 alone pops 11 of 11 (before 4), grinds 27 of 28 (before 6). Not shown, INFERRED as in
+the original: a late flip recorded less than about 0.45 s after its flick (the graph takes one only from `B_AIR_CYC`), and a late shove-it comes out as a late kickflip (the graph's own order). Not shown
+here either: 13 of the 3,672 recorded pops, whose moment lies after the take-off. Hand plants (class 6) are still not shown.
+
 ## 56. A new career's first start (2026-12-23, story audit)
 
 Until this a new profile was simply dropped at University's start behind Press Start. The original has a beginning there. RECOVERED: the new-career state's message

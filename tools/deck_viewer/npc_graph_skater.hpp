@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cctype>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <utility>
 #include <optional>
@@ -43,7 +44,7 @@ struct Signals {
     std::string trick;           // gesture name, e.g. "Ollie", "Kickflip" (animation/input gesture table)
     bool trick_start = false;    // ONE tick: Trick + gesture + GestureSpeed + TrickHeight pulses (animation/host/tests/action_reference_tests.cpp `flick`)
     bool hold_pattern = false;   // HoldPattern held while the trick runs in the air
-    std::vector<std::pair<std::string, float>> held; // other held Action-graph intents (grabs: RightAirGrab, GroundBSGrab, TweakX, TweakY ...)
+    std::vector<std::pair<std::string, float>> held; // other held Action-graph intents (a trick's buttons, RunningTrick; a slide, a manual)
     std::vector<std::pair<std::string, float>> pulses; // intents written for one tick only (slide starts)
     float trick_height = 0.f;    // TrickHeight intent (retail AI always sends 1.0 for pop types, doc 25)
     bool dont_mirror = true;     // DontMirrorTrick on trick pulses (retail always; the harness can switch it off)
@@ -55,6 +56,52 @@ struct Signals {
     float time_to_land = 0.f;    // seconds to the landing node while airborne (PhysOutAir +184)
 };
 
+// The buttons TU3's AI holds for a recorded trick: the trick's scoring_trick record (db.big) lists Action-graph intents by number (their
+// names: the table at 82FCB260), each with its value and its first and last tick since the trick's start (82470ED0; last < 0: to its end).
+struct TrickButton { const char* intent; float value; int from, to; };
+struct TrickButtons {
+    std::vector<TrickButton> list;
+    int lead = 0; // the AI starts the trick this many ticks before its recorded moment (every grab 15, a hippy jump 40)
+};
+inline TrickButtons trick_buttons(const anim::StockCollections& data, const std::string& trick) {
+    static const std::map<std::uint32_t, const char*> names{
+        {16, "RightPush"}, {17, "LeftPush"}, {18, "NewPush"}, {21, "LeftGroundGrab"}, {22, "RightGroundGrab"}, {25, "LeftAirGrab"}, {26, "RightAirGrab"},
+        {30, "Dismount"}, {31, "TweakX"}, {32, "TweakY"}, {33, "BoardAdjustAngle"}, {34, "BoardAdjustMag"}, {60, "Trick"}, {71, "PhysGrindUpDown"},
+        {78, "L_F_Kickflip"}, {79, "L_B_Kickflip"}, {80, "L_F_Heelflip"}, {81, "L_B_Heelflip"}, {82, "L_FS_Shuvit"}, {83, "L_BS_Shuvit"},
+        {84, "FingerFlip"}, {87, "FingerFlipShuv"}, {88, "FingerFlipVar"}, {89, "Ollie"}, {91, "U_L_F_Kickflip"}, {100, "DarkCatch"}, {101, "NewDarkCatch"}};
+    TrickButtons out;
+    try {
+        const auto list = data.field("scoring_trick", trick, "Hash_F216FED54DCBEB50");
+        if (list.value && list.value->array)
+            for (const auto& item : list.value->array->items) {
+                if (item.size() < 16) continue;
+                const auto word = [&](std::size_t i) { return std::uint32_t{item[4 * i]} << 24 | std::uint32_t{item[4 * i + 1]} << 16 | std::uint32_t{item[4 * i + 2]} << 8 | item[4 * i + 3]; };
+                if (const auto name = names.find(word(0)); name != names.end())
+                    out.list.push_back({name->second, std::bit_cast<float>(word(1)), static_cast<int>(word(2)), static_cast<int>(word(3))});
+            }
+        out.lead = static_cast<int>(data.integer("scoring_trick", trick, "Hash_2702723D1A7F0ABF"));
+    } catch (const std::exception&) {} // (a trick without a record has none)
+    return out;
+}
+// The scorable classes whose buttons are held (GeneratePerFrameTrickIntents 824696B8): 3 finger flips, 4 grabs, 5 grinds (a hand on the
+// board), 7 no-comply, 10 hippy jump, 12 bonelesses, 13 foot plants. A skater whose profile knows no grabs holds nothing in 3, 4 and 12.
+inline bool holds_buttons(int cls, bool grabs) { return cls == 5 || cls == 7 || cls == 10 || cls == 13 || (grabs && (cls == 3 || cls == 4 || cls == 12)); }
+// The recorded trick an AI skater is in, from its StartTrick to an EndTrick or the next StartTrick (GenerateTrickIntents 8246A2E0).
+struct RunningTrick {
+    int cls = 0;                      // PathController +832: the scorable's class, 0 = none
+    std::size_t node = 0;             // +840: the line's events up to this node are done
+    bool early = false;               // +798: begun before that node (TrickButtons::lead)
+    std::vector<TrickButton> buttons; // (its +844 record's)
+    std::string becomes;              // +935: the double or triple flip its flick has to turn into
+    int age = 0;                      // +904: 60 Hz ticks
+    // What it holds this tick; a flip's pattern from the tick after its flick (824695A0) until the skater's score shows the trick (scored).
+    void hold(std::vector<std::pair<std::string, float>>& held) {
+        for (const auto& b : buttons) if (age >= b.from && (b.to < 0 || age <= b.to)) held.emplace_back(b.intent, b.value);
+        if (!becomes.empty() && age > 0) held.emplace_back("HoldPattern", 1.f);
+        ++age;
+    }
+    void scored(const std::optional<anim::AttributeName>& trick) { if (!becomes.empty() && trick == anim::encode_name(becomes)) becomes.clear(); }
+};
 
 // Scorable name (TU3 scorable table, e.g. "kickflip", "fs_popshuvit", "n_fspopshuvit") -> the Action-graph gesture name from the stock
 // gesture table (animation/host/src/motion/gesture.cpp common keys), "" when the trick is not one of the 30 flip / shuvit / ollie gestures.
@@ -313,6 +360,8 @@ public:
     }
     std::string tree_name() const { return skater_->motion.animation.current_name().value_or("(none)"); }
     std::uint64_t ticks() const { return ticks_; }
+    const std::optional<anim::AttributeName>& scored_trick() const { return skater_->motion.score_packet.trick_names.first; } // the trick the graph shows
+    const anim::StockCollections& collections() const { return *assets_->collections; }
 
 private:
     GraphDriver() = default;

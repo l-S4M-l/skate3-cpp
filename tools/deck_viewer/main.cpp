@@ -3313,8 +3313,8 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 for(const auto& [recipe,regular]:lw_cast_regular)stances[recipe]=regular; // the cast's own records (db.big)
                 for(const auto& [recipe,regular]:lw_mission_regular)stances[recipe]=regular;
                 lw_system->set_skater_stances(std::move(stances));
-                if(const auto scorables=session.retail_executable?lw::load_scorables(*session.retail_executable):std::unordered_map<int,lw::Scorable>{};!scorables.empty()){
-                    std::unordered_map<int,std::string> names;for(const auto& [id,s]:scorables)names[id]=s.name;lw_system->set_leader_trick_names(std::move(names));}
+                if(auto scorables=session.retail_executable?lw::load_scorables(*session.retail_executable):std::unordered_map<int,lw::Scorable>{};!scorables.empty())
+                    lw_system->set_scorables(std::move(scorables));
                 else std::cout<<"LIVING_WORLD AI skater tricks: no TU3 image (your default.xex + TU3): recorded trick names unknown, pops are ollies / random flips"<<'\n';
                 if(options.game_big_dir)try{const auto db_shared = assets::shared_attrib_database(*options.game_big_dir/"db.big"); const auto& db = *db_shared;
                     if(const auto* c=db.find_collection("ai_skater","default")){
@@ -10384,8 +10384,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                         if(leader_lines&&!leader_lines->route.empty()){
                             // ==== missions ==== the line tricks' scorable class / name from the user's TU3 image (default.xex + TU3)
                             if(leader_scorables.empty()&&session.retail_executable)leader_scorables=lw::load_scorables(*session.retail_executable);
-                            if(!leader_scorables.empty()){const auto resolved=lw::apply_scorables(*leader_lines,leader_scorables);
-                                std::unordered_map<int,std::string> names;for(const auto& [id,s]:leader_scorables)names[id]=s.name;lw_system->set_leader_trick_names(std::move(names));
+                            if(!leader_scorables.empty()){const auto resolved=lw::apply_scorables(*leader_lines,leader_scorables);lw_system->set_scorables(leader_scorables);
                                 std::cout<<"MISSION_LEADER tricks: "<<resolved<<" line nodes resolved through the TU3 scorable table"<<'\n';}
                             else std::cout<<"MISSION_LEADER tricks unavailable: no TU3 image (your default.xex + TU3)"<<'\n';
                             std::vector<const lw::AiPath*> route;std::string serials;float seconds=0.f;
@@ -10477,7 +10476,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                             if(const auto place=rider_places.find(id);place!=rider_places.end()){
                                 const auto who=challenge_bridge->ai_character(id);
                                 const bool nobody=who&&!challenge_bridge->character_exists(*who); // ==== mission characters ==== alex_chalmers: TU3 loads no character for a name without a record
-                                if((nobody||!lw_system->start_rider(id,place->second,rider_model(active->id,id)))&&rider_failed.insert(id).second)
+                                if((nobody||!lw_system->start_rider(id,place->second,rider_model(active->id,id),challenge_bridge->rider_grabs(id)))&&rider_failed.insert(id).second)
                                     std::cout<<"CHALLENGE_RIDER "<<id<<(nobody?": no ai_characters record is named "+*who+", nobody rides":": no free AI skater to ride (the living world's AI skaters are not loaded)")<<std::endl;
                                 rider_places.erase(place);}
                             lw_system->run_rider(id,challenge_bridge->path_started(id),challenge_bridge->pinned(id),challenge_bridge->race_gap(id));

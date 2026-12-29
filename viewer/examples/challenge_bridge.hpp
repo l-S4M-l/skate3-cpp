@@ -1293,6 +1293,7 @@ public:
     const RetailScoring* contest_scoring = nullptr;
     // The game's draws differ from session to session (TU3's one generator runs with the game); the headless checks stay repeatable.
     void seed(std::uint32_t value) { random_.emplace(value); pro_seed_ = value; }
+    bool rider_grabs(int id) const { return contest_profile(id).grabs; } // whether AI skater `id` does grabs, finger flips and bonelesses
     // A challenge rider is on its way (the living world's rider_judge: it has come to a node of its line, else it has ridden for `dt`):
     // in a round where everybody skates at once, and in its own run of a 1-Up, it scores what it lands. There and in a race what it does not
     // land throws it off its board.
@@ -1835,6 +1836,7 @@ private:
         const auto number = [&](std::uint64_t key, float fallback) { const auto* v = db_.field(profile, key); return v ? v->as_float() : fallback; };
         out.land_percent = {number(0x913D2B5F07880189ull, 100.f), number(0xF83A843573435E6Cull, 90.f), number(0x06025FDC568AA983ull, 75.f)}; // layout +392, +384, +388
         out.land_spin_factor = number(0x1DD7BEA0203DD57Bull, 1.f);
+        if (const auto* v = db_.field(profile, std::uint64_t{0x6DBAF7AD6CDE6A16ull}); v && !v->raw.empty()) out.grabs = v->raw.front() != 0; // layout +400 (the AI's settings +51)
         return out;
     }
     // Points per second of round time a model contestant totals (low, high), by the challenge's family and district.

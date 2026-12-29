@@ -207,6 +207,9 @@ set_tests_properties(npc_graph_smoke_manual PROPERTIES ENVIRONMENT "SMOKE_MANUAL
 # A pinned skater brakes with its foot, then stands with one foot down, and pushes off from there.
 add_test(NAME npc_graph_smoke_pinned COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
 set_tests_properties(npc_graph_smoke_pinned PROPERTIES ENVIRONMENT "SMOKE_PIN=1" PASS_REGULAR_EXPRESSION "B_BRAKE_CYC[\r\n]+-- pinned[\r\n]+.*ForceBrake +R_STAND_IDLE2_N_0_CYC[\r\n]+-- push[\r\n]+.*B_PUSH_INTO|npc graph smoke skipped")
+# Recorded tricks by the buttons of their scoring_trick records: a hand on the board while rolling, a kickflip held on to a triple one, a grab in the air.
+add_test(NAME npc_graph_smoke_buttons COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
+set_tests_properties(npc_graph_smoke_buttons PROPERTIES ENVIRONMENT "SMOKE_BUTTONS=1" PASS_REGULAR_EXPRESSION "-- gnd_bsgrab[\r\n]+[^-]*BLEND_FSGRAB_INTO.*-- air[\r\n]+[^-]*B_KICKFLIP_CYC2[^-]*B_KICKFLIP_OUT3.*-- bsgrab[\r\n]+[^-]*GR_GRAB_N_FS_0_INTO.*-- land[\r\n]+[^-]*BLEND_LAND|npc graph smoke skipped")
 add_executable(skate3_npc_line_replay npc_line_replay.cpp)
 add_executable(skate3_mission_dmo_check mission_dmo_check.cpp)
 target_link_libraries(skate3_mission_dmo_check PRIVATE skate3_assets)
