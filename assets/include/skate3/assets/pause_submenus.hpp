@@ -16,7 +16,16 @@
 
 namespace skate3::assets {
 
+class AttribDatabase;
+struct AttribCollection;
 class ProfileSave;
+
+// A trick's or a tutorial's controller input (TrickButtonInputs Hash_03ACC9F200807B87): up to four {eSk8ControllerGesture, button,
+// connector}, 0 = none.
+using TrickInputs = std::array<int, 12>;
+TrickInputs trick_inputs(const AttribDatabase&, const AttribCollection&);
+TrickInputs trick_inputs(const AttribDatabase&, std::string_view name); // a scoring_trick, else a scoring_tutorial (0x82661238)
+AptValue trick_input_row(const TrickInputs&); // as the movies read it: [count, then a gesture, a button and a connector name per slot]
 
 // The profile's game settings block (TU3 ProfileBackEnd, dword_8306707C + 0x80; defaults sub_824FFAB0; saved as chunk
 // "ProfileBackEnd::Settings" v13). Game Settings, the Music Player and On Screen Help edit it; the host applies it.
@@ -54,7 +63,7 @@ public:
     explicit TrickGuideScreen(std::shared_ptr<const AptMovieContext>);
     // anim: the demonstration clip (Hash_3B71EA27D53D7C4F, "trickguide_<x>_01"); camera: its trickbook_camera_tracks number
     // (Hash_3D3A79F16DCB54BB -> Hash_FB37E863C5C1700D), -1 none (SetNewTrickName 0x82619D38).
-    struct Item { std::string title, desc; bool has_tricks = false; std::array<int, 12> slots{}; std::vector<Item> children; std::string anim; int camera = -1; };
+    struct Item { std::string title, desc; bool has_tricks = false; TrickInputs slots{}; std::vector<Item> children; std::string anim; int camera = -1; };
     const std::vector<Item>& categories() const { return categories_; }
     // ==== trick guide ==== the game's db.big (set by the host): the menu, clips and camera tracks are read from it at run time
     // (scoring_trickcategory / scoring_tricksubcategory / scoring_trick); private/menu/trickguide.txt is the HOST fallback without it.
@@ -80,7 +89,7 @@ private:
     int level_ = 0, selection_ = 0;
     std::array<int, 2> history_{};
     bool skipped_level1_ = false;                     // a category with one sub-category lists its tricks directly
-    std::array<int, 12> slots_{};                     // SetNewTrickName 0x82619D38
+    TrickInputs slots_{};                             // SetNewTrickName 0x82619D38
     bool load_db();                                   // the db.big path of load()
     std::string shown(const std::string& key) const;  // a menu Text as the movie shows it (non-ID_ keys localized here)
     Demo demo_, selected_;                            // mLastSelectedTrickName / mSelectedTrickName (+ camera track +8)
@@ -199,6 +208,7 @@ public:
     OptionsScreen(std::shared_ptr<const AptMovieContext>, const CrossbarTables&, GameSettings&);
     void set_video_calibration(VideoCalibrationScreen* screen) { calibration_ = screen; }
     bool free_play = false;      // Video Settings picks screen 6 (free skate) instead of 4 (career)
+    bool play_mode_only = false; // the next opening shows the Play Mode page alone and B leaves it (the end options' Change Difficulty, 825F13F8: +68 = 2, +79 = 1)
     bool input(FeInput) override;
     void update(double seconds) override;
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const override;
@@ -215,6 +225,7 @@ private:
     GameSettings& settings_;
     VideoCalibrationScreen* calibration_ = nullptr;
     int screen_ = 0, selection_ = -1; // Options +68 / +72
+    bool alone_ = false;              // Options +79
 };
 
 // Game Settings > Video Calibration: options/videocal.swf (FE state 51, template 91): three static pages stepped by A / B.
@@ -230,21 +241,25 @@ private:
 
 // Create > Replay Editor: replay_editor.hpp (ReplayEditorScreen, FE state 12).
 
-// SinglePlayer > Edit Skaters: TeamSkater_Selection/team_management (TeamManagement natives 825C3498). The roster, team name
-// and logos are career-save data; without a save the team is the player alone with the empty team name.
-// TeamManagement is FE state 63 (vtable 0x82305898, OnEnter 0x82651900 opens screen 108, ReceiveInput 0x82651EE0, OnMenuSelect
-// 0x82651C70). X / Change Name push the keyboard state 46 (team name / the selected teammate's name); Y shows the logo grid
-// (SetState 20); Import Skater pushes state 68. HOST: the keyboard's stand-in is the host's TextEntryPopup on popup/sk8popup,
-// drawn over this screen (name_popup, as ExtrasScreen::code_popup); the team name, logo and player name are kept in
-// `save_path` (the port has no career save).
+// SinglePlayer > Edit Skaters: TeamSkater_Selection/team_management (TeamManagement natives 825C3498), FE state 63 (vtable
+// 0x82305898, OnEnter 0x82651900 opens screen 108, ReceiveInput 0x82651EE0, OnMenuHilight 0x82651E50, OnMenuSelect 0x82651C70).
+// A card for the player and one per signed teammate; the menu works on the lit one. X / Change Name push the keyboard state 46
+// (team name / the lit skater's name); Y shows the logo grid (SetState 20); Import Skater pushes state 68. HOST: the keyboard's
+// stand-in is the host's TextEntryPopup on popup/sk8popup, drawn over this screen (name_popup, as ExtrasScreen::code_popup); the
+// team name, logo and player name are also kept in `save_path`.
 class ImportSkaterScreen;
 class TextEntryPopup;
+// The characters TU3's name keyboards take (masks 0 / 1); empty: letters, digits and space.
+std::string keyboard_characters(const std::function<std::u16string(std::string_view)>& localize);
 class TeamManagementScreen final : public RetailScreen {
 public:
     explicit TeamManagementScreen(std::shared_ptr<const AptMovieContext>);
-    std::function<void()> edit_skater;   // "Edit Skater": the host pushes Create-A-Skater
-    // "Import Skater" pushes state 68 over this one; B there pops back here.
-    void set_import(ImportSkaterScreen* screen) { import_ = screen; }
+    // The cards are Create-A-Skater's slots: 0 the player, 1..4 the teammates.
+    std::function<std::vector<std::string>()> teammate_names;                 // the signed ones' names, asked at every opening
+    std::function<void(int slot)> edit_skater, import_skater;                 // the host pushes Create-A-Skater / the preset skaters
+    std::function<void(int teammate, const std::string& name)> name_teammate; // a teammate's new name
+    std::function<void()> nameless;                                           // the page opened for a team without a name (popup 302)
+    void set_import(const ImportSkaterScreen* screen) { import_ = screen; }   // the list over this page, which is not drawn under it
     void close() override;
     bool is_open() const override;
     bool input(FeInput) override;
@@ -255,14 +270,12 @@ public:
     // ==== saves ==== The profile save: when set, the team name / logo come from its Progression::TeamData and the player name
     // from its ProfileData (save_hooks::read_team), and every change is written back there too (save_path stays a mirror).
     ProfileSave* profile = nullptr;
-    // The player card's portrait: TU3 renders each teammate's profile photo (FrontEndState_TeamManagement_Profile_%d.Texture,
-    // 0x82640EB0); HOST: an image the host captures (empty: no portrait).
-    std::string portrait_image;
     // Name entry (RECOVERED: X 0x82652118 / Change Name 0x82651D80.. call Keyboard::SetData 0x826397D8 with the title
     // ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME / ..._TEAMMATE_NAME, the current name as the text, callbacks 0x826521E0 / 0x826522A0,
     // mask 0, length 0x10 and "an empty text is accepted", then PushState(46)). The host's sk8popup entry: the name is typed
     // there, A accepts (HOST: an empty name keeps the old one), B cancels. Null: the name cannot be changed.
     TextEntryPopup* name_popup = nullptr;
+    void open_name_entry(bool team);
     static constexpr std::size_t kMaxName = 16; // the 17-byte name buffers (0x827C7418); the keyboard's length 0x10
 protected:
     void on_prepare() override;
@@ -280,33 +293,35 @@ public:
         logos_.clear();
         for (const auto& [name, asset] : named_assets) logos_.push_back({name, asset});
     }
+    // ==== career story ==== a new career's "choose your team's logo" page (TU3 82704F30: FE state 63 with the movie's state 30): the
+    // team's name over the logo grid, A gives the logo's name to `chosen`. Nothing is saved from here.
+    void choose_first_logo(std::string team_name, std::function<void(const std::string& logo)> chosen) { team_name_ = std::move(team_name); first_logo_ = std::move(chosen); }
+    void read_save(); // the team's name and logo and the player's name, from the save
 private:
     struct Logo { std::string name, asset; };
     void save() const;
-    void open_name_entry(bool team);
+    std::string& selected_name() { return selected_ ? mates_[static_cast<std::size_t>(selected_ - 1)] : player_name; }
     std::vector<Logo> logos_;   // private/menu/teamlogos.txt
     std::string team_name_, logo_asset_;
+    std::function<void(const std::string&)> first_logo_;
 public:
     const std::string& team_name() const { return team_name_; }   // ==== career story ==== for the teammate unlock screen
     const std::string& logo_asset() const { return logo_asset_; }
 private:
-    int selected_ = 0;          // dword_83083A04
+    inline static int selected_ = 0; // dword_83083A04: the lit card, kept from visit to visit
+    std::vector<std::string> mates_; // the teammates' names
     int mode_ = 0;              // +68: 0 teammates, 1 logos
-    ImportSkaterScreen* import_ = nullptr;
+    const ImportSkaterScreen* import_ = nullptr;
 };
 
-// Edit Skaters > Import Skater: TeamSkater_Selection/import_skater (FE state 68, vtable 0x82305678, OnEnter 0x82653460 opens screen
-// 114, ReceiveInput 0x82654270). ImportSkaters.GetSkaters (825C3E20) lists the skaters other profiles have saved, grouped under
-// each source's name; the port has no other saves, so the list is empty. B pops.
+// The preset skaters: TeamSkater_Selection/import_skater (FE state 68, vtable 0x82305678, OnEnter 0x82653460 opens screen 114,
+// ReceiveInput 0x82654270), over Edit Skaters (Import Skater, mode 0) and the New Teammate page (Preset Skaters, mode 1). Offline both
+// list the same (GetSkaters 825C3E20): the header ID_PRESET_LISTING_TITLE and ID_TEAMMATE_PRESET_01..10, the
+// data/cacrecipes/SavedRecipe<n>.bin records. B pops. HOST: no picture of the lit skater (TU3's photo service renders it).
 class ImportSkaterScreen final : public RetailScreen {
 public:
     explicit ImportSkaterScreen(std::shared_ptr<const AptMovieContext>);
-    // ==== career story ==== mode 1 (the New Teammate screen's Preset Skaters row, TU3 OnEnter 82653460 with +784 = 1): the list is
-    // the Presets listing group (GetSkaters 825C3E20: header ID_PRESET_LISTING_TITLE + ID_TEAMMATE_PRESET_01..10, the
-    // data/cacrecipes/SavedRecipe<n>.bin records); A reports the row through Game.OnMenuSelect (OnMenuSelect 826536D0). HOST: the
-    // confirm popup 293 is not shown. teammate-rows-report.md.
-    bool preset_mode = false;
-    std::function<void(int row)> preset_chosen; // the list row (0 = the header)
+    std::function<void(int preset)> chosen; // A on preset 0..9 (OnMenuSelect 826536D0); its owner asks first (popups 291 / 293)
 protected:
     void on_open() override;
     bool on_input(FeInput) override;
@@ -319,10 +334,13 @@ class ParkSetupScreen final : public RetailScreen {
 public:
     explicit ParkSetupScreen(std::shared_ptr<const AptMovieContext>);
     struct Template { std::string name, title, thumbnail, park_file; };
-    struct Lot { std::string name, title, world_stream; std::vector<Template> templates; };
+    struct Lot { std::string name, title, world_stream; std::vector<Template> templates; std::uint32_t unlock = 0; };
     // A on an unlocked park: the host travels there (TU3 0x825D26C8 posts the world travel for the template).
     std::function<void(const Lot&, const Template&)> start_park;
-    // lot / template records ("lot", name, title, stream) / ("template", lot, name, title, thumbnail, park file), as the game's world
+    // Whether the lot's `Unlock` (a WORLDS unlockable) has been given (825D2B18; unset: all of them), and A on one that has not.
+    std::function<bool(const Lot&)> unlocked;
+    std::function<void()> locked_chosen;
+    // lot / template records ("lot", name, title, stream, unlock) / ("template", lot, name, title, thumbnail, park file), as the game's world
     // collections give them (OnEnter 0x825D1BF8); unset: the exported private/menu/parks.txt.
     std::function<std::vector<std::vector<std::string>>()> records;
 protected:
@@ -438,6 +456,7 @@ struct PopupWait {
 // Game.OnMenuHilight(menu, row); the host keeps that index (stepped and clamped first, INFERRED, for a picker that reports
 // nothing) and reports A as chosen(index), B (when cancelable) as cancelled(). A popup
 // without options (0x26 ID_ONLINE_SIGNING_IN) has nothing for A to choose (INFERRED: the movie offers no button).
+// HOST (user rule, 2026-12-01): a question takes its answer from the frame it opens, so the movie's intro is over at once.
 class ChoicePopup final : public RetailScreen {
 public:
     explicit ChoicePopup(std::shared_ptr<const AptMovieContext>);
@@ -447,12 +466,28 @@ public:
     int default_option = 0;
     std::function<void(int)> chosen;
     std::function<void()> cancelled;
+    void update(double seconds) override;
 protected:
     void on_open() override;
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
     int index_ = 0;
+    int pending_moves_ = 0; // up / down taken before the movie's picker is up, replayed to it then
+    bool shown_ = false;    // the first update ran the intro
+};
+
+// Coach Frank's note after a Skate School lesson (Notifications101.Show101 827D0040 -> FE state 30 FrontEndState_Challenge101, OnEnter 825EC698,
+// ReceiveInput 825EC6E8; screen 37 tutorials/skate101): Frank beside the lesson's text, without its title; A goes on, B does nothing.
+class Challenge101Screen final : public RetailScreen {
+public:
+    explicit Challenge101Screen(std::shared_ptr<const AptMovieContext>);
+    std::string description_id;
+    std::function<void()> closed;
+protected:
+    void on_open() override;
+    bool on_input(FeInput) override;
+    std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 };
 
 class TextEntryPopup final : public RetailScreen {
@@ -644,14 +679,17 @@ struct ParkEditModel {
     // ==== career story ==== E+536: the input filter (a set bit = that action is disabled; research/park_editor/fe.md 6.2 bit order:
     // 0 General_Back, 1 General_QuickMenu, 2 General_Delete, 3 General_NewObject, 4 Manipulate_Place, 5 Manipulate_Rotate,
     // 6 / 7 Manipulate_LockAxesLR / UD, 8 Manipulate_Reset, 9 Manipulate_PlaceAndClone, 10 Catalog_Browse, 11 Catalog_Select,
-    // 12 FreeCam_PickUp, 13 FreeCam_GroupSelect, 14 FreeCam_Clone, 15-18 GroupSelect_*, 19 General_Pan, 20 General_Elevate, ...).
+    // 12 FreeCam_PickUp, 13 FreeCam_GroupSelect, 14 FreeCam_Clone, 15-18 GroupSelect_*, 19 General_Pan, 20 General_Elevate,
+    // 21-29 QuickMenu_Color / Options / Copy / Paste / Undo / Redo / Back / Style / Branding, 30-33 ColorMenu_Select / Apply / Back /
+    // ApplyAll, 34 General_AdvancedModifier).
     // Entering the dropper in a challenge sets it to -1 (FE state 53 OnEnter, entry_exit.md 2.6); the challenge's presentation
-    // events 55 / 56 / 57 clear / set all / clear one (diy-park-report.md). `in_challenge`: Start does not leave (TU3 825C8D38 opens
-    // the restart / quit popup instead; HOST: the key is dropped).
+    // events 55 / 56 / 57 clear / set all / clear one (diy-park-report.md). `in_challenge`: Start does not leave but asks in every mode
+    // (825C8D38 -> 825C91F8): `challenge_question` = the host's to open Restart / Quit Challenge.
     std::uint64_t input_filter = 0;
-    bool in_challenge = false;
+    bool in_challenge = false, challenge_question = false;
     bool ui_enabled = true, cursor_shown = true; // a challenge's 53 / 54 Show / HideObjectDropperUI, 69 HideObjectDropperCursor
     bool filtered(int bit) const { return (input_filter >> bit) & 1u; }
+    std::uint32_t hand_locks() const; // 825C9580: what the filter leaves of the sticks, up / down and LT, as GodHand::set_lock_flags (G+6000) takes it
     std::uint8_t options = 0xC0; float cursor_speed = 1.f; // G+6060 / +6064 (GetCurrentSnapState ...)
     bool dirty = false;         // P1+661 set by the edit actions
     bool trace_keys = false;    // diagnostics (the host's controls tests): log each TU3 key code, the mode / control / hint / duplicate

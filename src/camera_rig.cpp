@@ -1751,9 +1751,12 @@ struct CameraRig::Impl {
             const float speed = length(V{rig.velocity[0], 0.f, rig.velocity[2]});
             const float distance = length(sub(rig.anchor, rig.positioner.position));
             frame.basis = shake[0].update(dt, speed, distance, orientation.basis, enabled, shake_samples[0], S);
-            if (!shake_samples[1].empty()) shake[1].update(dt, speed, distance, orientation.basis, enabled, shake_samples[1], S);
             rig.offset = shake[0].translation;
-
+            if (!shake_samples[1].empty()) { // 82DFFE00..82DFFEC4: both run every tick, the flag picks the one that shows
+                const bool hit = host.killed_it_shake;
+                const Basis hit_basis = shake[1].update(dt, hit ? speed * 50.f : speed, distance, orientation.basis, hit, shake_samples[1], S);
+                if (hit) { frame.basis = hit_basis; rig.offset = shake[1].translation; }
+            }
         }
         instant_changes = reset || state.instant_frames > 0;
         if (reset) { state.options &= ~0x80u; state.flags |= 2; }
@@ -1781,6 +1784,14 @@ bool CameraRig::load_shake_file(int index, const std::filesystem::path& path) {
 float CameraRig::shake_impulse() const { return impl_->shake[0].impulse; }
 float CameraRig::avoidance_weight() const { return impl_->rig.heading_weight; }
 CameraRig::CameraRig(CameraRig&&) noexcept = default;
+CameraRig CameraRig::another() const {
+    CameraRig out(impl_->profile);
+    out.impl_->collision = impl_->collision;
+    out.impl_->positioner_collision = impl_->positioner_collision;
+    out.impl_->slow_settings = impl_->slow_settings;
+    for (int k : {0, 1}) out.impl_->shake_samples[k] = impl_->shake_samples[k];
+    return out;
+}
 std::string CameraRig::shot() const { return impl_->current.def.name; }
 void CameraRig::update(const CameraSubject& subject, float dt) {
     Impl& m = *impl_;

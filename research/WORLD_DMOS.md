@@ -22,8 +22,9 @@ function-by-function read of those dumps: the shared notes `world-dmos-tu3.md` (
   compared as a full u64: 90 of the 96 distinct ids appear in the worlddmo.big packs' Instance_DMO records (`DMO_Global`,
   `DMO_<District>`; the other 6 not there). The same id names the model's own `0x<id>.rx2` in `content/parkassets.big`
   (`data/content/dynamic/model/dynamic/dmo_*/`): 1427 of the 1459 instances have it (all of University, DownTown 786 / 800, Industrial
-  162 / 180). Missing there: UR_MailBox_DMO, UR_Bench_DMO, TrafficBarrier_DMO, PicnicTable_Wood, DMO_RailLong_Low, DMO_Glbl_woodenPalette
-  (they exist only in the worlddmo.big packs, which bundle several models per Pres asset: not decoded by the port).
+  162 / 180). Missing there: UR_MailBox_DMO, UR_Bench_DMO, TrafficBarrier_DMO, PicnicTable_Wood, DMO_RailLong_Low, DMO_Glbl_woodenPalette.
+  They are nowhere (searched 2026-12-28 by id and by name through every archive of the disc and the packs, worlddmo.big's packs included): the ids stand only in the
+  placements and, five of them, in db.big's `dmo_models`. TU3 spawns nothing whose model is not in its ModelMan (826B9D58), so these places are empty there too.
 
 ## 2. What TU3 does with it (R unless marked)
 
@@ -41,8 +42,9 @@ function-by-function read of those dumps: the shared notes `world-dmos-tu3.md` (
 | 82C50950 UpdateObjectPersistentData | each frame a moved object's transform goes into its persistence record (cap 512); the record is read back when the cell streams in again |
 | 82C4F408 RemoveLocatorsForStreamedLocatorChunk | cell stream-out: a locator without a live object is destroyed unless it has a persistence record |
 
-NF: the BodyState a spawned object's collision starts in (82C52A10 only allocates the component); the priority / safety numbers;
-the source of the world stream's `userdata` 0x80 (immediate cull on stream-out).
+The BodyState a spawned object's collision starts in is 4 (asleep), or 1 (fixed) when the locator has flag 0x08 mbStatic (82C4D440; only a
+challenge's own props: MISSION_DMOS.md 9). Flag 0x80 = enabled: a challenge switches the locators of a volume off and on (82C51540).
+NF: the priority / safety numbers; the source of the world stream's `userdata` 0x80 (immediate cull on stream-out).
 
 ## 3. The port
 
@@ -52,12 +54,12 @@ the source of the world stream's `userdata` 0x80 (immediate cull on stream-out).
 | locators (82C4F228) | `world_dmos::locators_of` (tools/deck_viewer/world_dmos.hpp): id +0x60, model +0x70, transform = initial = the matrix; the first entry of a repeated id kept | R |
 | persistence records | `world_spawner::record_transforms` (every SKATER.P record by locator id, any model) replaces a locator's transform at load; restore()'s catalogue records of this world's locators stay in the live list as their objects, other worlds' records leave it | R (the world test: TU3 reads the record's world field, the port the locator set) |
 | ModelMan | the model's `0x<id>.rx2` from parkassets.big through the dropper loader (render mesh, own collision, hull boxes, grind rails, grab splines, Instance_DMO characteristics); the park palette (retail materials) | R (key); P (the parkassets copy of the model, not the worlddmo.big pack's) |
-| the census | `world_dmo_census` (main.cpp) after each frame's DMO physics tick and each script tick: every 4th lab tick (the round robin's third slot), the first evaluation of a map = the initial fill; centre = the lab body position / velocity (the living world's census centre); `world_dmos::evaluate`: the cull (3-D distance >= cull radius, I: 826BAD98's distance term read from a garbled decompile), FindNear in X / Z within the outer radius nearest first (max 256), inner skip, deleted skip, budget 49 / 100, cap 49 live props (every live prop counts, as LWEntityMan<DynamicObject, 50> does) | R; I (cull distance) |
+| the census | `world_dmo_census` (main.cpp) after each frame's DMO physics tick and each script tick: every 4th lab tick of the lab's whole life (the round robin's third slot; `DeckLab::total_ticks()`. Until 2026-12-28 it counted with `ticks()`, which every respawn, teleport and Go To Marker starts over: the place you arrived at stayed without its objects until the count had passed its highest value so far), the first evaluation of a map = the initial fill; centre = the lab body position / velocity (the living world's census centre); `world_dmos::evaluate`: the cull (3-D distance >= cull radius, I: 826BAD98's distance term read from a garbled decompile), FindNear in X / Z within the outer radius nearest first (max 256), inner skip, deleted skip, budget 49 / 100, cap 49 live props (every live prop counts, as LWEntityMan<DynamicObject, 50> does) | R; I (cull distance) |
 | the spawned object | a live prop (`dropper_live::Drop`, locator = the id) at the locator's transform: a body in the DMO pool (asleep, `physics_tick`), drawn with the distance fade (0x827C1188: opaque to 75 m, transparent at 90 m), solid, grindable (park grinds' placed objects), grabbable / pushable off-board | R; P (asleep at spawn) |
 | the cull | the prop removed; its locator keeps the object's last transform | I (no cell streaming in the port: TU3's persistence record does the same when the cell streams in again) |
 | flag 4 (the dropper's delete) | a locator whose object left the live list without a cull: not respawned this session | R (flag); I (detected by absence) |
 | priority / overlap / eviction (826B9D58) | not ported | P |
-| the world copies (off-board / respawn BoardWorld) | built with every passive locator's object at its transform too, so a census change needs no re-sync (only the grab registry: `dropper_live::census_dirty`); a freeze elsewhere re-syncs as before | P (HOST copies) |
+| the world copies (off-board / respawn BoardWorld) | built with every passive locator's object at its transform too (not the deleted and the switched-off ones), so a census change needs no re-sync (only the grab registry: `dropper_live::census_dirty`); a freeze elsewhere re-syncs as before | P (HOST copies) |
 | saving | the profile save rewrites a record of a live object or of a culled one with a record (`world_spawner::persist`); new records for moved objects are not added | R (rewrite); P (no new records: priority / safety / world fields of a new record NF) |
 | skate.Park worlds | not loaded (their DMOs come from the park; TU3's RegDMOArena `& 4` path) | R |
 
@@ -91,8 +93,6 @@ Log lines: `WORLD_DMOS <world> (...): N tDMOData entries, L locators, M of K mod
 
 ## 5. Open
 
-* The 8 models only in the worlddmo.big packs (32 instances in DownTown / Industrial): the packs' Pres assets bundle several models
-  (vertex / index buffers per model, research/DMO_BLENDER_EXPORT.md); decoding a bundle into the dropper's object is not done.
 * 826B9D58's priority / overlap rules and the full-pool eviction; new persistence records (AddLocatorToPersistence's safety /
   priority test and the record's world field).
 * Mission DMOs (`content/missions.big` streams) and the DLC worlds' streams: the reader handles any WorldStream, not run on DLC maps.

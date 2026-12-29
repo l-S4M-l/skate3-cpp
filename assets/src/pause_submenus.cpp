@@ -8,6 +8,7 @@
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/game_data.hpp"
+#include "skate3/assets/park_godhand.hpp"
 #include "skate3/assets/save_hooks.hpp"
 #include <algorithm>
 #include <iostream>
@@ -40,6 +41,10 @@ std::vector<std::vector<std::string>> read_records(const std::filesystem::path& 
     return out;
 }
 double arg_number(std::span<const AptValue> args, std::size_t i) { return i < args.size() ? args[i].to_number() : 0.0; }
+// The D-pad on the pages that step through their items themselves (a list's picker plays its own).
+const char* nav_sound(FeInput in) {
+    return in == FeInput::up ? "FE_SOUND_CORE_NAV_UP" : in == FeInput::down ? "FE_SOUND_CORE_NAV_DOWN" : in == FeInput::left ? "FE_SOUND_CORE_NAV_LEFT" : "FE_SOUND_CORE_NAV_RIGHT";
+}
 std::string utf8(const std::u16string& s) {
     std::string out;
     for (char16_t c : s) {
@@ -49,16 +54,18 @@ std::string utf8(const std::u16string& s) {
     }
     return out;
 }
+} // namespace
 // The characters TU3's keyboard state takes for masks 0 / 1: the accepted text is checked against the localized
 // ALL_VALID_ALPHANUMERIC_CHARACTERS (0x82639590); a miss shows popup 0x107 (ID_COMMON_WARNING_TITLE /
 // ID_VIRTUALKEYBOARD_ALPHA_NUMERIC_STRING_ERROR / ID_COMMON_OK) and the keyboard again. HOST: the entry popup checks each typed
 // key against the set instead (TextEdit::valid_characters). Empty without that string: letters, digits and space.
-template <class Localize> std::string keyboard_characters(const Localize& localize) {
+std::string keyboard_characters(const std::function<std::u16string(std::string_view)>& localize) {
     constexpr std::string_view id = "ALL_VALID_ALPHANUMERIC_CHARACTERS";
     if (!localize) return {};
     const std::string set = utf8(localize(id));
     return set == id ? std::string() : set;
 }
+namespace {
 // gFETrickGuideGestures (TU3 0x830273C8): the gesture_item symbol suffix per eSk8ControllerGesture; 58/59 map to "".
 constexpr std::array<const char*, 58> kGestures{
     "", "grind_5_0_Grind", "grind_fs_5_0", "grind_fs_bluntslide", "grind_fs_boardslide", "grind_fs_crooks", "grind_fs_lipslide",
@@ -79,6 +86,39 @@ constexpr std::array<const char*, 28> kButtons{
 constexpr std::array<const char*, 4> kConnectors{"", "Plus", "Arrow", "Or"};
 } // namespace
 
+TrickInputs trick_inputs(const AttribDatabase& db, const AttribCollection& record) {
+    TrickInputs out{};
+    const auto f = db.resolve_field(record, 0x03ACC9F200807B87ull);
+    if (!f || !f->value || !f->value->array) return out;
+    std::size_t k = 0;
+    for (const auto& item : f->value->array->items) {
+        for (std::size_t w = 0; w < 3 && k < 12 && item.size() >= 4 * (w + 1); ++w, ++k)
+            out[k] = static_cast<int>(item[4 * w] << 24 | item[4 * w + 1] << 16 | item[4 * w + 2] << 8 | item[4 * w + 3]);
+        if (k >= 12) break;
+    }
+    return out;
+}
+TrickInputs trick_inputs(const AttribDatabase& db, std::string_view name) {
+    std::string key(name); // StringToLowerCaseKey
+    for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const auto* record = db.find_collection("scoring_trick", key);
+    if (!record) record = db.find_collection("scoring_tutorial", key);
+    return record ? trick_inputs(db, *record) : TrickInputs{};
+}
+AptValue trick_input_row(const TrickInputs& inputs) {
+    const auto name = [](const auto& names, int i) { return AptValue::of(i >= 0 && i < static_cast<int>(names.size()) ? names[static_cast<std::size_t>(i)] : ""); };
+    std::vector<AptValue> out{AptValue::of(0)};
+    int count = 0;
+    for (std::size_t s = 0; s < inputs.size(); s += 3) {
+        if (inputs[s] || inputs[s + 1]) ++count;
+        out.push_back(name(kGestures, inputs[s]));
+        out.push_back(name(kButtons, inputs[s + 1]));
+        out.push_back(name(kConnectors, inputs[s + 2]));
+    }
+    out[0] = AptValue::of(count);
+    return AptValue::of(AptScript::make_array(std::move(out)));
+}
+
 // ================================================================ Trick Guide
 TrickGuideScreen::TrickGuideScreen(std::shared_ptr<const AptMovieContext> movie)
     : RetailScreen(std::move(movie), "TrickGuide", {"FETrickTutorial", "Tricks"}) {}
@@ -91,7 +131,7 @@ bool TrickGuideScreen::load_db() {
     try {
         const auto db = load_attrib_database(db_big);
         constexpr std::uint64_t kTitle = 0x7296FFD6010D73EFull, kDesc = 0x273DF7D4EE7A4C1Cull, kSubs = 0x57035D975F71D506ull,
-                                kHasTricks = 0xA990472B974734C3ull, kSlots = 0x03ACC9F200807B87ull, kTrickTitle = 0x843613E915014627ull,
+                                kHasTricks = 0xA990472B974734C3ull, kTrickTitle = 0x843613E915014627ull,
                                 kTrickDesc = 0x4663ADFED2CD5EF7ull, kTrickSort = 0xF9E5D2F69066E925ull,
                                 kAnim = 0x3B71EA27D53D7C4Full, kCamera = 0x3D3A79F16DCB54BBull, kTrack = 0xFB37E863C5C1700Dull;
         const auto field = [&](const AttribCollection& c, std::uint64_t key) -> const AttribValue* {
@@ -111,18 +151,6 @@ bool TrickGuideScreen::load_db() {
             if (v->def && v->def->size == 1) return static_cast<int>(r[0]);
             if (v->def && v->def->size == 2) return static_cast<int>(static_cast<std::int16_t>(r[0] << 8 | r[1]));
             return r.size() >= 4 ? v->as_int32() : fallback;
-        };
-        const auto slots_of = [&](const AttribCollection& c) {
-            std::array<int, 12> out{};
-            const auto* v = field(c, kSlots);
-            if (!v || !v->array) return out;
-            std::size_t k = 0;
-            for (const auto& item : v->array->items) {
-                for (std::size_t w = 0; w < 3 && k < 12 && item.size() >= 4 * (w + 1); ++w, ++k)
-                    out[k] = static_cast<int>(item[4 * w] << 24 | item[4 * w + 1] << 16 | item[4 * w + 2] << 8 | item[4 * w + 3]);
-                if (k >= 12) break;
-            }
-            return out;
         };
         const std::uint64_t camera_class = attrib_hash64("trickbook_camera_tracks");
         const auto demo_of = [&](const AttribCollection& c, Item& item) { // SetNewTrickName: the clip and its camera track
@@ -150,7 +178,7 @@ bool TrickGuideScreen::load_db() {
                     if (!sub) continue;
                     Item s{text_of(*sub, kTitle), text_of(*sub, kDesc)};
                     s.has_tricks = int_of(*sub, kHasTricks, 0) != 0;
-                    s.slots = slots_of(*sub);
+                    s.slots = trick_inputs(db, *sub);
                     demo_of(*sub, s);
                     if (s.has_tricks) {
                         std::vector<std::tuple<int, std::uint64_t, const AttribCollection*>> tricks;
@@ -164,7 +192,7 @@ bool TrickGuideScreen::load_db() {
                         });
                         for (const auto& [sort, key2, t] : tricks) {
                             Item ti{text_of(*t, kTrickTitle), text_of(*t, kTrickDesc)};
-                            ti.slots = slots_of(*t);
+                            ti.slots = trick_inputs(db, *t);
                             demo_of(*t, ti);
                             s.children.push_back(std::move(ti));
                         }
@@ -255,6 +283,7 @@ void TrickGuideScreen::on_open() {
 }
 bool TrickGuideScreen::on_input(FeInput in) { // ReceiveInput 0x82618F38
     if (in == FeInput::back) {
+        play_sound("FE_SOUND_CORE_B_BUTTON");
         if (level_ == 0) return true;
         if (level_ == 2 && !skipped_level1_) { level_ = 1; selection_ = history_[1]; }
         else { level_ = 0; selection_ = history_[0]; }
@@ -294,19 +323,7 @@ std::optional<AptValue> TrickGuideScreen::native(std::string_view object, std::s
         if (method == "GetMenuItemData") { const auto* item = highlighted(); return array({AptValue::of(level_), AptValue::of(has_sub_menu()), AptValue::of(item && !item->desc.empty() ? shown(item->desc) : std::string("#"))}); }
         if (method == "GetCurrentMenuItem") return AptValue::of(selection_);
         if (method == "IsGoofy") return AptValue::of(false); // 0x825AEBF0 is a stub returning false
-        if (method == "GetMenuItemGesturesButtons") { // 0x825AE968
-            std::vector<AptValue> out{AptValue::of(0)};
-            int count = 0;
-            for (int s = 0; s < 4; ++s) {
-                const int g = slots_[static_cast<std::size_t>(3 * s)], b = slots_[static_cast<std::size_t>(3 * s + 1)], c = slots_[static_cast<std::size_t>(3 * s + 2)];
-                if (g || b) ++count;
-                out.push_back(AptValue::of(g >= 0 && g < static_cast<int>(kGestures.size()) ? kGestures[static_cast<std::size_t>(g)] : ""));
-                out.push_back(AptValue::of(b >= 0 && b < static_cast<int>(kButtons.size()) ? kButtons[static_cast<std::size_t>(b)] : ""));
-                out.push_back(AptValue::of(c >= 0 && c < static_cast<int>(kConnectors.size()) ? kConnectors[static_cast<std::size_t>(c)] : ""));
-            }
-            out[0] = AptValue::of(count);
-            return array(std::move(out));
-        }
+        if (method == "GetMenuItemGesturesButtons") return trick_input_row(slots_); // 0x825AE968
     }
     if (object == "Tricks" && method == "IsStanceTrickGesturesFlipped") return AptValue::of(false);
     return std::nullopt;
@@ -496,8 +513,10 @@ void ProfileScreen::on_prepare() {
 }
 void ProfileScreen::on_open() { tab_ = 0; queue_state(5); }
 bool ProfileScreen::on_input(FeInput in) { // ReceiveInput 0x8264C608
-    if (in == FeInput::back) return true;
+    if (in == FeInput::back) { play_sound("FE_SOUND_CORE_B_BUTTON"); return true; }
+    if (in == FeInput::up || in == FeInput::down) play_sound("FE_SOUND_PROFILE_CAREER_SCROLL");
     if (in == FeInput::tab_next || in == FeInput::tab_previous) {
+        play_sound("FE_SOUND_CORE_TAB"); // (at the first and the last page too)
         tab_ = std::clamp(tab_ + (in == FeInput::tab_next ? 1 : -1), 0, 2);
         queue_state(30);
         queue_state(tab_ == 0 ? 5 : tab_ == 1 ? 10 : 20);
@@ -742,7 +761,8 @@ int OptionsScreen::row_at(int index) const {
     return index >= 0 && static_cast<std::size_t>(index) < rows.size() ? rows[static_cast<std::size_t>(index)] : -1;
 }
 void OptionsScreen::on_open() { // OnEnter 0x8260BF58 (+68 = 0) and intro complete 0x8260C010: SetScreenState(1)
-    screen_ = 0;
+    alone_ = std::exchange(play_mode_only, false);
+    screen_ = alone_ ? 2 : 0;
     selection_ = -1;
     queue_state(1);
 }
@@ -778,7 +798,8 @@ bool OptionsScreen::on_input(FeInput in) {
     const int row = row_at(selection_);
     switch (in) {
     case FeInput::back:
-        if (screen_ >= 2) { screen_ = 1; queue_state(1); return false; } // back to the top list (in game: screen 1)
+        play_sound("FE sound 0x4CC8B818");
+        if (screen_ >= 2 && !alone_) { screen_ = 1; queue_state(1); return false; } // back to the top list (in game: screen 1)
         return true; // exit path 0x8260D158: the settings already live in GameSettings
     case FeInput::left: case FeInput::right:
         if (row >= 0) {
@@ -875,12 +896,14 @@ VideoCalibrationScreen::VideoCalibrationScreen(std::shared_ptr<const AptMovieCon
 void VideoCalibrationScreen::on_open() { step_ = 0; queue_state(step_++); } // intro complete -> ShowNextCalibrationStep 0x8260E950
 bool VideoCalibrationScreen::on_input(FeInput in) { // ReceiveInput 0x8260E890 (the movie's UpdateInput only traces)
     if (in == FeInput::select) {
+        play_sound("FE_SOUND_CORE_A_BUTTON");
         // Step 3: the "Video calibration complete" Yes / No popup (0x8260EA48); it is not ported, so A finishes as Yes would.
         if (step_ >= 3) return true;
         queue_state(step_++);
         return false;
     }
     if (in == FeInput::back) {
+        play_sound("FE_SOUND_CORE_B_BUTTON");
         if (step_ >= 2) { queue_state(step_ - 2); --step_; return false; }
         return true;
     }
@@ -892,12 +915,20 @@ bool VideoCalibrationScreen::on_input(FeInput in) { // ReceiveInput 0x8260E890 (
 // ================================================================ Edit Skaters (team management)
 TeamManagementScreen::TeamManagementScreen(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "MyCareerTeam", {"TeamManagement"}) {}
 namespace {
-constexpr int team_show_teammates = 10, team_update_teammate = 11, team_show_logos = 20, team_update_info = 21; // the movie's State_*
+constexpr int team_show_teammates = 10, team_update_teammate = 11, team_show_logos = 20, team_update_info = 21, team_first_logo = 30; // the movie's State_*
 }
 void TeamManagementScreen::on_prepare() {
     if (logos_.empty())
         for (const auto& r : read_records(data_dir / "teamlogos.txt"))
             if (r[0] == "logo" && r.size() >= 3) logos_.push_back({r[1], r[2]});
+    mates_.clear();
+    if (!first_logo_) {
+        read_save();
+        if (teammate_names) mates_ = teammate_names();
+    }
+    selected_ = std::clamp(selected_, 0, static_cast<int>(mates_.size()));
+}
+void TeamManagementScreen::read_save() {
     for (const auto& r : read_records(save_path)) { // the port's team save: name / logo / player
         if (r.size() < 2) continue;
         if (r[0] == "name") team_name_ = r[1];
@@ -932,12 +963,14 @@ void TeamManagementScreen::save() const {
     }
 }
 void TeamManagementScreen::on_open() { // OnEnter 0x82651900: mode 0, ShowTeammates, then UpdateTeammateInfo
-    selected_ = mode_ = 0;
+    mode_ = 0;
+    if (first_logo_) { queue_state(team_first_logo); return; }
     queue_state(team_show_teammates);
     queue_state(team_update_teammate);
+    if (team_name_.empty() && nameless) nameless(); // 82651A48
 }
 bool TeamManagementScreen::is_open() const {
-    return RetailScreen::is_open() || (import_ && import_->is_open()) || (name_popup && name_popup->is_open());
+    return RetailScreen::is_open() || (name_popup && name_popup->is_open());
 }
 void TeamManagementScreen::close() { // the pause stack popped (Start) under the entry popup: it goes too, the name unchanged
     if (name_popup && name_popup->is_open()) name_popup->close();
@@ -945,16 +978,13 @@ void TeamManagementScreen::close() { // the pause stack popped (Start) under the
 }
 void TeamManagementScreen::update(double seconds) {
     RetailScreen::update(seconds);
-    if (import_ && import_->is_open()) import_->update(seconds);
     if (name_popup && name_popup->is_open()) name_popup->update(seconds);
 }
 void TeamManagementScreen::render(std::vector<render::UiVertex>& v, std::vector<render::UiBatch>& b) const {
-    if (import_ && import_->is_open()) import_->render(v, b); // state 68 replaces the team screen
-    else RetailScreen::render(v, b);
+    if (!import_ || !import_->is_open()) RetailScreen::render(v, b); // (state 68 replaces the team screen)
     if (name_popup && name_popup->is_open()) name_popup->render(v, b); // the keyboard stand-in, over this screen
 }
 bool TeamManagementScreen::input(FeInput in) {
-    if (import_ && import_->is_open()) { if (import_->input(in)) import_->close(); return false; } // PopState back to 63
     if (name_popup && name_popup->is_open()) { // the keyboard owns the pad: A accepts, B cancels
         if (name_popup->input(in)) name_popup->close();
         return false;
@@ -977,12 +1007,14 @@ bool TeamManagementScreen::open_new_teammate_name_entry(std::function<void(const
 void TeamManagementScreen::open_name_entry(bool team) {
     if (!name_popup) { events.push_back("TeamManagement: no popup/sk8popup movie, the name cannot be changed"); return; }
     name_popup->title_id = team ? "ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME" : "ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME";
-    name_popup->initial_text = [this, team] { return team ? team_name_ : player_name; };
+    name_popup->initial_text = [this, team] { return team ? team_name_ : selected_name(); };
     name_popup->max_length = kMaxName;
     name_popup->valid_characters = keyboard_characters(localize); // mask 0
     name_popup->accepted = [this, team](const std::string& name) {
-        if (!name.empty()) (team ? team_name_ : player_name) = name;
-        save();
+        auto& kept = team ? team_name_ : selected_name(); // (the card cannot change under the keyboard)
+        if (!name.empty()) kept = name;
+        if (team || selected_ == 0) save();
+        else if (name_teammate) name_teammate(selected_, kept);
         queue_state(team ? team_update_info : team_update_teammate);
         events.push_back(std::string("TeamManagement: ") + (team ? "team" : "teammate") + " name '" + name + "' accepted (entry popup)");
     };
@@ -990,12 +1022,14 @@ void TeamManagementScreen::open_name_entry(bool team) {
     events.push_back(std::string("TeamManagement: ") + (team ? "team" : "teammate") + " name entry popup open (keyboard state 46)");
 }
 bool TeamManagementScreen::on_input(FeInput in) { // ReceiveInput 0x82651EE0
+    if (first_logo_ && (in == FeInput::back || in == FeInput::legend || in == FeInput::option)) return false; // the grid and A only
     switch (in) {
     case FeInput::back:
+        play_sound("FE_SOUND_CORE_B_BUTTON");
         if (mode_ == 1) { mode_ = 0; queue_state(team_show_teammates); queue_state(team_update_teammate); return false; }
         return true;
     case FeInput::legend: // Y: the logo grid
-        if (mode_ == 0) { mode_ = 1; queue_state(team_show_logos); }
+        if (mode_ == 0) { play_sound("FE_SOUND_CORE_Y_BUTTON"); mode_ = 1; queue_state(team_show_logos); }
         return false;
     case FeInput::option: // X: a new team name (0x82652118, ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME)
         if (mode_ == 0) open_name_entry(true);
@@ -1007,28 +1041,29 @@ bool TeamManagementScreen::on_input(FeInput in) { // ReceiveInput 0x82651EE0
 }
 std::optional<AptValue> TeamManagementScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     if (object == "coremenu" && method == "GetIsMarketingDemo") return AptValue::of(false);
-    if (object == "Game" && method == "ImageRenderer_LoadAsset") { // logos by asset id, the player card's portrait
-        const auto asset = args.empty() ? std::string() : args[0].to_string();
-        const AptValue index = args.size() > 1 ? args[1] : AptValue{};
-        if (asset == "portrait" && !portrait_image.empty()) return invoke(AptValue::of("Game"), "ImageRenderer_Load", std::array{AptValue::of(portrait_image), index});
-        for (const auto& logo : logos_)
-            if (logo.asset == asset) return invoke(AptValue::of("Game"), "ImageRenderer_Load", std::array{AptValue::of("teamlogo:" + asset), index});
+    if (object == "Game" && method == "OnMenuHilight") { // 0x82651E50: from card to card, round the signed ones (menu 1 = the Edit Skater menu)
+        if (mode_ == 0 && static_cast<int>(arg_number(args, 0)) != 1) {
+            const int cards = 1 + static_cast<int>(mates_.size()), card = static_cast<int>(arg_number(args, 1));
+            selected_ = card < 0 ? cards - 1 : card >= cards ? 0 : card;
+            queue_state(team_update_teammate);
+        }
         return AptValue{};
     }
-    if (object == "Game" && method == "OnMenuHilight") { selected_ = static_cast<int>(arg_number(args, 1)) == 0 ? 0 : selected_; return AptValue{}; }
     if (object == "Game" && method == "OnMenuSelect") { // menu 1 = the Edit Skater menu (kEditSkaterMenuId), 0x82651C70
         const auto option = static_cast<int>(arg_number(args, 1));
-        if (option == 0 && edit_skater) edit_skater();
+        if (option == 0 && edit_skater) edit_skater(selected_);
         else if (option == 1) open_name_entry(false); // ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME
-        else if (option == 2 && import_) import_->open(); // state 68 for the selected slot (+744)
+        else if (option == 2 && import_skater) import_skater(selected_); // state 68 for the selected slot (+744)
         return AptValue{};
     }
     if (object != "TeamManagement") return std::nullopt;
-    if (method == "GetTeamData") // 825C36B0: [numTeammates, teamName, teamLogoAssetId, assetIds...] (the movie adds '#')
-        return array({AptValue::of(1), AptValue::of(team_name_), AptValue::of(logo_asset_.empty() ? std::string("0") : logo_asset_),
-                      AptValue::of(portrait_image.empty() ? "0" : "portrait")});
+    if (method == "GetTeamData") { // 825C36B0: [members, team name, logo asset id, a photo per member] (the movie adds '#')
+        std::vector<AptValue> data{AptValue::of(1 + static_cast<int>(mates_.size())), AptValue::of(team_name_), AptValue::of(logo_asset_.empty() ? std::string("0") : logo_asset_)};
+        for (std::size_t slot = 0; slot <= mates_.size(); ++slot) data.push_back(AptValue::of("portrait:" + std::to_string(slot)));
+        return array(std::move(data));
+    }
     if (method == "GetSelectedTeammateData") // 825C38F0
-        return array({AptValue::of(selected_), AptValue::of(player_name)});
+        return array({AptValue::of(selected_), AptValue::of(selected_name())});
     if (method == "GetEditSkaterOptions") // 825C39E8: the option ids at 0x83025ECC
         return array({AptValue::of(3), AptValue::of("ID_CAC_EDITSKATER_TITLE"), AptValue::of("ID_TEAM_MANAGEMENT_CHANGE_NAME"), AptValue::of("ID_TEAM_MANAGEMENT_IMPORT_SKATER")});
     if (method == "GetNumTeamLogos") return AptValue::of(static_cast<int>(logos_.size())); // 825C3BA0
@@ -1038,7 +1073,13 @@ std::optional<AptValue> TeamManagementScreen::native(std::string_view object, st
     }
     if (method == "SelectLogo") { // 825C3C48 -> 0x826524B8: the team takes the logo, UpdateTeamInfo (the grid stays until B)
         const int i = static_cast<int>(arg_number(args, 0));
-        if (i >= 0 && i < static_cast<int>(logos_.size())) { logo_asset_ = logos_[static_cast<std::size_t>(i)].asset; save(); queue_state(team_update_info); }
+        if (i >= 0 && i < static_cast<int>(logos_.size())) {
+            const auto& logo = logos_[static_cast<std::size_t>(i)];
+            logo_asset_ = logo.asset;
+            if (!first_logo_) save();
+            else if (args.size() > 1 && !args[1].to_boolean()) first_logo_(logo.name); // (true: the highlight moved onto it)
+            queue_state(team_update_info);
+        }
         return AptValue{};
     }
     if (method == "Unlock_GetTeammateToEdit") return AptValue{};
@@ -1046,21 +1087,21 @@ std::optional<AptValue> TeamManagementScreen::native(std::string_view object, st
     return std::nullopt;
 }
 
-// ================================================================ Edit Skaters > Import Skater
+// ================================================================ Import Skater / Preset Skaters
 ImportSkaterScreen::ImportSkaterScreen(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "ImportSkater", {"ImportSkaters", "Game"}) {}
 void ImportSkaterScreen::on_open() { queue_state(10); } // kState_UpdateSkaters
 bool ImportSkaterScreen::on_input(FeInput in) { // ReceiveInput 0x82654270: B pops when nothing is loading
-    if (in == FeInput::back) return true;
+    if (in == FeInput::back) { play_sound("FE_SOUND_CORE_B_BUTTON"); return true; }
     update_input(key_of(in));
     return false;
 }
 std::optional<AptValue> ImportSkaterScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     if (object == "Game" && method == "OnMenuSelect") { // (menu, value, text)
-        if (preset_mode && preset_chosen && args.size() > 1) preset_chosen(static_cast<int>(args[1].to_number()));
+        if (const int row = static_cast<int>(arg_number(args, 1)); row >= 1 && row <= 10 && chosen) chosen(row - 1); // (row 0 is the header)
         return AptValue{};
     }
     if (object != "ImportSkaters") return std::nullopt;
-    if (method == "GetSkaters" && preset_mode) { // the Presets group: a header and the ten preset skaters
+    if (method == "GetSkaters") { // [count, names, isHeader]
         std::vector<AptValue> names{AptValue::of("ID_PRESET_LISTING_TITLE")}, header{AptValue::of(true)};
         for (int p = 1; p <= 10; ++p) {
             char id[32];
@@ -1070,7 +1111,6 @@ std::optional<AptValue> ImportSkaterScreen::native(std::string_view object, std:
         }
         return array({AptValue::of(11), array(std::move(names)), array(std::move(header))});
     }
-    if (method == "GetSkaters") return array({AptValue::of(0), array({}), array({})}); // [count, names, isHeader]: no other profiles' skaters
     if (method == "IsPreviewPhotoLoaded") return AptValue::of(false);
     if (method == "GetPreviewPhotoAssetId") return AptValue::of("0");
     return std::nullopt;
@@ -1082,7 +1122,7 @@ void ParkSetupScreen::on_prepare() {
     if (!lots_.empty() && !records) return;
     lots_.clear(); // the host's records are read again (the DLC packs' lots join once their vaults are loaded)
     for (const auto& r : records ? records() : read_records(data_dir / "parks.txt")) {
-        if (r[0] == "lot" && r.size() >= 4) lots_.push_back({r[1], r[2], r[3], {}});
+        if (r[0] == "lot" && r.size() >= 4) lots_.push_back({r[1], r[2], r[3], {}, r.size() >= 5 ? static_cast<std::uint32_t>(std::stoul(r[4])) : 0});
         else if (r[0] == "template" && r.size() >= 6 && !lots_.empty()) lots_.back().templates.push_back({r[2], r[3], r[4], r[5]});
     }
     if (lots_.empty()) events.push_back("ParkSetup: no private/menu/parks.txt (run tools/menus/export_menu_data.py)");
@@ -1092,18 +1132,20 @@ bool ParkSetupScreen::on_input(FeInput in) { // ReceiveInput 0x825D28C0 (the mov
     const int lots = static_cast<int>(lots_.size());
     const int templates = lots ? static_cast<int>(lots_[static_cast<std::size_t>(lot_)].templates.size()) : 0;
     switch (in) {
-    case FeInput::back: return true; // PopState
-    case FeInput::up: case FeInput::down: bar_ = std::clamp(bar_ + (in == FeInput::down ? 1 : -1), 0, 1); break;
+    case FeInput::back: play_sound("FE_SOUND_CORE_B_BUTTON"); return true; // PopState
+    case FeInput::up: case FeInput::down: play_sound(nav_sound(in)); bar_ = std::clamp(bar_ + (in == FeInput::down ? 1 : -1), 0, 1); break;
     case FeInput::left: case FeInput::right: {
+        play_sound(nav_sound(in));
         const int step = in == FeInput::right ? 1 : -1;
         if (bar_ == 0) { lot_ = std::clamp(lot_ + step, 0, std::max(0, lots - 1)); template_ = 0; } // a lot change resets the template
         else template_ = std::clamp(template_ + step, 0, std::max(0, templates - 1));
         break; // INFERRED: the refresh (vt+52) clamps the indices
     }
     case FeInput::select:
-        // IsSelectedParkUnlocked 0x825D2B18 asks the unlock manager for the world's Unlock (type 9); there is no career save, so
-        // every park is open (HOST). 0x825D2588 first asks to discard an unsaved park (ID_SKATEPARK_DIRTY_*): none is edited here.
-        if (lots && templates && start_park) start_park(lots_[static_cast<std::size_t>(lot_)], lots_[static_cast<std::size_t>(lot_)].templates[static_cast<std::size_t>(template_)]);
+        // 0x825D2588 first asks to discard an unsaved park (ID_SKATEPARK_DIRTY_*): not asked here.
+        if (!lots || !templates) return false;
+        if (const auto& lot = lots_[static_cast<std::size_t>(lot_)]; unlocked && !unlocked(lot)) { if (locked_chosen) locked_chosen(); }
+        else { play_sound("FE_SOUND_CORE_A_BUTTON"); if (start_park) start_park(lot, lot.templates[static_cast<std::size_t>(template_)]); }
         return false;
     default: return false;
     }
@@ -1122,7 +1164,7 @@ std::optional<AptValue> ParkSetupScreen::native(std::string_view object, std::st
     }
     if (method == "ParkSetup_GetSelectedThumbnail") return AptValue::of(tmpl ? "fe\\source\\images\\skatepark\\" + tmpl->thumbnail : std::string()); // 0x825D2CC0
     if (method == "ParkSetup_GetSelectedBar") return AptValue::of(bar_);
-    if (method == "ParkSetup_IsSelectedParkUnlocked") return AptValue::of(true);
+    if (method == "ParkSetup_IsSelectedParkUnlocked") return AptValue::of(!lot || !unlocked || unlocked(*lot));
     if (method == "AreWeInSkatePark") return AptValue::of(false);
     return std::nullopt;
 }
@@ -1294,13 +1336,14 @@ bool CommonBrowserScreen::on_input(FeInput in) { // ReceiveInput 0x82621778
     const int count = static_cast<int>(parks_.size());
     int step = 0;
     switch (in) {
-    case FeInput::back: return true; // PopState(59)
+    case FeInput::back: play_sound("FE_SOUND_CORE_B_BUTTON"); return true; // PopState(59)
     case FeInput::up: step = -4; break;
     case FeInput::down: step = 4; break;
     case FeInput::left: step = -1; break;
     case FeInput::right: step = 1; break;
     default: return RetailScreen::on_input(in); // A: the movie's UpdateInput -> OnMediaThumbSelected
     }
+    if (count > 0) play_sound(nav_sound(in));
     // 0x82621B50 / 0x82621D10: forward stops at the last item, back stays put past the first; a new window of 8 refills the thumbs
     const int next = step > 0 ? std::min(index_ + step, std::max(0, count - 1)) : (index_ + step >= 0 ? index_ + step : index_);
     if (next == index_) return false;
@@ -1390,7 +1433,8 @@ bool TextEntryPopup::on_input(FeInput in) {
 std::optional<AptValue> TextEntryPopup::native(std::string_view object, std::string_view method, std::span<const AptValue>) {
     if (object != "Popup") return std::nullopt;
     if (method == "GetDescription") { // one line: the movie spaces its rows by body.maxscroll, 1 for an autosized field here
-        const std::string title = localize ? utf8(localize(title_id)) : title_id;
+        std::string title = localize ? utf8(localize(title_id)) : title_id;
+        while (title.ends_with(':') || title.ends_with(' ')) title.pop_back(); // (some of the titles bring their own)
         return AptValue::of("#" + title + ": " + edit_.display()); // the caret / the selection marked (TextEdit::display)
     }
     if (method == "GetNumOptions") return AptValue::of(1); // one option: the A button reads Continue
@@ -1400,31 +1444,51 @@ std::optional<AptValue> TextEntryPopup::native(std::string_view object, std::str
 }
 
 // ================================================================ Option popups (popup/sk8popup)
-ChoicePopup::ChoicePopup(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "Popup", {"Popup"}) {}
-void ChoicePopup::on_open() {
+ChoicePopup::ChoicePopup(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "Popup", {"Popup"}) { waits_for_intro_ = false; }
+void ChoicePopup::on_open() { // FrontEndState_Popup::OnEnter 825EF440
+    play_sound("FE_SOUND_CORE_POPUP");
     index_ = std::clamp(default_option, 0, std::max(0, static_cast<int>(options.size()) - 1));
+    pending_moves_ = 0;
+    shown_ = false;
     queue_state(0);
     if (auto* p = player()) p->root().set_visible(true); // ScreenManager.ShowScreen(id, 'true'), as TextEntryPopup
+}
+void ChoicePopup::update(double seconds) {
+    if (!shown_ && is_open() && !closing()) { // (one answered on its open frame is already playing its outro)
+        if (auto* p = player()) {
+            for (int n = 0; n < 64 && !intro_complete(); ++n) p->advance();
+            flush_states();
+        }
+        shown_ = true;
+    }
+    RetailScreen::update(seconds);
+    if (pending_moves_ == 0 || !intro_complete() || !ready()) return;
+    const auto key = key_of(pending_moves_ > 0 ? FeInput::down : FeInput::up);
+    for (int k = std::abs(pending_moves_); k > 0; --k) update_input(key);
+    pending_moves_ = 0;
 }
 bool ChoicePopup::on_input(FeInput in) {
     const int n = static_cast<int>(options.size());
     if (in == FeInput::up || in == FeInput::down) {
+        const int before = index_;
         if (in == FeInput::up && index_ > 0) --index_;
         else if (in == FeInput::down && index_ + 1 < n) ++index_;
+        if (!intro_complete()) { pending_moves_ += index_ - before; return false; } // the picker is not up yet: replayed in update
         // sk8popup UpdateInput (0x17E3 in the movie): any key but a cancelling AptPrevious goes to mcPanel.mMenuPicker.UpdateInput, which
         // moves the highlight and answers Game.OnMenuHilight (native below). Without it the highlight never moved (Party Play's Exit /
         // Restart confirmations, 2026-11-15).
         update_input(key_of(in));
         return false;
     }
-    if (in == FeInput::select && n > 0) { if (chosen) chosen(index_); return true; }
-    else if (in == FeInput::back && cancelable) { if (cancelled) cancelled(); return true; }
+    if (in == FeInput::select && n > 0) { play_sound("FE_SOUND_CORE_A_BUTTON"); if (chosen) chosen(index_); return true; }
+    else if (in == FeInput::back && cancelable) { play_sound("FE_SOUND_CORE_B_BUTTON"); if (cancelled) cancelled(); return true; }
     return false;
 }
 std::optional<AptValue> ChoicePopup::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     if (object == "Game" && method == "OnMenuHilight") { // the picker's row (menu, row), as the other menu_picker screens read it
         const int row = static_cast<int>(arg_number(args, 1));
-        if (row >= 0 && row < static_cast<int>(options.size())) index_ = row;
+        // (during the intro the picker announces its starting row: the option a move before it was up chose stays)
+        if (row >= 0 && row < static_cast<int>(options.size()) && intro_complete() && pending_moves_ == 0) index_ = row;
         return AptValue{};
     }
     if (object != "Popup") return std::nullopt;
@@ -1444,6 +1508,19 @@ std::optional<AptValue> ChoicePopup::native(std::string_view object, std::string
         return AptValue::of(i < options.size() ? options[i] : std::string("#"));
     }
     if (method == "IsPopupCancelable") return AptValue::of(cancelable);
+    return std::nullopt;
+}
+
+Challenge101Screen::Challenge101Screen(std::shared_ptr<const AptMovieContext> movie) : RetailScreen(std::move(movie), "Challenge101", {"Mission"}) {}
+void Challenge101Screen::on_open() { play_sound("FE sound 0xA4ACF4FA"); } // fe skate_101_screen
+bool Challenge101Screen::on_input(FeInput in) {
+    if (in != FeInput::select) return false;
+    play_sound("FE sound 0xEA167A71"); // fe core_a_button
+    if (closed) closed();
+    return true;
+}
+std::optional<AptValue> Challenge101Screen::native(std::string_view object, std::string_view method, std::span<const AptValue>) {
+    if (object == "Mission" && method == "GetChallenge101DescriptionString") return AptValue::of(description_id);
     return std::nullopt;
 }
 
@@ -1698,7 +1775,7 @@ void ParkEditModel::set_fe_mode(int next) { // SetMode 825CC4F8
     fe_mode = next;
     const auto send = [&](int s) { if (send_state) send_state(s); };
     switch (next) {
-    case 1: a_held_ms = 0.f; a_armed = false; send(0); if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(1); break;
+    case 1: a_held_ms = 0.f; a_armed = y_deleting = false; send(0); if (sim->set_mode) sim->set_mode(1); if (sim->set_tuning) sim->set_tuning(1); break;
     case 2: // E+700 = 1; G.SetMode(0); 8288DBC8(0, 0); 8288DB00(1); G+5965 = 1, G+5840 = G+5844 = 0, G+5864 = 1; 825D0EF8; cat+16 = 0;
             // sound; E+719 (kept from before: TU3 does not reset it here) ? 8288D330 + cat+96..108 = 0 : 825D1480; SetState(1)
         info_pending = true;
@@ -1721,22 +1798,31 @@ void ParkEditModel::set_fe_mode(int next) { // SetMode 825CC4F8
     default: if (sim->set_mode) sim->set_mode(0); break;
     }
 }
-// ==== career story ==== the E+536 input filter per mode and key (research/park_editor/fe.md 2.1-2.4; diy-park-report.md): true =
-// the key's action is disabled. Release / repeat keys that only end an action (46 / 48 / 50 / 51 / 53 / 54) are never dropped.
+std::uint32_t ParkEditModel::hand_locks() const {
+    std::uint32_t lock = 0;
+    if (filtered(20)) lock |= kGodHandLockElevate;
+    if (filtered(5)) lock |= kGodHandLockRotate;
+    if (filtered(34)) lock |= kGodHandLockModifier;
+    if (control == 1) { // RB held: the two axes have their own names
+        if (filtered(6)) lock |= kGodHandLockLeftRight;
+        if (filtered(7)) lock |= kGodHandLockForwardBack;
+    } else if (filtered(19)) lock |= kGodHandLockLeftRight | kGodHandLockForwardBack;
+    return lock;
+}
+// ==== career story ==== the E+536 input filter per mode and key (825CBB18, 825CAC18, 825CA178, 825C9818; research/park_editor/fe.md 2.1-2.4): true =
+// the key does nothing. A key that is only partly blocked (A let go, A and X with LB held, RB and RT with their hints) is asked where it acts; LB, LT and
+// the other releases never are.
 static bool dropper_key_filtered(const ParkEditModel& m, int key) {
     if (!m.input_filter && !m.in_challenge) return false;
     const auto f = [&](int bit) { return m.filtered(bit); };
     switch (m.fe_mode) {
     case 1: // free cam
         switch (key) {
-        case 0: return m.in_challenge; // Start: no leave in a challenge
         case 3: return f(0);
         case 1: return f(1);
         case 4: return f(2);
         case 5: return f(3);
-        case 9: return f(14);
         case 2: return f(12) && f(13) && f(14);
-        case 46: return m.lb_held ? f(14) : f(12);
         }
         return false;
     case 2: // catalogue
@@ -1744,20 +1830,15 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
         case 3: return f(0);
         case 1: return f(1);
         case 2: return f(11);
-        case 7: case 10: return f(10);
-        case 5: return f(10); // (the size step: INFERRED with Catalog_Browse)
         }
-        return false;
+        return f(10); // X, the tabs and up / down
     case 3: // manipulate
         switch (key) {
         case 3: return f(0);
         case 1: return f(1);
         case 4: return f(2);
         case 5: return f(3);
-        case 2: return m.lb_held ? f(9) : f(4);
-        case 9: return f(9);
-        case 7: return f(5);
-        case 6: return f(6) && f(7);
+        case 2: return f(4) && (f(9) || !m.lb_held);
         case 11: return f(8);
         }
         return false;
@@ -1767,7 +1848,7 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
         case 1: return f(1);
         case 2: return f(16);
         case 4: return f(17);
-        case 5: return m.lb_held ? f(18) : f(15);
+        case 5: return f(15) && (f(18) || !m.lb_held);
         }
         return false;
     }
@@ -1775,6 +1856,7 @@ static bool dropper_key_filtered(const ParkEditModel& m, int key) {
 }
 static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<void(int)>& send) {
     auto& s = *m.sim;
+    if (key == 0 && m.in_challenge) { m.challenge_question = true; return false; }
     if (dropper_key_filtered(m, key)) {
         if (m.trace_keys) std::cout << "PARK_EDITOR key " << key << " filtered (mode " << m.fe_mode << ", E+536 0x" << std::hex << m.input_filter << std::dec << ")\n";
         return false;
@@ -1792,25 +1874,26 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 53: if (m.duplicate) { m.duplicate = false; send(22); } break;
         // 825CB440(E, toPause, flow, pop): both keys leave the editor (the screen closes); the host's leave(to_pause) decides where
         // to: Start -> the pause menu (E+709 = 1: slot 12 825C8410 pushes state 56), B -> the game (Flow message 119, no pause menu)
-        case 0: sound(0x1A5383D3); if (s.leave) s.leave(true); m.set_fe_mode(0); return true;
-        case 3: if (m.lockout_ms > 0.f) break; if (s.leave) s.leave(false); m.set_fe_mode(0); return true;
+        case 0: sound(0x1A5383D3); sound(0x90D2BCB8); if (s.leave) s.leave(true); m.set_fe_mode(0); return true;
+        case 3: if (m.lockout_ms > 0.f) break; sound(0x90D2BCB8); if (s.leave) s.leave(false); m.set_fe_mode(0); return true;
         case 1: if (s.open_quick_menu) { sound(0x31D866E5); s.open_quick_menu(); } break;
-        case 5: if (!call(s.holding) || !m.lb_held) m.set_fe_mode(2); break;
+        case 5: if (!call(s.has_hover) || !m.lb_held) m.set_fe_mode(2); break;
         case 4:
             if (call(s.has_hover)) {
                 if (!m.y_deleting) { if (s.snapshot) s.snapshot(); m.y_deleting = true; m.y_repeat_ticks = 60; m.y_ticks = 0; }
                 if (call(s.delete_hover)) { m.dirty = true; send(19); sound(0xB388FC9B); send(18); }
             }
             break;
-        case 2: if (call(s.has_hover)) m.a_armed = true; break;
+        case 2: m.a_armed = true; break; // over nothing too: held it starts a group (825C84A8; the original only asks whether there is any piece)
         case 48: m.y_deleting = false; send(0); break;
         case 46:
             if (!m.a_armed) break;
             m.a_armed = false; m.a_held_ms = 0.f;
-            if (m.lb_held) { // clone what is highlighted (FreeCam_Clone)
+            if (!call(s.has_hover)) break;
+            if (m.lb_held && !m.filtered(14)) { // clone what is highlighted (FreeCam_Clone)
                 if (call(s.clone_hover)) { sound(0x608EAD63); m.set_fe_mode(3); }
                 else if (s.object_limit_popup) s.object_limit_popup();
-            } else if (call(s.has_hover)) { // FreeCam_PickUp
+            } else if (!m.filtered(12)) { // FreeCam_PickUp
                 if (s.snapshot) s.snapshot();
                 if (call(s.pick_up)) { m.picked_from_park = true; sound(0xBF67C43D); m.set_fe_mode(3); }
             }
@@ -1889,16 +1972,16 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 53: m.duplicate = false; send(22); break;
         case 10: sound(0x9AFAF6AB); m.fine_tune = true; send(23); break;
         case 54: m.fine_tune = false; send(23); break;
-        case 6: // RB: lock axis (stepped move)
+        case 6: // RB: lock axis (stepped move); its hint also comes while a lesson blocks the move
             if (m.hint == 0) { m.hint = 1; sound(0x9AFAF6AB); send(25); }
-            if (m.control == 2) { sound(0x37220C22); send(13); if (s.set_mode) s.set_mode(3); m.control = 1; }
+            if (m.control == 2 && !(m.filtered(6) && m.filtered(7))) { sound(0x37220C22); send(13); if (s.set_mode) s.set_mode(3); m.control = 1; }
             break;
         case 7: // RT: rotate
             if (m.hint == 0) { m.hint = 2; send(26); }
-            if (m.control == 2) { sound(0xD170DA55); send(14); if (s.set_mode) s.set_mode(2); m.control = 0; }
+            if (m.control == 2 && !m.filtered(5)) { sound(0xD170DA55); send(14); if (s.set_mode) s.set_mode(2); m.control = 0; }
             break;
-        case 50: if (m.hint == 1) m.hint = 0; if (m.control == 1) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
-        case 51: if (m.hint == 2) m.hint = 0; if (m.control == 0) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
+        case 50: if (m.hint == 1) { m.hint = 0; send(2); } if (m.control == 1) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
+        case 51: if (m.hint == 2) { m.hint = 0; send(2); } if (m.control == 0) { send(2); if (s.set_mode) s.set_mode(1); m.control = 2; } break;
         case 3:
             if (m.lockout_ms > 0.f) break;
             sound(0x9886E6FF);
@@ -1921,7 +2004,7 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 2:
             if (call(s.place)) {
                 sound(0x409E5DDA); m.dirty = true;
-                if (m.lb_held && call(s.clone_hover)) {} // place and clone: stay holding the clones (PROVISIONAL list)
+                if (m.lb_held && !m.filtered(9) && call(s.clone_hover)) {} // place and clone: stay holding the clones (PROVISIONAL list)
                 else m.set_fe_mode(1);
                 send(19);
             } else { sound(0x9A81F2E6); send(19); }
@@ -1940,8 +2023,9 @@ static bool dropper_tu3_input(ParkEditModel& m, int key, const std::function<voi
         case 4: sound(0xC23E714F); m.group_hold = 2; break;
         case 2: sound(0xEA167A71); m.group_hold = 1; break;
         case 46: case 48: m.group_hold = 0; break;
-        case 5:
-            if (m.lb_held) { if (call(s.clone_hover)) { m.dirty = true; m.set_fe_mode(3); } else if (s.object_limit_popup) s.object_limit_popup(); }
+        case 5: // an empty group: nothing
+            if (!call(s.has_selection)) break;
+            if (m.lb_held && !m.filtered(18)) { if (call(s.clone_hover)) { m.dirty = true; m.set_fe_mode(3); } else if (s.object_limit_popup) s.object_limit_popup(); }
             else { if (s.snapshot) s.snapshot(); if (call(s.group_pick_up)) { sound(0xBF67C43D); m.picked_from_park = true; m.set_fe_mode(3); } }
             break;
         case 1: if (s.open_quick_menu) s.open_quick_menu(); break;
@@ -2184,7 +2268,7 @@ std::optional<AptValue> ObjectDropperScreen::native(std::string_view object, std
             if (method == "IsFineTuneModeEnabled") return AptValue::of(!m.world_spawner && m.fine_tune); // E+717; false in state 55
             if (method == "IsItemSelected") return AptValue::of(call(m.sim->holding));             // G.held
             if (method == "IsAnyItemHighlightedSelected") return AptValue::of(call(m.sim->holding) || call(m.sim->has_hover));
-            if (method == "IsDuplicateModeAllowed") return AptValue::of(m.world_spawner || call(m.sim->holding) || call(m.sim->has_hover)); // true in 55
+            if (method == "IsDuplicateModeAllowed") return AptValue::of(m.world_spawner || call(m.sim->holding) || call(m.sim->has_hover) || call(m.sim->has_selection)); // true in 55
             if (method == "GetCurrentSnapState") return AptValue::of((m.options & 0x80) != 0);     // G+6060 bit 7
             if (method == "GetCurrentCollisionState") return AptValue::of((m.options & 0x40) != 0); // bit 6
             if (method == "GetCurrentInvertXAxisState") return AptValue::of((m.options & 0x20) != 0);
@@ -2322,12 +2406,13 @@ AptValue ObjectQuickMenuScreen::global(std::string_view name) {
         for (std::size_t i = 0; i < kModes.size(); ++i) if (name.substr(prefix.size()) == kModes[i]) return AptValue::of(static_cast<int>(i));
     return RetailScreen::global(name);
 }
-bool ObjectQuickMenuScreen::row_enabled(int i) const { // 825D02C0 (the editor's filter mask E+540 is clear in a park)
-    if (!model_.sim) return false;
+bool ObjectQuickMenuScreen::row_enabled(int i) const { // 825D02C0
+    static constexpr std::array<int, 8> kFilter{21, 29, 28, 22, 23, 24, 25, 26}; // the challenge's input filter (E+536): QuickMenu_Color, _Branding, _Style, _Options, ...
+    if (!model_.sim || (i >= 0 && i < 8 && model_.filtered(kFilter[static_cast<std::size_t>(i)]))) return false;
     const auto& s = *model_.sim;
     const auto call = [](const std::function<bool()>& f) { return f && f(); };
     switch (i) {
-    case 0: return s.selection_tint && s.selection_tint().has_value(); // a tintable piece selected (825D0D18)
+    case 0: return model_.resume_mode != 2 || (s.selection_tint && s.selection_tint().has_value()); // from the catalogue: a tintable piece (825D0D18)
     case 1: return true;
     case 2: return model_.resume_mode == 2 ? call(s.style_allowed) : !model_.visual_types.empty(); // G+0x17A0 ? 825D0BA8 : mask clear
     case 3: return true;
@@ -2351,7 +2436,7 @@ void ObjectQuickMenuScreen::on_open() { // OnEnter 825CDF30: the editor goes to 
                 if (std::fabs(c[0] - (*t)[0]) < 0.002f && std::fabs(c[1] - (*t)[1]) < 0.002f && std::fabs(c[2] - (*t)[2]) < 0.002f) { colour_ = static_cast<int>(i); break; }
             }
     while (row_ < 8 && !row_enabled(row_)) ++row_;
-    if (row_ >= 8) row_ = 3; // options are always available
+    if (row_ >= 8) row_ = 0; // 825CE380
     queue_state(9);  // ActivateQuickMenu
     send_row();
 }
@@ -2368,7 +2453,7 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
             const int step = key == 12 ? -1 : 1;
             for (int tries = 0; tries < 8; ++tries) { row_ = ((row_ + step) % 8 + 8) % 8; if (row_enabled(row_)) break; }
             sound(key == 12 ? 0xFE21DBE9 : 0x64259AC2); send_row();
-        } else if (key == 3) { sound(0x4CC8B818); return close(); }
+        } else if (key == 3 && !model_.filtered(27)) { sound(0x4CC8B818); return close(); }
         else if (key == 2 && row_enabled(row_)) {
             switch (row_) {
             case 0: sound(0xEA167A71); if (!(s.holding && s.holding()) && s.snapshot) s.snapshot();
@@ -2407,6 +2492,7 @@ bool ObjectQuickMenuScreen::on_input(FeInput in) { // ReceiveInput 825CFEE8
             if (n && s.apply_tint) { const auto& c = s.palette[static_cast<std::size_t>(colour_)]; s.apply_tint({c[0], c[1], c[2]}, all); }
             queue_state(23);
         };
+        if (model_.filtered(key == 2 ? 31 : key == 3 ? 32 : key == 5 ? 33 : 30)) return false; // ColorMenu_Apply, _Back, _ApplyAll, _Select
         if (key == 2) { sound(0xEA167A71); preview(false); sub_ = 0; queue_state(9); send_row(); }
         else if (key == 3) { // back: the colours before
             sound(0x4CC8B818); colour_ = colour_saved_;
@@ -2533,10 +2619,11 @@ std::optional<AptValue> ObjectQuickMenuScreen::native(std::string_view object, s
     if (method == "GetCurrentVisualTypeIndex") return AptValue::of(style_);                                // Q+136
     if (method == "GetVisualTypeName")                                                                     // 825B5DD8 / 0x82877998
         return AptValue::of(i < static_cast<int>(model_.visual_types.size()) ? model_.visual_types[static_cast<std::size_t>(i)].label : std::string("ID_STRING_MISSING"));
-    if (method == "IsColorChangeApplyAllowed") return AptValue::of(row_enabled(0));
-    if (method == "IsColorChangeApplyAllAllowed" || method == "IsColorChangeBackAllowed" || method == "IsPropertiesMenuAcceptButtonAllowed" ||
-        method == "IsPropertiesMenuBackButtonAllowed")
-        return AptValue::of(true);
+    if (method == "IsColorChangeApplyAllowed") return AptValue::of(model_.sim->selection_tint && model_.sim->selection_tint().has_value()); // 825D0D18
+    if (method == "IsColorChangeApplyAllAllowed") return AptValue::of(!model_.filtered(33)); // 825B65E8, 825B6638, 825B66B0, 825B66F8
+    if (method == "IsColorChangeBackAllowed") return AptValue::of(!model_.filtered(32));
+    if (method == "IsPropertiesMenuAcceptButtonAllowed") return AptValue::of(!model_.filtered(21));
+    if (method == "IsPropertiesMenuBackButtonAllowed") return AptValue::of(!model_.filtered(27));
     if (method == "IsStyleChangeAllowed") return AptValue::of(model_.resume_mode == 2 || (model_.sim->style_allowed && model_.sim->style_allowed())); // 825D0BA8
     return std::nullopt;
 }
@@ -2561,6 +2648,8 @@ void ManualMeterHud::feed(float balance, bool in_manual, bool on_ground, double 
         }
     } else if (on_ground && magnitude > 0.f && magnitude < 0.9f) state = 3;
     if (state != 1) timer_ = 0.0;
+    if (state_ == 1 && state == 2) play_sound("FE_SOUND_MANUAL_GOOD");
+    else if (state_ == 2 && state == 0 && in_manual) play_sound("FE_SOUND_MANUAL_BAD"); // leaned too far
     state_ = state;
     int screen_state = 1; // Tick 0x8266A310
     if (state == 1) screen_state = balance >= 0.f ? 4 : 2;     // TailRollover / NoseRollover

@@ -47,11 +47,12 @@ Fixes to the shared Apt runtime found by these movies:
 | Create > skate.Park | (crossbar sub-options) + skatepark/parksetup | 58 | sub-options; parksetup movie | New Park / My Parks / Community / Tutorial (Tutorial only in Career, 0x8261DB48) | see "Not ported" |
 | Create > Replay Editor | replay2/replay_editor2, or replay2/replay_editor3 from the Skate.Create pack when CCF0007 is granted (REPLAY_EDITOR_SKATE_CREATE.md) | 12 | ReplayEditorScreen + host recorder | records the presentation at 30 fps (5400 frames, DataSysMan 82726170), timeline, play / pause (RB), scrub (LT / RT), start / end (D-pad), Pro Edit Menu (cameras, Speed, Shake) or with Skate.Create the channel panels (Y: Camera / Speed / Shake / Brightness / Contrast / Saturate / Tint, X menu, B quit), Follow / Tripod / Game cameras | living-world actors not recorded; markers / clips, free and advanced cameras, shake jitter, photos and export not ported; speed steps HOST |
 | SinglePlayer > Party Play | partyplay/partyplay (DLC data) | 31 | PartyPlayScreen | player count, each player's pro, event (Spot Battle / S.K.A.T.E. / Hall of Meat / 1-Up), location; see "Party Play" | the rounds (GM_PartyPlay challenges, partyplay_start) |
-| SinglePlayer > Edit Skaters | TeamSkater_Selection/team_management (+ import_skater) | 63 (+ 46 keyboard, 68 import) | TeamManagementScreen, ImportSkaterScreen | the team cards (player + 4 locked), team name (X), logo grid (Y), Edit Skater (Create-A-Skater) / Change Name / Import Skater; see "Edit Skaters" | the names are typed in a TextEntryPopup over the screen (the stand-in for the Xbox keyboard, "Text entry" below); no card portraits; Import lists nothing (no other profiles' saves) |
+| SinglePlayer > Edit Skaters | TeamSkater_Selection/team_management (+ import_skater) | 63 (+ 46 keyboard, 68 import) | TeamManagementScreen, ImportSkaterScreen | a card for the player and for each signed teammate (left / right), team name (X), logo grid (Y); Edit Skater (Create-A-Skater) / Change Name / Import Skater for the lit card; see "Edit Skaters" | the names are typed in a TextEntryPopup over the screen (the stand-in for the Xbox keyboard, "Text entry" below); a teammate who was never edited or imported has no picture |
 
 ### Game Settings (V unless marked)
 
-- Entry screen 0 (in game, B from a sub-screen returns to screen 1, identical rows). Selecting: Difficulty -> 2, Audio -> 3,
+- Entry screen 0 (in game, B from a sub-screen returns to screen 1, identical rows). The end options' Change Difficulty opens it on
+  screen 2 and B leaves at once (825F13F8 sets +68 = 2, +79 = 1; `play_mode_only`). Selecting: Difficulty -> 2, Audio -> 3,
   Video -> 4 (career) or 6 (free skate; crossbar mode FreePlay*), Control -> 9, Online -> 10, «Feed -> 11 (row enabled only
   online), Video Calibration pushes state 51 (Options 0x8260D290).
 - `GameSettings_GetNumOptions` stops before the SFX pack row (one `aud_sound_sets` collection -> SfxPackCount 1).
@@ -65,7 +66,8 @@ Fixes to the shared Apt runtime found by these movies:
   the trick display and the On Screen Help overlays in free skate (StartInGame 0x825D99C8 applies it only there); **music
   volume / mode** are shared with the Music Player. Stored only (their consumers are not ported or not traced): SFX / dialog
   volume, camera angle, offboard axes, subtitles, minimap, cameraman, vibration, auto sign-in, Hall of Meat mode, «Feed flags.
-- The Play Mode shown at start is the physics in use (`--physics-mode`, default easy), not TU3's factory Normal.
+- The Play Mode shown at start is the physics in use: `--physics-mode`, else the profile's saved one (since 2026-12-23), else Easy
+  (HOST: TU3's factory value is Normal).
 
 ### On Screen Help and the crossbar sub-options (V)
 
@@ -117,7 +119,8 @@ Fixes to the shared Apt runtime found by these movies:
   `_empty` / `_full`. Export: `private/menu/parks.txt`.
 - Natives: ParkSetup_GetSelectedName(0 / 1) = the lot / template title (Hash_095E1D9778F0C6F4, 0x825C5808),
   ParkSetup_GetSelectedThumbnail = `fe\source\images\skatepark\` + Hash_6327D79EE89200D8 of the template, GetSelectedBar = +92,
-  IsSelectedParkUnlocked = the world's `Unlock` (type 9) through the unlock manager (0x825D2B18; HOST: all open, no career save).
+  IsSelectedParkUnlocked = the world's `Unlock` (type 9) through the unlock manager (0x825D2B18); what opens them, and HOST: only in the career:
+  CAREER_STORY.md section 67.
 - Picture: `data\fe\source\images\skatepark\<name>.rx2` through the asset manager (FETextureData::Load 825E37F0), from
   big/fedynamic.big or, for a DLC lot (Zen Plaza, Downtown Night Park, Back Lot Park), its DLC pack; the port reads both at run
   time (research/PARK_SETUP_PICTURES.md).
@@ -146,8 +149,7 @@ Fixes to the shared Apt runtime found by these movies:
   provider's vt+24 is not traced).
 - Tutorial (sub 3, 0x8261E68C, Career only): hashes `dist_startpark_tutorialsignup`, asks the locator
   `tut_park_01_challengelocator_01` (the tut_skpk_01 "Fun-in-a-box" sign-up in DIST_StartPark), teleports there (Simulation +264
-  vt+68) and closes the menu (0x8261AFA0). Port: StartPark reloads with `--spawn` at that locator (parks.txt `tutorial` record
-  from locators.json). The sign-up itself is the challenge, which StartPark does not host in the port (no mission bundle there).
+  vt+68) and closes the menu (0x8261AFA0). Port: the trip of the story's other teleports (main.cpp `locator_travel`), into that world.
 
 ### skate.Park editor (object dropper, FE state 53)
 
@@ -238,8 +240,14 @@ Fixes to the shared Apt runtime found by these movies:
 - The team screen is FE state 63 (vtable 0x82305898; OnEnter 0x82651900 opens screen 108; ReceiveInput 0x82651EE0; OnMenuSelect
   0x82651C70). B in the logo grid returns to the cards (SetState 10, 11); Y (cards) shows the logos (mode 1, SetState 20); X
   (cards) 0x82652118 pushes the keyboard state 46 titled ID_TEAM_MANAGEMENT_ENTER_NEW_TEAM_NAME with the current name.
-- Edit Skater menu: 0 Create-A-Skater (state 15); 1 Change Name = the keyboard titled ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME
-  for the selected teammate (index 0 = the profile name +40); 2 Import Skater pushes state 68 for that slot.
+- The cards (V, 2026-12-24): one lit card per member of the team, 827CAEE8 = the TeamData member records with the active byte (the player's
+  among them: a fresh career has 1); the others stay "locked" and cannot be lit. Left / right call OnMenuHilight 0x82651E50, which
+  wraps among the signed ones and keeps the choice (dword_83083A04) from visit to visit. GetTeamData 825C36B0 = [count, team name,
+  logo id, a photo id per member]; GetSelectedTeammateData 825C38F0 = [index, name] (0 the profile's name, t the name of member
+  record t - 1). A team without a name gets popup 302 (`ID_TEAM_MANAGEMENT_EMPTY_TEAM_NAME`, OK) as the page opens, then the
+  keyboard for it (0x82651A48, 0x82652278).
+- Edit Skater menu, for the lit card: 0 Create-A-Skater (state 15) on its CAC slot (0x826520B8); 1 Change Name = the keyboard titled
+  ID_TEAM_MANAGEMENT_ENTER_NEW_TEAMMATE_NAME (index 0 = the profile name +40); 2 Import Skater pushes state 68 for that slot.
 - Both keyboards (R, 2026-11-12, dumps symbols/cheatentry/run3): Keyboard::SetData with callbacks (accept 0x826521E0 team /
   0x826522A0 teammate, cancel = the empty stub 0x82B61BB8), mask 0, length 0x10, "an empty text is accepted". Port: the names are
   typed in `TextEntryPopup` over the team screen (`TeamManagementScreen::name_popup`; until 2026-11-12 they were typed in place on
@@ -252,12 +260,16 @@ Fixes to the shared Apt runtime found by these movies:
   `data/fe/cas/logos/logo_object_team_[brand_]logo_<name>_mat.rx2`: Edit Skater's thumbnails, on a dark tile (the old export,
   `private/menu/teamlogos.txt` + `teamlogos/`, holds those). The host binds them as `teamlogo:<asset>` and answers the movie's
   ImageRenderer_LoadAsset.
-- Import Skater: state 68 (vtable 0x82305678, OnEnter 0x82653460 opens screen 114, ReceiveInput 0x82654270 pops on B);
-  ImportSkaters.GetSkaters (825C3E20) = [count, names, isHeader] over the skaters other profiles have saved (each source's name
-  as a header). The port has no other saves: the list is empty. It is drawn in place of the team screen and B returns there.
+- Import Skater: state 68 (vtable 0x82305678, OnEnter 0x82653460 opens screen 114, ReceiveInput 0x82654270 pops on B). Offline
+  ImportSkaters.GetSkaters (825C3E20) lists the ten preset skaters, as on the New Teammate page: the header ID_PRESET_LISTING_TITLE and
+  ID_TEAMMATE_PRESET_01..10 (until 2026-12-24 the port took them for other profiles' skaters and listed none). A asks popup 291
+  (`ID_IMPORT_SKATER_CONFIRM_IMPORT`; on the New Teammate page 293, `ID_CONFIRM_USE_PRESET`): No is marked, B does nothing. Yes puts
+  the preset's record (data/cacrecipes/SavedRecipe<n>.bin) into that CAC slot, the player's own too, takes its pictures and pops.
+  Port: the list is an overlay over the team page. HOST: the picture is taken in the character-creator set, so a Yes loads that set,
+  shows nothing of it and comes back; the lit preset's preview, which TU3's photo service renders, is left out.
 - HOST: the Xbox keyboard is the PC keyboard: the name is typed in place (letters, Shift for capitals, digits, space, Backspace,
   Enter accepts, Esc / pad B cancels, 16 characters as the game's name buffers); team name / logo / player name are saved in
-  `private/cas/team.txt` (no career save). Card portraits (rendered skater photos) are still blank.
+  the profile (ProfileData, TeamData; `private/cas/team.txt` mirrors the player's). The cards' pictures: research/CAS_SKATER_PHOTO.md.
 
 ### Data files (`tools/menus/export_menu_data.py`)
 
@@ -275,12 +287,13 @@ the 49-entry table at 0x83027558 (row action jump table 0x8261BD24). Each row on
 | Row (tab) | Offline? | Port |
 |---|---|---|
 | ChallengeMap (SinglePlayer) | yes | excluded by the task (already implemented) |
-| MyCareerTeam (SinglePlayer) | yes | done: team name, logos, Edit Skater (Create-A-Skater), Change Name, Import Skater |
+| MyCareerTeam (SinglePlayer) | yes | done: team name, logos; Edit Skater (Create-A-Skater), Change Name, Import Skater for the player and each signed teammate |
 | SkateProfileOffline (SinglePlayer) | yes | done |
 | SkateWith / Call Skater (SinglePlayer) | yes | done (research/CALL_SKATER.md) |
 | SoloFreeskate, SoloFreeskateOptions, ResumeCareer (SinglePlayer) | yes | Free Play: excluded by the task (already implemented) |
 | PartyPlay (SinglePlayer, Career) | yes | done: the four setup pages; A takes you to the challenge's spot |
-| RestartChallenge, ExitPartyPlay (#Party Play mode) | yes | only exist inside party rounds (GM_PartyPlay challenges): challenge runtime |
+| RestartChallenge, ExitPartyPlay (#Party Play mode) | yes | done; both ask first |
+| ChallengeObjectives, RestartChallenge, QuitChallenge (first tab while a career challenge runs) | yes | done (CAREER_STORY.md section 54, "The pause menu of a running challenge") |
 | SkateFeed (SinglePlayer) | no | 0x8261C644 gates on the online check 0x825DF898 (popup 82) and opens the `skatefeed` web content |
 | OnlineChallengeMap, OnlineTeam (kind 5), SkateProfileOnline, Contacts (kind 1), XBLPartyInvite (kind 6), Leaderboards (Multiplayer) | no | online |
 | ReplayEditor (Create) | yes | done |
@@ -295,8 +308,7 @@ the 49-entry table at 0x83027558 (row action jump table 0x8261BD24). Each row on
 
 Rows in the type table but in no retail mode list: LoadParkFromFile, SaveParkToFile, ImportParkFromMaya, ExportParkToMaya and
 MapTutorial (untranslated `##` debug rows), ExitDemo / ReferDemoToFriend (demo build), UploadPark, ViewInvites,
-OnlineStartChallenge, SwitchTeam, HostOptions, TeamRanked_Cancel_Matchmaking, ReturnToLobby, SelectActivity (online), and
-ChallengeObjectives / QuitChallenge (added while a challenge runs: challenge runtime).
+OnlineStartChallenge, SwitchTeam, HostOptions, TeamRanked_Cancel_Matchmaking, ReturnToLobby, SelectActivity (online).
 
 Still missing inside the done rows (not menus): saved park / replay / photo screenshots, the party rounds and the park
 tutorial's challenge.
@@ -345,7 +357,7 @@ an empty name (the port keeps the old name), characters outside ASCII.
 
 ## Not ported (each is its own subsystem)
 
-- **skate.Park**: Community is online; the Tutorial's sign-up challenge; park thumbnails; the full templates' object lists, undo,
+- **skate.Park**: Community is online; park thumbnails; the full templates' object lists, undo,
   object budget and the editor's camera rig are not ported.
 - **Replay Editor extras**: clip markers, free / advanced cameras, camera shake, photos, export (render to web).
 - **Party Play rounds**: the hot-seat rounds are GM_PartyPlay challenges (turns, scoring, partyplay_start's round / ready

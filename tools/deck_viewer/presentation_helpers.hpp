@@ -11,6 +11,8 @@
 // animation_twistbones layout +432 arm, +364 forearm, +368 forearm1, +328 up-leg), then the
 // shoulder helper 82475298 per side and the up-leg helper 824756E0 per side. Only rotations
 // (and the shoulder helper's uniform scale) are written; translations stay as the pose holds them.
+// A cutscene's skaters go through the same pass (SceneCharacterAnim::EvalCurrAnim 8282EDB8, set up in Init 8282E138), with the
+// pose of the clip's own file as the bind: their clips leave these joints out.
 //
 // HOST arithmetic: std::acos / std::atan / std::sin / std::cos / sqrt stand in for
 // XMVectorACos 82453298, XMVectorATan 82473B98, XMVectorSinCos 82473A08, XMVectorSin
@@ -23,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -169,6 +172,19 @@ inline constexpr std::array<const char*, SlotCount> kSlotNames{
     "LEFTARM", "LEFTARMTWIST", "LEFTSHOULDER", "LEFTSHOULDERHLP", "LEFTFOREARM", "LEFTFOREARMTWIST", "LEFTFOREARMTWIST1",
     "LEFTUPLEG", "LEFTUPLEGTWIST", "LEFTUPLEGHLP", "RIGHTARM", "RIGHTARMTWIST", "RIGHTSHOULDER", "RIGHTSHOULDERHLP",
     "RIGHTFOREARM", "RIGHTFOREARMTWIST", "RIGHTFOREARMTWIST1", "RIGHTUPLEG", "RIGHTUPLEGTWIST", "RIGHTUPLEGHLP"};
+
+// The slots in a hierarchy, by bone name; none for a rig without them (a pedestrian, a prop).
+inline std::optional<std::array<std::size_t, SlotCount>> find_slots(const std::vector<std::string>& bone_names) {
+    std::array<std::size_t, SlotCount> slots{};
+    for (std::size_t s = 0; s < SlotCount; ++s) {
+        std::size_t b = 0;
+        const auto same = [&](std::string name) { for (auto& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return name == kSlotNames[s]; };
+        while (b < bone_names.size() && !same(bone_names[b])) ++b;
+        if (b == bone_names.size()) return std::nullopt;
+        slots[s] = b;
+    }
+    return slots;
+}
 
 // animation/twistbones (layout +432, +364, +368, +328).
 struct TwistRatios { float arm{}, forearm{}, forearm1{}, upleg{}; };

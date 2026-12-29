@@ -279,6 +279,23 @@ int main(int argc, char** argv) {
         }
         check(!session.unlocked(unlock_clothing_sponsor, "cac_dlc_first_gear_pack_inventory"), "first gear pack stays locked (no code gates it)");
         check(!session.unlocked(unlock_clothing_sponsor, "cac_throwback_pack_inventory"), "throwback pack stays locked (cheat code, no parts)");
+        // ---- the career's clothes: locked until given (LockedFilter 825F46C8), then "new" (NewFilter 825F4160)
+        session.sources = base;
+        session.parts = from_base;
+        const auto locked = [&] { return std::count_if(session.parts.parts.begin(), session.parts.parts.end(), [&](const cac::Part& p) { return session.locked(p); }); };
+        check(locked() == 0, "nothing is locked outside the career");
+        session.career_unlocks.emplace();
+        const auto at_first = locked();
+        const auto* shirt = session.parts.find("b803b68ce3267a72", "000010b703e38817");
+        const auto group9 = native_unlock_name_hash("cac_unlock_bs_group9");
+        check(shirt && session.locked(*shirt) && !session.is_new(*shirt), "a shirt of the ninth group is locked in a new career");
+        session.career_unlocks->unlock(unlock_clothing, group9);
+        check(shirt && !session.locked(*shirt) && session.is_new(*shirt) && locked() < at_first, "its board sales open it, and it is new");
+        session.career_unlocks->clear_new(unlock_clothing);
+        check(shirt && !session.locked(*shirt) && !session.is_new(*shirt), "it stays open and is not new any more");
+        session.career_unlocks.emplace();
+        session.career_unlocks->unlock(unlock_clothing_sponsor, native_unlock_name_hash("cac_dlc_first_gear_pack_inventory"));
+        check(shirt && !session.locked(*shirt), "either of a part's two names opens it");
     } catch (const std::exception& e) {
         ++g_failures;
         std::printf("FAIL %s\n", e.what());

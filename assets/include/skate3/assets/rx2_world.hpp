@@ -266,6 +266,10 @@ struct Rx2Arena {
 // Parses one RX2 arena. Throws std::runtime_error("RX2: ...") on structural errors.
 Rx2Arena parse_rx2(std::span<const std::uint8_t>, std::string source_name = {});
 
+// The surfaces of the player's team in an arena (object 0x00EB0028; RegArena -> 827C9A30): {count, 16, 0, 0}, then {model, material,
+// texture, challenge_team_brand record}. By material: {record, texture}.
+std::map<std::uint64_t, std::array<std::uint64_t, 2>> team_brands(std::span<const std::uint8_t> data, const Rx2Arena&);
+
 // Parses one 0x00EB0005 table located at `offset` (size `size`) in `arena`; appends to `out`.
 // Exposed for tests. Throws std::runtime_error("RX2 material table: ...").
 void parse_rx2_material_table(std::span<const std::uint8_t> arena, std::uint64_t offset, std::uint32_t size,

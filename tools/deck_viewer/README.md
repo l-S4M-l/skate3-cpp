@@ -2720,8 +2720,9 @@ presets On Screen Help. Menu data comes from `python tools/menus/export_menu_dat
   highlights roll off through ToneOut instead of clipping, and the grade stays the grade. The stand-ins that do not read that
   input take the same scale through map.frag `s3_frame.host_exposure` (the approximate character before its tone chain; the
   living-world pedestrian / vehicle stand-in and the glass response by sqrt(2^EV), their output being gamma-space). The HUD and
-  menus are not affected; the Create-A-Skater set is a 3D scene and is. With `--auto-exposure` the meter divides the user scale
-  out, so the adaptation keeps its own goal and the user offset stays on top. In play (no menu up) **Up** adds and **Down**
+  menus are not affected; the Create-A-Skater set is a 3D scene and is. In every cutscene, and in play with
+  `--auto-exposure`, the game's live exposure (docs/rendering/SKY_POSTFX.md) measures the picture with this scale in it, so there
+  the setting only shows where the exposure is at one of its ends. In play (no menu up) **Up** adds and **Down**
   takes 0.25 EV (on the 0.25 grid; a held key repeats after 0.45 s every 0.12 s); the window title shows
   `exposure +0.5 EV (Up/Down)` while it is not 0 (and for 3 s after a change), and the log an `EXPOSURE` line. A change is
   written back to the `--config` file 0.75 s after the last press (and when the scene ends): only the `exposure_ev` line

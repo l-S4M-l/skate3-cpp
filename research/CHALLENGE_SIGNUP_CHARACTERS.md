@@ -164,4 +164,4 @@ Data
   for the others. Its reader was not found: not used.
 * Judges and cameramen have no character record of their own. Contest crowds are sound (`aud_crowds`) and LargeCrowdData.
 * Win celebrations (`Sk3_Win_*`, `Online_*`) cast 3 or 4 `dynamic` skaters (the standings) and 19 or 20 `livingworld` people. The
-  port plays the player's part only: NOT DONE.
+  port plays all of them (CAREER_STORY.md 53).

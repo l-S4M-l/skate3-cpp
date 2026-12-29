@@ -164,9 +164,9 @@ intro NIS, etc.) and port the FTL-relevant ones handler by handler.
     `GetTeleportTitle`: the poster knows about a teleport (5.3).
 - 4.3 Sign-up camera: `SignupCameraEnabled` A972EAEFC6C106B6 (bool), `SignupCameraLocation` B4F74CB7A94FC13B (vec3),
   `SignupCameraDirection` D94A3802549310F3 (unit vec3), `SignupCameraFOV` 9BAF23F097645AB2 (degrees) - challenge global
-  data; 56 University challenges have one. [Port: S3MIS013 + held while the poster is open; INFERRED vertical FOV and a
-  hard cut. TODO: find the sub-controller that applies it (likely registered through RegisterSubController and called at
-  82D52E30 vtable+20) and copy its blend / FOV convention; the Skate 2 rewrite has no equivalent.]
+  data; 56 University challenges have one. [Port: S3MIS013 + held while the poster is open.] RECOVERED: the poster itself
+  asks for it once it is up (825EDCE8, message cMsgChallengeCamera 95A7A8D8) and takes it back when it goes; the camera's
+  handler (827A0E90) cuts to it, without a blend, and GetFOVY (827A0DD8) returns the FOV as it is: vertical degrees.
 - Lua side: `FrontEnd.OpenSignUpPoster` 82854570 exists but no shipped Lua calls it; the normal flow is native.
 
 ## 5. Auto sign-up (RECOVERED)
@@ -317,6 +317,8 @@ checkpoint, no commit.
   Photo and film locators have one slot, the camera AI, about 3 m from the locator and facing
   across it. The player stands on the locator position with slot 0's heading: the camera starts behind the skater.
   The user rejected both the plain locator heading and the slot position. `prepare_district.py` encodes this rule.
+- SUPERSEDED 2026-12-22 (CAREER_STORY.md section 49): TU3 puts the player on slot 0 of every place, and a recording of the real game
+  shows him there (photo_univ_05). The one slot of a photo or film challenge is his, not the camera AI's. The table is the old rule.
 
 | Challenge | Locator base (pos, yaw) | Slots | Player uses |
 |---|---|---|---|
@@ -329,9 +331,10 @@ checkpoint, no commit.
 It. The one-shot career action does not refire on a replay (INFERRED retail behaviour). A held A cannot accept the
 poster: the edge latch syncs on the Continue tick.
 8.3 Fail rules:
-- The FTL out-of-range loss is PROVISIONAL: beyond FTLMaxFollowDistance for 1 s, paused during a wipeout.
+- There is no loss by distance (FTL_BAIL_AND_RESPAWN.md 8); the one of 1 s beyond FTLMaxFollowDistance is only in the fallback without the
+  retail scripts.
 - The 10 s FTLEndVolume timer is RECOVERED.
-- The distance meter text refreshes every 0.5 s (PROVISIONAL).
+- The distance meter text refreshes on every fifth 60 Hz update (826648D0, RECOVERED 2026-12-26).
 8.4 Leader animation (INFERRED): the leader is rooted in the line's recorded skater quaternion. Its board follows the
 recorded board quaternion with a riding rest offset, and the pop `_A` clip is time-fitted to the line's air time.
 This fixed the fold-over, the dark catch and boards on edge. Known gaps: body upright on banks; grind and slide leaf
@@ -364,5 +367,5 @@ clips approximate; the Shingo's Turn leader model is still Reda (HostCharacter m
   first frame.
 - Indicator shapes (visual_indicators_sk82 arrows): INFERRED 90-degree turn about local Y, (x, y, z) -> (-z, y, x), so
   the shape faces the locator's +X. The PCU end arrow by the clock tower (ftl_univ_02_vi_01, yaw 135, +X to the
-  south-west) now faces the arriving skater (`work/ftl-claude-verify-20261103/arrow/sw-250.png`). This resolves 7.3
-  pending the trace of SplineIndicator::SetLocalToWorldMatrix 0x827B14E0. World-space arena splines are not turned.
+  south-west) now faces the arriving skater (`work/ftl-claude-verify-20261103/arrow/sw-250.png`). SUPERSEDED (2026-12-28,
+  CAREER_STORY.md section 76): 0x827B14E0 takes the locator's matrix as it is; that arrow turns to the camera (header bit 0).

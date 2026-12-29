@@ -3,6 +3,7 @@
 #include "skate3/io/long_path.hpp"
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -61,31 +62,30 @@ bool Volume::overlaps_box(Point box_center,const std::array<Point,3>& box_axes,P
     for(unsigned i=0;i<3;++i)for(unsigned j=0;j<3;++j){const auto c=vcross(a[i],b[j]);if(vdot(c,c)>1e-12&&separated(c))return false;}
     return true;
 }
-bool Volume::overlaps(Point from,Point to,float radius,float below,float above)const{
+bool Volume::overlaps(const Body& body)const{
     if(!supported)throw std::runtime_error("Unsupported mission volume: "+name+": "+unsupported_reason);
-    const auto yz=cross(axes[1],axes[2]),zx=cross(axes[2],axes[0]),xy=cross(axes[0],axes[1]);
-    const double determinant=dot(axes[0],yz);
-    if(!std::isfinite(determinant)||determinant==0)throw std::runtime_error("Singular mission volume: "+name);
-    const std::array<double,3> rows[3]{{yz[0]/determinant,yz[1]/determinant,yz[2]/determinant},{zx[0]/determinant,zx[1]/determinant,zx[2]/determinant},{xy[0]/determinant,xy[1]/determinant,xy[2]/determinant}};
-    const auto local=[&](const Point& p,std::array<double,3>& out){Point d{};for(unsigned i=0;i<3;++i)d[i]=p[i]-center[i];for(unsigned a=0;a<3;++a)out[a]=dot(d,rows[a]);};
-    // The box inflated by the radius (the authored axes are unit length), then the swept capsule axis as a set of
-    // vertical segments: sub-steps of at most 5 cm along the motion, each a slab test of its segment against the box.
-    double grow[3];for(unsigned a=0;a<3;++a)grow[a]=double(half[a])+radius;
-    const double dx=double(to[0])-from[0],dy=double(to[1])-from[1],dz=double(to[2])-from[2];
-    const double dist=std::sqrt(dx*dx+dy*dy+dz*dz);
-    const int steps=std::clamp(static_cast<int>(std::ceil(dist/0.05)),1,256);
-    for(int s=0;s<=steps;++s){
-        const double t=double(s)/steps;
-        Point lo{float(from[0]+dx*t),float(from[1]+dy*t-below),float(from[2]+dz*t)},hi=lo;hi[1]=float(lo[1]+below+above);
-        std::array<double,3> a{},b{};local(lo,a);local(hi,b);
-        double t0=0,t1=1;bool hit=true;
-        for(unsigned k=0;k<3&&hit;++k){
-            const double d=b[k]-a[k];
-            if(std::abs(d)<1e-12){if(std::abs(a[k])>grow[k])hit=false;continue;}
-            double u0=(-grow[k]-a[k])/d,u1=(grow[k]-a[k])/d;if(u0>u1)std::swap(u0,u1);
-            t0=(std::max)(t0,u0);t1=(std::min)(t1,u1);if(t0>t1)hit=false;
-        }
-        if(hit)return true;
+    using V=std::array<double,3>;
+    const auto vdot=[](const V& x,const V& y){return x[0]*y[0]+x[1]*y[1]+x[2]*y[2];};
+    const auto less=[](const V& x,const V& y){return V{x[0]-y[0],x[1]-y[1],x[2]-y[2]};};
+    const auto along=[](const V& from,const V& way,double t){return V{from[0]+way[0]*t,from[1]+way[1]*t,from[2]+way[2]*t};};
+    const auto of=[](const Point& p){return V{p[0],p[1],p[2]};};
+    constexpr double radius=.34;
+    const V feet=of(body.feet),rise=less(of(body.neck),feet),box=of(center);V up=less(of(body.centre),feet);
+    const double length=std::sqrt(vdot(up,up)),reach=std::sqrt(vdot(rise,rise))*.5+.05; // half the cylinder's height
+    up=length>0?V{up[0]/length,up[1]/length,up[2]/length}:V{0,1,0};
+    const V middle=along(feet,up,reach-.02);
+    std::array<V,3> a{};V h{};
+    for(unsigned i=0;i<3;++i){a[i]=of(axes[i]);const double len=std::sqrt(vdot(a[i],a[i]));if(len<=0)throw std::runtime_error("Singular mission volume: "+name);
+        for(auto& c:a[i])c/=len;h[i]=half[i]*len;}
+    const V apart=less(middle,box);
+    if(std::sqrt(vdot(apart,apart))>reach+radius+std::sqrt(vdot(h,h)))return false;
+    // HOST for RenderWare's Overlap: the point of each nearest to the other's, in turn; the two meet where the shapes do
+    V at=middle;
+    for(int turn=0;turn<64;++turn){
+        const V d=less(at,box);V in=box;for(unsigned i=0;i<3;++i)in=along(in,a[i],std::clamp(vdot(d,a[i]),-h[i],h[i]));
+        const V r=less(in,middle);const double t=vdot(r,up);const V out=along(r,up,-t);const double away=std::sqrt(vdot(out,out));
+        at=along(along(middle,up,std::clamp(t,-reach,reach)),out,away>radius?radius/away:1.);
+        const V gap=less(at,in);if(vdot(gap,gap)<1e-8)return true;
     }
     return false;
 }
@@ -200,4 +200,27 @@ Catalog Catalog::read(const std::filesystem::path& path){
     if(!r.done())throw std::runtime_error("Trailing mission bundle bytes");return c;
 }
 const Mission* Catalog::find(std::string_view id)const{const auto i=std::find_if(missions.begin(),missions.end(),[&](const auto& m){return m.id==id;});return i==missions.end()?nullptr:&*i;}
+namespace {
+std::string lower_case(std::string_view text){std::string out(text);for(auto& c:out)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return out;}
+// (a record names a locator that begins with a digit with a leading underscore: `_1up_univ_01_startlocator_round_1`)
+std::string locator_key(std::string_view name){if(name.starts_with('_'))name.remove_prefix(1);return lower_case(name);}
+}
+void Catalog::add_locator(std::string_view name,Locator locator){locator.scope=lower_case(locator.scope);locators_[locator_key(name)].push_back(std::move(locator));}
+const Locator* Catalog::locator(const Mission& mission,std::string_view name,bool loaded)const{
+    const auto found=locators_.find(locator_key(name));if(found==locators_.end())return nullptr;
+    const auto id=lower_case(mission.id),home=lower_case(mission.district);
+    const auto own=[&](const Locator& l){return !l.global&&(l.scope==id||l.scope=="_"+id||l.scope==lower_case(mission.asset_group)
+        ||std::find(mission.required_hulls.begin(),mission.required_hulls.end(),l.scope)!=mission.required_hulls.end());};
+    const Locator* best=nullptr;int rank=0;
+    for(const auto& l:found->second)
+        if(const int r=own(l)?3:l.global&&l.scope==home?2:!l.global&&!loaded?1:0;r>rank){best=&l;rank=r;} // the first record of the best kind
+    return best;
+}
+std::optional<std::array<float,16>> Catalog::place(const Mission& mission,std::string_view name,int slot)const{
+    const auto* l=locator(mission,name);if(!l)return std::nullopt;
+    if(slot>=0&&static_cast<std::size_t>(slot)<l->slots.size())return l->slots[static_cast<std::size_t>(slot)];
+    auto out=l->slots.empty()?l->matrix:l->slots.front();
+    out[14]-=5.f*static_cast<float>(slot); // a skater past the list: 5 m apart along the world's Z
+    return out;
+}
 } // namespace skate3::missions

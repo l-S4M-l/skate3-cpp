@@ -93,15 +93,6 @@ struct MissionNpcTables {
             if (l.index == 0 && lower(l.district) == wanted && (!best || count[l.entity] > count[best->entity])) best = &l;
         return best;
     }
-    // The props of a challenge: its own group and the group its Location names (S3MIS020 asset_group), each row once.
-    std::vector<Prop> props(const std::string& challenge, const std::string& asset_group) const {
-        std::vector<Prop> out;
-        if (!group_props || challenge.empty()) return out;
-        out = group_props(lower(challenge));
-        if (!asset_group.empty() && lower(asset_group) != lower(challenge))
-            for (auto& p : group_props(lower(asset_group))) out.push_back(std::move(p));
-        return out;
-    }
 };
 
 // The converted sidecars (the --mission-bundle path only). `resolve`: the viewer's resolve_demo_asset.

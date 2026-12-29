@@ -38,7 +38,7 @@ framing (anchor change keeps the camera in place), positioning (distance tracker
 angle trackers, roll about the view axis. FOV = atan(35/(2 lens))*114.59 deg, divided by sqrt(aspect+1).
 Ported later: world collision (exact TU3 swept-sphere query, `camera_sweep.cpp`) and the drop predictor (see Verification).
 Ported later: wall avoidance (path evaluators, trail breadcrumbs; `pillar` scenario).
-Ported later: shake (`.shk` samples + landing impulse).
+Ported later: shake (`.shk` samples + landing impulse; the second recording for the "KILLED IT" stamp: CAREER_CHAIN.md 12.1).
 Ported later: the look stick (2026-10-30, "Look stick" below). Ported later: the WipeOut states and the
 wipeout subject (2026-10-31, research/BAILS.md "The bail camera"). Not ported: grind/manual states. (2026-10-28: the Low graph's OffBoard branch and its OnBoard HandPlant state are transcribed in
 `choose()`, fed by the deck viewer's TU3 subject off the board / in the hand plant; compass headings 6 (orbit), 7
@@ -140,6 +140,12 @@ Industrial 1154, University 605 segments; the other maps have no RAIN data, so n
 `tools/deck_viewer/camera_road.hpp` (load + the 10 m / point-in-triangle test), `CameraSubject::on_road`, `choose()` Road branch,
 `describe()` prints `blend=` (the top shot's filtered value). Not ported: FXBlurShot / FXSubjectOpacity (computed in the rig
 state, no renderer hook), the DeathRace and Grinding graph states.
+
+## Observer mode (another skater is watched), 2026-12-28
+
+RECOVERED: `CameraManager::Update` 8252FEB0 writes the camera type into the camera globals (`*(0x83085450)` +20, GameSettings +188) and beside it +28, "observer mode": the
+watched skater is not driven by the player's pad (set in OnLocalSkaterChanged 82530250). `Default_cameragraph.xml` takes `CameraLow` for `IsCameraTypeActive` 0 OR
+`IsInObserverMode`, else `CameraHigh`. So a 1-Up's pro is always seen from the Low graph. Port: `tools/deck_viewer/rider_camera.hpp`, CAREER_STORY.md 78.
 
 ## Inferred / host-provided
 Host values (deck viewer): board-under-skater = deck, head/feet from the hips, damped COM = COM, flat-floor ballistic trajectory

@@ -7,6 +7,7 @@ extern "C" {
 #include "lua.h"
 }
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -49,6 +50,12 @@ std::uint64_t fnv1_64(std::string_view text) {
     std::uint64_t h = 0xCBF29CE484222325ull;
     for (const unsigned char c : text) h = (h * 0x100000001B3ull) ^ c;
     return h;
+}
+
+std::optional<int> enum_number(std::string_view table, std::string_view name) {
+    for (const auto& row : kEnums)
+        if (table == row.table && name == row.name) return row.number;
+    return std::nullopt;
 }
 
 std::uint32_t hash32(std::string_view text) {
@@ -139,6 +146,18 @@ int change_state(lua_State* L) { // sub_82D05F10: one argument, converted with t
     if (name && graph) runtime->impl_request_state(*graph, std::string_view(name, length));
     return 0;
 }
+// A table that is kept between deliveries under its registry name, made on first use.
+void push_kept_table(lua_State* L, const char* name) {
+    lua_getfield(L, LUA_REGISTRYINDEX, name);
+    if (!lua_isnil(L, -1)) return;
+    lua_pop(L, 1);
+    lua_newtable(L);
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, name);
+}
+// The progression Lua's one `globalvars` table for every graph (sub_82D04980).
+void push_globalvars(lua_State* L) { push_kept_table(L, "SharedVarsTable_0xce5b5265bcf0388c"); }
+
 int script_print(lua_State* L) { // TU3 replaces print with a no-op (sub_82D9E0A0); the port can show it while tracing
     auto* runtime = static_cast<Runtime*>(lua_touserdata(L, lua_upvalueindex(1)));
     if (!runtime->trace || !runtime->log) return 0;
@@ -295,6 +314,15 @@ void Runtime::push_attribute(const assets::ChallengeDb::Ref& owner, const assets
 
 Runtime::Element Runtime::element(const void* pointer) const { return impl_->values.element(pointer); }
 
+std::string Runtime::location_name(const void* pointer) const { // its first word is the name's offset
+    const auto found = element(pointer);
+    if (found.bytes.size() < 4) return {};
+    const std::size_t at = std::size_t{found.bytes[0]} << 24 | std::size_t{found.bytes[1]} << 16 | std::size_t{found.bytes[2]} << 8 | found.bytes[3];
+    if (!at || at >= found.heap.size()) return {};
+    const auto from = found.heap.begin() + static_cast<std::ptrdiff_t>(at);
+    return {from, std::find(from, found.heap.end(), std::uint8_t{0})};
+}
+
 // ------------------------------------------------------------------------------------------------------------ graphs
 Template* Runtime::get_template(const assets::ChallengeDb::Ref& graph) {
     if (!graph) return nullptr;
@@ -410,6 +438,7 @@ void Runtime::deliver(Graph& graph, const Message& message) { // sub_82D05D38
     }
     const int message_index = lua_gettop(L);
     if (graph.owner) impl_->values.push_self(L, *graph.owner);
+    else if (Call call(L, *this); graph.push_self) graph.push_self(call);
     else lua_newtable(L); // a progression graph's self is an empty table (sub_82C1B2B8)
     const int self_index = lua_gettop(L);
     const auto vars_key = hex_key(graph.id); // cStateGraph::PushActivityVars 0x82D057C0
@@ -423,19 +452,11 @@ void Runtime::deliver(Graph& graph, const Message& message) { // sub_82D05D38
         lua_setfield(L, LUA_REGISTRYINDEX, vars_key.c_str());
     }
     const int vars_index = lua_gettop(L);
-    lua_newtable(L); // sharedvars: a fresh empty table on every delivery (off_82326110 slot 1)
+    if (graph.shared.empty()) lua_newtable(L); // sharedvars: a fresh empty table on every delivery (off_82326110 slot 1)
+    else push_kept_table(L, graph.shared.c_str());
     const int shared_index = lua_gettop(L);
-    if (persistent_globalvars) { // the progression Lua: one table for every graph (sub_82D04980)
-        lua_getfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
-        if (lua_isnil(L, -1)) {
-            lua_pop(L, 1);
-            lua_newtable(L);
-            lua_pushvalue(L, -1);
-            lua_setfield(L, LUA_REGISTRYINDEX, "SharedVarsTable_0xce5b5265bcf0388c");
-        }
-    } else {
-        lua_newtable(L); // globalvars: a fresh empty table too for challenge graphs
-    }
+    if (persistent_globalvars) push_globalvars(L);
+    else lua_newtable(L); // globalvars: a fresh empty table too for challenge graphs
     const int global_index = lua_gettop(L);
 
     // ChangeState is re-bound before every delivery with the graph as its upvalue.
@@ -574,7 +595,7 @@ void Runtime::complete(Activity& activity, int type) { // cActivityManager::Comp
         pending_reset_.push_back(&activity);
     }
     if (on_complete) on_complete(activity, type, &activity == main_);
-    if (&activity == main_) main_ = nullptr; // (suspended global activities resume here: not ported yet)
+    if (&activity == main_) main_ = nullptr; // (the walk-in activities TU3 resumes here are the host's: Own the Spots, teleports, WorldScripts)
 }
 
 void Runtime::terminate(Activity& activity) { // sub_82D052D0 + pending reset
@@ -606,7 +627,7 @@ void Runtime::update() { // sub_82BD0E98 (manager update) then the queue-6 dispa
         pending_restart_ = false;
         if (!restart_no_message_) deliver(main_->graph, Message{kMsgRestartChallenge, {}}); // synchronous, current state + global
     }
-    update_timers();
+    if (!timers_held) update_timers();
     dispatch();
 }
 
@@ -643,6 +664,18 @@ void Runtime::bind_core() {
         timers_[id] = timer;
         return id;
     };
+    // Attrib.RefSpec(Attrib.ClassName.challenges, name) 82649118: a challenge's record by its name ("Yes" to leaving Skate School; the only
+    // class a retail script names).
+    const auto challenges = assets::attrib_hash64("challenges");
+    bind_enum("Attrib", "ClassName", {{"challenges", U64{challenges}}});
+    bind("Attrib", "RefSpec", [this, challenges](Call& call) {
+        const auto key = assets::attrib_hash64(call.string(2));
+        assets::ChallengeDb::Ref found;
+        for (const auto& bank : challenge_banks(db_))
+            if ((found = db_.find(bank, challenges, key))) break;
+        impl_->values.push_ref(call.lua(), challenges, key, found);
+        return 1;
+    });
     bind("ChallengeTimer", "AddCountdownTimer", [add_timer](Call& call) { return call.push(add_timer(true, call.number(1), nullptr)); });
     bind("ChallengeTimer", "AddHUDCountdownTimer", [add_timer](Call& call) { return call.push(add_timer(true, call.number(1), call.activity())); });
     bind("ChallengeTimer", "AddCountupTimer", [add_timer](Call& call) { return call.push(add_timer(false, 0.f, call.activity())); });
@@ -686,7 +719,8 @@ void Runtime::bind_core() {
 int Call::count() const { return lua_gettop(state_); }
 bool Call::is_nil(int index) const { return lua_isnoneornil(state_, index); }
 float Call::number(int index, float fallback) const { return lua_isnumber(state_, index) ? static_cast<float>(lua_tonumber(state_, index)) : fallback; }
-int Call::integer(int index, int fallback) const { return lua_isnumber(state_, index) ? static_cast<int>(lua_tonumber(state_, index)) : fallback; }
+// Rounded, half away from zero (GetInt 829252F0 / 82925390): the pros' adjusted scores have fractions.
+int Call::integer(int index, int fallback) const { return lua_isnumber(state_, index) ? static_cast<int>(std::lround(lua_tonumber(state_, index))) : fallback; }
 bool Call::boolean(int index, bool fallback) const { return lua_isnoneornil(state_, index) ? fallback : lua_toboolean(state_, index) != 0; }
 std::string Call::string(int index, std::string_view fallback) const {
     if (lua_type(state_, index) == LUA_TSTRING || lua_type(state_, index) == LUA_TNUMBER) {
@@ -714,10 +748,6 @@ int Call::push(std::string_view value) { lua_pushlstring(state_, value.data(), v
 int Call::push(U64 value) { LuaValues::push_u64(state_, value.value); return 1; }
 int Call::push(LightPointer value) { lua_pushlightuserdata(state_, const_cast<void*>(value.pointer)); return 1; }
 int Call::push_self(Activity& activity) { runtime_.impl_push_self(activity); return 1; }
-int Call::push_ref(const assets::ChallengeDb::Ref& target) {
-    runtime_.impl_->values.push_ref(state_, target.collection->class_key, target.collection->key, target);
-    return 1;
-}
 int Call::push(const Value& value) {
     return std::visit([this](const auto& v) { return push(v); }, value);
 }

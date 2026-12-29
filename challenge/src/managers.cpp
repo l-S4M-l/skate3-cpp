@@ -7,6 +7,7 @@ extern "C" {
 }
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 namespace skate3::challenge {
 namespace {
@@ -109,6 +110,15 @@ Request Managers::make_request(std::string_view name, Call& call) const {
     return request;
 }
 
+Request Managers::place_request(std::string_view name, Call& call) const {
+    auto request = make_request(name, call);
+    if (request.args.size() < 2) return request;
+    const auto* pointer = std::get_if<LightPointer>(&request.args[1]); // a tLocationID
+    if (!pointer) return request;
+    request.args[1] = runtime_.location_name(pointer->pointer);
+    return request;
+}
+
 void Managers::forward(std::string_view module, std::string_view name) {
     const auto full = std::string(module) + "." + std::string(name);
     runtime_.bind(module, name, [this, full](Call& call) {
@@ -159,24 +169,206 @@ void Managers::update() {
         const auto skipped = host().query(Request{"NIS.Skipped", {}, {}, nullptr});
         runtime_.post(Message{hash32("cMsgNISComplete"), {{"NISSkipped", skipped && std::holds_alternative<bool>(*skipped) && std::get<bool>(*skipped)}}});
     }
-    // cChallengeEffectsManager (sub_82D5BB80, 60 Hz): a running effect counts down; a FadeOut reports when it ends.
-    for (int effect = 0; effect < 4; ++effect)
-        if (effects_[effect] > 0 && --effects_[effect] == 0 && effect != 0) // INFERRED for FadeIn / FadeOutFadeIn: the 1-Up graph waits for `effectfinished {Effect = FadeIn}` after StartEffect(FadeIn, 0.5) (the trace only names FadeOut)
-            runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", static_cast<float>(effect)}}});
-    // AI.RepositionAI: after the fade the teleport manager queues cMsgTeleportTransitionFinished.
-    // The skater's own teleport is announced with cMsgSkaterTeleportComplete {PlayerID} (INFERRED sender: the simulation,
-    // when the reposition has been applied).
-    while (!teleports_pending_.empty() && host().finished("teleport:" + std::to_string(teleports_pending_.front()))) {
-        const int player = teleports_pending_.front();
-        teleports_pending_.erase(teleports_pending_.begin());
-        runtime_.post(Message{hash32("cMsgTeleportTransitionFinished"), {}});
-        runtime_.post(Message{hash32("cMsgSkaterTeleportComplete"), {{"PlayerID", static_cast<float>(player)}}});
-    }
-    // AI.SpawnAIAtLocation: cMsgSkaterCreated {PlayerID} once the skater exists in the world (INFERRED sender: the simulation).
+    update_screen();
+    // AI.SpawnAIAtLocation: cMsgSkaterCreated {PlayerID} once the skater exists in the world (sent at 82567D58).
     while (!spawns_pending_.empty() && host().finished("spawn:" + std::to_string(spawns_pending_.front()))) {
         const int player = spawns_pending_.front();
         spawns_pending_.erase(spawns_pending_.begin());
         runtime_.post(Message{hash32("cMsgSkaterCreated"), {{"PlayerID", static_cast<float>(player)}}});
+    }
+    update_race();
+}
+
+// ----------------------------------------------------------------------------------------- the race
+float Managers::race_time(const Racer& racer) const {
+    if (racer.finished) return racer.finish_time;
+    const auto timer = runtime_.timers().find(racer.timer);
+    return timer == runtime_.timers().end() ? 0.f : static_cast<float>(timer->second.frames) * 0.016666668f;
+}
+
+// The metres to the end of the race (82560790) for somebody at `at` who has gone through `gate` splits of `leg`.
+static float race_metres_left(const std::vector<std::vector<missions::Point>>& legs, const missions::Point& at, std::size_t leg, std::size_t gate) {
+    const auto distance = [](const missions::Point& a, const missions::Point& b) { return std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); };
+    const auto length = [&](const std::vector<missions::Point>& points, std::size_t from) {
+        float sum = 0.f;
+        for (std::size_t k = from; k + 1 < points.size(); ++k) sum += distance(points[k], points[k + 1]);
+        return sum;
+    };
+    const auto& points = legs[leg];
+    const auto ahead = [&](std::size_t next) { // (82560A88) how far point `next` is in front of the racer, along the way from the one before it
+        if (next >= points.size()) return 0.f;
+        const auto &a = points[next - 1], &b = points[next];
+        const float way = distance(a, b);
+        return way > 0.f ? ((b[0] - at[0]) * (b[0] - a[0]) + (b[1] - at[1]) * (b[1] - a[1]) + (b[2] - at[2]) * (b[2] - a[2])) / way : 0.f;
+    };
+    std::size_t next = gate + 1;
+    float first = ahead(next);
+    while (first < 0.f) first = ahead(++next); // past it, though not through it
+    float sum = std::abs(first) + length(points, next);
+    for (std::size_t later = leg + 1; later < legs.size(); ++later) sum += length(legs[later], 0);
+    return sum;
+}
+
+// cChallengeRaceManager's tick (RECOVERED, TU3 82560170): every racer's time to the finish at 9 m/s, from it the order and the gaps.
+void Managers::update_race() {
+    if (!race_active_ || racers_.empty()) return;
+    std::vector<Racer*> order;
+    for (auto& [id, racer] : racers_) {
+        order.push_back(&racer);
+        if (racer.disconnected) continue;
+        racer.estimated = 0.f;
+        const auto leg = static_cast<std::size_t>((std::max)(0, racer.leg)), gate = static_cast<std::size_t>((std::max)(0, racer.gate));
+        if (racer.finished || leg >= race_legs_.size()) continue;
+        auto at = racer_position ? racer_position(id) : std::nullopt;
+        if (!at) at = race_legs_[leg][(std::min)(gate, race_legs_[leg].size() - 1)];
+        racer.estimated = race_metres_left(race_legs_, *at, leg, gate) * 0.11111111f;
+    }
+    std::stable_sort(order.begin(), order.end(), [](const Racer* a, const Racer* b) { // 8255FB38
+        if (a->disconnected != b->disconnected) return b->disconnected;
+        if (a->finished != b->finished) return a->finished;
+        return a->finished ? a->rank < b->rank : a->estimated < b->estimated;
+    });
+    const auto& first = *order.front();
+    int rank = 0;
+    for (auto* racer : order) {
+        racer->rank = ++rank;
+        racer->gap = racer->estimated - first.estimated + (first.finished ? race_time(*racer) - first.finish_time : 0.f);
+    }
+}
+
+// ----------------------------------------------------------------------------------------- the screen and the skaters' moves
+void Managers::effect_finished(int effect) {
+    runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", static_cast<float>(effect)}}});
+    transition_.ended.push_back(effect);
+}
+
+// From a fade's start to its end no HUD is drawn (HUDManager2 +24, bit 8) and the pause menu is off. That byte is the one of the graphs' own
+// Pause natives, so the end of a fade also undoes a graph's DisablePauseMenuAndBackpack: the 1-Up counts on it.
+void Managers::hide_hud(bool on) {
+    hud_hidden_ = on;
+    host().request({on ? "Pause.DisablePauseMenuAndBackpack" : "Pause.EnablePauseMenuAndBackpack", {}, {}, nullptr});
+}
+
+// StartEffect 82D5BEB0
+void Managers::start_effect(Effect effect, float seconds) {
+    if (effect != OOB) hide_hud(true);
+    if (effects_[FadeOut].held) { // the screen is already black
+        if (effect == FadeOut) effect_finished(FadeOut);
+        else if (effect != OOB) effects_[FadeOut] = {};
+    }
+    auto& slot = effects_[effect];
+    slot.active = true;
+    slot.left = slot.total = seconds;
+}
+
+void Managers::reset_effect(Effect effect) { // 82D5BFB0
+    if (effect != OOB) hide_hud(false);
+    if (effects_[effect].active) effects_[effect].resetting = true;
+}
+
+void Managers::reset_screen() {
+    effects_ = {};
+    hud_hidden_ = false;
+    transition_ = {};
+    teleports_pending_.clear();
+}
+
+int Managers::activity_int(const Activity* activity, std::string_view field, int fallback) const {
+    if (activity)
+        for (const auto* records : {&activity->records.local_data, &activity->records.global_data, &activity->records.definition})
+            if (*records)
+                if (const auto* value = runtime_.db().field(*records, assets::attrib_hash64(field)); value && !value->array && value->raw.size() >= 4)
+                    return static_cast<int>(be32(value->raw, 0));
+    return fallback;
+}
+
+// (the 4th value: the activity's HostCharacter, which the audio side reads for the camera man's lines: Reda 30 or
+// the Skate Coach 31 hosting makes him speak them; 104 = none)
+void Managers::mission_speech(Activity* activity, int character, int id, int param) {
+    if (character == 104 || id == 0) return;
+    Request request;
+    request.name = "ChallengeSpeech.PlayMissionSpeech";
+    request.activity = activity;
+    request.args = {static_cast<float>(character), static_cast<float>(id), static_cast<float>(param), static_cast<float>(activity_int(activity, "HostCharacter", 104))};
+    host().request(request);
+}
+
+void Managers::speak(Activity& activity, std::string_view speaker, int line) {
+    int character = enum_number("eSk8Characters", speaker).value_or(-1); // (a misspelt name: the lines from 5000 on need no speaker)
+    if (character == 39) // Unknown
+        if (const int other = activity_int(&activity, "AudioCharacterOverride", 104); other != 104) character = other;
+    mission_speech(&activity, character, line, 0);
+}
+
+float Managers::fade() const { // the value 82D5BB80 posts for the slot
+    const auto share = [](float part, float whole) { return whole > 0.f ? std::clamp(part / whole, 0.f, 1.f) : 1.f; };
+    const auto& in = effects_[FadeIn];
+    const auto& out = effects_[FadeOut];
+    const auto& both = effects_[FadeOutFadeIn];
+    float value = 0.f;
+    if (in.active && in.left > 0.f) value = share(in.left, in.total);
+    if (out.active) value = std::max(value, out.held ? 1.f : share(out.total - out.left, out.total));
+    if (both.active && both.left > 0.f) value = std::max(value, share(std::min(both.left, both.total - both.left), both.total * 0.5f));
+    return value;
+}
+
+float Managers::out_of_bounds() const { // cMsgOutOfBoundaryAmount (82D5BB80): the share of the time that is gone, nothing once it is over
+    const auto& slot = effects_[OOB];
+    return slot.active && !slot.resetting && slot.left > 0.f ? std::clamp((slot.total - slot.left) / slot.total, 0.f, 1.f) : 0.f;
+}
+
+// AI.RepositionAI: TeleportPlayer 82D54C90.
+void Managers::teleport(Request request, float seconds) {
+    if (seconds <= 0.001f && !transition_.running) return move(request);
+    transition_.waiting.push_back(std::move(request));
+    if (std::exchange(transition_.running, true)) return;
+    transition_.half = seconds * 0.5f;
+    start_effect(FadeOut, transition_.half);
+}
+
+void Managers::move(const Request& request) {
+    const auto* id = request.args.empty() ? nullptr : std::get_if<float>(&request.args.front());
+    host().request(request);
+    teleports_pending_.push_back(id ? static_cast<int>(*id) : 0);
+}
+
+void Managers::update_screen() {
+    // The teleport manager: an effect's end reaches it as a message (82D55940), so a tick after it happened. The screen stays
+    // black for 30 ticks (82D55A20), here also until the game has put everyone down.
+    const auto move_waiting = [&] { for (const auto& request : std::exchange(transition_.waiting, {})) move(request); };
+    for (const int effect : std::exchange(transition_.ended, {})) {
+        if (!transition_.running) break;
+        if (effect == FadeOut) {
+            move_waiting();
+            transition_.black = 30;
+        } else if (effect == FadeIn) {
+            transition_.running = false;
+            transition_.black = 0;
+            move_waiting();
+            runtime_.post(Message{hash32("cMsgTeleportTransitionFinished"), {}});
+        }
+    }
+    // The skater's own arrival: cMsgSkaterTeleportComplete {PlayerID} (82DF18B0 sends it for everyone the physics have just moved).
+    std::erase_if(teleports_pending_, [&](int player) {
+        if (!host().finished("teleport:" + std::to_string(player))) return false;
+        runtime_.post(Message{hash32("cMsgSkaterTeleportComplete"), {{"PlayerID", static_cast<float>(player)}}});
+        return true;
+    });
+    if (transition_.black > 0 && teleports_pending_.empty() && --transition_.black == 0) start_effect(FadeIn, transition_.half);
+    // The effects manager 82D5BB80, 60 Hz.
+    for (int effect = 0; effect < 4; ++effect) {
+        auto& slot = effects_[static_cast<std::size_t>(effect)];
+        if (slot.resetting) {
+            slot = {};
+            effect_finished(effect);
+        } else if (slot.active && slot.linger > 0) {
+            if (--slot.linger == 0) reset_effect(static_cast<Effect>(effect));
+        } else if (slot.active) {
+            slot.left -= 1.f / 60.f;
+            if (slot.left > 0.f) continue;
+            if (effect != FadeOut) slot.linger = 5;
+            else if (!std::exchange(slot.held, true)) effect_finished(FadeOut);
+        }
     }
 }
 
@@ -203,6 +395,7 @@ void Managers::attach(ObjectiveGroup& group) {
         if (!owned) {
             try {
                 owned = std::make_unique<missions::ObjectiveRuntime>(*mission);
+                owned->close_groups();
             } catch (const std::exception& error) {
                 if (runtime_.log) runtime_.log(std::string("CHALLENGE_OBJECTIVES ") + group.activity->id + ": the predicates do not load (" + error.what() + "); objectives only complete when forced");
                 runtimes_.erase(group.activity);
@@ -224,7 +417,6 @@ void Managers::attach(ObjectiveGroup& group) {
         if (!same) continue;
         group.runtime = runtime;
         group.runtime_group = candidate;
-        for (std::size_t k = 0; k < members.size(); ++k) group.objectives[k].mission_index = static_cast<int>(members[k]);
         return;
     }
     if (runtime_.log) runtime_.log("CHALLENGE_OBJECTIVES " + group.activity->id + ": no catalogue group matches this objective group; its objectives only complete when forced");
@@ -254,27 +446,38 @@ bool Managers::requires_highlight(const ObjectiveItem& objective) const {
     return false;
 }
 
-void Managers::mirror(ObjectiveGroup& group) {
+// What the group's predicates did since the last call: their messages (queued) and presentations, then the statuses.
+void Managers::sync_group(ObjectiveGroup& group) {
     if (!group.runtime) return;
-    bool completed = false;
-    for (std::size_t i = 0; i < group.objectives.size(); ++i) {
-        auto& objective = group.objectives[i];
-        if (objective.mission_index < 0) continue;
-        const auto now = static_cast<ObjectiveState>(static_cast<int>(group.runtime->group_status(group.runtime_group, static_cast<std::size_t>(objective.mission_index))));
-        const auto before = objective.state;
-        if (now == before) continue;
-        objective.state = now;
-        if (now == ObjectiveState::complete) {
-            completed = true;
+    using Kind = missions::RuntimeEvent::Kind;
+    for (const auto& event : group.runtime->take_group_events(group.runtime_group)) {
+        if (event.kind == Kind::presentation) { // a presentation group an objective started: the host's
+            Request request;
+            request.name = "Objectives.PresentationGroup"; // {objective, source, then type, arg1, arg2 per event}
+            request.activity = group.activity;
+            request.args = {event.objective, event.source};
+            for (const auto& one : event.events) {
+                request.args.emplace_back(static_cast<float>(one.type));
+                request.args.emplace_back(one.arg1);
+                request.args.emplace_back(one.arg2);
+            }
+            host().request(request);
+        } else if (event.kind == Kind::complete) {
+            const auto& objective = group.objectives.at(static_cast<std::size_t>(event.index));
             runtime_.post(Message{hash32("cMsgObjectiveComplete"),
-                                  {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(i)}, {"RequiresHighlight", requires_highlight(objective)}, {"IsPointObjective", false}}});
-        } else if (before == ObjectiveState::disabled && (now == ObjectiveState::active || now == ObjectiveState::enabled)) {
-            runtime_.post(Message{hash32("cMsgObjectiveActivate"),
-                                  {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(i)}, {"IsPointObjective", false}}});
+                                  {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(event.index)}, {"RequiresHighlight", requires_highlight(objective)},
+                                   {"IsPointObjective", objective.points}}});
+        } else if (event.kind == Kind::all_complete) {
+            runtime_.post(Message{hash32("cMsgAllObjectiveComplete"), {{"ObjectiveGroup", LightPointer{&group}}}});
+        } else if (event.kind == Kind::failed) {
+            fail(group, event.index, event.failed_index);
+        } else if (event.kind == Kind::points_added) { // (a Hall of Meat's score box)
+            runtime_.post(Message{hash32("cMsgObjectivePointsAdded"), {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(event.index)}}});
+        } else { // only the points objective is left and the banked score is too low (0xE3DF06AE)
+            runtime_.post(Message{hash32("cMsgDidNotGetEnoughPoints"), {{"ObjectiveGroup", LightPointer{&group}}, {"PlayerID", static_cast<float>(group.player < 0 ? 0 : group.player)}}});
         }
     }
-    if (completed && std::all_of(group.objectives.begin(), group.objectives.end(), [](const ObjectiveItem& o) { return o.state == ObjectiveState::complete; }))
-        runtime_.post(Message{hash32("cMsgAllObjectiveComplete"), {{"ObjectiveGroup", LightPointer{&group}}}});
+    for (std::size_t i = 0; i < group.objectives.size(); ++i) group.objectives[i].state = static_cast<ObjectiveState>(static_cast<int>(group.runtime->group_status(group.runtime_group, i)));
 }
 
 void Managers::evaluate(const missions::Frame& frame) {
@@ -299,54 +502,54 @@ void Managers::evaluate(const missions::Frame& frame) {
             host().request(request);
         }
     }
-    sync_groups();
+    sync();
 }
 
 void Managers::adopt(Activity& activity, missions::ObjectiveRuntime* external) {
     for (const auto& group : groups_)
-        if (group->activity == &activity && group->runtime) { // the old runtime is going away
-            group->runtime = nullptr;
-            for (auto& objective : group->objectives) objective.mission_index = -1;
-        }
+        if (group->activity == &activity) group->runtime = nullptr; // the old runtime is going away
     runtimes_.erase(&activity);
-    if (external) adopted_[&activity] = external;
-    else adopted_.erase(&activity);
-    if (external)
-        for (const auto& group : groups_)
-            if (group->activity == &activity) attach(*group);
+    if (!external) {
+        adopted_.erase(&activity);
+        return;
+    }
+    adopted_[&activity] = external;
+    external->close_groups(); // until the graph makes its groups
 }
 
-void Managers::sync() { sync_groups(); }
+void Managers::sync() {
+    for (const auto& group : groups_) sync_group(*group);
+}
 
-void Managers::sync_groups() {
-    for (const auto& group : groups_) {
-        if (!group->runtime) continue;
-        for (const auto& event : group->runtime->take_group_events(group->runtime_group)) {
-            int index = -1;
-            if (const auto* mission = catalog_ ? catalog_->find(group->activity->id) : nullptr)
-                for (std::size_t i = 0; i < group->objectives.size(); ++i)
-                    if (group->objectives[i].mission_index >= 0 && mission->objectives[static_cast<std::size_t>(group->objectives[i].mission_index)].name == event.objective) index = static_cast<int>(i);
-            if (event.event.type == missions::kObjectiveFailedEvent) {
-                // EvaluateCompletionObjetive's failure path. FailedIndex (which failure objective fired) is not reported by the
-                // objective runtime yet: 0.
-                group->failure_text = event.event.arg2; // the failure objective's HAL text (what GetObjectiveFailureHALText returns)
-                fail(*group, index, 0);
-                continue;
-            }
-            if (event.event.type == missions::kNotEnoughPointsEvent) {
-                // EvaluateCompletionObjetive: only the points objective is left and the banked score is too low (0xE3DF06AE).
-                runtime_.post(Message{hash32("cMsgDidNotGetEnoughPoints"), {{"ObjectiveGroup", LightPointer{group.get()}}, {"PlayerID", static_cast<float>(group->player < 0 ? 0 : group->player)}}});
-                continue;
-            }
-            // An activation event or a hint the objective started (tChallengePresentationEvent {type, arg1, arg2}): the host's.
-            Request request;
-            request.name = "Objectives.PresentationEvent";
-            request.activity = group->activity;
-            request.args = {event.objective, event.source, static_cast<float>(event.event.type), event.event.arg1, event.event.arg2};
-            host().request(request);
-        }
-        mirror(*group);
+// cHighlightGroup::PlayHighlightGroup 0x82BCDDE8 (in a given order: 0x82BCE3C8): one highlight after the other, each the replay of its frames
+// by a scene of the game (HighlightReel.PlayScene: reel id, scene, located, position, direction, first and last frame). The reel is over
+// when the game has played them (finished("reel:<id>")); one without a highlight completes at once (the message is sent, not queued).
+int Managers::play_reel(Handle* reel, const std::vector<Pin>& pins) {
+    if (!reel || pins.empty()) {
+        runtime_.send(Message{hash32("cMsgHighlightReelComplete"), {}});
+        return 0;
     }
+    for (const auto& pin : pins) {
+        if (pin.scene.scene.empty()) continue;
+        Request play;
+        play.name = "HighlightReel.PlayScene";
+        play.activity = runtime_.current();
+        play.args = {static_cast<float>(reel->id), pin.scene.scene, pin.scene.located};
+        for (const float v : pin.scene.where) play.args.emplace_back(v);
+        for (const int frame : {pin.start, pin.end}) play.args.emplace_back(static_cast<float>(frame));
+        host().request(play);
+        reel_scene_held_ = true;
+    }
+    reel->started = true;
+    running_reels_.push_back(reel);
+    return 0;
+}
+
+std::vector<std::array<int, 2>> Managers::pinned_frames() const {
+    std::vector<std::array<int, 2>> out;
+    for (const auto& h : handles_)
+        for (const auto& pin : h->pins) out.push_back({pin.start, pin.end});
+    return out;
 }
 
 void Managers::shutdown(Activity& activity) {
@@ -355,15 +558,13 @@ void Managers::shutdown(Activity& activity) {
     std::erase_if(running_reels_, [&](const Handle* h) { return h->activity == &activity; });
     std::erase_if(handles_, [&](const auto& h) { return h->activity == &activity; });
     std::erase_if(hud_groups_, [&](const HudGroup& g) { return g.activity == &activity; });
+    std::erase_if(transition_.waiting, [&](const Request& r) { return r.activity == &activity; });
     runtimes_.erase(&activity);
     adopted_.erase(&activity);
 }
 
 void Managers::activate(ObjectiveGroup& group) {
-    if (group.runtime) { // the predicates' runtime runs the flow itself (the same ActivateObjectives rule)
-        mirror(group);
-        return;
-    }
+    if (group.runtime) return sync_group(group); // the predicates' runtime runs the flow itself (the same ActivateObjectives rule)
     const auto activate_one = [&](std::size_t index) {
         auto& objective = group.objectives[index];
         if (objective.state != ObjectiveState::disabled) return;
@@ -371,8 +572,6 @@ void Managers::activate(ObjectiveGroup& group) {
         int mode = 0;
         if (const auto* value = field_of_type(runtime_, objective.record, "Sk8::Challenge::eTriggerActivationMode"); value && !value->array) mode = value->as_int32();
         objective.state = mode == 0 ? ObjectiveState::active : ObjectiveState::enabled;
-        runtime_.post(Message{hash32("cMsgObjectiveActivate"),
-                              {{"ObjectiveGroup", LightPointer{&group}}, {"ObjectiveIndex", static_cast<float>(index)}, {"IsPointObjective", objective.points}}});
     };
     int live = 0;
     for (std::size_t i = 0; i < group.objectives.size(); ++i) {
@@ -400,10 +599,9 @@ void Managers::complete(ObjectiveGroup& group, int index, bool requires_highligh
     if (index < 0 || index >= static_cast<int>(group.objectives.size())) return;
     auto& objective = group.objectives[static_cast<std::size_t>(index)];
     if (objective.state == ObjectiveState::complete) return;
-    if (group.runtime && objective.mission_index >= 0) { // the runtime completes it, runs the flow, and the mirror posts
-        group.runtime->set_group_status(group.runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::complete);
-        mirror(group);
-        return;
+    if (group.runtime) { // the runtime completes it and runs the flow
+        group.runtime->set_group_status(group.runtime_group, static_cast<std::size_t>(index), missions::ObjectiveStatus::complete);
+        return sync_group(group);
     }
     objective.state = ObjectiveState::complete;
     runtime_.post(Message{hash32("cMsgObjectiveComplete"),
@@ -460,10 +658,11 @@ void Managers::bind_objectives() {
         Ref owner;
         if (const auto* list = attribute(runtime_, *activity, call.string(2, "Objectives"), &owner)) add_objectives(*group, owner, *list);
         attach(*group);
+        if (group->runtime) group->runtime->make_group(group->runtime_group, true);
         activate(*group);
         return call.push(LightPointer{group});
     });
-    // Objectives.MakeObjectivesFromGroup(player = -1, index (1-based), attribName, displayMask = 0, flag5 = true, flag6)
+    // Objectives.MakeObjectivesFromGroup(player = -1, index (1-based), attribName, displayMask = 0, guide lines = true, hints = true)
     // 0x82C60CC0: element `index` of the array `attribName` (ObjectivesOwned / ObjectivesKilledIt) references a
     // challenge_objectives_group whose Objectives are added; always a new group.
     runtime_.bind("Objectives", "MakeObjectivesFromGroup", [this, new_group, add_objectives, add_points](Call& call) {
@@ -477,11 +676,11 @@ void Managers::bind_objectives() {
             const auto record = runtime_.db().follow(owner, list->array->items[static_cast<std::size_t>(element)], list->heap);
             Ref objectives_owner;
             if (const auto* objectives = runtime_.db().field(record, assets::attrib_hash64("Objectives"), &objectives_owner)) add_objectives(*group, objectives_owner, *objectives);
-            // The group's PointRequirement (the Owned / Kill It score target): INFERRED field name (research/CAREER_CHAIN.md 11).
             attach(*group);
-            // With the predicates attached, the points gate is the objective runtime's (its group point requirement).
-            if (const auto* points = runtime_.db().field(record, assets::attrib_hash64("PointRequirement")); points && !points->array && !group->runtime) add_points(*group, points->as_int32());
+            // The group's PointRequirement (the Owned / Kill It score target), as at 82C60CC0.
+            if (const auto* points = runtime_.db().field(record, assets::attrib_hash64("PointRequirement")); points && !points->array) add_points(*group, points->as_int32());
         }
+        if (group->runtime) group->runtime->make_group(group->runtime_group, call.boolean(6, true), call.boolean(5, true));
         activate(*group);
         return call.push(LightPointer{group});
     });
@@ -505,51 +704,49 @@ void Managers::bind_objectives() {
         return 0;
     });
     runtime_.bind("Objectives", "DeleteObjectiveGroup", [this](Call& call) { // 0x82C61B78: unknown pointers are ignored
-        const auto* pointer = call.pointer(1);
-        std::erase_if(groups_, [&](const auto& g) { return g.get() == pointer; });
+        const auto* g = group(call.pointer(1));
+        if (g && g->runtime) g->runtime->set_group_evaluation(g->runtime_group, false);
+        std::erase_if(groups_, [&](const auto& other) { return other.get() == g; });
         return 0;
     });
     // 0x82C61158: every objective whose activation mode is 1 becomes Active.
     runtime_.bind("Objectives", "ActivateChallengeStartObjectives", [this](Call& call) {
-        if (auto* g = group(call.pointer(1)))
-            for (auto& objective : g->objectives)
-                if (const auto* value = field_of_type(runtime_, objective.record, "Sk8::Challenge::eTriggerActivationMode"); value && !value->array && value->as_int32() == 1) {
-                    objective.state = ObjectiveState::active;
-                    if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::active);
-                }
+        auto* g = group(call.pointer(1));
+        if (!g) return 0;
+        if (g->runtime) {
+            g->runtime->start_group(g->runtime_group);
+            sync_group(*g);
+            return 0;
+        }
+        for (auto& objective : g->objectives)
+            if (const auto* value = field_of_type(runtime_, objective.record, "Sk8::Challenge::eTriggerActivationMode"); value && !value->array && value->as_int32() == 1) objective.state = ObjectiveState::active;
         return 0;
     });
-    // 0x82C6F430: every objective Disabled, accumulated data cleared, then the flow again.
+    // (group, cumulative = true) 0x82C6F430: every objective Disabled, its data cleared (cumulative: its points too), then the flow again.
     runtime_.bind("Objectives", "ResetObjectives", [this](Call& call) {
         if (auto* g = group(call.pointer(1))) {
+            const bool cumulative = call.boolean(2, true);
+            if (g->runtime) g->runtime->reset_group(g->runtime_group, cumulative);
             for (auto& objective : g->objectives) {
                 objective.state = ObjectiveState::disabled;
-                objective.accumulated = 0.f;
+                if (cumulative) objective.accumulated = 0.f;
             }
-            g->unique_tricks.clear();
-            if (g->runtime) g->runtime->reset_group(g->runtime_group);
             activate(*g);
         }
         return 0;
     });
-    // sub_82C6F4D0: the objective's data only (its status is NOT set to Disabled), then the flow again.
+    // (group, index = 0, cumulative = true, status = true) 0x82C6F4D0: the objective's data; with `status` a completed or failed one is
+    // live again (0x82C75740); then the flow.
     runtime_.bind("Objectives", "ResetObjective", [this](Call& call) {
-        if (auto* g = group(call.pointer(1))) {
-            const int index = call.integer(2, 0);
-            if (index >= 0 && index < static_cast<int>(g->objectives.size())) {
-                auto& objective = g->objectives[static_cast<std::size_t>(index)];
-                objective.accumulated = 0.f;
-                // INFERRED from the 1-Up graph (it resets the objective after every objectivecomplete and adds up several
-                // sequences per run): a completed objective is live again.
-                if (objective.state == ObjectiveState::complete) {
-                    objective.state = ObjectiveState::active;
-                    if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::active);
-                }
-                activate(*g);
-            }
-        }
+        auto* g = group(call.pointer(1));
+        const int index = call.integer(2, 0);
+        if (!g || index < 0 || index >= static_cast<int>(g->objectives.size())) return 0;
+        const bool cumulative = call.boolean(3, true), status = call.boolean(4, true);
+        if (g->runtime) g->runtime->reset_objective(g->runtime_group, static_cast<std::size_t>(index), cumulative, status);
+        auto& objective = g->objectives[static_cast<std::size_t>(index)];
+        if (cumulative) objective.accumulated = 0.f;
+        if (status && (objective.state == ObjectiveState::complete || objective.state == ObjectiveState::failed)) objective.state = ObjectiveState::active;
+        activate(*g);
         return 0;
     });
     runtime_.bind("Objectives", "SetEvaluationStatus", [this](Call& call) {
@@ -561,11 +758,10 @@ void Managers::bind_objectives() {
     });
     runtime_.bind("Objectives", "FailAllObjectiveStatus", [this](Call& call) { // 0x82C6F540: status only, no message
         if (auto* g = group(call.pointer(1)))
-            for (auto& objective : g->objectives)
-                if (objective.state != ObjectiveState::disabled) {
-                    objective.state = ObjectiveState::failed;
-                    if (g->runtime && objective.mission_index >= 0)
-                        g->runtime->set_group_status(g->runtime_group, static_cast<std::size_t>(objective.mission_index), missions::ObjectiveStatus::failed);
+            for (std::size_t i = 0; i < g->objectives.size(); ++i)
+                if (g->objectives[i].state != ObjectiveState::disabled) {
+                    g->objectives[i].state = ObjectiveState::failed;
+                    if (g->runtime) g->runtime->set_group_status(g->runtime_group, i, missions::ObjectiveStatus::failed);
                 }
         return 0;
     });
@@ -590,11 +786,12 @@ void Managers::bind_objectives() {
         const auto* g = group(call.pointer(1));
         return call.push(g ? static_cast<int>(g->objectives.size()) : 0);
     });
-    // GetNumCompletedObjectives 0x82C6F5A8: Complete objectives; the points objective only with includeOPO (default true).
-    // (Fraction objectives, whose row counts only with includeFractional, are counted like the others: not ported.)
+    // GetNumCompletedObjectives(group, includePoints = true, includeFractional = true) 0x82C6F5A8
     runtime_.bind("Objectives", "GetCurrentNumCompletedObjectives", [this](Call& call) {
         int count = 0;
-        if (const auto* g = group(call.pointer(1)))
+        const auto* g = group(call.pointer(1));
+        if (g && g->runtime) return call.push(g->runtime->group_completed(g->runtime_group, call.boolean(2, true), call.boolean(3, true)));
+        if (g)
             for (const auto& objective : g->objectives)
                 if (objective.state == ObjectiveState::complete && (!objective.points || call.boolean(2, true))) ++count;
         return call.push(count);
@@ -617,22 +814,13 @@ void Managers::bind_objectives() {
     // 0x82C61900: the pending unique trick joins the list; returns the list size.
     runtime_.bind("Objectives", "AddLastUniqueTrickToList", [this](Call& call) {
         const auto* g = group(call.pointer(1));
-        return call.push(g ? static_cast<int>(g->unique_tricks.size()) : 0);
+        return call.push(g && g->runtime ? static_cast<int>(g->runtime->add_unique_trick(g->runtime_group)) : 0);
     });
-    // Answered by the game when it can (the objective's failure text, highlight flags, the unique-trick group); else what the
-    // native returns with nothing there.
-    const auto ask = [this](std::string name, Value fallback) {
-        return [this, name = std::move(name), fallback = std::move(fallback)](Call& call) {
-            const auto answer = host().query(make_request(name, call));
-            return call.push(answer ? *answer : fallback);
-        };
-    };
-    // (group, ObjectiveIndex, FailedIndex) -> the failure objective's HAL text: the text of the failure the predicates
-    // reported last for this group, else the game's answer, else nil.
+    // (group, ObjectiveIndex, FailedIndex) 0x82C61668 -> the failure objective's HAL text; nil when it has none
     runtime_.bind("Objectives", "GetObjectiveFailureHALText", [this](Call& call) {
-        if (const auto* g = group(call.pointer(1)); g && !g->failure_text.empty()) return call.push(g->failure_text);
-        const auto answer = host().query(make_request("Objectives.GetObjectiveFailureHALText", call));
-        return call.push(answer ? *answer : Value{std::monostate{}});
+        const auto* g = group(call.pointer(1));
+        const auto text = g && g->runtime ? g->runtime->failure_text(g->runtime_group, static_cast<std::size_t>(call.integer(2, 0)), static_cast<std::size_t>(call.integer(3, 0))) : std::string{};
+        return text.empty() ? call.push(std::monostate{}) : call.push(text);
     });
     // 0x82C60540: the objectives whose challenge_objective attr 0x569C8C0B (RequiresHighlight) byte is 1.
     runtime_.bind("Objectives", "GetNumObjectivesRequiresHighlight", [this](Call& call) {
@@ -641,7 +829,13 @@ void Managers::bind_objectives() {
             for (const auto& objective : g->objectives) count += requires_highlight(objective);
         return call.push(count);
     });
-    runtime_.bind("Objectives", "IsTrackedUniqueTrickGroup", ask("Objectives.IsTrackedUniqueTrickGroup", false));
+    // the challenge counts the different tricks of a group (local data: a challenge_trick_group reference)
+    runtime_.bind("Objectives", "IsTrackedUniqueTrickGroup", [this](Call& call) {
+        auto* activity = call.activity();
+        Ref owner;
+        const auto* tricks = activity ? attribute(runtime_, *activity, std::uint64_t{0x70DB0D8920D16EFEull}, &owner) : nullptr;
+        return call.push(tricks && !tricks->array && runtime_.db().follow(owner, tricks->raw, tricks->heap));
+    });
     // (group, index) -> the objective's NIS playback definition (a struct pointer NIS.GetPhotoNISCount reads); the game's, else nil.
     // RECOVERED (session notes photo-outro-flow.md): the objective record's HighlightDefinition, its success definition
     // (+16; the failure one, +80, with a third argument). nil when the objective has none.
@@ -659,9 +853,9 @@ void Managers::bind_objectives() {
             }
         return call.push(std::monostate{});
     });
-    runtime_.bind("Objectives", "ChangeObjectiveText", [this](Call& call) {
-        host().request(make_request("Objectives.ChangeObjectiveText", call));
-        return call.push(true);
+    runtime_.bind("Objectives", "ChangeObjectiveText", [this](Call& call) { // (group, index from 0, text id)
+        const auto* g = group(call.pointer(1));
+        return call.push(g && g->runtime && g->runtime->set_group_text(g->runtime_group, static_cast<std::size_t>(call.integer(2, 0)), call.string(3)));
     });
 }
 
@@ -687,44 +881,23 @@ void Managers::bind_hud() {
         host().request(make_request("HUD2.DeleteGroup", call));
         return 0;
     });
-    for (const char* name : {"ABDHUDClearList", "ABDHUDRefreshFilmTrickList", "DPOSetIcon", "DPOSetParams", "SetABDGestureVisible", "SetActiveGroup", "SetupDistanceHUDData",
-                             "SetupObjectiveHUDData", "Show", "ShowCentralMessage", "ShowCustomCentralMessage", "ShowModifiedCentralMessage", "ShowTrickDisplayContext",
+    for (const char* name : {"ABDHUDClearList", "DPOSetIcon", "DPOSetParams", "SetABDGestureVisible", "SetActiveGroup", "SetupDistanceHUDData",
+                             "Show", "ShowCentralMessage", "ShowCustomCentralMessage", "ShowModifiedCentralMessage", "ShowTrickDisplayContext",
                              "StartCountdown", "StartTimer"})
         forward("HUD2", name);
-    // FrontEnd results / end screen: stored for the host, and forwarded.
-    runtime_.bind("FrontEnd", "Results_SetActiveResultsMenu", [this](Call& call) {
-        results_ = Results{};
-        results_.group_type = call.integer(1, 0);
-        host().request(make_request("FrontEnd.Results_SetActiveResultsMenu", call));
+    // (HUD group's name, goal group) 0x82852730: the first five tricks the film has counted; the host gets their scoring_trick names
+    runtime_.bind("HUD2", "ABDHUDRefreshFilmTrickList", [this](Call& call) {
+        const auto* g = group(call.pointer(2));
+        if (!g || !g->runtime) return 0;
+        Request request{"HUD2.ABDHUDRefreshFilmTrickList", {}, {}, g->activity};
+        for (const auto& trick : g->runtime->unique_tricks(g->runtime_group))
+            if (request.args.size() < 5) request.args.emplace_back(trick);
+        host().request(request);
         return 0;
     });
-    runtime_.bind("FrontEnd", "Results_SetMainTitle", [this](Call& call) {
-        results_.title = call.string(1);
-        host().request(make_request("FrontEnd.Results_SetMainTitle", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "Results_SetColTitle", [this](Call& call) {
-        const auto column = static_cast<std::size_t>(std::clamp(call.integer(1), 0, 15));
-        if (results_.columns.size() <= column) results_.columns.resize(column + 1);
-        results_.columns[column] = call.string(2);
-        host().request(make_request("FrontEnd.Results_SetColTitle", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "Results_SetNumPlayers", [this](Call& call) {
-        results_.players = call.integer(1);
-        host().request(make_request("FrontEnd.Results_SetNumPlayers", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "Results_SetResultsMenuType", [this](Call& call) {
-        results_.menu_type = call.integer(1);
-        host().request(make_request("FrontEnd.Results_SetResultsMenuType", call));
-        return 0;
-    });
-    runtime_.bind("FrontEnd", "SetEndChallengeOption", [this](Call& call) { // (slot, eSk8BEEndMissionOptions)
-        const auto slot = static_cast<std::size_t>(std::clamp(call.integer(1), 0, 7));
-        if (results_.end_options.size() <= slot) results_.end_options.resize(slot + 1, -1);
-        results_.end_options[slot] = call.integer(2);
-        host().request(make_request("FrontEnd.SetEndChallengeOption", call));
+    // (activity, goal group, HUD group's name) 0x82851C48: the goals the objective card lists; the host gets the runtime's group
+    runtime_.bind("HUD2", "SetupObjectiveHUDData", [this](Call& call) {
+        if (const auto* g = group(call.pointer(2)); g && g->runtime) host().request(Request{"HUD2.SetupObjectiveHUDData", {static_cast<float>(g->runtime_group)}, {}, g->activity});
         return 0;
     });
     // The dialog's answer comes back from the host as hudcontinue / hudretry (cMsgHUDContinue 0x1E053B88, cMsgHUDRetry 0xB17FDD0C).
@@ -767,73 +940,53 @@ void Managers::bind_presentation() {
         std::erase_if(handles_, [&](const auto& h) { return h.get() == pointer && h->kind == kReel; });
         return 0;
     });
-    runtime_.bind("HighlightReel", "AddHighlightUsingDefinition", [this](Call& call) { // -> pin id, or -1 when the pin request fails
+    // AddHighlightUsingDefinition(group, tHighlightDefinition, failure, last frame, base frame = last, release the oldest when too long,
+    // skater, seconds before, seconds after) 0x82BCCEB0 -> the pin's id, or -1 when the recording can not pin it. The recorded frames
+    // [base - before, last + after] (cHighlightGroup::AddHighlight 0x82BCDAA8); the definition has the seconds (+0, +4) and the scene for a
+    // success (+16) and a failure (+80). There are four pins at most (RequestPin 0x82DBF900), over at most 0.6 of the recording's 5400
+    // frames (PinFrames 0x82DBE360, DataSysMan 0x82726170: 0.6 of its memory; INFERRED: every frame takes as much). Not ported: the
+    // release (no script asks for it) and the other skaters' recordings (the scripts pin the local one's).
+    runtime_.bind("HighlightReel", "AddHighlightUsingDefinition", [this](Call& call) {
         auto* h = handle(call.pointer(1), kReel);
-        if (!h) return call.push(-1);
-        const int pin = ++next_pin_;
-        h->pins.push_back(pin);
-        // (group, HighlightDefinition, failure, ...): the scene the highlight plays, kept for PlayHighlightReel
-        if (const auto element = runtime_.element(call.pointer(2)); element.bytes.size() >= 144)
-            if (auto scene = playback_scene(element.bytes, element.heap, call.boolean(3, false) ? 80 : 16); !scene.scene.empty()) h->scenes.push_back({pin, std::move(scene)});
-        auto request = make_request("HighlightReel.AddHighlightUsingDefinition", call);
-        request.args.emplace_back(static_cast<float>(pin));
-        host().request(request);
-        return call.push(pin);
+        const auto definition = runtime_.element(call.pointer(2));
+        const auto pinned = pinned_frames();
+        if (!h || definition.bytes.size() < 144 || pinned.size() >= 4) return call.push(-1);
+        const auto frames = [&](int argument, std::size_t field) {
+            const float given = call.number(argument);
+            return static_cast<int>((given > 0.f ? given : std::bit_cast<float>(be32(definition.bytes, field))) * 60.f);
+        };
+        const int last = call.integer(4), start = (std::max)(0, call.integer(5, last) - frames(8, 0)), end = last + frames(9, 4);
+        int total = end - start;
+        for (const auto& [from, to] : pinned) total += to - from;
+        if (start >= last || total >= 3240) return call.push(-1);
+        h->pins.push_back({++next_pin_, start, end, playback_scene(definition.bytes, definition.heap, call.boolean(3) ? 80 : 16)});
+        return call.push(next_pin_);
     });
     runtime_.bind("HighlightReel", "GetNumberOfHighlights", [this](Call& call) {
         const auto* h = handle(call.pointer(1), kReel);
         return call.push(h ? static_cast<int>(h->pins.size()) : 0);
     });
     runtime_.bind("HighlightReel", "RemoveHighlight", [this](Call& call) {
-        if (auto* h = handle(call.pointer(1), kReel)) {
-            std::erase(h->pins, call.integer(2));
-            std::erase_if(h->scenes, [&](const auto& entry) { return entry.first == call.integer(2); });
-        }
+        if (auto* h = handle(call.pointer(1), kReel)) std::erase_if(h->pins, [&](const Pin& pin) { return pin.id == call.integer(2); });
         return 0;
     });
     runtime_.bind("HighlightReel", "RemoveAllHighlights", [this](Call& call) {
-        if (auto* h = handle(call.pointer(1), kReel)) { h->pins.clear(); h->scenes.clear(); }
+        if (auto* h = handle(call.pointer(1), kReel)) h->pins.clear();
         return 0;
     });
-    // PlayHighlightGroup: an empty reel completes at once (cMsgHighlightReelComplete is sent, not queued).
     runtime_.bind("HighlightReel", "PlayHighlightReel", [this](Call& call) {
         auto* h = handle(call.pointer(1), kReel);
-        if (!h || h->pins.empty()) {
-            runtime_.send(Message{hash32("cMsgHighlightReelComplete"), {}});
-            return 0;
-        }
-        // ==== career story ==== the reel's highlights as scenes for the game, in order (HighlightReel.PlayScene: reel id,
-        // scene, located, position, direction); the reel is finished when the game has played them (finished("reel:<id>")).
-        for (const auto& [pin, scene] : h->scenes) {
-            Request play;
-            play.name = "HighlightReel.PlayScene";
-            play.activity = runtime_.current();
-            play.args = {static_cast<float>(h->id), scene.scene, scene.located};
-            for (const float v : scene.where) play.args.emplace_back(v);
-            host().request(play);
-            reel_scene_held_ = true;
-        }
-        auto request = make_request("HighlightReel.PlayHighlightReel", call);
-        request.args.emplace_back(static_cast<float>(h->id));
-        host().request(request);
-        h->started = true;
-        running_reels_.push_back(h);
-        return 0;
+        return play_reel(h, h ? h->pins : std::vector<Pin>{});
     });
-    // PlayHighlightReelWithSpecifiedOrder(group, count, order) 0x82BCD2C0: the same reel with the highlights in the given
-    // order; an empty list completes at once.
+    // (group, count, pin ids) 0x82BCD2C0: only these highlights, in this order; an id that is not in the group is left out.
     runtime_.bind("HighlightReel", "PlayHighlightReelWithSpecifiedOrder", [this](Call& call) {
         auto* h = handle(call.pointer(1), kReel);
-        if (!h || h->pins.empty() || call.integer(2, 0) <= 0) {
-            runtime_.send(Message{hash32("cMsgHighlightReelComplete"), {}});
-            return 0;
-        }
-        auto request = make_request("HighlightReel.PlayHighlightReelWithSpecifiedOrder", call);
-        request.args.emplace_back(static_cast<float>(h->id));
-        host().request(request);
-        h->started = true;
-        running_reels_.push_back(h);
-        return 0;
+        std::vector<Pin> pins;
+        const auto order = make_request("", call).list;
+        for (std::size_t k = 0; h && k < order.size() && static_cast<int>(k) < call.integer(2); ++k)
+            for (const auto& pin : h->pins)
+                if (pin.id == static_cast<int>(order[k])) pins.push_back(pin);
+        return play_reel(h, pins);
     });
     // VisualIndicators: the group is a handle; what is drawn is the host's.
     runtime_.bind("VisualIndicators", "CreateGroup", [this](Call& call) { return call.push(LightPointer{make_handle(kIndicators, call.activity())}); });
@@ -862,17 +1015,18 @@ void Managers::bind_actors() {
         return 0;
     });
     runtime_.bind("AI", "LoadPaths", [](Call& call) { return call.push(0); }); // a stub in retail: returns 0
-    // AI.RepositionAI(id, location, posID = id, marker = false, time = 1.0, setCamera, makeLocal): the teleport with its fade;
-    // cMsgTeleportTransitionFinished follows (update()).
+    // AI.RepositionAI(id, location, posID = id, marker = false, time = 1.0, makeLocal, offboard) 0x8284A950: see teleport()
     runtime_.bind("AI", "RepositionAI", [this](Call& call) {
-        host().request(make_request("AI.RepositionAI", call));
-        teleports_pending_.push_back(call.integer(1));
+        auto request = place_request("AI.RepositionAI", call);
+        request.args.resize(std::max<std::size_t>(request.args.size(), 7));
+        if (!std::holds_alternative<float>(request.args[2])) request.args[2] = static_cast<float>(call.integer(1));
+        teleport(std::move(request), call.number(5, 1.f));
         return 0;
     });
     // AI.SpawnAIAtLocation(id, location) / UnspawnAI(id): the slot holds a skater (cMsgSpawnAi / cMsgUnspawnAi go to the sim).
     runtime_.bind("AI", "SpawnAIAtLocation", [this](Call& call) {
         if (const int id = call.integer(1); id >= 0 && id < 7) spawned_[id] = true;
-        host().request(make_request("AI.SpawnAIAtLocation", call));
+        host().request(place_request("AI.SpawnAIAtLocation", call));
         spawns_pending_.push_back(call.integer(1));
         return 0;
     });
@@ -947,29 +1101,15 @@ void Managers::bind_misc() {
     for (const char* name : {"ClearSessionMarker", "DisableSetSessionMarker", "DisableUseSessionMarker", "EnableSetSessionMarker", "EnableUseSessionMarker", "SetSessionMarker"})
         forward("SessionMarker", name);
     for (const char* name : {"StartKilledItEffect", "StopKilledItEffect"}) forward("Effects", name);
-    // Effects.StartEffect(effect, totalTime) 0x82D5B7B8 (eChallengeEffect: OOB 0, FadeIn 1, FadeOut 2, FadeOutFadeIn 3): the effects
-    // manager's 60 Hz update posts cMsgEffectFinished {Effect = 2} when a FadeOut's time reaches 0 (the contest graphs wait for
-    // it in cleanup_round); with FadeOutFadeIn active a FadeOut reports at once. Effects.ResetEffect(effect) 0x82D5B860 stops
-    // a slot and posts its Effect.
+    // Effects.StartEffect(effect, totalTime) 0x82D5B7B8, ResetEffect(effect) 0x82D5B860: cMsgEffectFinished {Effect} follows each
     runtime_.bind("Effects", "StartEffect", [this](Call& call) {
-        const int effect = call.integer(1, 0);
         host().request(make_request("Effects.StartEffect", call));
-        if (effect < 0 || effect > 3) return 0;
-        if (effect == 2 && effects_[3] > 0) {
-            runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", 2.f}}});
-            return 0;
-        }
-        if (effect != 0) effects_[3] = 0;
-        effects_[effect] = std::max(1, static_cast<int>(call.number(2) * 60.0f));
+        if (const int effect = call.integer(1, 0); effect >= 0 && effect <= 3) start_effect(static_cast<Effect>(effect), call.number(2));
         return 0;
     });
     runtime_.bind("Effects", "ResetEffect", [this](Call& call) {
-        const int effect = call.integer(1, 0);
         host().request(make_request("Effects.ResetEffect", call));
-        if (effect >= 0 && effect <= 3 && effects_[effect] > 0) {
-            effects_[effect] = 0;
-            runtime_.post(Message{hash32("cMsgEffectFinished"), {{"Effect", static_cast<float>(effect)}}});
-        }
+        if (const int effect = call.integer(1, 0); effect >= 0 && effect <= 3) reset_effect(static_cast<Effect>(effect));
         return 0;
     });
     forward("HOM", "EnableHOMVisuals");
@@ -1043,24 +1183,8 @@ void Managers::bind_misc() {
     // native ends in AudioSystem::PlayMissionSpeech(character, id, param). A record argument is a tSpeechInfo (BE int32
     // character, BE int16 id); character 104 or id 0 = nothing. The game gets ChallengeSpeech.PlayMissionSpeech(character,
     // id, param). The player-index variants (playerID >= 0: a skater's own voice) are only forwarded.
-    const auto activity_int = [this](std::string_view field, int fallback) { // an int32 field of the running activity's records
-        if (const auto* activity = runtime_.current())
-            for (const auto* records : {&activity->records.local_data, &activity->records.global_data, &activity->records.definition})
-                if (*records)
-                    if (const auto* value = runtime_.db().field(*records, assets::attrib_hash64(field)); value && !value->array && value->raw.size() >= 4)
-                        return static_cast<int>(be32(value->raw, 0));
-        return fallback;
-    };
-    // (the 4th value: the activity's HostCharacter, which the audio side reads for the camera man's lines: Reda 30 or
-    // the Skate Coach 31 hosting makes him speak them; 104 = none)
-    const auto mission_speech = [this, activity_int](int character, int id, int param) {
-        if (character == 104 || id == 0) return;
-        Request request;
-        request.name = "ChallengeSpeech.PlayMissionSpeech";
-        request.activity = runtime_.current();
-        request.args = {static_cast<float>(character), static_cast<float>(id), static_cast<float>(param), static_cast<float>(activity_int("HostCharacter", 104))};
-        host().request(request);
-    };
+    const auto activity_int = [this](std::string_view field, int fallback) { return this->activity_int(runtime_.current(), field, fallback); };
+    const auto mission_speech = [this](int character, int id, int param) { this->mission_speech(runtime_.current(), character, id, param); };
     const auto speech_info = [this](const void* pointer) -> std::optional<std::pair<int, int>> {
         const auto element = runtime_.element(pointer);
         if (element.bytes.size() < 6) return std::nullopt;
@@ -1152,8 +1276,37 @@ void Managers::bind_misc() {
     for (const char* name : {"LoadLargeCrowd", "UnloadLargeCrowd"}) forward("Crowd", name);
     forward("ChallengeStatus", "ActivateChallenge");
     forward("Trigger", "ResetTriggerVolumeState");
-    ask("ChallengePresentation", "ActivityHasSignupPresentationEvents", false);
-    forward("ChallengePresentation", "AddSignupPresentationEventsToGroup");
+    // The scenes of a challenge's FIRST sign-up (global data 96A46E5F831631C6: the career's first contest, every Own the Lot):
+    // ActivityHasSignupPresentationEvents(self) 0x82856F70 (8255CAA8) until Discovery has them as SeenIntro (2);
+    // AddSignupPresentationEventsToGroup(self, group) 0x82856FE0 (8255CB68) puts them into the group and marks them seen.
+    const auto signup_scenes = [this](const Activity* activity, assets::ChallengeDb::Ref& owner) -> const assets::AttribValue* {
+        if (!activity || !activity->records.global_data) return nullptr;
+        const auto* events = runtime_.db().field(activity->records.global_data, std::uint64_t{0x96A46E5F831631C6ull}, &owner);
+        return events && events->array && !events->array->items.empty() ? events : nullptr;
+    };
+    runtime_.bind("ChallengePresentation", "ActivityHasSignupPresentationEvents", [this, signup_scenes](Call& call) {
+        assets::ChallengeDb::Ref owner;
+        const auto* activity = call.activity(1);
+        if (!signup_scenes(activity, owner)) return call.push(false);
+        const auto known = discovery.find(signup_intro_name(activity->id));
+        return call.push(known == discovery.end() || known->second != 2);
+    });
+    runtime_.bind("ChallengePresentation", "AddSignupPresentationEventsToGroup", [this, signup_scenes](Call& call) {
+        assets::ChallengeDb::Ref owner;
+        auto* activity = call.activity(1);
+        auto* group = handle(call.pointer(2), kPresentation);
+        const auto* events = signup_scenes(activity, owner);
+        if (!group || !events) return 0;
+        for (std::size_t i = 0; i < events->array->items.size() && group->events.size() < 16; ++i) {
+            runtime_.push_attribute(owner, *events, static_cast<int>(i)); // (a pointer to the event, as the scripts pass those of an introduction)
+            group->events.push_back(lua_touserdata(call.lua(), -1));
+            lua_pop(call.lua(), 1);
+        }
+        const std::string name(signup_intro_name(activity->id));
+        discovery[name] = 2;
+        host().request(Request{"Discovery.SetDiscoveryStatus", {name, 2.f}, {}, activity});
+        return 0;
+    });
     // Localize.ConvertText(key, ...) -> the localised, formatted string (the game's string tables); without them: the key.
     for (const char* name : {"ConvertText", "ConvertTextNoHash"}) {
         const auto full = std::string("Localize.") + name;
@@ -1162,13 +1315,16 @@ void Managers::bind_misc() {
             return call.push(answer ? *answer : Value{call.string(1)});
         });
     }
-    // Handles the scripts only pass back: the teleport sign-up HUD group and the minimap race icons.
-    for (const auto& [module, name] : {std::pair{"HUD2", "SetupTeleportHUD"}, std::pair{"Map", "AddRaceGate"}, std::pair{"Map", "AddRaceCheckPoint"}, std::pair{"Map", "AddRaceFinish"}}) {
+    // Handles the scripts only pass back: the teleport sign-up HUD group and the minimap's icons.
+    for (const auto& [module, name] : {std::pair{"HUD2", "SetupTeleportHUD"}, std::pair{"Map", "AddRaceGate"}, std::pair{"Map", "AddRaceCheckPoint"}, std::pair{"Map", "AddRaceFinish"},
+                                       std::pair{"Map", "AddObjectiveVisualIndicatorToMap"}}) {
         const auto full = std::string(module) + "." + name;
         runtime_.bind(module, name, [this, full](Call& call) {
             auto request = make_request(full, call);
+            const LightPointer made{make_handle(kHud, request.activity)};
+            request.args.emplace_back(made); // (the last one: what the script will name it by)
             host().request(request);
-            return call.push(LightPointer{make_handle(kHud, request.activity)});
+            return call.push(made);
         });
     }
     // The rest of HUD2 and Callouts only tell the HUD what to show: forwarded as they are.
@@ -1187,9 +1343,8 @@ void Managers::bind_modes() {
             return call.push(answer ? *answer : fallback);
         });
     };
-    // ---- Race (cChallengeRaceManager): the per-racer records the scripts keep; standings come from the game.
-    // AddPlayerToRace(id, flag, team = -1) 0x82856330: the team is 1-based in Lua (the record's +32, read by the team points of
-    // the tick 0x82560170); an existing id is overwritten.
+    // ---- Race (cChallengeRaceManager): the per-racer records the scripts keep; update_race ranks them.
+    // AddPlayerToRace(id, flag, team = -1) 0x82856330: the team is 1-based in Lua (the record's +32); an existing id is overwritten.
     runtime_.bind("Race", "AddPlayerToRace", [this](Call& call) {
         Racer racer;
         racer.id = call.integer(1);
@@ -1226,14 +1381,36 @@ void Managers::bind_modes() {
     });
     runtime_.bind("Race", "ResetRaceStats", [this](Call& call) { // sub_8255FD40: the racers and the stat block go
         racers_.clear();
+        race_legs_.clear();
         race_active_ = false;
         host().request(make_request("Race.ResetRaceStats", call));
         return 0;
     });
-    // StartRaceStats(startLocation, heat RefSpec, flag, key) 0x82856708: cChallengeRaceManager::StartRace builds the legs and
-    // gates of the heat and sets the race-active byte (+1628, RECOVERED).
+    // StartRaceStats(startLocation, heat RefSpec, showKilledIt, indicator group) 0x82856708 -> StartRace 8255FDF0, AddGates 82560BC8: a leg
+    // begins where the one before it ends, the first one at the start location.
     runtime_.bind("Race", "StartRaceStats", [this](Call& call) {
         race_active_ = true;
+        race_legs_.clear();
+        race_killed_time_.reset();
+        const auto heat = call.refspec(2);
+        const auto* activity = call.activity();
+        if (const auto* mission = catalog_ && activity ? catalog_->find(activity->id) : nullptr; mission && heat) {
+            missions::Point at{};
+            if (const auto* start = catalog_->locator(*mission, runtime_.location_name(call.pointer(1)))) at = {start->matrix[12], start->matrix[13], start->matrix[14]};
+            Ref owner;
+            if (const auto* legs = runtime_.db().field(heat, assets::attrib_hash64("Legs"), &owner); legs && legs->array)
+                for (const auto& leg : runtime_.db().follow_all(owner, *legs)) {
+                    auto& points = race_legs_.emplace_back(1, at);
+                    if (const auto* triggers = leg ? runtime_.db().field(leg, "SplitTimeTriggers") : nullptr; triggers && triggers->array)
+                        for (const auto raw : triggers->array->items) { // (a tTriggerID: the volume's id at +8)
+                            const std::uint64_t id = std::uint64_t{be32(raw, 8)} << 32 | be32(raw, 12);
+                            const auto volume = std::find_if(mission->volumes.begin(), mission->volumes.end(), [&](const auto& v) { return v.id == id; });
+                            points.push_back(volume != mission->volumes.end() ? volume->center : points.back());
+                        }
+                    at = points.back();
+                }
+            if (const auto* time = runtime_.db().field(heat, "KilledItTime"); time && call.boolean(3)) race_killed_time_ = time->as_float();
+        }
         host().request(make_request("Race.StartRaceStats", call));
         return 0;
     });
@@ -1243,24 +1420,14 @@ void Managers::bind_modes() {
         return 0;
     });
     runtime_.bind("Race", "IsInRace", [this](Call& call) { return call.push(race_active_); });
-    // The standing and the estimated time are computed by the race manager's tick (0x82560170: the host's RaceProgress). Without it:
-    // PROVISIONAL standing from the records (finished first by time, then leg, then gate; 1-based), 0 for the estimate.
     runtime_.bind("Race", "GetRank", [this](Call& call) {
-        if (const auto answer = host().query(make_request("Race.GetRank", call))) return call.push(*answer);
         const auto it = racers_.find(call.integer(1));
-        if (it == racers_.end()) return call.push(-1);
-        const auto ahead = [](const Racer& a, const Racer& b) {
-            if (a.finished != b.finished) return a.finished;
-            if (a.finished) return a.finish_time < b.finish_time;
-            if (a.leg != b.leg) return a.leg > b.leg;
-            return a.gate > b.gate;
-        };
-        int rank = 1;
-        for (const auto& [id, other] : racers_)
-            if (id != it->first && ahead(other, it->second)) ++rank;
-        return call.push(rank);
+        return call.push(it == racers_.end() ? -1 : it->second.rank);
     });
-    ask("Race", "GetEstimatedTimeToFinish", 0.f);
+    runtime_.bind("Race", "GetEstimatedTimeToFinish", [this](Call& call) {
+        const auto it = racers_.find(call.integer(1));
+        return call.push(it == racers_.end() ? 0.f : it->second.estimated);
+    });
 
     // ---- Random 0x828479F0 / 0x82847AB8: trunc(lo + RandValue * (hi - lo) * 2.3283064e-10), an integer in 1..n / lo..hi.
     // RandValue is the simulation's generator (Sk8::Random, an add-with-carry generator whose seed is the game's): the game
@@ -1290,11 +1457,20 @@ void Managers::bind_modes() {
     ask("AI", "FollowTrickPattern", false);
     ask("AI", "GetCharacterPercentageWillDoABDTrick", 0.f);
     ask("AI", "GetIfSkaterIsRegularStance", true);
-    ask("AI", "SkaterDistanceFromLocation", 0.f);
+    runtime_.bind("AI", "SkaterDistanceFromLocation", [this](Call& call) { // 0x8284BAF8: metres to the locator's own position
+        const auto answer = host().query(place_request("AI.SkaterDistanceFromLocation", call));
+        return call.push(answer ? *answer : Value{0.f});
+    });
     for (const char* name : {"SetScoreBiasMultiplier", "FilterPaths", "StartLapPaths", "ClearBehavior", "SetAIRespawnBehaviour"}) forward("AI", name);
-    runtime_.bind("AI", "ClearTeleports", [this](Call& call) { // cancels queued teleports
-        teleports_pending_.clear();
+    runtime_.bind("AI", "ClearTeleports", [this](Call& call) { // 82D55E88: who still waits is not moved, and a running transition is over
         host().request(make_request("AI.ClearTeleports", call));
+        transition_.waiting.clear();
+        if (transition_.running) {
+            reset_effect(FadeOut);
+            reset_effect(FadeIn);
+            runtime_.post(Message{hash32("cMsgTeleportTransitionFinished"), {}});
+        }
+        transition_ = {};
         return 0;
     });
 

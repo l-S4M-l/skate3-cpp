@@ -57,7 +57,8 @@ outputs under `research/private/tu3/symbols/partyplay/<name>/`).
   `challenge/throwdownresults` (Mission.GetEndMissionThrowDownType 1 = 1-Up frames, 2 = S.K.A.T.E.; GetWinState; GetTitle;
   options A / B / X = slots 0 / 1 / 2).
 - **R** End: spot_battle / hall_of_meat `leaderboard` state: Results_* then `SetEndChallengeOption` {Rematch 2, ExitPartyPlay 16,
-  AdjustSettings 17} and `OpenContinueRetryDialog` -> `hudcontinue` / `hudretry`; skate `show_results` the same way. The 1up
+  AdjustSettings 17} and `OpenContinueRetryDialog` -> `hudcontinue` / `hudretry`, without a lock: the world behind the page stands still
+  but is not blurred (BUGFIX_NOV20B.md 6, 2026-12-28); skate `show_results` the same way. The 1up
   party branch calls only `Online.OnlineChallengeComplete` and `Online.LeaveGame` (Flow message 15).
 
 ## 2. The port
@@ -76,11 +77,11 @@ tried without it).
 | The game in the viewer | `tools/deck_viewer/party_play_host.hpp`, main.cpp `==== Party Play ====` | see below |
 | Setup menu lists from the game data | pause_menu_host.hpp `load_skaters`, party_play_host.hpp `locations` | R lists; order: base by key, then DLC packs (matches retail; I packs, section 7) |
 | Fades (challenge effects, faded teleports, FE loading fader) | `ChallengeFades` (challenge_natives.cpp), drawn by pause_menu_host `set_party_fade` | R (section 7) |
-| Intro NIS (fly-through camera, grade, event banner) | party_play_host.hpp `start_nis` / `nis_camera` / `nis_grade`, trick_guide.cpp (ICE take), `HudSpotFoundScreen` (hud_spotfound.cpp) | R data / code, I timings (section 8) |
+| Intro NIS (fly-through camera, grade, event banner) | party_play_host.hpp `start_nis` / `nis_take`, replay_host.hpp `nis_camera` / `nis_look`, trick_guide.cpp (ICE take), `HudSpotFoundScreen` (hud_spotfound.cpp) | R data / code, I timings (section 8) |
 | Spot visual indicators (blue arrows) | VisualIndicators natives -> party_play_host.hpp `indicator_add`, drawn by main.cpp with `location_ribbon.hpp` | R (section 8) |
 | Waiting players' ghosts | main.cpp `party_ghosts` (extra actors), DebugViewer `swap_with_extra_actors`; solid / knocked over: party_ghost_body.hpp | R look, P one simulated skater (section 8); R rules, H split simulation (section 12) |
 | Countdown pin (AI.PinAI / UnpinAI) | party_play_host.hpp `pin_player`, main.cpp `control_tick` | R message, I neutral pad |
-| Ready screen | `PartyPlayStartScreen` (pause_submenus.cpp), FE blur (normal floors) behind it | R natives, I A -> hudcomplete, I blur request |
+| Ready screen | `PartyPlayStartScreen` (pause_submenus.cpp), FE blur (normal floors) behind it | R natives, I A -> hudcomplete, R blur (section 11) |
 | Central messages / timer | hud2/hudcentral, hud2/hudtimer (existing hosts) | R movies |
 | 3-2-1-GO | hud2/hudcountdown, `HudCountdownScreen` (hud_countdown.cpp) | R movie / native, I count = whole seconds left |
 | Leaderboard (scores, ranks, letters, turn) | hud2/leaderboardhud, `HudLeaderboardScreen` (hud_leaderboard.cpp), `ChallengeHud::Leaderboard` | R data / natives, I SetState order (section 6) |
@@ -197,7 +198,7 @@ Earlier runs (development):
   DPO bar and Hall of Meat's bail score.
 - The LeaderboardHUD component's own update (which SetState it sends when) was not found; the host's order is INFERRED from the
   movie script (section 6).
-- Hall of Meat bonus points (82DADA30): ported in section 17, without the body tweaks, entity hits and heavy landing (PROVISIONAL 0). The `scoring_wipeouts` bonus
+- Hall of Meat bonus points (82DADA30): ported in section 17, the body tweaks and the heavy landing in section 19, the things hit in section 21. The `scoring_wipeouts` bonus
   graphs are in research/SCORING_RETAIL_DATA_S3.md 2.3 but their layout offsets (749 / 757 / 549 / 557) are not mapped to
   field hashes.
 - Party Play needs the "play" DLC pack (the screens); the 1-Up end after `Online.LeaveGame` offers the party options (INFERRED).
@@ -268,10 +269,11 @@ The user's retail Party Play video (Spot Battle, The Ninth Dimension, 2 players)
   - **I** The fade amount is the black over the game for that update (it is sent again every update while a slot runs, a
     persistent FadeOut keeps sending 1, and nothing runs after `ResetEffect(FadeOut)` while spot_battle's end_turn opens the
     loading screen in the same handler), so the port draws this update's amount and 0 when none was sent. The fader steps once
-    per 30 Hz FE update (as the port's FE blur ramp) and stops at 0 / 1. (Corrected in section 8: the fader is not black when a
+    per front-end update, which is once per game frame (**R** 825E69A0: 30 a second on a console), and stops at 0 / 1. (Corrected in section 8: the fader is not black when a
     party challenge starts; the intro NIS's own black is, and the capture shows the world around the fly-through.)
   - Drawing: the effect fade under the HUD (the retail capture keeps the "Spot Battle" banner over a black world), the loading
-    fader over the HUD; **I** both under the ready / end screens.
+    fader over the HUD; **I** both under the ready / end screens. (In the story it is over the front end's pages: CAREER_STORY.md 49. Not
+    looked at again here.)
   - The turn change this gives Spot Battle (as in the capture, about 3-4 s of black): the run's timer -> FadeOut(0.5) ->
     end_turn (2 s, 1.5 s on the last run) -> ResetEffect(FadeOut) + OpenLoadingScreen(true) -> 0.5 s -> countdown -> the
     teleports -> 1 s -> CloseLoadingScreen (0.83 s fade) -> 0.5 s -> the ready screen.
@@ -290,13 +292,13 @@ The user's retail Party Play video (Spot Battle, The Ninth Dimension, 2 players)
   screens and unpins on hudcomplete; 1up unpins in perform_run. **I** The port keeps one flag and gives the skater a neutral pad
   while it is set (the capture shows the skater standing through the 3-2-1).
 - **Ready screen overlay.** The capture shows the world blurred and dark behind "Round 1 / Player 2 ready! Press A to
-  begin.": the FE background blur. FE state 32's OnEnter 0x8260FD88 only calls SetScreen(68, 0); **I** who requests the blur for
-  it was not found. The port holds the blur while the screen is open (and not while the pause menu has it). Corrected on
+  begin.": the FE background blur. FE state 32's OnEnter 0x8260FD88 only calls SetScreen(68, 0); The blur is
+  the state's own: byte 4 of its row (0x83026088 + 32 x 24), which the FE manager puts into +461. The port holds the blur while the screen is open (and not while the pause menu has it). Corrected on
   2026-11-15 (section 11): at its NORMAL tint floors (90 / 85 / 81), not the dark floor (30) first used here.
 - **Timer text.** **R** TimerHUD::UpdateTime 0x82663940 -> GetTimeFromFloat 0x82663BC0: ceil(max(t, 0)) whole seconds, hundredths
   always 0; EA::Localizer BuildTimeFormatString 0x8290EB38 prints a field only when it is non-zero or after a printed field; a
   field's digits are max(its TimeFormatInfo width, the value's digits) and the seconds field is 2 wide. The capture shows "20",
-  "19", ...; the port's earlier "0:11.55" text is gone ("20", "1:20", and "02" under 10 s since 2026-11-15, section 11; the first
+  "19", ...; the port's earlier "0:11.55" text is gone ("20", "01:20", and "02" under 10 s since 2026-11-15, section 11; the first
   version printed "2"). The movie's text
   refresh (SetState 3) is sent only when the whole second changes. This is the shared TimerHUD, so career timers change too.
 - Not matched: the opening fly-through (blue-tinted overview, then the "Spot Battle / The Ninth Dimension" banner), the waiting
@@ -334,13 +336,13 @@ mark the spot once the turn runs.
     16-bit turn, saturation = min(sqrt(X^2 + Y^2), 1), value = Z) and ICELITE::HSV2RGB 0x82C872B8. ots_dwtn_10_intro keys contrast
     0.79, saturate -1 and a light blue tint (near (0.72, 0.78, 1.0)) for 0.846-3.371 s: the capture's blue grey shots. The port
     applies it through the viewer's ICE post-fx look (`set_replay_look`: contrast / midpoint / saturate, the tint as the colour
-    matrices' modulate). **I** linear between an interval's keys; flags 122 / 123 read as near / far, both applied when 124 is on.
+    matrices' modulate). Linear between an interval's keys (R: no CUBIC_* element); **I** flags 122 / 123 read as near / far, both applied when 124 is on.
   - The banner (R trigger, I movie mapping): the take's overlay channel 7 (element 109, per interval) posts cMsgNISFEEvent 0x4EB59F71
     with the eSk8HUDNISState id (ICEUserChannelOverlays::UpdateFrameBegin 0x82675B68); id 2 SpotFound_BottomLeft comes at 5.533 s;
     FrontEndManager::ReceiveNISFEEventMsg 0x825DDA88 -> FrontEndState_NIS 0x825EFFD8 / 0x825F0028 sends the screen state 4.
     `HudSpotFoundScreen` hosts challenge/spotfound (fedata.big): Mission.GetIsPartyPlayMission true, GetTitle = the challenge's
-    localized title, SetState 4 at id 2, **I** SetState 5 (its BottomLeft outro) as the BLACK_FADE starts; **I** that the NIS
-    state table opens spotfound for id 2 (the table did not decompile; the movie's labels and natives fit).
+    localized title, SetState 4 at id 2, SetState 5 (its BottomLeft outro) when the NIS leaves, **I** here as the BLACK_FADE
+    starts. The NIS state's table opens spotfound for the ids 2-5 (R, CAREER_STORY.md section 53).
   - Not done here (done in section 13: the round fisheye / dark circular vignette, the bloom threshold flashes at the cuts), the
     take's audio (channel 33: id 9133 = audio/post.big 99_9133_ots_carve), the
     camera's dutch roll (the trick guide ignores it too). Hall of Meat's takes are camera only (no grade, no banner).
@@ -350,10 +352,10 @@ mark the spot once the turn runs.
   `tVisualEditorData` item is 80 bytes: +0 type (0 location, 1 spline), +0x10 spline guid, +0x18 Locator, +0x20 ribbon_indicator
   RefSpec, +0x38 ribbon_spline_colour RefSpec. GetVisibleIndicators 0x82D5D478 always takes the running challenge's groups,
   nearest 22 within 400 m. Spot Battle: 4 locators (ots_dwtn_10_vis_1..4), ribbon_indicator `arrow` (spline 0001AE2203E38707 of
-  miscload.big visual_indicators_sk82.rx2, Offset (0, 1, 0), not a billboard), colour `default` (visual_indicator_blue /
+  miscload.big visual_indicators_sk82.rx2, Offset (0, 1, 0), header flags 9: it turns to the camera), colour `default` (visual_indicator_blue /
   _bg_blue). Drawn as TU3's location ribbon (VDWriter::AddLocationRibbon -> VIPresentation 0x827AEF08 -> SplineIndicator; the
-  sign-up emblems' code, now shared in tools/deck_viewer/location_ribbon.hpp). **I** the locator's rotation as the shape's axes
-  and the Offset added in world space (SetLocalToWorldMatrix 0x827B14E0 not traced). Type 1 items (skate's arena spline): section 14.
+  sign-up emblems' code, now shared in tools/deck_viewer/location_ribbon.hpp): the Offset along the locator's axes, the shape's centre there (R,
+  CAREER_STORY.md section 76). Type 1 items (skate's arena spline): section 14.
 - **Waiting players' ghosts**: TU3 draws a skater that is not collidable at opacity 0.5 (sub_8278C4D8; technique `ghost`, a
   depth pre-pass then SrcAlpha / InvSrcAlpha), and Ghost::UpdateActorInfo 0x8266CA50 ghosts a teleported skater standing still
   (R; who spawns the Ghost object offline was not found). **P** One skater is simulated, so each waiting player (placed, not on
@@ -417,11 +419,11 @@ mark the spot once the turn runs.
   black level) and comes back the same way after A. Only the normal floors split the channels; the dark set stays grey at 0.014.
   The port held the dark set; it now holds the normal floors (`hold_pause_blur(false)`): measured x0.124 / 0.111 / 0.101 on its
   own ready screen (spot11 frame 770 v 900), against retail's 0.114 / 0.100 / 0.080 (the video's dark end reads 5-20 % lower;
-  the old dark version measured 0.013). **I** who requests the blur for FE state 32 (as before). The port's FE update is 30 Hz
+  the old dark version measured 0.013). The port's FE update is 30 Hz
   (11 updates to the floor, 0.37 s); the capture's quicker fade is its frame rate.
-- **Timer digits (R).** BuildTimeFormatString 0x8290EB38: a field is max(TimeFormatInfo width, digits) wide and the seconds are 2:
-  "02" under 10 s (the user), "20", "1:20". `timer_hud_text` prints "%02d" seconds; rendering_tests checks "02", "09", "20",
-  "1:20", "00". **I** the minutes' width 1. In game (timer1, Spot Battle's 20 s TimeLimit): "20" at the turn start, a red "08"
+- **Timer digits (R).** BuildTimeFormatString 0x8290EB38: a field is max(TimeFormatInfo width, digits) wide and every width is 2
+  (ID_COMMON_TIME_FORMAT "hh:mm:ss.ff"): "02" under 10 s (the user), "20", "01:20". rendering_tests checks "02", "09", "20",
+  "01:20", "00". In game (timer1, Spot Battle's 20 s TimeLimit): "20" at the turn start, a red "08"
   at 7.5 s. Not compared: under 10 s the movie's state 4 flash fades the digits out about 0.5 s after each change; the capture's
   only timer stretch (38-41 s) ends at "13" (white, solid).
 - **Waiting player on the floor (R ray, HOST lift).** The live player's teleport to the same TurnBasedWaitingLocation runs TU3's
@@ -448,7 +450,7 @@ mark the spot once the turn runs.
   thresholds x SkaterSkaterThresholdScalar (1.5, check_ground 82D8F9E0); a wiping-out skater's ragdoll (groups 6 / 7) is the
   generic case, unscaled against the plain Wipeout_GroundSkeletonMaxContact 8.5. The native group table pairs skeletons (5-5)
   and boards (4-4), never a riding board with a skeleton (4-5). Island::InitWorld 82764FE8 builds a SkaterSkater pipeline.
-- **Port** (`tools/deck_viewer/party_ghost_body.hpp`, main.cpp `party_set_shapes` and the tick loop after `lab.tick`):
+- **Port** (`tools/deck_viewer/party_ghost_body.hpp`, main.cpp `party_set_shapes` and the tick loop after `lab.tick`; the story's opponents fall with the same code):
   - Solid (R shapes): each shown waiting player's skeleton is the skater physics profile's 24 parts (SkaterAssembly, SetUpNormal
     82BE7280: group 5, animated masses) posed on his stand animation through map_animation_parts (anim_parts.hpp; checked: the
     skeleton's hips part 0.921 m above the floor = the drawn HIPS joint), plus his board as one box (group 4, the board bundle's
@@ -530,7 +532,8 @@ mark the spot once the turn runs.
     party's Rematch asks. Only Yes runs the option; No closes the popup and the end options stay (the state is not popped). Port:
     `EndChallengeScreen` / `ThrowdownResultsScreen::option_for` (the option a button picks, unpicked), `PauseMenuHost::open_end_popup`
     (its own sk8popup ChoicePopup drawn over the end screens), main.cpp asks before the choice and applies it on Yes; the end popup moves
-    with the D-pad or the left stick. I: B cancels both (as the crossbar's confirmations); the end screen 1-Up shows after
+    with the D-pad or the left stick. B does nothing in either, nor in the crossbar's confirmations (R, 2026-12-24: the templates' +12, which
+    Popup.IsPopupCancelable 825AA1C8 answers, is 0); the end screen 1-Up shows after
     Online.LeaveGame (no OpenContinueRetryDialog) keeps +61 clear, so its Rematch does not ask.
   - The popup's No / Yes (R, fixed 2026-11-15 after the user's test: the pad could not move): sk8popup's UpdateInput (movie 0x17E3)
     passes every key but a cancelling AptPrevious to `mcPanel.mMenuPicker.UpdateInput`, which moves the highlight and reports the
@@ -542,8 +545,9 @@ mark the spot once the turn runs.
   party-play-fisheye.md).
   - R: the final post pass `sub_827EE180` (from 0x827F50B0 when PostFX+3429) picks its effect from PostFX+3420: 0x80 the
     fisheye + noise program (the session marker's TV static), else 0x20 / 0x1000 `postfx_basictex_fisheyePS` (effect 0x20559385), else
-    a plain copy. 0x827F4D28 sets 3420 every frame: 5 in gameplay (plain), 4414 (0x113E: 0x20 and 0x1000) while an NIS runs (the
-    NISManager virtual), the ICE post-fx are active, the ICELITE editor is on.
+    a plain copy. 0x827F4D28 sets 3420 every frame: 5 in gameplay (plain), 4414 (0x113E: 0x20 and 0x1000) while the ICE post-fx are
+    active (Presentation +32256, which every scene sets: `Scene::Init` 0x8282A8F8), the ICELITE editor is on, or in zombie mode (the living-world
+    manager's virtual +156, LIVING_WORLD.md; first read here as the NIS manager's).
   - R: `postfx_basictex_fisheyePS` (translated ucode, literals c254 (-1, 0.5, 0, 0), c255 (-0.5, -0.8888889, 1, 1.7777778)):
     p = ((u - 0.5) * 16/9, v - 0.5); rr = (u - 0.5)^2 + (v - 0.5)^2; scene = tex(screen, (uv - 0.5) * (Warp.x * rr^2 + Warp.y) + 0.5);
     vig = tex(f_vignette_texture, (VignetteUVOffset.x + 1 - |p| * Warp.z, VignetteUVOffset.y)); out = scene * ((sat(vig +
@@ -552,22 +556,21 @@ mark the spot once the turn runs.
     data/content/textures/globaltextures.rx2: 512 x 2, row 0 black at u < 0.06 rising to white by u = 0.31.
   - I: f_Fisheye_Warp = postfx/main's three floats SetParameters loads into PostFX+0x440 every frame (Hash ..5E35E90C 0.72,
     ..09FC3D00 0.9, ..5DF6C989 1.0): the effect's parameter table binds by a name hash that was not resolved, so the member behind c1
-    is inferred; the ICE branch lerps +0x440 with the WarpMultiplier (default 1, read as unchanged). f_VignetteUVOffset (0, 0.25, 0,
+    is inferred; the ICE branch lerps +0x440 with the WarpMultiplier: warp x m + (0, 1, 0) x (1 - m) (827F4198), m = FISHEYE_MULTIPLIER
+    x 4.7619 where a take overrides it (82679430; only the seven win celebrations do: .24 to .78 of the lens, so hardly a dark edge),
+    else 1. f_VignetteUVOffset (0, 0.25, 0,
     0) and f_bTint (0, 1, 0, 0) (PostFX+0xD66 = 1, as the uber pass's): with Warp.z = 1 the vignette's black edge is at |p| = 0.94,
     which is where the retail capture (2560 x 1440) has it on every clean ray (0.916 - 0.942).
-  - Bloom (R data, I / HOST mapping): the take's channel 13 (override 114 on in every interval) writes ICEUserChannelBloom's live
-    threshold / intensity (82678780; ICE defaults 1.4 / 0.5). ots_dwtn_04_intro: intensity 1.0, threshold 1.40 -> 0.60 over each
-    shot, 0.60 -> -0.23 into the cut (the dip lands on the camera cut, 0.836 s), back to 1.40 within 0.13 s. SetParameters' ICE
-    branch halves the live threshold (827F3D20: bloomThreshold * 0.5) before the bloom setup 827EF1F0, whose mapping onto the pass
-    was not traced. The port moves the bloom collection's threshold by 0.5 x (take - 1.4) and scales the bloom by intensity / 0.5
-    (HOST). Checked against the retail capture's first cut (frame means, Ninth Dimension): the full offset whitened the frame
-    0.3 s too early, the take's value used as the threshold stayed far below retail's flash; with 0.5 the bloom builds through the
-    shot and washes the frame at the cut like retail (a little weaker at the peak, a little stronger mid-shot). Test aids
-    SKATE3_LENS_BLOOM_K=<k>, SKATE3_LENS_BLOOM_DIRECT=1.
+  - Bloom (R): the take's channel 13 (override 114 on in every interval) writes ICEUserChannelBloom's live threshold / intensity
+    (82678780; ICE defaults 1.4 / 0.5). ots_dwtn_04_intro: intensity 1.0, threshold 1.40 -> 0.60 over each shot, 0.60 -> -0.23 into the
+    cut (the dip lands on the camera cut, 0.836 s), back to 1.40 within 0.13 s. SetParameters' ICE branch hands half the threshold and
+    4 x the intensity to the bloom chain (docs/rendering/SKY_POSTFX.md "Bloom"), so nearly nothing glows after a cut and the whole frame
+    is white at the next. (Until 2026-12-27 the port only moved play's own bloom by them: against the retail capture's first cut it was
+    a little weaker at the peak and a little stronger mid-shot.)
   - Port: `renderer/shaders/fisheye.frag` (the program above) as a final pass before the FE blur and the UI (`FrameParams::lens`,
     `VulkanRenderer::set_vignette_texture`, the texture read at run time with the board occlusion sprite); the party host turns it on
-    for the whole take (DebugViewer::ReplayLook::fisheye) with the take's bloom (`party_play::Host::nis_bloom`); ICE channels 13 / 15
-    now load with the takes (trick_guide.cpp). Test aids: SKATE3_PARTY_NIS_SHOTS=t,t (shots at take times), SKATE3_NO_LENS=1.
+    for the whole take (DebugViewer::ReplayLook::fisheye) with the take's bloom (`nis_look` in viewer/examples/replay_host.hpp, the story's
+    scenes too); the bloom's keys are curved (CUBIC_BLOOM_*, 115 / 116); ICE channels 13 / 15 now load with the takes (trick_guide.cpp). Test aids: SKATE3_PARTY_NIS_SHOTS=t,t (shots at take times), SKATE3_NO_LENS=1.
     Not done: the take's audio, the dutch roll; SetParameters' VMX use of the ICE fisheye block (fisheyeH/VWarpMultiplier,
     VignetteMultiplier, VUpscaler, WarpMultiplier x 20, WarpPower x 11.25, stored to PostFX +0x1A0 / +0x330..+0x350) was not run
     through vmx_run.py, so whether it changes the shader constants in an NIS is open.
@@ -606,7 +609,7 @@ mark the spot once the turn runs.
   in-game group "main"'s TrickDisplayHUD (gHUDComponentNames[8], movie hud2/trickdisplay2) visible byte; HUDManager2::Update 0x82C0F870
   sends it OnHide and its update 0x82666BC0 stops: no trick text, spins, multiplier or score for the whole game. The port's HUD2.Show
   only knew challenge groups: now `ChallengeHud::trick_display`, and PauseMenuHost::set_trick_display_hidden stops the trick display's
-  movie (reset when the party's scene ends). Not done: HOM.EnableHOMVisuals.
+  movie (reset when the party's scene ends). HOM.EnableHOMVisuals: section 15.
 - **The ABD column (R).** `hud2/hudabd` (fedata / fedynamic), component ABDHUD (index 14, vtable 0x82305CD8): OnShow 0x82667450 state 1
   (show + update all), OnHide 0x82666FF0 state 2, Update 0x826675E0 while ABDHUDData is dirty: list 4, set trick 5, copy trick 6, list
   visible 7 / hidden 8. The movie reads `HUDComponents.ABD_GetNumTricksInList`, `ABD_GetTrickHalNames` (the names then the spins),
@@ -631,8 +634,8 @@ mark the spot once the turn runs.
   the Sim stream, 16 segments, header flags 8; `party_play::Host::arena_spline` searches the group named after the challenge, then the
   groups holding its trigger volumes, every stream; `skate3_attrib_field_probe --arena-splines missions.big GROUP` lists them). The
   port's finder had only taken world-space splines with flag bit 0 or 1; looked up by id it now takes any flags. Built as Spline::InitFromSplineHeader 0x827B0490 does (find_indicator_spline_tu3) and drawn with the location ribbon's
-  SplineBlock at the spline's centre on world axes. INFERRED: the item has no ribbon_indicator of its own, so the class's `default`
-  collection (D7EDBD362D7D2152) gives the ribbon, as an Attrib lookup of an empty RefSpec does; colour `default` (visual_indicator_blue).
+  SplineBlock at the spline's centre on world axes. R: a line always has the look and the colour `default` (visual_indicator_blue),
+  whatever its record names (827AA288, 827AE4C8, 827AE9C8).
 - **Loading stalls (HOST).** SKATE3_FRAME_PROFILE on a party load: the steady frame time equals a party-less scene's; the stalls were a
   2 s frame when the party started (the challenge database and the 471 mission groups read on the game thread) and about 0.6 s per pro
   swap (DebugViewer::replace_character rebuilds and re-uploads the whole visual map), three of them around the intro (the career
@@ -676,15 +679,14 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   (d+12 = BailScoringOutData word 299), HOM_GetMultiplier, HOM_GetBonusScores / HOM_GetBonusData (five metric pairs: speed, drop, air
   time, bail duration, rotation), HOM_GetBonusCollisionData / HOM_GetBonusCollisionScore (cars, DMOs, pedestrians; [" "] when empty).
   The movie shows a metric only above its threshold (mSpeedThreshold 1, drop 1, air time 5, bail time 1, rotation 9) or with its flag.
-  Port: `HudHomScoringScreen`; PROVISIONAL: the score is the bone score (section 5), the metrics and bonuses 0, so the movie shows the
-  score alone.
+  Port: `HudHomScoringScreen` (the score and the metric rows: sections 17 to 19; the rows for hits and tweaks: section 22).
 - **HOM.EnableHOMVisuals (R).** 0x82856BE8 -> ChallengeHOMManager (Simulation +0xDC +0x200) 0x82569450: byte +0x2C = the flag (+0x28 = the
   activity when off). The activity's start (0x82568EE0, I: the name) calls it with type == 31 || type == 33, so Hall of Meat has it on
   without Lua; skate's setup_skate / 1up / spot_battle turn it off, skate's complete on. Its reader 0x8275F430 builds the physics
   external-input word: 0xFFFFFFF7 with a main challenge and the flag (0x4 broken-bone slow motion, 0x200 the homscoring HUD, 0x800 HoM
   stats), else 0x1C0, or 0xFFFFF7F7 out of challenges with the Game Settings "Hall of Meat mode" on. Port: `ChallengeContext::hom_visuals`
   gates the homscoring HUD, the broken-bone slow motion (section 17) and, since 2026-12-21, the bail's screen effect and bones x-ray
-  (HOM_BAIL_VISUALS.md).
+  (HOM_BAIL_VISUALS.md). Free skate's Hall of Meat mode: section 18; the story: section 22.
 - **Checked** (hidden, `--validation`, 0 messages; scratch runs_hud15 / runs_hud16): 1-Up (1up_univ_01) the bar above the leaderboard
   "Set a Score 0 / 0 pts", then "Player 1 115 / 0 pts" during the run (the leaderboard's height moves it up, as SetupDPO does); Hall of
   Meat (hom_univ_01) "THRASHER Hall of Meat 1,450" at the bottom left through each bail, hidden at the recovery (the score through
@@ -770,7 +772,7 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
 - **Free skate's Hall of Meat mode (R).** PhysOutModule_Hud::StartWipeout 0x82774E88 sets homscoring's visibility from the input
   word's bit 0x200 (Scoring2's copy), which 8275F430 sets with a Hall of Meat challenge (0xFFFFFFF7) and, out of challenges, with
   Game Settings' Hall of Meat mode (0xFFFFF7F7). The port now runs the bail score (bone score + bonus) and hud2/homscoring outside
-  parties with the option on (HOST: a running career challenge counts as 0x1C0). `SKATE3_TEST_HOM_MODE` turns the option on for a
+  parties with the option on (a running career challenge: section 22). `SKATE3_TEST_HOM_MODE` turns the option on for a
   hidden run. Checked: homfree1 (University pavilion, `launch 32`): "FREE_SKATE HoM score shown", broken-bone camera at tick 126,
   hidden at the recovery with 12,850.
 - **The metric rows' text (R).** The movie writes statText with FELanguage natives: speed = GetLocalizedFormatStringCustom
@@ -792,7 +794,7 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   slot's time and rotation (the combined rotation since +2100), and reaching its hold frames adds its points once. The run-up
   82DAD528 = curve(+2340, tweak-2 entity hits) + curve(+2100, tweak 1's time) + curve(+2740 / +2660, whole spins of tweaks 3 / 0)
   + the points. Ported from the Skate 2 port's wipeout_skate3.rs into hom_bail.hpp; test `hom_bail_bonus` holds tweak 0 for its 15
-  frames (500). PROVISIONAL 0: the entity hits (no wipeout entity scorers in the port).
+  frames (500). The things hit: section 21.
 - **Heavy landing (R).** Wipeout request 6 (the bad landing, its value the speed into the ground; the Fill's special wipeout info:
   kind 1 / 2 when the left / right foot was planting, else 0 both feet) -> 82DAEDC8 keeps the feet's speeds 3 ticks -> 82DADB48 on
   entering the wipeout: bone 15 (left foot) curve(+2420, speed) x the damage scale (+3068), bone 14 (left toe) that x the toe scale
@@ -816,3 +818,36 @@ Traced by a research agent on its own IDA copy (side notes party-play-hud-more.m
   top edge falls 19 px over 400 px in retail (325 -> 344 at x 200..600 of the 800-wide panel); the port's was flat (346 -> 347) and
   now falls 19 px (338 -> 357). Hidden run dutch1: 0 validation messages.
 - Still not done: the take's audio (99_9133_ots_carve).
+
+## 21. Hall of Meat: the people, vehicles and props a bail hits (2026-12-22)
+
+- **What counts (R).** Pedestrian 82E38FB8, Vehicle 82C3C150 and DynamicObject 82C54618 ::OnEntityCollision set the skater's bit in the
+  thing's collision flags for every solved contact with his body or his board (cleared each frame, 826BE4F0).
+  CollectNearbyEntitiesForScoring 82761460 hands the scorer those within 3 m (people) or 8 m (vehicles, props), 8 of a kind at most.
+- **The scorers (R).** Only in the wipeout (82DAF1D8, after the end of an air part and before the drop): a colliding thing the tracker does
+  not hold yet is added (EntityTracker::Add 82DAF820, 8 at most) with its points, and counts for tweak 2 (+2168) while that body tweak is
+  the current or the previous one. Reset with the rest at the bail's start (82DAD0A8).
+- **Points (R, scoring_wipeouts/default).** People 1000, type 11 (security guard) 500: 9E620977A93D37BA, default 96276C7210F1FDD2. Vehicles
+  1500, types 19 (suv) and 20 (truck) 2000: FF1CED9B60B28CDA, FC8A190E55A10559. Props 0 / 500 / 1000 / 1500 for categories 0 to 3, default
+  1000: D0E1C97AF413A1D3, F54CF3579C22165B; a prop's own points (livingworld_dynamicobject_characteristics 86C688789D40C9D5) go first when
+  they are not -1. A person's or vehicle's type: livingworld_entities -> ScoringEntityType (E356ED00ABF1D7F0) -> EntityType.
+- **Port.** `hom::BailBonus::hits` / `points` (hom_bail.hpp); main.cpp reads the solve's rows right after the tick (`hom_touching`). A row with an
+  impulse stands for the contact spy; the distance limits have no use there (a touching thing is nearer than that). Test `hom_bail_bonus`.
+
+## 22. Hall of Meat in the story: the bail's score, its rows for hits and tweaks (2026-12-22, story audit)
+
+- **Which challenges (R).** The rule of section 15 holds for every activity: 82568EE0 turns the visuals on for the challenge types 31 (the
+  story's Hall of Meat) and 33 (its battles) and off for the rest. The other graphs switch them off once more in their setup and on again in
+  `complete`; `objectives_multiplayer/setup_code_common`, which `hom_challenge` runs, does so only for a challenge with `DisableHOM`.
+  Until this the port knew the flag only in a party, so no Hall of Meat of the story ever showed a bail's score or its slow-motion shot.
+- **The rows for hits and tweaks (R, the movie's UpdateBonusScoring).** HOM_GetBonusCollisionData = [cars, props, tweak (boolean), people,
+  skaters]: how many are NEW; HOM_GetBonusCollisionScore = [each new car's points, each new prop's, the tweak's points (a number), each
+  person's, each skater's], an empty list = [" "]. The movie adds what it gets to its own totals, so every hit is handed over once.
+  Port: `hom::BailBonus::take_news` -> `HudHomScoringScreen::News`. They were always empty, in a party and in free skate too.
+- **A metric row shows (R, UpdateMetricsScoring)** above its threshold, or when its flag (HOM_GetBonusData [5 + i]) is set.
+- **`Trick.GetHOMScore(id)` (R, 8283DDE0)** = BailScoringOutData word 299, the number on the display. `hom_challenge`'s
+  `run_challenge/wipeoutover` compares it with the best bail so far and pins the better one for the highlight reel.
+- **Port.** main.cpp has one block for a party, a challenge and free skate (`hom_visuals`: the external-input word's bits 4 and 0x200);
+  `ChallengeBridge::hom_visuals`. Log: "HoM score shown", "HoM score hidden (...)", "HoM score bonus: ..." (before: PARTY_PLAY / FREE_SKATE
+  in front). Not ported: states 999 / 1000 (nothing in the story needs them) and the free-skate activity `hall_of_meat_sp_flow_manager`,
+  which ChallengeHOMManager starts after a bail that is a personal best. Test: ctest `challenge_bridge_hom_univ_01`, `hom_bail_bonus`.

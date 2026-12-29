@@ -62,12 +62,19 @@ public:
         int score = 0;                          // d+12: BailScoringOutData word 299 (HOM_GetScore)
         std::vector<int> bonus_scores = std::vector<int>(5, 0);      // HOM_GetBonusScores [d+28, d+32, d+36, d+40, d+24]
         std::vector<double> bonus_data = std::vector<double>(5, 0.); // HOM_GetBonusData floats [d+44, d+48, d+52, d+56, d+20]
+        bool bail_time = false;                                      // d+63: the bail's time shows however short (ForceBailTimeDisplay)
         bool operator==(const Data&) const = default;
+    };
+    // What the bail brought since the last update: the movie adds it to its own bonus rows, so each hit is handed over once.
+    struct News {
+        std::vector<int> cars, props, people; // d+68 / +76 / +72: the points of each one hit (d+88 / +168 / +128)
+        std::optional<int> tweak;             // d+84: the points of the body tweaks (d+248)
+        bool empty() const { return cars.empty() && props.empty() && people.empty() && !tweak; }
     };
     explicit HudHomScoringScreen(std::shared_ptr<const AptMovieContext>);
     void show(bool on);
     bool showing() const { return shown_; }
-    void set(Data d);                   // state 3 while shown when it changed
+    void set(Data d, News news = {});   // state 3 while shown when it changed
     int units = 0;                      // Game Settings' units (ProfileBackEnd +0xA8): 0 metric, else imperial (the metric rows' text)
     // FELanguage.GetLocalizedTime (LanguageCmdTranslator 0x825AAC08 -> BuildTimeFormatString 0x8290EB38), for the metric rows
     static std::string time_text(double seconds);
@@ -75,6 +82,7 @@ protected:
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
     Data data_;
+    News news_;
     bool shown_ = false;
 };
 }

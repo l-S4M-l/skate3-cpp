@@ -6,8 +6,11 @@
 // captured frame's place in the recording (ReplayRecorder's clock, in 1/60 s ticks) is marked on that clock. In the editor, while the playhead runs at 1x forward over this game's own
 // recording, a stream of its own plays the ring from the playhead's place; the held game's world voices are gated off meanwhile
 // (main.cpp set_world_open). Music and the world ambience are not recorded (the engine's host sources): they play on live.
-// HOST: no sound at other speeds or in reverse.
+// HOST: no sound at other speeds or in reverse. A challenge's reel plays it as well (main.cpp, ReplayTreatment).
+#include "rwac/plugins/iir2.hpp"
+
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -100,6 +103,30 @@ private:
     }
 };
 
+// What is done to the recording on its way out, TU3's SFX Master chain (828DDF78, its values by 824D5868): hard clipping, a gain and a high-pass; off as they
+// stand here. Its low-pass is left out: the game's mixer file keeps it at 25 kHz.
+struct ReplayTreatment { float clip = 100.f, gain = 1.f, high_pass = 0.f; };
+class ReplayFilter {
+public:
+    void apply(std::int16_t* lr, std::size_t frames, const ReplayTreatment& t) { // `frames`: a multiple of 8
+        const float w = (std::min)(rwac::omega(t.high_pass, static_cast<float>(ReplaySoundTrack::kRate)), rwac::iir2::MAX_W);
+        const bool cut = w > rwac::iir2::MIN_W;
+        if (!cut) passes_ = {};
+        if (!cut && t.gain == 1.f && !(t.clip < 1.f)) return;
+        const auto high = rwac::Coefficients::high_pass(w);
+        for (std::size_t at = 0; at + 8 <= frames; at += 8)
+            for (std::size_t side = 0; side < 2; ++side) {
+                std::array<float, 8> in{}, out{};
+                for (std::size_t i = 0; i < 8; ++i) in[i] = std::clamp(static_cast<float>(lr[(at + i) * 2 + side]) / 32768.f, -t.clip, t.clip) * t.gain;
+                if (cut) passes_[side].filter(out, in, high); else out = in;
+                for (std::size_t i = 0; i < 8; ++i) lr[(at + i) * 2 + side] = static_cast<std::int16_t>(std::clamp(out[i] * 32768.f, -32768.f, 32767.f));
+            }
+    }
+
+private:
+    std::array<rwac::Iir2, 2> passes_{};
+};
+
 // The process's recording; the main loop's ReplaySoundOutput (replay_sound_output.hpp) plays it.
 class ReplaySound {
 public:
@@ -114,11 +141,12 @@ public:
     }
     // The main loop: a captured replay frame and its tick.
     void mark(double tick) { std::lock_guard lock(mutex_); track_.mark(tick, seconds()); }
-    // The main loop, every frame: the editor's playhead (tick) while it is open, else none. True while the output should
-    // be there.
-    bool follow(std::optional<double> tick) {
+    // The main loop, every frame: the editor's playhead (tick) while it is open, a reel's while it is on show, else none. True while the
+    // output should be there.
+    bool follow(std::optional<double> tick, const ReplayTreatment& treatment = {}) {
         const double now = seconds();
         std::lock_guard lock(mutex_);
+        treatment_ = treatment;
         bool play = false;
         if (tick) {
             if (!rate_from_ || now - rate_from_->second > 0.5) { rate_from_ = {*tick, now}; rate_.reset(); }
@@ -138,12 +166,15 @@ public:
         std::lock_guard lock(mutex_);
         if (!playing_) { std::fill(lr, lr + frames * 2, std::int16_t{0}); return; }
         track_.read(static_cast<std::int64_t>(std::llround(read_)), lr, frames);
+        filter_.apply(lr, frames, treatment_);
         read_ += static_cast<double>(frames);
     }
 
 private:
     std::mutex mutex_;
     ReplaySoundTrack track_;
+    ReplayTreatment treatment_;
+    ReplayFilter filter_;
     std::chrono::steady_clock::time_point t0_{std::chrono::steady_clock::now()};
     std::optional<std::pair<double, double>> rate_from_; // (tick, seconds) the playhead's speed is measured from
     std::optional<double> rate_;

@@ -77,7 +77,23 @@ inline std::shared_ptr<const MusicPcm> load_music_wav(const std::filesystem::pat
     return pcm;
 }
 
-// The decoded segments of one MPF set (ipod / game / world / overlays), loaded on demand and kept in a small cache.
+// One of the game's own samples (eaac_decode.hpp); null, and why, when it cannot be played here.
+inline std::shared_ptr<const MusicPcm> decode_music(std::span<const std::uint8_t> header, std::shared_ptr<const std::vector<std::uint8_t>> body, std::string& why) {
+    const auto eaac = decode_eaac(header, std::move(body), &why);
+    if (!eaac) return nullptr;
+    if (eaac->channels == 0 || eaac->channels > 2) { why = "not mono / stereo"; return nullptr; }
+    auto pcm = std::make_shared<MusicPcm>();
+    pcm->rate = eaac->rate;
+    pcm->lr.resize(static_cast<std::size_t>(eaac->frames) * 2);
+    for (std::size_t i = 0; i < eaac->frames; ++i) {
+        const auto l = eaac->interleaved[i * eaac->channels];
+        pcm->lr[i * 2] = l;
+        pcm->lr[i * 2 + 1] = eaac->channels == 2 ? eaac->interleaved[i * 2 + 1] : l;
+    }
+    return pcm;
+}
+
+// The decoded segments of one MPF set (ipod / game / world), loaded on demand and kept in a small cache.
 class MusicSegmentLibrary {
     std::filesystem::path root_;
     mutable std::mutex mutex_;
@@ -111,19 +127,8 @@ class MusicSegmentLibrary {
         f.read(reinterpret_cast<char*>(body->data()), static_cast<std::streamsize>(body->size()));
         body->resize(static_cast<std::size_t>(std::max<std::streamsize>(0, f.gcount())));
         std::string why;
-        auto eaac = decode_eaac(s.header, std::move(body), &why);
-        if (!eaac || eaac->channels == 0 || eaac->channels > 2) {
-            std::cout << "MUSIC segment " << subsong << " of " << set.mus.filename().string() << " not decoded: " << (eaac ? std::string("not mono / stereo") : why) << '\n';
-            return nullptr;
-        }
-        auto pcm = std::make_shared<MusicPcm>();
-        pcm->rate = eaac->rate;
-        pcm->lr.resize(static_cast<std::size_t>(eaac->frames) * 2);
-        for (std::size_t i = 0; i < eaac->frames; ++i) {
-            const auto l = eaac->interleaved[i * eaac->channels];
-            pcm->lr[i * 2] = l;
-            pcm->lr[i * 2 + 1] = eaac->channels == 2 ? eaac->interleaved[i * 2 + 1] : l;
-        }
+        auto pcm = decode_music(s.header, std::move(body), why);
+        if (!pcm) std::cout << "MUSIC segment " << subsong << " of " << set.mus.filename().string() << " not decoded: " << why << '\n';
         return pcm;
     }
     void remember(const std::string& key, std::shared_ptr<const MusicPcm> pcm) const { // caller holds mutex_
@@ -222,7 +227,7 @@ public:
 class MusicStream {
 public:
     struct Piece { std::shared_ptr<const MusicPcm> pcm; std::uint64_t tag{}; };
-    struct Stats { std::uint64_t blocks{}, nonzero_blocks{}, underruns{}, pieces_played{}; float peak{}; };
+    struct Stats { std::uint64_t blocks{}, nonzero_blocks{}, underruns{}, pieces_played{}, overlays{}; float peak{}; };
 
     explicit MusicStream(std::uint32_t rate = 44100) : rate_(rate) {
         WAVEFORMATEX format{};
@@ -246,12 +251,20 @@ public:
     ~MusicStream() {
         release();
         std::cout << "MUSIC_OUTPUT blocks=" << stats_.blocks << " nonzero=" << stats_.nonzero_blocks << " underruns=" << stats_.underruns
-                  << " pieces=" << stats_.pieces_played << " peak=" << stats_.peak << std::endl;
+                  << " pieces=" << stats_.pieces_played << " overlays=" << stats_.overlays << " peak=" << stats_.peak << std::endl;
     }
 
     void queue(Piece piece) { std::lock_guard lock(mutex_); if (piece.pcm) pieces_.push_back(std::move(piece)); }
     // Drops everything queued or playing (an immediate stop; fades are the caller's gain ramp before this).
     void clear() { std::lock_guard lock(mutex_); pieces_.clear(); position_ = 0; fraction_ = 0.0; }
+    // Drops what waits behind the first `pieces`.
+    void keep(std::size_t pieces) { std::lock_guard lock(mutex_); if (pieces_.size() > pieces) pieces_.resize(pieces); }
+    // One sound over the pieces, at a loudness of its own, from the next beat of the playing one (a bar of `beats`) on. It rings on whatever becomes of them.
+    void overlay(std::shared_ptr<const MusicPcm> pcm, std::size_t beats, float gain) {
+        std::lock_guard lock(mutex_);
+        overlay_ = std::move(pcm); overlay_gain_ = gain / 32768.f; overlay_at_ = overlay_wait_ = 0;
+        if (const std::size_t beat = pieces_.empty() ? 0 : pieces_.front().pcm->frames() / beats) overlay_wait_ = beat - position_ % beat;
+    }
     // Pieces not yet finished, including the one playing.
     std::size_t queued() const { std::lock_guard lock(mutex_); return pieces_.size(); }
     // ==== career story ==== frames still to play (the rest of the playing piece and every queued one), at the stream rate
@@ -302,6 +315,9 @@ private:
     std::deque<Piece> pieces_;
     std::size_t position_{};
     double fraction_{};
+    std::shared_ptr<const MusicPcm> overlay_;
+    std::size_t overlay_at_{}, overlay_wait_{};
+    float overlay_gain_{};
     float gain_{0.f}, target_{0.f}, step_{0.f};
     float pitch_{1.f}, pitch_target_{1.f}, pitch_step_{0.f};
     bool paused_{};
@@ -341,6 +357,14 @@ private:
                 else if (pitch_ > pitch_target_) pitch_ = std::max(pitch_target_, pitch_ - pitch_step_);
             }
             l *= gain_; r *= gain_;
+            if (overlay_ && !paused_) {
+                if (overlay_wait_ > 0) --overlay_wait_;
+                else if (overlay_at_ < overlay_->frames()) {
+                    if (overlay_at_ == 0) ++stats_.overlays;
+                    l += overlay_->lr[overlay_at_ * 2] * overlay_gain_; r += overlay_->lr[overlay_at_ * 2 + 1] * overlay_gain_;
+                    ++overlay_at_;
+                } else overlay_.reset();
+            }
             square_l += static_cast<double>(l) * l; square_r += static_cast<double>(r) * r;
             const auto ql = static_cast<std::int16_t>(std::lround(std::clamp(l, -1.f, 32767.f / 32768.f) * 32768.f));
             const auto qr = static_cast<std::int16_t>(std::lround(std::clamp(r, -1.f, 32767.f / 32768.f) * 32768.f));

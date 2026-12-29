@@ -10,7 +10,7 @@ int main(int argc, char** argv) {
         const auto guid = std::stoull(argv[a], nullptr, 16);
         try {
             const auto s = skate3::viewer::load_indicator_spline(argv[1], guid);
-            std::printf("%016llX %s\n", static_cast<unsigned long long>(guid), s ? (std::to_string(s->size()) + " segments").c_str() : "not found");
+            std::printf("%016llX %s\n", static_cast<unsigned long long>(guid), s ? (std::to_string(s->segments) + " segments, flags " + std::to_string(s->flags)).c_str() : "not found");
         } catch (const std::exception& e) { std::printf("%016llX FAIL %s\n", static_cast<unsigned long long>(guid), e.what()); }
     }
     return 0;

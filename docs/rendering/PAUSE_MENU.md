@@ -14,7 +14,7 @@ build-viewer\Release\skate3_physics_debug_demo.exe private\University.skate --me
 |---|---|
 | `--exe-image PATH` | Unpacked executable mapped at 0x82000000 (default: `../skate 3 recomp/.local/tu3-reference/tu3-mapped.bin`). The crossbar tables are read from it. |
 | `--crossbar-mode KEY` | `Career` (default), `CareerPark`, `FreePlay`, `FreePlayPark`, `FreeSkateRestricted`, ... |
-| `--career-progress a,b,c,d,e` | `coremenu.GetProgressionData()`: milestone (<0 welcome, <6 progress, else finish), milestone count, start, goal, board sales. The values come from a career save, which the renderer doesn't have yet. |
+| `--career-progress a,b,c,d,e` | `coremenu.GetProgressionData()`: milestone (<0 welcome, <6 progress, else finish), milestone count, start, goal, board sales. The game's come from the career (`Progression::milestone_progress`, research/CAREER_STORY.md 50). |
 | `--menu-open 0/1` | Open the crossbar at start (default 1). |
 | `--menu-input "f:btn,..."` | Scripted pad presses for captures (`up down left right start b`). |
 
@@ -80,13 +80,14 @@ The reference is a TU3 capture with a purple colour mod applied (the user confir
 - Icon art: untiled RX2 UI textures use the fetch-constant row pitch (dword 0 bits 22..30). The old decoder read half of each row, which produced the striped "bar stack" icons.
 - Background: the pause darkening and blur are the FE blur (see `../../../FE_MENU_REFERENCE.md` (recomp root) section 3.3). The ramp runs radius 0 to 8 in steps of 0.8 and tint 255 to 90/85/81 in steps of 15. Both blur passes multiply by the tint. Drawn in Vulkan before the UI (`ScreenBlur`, `blur.frag`).
 - Flow: `crossbar_tests.cpp` drives open, intro, InitialiseMenu, navigate, close and outro through the retail movies.
+- Native navigation (StartHub 8261B560, 8261F0E8, 8261D9F8): up / down wrap and pass greyed rows by, the same way round; left / right change the section, which opens on its first row that can be chosen. The section and row are kept while the menu's mode stays the same.
+- Sounds: `crossbar_in` whenever the menu comes up and `crossbar_out` whenever it leaves (a page over it too: 8261B1F0, 8261B000), `crossbar_up` / `_down` / `_left` / `_right`; a sub-option list has its picker's own `core_nav_*` and `core_a_button`.
 
 **Inferred (reasoned, not proven):**
 - Historical per-glyph +1 advance was removed. With owned db.big available, fe_fonts supplies native ScaleX/ScaleY (.028 bold / .022 overprint), offsets and APT aliases; stored advances are used unchanged. Bitmap-only fixtures retain an inferred em fallback.
 - Text layout uses Flash conventions: a 2 px gutter, em = Size × 96/72, line advance from LineHeight.
 - FuturaOuterGlow is an original fe_fonts alias of futurashadow. Futura Shadow separately pairs its black coverage pass with the sharp futuraheavy foreground, +1 text X (825D6B68 / 82CA1FD8), verified against the mapped executable. These font records are recovered; fallback behavior for absent banks remains limited.
 - `FECrossBarScreenMode_*` values follow their order in the executable's string table (only equality is used).
-- Native navigation wraps, and doesn't skip disabled rows. Left/right on the D-pad changes tab.
 - The dimmer movie is not used for the pause crossbar (`CrossbarScreen::use_dimmer`, off by default): the reference has no brown vignette, and the blur tint accounts for the darkness. The same tint is bound for both blur passes, and the FE manager updates at 30 Hz.
 - Each movie ticks at its own `milliseconds_per_frame` (core_menu 16 ms, dimmer 83 ms; main.apt is 33 ms).
 
@@ -96,7 +97,7 @@ The reference is a TU3 capture with a purple colour mod applied (the user confir
 - Career progression and facts (Project 10, DLC, demo) come from command-line options, not a save.
 - The UI renders at the renderer's internal resolution (1280x720 parity mode); the reference was captured at 2560x1440.
 
-**Not tested:** sounds (FE_SOUND_* cues are recorded, not played), PS3 paths, park-mode enable rules beyond SkateReel/SkateWith, online states.
+**Not tested:** PS3 paths, park-mode enable rules beyond SkateReel/SkateWith, online states.
 
 ## Preparing this checkout
 

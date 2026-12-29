@@ -59,7 +59,8 @@ public:
     void set_truck_targets(std::array<std::uint32_t,2> targets){truck_targets_=targets;}
     std::vector<GpInstance> volumes()const;
     std::vector<std::size_t> volume_bodies()const; // host debug bindings, same order as volumes()
-    std::uint64_t ticks()const{return ticks_;}
+    std::uint64_t ticks()const{return ticks_;} // since the last reset: a respawn or a teleport starts it over
+    std::uint64_t total_ticks()const{return total_ticks_;} // of the lab's whole life
     std::uint64_t contacts()const{return contacts_;}
     // Diagnostics only: the uncompiled rows produced on the last tick
     // (row 0 point A, row 1 point B, row 2 normal), in publication order.
@@ -282,7 +283,7 @@ private:
     std::optional<BoardRecords> board_;
     std::size_t deck_index_{},body_count_{1};
     std::array<std::uint32_t,2> truck_targets_{};
-    std::uint64_t ticks_{},contacts_{};
+    std::uint64_t ticks_{},total_ticks_{},contacts_{};
     std::vector<ContactDebug> last_contacts_;
     std::array<QueuedPointForce,force_capacity> forces_{};
     std::size_t force_count_{};

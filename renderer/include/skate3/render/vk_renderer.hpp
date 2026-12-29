@@ -31,7 +31,7 @@ enum class FilterKind : std::uint32_t { none, surface, group, mesh };
 // Visual map debug views. `lit` is a BASIC approximation (albedo x lightmap x exposure).
 enum class MapView : std::uint32_t { lit, albedo, lightmap, material, decal };
 inline constexpr std::uint32_t no_pick = 0xffffffffu;
-inline constexpr std::size_t max_actor_looks = 128; // FrameParams::actor_looks (map.frag ShadowFrame actor_look)
+inline constexpr std::size_t max_actor_looks = 154; // FrameParams::actor_looks (map.frag ShadowFrame actor_look)
 
 // skate.Park editor item-state techniques of the dynamic props (0x82869008 / 0x827C1188 -> 0x827A5A78, research/park_editor/remaining.md
 // 6.2): index ranges after the default ones, each up to the next: [highlight_first, outline_first) `highlight` (no culling),
@@ -106,7 +106,8 @@ struct ParkShadowParams {
     std::array<std::array<float, 4>, 2> projected_rows{};
 };
 
-struct BloomParams {bool enabled=false;bool native_output=false;bool colour_grade=false;float threshold{},saturation{},medium{},fine{};};
+struct BloomParams {bool enabled=false;bool native_output=false;bool colour_grade=false;float threshold{},saturation{},medium{},fine{};
+    float wide=1.f;}; // the wide glow's second factor, in the combine: TU3 takes `medium` once more (0x827F6AB0). HOST: 1 in play, the look its players know
 
 // TU3 post-effect set 286 (research/park_editor/remaining.md 6.2.4): PostFX 0x827F4D28 picks it while RenderMan+0x34786
 // (park_items.skatepark, the world's IsSkatePark) is set and then clears its 0x10 bit at 0x827F4FFC: bloom (4), effect 0x100
@@ -221,6 +222,7 @@ struct FrameParams {
     // game's own tone chain, bloom threshold and colour grade. The stand-in shaders without that input take the same scale
     // (map.frag host_exposure). 1 = the retail image, bit for bit.
     float user_exposure = 1.f;
+    bool meter = false; // measure this frame's brightness (VulkanRenderer::scene_luminance; needs the bloom passes)
     std::array<float, 3> clear_colour{0.075f, 0.08f, 0.095f}; // diagnostic background, not the sky
     // Per-frame debug geometry (e.g. DebugDraw::tested()/on_top()); copied during draw_frame.
     std::span<const LineVertex> debug_tested, debug_on_top;
@@ -406,6 +408,8 @@ public:
     std::uint64_t validation_messages() const; // warnings + errors reported by layers
     std::uint64_t swapchain_recreations() const;
     std::uint32_t msaa_samples() const; // effective scene sample count
+    // The brightness LiveExposure goes by, of the newest finished frame drawn with FrameParams::meter; below 0: none.
+    float scene_luminance() const;
 
 private:
     struct Impl;

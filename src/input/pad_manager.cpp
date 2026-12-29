@@ -103,7 +103,7 @@ ps::Synthetic virtual_script(std::uint64_t frame) {
 }
 
 // --virtual-pad-input "FROM-TO:button+button,..." (ManagerOptions::virtual_input): only the listed buttons, held on poll() calls
-// FROM..TO inclusive; everything else neutral. Unknown names are ignored.
+// FROM..TO inclusive; everything else neutral. lsup / lsright / rsdown ...: a stick pushed all the way. Unknown names are ignored.
 ps::Synthetic virtual_input_script(std::string_view spec, std::uint64_t frame) {
     ps::Synthetic s;
     while (!spec.empty()) {
@@ -126,6 +126,8 @@ ps::Synthetic virtual_input_script(std::string_view spec, std::uint64_t frame) {
             else if (n == "l2") s.l2 = 255; else if (n == "r2") s.r2 = 255; else if (n == "l3") s.l3 = true; else if (n == "r3") s.r3 = true;
             else if (n == "start") s.start = true; else if (n == "select") s.select = true; else if (n == "ps") s.ps = true;
             else if (n == "up") s.hat = 0; else if (n == "right") s.hat = 2; else if (n == "down") s.hat = 4; else if (n == "left") s.hat = 6;
+            else if (n == "lsup") s.ly = 0; else if (n == "lsright") s.lx = 255; else if (n == "lsdown") s.ly = 255; else if (n == "lsleft") s.lx = 0;
+            else if (n == "rsup") s.ry = 0; else if (n == "rsright") s.rx = 255; else if (n == "rsdown") s.ry = 255; else if (n == "rsleft") s.rx = 0;
         }
     }
     return s;

@@ -77,16 +77,17 @@ void HudHomScoringScreen::show(bool on) {
     shown_ = on;
     if (is_open()) set_state(on ? 1 : 2); // OnShow 0x82667450 / OnHide 0x82666FF0
 }
-void HudHomScoringScreen::set(Data d) {
-    if (d == data_) return;
+void HudHomScoringScreen::set(Data d, News news) {
+    if (d == data_ && news.empty()) return;
     data_ = std::move(d);
-    if (shown_ && is_open()) set_state(3); // 0x82667498: UpdateScoring while shown
+    news_ = std::move(news);
+    if (shown_ && is_open()) set_state(3); // (the movie asks for the data before this returns)
+    news_ = {};
 }
 // BuildTimeFormatString 0x8290EB38 as GetLocalizedTime 0x825AAC08 calls it (R): the seconds (clamped at 0) split into hours, minutes,
-// seconds and hundredths (the fraction x 100, truncated); a field prints when it is non-zero or after a printed field, at max(its
-// width, its digits) when it leads and at 2 after a printed field; the hundredths follow the seconds (without hours) after their
-// separator. INFERRED (the TimeFormatInfo bytes were not read; hud_timer.hpp's choices): ':' between fields, the minutes' (and hours')
-// width 1, the seconds' 2, '.' and 2 digits for the hundredths.
+// seconds and hundredths (the fraction x 100, truncated); a field prints when it is non-zero or after a printed field; the hundredths
+// follow the seconds (without hours). (R) The widths and separators are ID_COMMON_TIME_FORMAT "hh:mm:ss.ff" (SetupTimeFormat 8290E800
+// counts the letters of each field, 8290E8F0): two digits each, 65.5 s is "01:05.50".
 std::string HudHomScoringScreen::time_text(double seconds) {
     const double t = seconds < 0.0 ? 0.0 : seconds;
     const int hours = static_cast<int>(static_cast<float>(t) * 0.00027777778f);
@@ -95,15 +96,15 @@ std::string HudHomScoringScreen::time_text(double seconds) {
     const int hundredths = static_cast<int>((static_cast<float>(t) - static_cast<float>(static_cast<int>(t))) * 100.f);
     std::string out;
     bool printed = false;
-    const auto field = [&](int value, int lead_width) {
+    const auto field = [&](int value) {
         char b[16];
-        std::snprintf(b, sizeof b, "%0*d", printed ? 2 : lead_width, value);
+        std::snprintf(b, sizeof b, "%02d", value);
         out += b;
         printed = true;
     };
-    if (hours != 0) { field(hours, 1); out += ':'; }
-    if (minutes != 0 || printed) { field(minutes, 1); out += ':'; }
-    if (secs != 0 || hundredths != 0 || printed) field(secs, 2);
+    if (hours != 0) { field(hours); out += ':'; }
+    if (minutes != 0 || printed) { field(minutes); out += ':'; }
+    if (secs != 0 || hundredths != 0 || printed) field(secs);
     if (hours == 0 && (hundredths != 0 || printed)) { char b[8]; std::snprintf(b, sizeof b, ".%02d", hundredths); out += b; }
     return out;
 }
@@ -161,16 +162,25 @@ std::optional<AptValue> HudHomScoringScreen::native(std::string_view object, std
         for (const int v : data_.bonus_scores) out.push_back(AptValue::of(v));
         return array(std::move(out));
     }
-    if (method == "HOM_GetBonusData") {                                // 0x82660028: 5 floats, then 5 booleans (d+60.., never written)
+    if (method == "HOM_GetBonusData") {                                // 0x82660028: 5 floats, then 5 booleans (d+60..: whether the row shows anyway)
         std::vector<AptValue> out;
         for (const double v : data_.bonus_data) out.push_back(AptValue::of(v));
-        for (int i = 0; i < 5; ++i) out.push_back(AptValue::of(false));
+        for (int i = 0; i < 5; ++i) out.push_back(AptValue::of(i == 3 && data_.bail_time));
         return array(std::move(out));
     }
-    if (method == "HOM_GetBonusCollisionData")                         // 0x82660130: [cars d+68, DMOs d+76, d+84, pedestrians d+72, d+80]
-        return array({AptValue::of(0), AptValue::of(0), AptValue::of(false), AptValue::of(0), AptValue::of(0)});
-    if (method == "HOM_GetBonusCollisionScore")                        // 0x826601E8: cars, DMOs, pedestrians; [" "] for an empty list
-        return array({array({AptValue::of(" ")}), array({AptValue::of(" ")}), array({AptValue::of(" ")})});
+    if (method == "HOM_GetBonusCollisionData") {                       // 0x82660130: [cars d+68, DMOs d+76, d+84, pedestrians d+72, d+80 (always 0)]
+        const auto count = [](const std::vector<int>& hit) { return AptValue::of(static_cast<int>(hit.size())); };
+        return array({count(news_.cars), count(news_.props), AptValue::of(news_.tweak.has_value()), count(news_.people), AptValue::of(0)});
+    }
+    if (method == "HOM_GetBonusCollisionScore") {                      // 0x826601E8: cars, DMOs, the tweak's number, pedestrians, skaters; [" "] for an empty list
+        const auto points = [&](const std::vector<int>& hit) {
+            std::vector<AptValue> out;
+            for (const int v : hit) out.push_back(AptValue::of(v));
+            if (out.empty()) out.push_back(AptValue::of(" "));
+            return array(std::move(out));
+        };
+        return array({points(news_.cars), points(news_.props), AptValue::of(news_.tweak.value_or(0)), points(news_.people), points({})});
+    }
     return std::nullopt;
 }
 }

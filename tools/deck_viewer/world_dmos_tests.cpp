@@ -24,10 +24,11 @@ int main() {
         const world_dmos::Circle c{0.f, 90.f, 100.f, 0.f, 0.f};
         const std::array<float, 3> centre{0.f, 0.f, 0.f};
         const auto no_objects = [](std::size_t) { return std::array<float, 3>{}; };
-        { // nearest first, outer radius inclusive, model-less / deleted skipped
-            std::vector<world_dmos::Locator> l{at(50, 0, 1), at(10, 0, 2), at(90, 0, 3), at(91, 0, 4), at(5, 0, 5), at(20, 0, 6)};
+        { // nearest first, outer radius inclusive, model-less / deleted / switched off skipped
+            std::vector<world_dmos::Locator> l{at(50, 0, 1), at(10, 0, 2), at(90, 0, 3), at(91, 0, 4), at(5, 0, 5), at(20, 0, 6), at(30, 0, 7)};
             l[4].name.clear();    // no model in the game data
             l[5].deleted = true;  // flag 4
+            l[6].disabled = true; // a challenge's prop operation
             const auto e = world_dmos::evaluate(std::span<const world_dmos::Locator>(l), centre, c, false, 0, no_objects);
             expect(e.cull.empty(), "nothing live: nothing to cull");
             expect(e.spawn == std::vector<std::size_t>{1, 0, 2}, "spawn order: 10 m, 50 m, 90 m (91 m outside)");
@@ -65,21 +66,6 @@ int main() {
             expect(world_dmos::at_speed(r, 200.f).outer == 60.f, "low.speed >= high.speed: the low circle");
             const auto shifted = world_dmos::centre_of({1.f, 0.f, 0.f}, {0.f, 0.f, 3.f}, 20.f);
             expect(shifted[0] == 1.f && shifted[2] == 20.f, "centre moved 20 m along the velocity");
-        }
-        { // ==== contests ==== a challenge's Save clears its ground and gives it back; Reset puts a moved prop back
-            std::vector<world_dmos::Locator> l{at(1, 0, 1), at(2, 0, 2), at(50, 0, 3)};
-            l[0].live = l[2].live = true;
-            const auto inside = [](const std::array<float, 3>& p) { return p[0] < 10.f; };
-            auto moved = l[0].rows;
-            moved[3][0] = 5.f; // the skater pushed it
-            const auto rows = [&](const world_dmos::Locator& x) { return x.id == 1 ? moved : x.rows; };
-            expect(world_dmos::run_operation(l, 2, inside, rows) == std::vector<std::uint64_t>{1}, "the live prop in the volume goes, the one outside stays");
-            expect(world_dmos::evaluate(std::span<const world_dmos::Locator>(l), centre, c, false, 1, no_objects).spawn.empty(), "nothing comes back while the challenge runs");
-            world_dmos::run_operation(l, 1, inside, rows); // the next round
-            world_dmos::undo_operations(l);
-            expect(l[0].rows[3][0] == 5.f && world_dmos::evaluate(std::span<const world_dmos::Locator>(l), centre, c, false, 1, no_objects).spawn.size() == 2, "over: back where they were");
-            world_dmos::run_operation(l, 0, inside, rows);
-            expect(l[0].rows[3][0] == 1.f && !l[0].disabled, "Reset: back where the stream had it, and shown");
         }
         std::puts("world DMO census: ok");
         return 0;

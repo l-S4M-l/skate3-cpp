@@ -14,8 +14,9 @@ AptLocalization AptLocalization::parse(std::span<const std::uint8_t> category,st
     for(std::uint32_t i=0;i<count;i++){const auto o=records+std::size_t(i)*8;const auto key=le32(c,o),off=le32(c,o+4);if(off>=c.size()-strings)throw std::runtime_error("APT language: string offset out of bounds");const auto start=strings+off;auto end=start;while(end<c.size()&&c[end])++end;if(end==c.size())throw std::runtime_error("APT language: unterminated packed string");out.packed_.emplace(key,std::vector<std::uint8_t>(c.begin()+start,c.begin()+end+1));}
     const auto hc=le32(h,0);if(std::uint64_t(hc)*2>h.size()-4)throw std::runtime_error("APT language: invalid histogram");out.histogram_.reserve(hc);for(std::uint32_t i=0;i<hc;i++)out.histogram_.push_back(std::uint16_t(h[4+i*2])|(std::uint16_t(h[5+i*2])<<8));return out;
 }
-std::optional<std::u16string> AptLocalization::find(std::string_view key)const{
-    const auto it=packed_.find(hash(key));if(it==packed_.end())return fallback_?fallback_->find(key):std::nullopt;const auto& in=it->second;std::u16string out;std::size_t p=0;
+std::optional<std::u16string> AptLocalization::find(std::string_view key)const{return find(hash(key));}
+std::optional<std::u16string> AptLocalization::find(std::uint32_t key)const{
+    const auto it=packed_.find(key);if(it==packed_.end())return fallback_?fallback_->find(key):std::nullopt;const auto& in=it->second;std::u16string out;std::size_t p=0;
     for(std::size_t n=0;n<4096&&p<in.size();++n){const auto b=in[p++];if(!b)break;std::uint16_t value=b;if(b>=128){const auto index=std::size_t(b);if(index>=histogram_.size())return std::nullopt;value=histogram_[index];if(value<128){if(!value)value=b;else{if(p>=in.size())return std::nullopt;const auto second=in[p++];if(second<128)value=0;else{const auto wi=std::size_t(128)*value+second-128;if(wi>=histogram_.size())return std::nullopt;value=histogram_[wi];}}}}if(value)out.push_back(static_cast<char16_t>(value));else if(!out.empty())break;}
     return out;
 }

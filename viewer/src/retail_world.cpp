@@ -175,6 +175,19 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
       // scrollincandescent / transparentincandescent): emissive signs and lights, i_diffuse + m_params + g_envattributes[2] (map.frag layout 8)
       "baseincandescent_defaultPS","scrollincandescent_defaultPS","transparentincandescent_defaultPS"};
     std::map<std::string,std::optional<assets::AttribMaterial>> resolved;
+    // ==== big screens ==== (docs/rendering/WORLD_MATERIALS.md) RECOVERED: a material of the effect `videoscreen` (5DC93B4A) gets PostFX's
+    // main target as its texture whatever it names itself (827E596C; the names are placeholders, "JUMBO TRON TEMP"): the frame before,
+    // finished, without the lens look and the HUD. The renderer refills this texture (vk_renderer.cpp record_video_screen).
+    std::uint32_t screen=0;
+    for(auto& m:map.materials){
+        if(!m.retail||m.retail->shader!="incandescent.videoscreen")continue;
+        if(!screen){
+            assets::SkateTexture t;t.name="__video_screen";t.width=1152;t.height=640;t.rgba.resize(std::size_t(t.width)*t.height*4);
+            map.textures.push_back(std::move(t));screen=static_cast<std::uint32_t>(map.textures.size());
+        }
+        m.textures[0]=screen;
+        for(auto& b:m.retail->bindings)if(b.role=="diffuse")b.texture=screen;
+    }
     const auto bank_id=static_cast<std::uint32_t>(map.textures.size()+1);
     // 96 words: 0..63 as before, 64..95 the skate.Park programs' inputs (written for those materials only).
     constexpr std::uint32_t width=256,words_per_material=96;
@@ -397,7 +410,8 @@ RetailWorldLighting load_retail_world_materials(assets::SkateMap& map,const std:
             if(scroll_seen.insert({speed[0],speed[1]}).second)
                 std::cout<<"UV_SCROLL "<<r.shader<<" (effect scrollincandescent) uAnimationSpeed "<<speed[0]<<" vAnimationSpeed "<<speed[1]<<" [first material "<<m.name<<"]\n";
         }
-        const auto program=*material->effect+"_defaultPS";if(!supported.contains(program))continue;
+        // (videoscreen_defaultPS and its VS are baseincandescent's, instruction for instruction)
+        const auto program=(*material->effect=="videoscreen"?"baseincandescent":*material->effect)+"_defaultPS";if(!supported.contains(program))continue;
         const bool park=program.starts_with("environmentpark");
         // material_water default / flowing / alpha / flowingalpha (effects water, flowingwater, wateralpha, flowingwateralpha): the
         // alpha programs are the same ALU, textures and VS with a blended alpha out (max(r1.z, m_params[3].w)).

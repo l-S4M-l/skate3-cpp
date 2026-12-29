@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace skate3::assets {
@@ -64,6 +65,7 @@ struct EndChallengeTable {
     std::string title;   // Mission.GetTitle
     std::vector<std::string> columns;
     std::vector<Row> rows; // sorted by place
+    std::vector<EndMissionOption> options; // its own buttons (SetEndChallengeOption writes into the active block); none: the screen's
 };
 
 // The team result movie hudComponents/endchallenge_teams (screen 35; FrontEndState_EndChallengeOptions for a contest whose
@@ -75,13 +77,16 @@ struct EndChallengeTeams {
         std::string name;                          // '#'-literal team name (Teams.SetName; TU3 formats "#%s")
         int place = 1;                             // 1 the winner, 2 the loser, equal = draw (final: the Results_SetPlayerData place)
         std::string score, second;                 // '#'-literals; round results: round score, rounds won
-        std::vector<std::vector<std::string>> rows; // member rows: the cells of the type's columns ({rank, name, score} for 10 / 11, {name} for 13)
+        std::vector<std::vector<std::string>> rows; // member rows: rank among both teams, name, score, time (the movie shows as many as the type has columns, only the name for 13)
     };
-    bool final_results = false; // Results_SetIsFinalResults
+    bool final_results = true; // Results_SetIsFinalResults
     int type = 10;              // eResultsLBType of the active block: 10 TeamChallengeInt, 11 TeamChallengeFloat, 13 Name (final)
     int local_team = 0, local_row = 0;
     std::array<Team, 2> teams;  // 0 = red (the player's team), 1 = blue
 };
+// The fe record a result page opens with (825F1F88, the end of OnEnter 825F0CE8): a round's standings, the winning team, won or lost;
+// nothing for one player alone.
+std::string_view end_page_sound(bool won, const std::vector<EndChallengeTable>& tables, const std::optional<EndChallengeTeams>& teams);
 
 class EndChallengeScreen final : public RetailScreen {
 public:
@@ -89,31 +94,33 @@ public:
     explicit EndChallengeScreen(std::shared_ptr<const AptMovieContext>, std::string name = "EndChallengeSmall");
     // The tables of the standings screen: the first is shown; the options Next (13) / Previous (14) switch (TU3: the round's
     // results first, Next = the final standings) and the movie refills (SetState 6).
-    void set_tables(std::vector<EndChallengeTable> tables) { tables_ = std::move(tables); table_ = 0; }
+    void set_tables(std::vector<EndChallengeTable> tables) { tables_ = std::move(tables); table_ = 0; final_seen_ = final_shown_ = false; }
+    // Next has turned to the final standings for the first time (once: the announcers have a word about them, 8248C988).
+    bool take_final_shown() { return std::exchange(final_shown_, false); }
     // The 1-Up / S.K.A.T.E. result movie challenge/throwdownresults (screen 24): Mission.GetEndMissionThrowDownType 1 / 2;
     // its rows are the tables' rows, the score column being the number of letters.
     void set_throwdown(int type) { throwdown_ = type; }
     // The team result movie hudComponents/endchallenge_teams (screen 35), name "EndChallengeTeams".
     void set_team_results(EndChallengeTeams teams) { teams_ = std::move(teams); has_teams_ = true; }
+    int units = 1; // of a table's distances: 0 metres, else feet
     // The image a team's logo loads (Game.ImageRenderer_LoadTeamLogo(team, slot) -> ImageRenderer_Load(image, slot)): the
     // host's image name for that team ("teamlogo:<asset>"), "" for none.
     // `name`: that team's name as the screen shows it ('#'-literal).
     std::function<std::string(int team, const std::string& name)> team_logo;
     // The photo picker challenge/photoselect (screen 89 "PhotoSelect", opened by FrontEnd.OpenPhotoSelection(n)): n photos,
-    // `selectable` = n >= 2 (HUDComponents.PhotoSelect_IsSelectionAvail; false = the movie shows only "Continue"), `layout`
-    // = Mission.GetChallengePhotoLayout (0 Widescreen, 1 WidescreenSinglePage, 2 WidescreenTwoPage, 3 Standard,
-    // 4 StandardSinglePage, 5 StandardTwoPage). Call before open(); the screen is then in picker mode: tab_next / tab_previous
-    // (the RT / LT glyphs of the prev / next arrows) step the photo, select (A) confirms it, back (B) takes option slot 1.
-    void set_photo_selection(int count, bool selectable, int layout = 0);
-    // The photo the picker shows (0-based; stepping is clamped to 0..count-1) and whether the player confirmed it (select).
+    // `selectable` = n >= 2 (HUDComponents.PhotoSelect_IsSelectionAvail; false = the movie shows only "Continue"), `page` = the
+    // magazine page the photo is for (set_magazine's state; -1 none): a single page has what it cuts off darkened, two pages
+    // their fold marked. Call before open(); the screen is then in picker mode: tab_next / tab_previous
+    // (the RT / LT glyphs of the prev / next arrows) step the photo, select (A) confirms it.
+    void set_photo_selection(int count, bool selectable, int page = -1);
+    // The photo the picker shows (0-based; stepping wraps).
     int photo_index() const { return photo_index_; }
-    bool photo_confirmed() const { return photo_confirmed_; }
     // The magazine page screens/mags_promo/mags_promo (screen 115, name "MagazinePromo"; TU3 FrontEndState_MagazinePromo,
     // FE state 69, pushed by the photo picker's confirm 82617FE8 for a cover challenge). `state` = the movie's SetState:
     // 0 FullPage, 1 Thrasher, 2 SBM, 3 / 4 two page standard / widescreen, 5 / 6 billboard standard / widescreen. `asset` =
     // what MagazinePromo.GetPhotoMemcardAsset answers: the host's FE image name of the photo taken (the page clip loads it
     // with LoadAsset(asset, 1) -> Game.ImageRenderer_LoadAsset). A takes option slot 0, B slot 1 (the movie's button help:
-    // A Continue, B Retry); Y ("Edit") is not handled (HOST). Call before open().
+    // A Continue, B Retry, Y Edit: the host goes back to the picker). Call before open().
     void set_magazine(int state, std::string asset);
     bool magazine() const { return magazine_; }
     // The key just handled was one of the effect adjustments (the movie draws no feedback for them: the host moves the
@@ -129,18 +136,20 @@ protected:
     bool on_input(FeInput) override;
     std::optional<AptValue> native(std::string_view object, std::string_view method, std::span<const AptValue> args) override;
 private:
+    const std::vector<EndMissionOption>& buttons() const { return table_ < tables_.size() && !tables_[table_].options.empty() ? tables_[table_].options : slots_; }
     std::vector<EndMissionOption> slots_;
     bool won_ = true, killed_it_ = false;
     std::optional<EndMissionOption> choice_;
     std::vector<EndChallengeTable> tables_;
     std::size_t table_ = 0;
+    bool final_seen_ = false, final_shown_ = false;
     int throwdown_ = 0;
     EndChallengeTeams teams_;
     bool has_teams_ = false;
     bool magazine_ = false;
     int magazine_state_ = 0;
     std::string magazine_asset_;
-    bool photo_ = false, photo_selectable_ = false, photo_confirmed_ = false;
+    bool photo_ = false, photo_selectable_ = false;
     int photo_count_ = 0, photo_layout_ = 0, photo_index_ = 0;
     void on_open() override;
 };

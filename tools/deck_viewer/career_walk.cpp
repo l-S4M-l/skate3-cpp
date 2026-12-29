@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Plays the whole career without the game (research/CAREER_STORY.md 50): one RetailCareer, one profile in a temporary folder, the
+// Plays the whole career without the game (research/CAREER_STORY.md 60): one RetailCareer, one profile in a temporary folder, the
 // deck viewer's MissionHost for every sign-up. Nothing is forced: a challenge is only started when the career offers it (the
 // auto sign-up first, then the next offered one), won through MissionHost::graph_completed, and the save is written and read
 // back with the game's own code (career_profile.hpp). No game file, install or profile is touched.
@@ -97,16 +97,20 @@ struct Session {
             career->popup_closed(popup->yes_no, yes);
         }
     }
-    // The end screen's Continue: the presentations in their order, then the reward pages.
+    // The end screen's Continue: what the graphs executed, the reward pages, then what the graphs deferred.
     void present() {
-        for (int i = 0; i < 100 && career->events_pending(); ++i) {
-            while (const auto name = career->take_event_movie()) shown.push_back(*name);
-            if (const auto at = career->take_event_teleport()) shown.push_back("teleport " + at->locator + " in " + at->world);
-            career->release_events();
-        }
+        const auto scenes = [&] {
+            for (;;) {
+                if (const auto name = career->take_event_movie()) shown.push_back(*name);
+                else if (const auto at = career->take_event_teleport()) shown.push_back("teleport " + at->locator + " in " + at->world);
+                else break;
+            }
+        };
+        scenes();
         for (const auto& reward : career->shown_rewards()) shown.push_back("page " + reward.record);
         if (career->pending_teammates()) shown.push_back("page teammate " + std::to_string(career->team_size()));
         career->shown_rewards_done();
+        scenes();
     }
 
     bool playable(const missions::Mission& m) const { return !m.lot_parent_key && MissionHost::graph_startable(m); }

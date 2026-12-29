@@ -204,7 +204,7 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   streams, so facial expression and procedural hand pose are not parity.
 - **RECOVERED:** Reda's 101 joints include 24 direct OnBoard bindings, 34 finger joints, 12 twist/shoulder/upper-leg
   helper joints and 31 facial joints. The AI palette path previously omitted `helpers::update` TU3 `0x82474A80`, leaving
-  the helper joints at the actor base and distorting body/limb motion. The leader now receives the same Retail
+  the helper joints at the actor base and distorting body/limb motion. The leader (since 2026-12-27 every AI skater, with the fingers) now receives the same Retail
   `SkaterPresentationDB` bind, `animation/twistbones` ratios and helper update used by the player; the helper roots are
   composed under their authored OnBoard parents and their own RX2 inverse binds. Reda binding diagnostics show 20/20
   helper slot names resolve in the Reda model. Local player's 35-joint bundle has no S3SKTR06 inverse binds, so the
@@ -339,9 +339,8 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   `Done Proper!` result panel with Continue/Retry.
 - RECOVERED: `FTLMaxFollowDistance` is 100.0 in the user's `db.big` `challenge_local_data` record for
   `ftl_univ_02` (collection key `0x4A015D96CB5A928D`, field `0xDB80C761B8EBE94D`). INFERRED: the retail display
-  conversion is 3.0 HUD feet per game metre, based on that value and the reference's `300.0 ft`. The signup objective
-  and new `hudobjective2` adapter now use that runtime retail value to format `{0:distance.1}`; if the record cannot be
-  read, the raw placeholder remains rather than inventing a value.
+  conversion is 3.0 HUD feet per game metre, based on that value and the reference's `300.0 ft`. The goal's own
+  text argument (100, CAREER_STORY.md section 57) fills `{0:distance.1}`.
 - RECOVERED: the PCU Tour mission bundle's start transform is the retail locator
   `ftl_univ_02_challengelocator_01` at `(294.641, 74.117, -432.601)`. On accept, the HOST resets the player at that
   position with a 1 m deck lift. The earlier screenshot of a center-screen mission-description banner did not match
@@ -580,8 +579,8 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   slots Continue_Retry, Retry_Quit, ChangeDifficulty -> A Retry, B Quit, X Change Difficulty when lost).
 - RECOVERED timer HUD: movie `hud2/hudtimer` (states 1 show, 2 hide, 3 UpdateTimerHUD from `HUDComponents.Timer_GetData`
   [text, red flag], 4 flash/big, 5 normal); `TimerHUD::UpdateTime` 82663940: red and state 4 below 10.0 s (0x821963E4),
-  state 5 back above. INFERRED: text "M:SS.hh" (GetTimeFromFloat 82663BC0 splits h/m/s/fraction; formatter template at
-  0x82FDE25E).
+  state 5 back above. The text: CAREER_STORY.md section 54, "Times and
+  distances as text".
 - Port: `MissionHost::leader_arrived` / `follow_remaining` / failure edge (`viewer/examples/mission_host.hpp`),
   `assets/src/hud_timer.cpp` (HudTimerScreen), PauseMenuHost `hud_timer_screen`, main.cpp presentation (failed central
   message in red with the fail hook, then the lost end screen; Retry restarts the failed mission). PROVISIONAL: the leader
@@ -630,8 +629,8 @@ All seven effective local-data chains have `OutOfBoundsTime=5`, `AllowObjectiveF
   card. Two fixes: the movie's root frame action hides the root (ScreenManager owns visibility, screenmanager.apt 0x678),
   so the host keeps it visible while shown; and RECOVERED from TimerHUD::UpdateTime (82663A2C..82663A7C: the rounded
   old / new times are compared with vcmpeqfp) state 4 (flash + big) is sent on every whole-second change below 10 s - the
-  movie's flash is a 60-frame fade that stops at alpha 0, so the digits pulse once per second. The per-second tick sound
-  (event 0xA2855FF0ABBBE111, 82663AA8) is not ported.
+  movie's flash is a 60-frame fade that stops at alpha 0, so the digits pulse once per second, each with its tick (fe
+  `timer_end`, 82663AB0).
 - Reda start (RECOVERED locators, checked): PCU Tour's challenge-local EB0009 has a player spawn matrix in slot 0
   `(312.697113,74.117058,-441.032776)` and Reda's in slot 1 `(310.058167,74.117058,-439.290405)`, 2.891 m / 9.487 ft
   apart. Both locators are retained in S3MIS015 and read by the viewer. The first route node is separate; the living-world
@@ -708,6 +707,6 @@ first test run had already completed PCU Tour in the real `private/` career save
     `objectives_shared` scripts did not show a distance-failure callback. A later user correction reported that retail
     does fail a follower out of range, and the host guard was restored with a 1 s hold. Current source behavior and its
     evidence limit are recorded in “Current host guard” above; the retail loss rule itself remains unverified.
-  - The distance meter text refreshes at most every 0.5 s (PROVISIONAL).
+  - The distance meter text refreshes on every fifth 60 Hz update (826648D0, RECOVERED 2026-12-26).
   - The leader's air board follows the recorded line board quaternion, and the pop `_A` clip is time-fitted to the
     line's air. This fixes the "dark catch" look on kickflips: `work/ftl-claude-verify-20261103/fix4/sheet.png`.

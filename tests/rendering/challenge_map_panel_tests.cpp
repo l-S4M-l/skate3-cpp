@@ -44,11 +44,12 @@ int main() { try {
                                                             {"fe:dist_industrial_tankership", u"ID_MAP_LOCATION_DESC_INDUSTRIAL_TANKER"},
                                                             {"fe:dist_downtown_cubetower", u"ID_MAP_LOCATION_DESC_DT_KUBETOWER"}};
     for (const auto& [id, description] : rows) {
-        assets::ChallengeMapModel::Item row; row.mission_id = id; row.text = u"Location"; row.description = description; row.map_icon = "teleport";
+        assets::ChallengeMapModel::Item row; row.mission_id = id; row.text = u"Location"; row.description = description; row.map_icon = "mini_teleport";
         district.children.push_back(row);
     }
     model.super_categories = {u"ID_MAP_FILTER_LOCATION"}; model.listings.assign(1, {}); model.listings[0].items = {district};
     model.items = model.listings[0].items; model.selected = 0;
+    model.map_textures = {"map_portcarverton", "map_skateschool", "map_skatepark_basic", "map_monsterpark"};
     host->prepare_map_images();
     map->open();
     const auto tick = [&] { for (int i = 0; i < 90; ++i) map->update(1. / 60.); };
@@ -112,6 +113,37 @@ int main() { try {
         const auto quads = (with_text.size() - without_text.size()) / 6;
         check(with_text.size() > without_text.size() && quads >= glyphs, "description draws " + std::to_string(quads) + " glyph quads for " + std::to_string(glyphs) + " glyphs");
     }
+    // Challenges: the highlighted row's world picks the picture (82649FF8) and its group the icons on it (82649CD8): none on a skate park's, none
+    // of the city's on a DLC world's, only its own on the details page.
+    struct Row { const char *group, *picture; bool park; const char* world; std::size_t icons; };
+    const Row challenges[] = {{"a", "", false, "", 3}, {"a", "", false, "", 3}, {"b", "", false, "", 1}, {"a", "map_skateschool", false, "", 3}, {"a", "map_skatepark_basic", true, "", 0},
+                              {"a", "map_monsterpark", false, "pack", 1}};
+    assets::ChallengeMapModel::Item photos; photos.text = u"ID_MAP_FILTER_CHALLENGE_PHOTO";
+    for (const auto& c : challenges) {
+        assets::ChallengeMapModel::Item row; row.mission_id = "challenge"; row.text = u"Challenge"; row.map_icon = "mini_spotphoto";
+        row.map_group = c.group; row.map_texture = c.picture; row.map_park = c.park; row.map_world = c.world;
+        if (!c.park) row.map_offset = std::array<float, 2>{10.f, 20.f};
+        photos.children.push_back(row);
+    }
+    while (model.sub_listing) { map->input(assets::FeInput::back); tick(); }
+    model.items = {photos}; model.selected = 0;
+    map->input(assets::FeInput::select); tick();
+    const auto shown = [&](const char* clip) { const auto* c = map->player()->root().find(clip); return c && c->visible(); };
+    for (std::size_t r = 0; r < std::size(challenges); ++r) {
+        const auto& c = challenges[r]; const std::string name = "challenge row " + std::to_string(r), picture = "fe\\source\\images\\map\\" + std::string(c.picture);
+        const auto events_before = map->events().size();
+        if (r) { map->input(assets::FeInput::down); tick(); }
+        check(model.selected == static_cast<int>(r) && model.map_texture == c.picture, name + " not highlighted with its world's picture");
+        // mMapImage: the movie leaves it on show, empty, until the first picture of a world is loaded.
+        check(shown("mDefaultMapImage") == (!*c.picture || c.park) && shown("mMapImage") == !c.park && shown("mSkatepark") == c.park, name + ": wrong picture on show");
+        const bool loaded = std::any_of(map->events().begin() + static_cast<std::ptrdiff_t>(events_before), map->events().end(), [&](const std::string& e) { return e.starts_with("Game.ImageRenderer_Load ") && e.ends_with(" " + picture); });
+        check(loaded == (*c.picture != 0) && std::find(map->events().begin(), map->events().end(), "image not available: " + picture) == map->events().end(), name + ": picture not read from the retail archives");
+        const auto icons = map->map_icons(0.f, 0.f);
+        check(icons.size() == c.icons && std::all_of(icons.begin(), icons.end(), [](const auto& icon) { return icon.texture != nullptr; }), name + " shows " + std::to_string(icons.size()) + " icons");
+    }
+    for (int k = 0; k < 5; ++k) { map->input(assets::FeInput::up); tick(); }
+    map->input(assets::FeInput::select); tick();
+    check(map->showing_details() && model.map_texture.empty() && shown("mDefaultMapImage") && !shown("mMapImage") && map->map_icons(0.f, 0.f).size() == 1, "the details page shows its own icon only, on the city's picture again");
     std::cout << "PASS: location photos from fedynamic.big; description under the photo with every line; maxscroll = lines; helper only on category rows\n";
     return 0;
 } catch (const std::exception& e) { std::cerr << "FAIL: " << e.what() << '\n'; return 1; } }

@@ -97,8 +97,9 @@ missions::GraphDef load_graph(const assets::ChallengeDb& db, const Ref& graph, s
     Ref states_owner;
     const auto* states = db.field(graph, kFieldGraphStates, &states_owner);
     if (!states) return out;
-    const bool progression = graph.collection->class_key == assets::attrib_hash64("progression_stategraph");
-    for (const auto& state_ref : follow_list(db, states_owner, *states, "progression_state")) {
+    const bool world_script = graph.collection->class_key == assets::attrib_hash64("worldscripting_stategraph");
+    const bool progression = world_script || graph.collection->class_key == assets::attrib_hash64("progression_stategraph");
+    for (const auto& state_ref : follow_list(db, states_owner, *states, world_script ? "worldscripting_state" : "progression_state")) {
         if (!state_ref) {
             note(out.name + ": a state reference does not resolve");
             continue;
@@ -108,7 +109,7 @@ missions::GraphDef load_graph(const assets::ChallengeDb& db, const Ref& graph, s
         state.name = text_of(db, state_ref, "Name");
         Ref handlers_owner;
         if (const auto* handlers = db.field(state_ref, progression ? kFieldProgressionStateHandlers : kFieldStateHandlers, &handlers_owner)) {
-            for (const auto& handler_ref : follow_list(db, handlers_owner, *handlers, "progression_handler")) {
+            for (const auto& handler_ref : follow_list(db, handlers_owner, *handlers, world_script ? "worldscripting_handler" : "progression_handler")) {
                 if (!handler_ref) {
                     note(out.name + "/" + state.name + ": a handler reference does not resolve");
                     continue;

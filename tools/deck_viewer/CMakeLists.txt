@@ -53,13 +53,18 @@ target_link_libraries(skate3_retail_tu3 PRIVATE skate3_assets skate3_xex)
 
 add_executable(skate3_retail_stats_tests retail_stats_tests.cpp)
 target_link_libraries(skate3_retail_stats_tests PRIVATE skate3_assets skate3_core)
-foreach(_stats_consumer IN ITEMS skate3_deck_viewer skate3_retail_stats_tests)
+add_executable(skate3_music_system_tests music_system_tests.cpp)
+target_link_libraries(skate3_music_system_tests PRIVATE skate3_assets winmm)
+target_compile_definitions(skate3_music_system_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+foreach(_stats_consumer IN ITEMS skate3_deck_viewer skate3_retail_stats_tests skate3_music_system_tests)
   target_link_libraries(${_stats_consumer} PRIVATE skate3_retail_tu3)
 endforeach()
 if(SKATE3_HAVE_GAME_FILES)
   # The game's own path: stats definitions, crossbar and frontend files from the TU3 image it maps from your files.
   add_test(NAME retail_stats_tu3 COMMAND skate3_retail_stats_tests "${SKATE3_RETAIL_DATA_DIR}/big" "${SKATE3_RETAIL_XEX}"
            "${SKATE3_RETAIL_XEXP}")
+  # ==== career story ==== which song plays around a challenge, on the silent output
+  add_test(NAME challenge_music COMMAND skate3_music_system_tests "${SKATE3_RETAIL_DATA_DIR}" "${SKATE3_RETAIL_XEX}" "${SKATE3_RETAIL_XEXP}")
 endif()
 add_executable(skate3_grain_player_tests grain_player_tests.cpp)
 add_test(NAME grain_player_runtime COMMAND skate3_grain_player_tests)
@@ -72,6 +77,11 @@ target_link_libraries(skate3_collision_audio_probe PRIVATE skate3_assets winmm)
 add_executable(skate3_spch_check spch_check.cpp)
 target_link_libraries(skate3_spch_check PRIVATE skate3_assets winmm)
 target_compile_definitions(skate3_spch_check PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+# ==== career story ==== what the camera man, Reda and a contest's announcers say by themselves (challenge_reactions.hpp), and when a voice line may be said
+add_executable(skate3_challenge_reactions_tests challenge_reactions_tests.cpp)
+target_link_libraries(skate3_challenge_reactions_tests PRIVATE skate3_assets winmm)
+target_compile_definitions(skate3_challenge_reactions_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+add_test(NAME challenge_reaction_rules COMMAND skate3_challenge_reactions_tests)
 # Read-only check of the magazine / billboard cover data and composite (magazine_cover.hpp) against the game's archives.
 add_executable(skate3_magazine_check magazine_check.cpp)
 target_link_libraries(skate3_magazine_check PRIVATE skate3_assets)
@@ -80,6 +90,13 @@ add_executable(skate3_magazine_cover_tests magazine_cover_tests.cpp)
 target_link_libraries(skate3_magazine_cover_tests PRIVATE skate3_assets)
 target_compile_definitions(skate3_magazine_cover_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 add_test(NAME magazine_cover COMMAND skate3_magazine_cover_tests)
+# ==== career story ==== the player's team in the world: a district's surfaces and their pictures, on the game's data
+add_executable(skate3_team_brand_tests team_brand_tests.cpp)
+target_link_libraries(skate3_team_brand_tests PRIVATE skate3_assets)
+target_compile_definitions(skate3_team_brand_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(SKATE3_GAME_DATA_DIR)
+  add_test(NAME team_brand COMMAND skate3_team_brand_tests "${SKATE3_GAME_DATA_DIR}")
+endif()
 # The kinematic skater's feet-on-board step (npc_feet.hpp).
 add_executable(skate3_npc_feet_tests npc_feet_tests.cpp)
 target_link_libraries(skate3_npc_feet_tests PRIVATE skate3_anim_host)
@@ -178,12 +195,21 @@ add_test(NAME npc_intents_retail_rules COMMAND skate3_npc_intents_tests)
 add_executable(skate3_challenge_route_tests challenge_route_tests.cpp)
 target_link_libraries(skate3_challenge_route_tests PRIVATE skate3_assets skate3_anim_host skate3_core)
 add_test(NAME challenge_route_chains COMMAND skate3_challenge_route_tests "${SKATE3_GAME_DATA_DIR}/big")
+add_executable(skate3_challenge_rider_tests challenge_rider_tests.cpp)
+target_link_libraries(skate3_challenge_rider_tests PRIVATE skate3_assets skate3_anim_host skate3_core)
+add_test(NAME challenge_rider_rules COMMAND skate3_challenge_rider_tests "${SKATE3_P_camera_s3cam}")
 add_executable(skate3_npc_graph_smoke npc_graph_smoke.cpp)
 target_link_libraries(skate3_npc_graph_smoke PRIVATE skate3_anim_host)
 add_test(NAME npc_graph_smoke COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
 # The AI nose manual: Manual + BoardAdjust held in the air land straight in B_NOSE_MANUAL (no HoldPattern: the retail AI sends it only for variants).
 add_test(NAME npc_graph_smoke_manual COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
 set_tests_properties(npc_graph_smoke_manual PROPERTIES ENVIRONMENT "SMOKE_MANUAL=nose;SMOKE_NOHOLD=1" PASS_REGULAR_EXPRESSION "manual hold[\r\n]+  tick    0  RollingForwards +B_NOSE_MANUAL|npc graph smoke skipped")
+# A pinned skater brakes with its foot, then stands with one foot down, and pushes off from there.
+add_test(NAME npc_graph_smoke_pinned COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
+set_tests_properties(npc_graph_smoke_pinned PROPERTIES ENVIRONMENT "SMOKE_PIN=1" PASS_REGULAR_EXPRESSION "B_BRAKE_CYC[\r\n]+-- pinned[\r\n]+.*ForceBrake +R_STAND_IDLE2_N_0_CYC[\r\n]+-- push[\r\n]+.*B_PUSH_INTO|npc graph smoke skipped")
+# Recorded tricks by the buttons of their scoring_trick records: a hand on the board while rolling, a kickflip held on to a triple one, a grab in the air.
+add_test(NAME npc_graph_smoke_buttons COMMAND skate3_npc_graph_smoke "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}")
+set_tests_properties(npc_graph_smoke_buttons PROPERTIES ENVIRONMENT "SMOKE_BUTTONS=1" PASS_REGULAR_EXPRESSION "-- gnd_bsgrab[\r\n]+[^-]*BLEND_FSGRAB_INTO.*-- air[\r\n]+[^-]*B_KICKFLIP_CYC2[^-]*B_KICKFLIP_OUT3.*-- bsgrab[\r\n]+[^-]*GR_GRAB_N_FS_0_INTO.*-- land[\r\n]+[^-]*BLEND_LAND|npc graph smoke skipped")
 add_executable(skate3_npc_line_replay npc_line_replay.cpp)
 add_executable(skate3_mission_dmo_check mission_dmo_check.cpp)
 target_link_libraries(skate3_mission_dmo_check PRIVATE skate3_assets)
@@ -333,7 +359,7 @@ add_test(NAME foot_ik_vs_rust COMMAND skate3_foot_ik_tests --vs-rust "${_foot_ik
 # ==== living world ==== the navmesh's tile-border bridges (a mesh built by the test) and the pedestrian locomotion
 # (living_world_locomotion.hpp) on the retail pedestrian bank and db.big's livingworld_entity_animation.
 add_executable(skate3_living_world_tests living_world_tests.cpp)
-target_link_libraries(skate3_living_world_tests PRIVATE skate3_debug_viewer skate3_core skate3_anim_host skate3_assets)
+target_link_libraries(skate3_living_world_tests PRIVATE skate3_debug_viewer skate3_core skate3_anim_host skate3_assets skate3_missions)
 target_compile_definitions(skate3_living_world_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 add_test(NAME living_world_navmesh COMMAND skate3_living_world_tests)
 # ==== retail direct ==== the living world's district files built from the game data, compared with a converted reference folder
@@ -417,7 +443,15 @@ if(TARGET skate3_missions)
   if(MSVC)
     target_compile_options(skate3_challenge_bridge_check PRIVATE /bigobj)
   endif()
-  # The whole career played without the game, saved and loaded on the way, and what every challenge pays (research/CAREER_STORY.md 49)
+  # ==== career story ==== the career host on the retail progression graphs (viewer/examples/retail_career.hpp)
+  add_executable(skate3_retail_career_tests retail_career_tests.cpp)
+  target_link_libraries(skate3_retail_career_tests PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
+  target_include_directories(skate3_retail_career_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../viewer/examples)
+  target_compile_definitions(skate3_retail_career_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  if(MSVC)
+    target_compile_options(skate3_retail_career_tests PRIVATE /bigobj)
+  endif()
+  # The whole career played without the game, saved and loaded on the way, and what every challenge pays (research/CAREER_STORY.md 60)
   add_executable(skate3_career_walk career_walk.cpp)
   target_link_libraries(skate3_career_walk PRIVATE skate3_challenge skate3_missions skate3_assets skate3_debug_viewer Xinput9_1_0)
   target_compile_definitions(skate3_career_walk PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -425,12 +459,38 @@ if(TARGET skate3_missions)
     target_compile_options(skate3_career_walk PRIVATE /bigobj)
   endif()
   if(SKATE3_GAME_DATA_DIR AND EXISTS "${SKATE3_GAME_DATA_DIR}/big/db.big")
+    add_test(NAME retail_career_tests COMMAND skate3_retail_career_tests "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_db_retail COMMAND skate3_challenge_db_check "${SKATE3_GAME_DATA_DIR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ==== career story ==== each line the voices of a challenge ask for has a sentence in the game's own speech banks
+    add_test(NAME challenge_voice_lines COMMAND skate3_spch_check "${SKATE3_GAME_DATA_DIR}" --reactions)
     # ==== career story ==== the first challenges of the career through the game-side flow (MissionHost + ChallengeBridge on the retail
     # state graph, objectives forced, the end dialog answered with Continue): each must end Owned
     add_test(NAME challenge_bridge_ftl_univ_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ftl_univ_02 --leader-arrive 400 --force 500 --choice 900:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_photo_univ_08 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" photo_univ_08 --force 400 --frames 1600 --choice 1300:continue --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     add_test(NAME challenge_bridge_film_univ_05 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" film_univ_05 --force 400 --force 430 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ... and one of each kind left once on the way: quit and signed up for again, restarted, bailed out of, tried again at the end
+    foreach(path again restart bail retry)
+      add_test(NAME challenge_path_${path} COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --all --no-dlc --path ${path}
+               --only ftl_univ_02,photo_univ_08,film_univ_05,tut_sksc_02,hom_univ_03_sp,ots_univ_01,otl_univ_01,photo_anyw_11,street_univ_01,race_univ_01,1up_sksc_01 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    endforeach()
+    # ... Commuter Calamity with one of its world script's ten people knocked down: Owned (two of them would be Killed It)
+    add_test(NAME challenge_bridge_hom_indu_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_indu_02 --knock 520:1 --choice 1200:continue --frames 1500 --expect owned WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ... a Hall of Meat of the story, whose bails show their score in place of the trick names
+    add_test(NAME challenge_bridge_hom_univ_01 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" hom_univ_01_sp --frames 900 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_hom_univ_01 PROPERTIES PASS_REGULAR_EXPRESSION "a bail shows its score.*the trick names are hidden")
+    # ... an Own the Spot's two score boxes: the score to reach over the best one so far
+    add_test(NAME challenge_bridge_ots_univ_01 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" ots_univ_01 --trace --frames 60 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_ots_univ_01 PROPERTIES PASS_REGULAR_EXPRESSION "score rows: \\[ID_COMMON_TARGET\\] \\[0 / 700\\] \\[ID_DPO_PERSONALBEST\\] \\[0 / 0\\]")
+    # ... a race's standings: the player at the first gate, somebody at the second one 38.29 m on, at nine metres a second
+    add_test(NAME challenge_bridge_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --trace --frames 240 --goto 200:racegate_01 --rider 200:1:racegate_02 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_bridge_race_dwtn_02 PROPERTIES PASS_REGULAR_EXPRESSION ": #--\\] \\[Player: #\\+04\\.25\\]")
+    # ... its five opponents ride their recorded lines to the finish: nobody stops, jumps or rides inside another
+    add_test(NAME challenge_ride_race_dwtn_02 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --ride 1 --ground none --frames 6000 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    # ... and a 1-Up's pro scores what it lands on its own lines
+    add_test(NAME challenge_ride_1up_dwtn_01 COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" 1up_dwtn_01 --contest 0 --ground none --trace --frames 3000 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    set_tests_properties(challenge_ride_1up_dwtn_01 PROPERTIES PASS_REGULAR_EXPRESSION "contest skater 1 lands a sequence")
+    # ... and a challenge's world script: what it spawns, and what it leaves for the goals
+    add_test(NAME challenge_world_scripts COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" --props --no-dlc WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     # races, nothing forced (research/RACES.md): first in time, first but late, second, out of time; then a team race that the
     # player's team wins 8 to 7 with the player second, and loses 6 to 9 with the player third
     add_test(NAME challenge_bridge_race_killed COMMAND skate3_challenge_bridge_check "${SKATE3_GAME_DATA_DIR}" race_dwtn_02 --goto 900:racegate_FINISH --choice 1500:continue --expect killed WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
@@ -470,16 +530,6 @@ if(TARGET skate3_missions)
       add_test(NAME career_walk_${_walk_name} COMMAND skate3_career_walk "${SKATE3_GAME_DATA_DIR}" ${_walk} WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endforeach()
   endif()
-  add_executable(skate3_race_progress_tests race_progress_tests.cpp) # the race standings (viewer/examples/race_progress.hpp)
-  target_link_libraries(skate3_race_progress_tests PRIVATE skate3_missions)
-  if(MSVC)
-    target_compile_options(skate3_race_progress_tests PRIVATE /W4 /WX /permissive-)
-  endif()
-  add_test(NAME race_progress_tests COMMAND skate3_race_progress_tests)
-# race_routes.hpp on the retail data: every opponent of every race reaches the finish in time
-add_executable(skate3_race_routes_tests race_routes_tests.cpp)
-target_link_libraries(skate3_race_routes_tests PRIVATE skate3_challenge skate3_assets skate3_anim_host skate3_core)
-add_test(NAME race_routes_finish COMMAND skate3_race_routes_tests "${SKATE3_GAME_DATA_DIR}")
   # ==== saves ==== the port's career <-> SKATER.P (viewer/examples/career_save.hpp)
   add_executable(skate3_career_save_tests career_save_tests.cpp)
   target_link_libraries(skate3_career_save_tests PRIVATE skate3_missions skate3_assets)
@@ -524,6 +574,10 @@ target_link_libraries(skate3_wipeout_tests PRIVATE skate3_anim_host skate3_core 
 add_test(NAME wipeout_rust_tests COMMAND skate3_wipeout_tests)
 if(EXISTS "${_air_reckoning_db}" AND SKATE3_HAS_P_skater_drives_s3skel)
   add_test(NAME wipeout_stock_settings COMMAND skate3_wipeout_tests --stock "${_air_reckoning_db}" "${SKATE3_P_skater_drives_s3skel}")
+  if(SKATE3_HAS_STOCK AND SKATE3_HAS_P_board_v4_s3deck AND SKATE3_HAS_P_skater_rig_s3rig AND SKATE3_HAS_P_skater_parents_s3parents)
+    add_test(NAME wipeout_opponent_tumbles COMMAND skate3_wipeout_tests --tumble "${_air_reckoning_db}" "${SKATE3_STOCK_ASSET_ROOT}/private/stock/data/anim/OnBoard.abin"
+             "${SKATE3_P_board_v4_s3deck}" "${SKATE3_P_skater_drives_s3skel}" "${SKATE3_P_skater_rig_s3rig}" "${SKATE3_P_skater_parents_s3parents}")
+  endif()
 endif()
 get_filename_component(_wipeout_trace "${CMAKE_CURRENT_SOURCE_DIR}/../../research/private/wipeout-ref-stage/trace.txt" ABSOLUTE)
 add_test(NAME wipeout_vs_rust COMMAND skate3_wipeout_tests --vs-rust "${_wipeout_trace}" "${_air_reckoning_db}"
@@ -696,6 +750,9 @@ add_executable(skate3_score_feed_tests score_feed_tests.cpp)
 target_link_libraries(skate3_score_feed_tests PRIVATE skate3_core skate3_assets skate3_anim_host)
 if(EXISTS "${SKATE3_SCORING_DB}" AND (_scoring_image_built OR EXISTS "${SKATE3_SCORING_TU3_IMAGE}"))
   add_test(NAME score_feed_goofy_dark_catch COMMAND skate3_score_feed_tests "${SKATE3_SCORING_DB}" "${SKATE3_SCORING_TU3_IMAGE}")
+  # Opponents' hand plants: the twelve recorded ones of a vert contest, each change of pose scored by the graph under its recorded name (but two of a tenth of a second).
+  add_test(NAME npc_line_replay_plants COMMAND skate3_npc_line_replay "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}" "${SKATE3_SCORING_TU3_IMAGE}" regular vert_univ_03)
+  set_tests_properties(npc_line_replay_plants PROPERTIES ENVIRONMENT "REPLAY_ALL=1" PASS_REGULAR_EXPRESSION "plants 24/26|line replay skipped")
 endif()
 # ==== Party Play ==== Hall of Meat's bail bonus (hom_bail.hpp) on the retail scoring_wipeouts curves
 add_executable(skate3_hom_bail_tests hom_bail_tests.cpp)
@@ -711,3 +768,7 @@ endif()
 add_executable(skate3_sim_rate_tests sim_rate_tests.cpp)
 target_link_libraries(skate3_sim_rate_tests PRIVATE skate3_core)
 add_test(NAME sim_rate COMMAND skate3_sim_rate_tests)
+# ==== career story ==== the queue of the challenges' presentation groups
+add_executable(skate3_presentation_director_tests presentation_director_tests.cpp)
+target_link_libraries(skate3_presentation_director_tests PRIVATE skate3_missions)
+add_test(NAME presentation_director COMMAND skate3_presentation_director_tests)

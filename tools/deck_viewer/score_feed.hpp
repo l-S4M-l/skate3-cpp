@@ -71,10 +71,13 @@ struct AnimOutScoring {
 // semantics, INFERRED for Skate 3). Produced from the scoring module, never from controller input.
 struct MissionTelemetry {
     bool in_sequence = false, sequence_completed = false, wiping_out = false, went_off_board = false;
+    int points_awarded = 0;                                // how much the score grew this tick
     std::vector<std::string> tricks_begun;
     std::vector<std::string> tricks_completed; // scoring_trick collections of this tick's valid, non-tap ended tricks
     bool off_board = false, on_ground = false, in_air = false, grinding = false, manualing = false, nose_manual = false;
-    float manual_length = 0, manual_time = 0, grind_length = 0, current_spin_degrees = 0;
+    bool riding_fakie = false, riding_switch = false, regular_stance = false, last_pump_by_player = false;
+    std::optional<float> pump;                             // a pump by the player began (its acceleration) or ended (0) this tick
+    float manual_length = 0, manual_time = 0, current_spin_degrees = 0;
     std::optional<float> grind_finished_length;           // a grind ended this tick (PhysOut mFinishedGrindLength)
     bool air_finished = false;                             // air reward banked this tick (mAirFinished)
     float air_spin_degrees = 0, air_height = 0; int air_body_flips = 0; // AirPeriodData of the finished air
@@ -134,6 +137,8 @@ public:
     // ==== manuals connect ==== ChallengeManager.SetManualsAreConnectors / the running challenge's rule (TU3 8256C840): whether a
     // manual links two tricks into one line. True outside a challenge.
     bool manuals_are_connectors = true;
+    bool show_grind_length = false; // a challenge's ForceGrindLengthDisplay (TricksBackEnd +541)
+    bool trick_context = true; // the "trickdisplay" HUD instance's +140 byte (HUD2.ShowTrickDisplayContext): the big and the context tricks' lines
     std::array<bool, scoring::kTrickTypeCount> trick_types = scoring::FrameInput{}.trick_type_enabled; // ==== contests ==== the types that score (all outside a challenge)
     const scoring::ScorableCatalog& catalog() const { return retail_->catalog; }
     const viewer::RetailScoring& retail() const { return *retail_; } // (loaded() only)
@@ -141,9 +146,11 @@ public:
     // "##" + its localized label (a literal for the FE localizer); "" for an unknown id.
     std::string trick_hal(int scorable) const {
         const auto* info = retail_ ? retail_->catalog.info(scorable) : nullptr;
-        if (!info) return {};
-        if (const auto* t = retail_->tricks.find(info->name); t && !t->label.empty()) return t->label;
-        return "##" + trick_label(info->name);
+        return info ? trick_hal(info->name) : std::string();
+    }
+    std::string trick_hal(const std::string& collection) const {
+        const auto* t = retail_ ? retail_->tricks.find(collection) : nullptr;
+        return t && !t->label.empty() ? t->label : "##" + trick_label(collection);
     }
     std::string trick_collection(int scorable) const { const auto* info = retail_ ? retail_->catalog.info(scorable) : nullptr; return info ? info->name : std::string(); }
     const std::string& last_log() const { return log_; }
@@ -255,8 +262,14 @@ public:
         telemetry_.on_ground = s.collector == scoring::CollectorState::ground;
         telemetry_.in_air = s.collector == scoring::CollectorState::air;
         telemetry_.grinding = s.grinding; telemetry_.manualing = s.manualing; telemetry_.nose_manual = s.nose_manual;
-        telemetry_.manual_length = s.manual_length; telemetry_.manual_time = s.manual_time; telemetry_.grind_length = s.grind_length;
+        telemetry_.manual_length = s.manual_length; telemetry_.manual_time = s.manual_time;
         telemetry_.current_spin_degrees = s.air_spin_degrees;
+        telemetry_.points_awarded = s.points_awarded;
+        telemetry_.riding_fakie = anim_out_.riding_fakie; telemetry_.riding_switch = anim_out_.riding_switch; telemetry_.regular_stance = anim_out_.regular_stance;
+        telemetry_.last_pump_by_player = out.ground.intentional_pumping;
+        // cMsgSkaterManualPumped / cMsgSkaterManualPumpEnded (82DF18B0): the edges of a pump over 0.05 the player makes
+        if (const bool pumping = out.ground.pump_acceleration > 0.05f && (out.ground.flags_2476 & 2u); pumping != std::exchange(was_pumping_, pumping))
+            telemetry_.pump = pumping ? out.ground.pump_acceleration : 0.f;
         was_off_board_ = off_board;
         { // ==== stationary take-off ==== each take-off's speed across the up vector (AirCollector::Enter: below 4 m/s the air scores x0.2),
           // damped (what scoring reads) and raw (what it read before 2026-12-10)
@@ -358,6 +371,10 @@ public:
             if (names_ && !display_->current_trick().empty())
                 if (const auto* r = names_->find(anim::encode_name(display_->current_trick()))) current_identifier_ = r->identifier;
             append_log(std::string("SCORE trick name ") + (named.new_trick ? "new" : "renamed") + " \"" + name_ + "\"");
+        }
+        if (show_grind_length) { // (82500EB0) the grind under way shows its length, however short, and nothing of it stays
+            if (s.grinding) add_big_trick(1, 0, s.grind_length);
+            else for (auto& d : list_) if (d.full && d.type == 0 && d.index == 1) { d.full = false; dirty_ = true; --num_big_; }
         }
         // TricksBackEnd update sub_82500EB0 (vtable +0x14), from FrontEndManager::Update(0x682) once per game tick: 16 ms.
         if (back_end_update(16)) {
@@ -481,9 +498,9 @@ private:
         }
     }
     // Sk8::Physics::BigTrickUpdate 82773418 (PhysOutModule_Hud::Update, every tick): for each type, the highest reached
-    // level (huge 1, big 0) adds or refreshes its entry with this tick's value. TU3 also requires the "trickdisplay" HUD
-    // instance's +140 byte; INFERRED always set while the trick display runs.
+    // level (huge 1, big 0) adds or refreshes its entry with this tick's value. (UpdateAirContextData 82773548 asks `trick_context` too.)
     void big_trick_update() {
+        if (!trick_context) return;
         for (int i = 0; i < 15; ++i) {
             const auto& t = thresholds_[static_cast<std::size_t>(i)];
             const int level = t.reached[1] ? 1 : t.reached[0] ? 0 : -1;
@@ -508,7 +525,7 @@ private:
     // TricksBackEnd::UpdateContextTrickLanded 82501B90 (isEntity, eTrickContextTrickType_Over): one entry per entity group,
     // at most 3 up (+0xFC); landing over the same group again restarts its 2000 ms.
     void context_trick_landed(int group, std::string label) {
-        if (num_context_ >= 3) return;
+        if (num_context_ >= 3 || !trick_context) return;
         bool found = false;
         for (auto& d : list_)
             if (d.full && d.type == 1 && d.index == group) { found = true; d.timer_ms = 2000; }
@@ -589,7 +606,7 @@ private:
     std::unique_ptr<scoring::ScoreModule> module_;
     std::unique_ptr<TrickNameDisplay> display_;
     MissionTelemetry telemetry_;
-    bool was_off_board_ = false;
+    bool was_off_board_ = false, was_pumping_ = false;
     bool was_in_air_ = false; // ==== stationary take-off ==== (the take-off log)
     std::string name_, current_identifier_, log_, why_;
     std::array<DisplayItem, 7> list_{};

@@ -262,6 +262,7 @@ struct MeshOut {
     // does not resolve (the proxy world's materials name their textures by GUID only).
     std::array<std::uint64_t, 3> texture_guids{};
     std::vector<std::uint64_t> binding_guids;
+    std::uint64_t brand{}, brand_texture{}; // a picture of the player's team: its record, and the texture (GUID) it takes the place of
 };
 struct ModelOut { std::vector<MeshOut> meshes; std::vector<std::string> notes; };
 struct TextureOut { std::vector<std::pair<std::string, std::shared_ptr<const GpuTexture>>> textures; std::vector<std::array<std::uint32_t, 3>> dims; std::vector<std::uint64_t> guids; };
@@ -310,6 +311,7 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
             it->values.push_back(std::move(value));
         }
     }
+    const auto brands = team_brands(data, arena);
     for (std::size_t mi = 0; mi < arena.meshes.size(); ++mi) {
         const auto& mesh = arena.meshes[mi];
         const auto& decl = arena.declarations.at(mesh.declaration_index);
@@ -554,6 +556,7 @@ ModelOut process_model(std::span<const std::uint8_t> data, std::uint64_t asset_i
             const auto it = refs->find(std::string(role));
             return it == refs->end() ? 0 : it->second;
         };
+        if (const auto b = group ? brands.find(groups[*group].guid) : brands.end(); b != brands.end()) { md.brand = b->second[0]; md.brand_texture = b->second[1]; }
         md.texture_guids = {guid_of("diffuse") ? guid_of("diffuse") : guid_of("transparent"), light ? guid_of("lightmap") : 0, normal.empty() ? 0 : guid_of("normal")};
         m.indirect_strength = light ? .25f : 0.f;
         m.alpha_mode = alpha;
@@ -870,6 +873,7 @@ District load_district(WorldArchive& world, const DistrictLoadOptions& options) 
                 for (std::size_t b = 0; b < m.retail->bindings.size(); ++b) m.retail->bindings[b].texture = tex(md.binding_names[b], md.binding_guids[b], m.name);
                 m.retail_definition = retail_bytes(*m.retail);
             }
+            if (md.brand) use_team_surface(map, m, md.brand, tex(lower(hex_upper(md.brand_texture)), md.brand_texture, m.name));
             map.materials.push_back(std::move(m));
             district.sources.push_back({r.asset_id, md.index, first_cell[r.asset_id]});
             const auto base = static_cast<std::uint32_t>(map.geometry.vertices.size());

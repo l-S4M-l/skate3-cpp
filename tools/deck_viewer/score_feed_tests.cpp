@@ -125,6 +125,27 @@ int main(int argc, char** argv) {
         std::printf("fakie byte set on the first air tick: n_360hardflip %.3f (x1.0)\n", flip);
         CHECK(flip == 300.f);
     }
+    { // A challenge's ForceGrindLengthDisplay (82500EB0): a grind far too short for a big one shows its length, only while it lasts.
+        ScoreFeed feed;
+        feed.load(db, image, nullptr);
+        Rider r(feed);
+        const auto grind = [&](int n) {
+            r.out.filtered_category = 3; r.frame.physical_state = 400; r.frame.wheels_in_contact = 0;
+            r.frame.grind_scorable = 7; // bs_50_50
+            for (int i = 0; i < n; ++i) r.tick();
+        };
+        const auto shown = [&] {
+            for (std::size_t i = 1; i + 1 < r.hud.context_tricks.size(); i += 2) if (r.hud.context_tricks[i].boolean) return true;
+            return false;
+        };
+        r.trick(nullptr); r.ground(10); grind(12);
+        const bool by_itself = shown();
+        feed.show_grind_length = true; grind(1);
+        const bool forced = shown();
+        r.ground(2);
+        std::printf("a grind of %.1f m: shown by itself %d, forced %d, after it %d\n", feed.module().state().finished.grind_length, by_itself, forced, shown());
+        CHECK(!by_itself); CHECK(forced); CHECK(!shown());
+    }
     { // ==== stationary take-off ==== (user, 2026-12-10: low-speed tricks scored less than retail) AirCollector::Enter 82DA8078
       // reads SystemReckoning's DAMPED COM velocity: under 4 m/s across up the air is x0.2. The real game (trace mod, 6 kickflips
       // after a 10-tick push) stored "not stationary" with the raw COM speed 3.64-3.74 m/s and the damped one ~4.0-4.1; after a

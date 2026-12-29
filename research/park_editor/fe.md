@@ -96,7 +96,7 @@ Then `E+68 = new` (if new 5/6: `E+528 = old`), and entering:
 * 4 (group select): `G.SetMode(1); G.SetTuning(0x3F2B09C8)`; unless old==6: `SetState(15)`, sound 0x946E6B4A, `82889EA8(G+5200, vec)` (start selection volume at the cursor), `E+732 = 1`.
 * 5/6: if `E+716`: `E+716=0; SetState(22)`; `G.SetMode(0)`.
 * 0: `G.SetMode(0)`. >8: only 825C9580.
-Every path ends in `825C9580(E)`: applies the input filter mask to G: if `!(mask & 0x100000)` clears G tuning bit; copies mask bit 5 -> G+6000 bit 3, bit 2 -> bit 4; if `E+516 == 1` mask bits 7,6 -> G+6000 bits 1,0 else mask bit 19 (General_Pan) -> G+6000 bits 0-1.
+Every path ends in `825C9580(E)`: applies the input filter mask to G: if `!(mask & 0x100000)` clears G tuning bit; copies mask bit 5 -> G+6000 bit 3, bit 34 (General_AdvancedModifier) -> bit 4; if `E+516 == 1` mask bits 7,6 -> G+6000 bits 1,0 else mask bit 19 (General_Pan) -> G+6000 bits 0-1.
 (`G.SetTuning(h)` = `8288B6A0(G, h)`: loads Attribulator collection class 0x9C71C581 key h into `G+5976`; keys 0x2D7D2152 default, 0x3F2B09C8 free
 cam, 0xB5A9916A manipulate; the objectdropper vault collections `free_cam`, `editor_camera` per the brief.)
 
@@ -121,10 +121,10 @@ OnUpdate 825C84A8 (dt ms):
 * every frame: `E+554 = cInput::GetState(UIinput, action 29)` = General_AdvancedModifier (LB held(CORRECTED 2026-11-14: action 29 = cInputMap `TopLeftShoulderHeld` = `LBumper.held`, LB held, not LT; PARK_EDITOR.md "Duplicate").
 * mode 1 extra: `if G.byte(375.. 'cursor on object' ) { 825D15C8(E+80) (spawn catalog preview / refresh) ; if (E+700 && !E+188) { E+700=0; SetState(27 RefreshInfo) } }`.
 * mode 2 (catalog) per-frame sounds: if `G+0x..` events: 0xD0066B02, 0x916434CF, 0x0BD61831 (collision / snap / lock feedback bytes of G).
-* mode 3 (manipulate): while `E+732` is 1 (A held) or 2 (Y held) and the matching filter bit (0x10000 / 0x20000) clear, calls G+5200 sub-object hold logic (82887D50, 82889E38); result 3 -> 825C8F10 (selection-limit popup) and `E+732=0`.
+* mode 4 (group select; "mode 3" here until 2026-12-27): while `E+732` is 1 (A held) or 2 (Y held) and the matching filter bit (0x10000 / 0x20000) clear, calls G+5200 sub-object hold logic (82887D50, 82889E38); result 3 -> 825C8F10 (selection-limit popup) and `E+732=0`.
 * mode 4 (group select): per frame A held / Y held add / remove highlighted objects.
 * mode 6 (quick menu): `if E+500 && cond: 8288D1F0(E+480, E+400, 0); E+500 = 0`; then SetMode(E+528).
-* modes 5 and the rest: check `catalog.state[+40]==0 -> SetMode(1)`; update `E+720 (u64 highlighted id)`, `E+728 (highlight kind)` -> SetState(16 or 17) (Hide/ShowSelection), else SetState(22) refresh duplicate when `E+554` / `825CDAD8`.
+* above 7: check `catalog.state[+40]==0 -> SetMode(1)`. Mode 1 only: update `E+720 (u64 highlighted id)`, `E+728 (highlight kind)` -> SetState(16 or 17) (Hide/ShowSelection), else SetState(22) refresh duplicate when `E+554` / `825CDAD8`.
 * `E+712 -= dt` (floor 0).
 * If `G.cursorspeed(…) > 0.9f && 82516C18(P1)`: posts `sub_8274A590(-8860161)`.
 (details of the sub-branches marked INFERRED: only the structure above was read, not every register.)
@@ -141,7 +141,8 @@ clear / add bits through the script commands. `a1+554` = LB held ("advanced modi
 * 1 (Back button, mask bit 1 "General_QuickMenu" clear): `825C9F88(E)` = open the quick menu: only if `*(*(*(statesMgr+...)+216)+16)==0` (QM not busy) and state 54 not already on the stack: sound 0x31D866E5, `E+708=0` (editor input off), push state 54 (`82D0AEF0(mgr,-1,0x01000000,0)` with transition flags).
 * 5 (X, mask bit 3 "General_NewObject" clear): if G has no held object (`G.heldA == 0`) or `E+554 == 0` (LB not held): `SetMode(2)` (catalog).
 * 4 (Y, mask bit 2 "General_Delete" clear): if G has a highlighted object (`G.highlight != 0`): if `E+555 != 1` { `82516F10(P1+600)` (push undo snapshot); `E+555 = 1; E+696 = 60; E+692 = 0` } ; then `8288D798(G)` (delete highlighted, repeating while Y held at 60-tick halving rate) -> on success `P1 flag +661 = 1; (P1+592)->u64 = (-1, &dword_83067060)`, SetState(19), sound 0xB388FC9B, SetState(18 Delete).
-* 2 (A, press): arms pick-up: if any of mask bits 12, 13, 14 is clear (FreeCam_PickUp / GroupSelect / Clone) and the sim reports something under the cursor (`G.highlight` or DMO manager `[6408]` or the NIS manager vt+12()): `E+524 = 1`.
+* 2 (A, press): arms pick-up: if any of mask bits 12, 13, 14 is clear (FreeCam_PickUp / GroupSelect / Clone) and there is any piece at all: a prop (DMO manager +36), a park locator (+7504) or a terrain piece (vt+12()): `E+524 = 1` (corrected
+  2026-12-27: not "something under the cursor", so A held over nothing starts a group). Any mode but 1 clears `E+524`, `E+520` and `E+555` every frame (825C84A8).
 * 48 (Y released): `E+555 = 0; SetState(0)`.
 * 46 (A released): only if armed (`E+524`): `E+524 = 0; E+520 = 0`. Then
   - if LB held (`E+554`) and mask bit 14 (FreeCam_Clone) clear: collect highlighted list L (825C9780(.., 1, 1)); if non-empty and `8288EF58(L,0,0)` (can place) -> `8288D1F0(G, L, 1)` (select them), `8288D488(G)` (hold them), sound 0x608EAD63, `E+688=0`, SetState(2), G mode 1 + tuning 0xB5A9916A, mode := 3, `E+68 = 3`, `825C9580`. If `8288EF58` fails: 825C8E20 (object limit popup, below).
@@ -150,7 +151,7 @@ clear / add bits through the script commands. `a1+554` = LB held ("advanced modi
 Hold on A in free cam for 200 ms (OnUpdate) = group select (mode 4).
 
 ### 2.2 Catalog (mode 2) 825CAC18
-Key mask bits: 3 (B) bit 0, 1 bit 1, 2 (A) bit 11 "Catalog_Select", tab keys bit 10 "Catalog_Browse". `E+719` = 1 while the sub-category list is shown, 0 for items.
+Key mask bits: 3 (B) bit 0, 1 bit 1, 2 (A) bit 11 "Catalog_Select", every other key (5, 7, 10, 12, 13: X, the tabs, up / down) bit 10 "Catalog_Browse". `E+719` = 1 while the sub-category list is shown, 0 for items.
 * 3 (B): sound 0x9886E6FF; if `E+719`: `SetMode(1)` (back to free cam) else: `G.8288D330` (drop preview), `E+176 = (1,0)` (u64), `E+184=0; E+188=0; E+719 = 1`, SetState(28 GotoSubCategories).
 * 1 (Back): if `E+719 == 0` and the current item unlocked (82882060(catalog, super, sub, item)): `825C9F88` (open quick menu).
 * 2 (A): if `E+719 == 1` (in sub-categories): sound 0xEA167A71, `E+719 = 0`, `825D1480(E+80)` (enter items), SetState(29 GotoItems). Else if `E+188 == 0`: 
@@ -248,8 +249,8 @@ Strings are produced as localisation keys `ID_SKATEPARK_...` upper-cased; the mo
 | IsAnyItemHighlightedSelected | 825B5F50 | Boolean `G.highlightObj != 0 || G.heldObj != 0` (G+5204 / G+5200 `dtr` fields) |
 | IsItemSelected | 825B5F80 | Boolean `G+5200 != 0` (an item is held) |
 | IsColorChangeApplyAllowed | 825B65C0 | Boolean 825D0D18(): true if any selected / highlighted object record (112 B, field +36 == 1) is colourable (`828667C8 == -1` and `82866178(...)+224 != 0`) |
-| IsColorChangeApplyAllAllowed | 825B65E8 | Boolean `(E+540 & 2) == 0` |
-| IsColorChangeBackAllowed | 825B6638 | Boolean `(E+540 & 1) == 0` |
+| IsColorChangeApplyAllAllowed | 825B65E8 | Boolean: filter bit 33 clear (the 64-bit word at E+536; corrected 2026-12-22) |
+| IsColorChangeBackAllowed | 825B6638 | Boolean: filter bit 32 clear |
 | IsStyleChangeAllowed | 825B6688 | Boolean 825D0BA8(): any selected record (field +36 == 1) whose model has style hash 8287E980 != -1 |
 | IsPropertiesMenuAcceptButtonAllowed | 825B66B0 | Boolean `(E+540 & 0x200000) == 0` |
 | IsPropertiesMenuBackButtonAllowed | 825B66F8 | Boolean `(E+540 & 0x8000000) == 0` |
@@ -284,7 +285,7 @@ Up (12): `do { Q+60 = (Q+60 - 1) mod 8 } while !825D02C0(Q+60)` (skips disabled 
 * Paste (5): if `Q+69 == 0` and clipboard non-empty: `82886238(E+400)` (paste; true if it fits). On success `E.mode = 7` (with the leave-old-mode logic), `Q+68 = 1`, `PopState`. On failure popup titled `ID_SKATEPARK_OBJECTLIMIT_WARNING`, text `ID_SKATEPARK_TOO_MANY_OBJECTS`, one option `ID_COMMON_OK` (callback 825D0A88).
 * Undo (6): sound 0xEA167A71; stops G (cancel held: `G+5200` stuff, `8288D330`), `E.mode = 8`, loading tag 128 on, `PopState`, `82517260(P1+600, heldFlag)` (restore previous snapshot).
 * Redo (7): same with `82517528(P1+600)` (next snapshot).
-Colour submenu (Q+112 == 2), keys: 2 (A, "Apply", mask bit 31 clear and `825D0D18` and not 8288DCC8): sound 0xEA167A71, `E+160 = Q+80` (store chosen colour 16 B), `825CEFA8`, `Q+112 = 0`, SetState(9 ActivateQuickMenu), 825CE5E0. 3 (B, bit 0): history trim (82517190 if nothing held), sound 0x4CC8B818, restore `Q+80 = Q+96`, `Q+116 = Q+120`, apply, `Q+112 = 0`, SetState(9). 5 (X, "apply to all", `E+540 & 2` clear): sound 0x55E36C95, `825CEFA8`, `825CF1A0(Q,1)`, `825D07C0(Q)`. 12 / 13 (up/down, bit 30 `ColorMenu_Select` clear): grid of 8 columns: `Q+116 -= 8` / `+= 8` with wrap (only if palette > 8 entries, sounds 0xFE21DBE9 / 0x64259AC2); 14 / 15 (left/right): `Q+116 -= 1` / `+= 1` with wrap (sounds 0xB4997B49 / 0x1C45EA28); each then `825CF1A0(Q,0)` (apply live colour preview to the selection) and SetState(23). Palette = `GetColour` source (class 0xB9EF6CB5); the movie also reads `Game.ColourPicker_GetColours` / `ColourPicker_GetColourIndex` (const list).
+Colour submenu (Q+112 == 2), keys: 2 (A, "Apply", mask bit 31 clear and `825D0D18` and not 8288DCC8): sound 0xEA167A71, `E+160 = Q+80` (store chosen colour 16 B), `825CEFA8`, `Q+112 = 0`, SetState(9 ActivateQuickMenu), 825CE5E0. 3 (B, bit 32 `ColorMenu_Back` clear): history trim (82517190 if nothing held), sound 0x4CC8B818, restore `Q+80 = Q+96`, `Q+116 = Q+120`, apply, `Q+112 = 0`, SetState(9). 5 (X, "apply to all", bit 33 `ColorMenu_ApplyAll` clear): sound 0x55E36C95, `825CEFA8`, `825CF1A0(Q,1)`, `825D07C0(Q)`: the whole park, after a yes / no popup (`ID_SKATEPARK_APPLY_ALL_COLOUR`, 825D0960; NOT ported, X does what A does). 12 / 13 (up/down, bit 30 `ColorMenu_Select` clear): grid of 8 columns: `Q+116 -= 8` / `+= 8` with wrap (only if palette > 8 entries, sounds 0xFE21DBE9 / 0x64259AC2); 14 / 15 (left/right): `Q+116 -= 1` / `+= 1` with wrap (sounds 0xB4997B49 / 0x1C45EA28); each then `825CF1A0(Q,0)` (apply live colour preview to the selection) and SetState(23). Palette = `GetColour` source (class 0xB9EF6CB5); the movie also reads `Game.ColourPicker_GetColours` / `ColourPicker_GetColourIndex` (const list).
 Options submenu (Q+112 == 1), row `Q+64` 0..4 = 0 Snap (G+0x17AC bit 7, state 13/18), 1 Invert Y (bit 0x10, state 15/20), 2 Invert X (bit 0x20, state 16/21), 3 Cursor speed (state 17/22), 4 Collision (bit 0x40, state 14/19). Up (12): `Q+64 = (Q+64-1) mod 5`, sound 0xFE21DBE9; Down (13): `(Q+64+1) mod 5`, sound 0x64259AC2; both 825CE718 (sends EnableX: row0 18, row1 20, row2 21, row3 22, row4 19). B (3): sound 0x4CC8B818, `Q+112 = 0`, SetState(9), 825CE5E0. Left/Right (14/15): sound 0xB4997B49; toggle bit: snap -> `G+0x17AC ^= 0x80` and `G.snapByte = bit7`, SetState(13); invert Y -> `^= 0x10`, `G+6008?` sign float = -1.0 / 1.0 (the float at the `[375].GetRandomValue` slot), SetState(15); invert X -> `^= 0x20`, sign float (slot `[375].GetRandom`) = -1.0 / 1.0, SetState(16); collision -> `^= 0x40`, `G+collision byte = bit6`, SetState(14); cursor speed: `v = clamp(0.5 .. 1.5, v -/+ 0.1)` stored at `G+0x17B0` (left -0.1, right +0.1), SetState(17). (Persisted to `P2+652/656` when the profile is saved: the values are applied from P2 at editor entry; the toggles change G only, 825CE7E0 does not write P2 directly. INFERRED that settings sync back on leave.)
 Branding submenu (Q+112 == 3): selected brand `Q+148` (starts as `*(P1+2780)`), original `Q+152`. A (2): sound 0xEA167A71, `*(P1+2780) = Q+148`, `82515708(P1)` (apply brand to the park: rebuilds the brand strings at P1+2784..), `Q+112 = 0`, SetState(9). B (3): history trim, `Q+148 = Q+152`, `*(P1+2780) = Q+148; 82515708`, sound 0x4CC8B818, SetState(9), 825CE5E0. Brand rows are in the movie's menu_picker, which highlights through the state's menu hooks: `OnMenuHighlight` sets `Q+148`; `825D01C8(Q, row)` is the "item enabled" hook: rows 2..6 (online / user-created brands) need `8245A2D0()` (signed in / online?) and for row 2 `82518150(dword_830670AC, 82742E30())`; rows 0, 1 always enabled.
 Style submenu (Q+112 == 4): the movie's menu_picker highlight / select call the state: `OnMenuSelect(row)` = 825D0120(Q, ?, row): if `825D0BA8()` (style change allowed) -> sound 0xEA167A71, `Q+136 = row`, `825D0B20(Q)` (apply: if `G+0x17A0` then `825CCA18(E, Q+136)` else `825D0A98(Q, 1, Q+136)` = sets busy `Q+132 = 1`, loading tag 128 on, `828772A8(&catalog+11, 1, typeIndex)` applies the visual type to the selection), `Q+112 = 0`, SetState(9). Highlight (cursor over a style) applies it as a preview with `825D0A98(Q,0,..)`/`825CFE88` (`82877490(&catalog+11, Q+124, Q+128)` clears the preview). B (3): `Q+136 = Q+140` (restore), re-apply with `825D0B20`, sound 0x4CC8B818, `825CFE88` if not busy, SetState(9). X (5) (apply to all): `Q+144 = 1`, `825D0A98(Q, 0, Q+136)`, returns 1 (consumed).
@@ -293,6 +294,11 @@ Style submenu (Q+112 == 4): the movie's menu_picker highlight / select call the 
 ### 4.3 Row enabling 825D02C0(i) (QuickMenu_IsQuickMenuItemEnabled)
 i > 7 -> true. 0 Color: `G+0x17A0 ? 825D0D18() : !(E+540 & 0x200000)`. 1 Branding: `!(E+540 & 0x20000000)`. 2 Style: `G+0x17A0 ? 825D0BA8() : !(E+540 & 0x10000000)`.
 3 Options: `!(E+540 & 0x400000)`. 4 Copy: false if `G+0x17A0` or `E+540 & 0x800000`; else `G.8288D840(list, 1, 0)` non-empty (selection non-empty). 5 Paste: false if `G+0x17A0` or `E+540 & 0x1000000`; else `E+500 == 0 && clipboard (E+400..E+404)/112 != 0 && (G+5200 == 0 || G+5200->vt+88(...) != 0)`. 6 Undo: false if `G+0x17A0` or `E+540 & 0x2000000`; else history count (deque at P1+612..640, 12-byte entries) != 0 and `P1+652 != 0` and `P1+652 <= count`. 7 Redo: false if `G+0x17A0` or `E+540 & 0x4000000`; else `P1+652 + 1 < count`.
+* **Filter bits (2026-12-22, from the assembly).** The filter is one 64-bit word at E+536, so the decompiler's `E+540 & ...` is its low half: rows Color 21,
+  Branding 29, Style 28, Options 22, Copy 23, Paste 24, Undo 25, Redo 26, Back 27; the colour page Select 30, Apply 31, Back 32, all 33. Port: `ParkEditModel::filtered`.
+* **Groups (2026-12-22).** Clone (LB + X, 825C9780), copy (82886168), colour and style (828772A8) take every highlighted item (`8288D840`); the group is still there when the
+  quick menu closes (SetMode(E+528) from mode 6 does not start a new one). After a clone of highlighted items the camera zooms (8288D488).
+* HOST: a pasted group keeps its items' own rotation; TU3 turns it to the last placed one (`8288D1F0(E+480, E+400, 0)`).
 Undo history (825...): `P1+600` object; `82516F10` pushes a snapshot (max 6 entries: when count == 6 drops the oldest; truncates redo tail), `82517260(h, keepFlag)` restores the snapshot at `h+52 - 1` (calls `824FB7C8(P1+32)`, DMO sim manager rebuild `82883D48(DmoSimManager, 0,1,1)`, loads the saved park block through `82514318(P1, ptr, size, 0)`, `8287F5A0`), `82517528` steps forward. Snapshot records are 12 bytes {data ptr, size, token}.
 
 ## 5. Object limit / Feng Shui
@@ -368,13 +374,13 @@ Not natives found in either const: bar values for Feng Shui (section 5), `GetCol
 ## 10. Open / not found
 1. Feng Shui bar numbers, the budget limits (terrain vs smackable), the `G+0x174C` writer: NOT FOUND (needs the sim side or the RefreshFengShui bytecode).
 2. Exact meaning of every field in the 112-byte object record, the clipboard list `E+400`, `E+480..500`: INFERRED from use only.
-3. `825C96E0` (re-enable / clear a filter bit; takes bit index) was read only through its callers; presumed `E+536 &= ~(1<<bit)` plus 825C9580.
+3. `825C96E0`: read (2026-12-27): `E+536 &= ~(1<<bit)`, then 825C9580.
 4. The screen object's slot-7 implementation (value of each mode constant) was not read; value = table index is INFERRED from usage.
 5. WorldSpawner state S (55) internals (825C5AF8 OnEnter, 825C6058 update, mode handlers 825C66D8 / 825C6C68 / 825C70E0 / 825C7480 / 825C7720) only summarised: input differs (RT = rotate hint, X = reset-all popup via 825C6548, A place via same sim calls), no catalog.
 6. The Attribulator collections `objectdropper` (class 0x9C71C581; keys 0x2D7D2152, 0x3F2B09C8, 0xB5A9916A, 0xC2D3F551, 0x80F987BE, 0xDCB447FD), `fe_park_categories`, the visual-type class 0x0BF4B510 and the colour palette class 0xB9EF6CB5 are not in `private/mission-data/collections.jsonl` (challenge vaults only): values (speeds, limits, palette) must be read from db.big.
 7. Semantics of several sim helpers are named from call-site behaviour only (marked INFERRED); the sim agent's spec for 8288C310 / 828883D8..8288EF58 should replace them.
 8. Exact AS bytecode behaviour of `RefreshItemInfo`, `UpdateShiftButton` etc. is not disassembled.
-9. The challenge Start popup (section 11.3): the last callbacks `825C9498` / `825C9118` are not read; not ported.
+9. The challenge Start popup: read and ported (section 11.3).
 
 ## 11. Who owns Start, and what closing a sub-screen returns to (2026-11-13)
 
@@ -427,15 +433,18 @@ Now (`assets/src/challenge_map.cpp`, `viewer/examples/pause_menu_host.hpp`, `too
   spawner dead, the next Start opened the crossbar). ctest 185 / 185. Not run: the group-full and object-limit popups (the same
   `show_park_popup` route) and the store flow's chained popups.
 
-### 11.3 Start in a challenge (R, not ported)
+### 11.3 Start in a challenge (R; ported 2026-12-27)
 `825C8D38`, after the mode handler and still inside `if (E+708)`: `if (challenge active && key == 0) 825C91F8(E)`.
 `825C91F8`: `G.SetMode(0)`; `OpenPopup`: description "#" (none), options `ID_START_HUB_RESTART_CHALLENGE`,
 `ID_START_HUB_QUIT_CHALLENGE`, cancellable, callback `825C9350`; then message `0x04AE9407` (cMsgSpawnPlayerAtPosition) with the
 matrix `E+560..623`. `825C9350(option)`: 0 -> popup `ID_COMMON_WARNING_TITLE` / `ID_OPTIONS_MENU_RETRY_CHALLENGE`, NO / YES, callback
 `825C9498`; 1 -> `825C9000`: popup `ID_COMMON_WARNING_TITLE` / (`ChallengeType == 0` ? `ID_SKATEPARK_QUIT_TUTORIAL` :
 `ID_CHALLENGE_FILM_SKPK_UNIV_01_QUIT`), NO / YES, callback `825C9118`; else (cancelled): message `0x9A249E13` and the GodHand's
-mode back. `825C9498` / `825C9118` NOT READ. Port: Start in free cam leaves to the pause menu in a challenge too (its Career
-Challenge crossbar has Restart / Quit); the other modes ignore Start. P.
+mode back. NO on either second question: the same message and the mode back. `825C9498` YES: `825CB440(E, 0, 0, 1)` (the editor closes),
+then `RestartMainChallenge(0)`. `825C9118` YES: cMsgAbandonChallenge `0x85DA01E5`, then `825CB440(E, 0, 0, 1)`. The box's movie shows no title.
+It is the only way out of the editor in most steps of a park lesson, where the filter blocks B.
+Port: `ParkEditModel::challenge_question` (every mode, before the filter), the boxes and the answers in main.cpp's editor block; the row runs once
+the editor's movie has closed. Not ported: the skater standing at `E+560` behind the box. Until 2026-12-27 the key did nothing in a challenge.
 
 ## 12. The catalogue's look against a retail screenshot (2026-11-13)
 Reference: the user's screenshot of the retail game (the recomp, New Object > Terrain > Vert Terrain > Pad, the first item) beside

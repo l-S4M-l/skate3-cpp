@@ -20,6 +20,9 @@ struct AiSkaterAttributes {
     float rubber_min = 5.f;              // 0FCC7FAFFA888C9A  (CalculateRubberBandingForFollow 8246F300)
     float rubber_max = 15.f;             // 50442DAE22B63160
     float rubber_wipeout = -1.f;         // 3DA612F5835FD79C  (follower wiping out)
+    float race_min = 2.f;                // BD0BCA0E610B41D4  (CalculateRubberBandingForRace 8246F0F0, seconds)
+    float race_max = 5.f;                // A1A03879827FD781
+    float race_wipeout = -1.f;           // 34737E412CF8F7CE
     float follow_bail_seconds = 3.f;     // D77CC010017FCCD0  (GetMaxWipeoutDurationInSeconds 8246E9B8, challenge type 23)
     float race_bail_seconds = 3.f;       // 0C7F6466F4191E92  (types 19 / 20)
     float ambient_bail_seconds = 2.f;    // ECEC585830D72610  (everything else)
@@ -37,6 +40,15 @@ inline float follow_rubber_band(float distance, bool follower_behind, bool follo
     if (follower_behind) s = -s;
     if (follower_wiping_out) s = std::min(s, a.rubber_wipeout); // fsel(s - w, w, s)
     return s;
+}
+
+// CalculateRubberBandingForRace 8246F0F0 (RECOVERED; challenge types 19 / 20). `gap` = the player's estimated time to the finish
+// less the racer's: above 0 the player is behind and the racer holds back, below 0 it catches up.
+inline float race_rubber_band(float gap, bool player_wiping_out, const AiSkaterAttributes& a) {
+    const float off = std::fabs(gap);
+    float s = off > a.race_min ? (off >= a.race_max ? 1.f : (off - a.race_min) / (a.race_max - a.race_min)) : 0.f;
+    if (gap > 0.f) s = -s;
+    return player_wiping_out ? std::min(s, a.race_wipeout) : s;
 }
 
 // AdjustDesiredSpeed 82470830 (RECOVERED): adjusted = desired + (k1*desired*X + k2*desired*s). `speed_bias` is X, the float at

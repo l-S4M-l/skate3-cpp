@@ -1,5 +1,9 @@
 # Retail new-career and player profile setup
 
+**2026-12-23: the game itself has this now** (`viewer/examples/new_career_flow.hpp`; the rules as read again: `research/CAREER_STORY.md` section 56). Where the notes below
+differ they are wrong: the order is Welcome, `intro_movie`, the new team page, team name, logo, first team member, `coach_frank_intro`, Coach Frank's question; Welcome is FE state 9, the new
+team page 10, Coach Frank 11; a film's skip prompt does not come by itself at the threshold, only at a press of A or Start after 5 s, and only A on the prompt skips.
+
 Active request (2026-10-31): after retail intro/press-start, create a named skater and team, select original team logo, camera height and difficulty; retain name, board sales and career progress across restarts. Original retail flow and assets are authoritative. Work is not complete; do not claim live startup/profile persistence until verified.
 
 ## Current state

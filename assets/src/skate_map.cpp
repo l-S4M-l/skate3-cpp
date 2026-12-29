@@ -481,6 +481,20 @@ SkateMap load_skate_map(const std::filesystem::path& path, const SkateLoadOption
     }
 }
 
+void use_team_surface(SkateMap& map, SkateMaterial& material, std::uint64_t brand, std::uint32_t start) {
+    if (!start) return;
+    const auto name = map.textures.at(start - 1).name;
+    auto surface = std::find_if(map.team_surfaces.begin(), map.team_surfaces.end(), [&](const auto& s) { return s.brand == brand && s.start == name; });
+    if (surface == map.team_surfaces.end()) {
+        SkateTexture copy = map.textures[start - 1];
+        copy.name = "team:" + std::to_string(brand) + ":" + name;
+        map.textures.push_back(std::move(copy));
+        surface = map.team_surfaces.insert(surface, {static_cast<std::uint32_t>(map.textures.size()), brand, name});
+    }
+    for (auto& t : material.textures) if (t == start) t = surface->texture;
+    if (material.retail) for (auto& b : material.retail->bindings) if (b.texture == start) b.texture = surface->texture;
+}
+
 namespace {
 // The shared body of both merge_skate_object overloads; `rotate` maps a local direction to world space.
 template <class Rotate>
@@ -492,6 +506,7 @@ std::vector<SkateCollision> merge_placed(SkateMap& map, const SkateMap& object, 
     const auto material_base = static_cast<std::uint32_t>(map.materials.size());
     const auto vertex_base = static_cast<std::uint32_t>(map.geometry.vertices.size());
     map.textures.insert(map.textures.end(), object.textures.begin(), object.textures.end());
+    for (auto surface : object.team_surfaces) { surface.texture += texture_base; map.team_surfaces.push_back(std::move(surface)); }
     for (auto material : object.materials) {
         for (auto& t : material.textures) if (t) t += texture_base;
         if (material.retail) for (auto& b : material.retail->bindings) if (b.texture) b.texture += texture_base;

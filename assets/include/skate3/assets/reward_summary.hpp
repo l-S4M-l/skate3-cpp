@@ -19,6 +19,7 @@ struct RewardSummaryModel {
     std::uint32_t online_reward = 0;  // online bonus (not ported: 0)
     // The board-sales milestones (RECOVERED: milestone_01..05 / final kind-0 trigger values).
     std::array<std::uint32_t, 6> milestones{15000, 50000, 100000, 300000, 600000, 1000000};
+    bool sales_count = true; // false before the first Thrasher photo (GetProgressionData below 0): the page has no board sales bar
     // ==== career story ==== what the completion unlocked, grouped as TU3's FERewardSummary groups it (data class
     // progression_reward_tabs: Characters 0, Challenges 1, Gear 2, Locations 3, skate.Park 4; tabs in id order, items in the order
     // paid): the tab's HAL id, whether it is drawn as a list (the characters tab is not), and per item the reward's HAL id, its
@@ -61,11 +62,11 @@ private:
 
 // ==== career story ==== the teammate unlock screen: screens/unlock/unlock_teammate (FE state 66, screen 112
 // `TeammateUnlock`), shown after the milestone pages when the story signed a teammate (RewardTracker's teammate counter).
-// Natives (object TeamManagement, 0x825C3498): GetPlatform, GetTeamData() -> [count, team name, logo asset id, photo ids...],
+// Natives (object TeamManagement, 0x825C3498): GetTeamData() -> [count, team name, logo asset id, photo ids...],
 // Unlock_GetTeammateToEdit() -> the new teammate's index (active members - counter), GetIsUnlockScreenInTransition().
 // Movie states: 1 = set up for the next teammate (intro), 0 = sign team member (fill the texts), 10 = update the photo.
-// Its menu: create a custom teammate / presets / continue. HOST: creating or picking the teammate's skater is not ported
-// (the Team screen does that later); every choice continues.
+// Its menu: Customize Teammate / Preset Skaters / Continue (the host runs the row). HOST: the picture is there only once
+// Create-A-Skater has taken one (TU3 renders the preset's while the wheel turns).
 struct TeammateUnlockModel {
     int teammates = 1;       // active team members (the player included)
     int index = 1;           // the new teammate's slot

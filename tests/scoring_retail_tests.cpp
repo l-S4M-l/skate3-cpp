@@ -101,6 +101,19 @@ int main(int argc, char** argv) {
         CHECK(r.m.state().line_score == 192.5f);
         std::printf("kickflip x2: %.2f then %.2f at x%.2f, line %.2f\n", b[0], b2.size() > 1 ? b2[1] : 0.f, r.m.state().multiplier, r.m.state().line_score);
     }
+    { // EndSequence 82DA6538 hands on how many tricks of each type the sequence had (Trick.GetNumTrickType: a contest's grab round)
+        const ScorableInfo* grab = nullptr;
+        for (int id = 0; id < rs.catalog.count() && !grab; ++id)
+            if (const auto* info = rs.catalog.info(id); info && info->category == Category::grabs && info->type == TrickType::grab)
+                if (const auto* tuned = rs.tricks.find(info->name); tuned && tuned->min_trick_time < 0.6f) grab = info;
+        CHECK(grab != nullptr);
+        const auto type = [](const Run& r, TrickType ty) { return static_cast<int>(r.m.state().finished.sequence_types[static_cast<std::size_t>(ty)]); };
+        Run r(rs);
+        if (grab) flip(r, grab->name.c_str(), 0);
+        CHECK(type(r, TrickType::grab) == 1 && type(r, TrickType::flip) == 0);
+        flip(r, "kickflip", 0);
+        CHECK(type(r, TrickType::grab) == 0 && type(r, TrickType::flip) == 1 && type(r, TrickType::grind) == 0);
+    }
     { // The ordinary Thrasher bank objective accepts a plain nollie through ground_tricks -> multi_trick.
         Run r(rs); flip(r, "nollie", 0);
         bool bank_trick = false;
@@ -111,6 +124,8 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(bank_trick);
+        const auto& finger_flip = rs.trick_groups.of("tailgrab_fingerflip"); // ("fingerflips" lists only the tricks' parent record)
+        CHECK(finger_flip.contains("finger_flips") && finger_flip.contains("air_tricks") && !finger_flip.contains("fingerflips"));
     }
     { // stationary takeoff (COM speed across up below 4 m/s): x AirFromStationaryBonusScale 0.2 -> 20, clean -> 22
         Run r(rs); flip(r, "kickflip", 0, 1.f);

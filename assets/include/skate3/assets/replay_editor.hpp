@@ -40,6 +40,7 @@ struct CameraKey {
     V3 look{};         // 3..5 LOOK_X/Y/Z
     float dutch = 0.f; // 6 DUTCH (turns)
     float lens = 24.f; // 9 LENS_LENGTH (mm)
+    float tangent_eye = 1.f, tangent_look = 1.f; // 7 TANGENT_EYE (eye, dutch, lens), 8 TANGENT_LOOK: a scene's takes only, the editor never writes them
 };
 // Per-interval camera selectors (ICEElementDesc::SetValue(ElementData[id], interval)): 86 SPACE_EYE, 87 SPACE_LOOK
 // (0 player, 1 world), 88 AVATAR_EYE, 89 AVATAR_LOOK, 90 AVATAR_ORBIT, 92 AVOID_STATIC_OBJECTS. Default = the game camera.
@@ -70,6 +71,20 @@ struct TintKey {
 };
 struct OverrideSelector {
     int on = 0; // the interval's *_OVERRIDE element (default 0)
+};
+// ==== cutscenes ==== three more channels of a scene's camera take (ICE::RegisterElements 0x82903840, whose element numbers these are)
+struct LensKey {
+    float lens = 24.f, near_plane = 0.05f, tangent = 1.f; // 10 LENS_LENGTH_AUX (mm), 14 CLIPPING_NEAR (m), 12 TANGENT_LENS (channel 1)
+};
+struct BloomKey {
+    float intensity = 1.f, threshold = 1.4f; // 36 BLOOM_INTENSITY, 37 BLOOM_THRESHOLD (channel 13)
+};
+struct FocusKey {
+    float nearest = 0.f, farthest = 0.f;                 // 18 NEAR_FOCUS, 19 FAR_FOCUS (m; channel 3)
+    float falloff = 0.f, intensity = 0.f, tangent = 1.f; // 20 BLUR_FALLOFF, 21 BLUR_INTENSITY, 22 TANGENT_RAWFOCUS
+};
+struct FocusSelector {
+    int on = 0, relative = 0; // 105 RAWFOCUS_OVERRIDE, 106 RAWFOCUS_RELATIVE
 };
 
 // ICELITEChannel: intervals over the take parameter 0..1 (ends stored as u16 / 65535, GetIntervalParameter 0x82C87B28),

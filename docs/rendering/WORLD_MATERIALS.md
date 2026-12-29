@@ -35,7 +35,7 @@ inputs retain the diagnostic renderer. University binds **6,108/8,546** material
 
 INFERRED input bridge: normalized authored sun -> g_vLightDir; authored default
 exposure -> g_envattributes[2], multiplied by the explicit viewer exposure.
-The default row's x is 1 here; native live auto-exposure has not been recovered.
+The default row's x is 1 here; the game's live exposure (SKY_POSTFX.md) writes it.
 `embeddedDecal` property presence selects its VS Boolean (upload writer pending).
 Fog inputs are explicitly (0,0,0,1) until the original world frame producer is
 wired. Character inputs and pixel equations are unchanged.
@@ -219,6 +219,28 @@ and selected like it (bank word 25 = 8), with `alpha_mode = 2` as for the alpha 
 8307DEE0 (SRC_ALPHA / INV_SRC_ALPHA, no alpha test), depth state 8307DDA8 (LESSEQUAL, z write on). HOST: the sorted
 blend pass writes no depth, for the signs as for glass; no world pass here reads the scene depth (only skate.Park's
 `park_postfx.frag`). The Community Edition's light rays read it, so there the signs write it.
+
+## The big screens (2026-12-29)
+
+`incandescent.videoscreen` (db.big effect `videoscreen`) ran no native program, so the contests' screens showed the
+picture their material names, the developers' crossed-out "JUMBO TRON TEMP". In TU3 they show the game's own picture.
+RECOVERED: when a model's materials are set up (827E596C, after `cModelInstance::Init`), the texture of an effect with
+the id 5DC93B4A (`videoscreen_effect`, 82CF1640) becomes the resolved picture of PostFX's main target (RenderMan
+83083C5C + 488, its texture at +664; 827EBEF0: 1152 x 640, 8 bits a channel, one level), whatever the material binds.
+Both last picture steps, the fast uber 827F2A50 and the park worlds' full one 827F2DC8, put the finished picture back into
+that target; the lens pass 827EE180 and the HUD come after it (827F50B0). So a screen shows the frame before, without the
+lens look and the HUD. Its program is `baseincandescent_defaultPS` / `VS` instruction for instruction, its m_params
+(0, 0.25): a quarter of the picture's light.
+
+Port: `load_retail_world_materials` gives those materials one texture, `__video_screen`, and the lit signs' program;
+`record_video_screen` (vk_renderer.cpp) copies the frame into it after the post effects. HOST: the picture's 16:9 middle
+(a wider window shows more, the original never does) and smaller levels, so that a far screen does not flicker.
+
+Where they are (a count over the 17 world streams, 471 challenge groups and 795 park models): the Maloof Money Cup
+stadium (six), the Mega Park (a cube of four), 20 round arenas of 13 contests (boards of 6.7 x 3.8 m, front and back:
+demo_indu_01, street_dwtn_01, _03, street_indu_01-03, street_univ_01, vert_dwtn_01, _02, vert_indu_01-03, vert_univ_02),
+the New York Maloof contests' `Contest_Props` (seven) and two skate.Park pieces (0x2c70170700030575, ...579). All join
+the map before the loader's step, so all show the picture. Tested by `cas_scene_lighting_owned`.
 
 ## Map shader variants (2026-11-07)
 

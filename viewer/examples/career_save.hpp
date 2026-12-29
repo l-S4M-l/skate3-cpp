@@ -15,6 +15,7 @@
 #include "skate3/assets/save_components.hpp"
 #include "skate3/missions/runtime.hpp"
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <optional>

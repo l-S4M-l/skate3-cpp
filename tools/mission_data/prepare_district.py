@@ -153,13 +153,8 @@ def main():
         if len(start_variants)==1:
             loc=next(iter(start_variants.values()))
             slots=loc.get('spawn_matrices',[])
-            # FTL: slot 0 is the player and the locator itself (slot 1) is the leader. Photo / film challenges: slot 0 is
-            # the camera AI (objectives_shared SpawnAIAtLocation(FilmAIID, StartLocation)), placed behind the skater and
-            # looking the way the skater rides. The player stands on the locator with slot 0's heading (INFERRED from the
-            # slot layout; user playtest 2026-11-03: base heading and slot position were each wrong).
-            if slots and follow_distance>0:player_matrix=slots[0]
-            elif slots:player_matrix=[list(slots[0][0]),list(slots[0][1]),list(slots[0][2]),list(loc['matrix'][3])]
-            else:player_matrix=loc['matrix']
+            # the player stands on position slot 0, or on a locator without slots itself (RECOVERED GetSpawnLocation 82910EB0)
+            player_matrix=slots[0] if slots else loc['matrix']
             floats([v for column in player_matrix for v in column]);stats['mission_local_starts']+=1
             if follow_distance>0 and len(slots)>1:
                 leader_start=[v for column in slots[1] for v in column]

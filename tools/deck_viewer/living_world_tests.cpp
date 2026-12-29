@@ -2,14 +2,17 @@
 // 2026-11-12").
 //   skate3_living_world_tests
 //       the navmesh loader's tile-border bridges on a two-tile mesh built here: a walker crossing the 0.3 m gap between
-//       two tiles stays on the mesh at every step (before the bridges it was put back on the tile it came from).
+//       two tiles stays on the mesh at every step (before the bridges it was put back on the tile it came from). Then the places a
+//       contest's crowd stands on (stands_crowd.hpp).
 //   skate3_living_world_tests --stock ASSET_ROOT DB_BIG
 //       the pedestrian locomotion (IntentGen + motion graph port) on the retail bank and the retail animation attributes:
 //       the four animation sets load with their speed rows, clips and branch windows; the walk is an open cycle played
 //       over frames / fps; a standing pedestrian told to walk 100 degrees to one side turns with a turn clip, walks and,
-//       told to stop, comes to a stand through the stop clip, with no bone moving faster than a pose snap would.
+//       told to stop, comes to a stand through the stop clip, with no bone moving faster than a pose snap would. Then who
+//       stands in a contest's stands.
 #include "living_world_locomotion.hpp"
 #include "living_world_nav.hpp"
+#include "stands_crowd.hpp"
 #include "skate3/assets/game_data.hpp"
 #include "skate3/io/long_path.hpp"
 
@@ -143,12 +146,54 @@ void stock(const std::filesystem::path& assets_root, const std::filesystem::path
     for (const auto& name : played) std::cout << ' ' << name;
     std::cout << '\n';
 }
+// The stands at a contest: as many places as the original's grid has, all inside the volume, one row a cell apart from the next.
+void stands_grid() {
+    namespace crowd = skate3::viewer::stands_crowd;
+    crowd::Random random{7};
+    skate3::missions::Volume volume;
+    volume.supported = true;
+    volume.center = {100.f, 10.f, -50.f};
+    volume.half = {3.8f, 2.f, 3.3f};
+    const float c = std::cos(0.7f), s = std::sin(0.7f);
+    volume.axes = {{{c, 0.f, -s}, {0.f, 1.f, 0.f}, {s, 0.f, c}}};
+    for (const float density : {90.f, 0.9f}) { // per cent or a share
+        const auto places = crowd::places(volume, density, random);
+        CHECK(places.size() == 42); // 7 columns of 6
+        for (const auto& place : places) {
+            CHECK(volume.contains(place.top) && volume.contains(place.bottom));
+            CHECK(std::abs(place.top[1] - 11.75f) < 1e-3f && std::abs(place.bottom[1] - 8.25f) < 1e-3f);
+        }
+    }
+    CHECK(crowd::places(volume, 0.f, random).empty());
+    volume.half = {0.3f, 1.f, 0.3f};
+    CHECK(crowd::places(volume, 1.f, random).size() == 1); // never none
+}
+// Who stands there, from db.big: the industrial contests' own six kinds of people, and everybody for a contest that names a record the game
+// does not have.
+void stands_people(const std::filesystem::path& db_big) {
+    namespace crowd = skate3::viewer::stands_crowd;
+    const auto db = skate3::assets::shared_attrib_database(db_big);
+    crowd::Random random{7};
+    const auto kinds = [&](std::uint64_t group) {
+        std::set<std::string> recipes, clips;
+        for (int k = 0; k < 400; ++k) {
+            const auto person = crowd::draw(*db, group, random);
+            CHECK(person && !person->recipe.empty() && !person->red.empty() && !person->blue.empty());
+            if (person) { recipes.insert(person->recipe); clips.insert(person->clip); }
+        }
+        CHECK(clips.size() == 6);
+        return recipes;
+    };
+    CHECK((kinds(skate3::assets::attrib_hash64("medium_contest")) == std::set<std::string>{"female_skater_1", "female_teenager_1", "female_tourist_1",
+                                                                                         "male_skater_1", "male_teenager_1", "male_tourist_1"}));
+    CHECK(kinds(1).size() > 12);
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        if (argc == 4 && std::string(argv[1]) == "--stock") stock(argv[2], argv[3]);
-        else if (argc == 1) navmesh_bridges();
+        if (argc == 4 && std::string(argv[1]) == "--stock") { stock(argv[2], argv[3]); stands_people(argv[3]); }
+        else if (argc == 1) { navmesh_bridges(); stands_grid(); }
         else { std::cout << "usage: skate3_living_world_tests [--stock ASSET_ROOT DB_BIG]\n"; return 2; }
     } catch (const std::exception& e) {
         std::cout << "FAIL: " << e.what() << '\n';

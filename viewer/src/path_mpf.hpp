@@ -73,7 +73,8 @@ public:
             p.vars_.push_back({name, static_cast<std::int32_t>(u32(o + 16))});
         }
         for (const auto& n : p.nodes_) {
-            // 0xFFFE = random decision controller, 0xFFFD = trigger node (no sample). ==== career story ==== 0xFFFC (game.mpf
+            // 0xFFFE = random decision controller, 0xFFFD = posts the event of word 3 (no sample; game.mpf only, one in the intro of each
+            // race song: raceoverlay := 0..7). ==== career story ==== 0xFFFC (game.mpf
             // only: the last node of each race song body, before its 0xFFFE jump back into the body): no sample, a plain hop
             // (INFERRED from the data: one branch, no sample offset).
             if (!n.end() && n.index != 0 && n.index < 0xFFFC && n.index > p.samples_.size()) throw std::runtime_error("mpf: node sample out of range");

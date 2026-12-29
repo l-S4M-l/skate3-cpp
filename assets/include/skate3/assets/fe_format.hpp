@@ -1,17 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-// EA::Localizer::LocalizerManager::FormatString (the subset the challenge / Party Play messages use): "{N}" or "{N:type}" is
-// replaced by argument N. RECOVERED placeholder forms from the retail strings ("{0:s}, your turn!", "{0:s} is Leading the Round:
-// {1:points} pts", "Round {0:s}"). INFERRED: a "points" / "d" argument prints as a plain integer (TU3's number grouping is not
-// recovered); an argument that is missing prints nothing.
+// EA::Localizer::LocalizerManager::FormatString 8290C8A8 / 8290C9A0 for the game's texts with numbers in them ("Score {0:points} HoM
+// Points", "Stay within {0:distance.1}", "{0:s}, your turn!"): "{N}" or "{N:type.P}" is replaced by argument N, P = digits after the point.
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace skate3::assets {
 
-inline std::string fe_format(std::string_view text, const std::vector<std::string>& args) {
+// A number as the game prints it in English: ',' every three digits, '.', a half rounds up (FormatNumber 8290E178, FormatNumberInternal
+// 8290E370; SetupNumberFormat 8290E680 reads the separators from ID_COMMON_NUMBER_FORMAT "XXX,XXX.XX").
+inline std::string fe_number(double value, int decimals = 0) {
+    double scale = 1.0;
+    for (int i = 0; i < decimals; ++i) scale *= 10.0;
+    std::string digits = std::to_string(static_cast<long long>(std::floor(std::abs(value) * scale + 0.5)));
+    const auto places = static_cast<std::size_t>(decimals);
+    if (digits.size() <= places) digits.insert(0, places + 1 - digits.size(), '0');
+    auto point = digits.size() - places;
+    if (decimals > 0) digits.insert(point, 1, '.');
+    while (point > 3) digits.insert(point -= 3, 1, ',');
+    return (value < 0 ? "-" : "") + digits;
+}
+
+// RECOVERED types (Initialize 8290BEB8, FEBackEnd 824FE054): d and points = a whole number, f = a number, distance = metres (units 0) or
+// feet = metres x 3 with the unit (824FE848), time = seconds with the unit (824FE900); every other type, and an argument that is no
+// number, as it is. A missing argument prints nothing. INFERRED: a type without its P prints one digit (TU3 then uses the P of an
+// earlier text). shortcut: the unit words are the English ones, hand in a localizer when another language needs its own.
+inline std::string fe_format(std::string_view text, const std::vector<std::string>& args, int units = 1) {
     std::string out;
     out.reserve(text.size() + 16);
     for (std::size_t i = 0; i < text.size(); ++i) {
@@ -26,12 +46,19 @@ inline std::string fe_format(std::string_view text, const std::vector<std::strin
                 if (digits) {
                     const auto index = static_cast<std::size_t>(std::stoul(std::string(index_text)));
                     const auto type = colon == std::string_view::npos ? std::string_view{} : inner.substr(colon + 1);
+                    const auto dot = type.find('.');
+                    const auto kind = type.substr(0, dot);
+                    const int places = dot != std::string_view::npos && dot + 1 < type.size() && type[dot + 1] >= '0' && type[dot + 1] <= '9' ? type[dot + 1] - '0' : 1;
                     if (index < args.size()) {
-                        std::string a = args[index];
-                        if ((type == "points" || type == "d") && !a.empty()) {
-                            try { a = std::to_string(static_cast<long long>(std::stod(a))); } catch (...) {}
-                        }
-                        out += a;
+                        const auto& argument = args[index];
+                        char* rest = nullptr;
+                        const double value = std::strtod(argument.c_str(), &rest);
+                        if (argument.empty() || *rest != '\0') out += argument;
+                        else if (kind == "d" || kind == "points") out += fe_number(std::trunc(value));
+                        else if (kind == "f") out += fe_number(value, places);
+                        else if (kind == "distance") out += units ? fe_number(value * 3.0, places) + " ft" : fe_number(value, places) + " m";
+                        else if (kind == "time") out += fe_number(value, places) + " s";
+                        else out += argument;
                     }
                     i = close;
                     continue;
@@ -41,6 +68,14 @@ inline std::string fe_format(std::string_view text, const std::vector<std::strin
         out += text[i];
     }
     return out;
+}
+
+// A distance on the score boxes, in the standings, the results and the statistics (8266AF68, 8265DF38, 826635F8, 825BCC10, 8296E218):
+// "%.1f" metres first, then ID_COMMON_DISTANCE "{0:distance.1}", so in feet it goes up in steps of 0.3.
+inline std::string fe_distance(double metres, int units) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f", (std::max)(0.0, metres));
+    return fe_format("{0:distance.1}", {text}, units);
 }
 
 // UTF-16 (the localization tables) to UTF-8.

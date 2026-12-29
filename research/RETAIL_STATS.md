@@ -226,8 +226,9 @@ retail pause/input and loading module route, and rebuild after final changes.
   60, with strict greater-than. Its string base is `82243A58`; labels are
   `ID_LIVINGWORLD_*` in the original language archive. The displayed most
   collided value and the corresponding gameplay collision writers remain
-  open. Native locale-specific time, currency and distance formatting also
-  remain open. The matching disassembly is in ignored `work/retail-stats/`.
+  open. Times, distances, money and large numbers read as in the English
+  original since 2026-12-26 ("05.75 s", "378.0 ft", "$1,234.00", "12,345");
+  other languages' separators remain open. The matching disassembly is in ignored `work/retail-stats/`.
 
 ### Current build and validation
 

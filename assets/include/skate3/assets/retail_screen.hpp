@@ -47,6 +47,7 @@ public:
     void render(std::vector<render::UiVertex>&, std::vector<render::UiBatch>&) const override;
     bool is_open() const override { return open_; }
     bool ready() const { return open_ && !closing_ && (intro_complete_ || !waits_for_intro_); }
+    bool closing() const { return open_ && closing_; }
 
     AptValue global(std::string_view) override;
     AptValue invoke(const AptValue&, std::string_view, std::span<const AptValue>) override;
@@ -70,6 +71,7 @@ public:
     std::vector<std::string> audio_cues; // Audio.PlaySound names (FE_SOUND_*) the movie asked for, when no sound_sink is set
     std::function<void(const std::string&)> sound_sink; // the host's FE sound queue (set by PauseMenuHost::configure_screen)
     void play_sound(const std::string& cue) { if (sound_sink) sound_sink(cue); else audio_cues.push_back(cue); }
+    std::function<bool()> has_subtitles; // Audio.HasSubtitles 825A2D78: the option is on, what stands at the bottom of the screen makes room
     bool trace_log = false;          // record the movie's trace() output in events (--menu-trace)
     // HUDComponents.PlayerStance_IsRegular (controller-profile byte +120). gesture_item mirrors the gesture art (_xscale -100)
     // when it is true; the kickflip art points to the goofy heelside, so a regular player needs true.
@@ -95,6 +97,7 @@ protected:
     std::uint32_t key_of(FeInput) const;
     static AptValue array(std::vector<AptValue>);
     static AptValue text(std::u16string_view);
+    bool intro_complete() const { return intro_complete_; } // the movie has called ScreenManager.IntroComplete since it opened
     bool waits_for_intro_ = true; // movies that never call IntroComplete set this false
     // Load the movie afresh on every open (ScreenManager.OpenScreen loadClip / DestroyScreen unloadClip) instead of keeping
     // the first one: for movies whose constructor reads native state once (replay_help's mMode = GetHelpMode()).

@@ -71,8 +71,8 @@ struct CrossbarFacts {
     bool demo = false;               // GetIsDemo: hides the DLC panel
     // On Screen Help labels (GetSubOptionName 0x8261DE88 swaps ON -> OFF): settings +0x9F / +0xA1.
     bool trick_analyzer = false, manual_meter = false;
-    // HOST: in a running challenge, the SinglePlayer tab uses the mission pause rows.
-    bool challenge_active = false;
+    bool challenge_active = false; // a career challenge runs: the pause menu is the challenge's own (the hub's selector 8261B1F0)
+    bool skate_park_locked = false; // the story has not given the player skate.Park yet: its row is off (8261F850, 827CE400)
 };
 
 class CrossbarMenuModel {
@@ -81,7 +81,8 @@ public:
     const CrossbarMode& mode() const { return *mode_; }
     // Another crossbar mode's tabs (Career <-> FreePlay); false when the tables have no such mode.
     bool set_mode(std::string_view key);
-    void set_challenge_active(bool active);
+    // restart: false in an Own the Spot (ChallengeType 9); objectives: Mission::lists_objectives.
+    void set_challenge_active(bool active, bool restart = true, bool objectives = true);
 
     // GetNumMenus .. GetCurrentMenuLevel, as core_menu.apt uses them.
     int num_menus() const;
@@ -94,13 +95,14 @@ public:
     std::u16string option_helper_description() const;
     std::u16string mode_title() const;
     int current_menu_index() const { return menu_; }
-    int current_option_index() const;
+    int current_option_index() const { return option_; }
     const CrossbarItem* current_item() const;
 
-    // Native navigation (the FE crossbar state's input handling, not core_menu's).
-    // Returns true when the selection changed.
+    // Native navigation (StartHub ReceiveInput 8261B560, not core_menu's): greyed rows are passed by, a section opens on its first row
+    // that can be chosen. True when it is heard.
     bool move_menu(int delta);
     bool move_option(int delta);
+    bool settle_option(int step = 1); // 8261F0E8: from a greyed row on to the next that can be chosen, the same way round; false: there is none
 
     // Sub-options (StartHub +384 menu level, +376 sub-option; GetNumSubOptions 0x8261DB48, GetSubOptionName 0x8261DE88).
     int menu_level() const { return level_; }
@@ -119,13 +121,12 @@ public:
 
 private:
     std::vector<const CrossbarItem*> rows(int menu) const;
-    std::vector<const CrossbarTab*> visible_tabs() const;
+    const CrossbarMode& shown() const; // mode(), or the running challenge's menu in its place
     const CrossbarTables* tables_;
     const AptLocalization* localization_;
     const CrossbarMode* mode_;
-    CrossbarItem challenge_objectives_item_, quit_challenge_item_;
-    int menu_ = 0, level_ = 1, sub_option_ = 0;
-    std::vector<int> option_;
+    bool restart_ = true, objectives_ = true;
+    int menu_ = 0, option_ = 0, level_ = 1, sub_option_ = 0;
 };
 
 // EA localizer formatting used by core_menu: FELanguage.GetLocalizedFormatNumberString and
@@ -162,13 +163,11 @@ public:
     CrossbarScreen(Movies, CrossbarMenuModel&);
     ~CrossbarScreen() override;
 
-    // FE state 7 entered/left: OpenScreen + ActivateDimmer(true) / CloseScreen + ActivateDimmer(false).
+    // FE state 7 entered/left: OpenScreen + ActivateDimmer(true) / CloseScreen + ActivateDimmer(false), with fe crossbar_in / crossbar_out.
     // `pause_blur` requests or releases the FE blur with it (the pause stack owns it, so a
     // pushed state such as the challenge map leaves it up).
     void open(bool pause_blur = true);
     void close(bool pause_blur = true);
-    // OnLeave for a pushed FE state (sub_825FF880): CloseScreen and its leave cue, blur kept.
-    void leave(std::string sound);
     void release_blur() { blur_.request(false, false); }
     // the pause blur for an already open crossbar (==== trick guide ==== return; also Party Play's ready screen, normal floors);
     // `dark`: FeBlur's tint floor 30 (the dark global flag)

@@ -171,9 +171,9 @@ public:
     }
 
     void start(const std::vector<const lw::AiPath*>& route, const std::optional<std::array<float, 16>>& spawn,
-               const std::unordered_map<int, std::string>& names, bool regular) override {
+               const std::unordered_map<int, lw::Scorable>& scorables, bool regular) override {
         route_ = route;
-        names_ = names;
+        scorables_ = scorables;
         link_ = 0;
         t_ = 0.f;
         predicted_ = 0.f;
@@ -287,6 +287,7 @@ public:
         publish();
     }
     const Output& output() const override { return out_; }
+    void knock() override { if (started_ && !wiping_) wipe_request_ = "hit by the player"; }
     const Tuning& tuning() const { return tuning_; }
     Tuning& tuning() { return tuning_; }
 
@@ -337,12 +338,9 @@ private:
         float s = t + ahead;
         while (s > route_[k]->seconds() && k + 1 < route_.size()) { s -= route_[k]->seconds(); ++k; }
         const auto& path = *route_[k];
-        s = std::clamp(s, 0.f, path.seconds());
-        if (velocity) {
-            const auto& n = path.nodes[lw::node_at(path, s)];
-            *velocity = {n.velocity[0] * 60.f, n.velocity[1] * 60.f, n.velocity[2] * 60.f};
-        }
-        return lw::sample_path(path, s);
+        const auto out = lw::sample_path(path, std::clamp(s, 0.f, path.seconds()));
+        if (velocity) *velocity = out.velocity;
+        return out;
     }
     // The spatial projection of `p` onto the line near `t` (the approximated node, path.rs approximated_node_index): the nearest point of
     // the segments around t's node, as recorded seconds; `distance` the metres from it.
@@ -363,10 +361,10 @@ private:
             const float d = length(sub(p, q));
             if (d < best) { best = d; best_t = path.time[j] + r * (path.time[j + 1] - path.time[j]); }
         }
-        distance = best;
+        distance = length(sub(p, lw::sample_path(path, best_t).position));
         return best_t;
     }
-    std::string name_of(int trick) const { const auto i = names_.find(trick); return i == names_.end() ? std::string() : i->second; }
+    std::string name_of(int trick) const { const auto i = scorables_.find(trick); return i == scorables_.end() ? std::string() : i->second.name; }
     float manual_value(const lw::AiPathNode& n) const {
         const auto name = name_of(n.trick);
         return name.find("nose") != std::string::npos ? tuning_.manual : -tuning_.manual;
@@ -642,6 +640,8 @@ private:
         for (const auto& [k, v] : pulses_) intents.insert(k, v);
         pulses_.clear();
         if (air_) sig += '^';
+
+        if (pinned) intents.insert("ForceBrake", 1.f); // (82594310: a pinned skater brakes and stands with a foot down)
 
         // ---- the graphs
         graph_->set_intent_override(intents);
@@ -1477,7 +1477,7 @@ private:
     }
 
     // ---- wipeouts and respawn (PathController: WipeoutBegin 8246EE30, UpdateWipingOut 8246EA90, FindRespawnNode 8246ED68,
-    // TeleportToNode 8246E558; Path::FindSafeNodeIndex as the Skate 2 port's path.rs find_safe_node_index)
+    // TeleportToNode 8246E558)
     // The stuck counters (update_approximated_node, PC:1607): stuck when the approximated point advanced under 2.5 % of the frames the
     // last predicted point expected while rolling; 25 unstuck ticks clear it; > 300 requests a wipeout, > 360 respawns; before the
     // path start (node 0) 150 ticks without getting closer request one.
@@ -1497,47 +1497,7 @@ private:
         if (stuck_ > 360 || stuck_before_start_ > 360) { std::cout << "PHYSICAL_LEADER stuck " << stuck_ << " ticks: respawn" << std::endl; teleport_to_node(find_respawn_node()); return; }
         if (stuck_ > 300 || stuck_before_start_ > 150) wipe_request_ = stuck_ > 300 ? "stuck" : "stuck before the start";
     }
-    // Path::FindSafeNodeIndex: from `index`, the first of three consecutive gentle ground nodes (slope^2 < 1) more than 45 frames
-    // after a trajectory and 15 after the air, outside air / flip / grind tricks. HOST: a trajectory is the first airborne node of a
-    // flight (the line has no extended node data).
-    std::size_t find_safe_node_index(std::size_t index) const {
-        const auto& nodes = line().nodes;
-        const std::size_t count = nodes.size();
-        int since_trajectory = 7200, since_air = 7200;
-        std::uint8_t current = 0;
-        bool was_air = false;
-        const auto step = [&](const lw::AiPathNode& n) {
-            const int frames = n.frames;
-            const bool air = (n.flags & 4) != 0;
-            const bool on_ground_trick = n.event == 1 && (n.trick_class == 5 || n.trick_class == 8 || n.trick_class == 9);
-            if (air && !was_air) since_trajectory = 0;
-            else if (on_ground_trick) since_trajectory = 7200;
-            else since_trajectory += frames;
-            since_air = air ? 0 : since_air + frames;
-            was_air = air;
-            if (n.event == 1) current = n.trick_class;
-            else if (n.event == 2) current = 0;
-        };
-        for (std::size_t at = 0; at < index && at < count; ++at) step(nodes[at]);
-        int run = 0;
-        std::size_t first = index;
-        for (std::size_t at = index; at < count; ++at) {
-            const auto& n = nodes[at];
-            step(n);
-            const float h = n.velocity[0] * n.velocity[0] + n.velocity[2] * n.velocity[2];
-            const float slope = h <= 0.001f * 1.f / 3600.f ? 0.f : n.velocity[1] * n.velocity[1] / h;
-            const bool ground_trick = current == 0 || current == 4 || current == 8 || current == 9;
-            if (since_trajectory > 45 && since_air > 15 && slope < 1.f && ground_trick) {
-                if (run == 0) first = at;
-                if (++run > 2) return first;
-            } else run = 0;
-        }
-        return count - 1;
-    }
-    std::size_t find_respawn_node() const { // current node + 2, clamped
-        const std::size_t count = line().nodes.size();
-        return find_safe_node_index(std::min(lw::node_at(line(), t_) + 2, count - 1));
-    }
+    std::size_t find_respawn_node() const { return challenge_rider::safe_node(line(), lw::node_at(line(), t_) + 2); }
     void begin_wipeout(const std::string& why) {
         if (grinding_ && grind_) grind_->exit(board_);
         grinding_ = false;
@@ -2032,6 +1992,7 @@ private:
         out_.tree = last_.tree;
         out_.off_path = off_;
         out_.sig = sig_;
+        out_.opacity = wiping_ ? std::clamp(max_wipeout_ - static_cast<float>(wipe_ticks_) / 60.f, 0.f, 1.f) : 1.f;
     }
 
     // The game's render pose (main.cpp 13311, render_pose.rs / 82DB95E8) for a ragdoll: the animation globals with the 24 mapped bones
@@ -2123,7 +2084,7 @@ private:
     rf::BoardAnimation board_animation_;
     rf::BoardAnimationSettings board_animation_settings_{};
     std::vector<const lw::AiPath*> route_;
-    std::unordered_map<int, std::string> names_;
+    std::unordered_map<int, lw::Scorable> scorables_;
     std::size_t link_ = 0;
     float t_ = 0.f, predicted_ = 0.f, accumulator_ = 0.f, manual_ = 0.f, off_ = 0.f, narrowest_ = 0.5f;
     bool started_ = false, joined_ = false, done_ = false, air_ = false, takeoff_ = false;

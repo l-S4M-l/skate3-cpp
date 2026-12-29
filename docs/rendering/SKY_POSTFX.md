@@ -25,13 +25,30 @@ applies scene*1.41 + bloom before frontend blur/UI. The decoded colour-cube
 lookup follows the original GRB / inverted-R,31/32 + half-texel coordinates.
 This avoids an arbitrary scene saturation multiplier.
 
-EXPOSURE POLICY (REFERENCE, not recovered adaptive output): world exposure is
-separate from character's existing exposure baseline. It starts at2.5, read
-from rendering/auto_exposure fieldA3BC00DBC916B065 (authored maximum, also the
-existing Rust reference startup). The original live adaptation/meter is not
-implemented. --legacy-exposure restores the prior world default1; bracket keys
-remain an explicit user exposure override. Character material scale is not
-multiplied by the world baseline again; final scene output applies to all.
+EXPOSURE (RECOVERED 2026-12-27, PostFX 827F0D00): at the end of every frame's
+bloom chain the game measures the frame before and moves its exposure:
+  luminance = 2.515 / (w h) x sum over the coarsest bloom image of alpha x (1 - |x y|)^2
+  exposure  = clamp(exposure x (1 + (target - luminance) x damping), min, max)
+x and y run from -1 to 1 over the picture (827F0B78). The alpha is .3 R + .4 G +
+.3 B of the mean of four squared scene texels (bloom_dof_tap4_minusthresholdPS),
+averaged down (.._alphalumPS): the scene before the final 1.41 and the bloom.
+One step per drawn frame, 30 a second. The record is the location's `rendering`
+one (render_locations C345507C4B9B6F62): auto_exposure min .75, max 2.5, target
+.25, damping .5; Create-A-Skater's exp_festart ends at 1.5. The result goes into
+g_envattributes[2].x of the world and of the characters; an ICE take's own
+TONEMAP_VALUE would replace it (827E0E68), no take of the game sets one.
+Check: in a recording of the console game (University, 26 frames) 2.515 x the
+unweighted mean stays at .42 to .46 in daylight, x 11/18 (the weights' mean) =
+the target plus the bloom, whatever is shown; in the tunnel it falls to .1.
+Port: render/live_exposure.hpp (LiveExposure, metered_luminance), FrameParams::
+meter (the alpha of bloom.frag's stages 0 and 1, read back when the slot's fence
+has passed: no stall, 2 or 3 frames late). HOST: only cutscenes use it
+(DebugViewer::ReplayLook::scene), on the picture as drawn, the user's exposure
+included; play stays at the authored maximum 2.5 (A3BC00DBC916B065), the look its
+players know, unless --auto-exposure is given. SKATE3_EXPOSURE_TRACE=1 logs it.
+--legacy-exposure restores the prior world default1; bracket keys remain an
+explicit user exposure override. Character material scale is not multiplied by
+the world baseline again; final scene output applies to all.
 
 HOST user exposure (deck viewer, 2026-11-11): FrameParams::user_exposure =
 2^exposure_ev (config.ini exposure_ev, --exposure-ev, Up / Down in play) scales
@@ -54,13 +71,32 @@ Skate2 reference nine-fetch/seventeen-tap Gaussian(sigma3, truncated weights not
 renormalized). Quarter/sixteenth targets and native-style horizontal/vertical
 passes feed the final composite. This is an INFERRED/reference render graph,
 not complete TU3 pass-state/arithmetic verification. Exact Xenos sampling phase,
-native target dimensions, radial blur, lens ghosts and frame matrix remain open.
+native target dimensions, radial blur and frame matrix remain open.
 Current target sizes scale with internal render resolution (HOST policy).
 
 Four small targets have explicit write/read transitions and are recreated on
 resize. Composition runs after MSAA resolve and before FE blur/UI. --no-bloom
 keeps final1.41 while excluding bloom from the result. Bloom resources remain
 valid in that comparison mode. No fake sun flare or bloom painted into textures.
+
+RECOVERED (2026-12-27): the strengths of the original's chain (827EFD98; blur
+827F6DC0, combine 827F6AB0) are PostFX+416 / 420 / 424 = bloom_1 / bloom_2 /
+bloom_3. The fine level is blurred at 1 and combined x bloom_1; the wide one is
+blurred across x bloom_2 AND combined x bloom_2; the third, x bloom_3 both ways,
+is not shown. 827EF1F0(threshold, saturation) sets the extraction.
+- Play: the world's record as above, so the original's wide glow is .1 x .1.
+  HOST: the port leaves out the second factor (BloomParams::wide = 1).
+- A cutscene (SetParameters 827F3D20's ICE branch, 827F42F4-827F4558): threshold
+  = half the take's (1.4 un-keyed: .7), saturation 1, bloom_1 = bloom_2 = 4 x the
+  take's intensity (.5 un-keyed: 2). Only what is above .84 of the scene target
+  (white is .71) glows, but strongly. Ported for scenes (ReplayLook::scene).
+- Both: twice the ramp of a BLOOM_TO_WHITE transition (82795AC8) comes off the
+  threshold. The port fades with a white quad instead (HOST).
+- Lens ghosts (`bloom_dof_bloom_ghostPS`, the chain's last pass, always): the
+  result's luminance (.33 each), mirrored about the centre at post_fx/flare's six
+  scales (.8, 1.6, 1.75, 2, 6, 0) x six colours (.2 red, red, green, blue, red;
+  black; which goes with which: INFERRED from the fields' order), fading out for
+  spots in the picture's outer fifth. NOT ported.
 
 ## Colour LUT selection
 
@@ -95,7 +131,8 @@ default constants). renderer/shaders/park_postfx.frag transcribes the five
 programs from the translated listings; the constants come from db.big
 (postfx/main, post_fx/colour_matrix, the bloom collection) and TU3's code
 (viewer/src/debug_viewer.cpp load_park_postfx); the blur matrices and 9-tap
-weights are built per frame by the renderer. f_maxCoC is 0 in postfx/main, so
+weights are built per frame by the renderer. In play f_maxCoC is 0 (postfx/main; a
+cutscene's camera sets it: research/CAREER_STORY.md section 20, the focus), so
 the CoC depth of field is off: what shows is camera motion blur of the world
 (characters, stencil 255, and marked park items stay sharp). HOST: the depth /
 stencil adapters, the port's bloom graph as f_bloom_texture, output alpha 1.

@@ -17,10 +17,9 @@
 //    parameter[index] & mask != 0.
 //  * .hdr: +0 u16 bank id (what a phrase names), +3 the number of samples. .sth: 12 bytes per sample: u32 offset of the
 //    sample in the .dat + its 8-byte .snr header. A sample is a chunk stream as nis.big's .sns.
-//  * Codecs: cameraman, announcer and living world are EA-XMA (codec 3: the port decodes it); maincast is EALayer3
-//    (codec 5: not decodable by the port yet, decode() then returns nullopt).
+//  * Codecs: cameraman, announcer and living world are EA-XMA (codec 3), maincast is EALayer3 (codec 5).
 // HOST: the sentence is drawn by weight among those whose masks allow it and the sample at random (TU3 also applies a
-// frequency %, a per-bank repeat queue and per-character tuning: not done).
+// frequency % and a per-bank repeat queue: not done).
 
 #include "nis_speech.hpp"
 
@@ -30,6 +29,7 @@
 
 #include <cstring>
 #include <random>
+#include <tuple>
 #include <unordered_map>
 
 namespace skate3::viewer::spch_speech {
@@ -125,10 +125,18 @@ public:
         }
         return out;
     }
+    // Parameters 3 and up against the sentence's masks (1 and 2, who speaks and about whom, the bank's name says).
+    static bool fits(const Event& e, const Sentence& sentence, std::span<const std::uint32_t> parameters) {
+        for (std::size_t k = 0; k < sentence.masks.size() && k < e.context_parameters.size(); ++k)
+            if (const std::size_t index = e.context_parameters[k]; index > 2 && sentence.masks[k] != 0)
+                if (index >= parameters.size() || (parameters[index] & sentence.masks[k]) == 0) return false;
+        return true;
+    }
     // The samples of one sentence of the mission line SPOKEN BY `speaker` (an eSk8Characters number): the sentences whose
     // first phrase is a bank named `<mission>_<speaker>_...`. HOST: TU3 selects by the speaker's Pro_ID / IP_ID masks of
     // aud_characteristics (parameters 1 / 2); the bank names carry the same speaker, so no mask table is needed.
-    std::vector<Sample> pick_speaker(int mission, int speaker, std::mt19937& random) const {
+    // `parameters`: what else the sentence has to fit (3 and up: a 1-Up's letter); none given: any sentence.
+    std::vector<Sample> pick_speaker(int mission, int speaker, std::mt19937& random, std::span<const std::uint32_t> parameters = {}) const {
         std::vector<const Sentence*> allowed;
         std::vector<float> weights;
         const auto speaker_of = [](const std::string& stem) { // NNN_TT_name -> TT
@@ -146,6 +154,7 @@ public:
                 if (sentence.phrases.empty()) continue;
                 const auto bank = banks_.find(sentence.phrases.front().bank_id);
                 if (bank == banks_.end() || bank->second.samples.empty() || speaker_of(bank->second.stem) != speaker) continue;
+                if (!parameters.empty() && !fits(*e, sentence, parameters)) continue;
                 allowed.push_back(&sentence);
                 weights.push_back((std::max)(sentence.weight, 0.001f));
             }
@@ -164,17 +173,19 @@ public:
     // The samples of one sentence of the mission line ABOUT a skater, spoken by `speaker`: the sentences whose first bank
     // is `<mission>_<speaker>_..._<Abbr>` where Abbr abbreviates `who` (a recipe name `first_last`, or a last name):
     // a start of the first name followed by a start of the last (`Kost` = koston, `Dnav` = darren_navarette, `LizK` =
-    // lizard_king, `Chas` = chris_haslam). HOST: TU3 selects by the skater's pro_id_ANN mask of aud_characteristics
-    // (parameter 2); the bank names carry the same skater.
-    std::vector<Sample> pick_named(int mission, int speaker, std::string who, std::mt19937& random) const {
+    // lizard_king, `Chas` = chris_haslam, `Bray` = brayden_szafranski), and the letter of the pro's team where there are two
+    // (`ColeB`, `KostG`). HOST: TU3 selects by the skater's pro_id_ANN mask of aud_characteristics (parameter 2); the bank
+    // names carry the same skater. `parameters`: what else the sentence has to fit (3 and up: the round, the team).
+    std::vector<Sample> pick_named(int mission, int speaker, std::string who, std::mt19937& random, std::span<const std::uint32_t> parameters = {}) const {
         for (auto& c : who) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         const auto cut = who.find('_');
         const std::string first = cut == std::string::npos ? std::string() : who.substr(0, cut);
-        const std::string last = cut == std::string::npos ? who : who.substr(who.rfind('_') + 1);
+        std::string last = cut == std::string::npos ? who : who.substr(who.rfind('_') + 1);
+        if (last.starts_with("mc")) last.insert(1, "a"); // (colin_mckay is `Cmac`)
         const auto names = [&](std::string abbr) {
             for (auto& c : abbr) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if (abbr.size() < 3 || abbr == "plyr" || last.empty()) return false;
-            for (std::size_t i = 0; i < abbr.size(); ++i)
+            for (std::size_t i = 0; i <= abbr.size(); ++i)
                 if ((i == 0 || (!first.empty() && first.starts_with(abbr.substr(0, i)))) && last.starts_with(abbr.substr(i))) return true;
             return false;
         };
@@ -190,7 +201,10 @@ public:
                 const std::string& stem = bank->second.stem;
                 const auto a = stem.find('_'), b = a == std::string::npos ? a : stem.find('_', a + 1), tail = stem.rfind('_');
                 if (b == std::string::npos || tail == std::string::npos || tail <= b) continue;
-                if (std::atoi(stem.substr(a + 1, b - a - 1).c_str()) != speaker || !names(stem.substr(tail + 1))) continue;
+                const std::string abbr = stem.substr(tail + 1);
+                const bool lettered = !abbr.empty() && abbr.back() >= 'A' && abbr.back() <= 'Z';
+                if (std::atoi(stem.substr(a + 1, b - a - 1).c_str()) != speaker || !(names(abbr) || (lettered && names(abbr.substr(0, abbr.size() - 1))))) continue;
+                if (!fits(*e, sentence, parameters)) continue;
                 allowed.push_back(&sentence);
                 weights.push_back((std::max)(sentence.weight, 0.001f));
             }
@@ -338,13 +352,19 @@ private:
 // RECOVERED (TU3 sub_824A8C78 / sub_824A75F0): +8 the speaker's minimum gap, +20 probability %, +24 minimum repeat of the
 // event by that speaker, +32 / +36 the player's speed window in km/h, +52 / +56 the repeat time when the Skate Coach /
 // Reda speaks. INFERRED: +0 a start delay. An event without a record has the default (probability 100, no gates).
-// NOT read: the NotFollow lists, the challenge-type block list, the clock gates (+40 / +44), priority and interrupts.
 struct Tuning {
     float delay = 0.f, speaker_gap = 0.f, probability = 100.f, repeat = 0.f, speed_min = 0.f, speed_max = 0.f, coach_repeat = 0.f, reda_repeat = 0.f;
     // ==== peds ==== (bugfix-nov20b-pedspeech.md 3, RECOVERED: sub_824A73F0 / sub_824A75F0) +13 the line may interrupt a playing one,
     // +14 the same when the other stream is free, +16 the priority (default 50), byte 60 the line may play in zombie mode
     bool interrupt = false, interrupt_free = false, zombie = false;
     std::uint32_t priority = 50;
+    // ==== career story ==== (RECOVERED, the same two functions) +40 / +44 the challenge's clock: so many seconds gone, so many left; byte 48 also
+    // in a replay, 49 not in a team contest, 50 not in a round skated one by one, 51 not in a contest with points to reach; the challenge
+    // types it is blocked in; and the events the same speaker must not have said for so many seconds (NotFollow)
+    float clock_min = 0.f, left_min = 0.f;
+    bool in_replay = false, not_in_team = false, not_solo = false, not_with_target = false;
+    std::vector<std::uint32_t> blocked_types;
+    std::vector<std::pair<std::uint32_t, float>> not_after;
 };
 class TuningTable {
 public:
@@ -352,6 +372,7 @@ public:
         static constexpr std::uint64_t kClass = 0x9C1F48F5D637E275ull, kTuning = 0xD675AF88AC03844Dull;
         static constexpr std::uint64_t kEvent[4] = {0x0AAB37BD4EDC0E9Cull, 0xDA6DAA7F751FF754ull, 0x390AB006B37728C8ull, 0x5CBCDEC86563A5CDull};
         static constexpr std::uint32_t kTemplate[4] = {294u, 8318u, 33245u, 24752u};
+        static constexpr std::uint64_t kBlocked = 0xD4332E21D03D7541ull, kNotAfter[4] = {0x201ACC14626ED8EBull, 0x46F97EB92934DDE6ull, 0x313E82E49317E428ull, 0xDBFE1D553D1BE6F0ull};
         const auto word = [](std::span<const std::uint8_t> raw, std::size_t at) {
             return std::uint32_t(raw[at]) << 24 | std::uint32_t(raw[at + 1]) << 16 | std::uint32_t(raw[at + 2]) << 8 | std::uint32_t(raw[at + 3]);
         };
@@ -371,6 +392,19 @@ public:
                 tune.interrupt_free = raw[14] != 0;
                 tune.priority = word(raw, 16);
                 tune.zombie = raw[60] != 0;
+                tune.clock_min = f(40);
+                tune.left_min = f(44);
+                tune.in_replay = raw[48] != 0;
+                tune.not_in_team = raw[49] != 0;
+                tune.not_solo = raw[50] != 0;
+                tune.not_with_target = raw[51] != 0;
+                const auto items = [&](std::uint64_t key) {
+                    const auto list = db.resolve_field(collection, key);
+                    return list && list->value && list->value->array ? list->value->array->items : std::vector<std::span<const std::uint8_t>>{};
+                };
+                for (const auto& item : items(kBlocked)) if (item.size() >= 4) tune.blocked_types.push_back(word(item, 0));
+                for (const auto& item : items(kNotAfter[type]))
+                    if (item.size() >= 8 && word(item, 0) != 0 && tune.not_after.size() < 10) tune.not_after.emplace_back(word(item, 0), std::bit_cast<float>(word(item, 4)));
                 rows_[{type, event}] = tune;
             }
         }
@@ -384,6 +418,80 @@ public:
 
 private:
     std::map<std::pair<int, std::uint32_t>, Tuning> rows_;
+};
+
+// ==== career story ==== how loud each voice is to be: the factor on the mixer's volume (UpdateVoiceInfo 824A7FA0; research/CAREER_STORY.md 71). The camera man's and the announcers' are
+// lists of aud_speech/default (824A8250, 824A83C8), everybody else has them in the aud_characteristics record whose `Character` it is (824A9778).
+class VoiceLevels {
+public:
+    explicit VoiceLevels(const assets::AttribDatabase& db) {
+        const auto real = [](std::span<const std::uint8_t> raw) {
+            return std::bit_cast<float>(std::uint32_t(raw[0]) << 24 | std::uint32_t(raw[1]) << 16 | std::uint32_t(raw[2]) << 8 | std::uint32_t(raw[3]));
+        };
+        static constexpr std::uint64_t kLists[3] = {0xF0B826200D2E52A4ull, 0x49AE841BE63F9EB7ull, 0x60E0221FD3D6F04Bull}; // the camera man's, the announcers' (English) and in a big park
+        if (const auto* speech = db.find_collection("aud_speech", "default"))
+            for (std::size_t k = 0; k < lists_.size(); ++k)
+                if (const auto list = db.resolve_field(*speech, kLists[k]); list && list->value && list->value->array)
+                    for (const auto& item : list->value->array->items) if (item.size() >= 4) lists_[k].push_back(real(item));
+        static constexpr std::uint64_t kClass = 0xD3B2C1F36DA3B433ull, kCharacter = 0xEF9605D206F68DBDull;
+        static constexpr std::uint64_t kFactors[3] = {0xD82E565ACD00AF80ull, 0x2087A3290483BB4Full, 0x80EFBB04F0A8114Full}; // main cast, living world, recordings
+        for (const auto& record : db.collections()) {
+            if (record.class_key != kClass) continue;
+            const auto who = db.resolve_field(record, kCharacter);
+            if (!who || !who->value || who->value->raw.size() < 4 || who->value->as_u32() == 104) continue; // (104: a family of voices, nobody's)
+            auto& factors = voices_[static_cast<int>(who->value->as_u32())];
+            factors.fill(1.f);
+            for (std::size_t k = 0; k < factors.size(); ++k)
+                if (const auto factor = db.resolve_field(record, kFactors[k]); factor && factor->value && factor->value->raw.size() >= 4) factors[k] = real(factor->value->raw);
+        }
+    }
+    std::size_t size() const { return voices_.size(); }
+    // `kind`: 0 main cast, 1 living world, 2 camera man, 3 announcer, 4 a recording; `speaker`: an eSk8Characters number; `big_park`: the announcers' list of the Maloof and Mega Park contests.
+    float of(std::size_t kind, int speaker, bool big_park = false) const {
+        if (kind == 2 || kind == 3) {
+            const auto& list = lists_[kind == 2 ? 0 : big_park ? 2 : 1];
+            const std::size_t at = speaker == 31 ? 2 : speaker == (kind == 2 ? 30 : 36) ? 1 : 0;
+            return at < list.size() ? list[at] : 1.f;
+        }
+        const auto found = voices_.find(speaker);
+        return found == voices_.end() ? 1.f : found->second[kind == 4 ? 2 : kind];
+    }
+
+private:
+    std::array<std::vector<float>, 3> lists_;
+    std::map<int, std::array<float, 3>> voices_;
+};
+
+// ==== career story ==== what the gates look at (TU3's AudioSystem +892 .. +996): the challenge's type (55 none), the seconds of its clock gone and
+// left, the player's speed, what kind of contest it is, a replay on show.
+struct Scene { int type = 55; float gone = 0.f, left = 0.f, kmh = 0.f; bool team = false, solo_run = false, target = false, replay = false; };
+// Whether an event may be said now by its tuning, in TU3's order (sub_824A8C78, then sub_824A75F0), and what has been said when. `type`: the project,
+// `speaker`: an eSk8Characters number, `now`: seconds.
+class Gate {
+public:
+    bool open(int type, int speaker, std::uint32_t event, const Tuning& t, const Scene& s, double now, std::mt19937& random) const {
+        if (s.replay && !t.in_replay) return false;
+        const auto since = [&](std::uint32_t other) {
+            const auto last = said_.find({type, speaker, other});
+            return last == said_.end() ? 1e9 : now - last->second;
+        };
+        if (since(event) < (speaker == 30 && (type == 0 || type == 2) ? t.reda_repeat : speaker == 31 && type == 0 ? t.coach_repeat : t.repeat)) return false;
+        if (const auto last = spoke_.find({type, speaker}); t.speaker_gap > 0.f && last != spoke_.end() && now - last->second < t.speaker_gap) return false;
+        for (const auto& [other, seconds] : t.not_after) if (since(other) <= seconds) return false;
+        if (const float roll = static_cast<float>(random() % 1000u) * 0.1f; roll >= t.probability && roll < 99.9f) return false;
+        if ((t.speed_min > 0.f && s.kmh < t.speed_min) || (t.speed_max > 0.f && s.kmh > t.speed_max)) return false;
+        for (const auto blocked : t.blocked_types) if (blocked == static_cast<std::uint32_t>(s.type)) return false;
+        if ((t.clock_min > 0.f && s.gone < t.clock_min) || (t.left_min > 0.f && s.left < t.left_min)) return false;
+        return !(t.not_in_team && s.team) && !(t.not_solo && s.solo_run) && !(t.not_with_target && s.target);
+    }
+    void said(int type, int speaker, std::uint32_t event, double now) {
+        said_[{type, speaker, event}] = now;
+        spoke_[{type, speaker}] = now;
+    }
+
+private:
+    std::map<std::tuple<int, int, std::uint32_t>, double> said_;
+    std::map<std::pair<int, int>, double> spoke_;
 };
 
 // One playing sentence: its phrases' samples decoded off the game thread, joined in order, brought to the mixer's rate
@@ -428,7 +536,7 @@ public:
             return std::make_shared<const nis_speech::Clip>(std::move(joined));
         });
     }
-    // `gain`: the Dialogue slider. Starts the voice once the samples are decoded.
+    // `gain`: how loud it is now. Starts the voice once the samples are decoded.
     void update(float gain) {
         if (voice_) { voice_->set_gain(gain); voice_->set_pan(left_, right_); return; }
         if (failed_ || !clip_.valid() || clip_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // skate3_magazine_check: read-only check of the magazine / billboard cover data (magazine_cover.hpp) against the game's
-// own archives: which photo challenges are covers, their page class and layers, and the composite over a test frame.
+// own archives: which photo_effects records are covers, their page class and layers, and the composite over a test frame.
 // Never writes game bytes.
 //
 //   skate3_magazine_check <data dir>                               every photo_effects collection: page, layers
-//   skate3_magazine_check <data dir> --challenge ID --out FILE.jpg [--frame FILE.jpg] [--standard]
+//   skate3_magazine_check <data dir> --challenge RECORD --out FILE.jpg [--frame FILE.jpg] [--standard]
 //                                                                  the composite over a frame (default: a test pattern)
 #include "magazine_cover.hpp"
 

@@ -16,6 +16,10 @@
 #include "skate3/assets/apt_localization.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include "skate3/assets/big_archive.hpp"
+#include "skate3/assets/cas_sources.hpp"
+#include "skate3/assets/fe_format.hpp"
+#include "skate3/assets/hud_party.hpp"
+#include "skate3/assets/native_unlock_save.hpp"
 #include "skate3/assets/rx2_world.hpp"
 #include "skate3/assets/world_district.hpp"
 #include "skate3/io/long_path.hpp"
@@ -152,6 +156,7 @@ struct Keys {
                   c_group = attrib_hash64("challenge_objectives_group"), c_failure = attrib_hash64("challenge_failure_objective"),
                   c_world = attrib_hash64("world"), c_fe_locations = attrib_hash64("fe_locations"), c_map_listing = attrib_hash64("map_listing"),
                   c_map_filter = attrib_hash64("map_filter"), c_map_category = attrib_hash64("map_category"),
+                  c_map_icons = attrib_hash64("fe_map_icons"),
                   c_ribbon_indicator = attrib_hash64("ribbon_indicator"), c_ribbon_spline = attrib_hash64("ribbon_spline"),
                   c_prog_action = attrib_hash64("progression_action"), c_prog_group = attrib_hash64("progression_group"),
                   c_prog_handler = attrib_hash64("progression_handler"), c_prog_graph = attrib_hash64("progression_stategraph"),
@@ -182,7 +187,7 @@ struct Keys {
                   visual_indicators = attrib_hash64("VisualIndicators"), start_location = attrib_hash64("StartLocation"),
                   ftl_distance = attrib_hash64("FTLMaxFollowDistance"), ftl_end_volume = attrib_hash64("FTLEndVolume"),
                   teleport_exit = attrib_hash64("TeleportExitLocation"), teleporter_trigger = attrib_hash64("TeleporterTrigger"),
-                  state_graph = attrib_hash64("StateGraph"), fe_location = attrib_hash64("location");
+                  state_graph = attrib_hash64("StateGraph"), fe_location = attrib_hash64("location"), teams = attrib_hash64("Teams"), debug_only = attrib_hash64("DebugOnly");
     static constexpr std::uint64_t objective_def = 0xE13D9C326E4D98D5ull, // tObjectiveDefinition: the completion predicate (Lua source) + two text slots
         hud_row_type = 0x2B245EC6D20A64AAull,                            // Int16, cChallengeObjective ctor: > 1 = fraction row
         activation_mode = 0xD7332063BE5CC0EBull,                         // eTriggerActivationMode
@@ -191,15 +196,22 @@ struct Keys {
         activation_events = 0xE73C9CF0F75A6FCDull,                       // accessor 0x82C5F9E8
         hint_objectives = 0xECAEB8E619A68AF3ull,                         // cChallengeObjective ctor 0x82C726E8
         hint_events = 0xBD96B775B855E129ull, failure_objectives = 0x40D40861DD9A6CC6ull, // Num_FailureObjectives 0x82C5FB90
+        event_failures = 0xB69AF085F7A6D275ull,                          // failures with events of their own (challenge_failure_objective records)
+        objective_triggers = 0xD4965ED3BD43EC44ull,                      // 14 bools: missions::objective_trigger
+        points_valid = 0x41CBF3F0889DE6B3ull, master_objective = 0xBC7D59ECBB20868Dull,
+        completion_events = 0xD404BA3319E2C389ull, failure_events = 0x607EC72F932997C1ull,
+        reset_on_wipeout = 0x59F6A63F5900A8C9ull, unique_trick_group = 0x70DB0D8920D16EFEull, // local data
         signup_extent = 0x8022BA64CB8E431Dull,                           // 82D54110 -> GenerateLocationActivityBBox
         camera_enabled = 0xA972EAEFC6C106B6ull, camera_location = 0xB4F74CB7A94FC13Bull, camera_direction = 0xD94A3802549310F3ull,
         camera_fov = 0x9BAF23F097645AB2ull, objective_flow = 0xCE53161A0E754F51ull, // tObjectiveFlow {type, count}, getter 82C5FEE0
         ribbon_spline_ref = 0x8D090C8B5931547Aull, ribbon_guid = 0x1AFE1B981FB92727ull, local_data = 0xD7BB2B160CAF8ED6ull,
         w_stream = 0x2A655E8A29C1F642ull, w_render = 0x7E23D10785C43717ull, w_start = 0x3735C5C12E8E7AE1ull, w_is_park = 0x0C54AD24155E3220ull,
-        w_parks_tab = 0x887AB7600B7FA9A0ull, w_title = 0x095E1D9778F0C6F4ull, w_park_file = 0x79B248E8469DC5DAull,
+        w_parks_tab = 0x887AB7600B7FA9A0ull, w_title = 0x095E1D9778F0C6F4ull, w_park_file = 0x79B248E8469DC5DAull, w_unlock = 0x3A3029D4DCA2E714ull,
         fe_world = 0x7565CD2A80E93A5Eull, fe_loc = 0x61422BD0D7AC4BF6ull, fe_title = 0x174B301910A902C9ull, fe_description = 0x6B0BD2BAE508B742ull,
         listing = 0xE0762EA3F90C9EEBull, listing_order = 0x982BD1EAE2334504ull, filter_source = 0x5604268225257009ull,
         filter_label = 0x6766EFD84D74F4F0ull, filter_helper = 0x5FBB2C3F59FC6F1Aull, category_title = 0x465698DD3CC73CA2ull,
+        category_order = 0x1349BB6EC1D1E751ull, map_category = 0x50D9293B818507ECull, // a row's group (ClassRefSpec_map_category)
+        listing_headings = 0xEAFE7F250C154184ull,                        // false: headings even over one group (82D0D728 -> 82647EA0)
         action_triggers = 0x40417FF1EFEFD7DBull, group_members = 0xEC1C213BBDBF1A68ull, graph_states = 0x3CB7BA2AFC9BDE42ull,
         state_handlers = 0x2CCC81EDC5EC2AAAull, handler_chunk = 0xC3CD4B4183274819ull;
 };
@@ -537,7 +549,7 @@ void load_rows(Model& m, unsigned workers, std::vector<std::string>& warnings) {
 
 inline constexpr std::uint32_t kArenaProcessor = 0xAB329A6A; // ATOC processor of a Sim RW4 arena (arenas.py)
 inline constexpr std::uint32_t kVolumeSet = 0x00EB0019, kVolumeLink = 0x00EB000A, kRwVolume = 0x00080001, kLocationTable = 0x00EB0009,
-                               kSplineTable = 0x00EB0021, kVolumeSetMagic = 0x46DB86E5;
+                               kSplineTable = 0x00EB0021, kSplineData = 0x00EB0004, kWorldScriptTable = 0x00EB0029, kVolumeSetMagic = 0x46DB86E5;
 
 // One trigger volume as tools/asset_pipeline/map_volumes.py + export.py mission_volumes() describe it. The box is composed in
 // double precision exactly as the Python does (the packed floats are the rounded doubles).
@@ -561,10 +573,14 @@ struct MissionSpline {
     std::uint64_t guid{};
     std::vector<std::array<float, 16>> segments;
 };
+struct MissionWorldScript {
+    std::string group;
+    missions::Mission::WorldScript script;
+};
 struct Locator {
     std::string district, name;
     Matrix matrix{};
-    std::optional<Matrix> slot; // spawn slot 0, where an arrival at this place stands
+    std::vector<std::array<float, 16>> slots; // ==== career story ==== its position slots (see arrival())
     bool rx2 = true;
 };
 struct ArenaDictEntry {
@@ -665,14 +681,11 @@ void arena_triggers(Bytes a, const std::vector<ArenaDictEntry>& dict, std::strin
                 t.half = half;
                 t.fatness = fatness;
                 t.shape = true;
-                // _matches_aabb (tolerance 0.25 m): the authored bounds only prove the link names the right box
+                // The authored bounds only prove that the link names the right box: the same centre (0.25 m). They are the original
+                // shape's; the stored box was fitted to it, turned a little, and can reach past them (photo_indu_06_spotvolume_02: 2.2 m).
                 t.matches_aabb = true;
-                for (std::size_t c = 0; c < 3; ++c) {
-                    double extent = 0.0;
-                    for (std::size_t ax = 0; ax < 3; ++ax) extent += std::abs(t.axes[ax][c]) * half[ax];
-                    extent += fatness;
-                    if (!(std::abs(t.center[c] - extent - lo[c]) <= 0.25 && std::abs(t.center[c] + extent - hi[c]) <= 0.25)) t.matches_aabb = false;
-                }
+                for (std::size_t c = 0; c < 3; ++c)
+                    if (!(std::abs(t.center[c] - (lo[c] + hi[c]) / 2) <= 0.25)) t.matches_aabb = false;
             }();
             out.push_back(std::move(t));
         }
@@ -734,17 +747,74 @@ void arena_splines(Bytes a, const std::vector<ArenaDictEntry>& dict, std::string
         }
     }
 }
+// Where a grind spline of the arena starts, as Spline.GetTransform(id, 0) gives it (828A7988 -> 82D01D88): z = its direction, x = up x z,
+// y = z x x; the identity for an unknown id.
+std::array<float, 16> spline_start(Bytes a, const std::vector<ArenaDictEntry>& dict, std::uint64_t id) {
+    for (const auto& t : dict) {
+        if (t.type != kSplineData) continue;
+        const std::uint32_t rails = be32(a, t.ptr) & 0xFFFF, table = be32(a, t.ptr + 8);
+        for (std::uint32_t r = 0; r < rails; ++r) {
+            const std::size_t at = t.ptr + std::size_t{table} + std::size_t{r} * 32;
+            if (be64(a, at) != id) continue;
+            const std::size_t segment = t.ptr + std::size_t{be32(a, at + 20)}; // a t^3 + b t^2 + c t + d
+            std::array<float, 3> z{bef(a, segment + 32), bef(a, segment + 36), bef(a, segment + 40)};
+            const float length = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+            if (!(length > 0.f)) return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, bef(a, segment + 48), bef(a, segment + 52), bef(a, segment + 56), 1};
+            for (auto& v : z) v /= length;
+            const std::array<float, 3> x{z[2], 0.f, -z[0]}, y{z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+            return {x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, bef(a, segment + 48), bef(a, segment + 52), bef(a, segment + 56), 1};
+        }
+    }
+    return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+}
+// The world script instances of a group (type 0x00EB0029, RECOVERED 82D031D0; research/PRESENTATION_DIRECTOR.md): their id, the state
+// graphs their commands start and the splines they name.
+void arena_world_scripts(Bytes a, const std::vector<ArenaDictEntry>& dict, std::string_view group, std::vector<MissionWorldScript>& out) {
+    static constexpr std::uint32_t on_command = 0x04F69D49; // FNV-1 32 of "oncommand"
+    for (const auto& t : dict) {
+        if (t.type != kWorldScriptTable) continue;
+        const std::size_t base = t.ptr;
+        const std::uint32_t count = be32(a, base + 8), first = be32(a, base + 0x20);
+        if (std::uint64_t(first) + std::uint64_t(count) * 0x90 > t.size) throw std::runtime_error("world script table out of range");
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::size_t at = base + first + std::size_t{i} * 0x90;
+            MissionWorldScript s;
+            s.group = std::string(group);
+            s.script.id = be64(a, at + 0x68);
+            const std::uint32_t graphs = be32(a, at + 0x7C), graph_count = be32(a, at + 0x80), lists = be32(a, at + 0x84), list_count = be32(a, at + 0x88);
+            if (std::uint64_t(graphs) + std::uint64_t(graph_count) * 16 > t.size || std::uint64_t(lists) + std::uint64_t(list_count) * 16 > t.size)
+                throw std::runtime_error("world script references out of range");
+            for (std::uint32_t k = 0; k < graph_count; ++k) {
+                const std::size_t g = base + graphs + std::size_t{k} * 16;
+                if (be32(a, g + 8) == on_command) s.script.commands[be32(a, g + 12)] = be64(a, g);
+            }
+            const auto text = [&](std::size_t name) { return heap_string(a.subspan(base, t.size), be32(a, name)); };
+            for (std::uint32_t k = 0; k < list_count; ++k) { // {name, entries, count, 0}, an entry {id, type, name}: self.Model.Spline[1..]
+                const std::size_t list = base + lists + std::size_t{k} * 16;
+                const std::uint32_t entries = be32(a, list + 4), n = be32(a, list + 8);
+                if (std::uint64_t(entries) + std::uint64_t(n) * 16 > t.size) throw std::runtime_error("world script list out of range");
+                for (std::uint32_t e = 0; text(list) == "Model" && e < n; ++e) {
+                    const std::size_t entry = base + entries + std::size_t{e} * 16;
+                    if (const auto id = be64(a, entry); text(entry + 12) == "Spline") s.script.splines.emplace_back(id, spline_start(a, dict, id));
+                }
+            }
+            out.push_back(std::move(s));
+        }
+    }
+}
 struct ArchiveScan {
     std::vector<Trigger> triggers;
     std::vector<MissionLocator> locators;
     std::vector<MissionSpline> splines;
+    std::vector<MissionWorldScript> scripts;
     std::vector<std::string> warnings;
 };
 // Every Sim arena of every stream directory of one archive (arenas.big_arenas: the directories sorted by path, each
 // directory's cSim_*.xsf in archive order, an arena once per directory).
 //  `global_only`: read only cSim_Global.xsf (HOST limit, the base world streams: see build_retail_catalog).
 //  `mission_data`: 0 = volumes only; 1 = also locations and splines for every directory (missions.big, as export.py);
-//                  2 = for directories under data/content/missions/ (a DLC pack).
+//                  2 = for directories under data/content/missions/ (a DLC pack), the splines for its world streams too (the lines of the Art
+//                  Gallery's Own the Lot are in the world's cells; the three big districts have none).
 ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mission_data, unsigned workers) {
     std::map<std::string, std::vector<const assets::BigEntry*>> by_dir;
     for (const auto& e : big.entries()) by_dir[dir_name(e.path)].push_back(&e);
@@ -789,6 +859,11 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
                         if (!is_arena(data)) continue;
                         const auto dict = arena_dictionary(data);
                         arena_triggers(data, dict, group, result.triggers);
+                        try {
+                            if (mission_data) arena_splines(data, dict, group, result.splines);
+                        } catch (const std::exception& error) {
+                            result.warnings.push_back(archive_name + ":" + *job.dir + " splines: " + error.what());
+                        }
                         if (!with_locations) continue;
                         try {
                             arena_locations(data, dict, [&](std::string locator, const std::array<float, 16>& matrix, std::vector<std::array<float, 16>> slots) {
@@ -798,9 +873,9 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
                             result.warnings.push_back(archive_name + ":" + *job.dir + " locations: " + error.what());
                         }
                         try {
-                            arena_splines(data, dict, group, result.splines);
+                            arena_world_scripts(data, dict, group, result.scripts);
                         } catch (const std::exception& error) {
-                            result.warnings.push_back(archive_name + ":" + *job.dir + " splines: " + error.what());
+                            result.warnings.push_back(archive_name + ":" + *job.dir + " world scripts: " + error.what());
                         }
                     } catch (const std::exception& error) {
                         result.warnings.push_back(archive_name + ":" + *job.dir + " arena " + hex16(slot.asset_id) + ": " + error.what());
@@ -816,6 +891,7 @@ ArchiveScan scan_archive(const assets::BigArchive& big, bool global_only, int mi
         std::move(job.result.triggers.begin(), job.result.triggers.end(), std::back_inserter(out.triggers));
         std::move(job.result.locators.begin(), job.result.locators.end(), std::back_inserter(out.locators));
         std::move(job.result.splines.begin(), job.result.splines.end(), std::back_inserter(out.splines));
+        std::move(job.result.scripts.begin(), job.result.scripts.end(), std::back_inserter(out.scripts));
         std::move(job.result.warnings.begin(), job.result.warnings.end(), std::back_inserter(out.warnings));
     }
     return out;
@@ -865,8 +941,8 @@ std::vector<Locator> rx2_locators(Bytes arena, const std::string& district) {
         Locator l;
         l.district = district;
         l.name = std::move(name);
-        std::copy(matrix.begin(), matrix.end(), l.matrix.begin());
-        if (!slots.empty()) std::copy(slots[0].begin(), slots[0].end(), l.slot.emplace().begin());
+        for (std::size_t i = 0; i < 16; ++i) l.matrix[i] = matrix[i];
+        l.slots = std::move(slots);
         out.push_back(std::move(l));
     });
     return out;
@@ -890,6 +966,7 @@ struct Spatial {
     std::vector<std::unordered_map<std::string, std::vector<const Trigger*>>> group_triggers_package;
     std::vector<MissionLocator> mission_locators;
     std::vector<MissionSpline> mission_splines;
+    std::vector<MissionWorldScript> mission_scripts;
     std::unordered_map<std::string, std::vector<const MissionLocator*>> mission_locators_by_group;
     std::map<std::pair<std::string, std::uint64_t>, const MissionSpline*> mission_splines_by_key;
     std::vector<Locator> base_locators;                      // content/global_locators/**/*.rx2
@@ -932,6 +1009,7 @@ void load_spatial(Model& model, const RetailCatalogOptions& options, unsigned wo
         s.base_triggers = std::move(scan.triggers);
         s.mission_locators = std::move(scan.locators);
         s.mission_splines = std::move(scan.splines);
+        s.mission_scripts = std::move(scan.scripts);
     } catch (const std::exception& error) {
         warnings.push_back(std::string("missions.big: ") + error.what());
     }
@@ -1046,6 +1124,7 @@ void load_spatial(Model& model, const RetailCatalogOptions& options, unsigned wo
         // mission-local start or spline for a DLC challenge; they are read here (deliberate difference, see the header).
         std::move(scans[p].locators.begin(), scans[p].locators.end(), std::back_inserter(s.mission_locators));
         std::move(scans[p].splines.begin(), scans[p].splines.end(), std::back_inserter(s.mission_splines));
+        std::move(scans[p].scripts.begin(), scans[p].scripts.end(), std::back_inserter(s.mission_scripts));
         if (model.packages[p].archive)
             for (const auto& e : model.packages[p].archive->entries()) { // package.json "worlds"
                 const auto parts = split(e.path, '/');
@@ -1144,6 +1223,10 @@ std::array<float, 16> to_floats(const Matrix& m) {
     for (std::size_t i = 0; i < 16; ++i) out[i] = static_cast<float>(m[i]);
     return out;
 }
+// ==== career story ==== where a player sent to a locator stands: its position slot 0, or the locator itself without slots
+// (RECOVERED cLocationManager::GetSpawnLocation 82910EB0; the user's TU3 session tu3-20261217-132309 stands on slot 0 of
+// photo_univ_05_challengelocator_01, 4 m from the locator, which marks the sign-up character).
+std::array<float, 16> arrival(const Locator& l) { return l.slots.empty() ? to_floats(l.matrix) : l.slots.front(); }
 // The first-stage facts of a `challenges` row (export.py derive: the mission index row).
 struct MissionRow {
     int row = -1, scope = -1;
@@ -1177,6 +1260,11 @@ struct Builder {
         return {};
     }
     std::string world_text(int row, std::uint64_t key) const { return text_of(world_field(row, key)); }
+    missions::MapCategory map_category(const Model::Field& f, int scope) const {
+        if (!f || f.value->array) return {};
+        const int row = model.target(k.c_map_category, ref_key(*f.value, f.value->raw), f.owner, {}, scope);
+        return {static_cast<int>(number_of(model.field(row, Keys::category_order, scope)).value), text_of(model.field(row, Keys::category_title, scope))};
+    }
 
     MissionRow index_row(int row, int scope) {
         MissionRow out;
@@ -1418,6 +1506,10 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.reset_ai_lines_on_bail = flag("ResetAILinesOnBail");
     m.reset_ai_lines_on_session_marker = flag("ResetAILinesOnPlayerUseSessionMarker");
     m.reset_objectives_on_session_marker = flag("ResetObjectivesOnPlayerUseSessionMarker");
+    m.reset_objectives_on_wipeout = number_of(local_field(Keys::reset_on_wipeout)).is_true();
+    if (const auto f = local_field(Keys::unique_trick_group); f && !f.value->array)
+        if (const auto ref = typed_ref(*f.value, f.value->raw); ref && ref->key)
+            if (const int r = model.target(ref->cls, ref->key, f.owner, ref->vault, scope); r >= 0) m.unique_trick_group = model.row_name(r);
     const auto local_text = [&](std::string_view name) { return text_of(local_field(attrib_hash64(name))); };
     m.central_complete = local_text("CentralMessageHALIDChallengeComplete");
     m.central_failed = local_text("CentralMessageHALIDChallengeFailed");
@@ -1446,32 +1538,18 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             }
         if (variants.size() == 1) {
             const auto& l = *variants.front();
-            // FTL: slot 0 is the player and the locator itself (slot 1) the leader. Photo / film: slot 0 is the camera AI behind
-            // the skater; the player stands on the locator with slot 0's heading (INFERRED, prepare_district.py:156).
-            if (!l.slots.empty() && follow_distance > 0) m.challenge_start = l.slots[0];
-            else if (!l.slots.empty()) {
-                auto start = l.slots[0];
-                for (std::size_t i = 12; i < 16; ++i) start[i] = l.matrix[i];
-                m.challenge_start = start;
-            } else m.challenge_start = l.matrix;
+            m.challenge_start = l.slots.empty() ? l.matrix : l.slots[0]; // AI.RepositionAI(0, StartLocation, 0): see arrival()
             if (follow_distance > 0 && l.slots.size() > 1) m.leader_start = l.slots[1];
             m.start_slots.assign(l.slots.begin(), l.slots.end()); // ==== career story ==== every position slot (AI.RepositionAI(id, StartLocation, slot ...))
         } else if (follow_distance > 0 && !start_name.empty()) warn(m.id + ": Missing or ambiguous mission-local start " + start_name);
     }
-    if (group_locators) // ---- every group locator's slots (AI.RepositionAI)
-        for (const auto* l : *group_locators) {
-            auto& slots = m.locator_slots[lower(l->name)];
-            if (!slots.empty()) continue; // the first record of that name
-            if (l->slots.empty()) slots.push_back(l->matrix);
-            else slots.assign(l->slots.begin(), l->slots.end());
-        }
     // ---- spline VisualIndicators (prepare_district.py:169-245): kind 0 = a ribbon_indicator at a locator of the challenge's
     // arena (its ribbon_spline GUID); kind 1 = an EB0021 spline of the arena, world space
     struct Indicator {
         std::uint32_t kind{};
         std::uint64_t guid{};
         std::string locator;
-        std::uint64_t ribbon{}; // ==== career story ==== the ribbon_indicator key (kind 0)
+        std::uint64_t ribbon{}, colour{}; // ==== career story ==== the ribbon_indicator and ribbon_spline_colour keys (kind 0)
         bool valid = false;
     };
     const auto indicators_in = [&](const AttribValue* value) { // a VisualIndicators field (an objective's, a contest round's)
@@ -1491,6 +1569,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             } else if (ind.kind == 0 && be64(raw, 32) == k.c_ribbon_indicator) {
                 ind.locator = heap_string(f.value->heap, be32(raw, 24)); // TU3 AddVisualIndicator 82D4F7C4: +0x18 is the location record
                 ind.ribbon = be64(raw, 40);
+                ind.colour = be64(raw, 64);
                 if (!ind.locator.empty()) {
                     // ribbon_indicator -> its ribbon_spline reference -> the spline's GUID (base records, own fields)
                     if (const auto ri = ribbon_indicators.find(be64(raw, 40)); ri != ribbon_indicators.end())
@@ -1509,19 +1588,21 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         return out;
     };
     const auto indicators = [&](int record) {
+        // VisualIndicatorMode 1 (the dominations' goals): only the graph puts them up (SetObjectiveStatus 82C73FC8)
+        if (const auto mode = model.field(record, 0x16F350C53880EAA9ull, scope); mode && !mode.value->array && mode.value->as_int32() == 1) return std::vector<Indicator>{};
         const auto f = model.field(record, k.visual_indicators, scope);
         return indicators_in(f ? f.value : nullptr);
     };
     if (follow_distance > 0) {
-        std::vector<std::pair<std::uint64_t, std::array<float, 16>>> endpoints;
+        std::vector<missions::Mission::EndpointIndicator> endpoints;
         for (const int r : records)
             for (const auto& ind : indicators(r)) {
                 if (!ind.valid || ind.kind != 0 || !group_locators) continue;
                 for (const auto* l : *group_locators)
-                    if (l->name == ind.locator && std::find(endpoints.begin(), endpoints.end(), std::pair{ind.guid, l->matrix}) == endpoints.end())
-                        endpoints.emplace_back(ind.guid, l->matrix);
+                    if (l->name == ind.locator && std::none_of(endpoints.begin(), endpoints.end(), [&](const auto& e) { return e.spline_guid == ind.guid && e.transform == l->matrix; }))
+                        endpoints.push_back({ind.guid, l->matrix, ind.ribbon, ind.colour});
             }
-        if (endpoints.size() == 1) m.endpoint_indicator = missions::Mission::EndpointIndicator{endpoints[0].first, endpoints[0].second};
+        if (endpoints.size() == 1) m.endpoint_indicator = endpoints[0];
         else if (endpoints.size() > 1) warn(m.id + ": Ambiguous endpoint indicator");
     }
     // ---- sign-up camera (prepare_district.py:194)
@@ -1562,17 +1643,52 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     // inside its SpotVolumes and shows where they are with its own VisualIndicators (contest_shared setup_round:
     // VisualIndicators.AddIndicator(group, CurRound.VisualIndicators[i])): the same tVisualIndicator records as an
     // objective's. A round's indicators carry `objective` = kRoundIndicator + the round's number (1-based).
+    // Where: in any arena the challenge has loaded (tut_sksc_11's stand in its second hull's, five Hall of Meats' in the asset group's), else in the
+    // world; one in another challenge's arena is not there (TU3: cLocationManager::GetLocationInfo finds nothing, 82D4F328).
+    std::vector<std::string> loaded{own_group, asset_group};
+    loaded.insert(loaded.end(), m.required_hulls.begin(), m.required_hulls.end());
+    loaded.push_back(lower(info.world_stream));
+    const auto marker_place = [&](const std::string& name) -> std::optional<std::array<float, 16>> {
+        for (const auto& group : loaded)
+            if (const auto at = spatial.mission_locators_by_group.find(group); at != spatial.mission_locators_by_group.end())
+                for (const auto* l : at->second)
+                    if (l->name == name) return l->matrix;
+        const auto* l = spatial.first(info.world_stream, name);
+        if (!l) return std::nullopt;
+        std::array<float, 16> out{};
+        for (std::size_t i = 0; i < 16; ++i) out[i] = static_cast<float>(l->matrix[i]);
+        return out;
+    };
     std::vector<std::pair<std::vector<Indicator>, std::uint32_t>> indicator_lists;
     for (std::size_t index = 0; index < objectives.size(); ++index) indicator_lists.push_back({indicators(objectives[index]), static_cast<std::uint32_t>(index)});
-    if (const auto rounds = local_field(attrib_hash64("ContestRounds")); rounds && rounds.value->array) {
-        // (the round records are followed as the game's database does it, as the run-time bridge reads them)
-        const assets::ChallengeDb::Ref from{model.rows[static_cast<std::size_t>(rounds.owner)].db, &model.col(rounds.owner), model.vault_of(rounds.owner)};
+    // (the records an array field lists, followed as the game's database does it, as the run-time bridge reads them)
+    const auto listed = [&](const char* name) {
+        const auto f = local_field(attrib_hash64(name));
+        if (!f || !f.value->array) return std::vector<assets::ChallengeDb::Ref>{};
+        return model.cdb->follow_all({model.rows[static_cast<std::size_t>(f.owner)].db, &model.col(f.owner), model.vault_of(f.owner)}, *f.value);
+    };
+    {
         std::uint32_t number = 0;
-        for (const auto& record : model.cdb->follow_all(from, *rounds.value)) {
+        for (const auto& record : listed("ContestRounds")) {
             ++number;
             if (!record) { warn(m.id + ": contest round " + std::to_string(number) + " record not found; its indicators are not shown"); continue; }
             indicator_lists.push_back({indicators_in(model.cdb->field(record, k.visual_indicators)), missions::Mission::kRoundIndicator + number});
+            if (const auto* crowds = model.cdb->field(record, "LargeCrowdData"); crowds && crowds->array && !crowds->array->items.empty())
+                if (const auto people = local_field(0xDCC1CC2CEFBD33BEull)) m.crowd_people = ref_key(*people.value, people.value->raw); // 82D5B258
         }
+    }
+    // ==== career story ==== the cutscenes with characters: the introduction's presentation events (type 5: a pro's own challenge) and
+    // the winner's celebration, a contest's OutroNIS or, for a race, its heat's NISOutroDefinition (race_shared/outro_nis)
+    {
+        const auto add = [&](const std::string& scene) {
+            if (!scene.empty() && std::find(m.scenes.begin(), m.scenes.end(), scene) == m.scenes.end()) m.scenes.push_back(scene);
+        };
+        const auto named = [](const AttribValue* v) { return v && !v->array && v->raw.size() >= 4 ? heap_string(v->heap, be32(v->raw, 0)) : std::string(); };
+        for (const auto& event : events(local_field(attrib_hash64("IntroPresentationEvents")))) if (event.type == 5) add(event.arg1);
+        const auto heats = listed("RaceHeats");
+        for (const auto& heat : heats) if (heat) add(named(model.cdb->field(heat, "NISOutroDefinition")));
+        if (const auto outro = local_field(attrib_hash64("OutroNIS")); outro && heats.empty()) add(named(outro.value));
+        for (const auto& event : events(model.field(g, 0x96A46E5F831631C6ull, scope))) if (event.type == 5) m.signup_scenes.push_back(event.arg1);
     }
     // ==== career story ==== the challenge's own VisualIndicators (a race's chevrons along its line: race_shared setup_heat adds
     // self.VisualIndicators[i] to its group, the graph's `self` field being the local data's, else the global data's)
@@ -1589,33 +1705,56 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             out.source = ind.kind;
             out.spline_guid = ind.guid;
             out.ribbon_indicator = ind.ribbon;
+            out.ribbon_colour = ind.colour;
             if (ind.kind == 1) {
-                auto it = spatial.mission_splines_by_key.find({own_group, ind.guid});
-                if (it == spatial.mission_splines_by_key.end()) it = spatial.mission_splines_by_key.find({asset_group, ind.guid}); // (the asset group, above)
-                if (it == spatial.mission_splines_by_key.end() || it->second->segments.empty()) {
-                    if (ind.guid) warn(m.id + ": Kind-1 indicator spline " + hex16(ind.guid) + " is not in the challenge's arena");
+                const MissionSpline* line = nullptr;
+                for (const auto& group : loaded)
+                    if (const auto it = spatial.mission_splines_by_key.find({group, ind.guid}); !line && it != spatial.mission_splines_by_key.end()) line = it->second;
+                if (!line || line->segments.empty()) {
+                    if (ind.guid) warn(m.id + ": Kind-1 indicator spline " + hex16(ind.guid) + " is not in the challenge's arenas");
                     continue;
                 }
                 out.transform = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-                for (const auto& segment : it->second->segments) {
+                for (const auto& segment : line->segments) {
                     std::array<std::array<float, 4>, 4> s{};
                     for (std::size_t i = 0; i < 16; ++i) s[i / 4][i % 4] = segment[i];
                     out.segments.push_back(s);
                 }
                 m.spline_indicators.push_back(std::move(out));
-            } else if (group_locators) {
-                for (const auto* l : *group_locators)
-                    if (l->name == ind.locator) {
-                        out.transform = l->matrix;
-                        m.spline_indicators.push_back(std::move(out));
-                        break;
-                    }
-            }
+            } else if (const auto at = marker_place(ind.locator)) {
+                out.transform = *at;
+                m.spline_indicators.push_back(std::move(out));
+            } else warn(m.id + ": indicator locator " + ind.locator + " is not in the challenge's arenas");
         }
     // ---- type, map tags, sign-up extent, Own the Spot requirements
     if (const auto f = model.field(g, k.challenge_type, scope); f && !f.value->array && f.value->raw.size() >= 4) m.challenge_type = be32(f.value->raw, 0);
+    m.lists_objectives = number_of(model.field(g, 0x4C807B9C7F6C6F47ull, scope)).is_true();
+    m.called_out = number_of(model.field(g, 0xC1FC992A38DB8136ull, scope)).is_true();
+    const auto spoken = [&](std::uint64_t key) { // a tSpeechInfo: the character, then the line's number in 16 bits
+        const auto f = model.field(g, key, scope);
+        if (!f || f.value->array || f.value->raw.size() < 8) return missions::Mission::SpokenLine{};
+        return missions::Mission::SpokenLine{static_cast<int>(be32(f.value->raw, 0)), static_cast<int>(be32(f.value->raw, 4) >> 16)};
+    };
+    m.poster_line = spoken(0xC1DAC73C643641E5ull);
+    m.accept_line = spoken(0xA395EE23289D5D92ull);
+    m.decline_line = spoken(0x7FDD51505C384C8Eull);
     if (const auto f = model.field(g, k.map_tags, scope); f && f.value->array)
         for (const auto raw : f.value->array->items) m.map_tags.push_back(raw.size() >= 4 ? heap_string(f.value->heap, be32(raw, 0)) : std::string());
+    m.map_category = map_category(model.field(g, Keys::map_category, scope), scope);
+    m.team_challenge = number_of(model.field(g, k.teams, scope)).is_true();
+    m.debug_only = number_of(model.field(g, k.debug_only, scope)).is_true();
+    if (const auto f = model.field(g, 0xE616ACDF5A36BFACull, scope); f && !f.value->array && f.value->raw.size() >= 16)
+        if (const int icon = model.target(k.c_map_icons, be64(f.value->raw, 8), f.owner, {}, scope); icon >= 0) m.map_icon = model.row_name(icon);
+    m.skaters_on_map = number_of(model.field(g, 0xB7D4C1528E49806Dull, scope)).is_true(); // 8284A248
+    m.map_marks = static_cast<int>(number_of(local_field(attrib_hash64("MaxMiniMapIcons"))).value);
+    m.teammate = static_cast<int>(number_of(model.field(g, 0x0AF3F024F18EAB9Dull, scope)).value); // 8255B238
+    m.editor_exit = location_name(local_field(0x2995EDD8B9A656CCull));
+    m.editor_takes_props = number_of(local_field(0x17D8F0E3E507C280ull)).is_true();
+    m.object_dropper = number_of(model.field(g, attrib_hash64("EnableObjectDropper"), scope)).is_true();
+    if (const auto f = local_field(0x2837E2DD59106C10ull); f && !f.value->array && f.value->raw.size() >= 4) m.card_states = be32(f.value->raw, 0); // ObjectiveStatusShownOnHUD
+    if (const auto f = local_field(0x291D6D1B65AEFFD2ull); f && !f.value->array && f.value->raw.size() >= 4) m.card_news = be32(f.value->raw, 0); // ObjectiveNotificationShownOnHUD
+    if (const auto f = local_field(0xE82A28BE11734CFAull)) m.card_live_beside_news = number_of(f).is_true();
+    if (const auto f = local_field(0x52FC1A3F4D7EF1D8ull); f && !f.value->array) m.photo_effects = ref_key(*f.value, f.value->raw); // 82617FE8
     {
         // 82D54110..44 fetches this field for GenerateLocationActivityBBox; 82BD2884..94 uses 40 when it is not positive
         const auto signup = number_of(model.field(g, Keys::signup_extent, scope));
@@ -1637,13 +1776,13 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     {
         std::set<std::uint64_t> script_ids;
         for (const int r : records) {
-            const std::string source = objective_source(model.field(r, Keys::objective_def, scope));
+            const std::string source = objective_source(model.field(r, Keys::objective_def, scope)) + objective_source(model.field(r, Keys::points_valid, scope));
             for (std::size_t at = 0; at < source.size(); ++at) {
                 if (source[at] != '"' && source[at] != '\'') continue;
                 std::size_t end = at + 1;
                 while (end < source.size() && source[end] >= '0' && source[end] <= '9') ++end;
                 const std::size_t digits = end - at - 1;
-                if (digits < 17 || digits > 20 || end >= source.size() || (source[end] != '"' && source[end] != '\'')) continue;
+                if (digits < 16 || digits > 20 || end >= source.size() || (source[end] != '"' && source[end] != '\'')) continue;
                 std::uint64_t value = 0;
                 const auto parsed = std::from_chars(source.data() + at + 1, source.data() + end, value);
                 if (parsed.ec == std::errc{} && parsed.ptr == source.data() + end) script_ids.insert(value);
@@ -1682,20 +1821,27 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             exit.world = world;
             exit.stream = stream;
             exit.locator = locator;
-            // TU3 arrives on the exit's spawn slot (TeleportLocalToWorldLocation 82864628 -> GetSpawnLocation 82910EB0, slot = the local
-            // player's 0). The locator is the way back's own spot: the Skate School's four lie under the ground.
-            exit.transform = to_floats(found->slot ? *found->slot : found->matrix);
+            exit.transform = arrival(*found);
             exit.volume = volume;
             if (const auto title = model.field(g, k.title, scope); is_text(title)) exit.title_id = text_of(title);
             m.teleport = std::move(exit);
         }();
     }
+    // ---- where its end puts the player (82D55300, 82D553B0), and whether a restart loads the world anew (82C5FF68)
+    const auto says = [&](std::uint64_t key) { return number_of(model.field(g, key, scope)).is_true(); };
+    if (const auto end = model.field(g, 0x89ADD2C42D6D58AEull, scope); says(attrib_hash64("EndTeleport")) && end && !end.value->array && end.value->raw.size() >= 28)
+        if (const auto wr = world_rows.find(be64(end.value->raw, 8)); wr != world_rows.end())
+            m.end_place = missions::Mission::EndPlace{model.row_name(wr->second), heap_string(end.value->heap, be32(end.value->raw, 24)), says(0xBD75A7E5CE4A6560ull), says(0xE9FB885383E71486ull)};
+    m.fresh_world_on_restart = says(0x14B9CB1A659C5417ull);
     // ---- the sign-up start: the Location locator in the challenge's world stream, when there is exactly one
     {
         std::vector<const Locator*> located;
         for (const auto* l : info.location_matches)
             if (l->district == info.world_stream) located.push_back(l);
-        if (located.size() == 1) m.start = to_floats(located[0]->matrix);
+        if (located.size() == 1) {
+            m.start = to_floats(located[0]->matrix);
+            m.arrival = arrival(*located[0]);
+        }
         else if (!located.empty()) warn(m.id + ": Ambiguous start locator; no position selected.");
         else if (info.location_matches.size() == 1 && !info.location_matches[0]->district.empty()) {
             // vert_skp5_01: its World is the Stadium, its Location vert_skp5_01_sign_up_univ_01 stands in University. TU3 places the
@@ -1704,23 +1850,24 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             m.signup_district = info.location_matches[0]->district;
         }
     }
-    for (const auto* t : volumes) {
+    const auto volume_of = [&](const Trigger& t) {
         missions::Volume v;
-        v.id = t->id;
-        v.name = t->name;
-        v.supported = t->supported();
+        v.id = t.id;
+        v.name = t.name;
+        v.supported = t.supported();
         if (v.supported) {
             for (std::size_t i = 0; i < 3; ++i) {
-                v.center[i] = static_cast<float>(t->center[i]);
-                v.half[i] = static_cast<float>(t->half[i]);
-                for (std::size_t j = 0; j < 3; ++j) v.axes[i][j] = static_cast<float>(t->axes[i][j]);
+                v.center[i] = static_cast<float>(t.center[i]);
+                v.half[i] = static_cast<float>(t.half[i]);
+                for (std::size_t j = 0; j < 3; ++j) v.axes[i][j] = static_cast<float>(t.axes[i][j]);
             }
         } else {
             v.unsupported_reason = "Shape missing, rounded/unsupported, or authored-AABB consistency warning; query disabled.";
-            warn(m.id + ": volume " + hex16(t->id, false) + " " + t->name + ": " + v.unsupported_reason);
+            warn(m.id + ": volume " + hex16(t.id, false) + " " + t.name + ": " + v.unsupported_reason);
         }
-        m.volumes.push_back(std::move(v));
-    }
+        return v;
+    };
+    for (const auto* t : volumes) m.volumes.push_back(volume_of(*t));
     // ---- objectives (prepare_district.py:316-355)
     std::unordered_map<std::uint64_t, std::uint32_t> by_key; // objective key -> index (the last record of a key)
     for (std::size_t i = 0; i < objectives.size(); ++i) {
@@ -1736,6 +1883,7 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
                 // text slot 12, localized (export.py main: the export's strings; a DLC record: its package's first)
                 const std::string slot = heap_string(def.value->heap, be32(def.value->raw, 12));
                 o.label_hint = slot.empty() ? std::string() : language.mission_text(slot, model.package_of(def.owner));
+                o.label_args = heap_string(def.value->heap, be32(def.value->raw, 16));
             }
         }
         if (def) o.source_record = model.id(def.owner);
@@ -1744,10 +1892,13 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             const auto n = number_of(row_type);
             if (!n.is_int() || n.value < 0 || n.value > 32767) warn(m.id + "/" + o.name + ": Invalid objective HUD row Int16");
             o.checkbox_row = !n.is_int() || n.value <= 1;
+            if (!o.checkbox_row) o.fraction_total = static_cast<int>(n.value);
         }
         // RECOVERED schema type: eTriggerActivationMode; mode 5 has sequence-begin/complete behaviour
         if (const auto mode = model.field(r, Keys::activation_mode, scope); mode && !mode.value->array && mode.value->raw.size() >= 4)
             o.trigger_activation_mode = be32(mode.value->raw, 0);
+        if (const auto highlight = model.field(r, 0x928F9D693922D585ull, scope); highlight && !highlight.value->array && highlight.value->raw.size() >= 144)
+            o.highlight_scene = heap_string(highlight.value->heap, be32(highlight.value->raw, 16));
         m.objectives.push_back(std::move(o));
     }
     // ---- objective groups (prepare_district.py:356-390)
@@ -1811,9 +1962,11 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;
     }
-    if (owned_refs.empty() && info.template_name.find("1ups") != std::string::npos) {
+    if (owned_refs.empty() && (info.template_name.find("1ups") != std::string::npos || m.challenge_type == 2 || m.challenge_type == 19 || m.challenge_type == 51)) {
         // ==== career story ==== the 1-Up graph makes one group per skater with Objectives.MakeObjectives(id) over the shared
-        // Objectives list (1up_sequence_anywhere: a landed sequence); the player's group runs these predicates.
+        // Objectives list (1up_sequence_anywhere: a landed sequence); the player's group runs these predicates. A demo (2) has one too, for
+        // its card: "Stoke the crowd", which its script never completes. So has a race (19): it is never shown and decides nothing, but its
+        // hints bring back who fell off the course (research/RACES.md). A Domination's (51) are its spots.
         for (const auto key : ref_keys(model.field(g, k.objectives, scope)))
             if (const auto it = by_key.find(key); it != by_key.end()) m.owned_objectives.push_back(it->second);
         m.graph_group = true;
@@ -1823,6 +1976,22 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         const auto location = model.field(g, k.location, scope);
         const auto group = asset_group_of(location_name(location));
         if (m.asset_group.empty()) m.asset_group = group ? *group : m.id;
+    }
+    {
+        // ==== career story ==== the props' operations and the world scripts: only what is in a stream the challenge has loaded counts
+        // (its own groups' and its world's), as TU3 asks its trigger groups (8255EBE0) and its script instances (82D031D0)
+        const auto is_loaded = [&](const std::string& group) { return std::find(loaded.begin(), loaded.end(), group) != loaded.end(); };
+        if (const auto operations = model.field(g, 0x915C7BF8B06D5A58ull, scope); operations && operations.value->array) // DmoResetOperations
+            for (const auto raw : operations.value->array->items) {
+                if (raw.size() < 24) continue;
+                const auto it = spatial.trigger_index.find(be64(raw, 16));
+                if (it == spatial.trigger_index.end() || !is_loaded(it->second->group)) continue;
+                if (auto v = volume_of(*it->second); v.supported) m.prop_operations.push_back({be32(raw, 0), std::move(v)});
+            }
+        m.redo_props_on_restart = number_of(local_field(0x53688086474E81EBull)).is_true();
+        m.static_props = number_of(model.field(g, 0x198A0E276E56A9D6ull, scope)).is_true();
+        for (const auto& s : spatial.mission_scripts)
+            if (is_loaded(s.group)) m.world_scripts.push_back(s.script);
     }
     if (const auto flow = model.field(g, Keys::objective_flow, scope); flow && !flow.value->array && flow.value->raw.size() == 8) {
         m.flow_type = be32(flow.value->raw, 0);
@@ -1834,7 +2003,14 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
         // DisplayInHUD. The Python bundle never has it when the export names the field (see retail_catalog.hpp).
         if (const auto shown = number_of(model.field(r, Keys::display_in_hud, scope)); shown.kind == Number::boolean) o.display_in_hud = shown.is_true();
         o.hints_first = number_of(model.field(r, Keys::hints_first, scope)).is_true();
+        o.master = number_of(model.field(r, Keys::master_objective, scope)).is_true();
+        o.points_valid = objective_source(model.field(r, Keys::points_valid, scope));
+        o.triggers = 0;
+        if (const auto f = model.field(r, Keys::objective_triggers, scope); f && !f.value->array)
+            for (std::size_t bit = 0; bit < 14 && bit < f.value->raw.size(); ++bit) *o.triggers |= std::uint32_t(f.value->raw[bit] != 0) << bit;
         o.activation_events = events(model.field(r, Keys::activation_events, scope));
+        o.completion_events = events(model.field(r, Keys::completion_events, scope));
+        o.failure_events = events(model.field(r, Keys::failure_events, scope));
         std::size_t unresolved = 0;
         for (const auto key : ref_keys(model.field(r, Keys::hint_objectives, scope))) {
             const auto f = failures.find(key);
@@ -1849,6 +2025,17 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             o.hints.push_back(std::move(hint));
         }
         if (unresolved) warn(m.id + ": Hint objective unresolved " + o.name);
+        for (const auto key : ref_keys(model.field(r, Keys::event_failures, scope))) {
+            const auto f = failures.find(key);
+            if (f == failures.end()) {
+                warn(m.id + ": Failure objective unresolved " + o.name);
+                continue;
+            }
+            const auto definition = model.field(f->second, Keys::objective_def, scope);
+            missions::Objective::Failure failure{model.row_name(f->second), objective_source(definition), {}, true, events(model.field(f->second, Keys::hint_events, scope))};
+            if (definition && definition.value->type == k.t_objective_def && definition.value->raw.size() >= 20) failure.text = heap_string(definition.value->heap, be32(definition.value->raw, 12));
+            o.failures.push_back(std::move(failure));
+        }
         // FailureObjectives: inline script handlers; slot 12 is the failure text GetObjectiveFailureHALText returns
         if (const auto f = model.field(r, Keys::failure_objectives, scope); f && f.value->array) {
             std::size_t n = 0;
@@ -1866,8 +2053,22 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
     m.lot_activity_keys = ref_keys(model.field(g, attrib_hash64("OnlineFreeSkateActivities"), scope));
     if (const auto parent = model.field(g, std::uint64_t{0x9233A3E52805D3FCull}, scope); parent && !parent.value->array)
         m.lot_parent_key = ref_key(*parent.value, parent.value->raw);
+    if (const auto kind = model.field(g, std::uint64_t{0x85D6B2C6AE61DD8Bull}, scope); kind && !kind.value->array && kind.value->raw.size() >= 4)
+        m.lot_activity_kind = std::min(be32(kind.value->raw, 0), 5u);
     m.owned_point_requirement = owned_groups.empty() ? 0u : owned_groups.front().points;
     for (const auto& group : killed_it_groups) m.killed_it_groups.push_back({group.members, group.points});
+    m.poster_goals = number_of(model.field(g, 0x858D73CD6085C8ECull, scope)).is_true();
+    if (m.challenge_type == 19) { // a race: "Win the Race", "Win The Race In Under 1:05.00"
+        m.own_line = language.localized("ID_OBJECTIVE_DEATH_RACE_OWN");
+        if (const auto time = number_of(model.field(g, 0x59D3D4996319A190ull, scope)); time.is_number())
+            m.kill_line = language.localized("ID_OBJECTIVE_DEATH_RACE_KILL") + " " + assets::HudHomScoringScreen::time_text(time.value);
+    } else if (m.challenge_type == 9) { // an Own the Spot: "Beat a score of 700"
+        const auto line = [&](const std::vector<Group>& list) {
+            return list.empty() ? std::string() : assets::fe_format(language.localized("ID_OBJECTIVE_BEAT_SCORE"), {std::to_string(list.front().points)});
+        };
+        m.own_line = line(owned_groups);
+        m.kill_line = line(killed_it_groups);
+    }
     // A group may list the same objective record several times (the team films: "Do any 5 tricks" = a master objective and the
     // same trick objective four times); each entry is an objective of its own. Every repeat becomes a copy named "<name>@<n>".
     {
@@ -1896,7 +2097,9 @@ struct World {
     std::string name, package_name, stream, start_locator, title;
     int package = -1;
     bool skate_park = false, parks_tab = false;
-    std::optional<Matrix> start;
+    std::uint32_t unlock = 0; // the unlockable (WORLDS) that opens a park
+    missions::MapCategory category;
+    std::optional<std::array<float, 16>> start;
 };
 
 std::map<std::string, World> build_worlds(const Builder& b) {
@@ -1918,10 +2121,12 @@ std::map<std::string, World> build_worlds(const Builder& b) {
         w.start_locator = b.world_text(row, Keys::w_start);
         w.skate_park = number_of(b.world_field(row, Keys::w_is_park)).is_true();
         w.parks_tab = number_of(b.world_field(row, Keys::w_parks_tab)).is_true();
+        if (const auto f = b.world_field(row, Keys::w_unlock); f && f.value->raw.size() >= 8) w.unlock = be32(f.value->raw, 4); // {category, id}
+        w.category = b.map_category(b.world_field(row, Keys::map_category), w.package);
         const std::string title = b.world_text(row, Keys::w_title);
         w.title = title.empty() ? std::string() : b.language.localized(title); // some world titles have no English string
         if (!w.stream.empty() && !w.start_locator.empty())
-            if (const auto* l = b.spatial.first(w.stream, w.start_locator)) w.start = l->matrix;
+            if (const auto* l = b.spatial.first(w.stream, w.start_locator)) w.start = arrival(*l);
         // A DLC world that is not a park has no start locator in use (Art Gallery's z_ArtGallery is a 0,0,0 dummy): its start
         // is its own fe_locations row, the Challenge Map's entry to it.
         if (!w.skate_park && w.package >= 0) {
@@ -1936,7 +2141,7 @@ std::map<std::string, World> build_worlds(const Builder& b) {
                 if (name.empty()) continue;
                 if (const auto* l = b.spatial.first(w.stream, name)) {
                     w.start_locator = name;
-                    w.start = l->matrix;
+                    w.start = arrival(*l);
                     break;
                 }
             }
@@ -1951,6 +2156,11 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
     const auto& k = keys();
     const std::string district_low = lower(district);
     std::vector<std::string> unresolved;
+    for (std::uint32_t r = 0; r < model.base_rows; ++r) {
+        const int row = static_cast<int>(r);
+        if (model.rows[r].c->class_key == k.c_map_icons)
+            catalog.map_icons[model.row_name(row)] = {text_of(model.field(row, 0xFCFE787CCF2F775Eull, -1)), static_cast<float>(number_of(model.field(row, 0x2CF25B33B439DDCDull, -1)).value)};
+    }
     // ---- map teleports: the base game's fe_locations of the district (prepare_district.py:474)
     for (std::uint32_t r = 0; r < model.base_rows; ++r) {
         const int row = static_cast<int>(r);
@@ -1972,10 +2182,11 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
         out.title = b.language.localized(text_of(model.own(row, Keys::fe_title)), &unresolved);
         out.description = b.language.localized(text_of(model.own(row, k.description)), &unresolved);
         out.locator = name;
-        out.transform = to_floats(matches[0]->matrix);
+        out.transform = arrival(*matches[0]);
         catalog.locations.push_back(std::move(out));
     }
-    // ---- the Challenge Map filters, in the menu's order (prepare_district.py:490)
+    // ---- the lists of the Active tab: the map_listing rows under progression_active by their order (82D0E2B0). The Completed tab has the
+    // same ones. (A pack's own rows there ask for places, which are never active or completed.)
     // the export's `localized` twin of a field value: the base strings for an ID_ value (the value itself when there is none)
     const auto export_localized = [&](const std::string& value) -> std::string {
         if (!value.starts_with("ID_")) return {};
@@ -1983,21 +2194,38 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
         return value;
     };
     {
-        std::unordered_map<std::string, int> by_name;
-        for (std::uint32_t r = 0; r < model.base_rows; ++r)
-            if (model.rows[r].c->class_key == k.c_map_filter) by_name[model.row_name(static_cast<int>(r))] = static_cast<int>(r);
-        static constexpr const char* order[] = {"ots", "training", "gettingstarted", "pro", "film", "photo", "deathrace", "1up", "followtheleader", "otl",
-                                                "street", "vert", "hallofmeat", "skate", "promotional"};
-        for (const char* name : order) {
-            const auto it = by_name.find(name);
-            if (it == by_name.end()) {
-                b.warn(std::string("Map filter missing: ") + name);
+        const auto under = [&](std::string_view tab) {
+            std::vector<std::pair<double, int>> rows;
+            for (std::uint32_t r = 0; r < model.base_rows; ++r)
+                if (const auto& c = *model.rows[r].c; c.class_key == k.c_map_listing && c.parent == attrib_hash64(tab))
+                    rows.emplace_back(number_of(model.own(static_cast<int>(r), Keys::listing_order)).value, static_cast<int>(r));
+            std::sort(rows.begin(), rows.end());
+            return rows;
+        };
+        const auto shown = [&](int listing) {
+            const auto f = model.own(listing, Keys::listing);
+            return f && !f.value->array ? typed_ref(*f.value, f.value->raw).value_or(TypedRef{}) : TypedRef{};
+        };
+        const auto headed = [&](int listing) {
+            const auto several = number_of(model.field(listing, Keys::listing_headings, -1));
+            return several.is_number() && !several.is_true();
+        };
+        const auto completed = under("progression_completed");
+        for (const auto& [order, listing] : under("progression_active")) {
+            const auto target = shown(listing);
+            const int row = model.target(target.cls, target.key, listing, {}, -1);
+            if (row < 0) {
+                b.warn("Map listing without its filter: " + model.row_name(listing));
                 continue;
             }
-            const int row = it->second;
+            const std::string name = model.row_name(row);
+            if (target.cls == k.c_map_category) { // the empty line
+                catalog.map_filters.push_back({name, text_of(model.field(row, Keys::category_title, -1)), {}, {}});
+                continue;
+            }
             const auto label_field = model.field(row, Keys::filter_label, -1);
             if (!is_text(label_field)) {
-                b.warn(std::string("Map filter has no retail label: ") + name);
+                b.warn("Map filter has no retail label: " + name);
                 continue;
             }
             missions::MapFilter filter;
@@ -2010,11 +2238,15 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
             if (filter.helper.empty()) filter.helper = b.language.localized(trim(helper), &unresolved);
             filter.source = b.objective_source(model.field(row, Keys::filter_source, -1));
             if (filter.source.empty()) {
-                b.warn(std::string("Map filter has no retail predicate: ") + name);
+                b.warn("Map filter has no retail predicate: " + name);
                 continue;
             }
+            filter.headed[0] = headed(listing);
+            for (const auto& [place, other] : completed)
+                if (shown(other).key == target.key) filter.headed[1] = headed(other);
             catalog.map_filters.push_back(std::move(filter));
         }
+        catalog.sort_order = b.language.any("ID_COMMON_SORTING_FORMAT").value_or(std::string()); // (82D081D4: LocalizerManager's sorting text)
     }
     // ---- the Locations tab title: the district's map_category (prepare_district.py:644)
     for (std::uint32_t r = 0; r < model.base_rows; ++r) {
@@ -2024,6 +2256,15 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
         if (catalog.location_category_title.empty()) catalog.location_category_title = b.language.localized(value, &unresolved);
         break;
     }
+    // IsLocationUnlocked (82839C38): a row that is `Unlocked`, or whose name has been unlocked. Skate School's own row never is: TU3 lists its open
+    // copy `schoolstart`, a child of it with the same place.
+    const auto open_from_the_start = [&](int row) {
+        const auto says = [&](int r) { return number_of(model.field(r, assets::attrib_hash64("Unlocked"), model.package_of(r))).is_true(); };
+        if (says(row)) return true;
+        for (std::uint32_t r = 0; r < model.rows.size(); ++r)
+            if (model.rows[r].c->class_key == k.c_fe_locations && model.rows[r].c->parent == model.col(row).key && says(static_cast<int>(r))) return true;
+        return false;
+    };
     // ---- v8: the Locations tab districts in the retail listing order (progression_locations_* map_listings, order field
     // 982BD1EAE2334504), base and DLC. Each is a map_filter: label, helper, members = the fe_locations whose World is the world
     // its Lua filter names (IsLocationInWorld); the skate.Park group's filter runs over the world records.
@@ -2081,7 +2322,10 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
                 location.id = "park:" + w->name;
                 location.title = w->title;
                 location.locator = w->start_locator;
-                location.transform = to_floats(*w->start);
+                location.transform = *w->start;
+                location.category = w->category;
+                location.unlock_category = assets::unlock_worlds;
+                location.unlock = w->unlock;
                 out.locations.push_back(std::move(location));
             }
             catalog.map_districts.push_back(std::move(out));
@@ -2110,7 +2354,8 @@ void build_map(Builder& b, const std::map<std::string, World>& worlds, std::stri
             location.title = b.language.localized(text_of(model.own(row, Keys::fe_title)), &unresolved);
             location.description = b.language.localized(text_of(model.own(row, Keys::fe_description)), &unresolved);
             location.locator = name;
-            location.transform = to_floats(matches[0]->matrix);
+            location.transform = arrival(*matches[0]);
+            if (!open_from_the_start(row)) location.unlock = assets::native_unlock_name_hash(model.row_name(row)); // (category LOCATIONS)
             if (out.locations.empty()) member_district = matches[0]->district;
             out.locations.push_back(std::move(location));
         }
@@ -2437,7 +2682,7 @@ missions::Catalog build_retail_catalog(const assets::ChallengeDb& db, const Reta
         const auto expose = [&](const std::vector<Locator>& list, int package) {
             for (const auto& l : list) {
                 locator_index.emplace(&l, static_cast<std::uint32_t>(stats.locators.size()));
-                stats.locators.push_back({l.district, l.name, l.matrix, package});
+                stats.locators.push_back({l.district, l.name, l.matrix, package, arrival(l)});
             }
         };
         expose(spatial.base_locators, -1);
@@ -2485,6 +2730,12 @@ missions::Catalog build_retail_catalog(const assets::ChallengeDb& db, const Reta
         catalog.missions.push_back(std::move(*mission));
     }
     stats.missions_ms = now_ms() - t;
+
+    // ==== career story ==== every named place, for the graphs' AI.RepositionAI and the objectives' teleports
+    for (const auto& l : spatial.mission_locators) catalog.add_locator(l.name, {l.group, false, l.matrix, l.slots});
+    for (const auto& l : spatial.base_locators) catalog.add_locator(l.name, {l.district, true, to_floats(l.matrix), l.slots});
+    for (const auto& package : spatial.package_locators_deduped)
+        for (const auto& l : package) catalog.add_locator(l.name, {l.district, true, to_floats(l.matrix), l.slots});
 
     // ---- the Challenge Map
     t = now_ms();

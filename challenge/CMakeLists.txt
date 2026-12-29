@@ -10,7 +10,8 @@ add_library(skate3_challenge STATIC
   src/retail_catalog.cpp
   src/retail_catalog_lua.cpp
   src/retail_npcs.cpp
-  src/runtime.cpp)
+  src/runtime.cpp
+  src/world_scripts.cpp)
 target_include_directories(skate3_challenge PUBLIC include)
 target_link_libraries(skate3_challenge PUBLIC skate3_assets skate3_missions PRIVATE skate3_lua51)
 target_compile_features(skate3_challenge PUBLIC cxx_std_20)

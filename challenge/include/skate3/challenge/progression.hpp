@@ -27,6 +27,7 @@ public:
     Progression& operator=(const Progression&) = delete;
 
     Runtime& runtime() { return runtime_; }
+    const Runtime& runtime() const { return runtime_; }
     std::function<void(std::string_view)> log;
 
     // ---- the evaluator --------------------------------------------------------------------------------------------
@@ -110,6 +111,9 @@ public:
     // counters / list stay until their own screens (65 rewards with speech, 66 teammate) are done: clear_pending_rewards.
     void reward_summary_done();
     void clear_pending_rewards();
+    // coremenu.GetProgressionData 825B73D8, the pause menu's career panel: the board sales milestone the career is at (0 the first; -2 before the
+    // DIY film and -1 before the first Thrasher photo, when nothing counts yet), how many there are, what the last one and the next one take, the sales.
+    std::array<std::int32_t, 5> milestone_progress();
     // A reward record's fields (class progression_rewards; Category and Name through the collection's parents).
     struct Reward { std::uint64_t key{}; std::string record, name, description, hal, icon; std::uint32_t category{}; int speaker{104}, speech{}; bool online{}; };
     std::optional<Reward> reward(std::uint64_t key) const;
@@ -156,6 +160,7 @@ private:
     int yes_no_open_{}; // yes / no popups waiting for their answer
     int next_photo_request_{};        // TeamBrand.LoadChallengeCareerPhoto request ids
     std::vector<int> photo_requests_; // ... whose image has not been reported loaded yet
+    std::vector<std::pair<std::int32_t, std::uint64_t>> milestones_; // board sales, action: the children of milestone_actions
 
     Host& host() { return host_ ? *host_ : fallback_; }
     void say(std::string_view text) const;

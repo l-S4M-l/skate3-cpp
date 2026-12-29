@@ -83,6 +83,17 @@ int main() {
                 require(pose[driver].rotation == before[driver].rotation, "update: drivers untouched");
         }
 
+        // The slots of a hierarchy: found by name whatever the case, none when one is missing.
+        {
+            std::vector<std::string> bones{"Trajectory", "Hips"};
+            for (auto name = h::kSlotNames.rbegin(); name != h::kSlotNames.rend(); ++name) bones.push_back(*name);
+            bones.back() = "LeftArm";
+            const auto slots = h::find_slots(bones);
+            require(slots && (*slots)[h::LeftArm] == bones.size() - 1 && (*slots)[h::RightUpLegHlp] == 2, "the slots of a hierarchy");
+            bones[5] = "Head";
+            require(!h::find_slots(bones), "a rig without one of them has none");
+        }
+
         // rotation_of inverts anim::sqt_to_matrix (the viewer reads the driver locals back from matrices).
         for (const auto& q : {about(h::kX, 2.9f), about(h::kY, -1.2f), h::mul(about(h::kZ, 3.f), about(h::kX, .3f)), identity}) {
             skate3::anim::Sqt sqt;

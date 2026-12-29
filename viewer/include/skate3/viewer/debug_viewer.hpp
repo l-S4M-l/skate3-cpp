@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Embeddable diagnostic viewer for physics / gameplay testing.
@@ -103,6 +104,10 @@ struct DebugViewerOptions {
     // (set_extra_actor_poses). Instances of one bundle share its materials and textures; an
     // instance without a pose this frame is hidden. Needs the skinned character.
     std::vector<std::filesystem::path> extra_actor_models;
+    // ==== contests ==== the people in the stands: more instances after those (index extra_actor_count() and up, which does not count
+    // them: a replay does not record them). Instances of one model with the same `colours` (1 and up) share a look, all share its textures.
+    struct CrowdActor { std::filesystem::path model; int colours = 1; };
+    std::vector<CrowdActor> crowd_actors;
     // Optional S3MATX01 normal/roughness maps (tools/material_maps.py); when set,
     // the articulated board and skinned character use the dynamically lit path.
     std::optional<std::filesystem::path> material_maps;
@@ -132,7 +137,7 @@ struct DebugViewerOptions {
     // The focus for the first frame's blocking load (the host's spawn); default: the map's spawn.
     std::optional<std::array<float, 3>> stream_focus;
     bool bloom=true,colour_grade=true,reference_world_exposure=true,shipped_cube_candidate=false;
-    bool auto_world_exposure=false; // --auto-exposure: EXPERIMENTAL HOST metering driven by the retail auto_exposure tuning (default: the authored maximum)
+    bool auto_world_exposure=false; // --auto-exposure: the game's live exposure (render/live_exposure.hpp) in play too (default: only cutscenes, play at the authored maximum)
     bool native_world=true; // original supported world PS programs
     bool reference_foliage=true; // Skate 2 coverage state, S3 raster state pending
     std::string shadow_location = "university"; // render_locations collection for the sun
@@ -265,6 +270,9 @@ public:
     // ==== world streaming ==== the stream focus (TU3: the local skater; the scene camera in scene-controlled cases). nullopt (the
     // default): the skater body (options.skater_body_id), else the followed body, else the camera.
     void set_stream_focus(std::optional<std::array<float, 3>>);
+    // ==== career story ==== the pictures of the player's team in the world (SkateMap::team_surfaces), by their challenge_team_brand
+    // record; a surface whose record is not in it shows its material's own texture. Returns how many show a team picture.
+    std::size_t set_team_pictures(std::unordered_map<std::uint64_t, std::shared_ptr<const assets::GpuTexture>>);
     // Replay-only presentation focus: camera and recorded skater, in world space. Empty restores gameplay streaming.
     void set_replay_stream_focus(std::optional<std::array<Vec3, 2>>);
     void set_gameplay_camera(const render::FreeFlyCamera&);
@@ -461,14 +469,16 @@ public:
         float midpoint_near = 0.5f, midpoint_far = 0.5f;
         std::optional<float> saturate;                        // 64 (the near intensity: the far matrix uses it too, 0x827F4384)
         std::optional<std::array<float, 4>> tint;             // 65, 66, 69, 68 = R, G, B, A (0..1)
-        // ICE (full) takes: ICEUserChannelTint's near / far colours, the colour matrices' modulate (Party Play's intro NIS)
+        // ICE (full) takes: ICEUserChannelTint's near / far colours, the colour matrices' modulate (the spot intros)
         std::optional<std::array<float, 3>> modulate_near, modulate_far;
         bool green_screen = false, player_visible = true;
-        // ==== Party Play ==== an NIS take (research/PARTY_PLAY.md section 13): TU3's fisheye final pass (PostFX+3420 4414 while an NIS
-        // runs: postfx_basictex_fisheyePS with postfx/main's warp and the vignette_gradient), and ICEUserChannelBloom's live values
+        // ==== cutscenes ==== a scene's take (research/PARTY_PLAY.md section 13): TU3's fisheye final pass (PostFX+3420 4414 while a scene
+        // lasts: postfx_basictex_fisheyePS with postfx/main's warp and the vignette_gradient), and ICEUserChannelBloom's live values
         // (+0x94 threshold, +0x98 intensity; ICE defaults 1.4 / 0.5) where the take's bloom channel is on.
-        bool fisheye = false;
+        float fisheye = 0.f; // how much of that lens (0 none, 1 all of it)
         std::optional<float> bloom_threshold, bloom_intensity;
+        bool scene = false;                       // RenderMan+0x34784, which every scene sets: the world casts no shadow on its figures (0x827F8368)
+        std::optional<std::array<float, 3>> blur; // what is out of the scene camera's focus: from where it blurs, from where wholly (m), how much (f_maxCoC)
     };
     void set_replay_look(std::optional<ReplayLook>);
     // ==== cameraman ==== Game Settings > Cameraman (ProfileBackEnd +0xA5): while on, TU3's PostFX 0x827F4D28 picks post-effect set

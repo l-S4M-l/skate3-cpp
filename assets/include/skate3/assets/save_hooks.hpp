@@ -48,8 +48,8 @@ void on_skaters(const CacBackEndData&);
 
 // ------------------------------------------------------------------ profile (group 0xE9F3BBB9, SAVE_PROFILE_AND_CONTAINER.md 4.2)
 // ProfileBackEnd::Settings (0xB769659D v13; LoadSettings 0x824FFD10): the Options block. Applied to targets.settings (the
-// pause menu's Game Settings / On Screen Help / Music Player block) except difficulty, which the port takes from the physics
-// mode it was started with (--physics-mode; main.cpp writes that mode back through collect_settings). TU3 also posts the
+// pause menu's Game Settings / On Screen Help / Music Player block) except difficulty: main.cpp reads that itself when a district
+// loads (--physics-mode wins) and writes the mode in use back through collect_settings. TU3 also posts the
 // vibration flag (message 0xB40F549C) and the video calibration (0x1AC27549) after load: no port consumer yet.
 void on_settings(const SaveSettings&, GameSettings* into);
 // ProfileBackEnd::ProfileData (0x900625F7 v5; LoadProfileData 0x82500108): profile name and nickname, the new-profile flag,
@@ -109,8 +109,8 @@ void on_challenge_status(const NativeChallengeStatusChunk&);
 // trigger kind 0) and the cash balance / lifetime cash (shop, trigger kinds 4 / 5). The port has no career economy: empty.
 void on_career_rewards(const SaveRewardData&);
 // cObservatoryStategraphEvaluator::Data (0x51B2EBB6 v1): the Lua SharedVars table of the progression stategraphs, booleans such
-// as CompletedFirstFTL / CompletedBasicSchool (SAVE_CAREER.md 3.6 maps each flag to the challenge it stands for). The port runs
-// no progression stategraphs: empty.
+// as CompletedFirstFTL / CompletedBasicSchool (SAVE_CAREER.md 3.6 maps each flag to the challenge it stands for). The
+// career host loads and saves them (career_profile.hpp): log only.
 void on_shared_vars(const SaveSharedVars&);
 // Progression::TeamData (0xA3BDD9CF v8; load 827CB0E0): team name, logo key, five members, photo / poster textures. The team
 // name, logo and the player's name are applied by the Edit Skaters team screen (read_team / collect_team below), so this hook

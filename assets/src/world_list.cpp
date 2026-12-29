@@ -187,6 +187,7 @@ std::vector<WorldRow> load_world_rows(const std::filesystem::path& data_dir, con
             if (const auto off = db.resolve_field(c, map_info_offset); off && off->value && off->value->raw.size() >= 8)
                 for (std::size_t k = 0; k < 2; ++k) v[6 + k] = std::bit_cast<float>(word(off->value->raw, 4 * k));
             w.map_info = v;
+            w.map_texture = mi->value->heap_string(word(mi->value->raw, 0));
         }
         if (!w.stream.empty() && !w.start_locator.empty()) w.start = matrix(w.stream, w.start_locator);
         if (!w.skate_park && !w.package.empty()) { // a DLC world that is not a park: its own fe_locations row

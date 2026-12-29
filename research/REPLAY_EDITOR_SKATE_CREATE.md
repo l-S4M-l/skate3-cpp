@@ -138,6 +138,8 @@ the side-session notes `replay-colour-fx.md`).
   0x827F13D8 near (0x827F4364) and far (0x827F43A8) with contrast, midpoint, **saturate = the near intensity + 1 for both**
   (0x827F4384 `lfs f0,0x10(r29)`), brightness (one value for r, g, b) and the block's colour (+0x20 / +0x60) as modulate; the result is
   the f_FxMatrix rows of `postfx_visualfxPS`. Green Screen ON: the default branch (game Attrib post-fx, no keyed colours).
+  The skater takes the colours like the world, and the camera's motion blurs nothing (0x827F48A0, park_editor/remaining.md 6.2.4;
+  until 2026-12-28 the port kept the values of play, so a black and white replay had a coloured skater).
 - R Effect set 0x827F4D28: **4414** (0x113E) while ICELITEManager::IsEditorOn; Green Screen: `(set & ~0x17) | 2` (0x827F5038), i.e.
   no bloom. 0x827F50B0 has no branch for 0x20 / 0x1000, so the passes are set 286's (bloom 4, visualfx 0x100, effect 8, full uber 2).
 - R Tint (0x82688E78, slot 7 of vtable 0x823075D8): override on -> RenderMan +0x347BC / C0 / C4 / C8 = elements 65, 66, 69, 68 and byte
@@ -155,8 +157,8 @@ the side-session notes `replay-colour-fx.md`).
   map, no actors, clear (0, 1, 0); Player Visible off: no skater / board), `PauseMenuHost::replay_frame` (reads the take at the
   playhead: each channel's value when its interval's override is on, and the screen's Replay Mode flags, now TU3's defaults 0 / 1 / 1
   kept across sessions).
-- P: the un-keyed inputs are post_fx/colour_matrix's near / far fields (TU3's block A at Presentation+0x7A90 is filled by code not
-  traced: Presentation update 0x8279E350 / sub_827A7298, VDWriter::WriteData 0x827AB074); the other ICE-branch constants (bloom
+- R: the un-keyed inputs are post_fx/colour_matrix's near / far fields: TU3's block A at Presentation+0x7A90 is filled by SetDefaults 0x827A73C8 with
+  the same (brightness 0, contrast 1 about 0.5, saturate 0, white; near over into far from 40 m to 150 m, not play's 50 to 100). P: the other ICE-branch constants (bloom
   threshold / intensity, NIS distances, motion-blur intensity, the ICE camera's focus / CoC, fisheye) stay the set-286 defaults.
 - I: Green Screen hides the static world and the sky with the other entities (not traced whether they pass 0x827F9D40); the port's
   living-world actors are pedestrians / AI skaters it does not replay, so Green Screen hides them all.
@@ -173,7 +175,7 @@ the side-session notes `replay-colour-fx.md`).
 - M: Skaters Visible (the port replays no other skater); the set-4414 bits 0x20 / 0x1000 (no consumer found).
 
 ## 6. Open questions
-1. The fill of TU3's post-fx block A (Presentation+0x7A90) during the editor, and the set-4414 bits 0x20 / 0x1000 (section 7).
+1. (Settled: the fill of TU3's post-fx block A, section 7; the set-4414 bits 0x20 / 0x1000 are the lens, PARTY_PLAY.md 13.)
 2. The exact key writes of the advanced setters (states 15 / 16 / 18 / 19, `IsEndKeyState`, `ICELITETake::CopyElement`).
 3. The element quantisation of `dataBits 8` floats (ICEElementDesc::SetValue / GetValueFloat).
 4. Other `CCF0007` callers outside the editor were not followed: 0x8250CC10 (loading a saved replay's channels, from OnLoaded

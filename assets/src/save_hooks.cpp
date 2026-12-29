@@ -37,7 +37,7 @@ void on_skaters(const CacBackEndData& d) {
 
 void on_settings(const SaveSettings& s, GameSettings* into) {
     log("settings", "difficulty " + std::to_string(s.difficulty) + ", camera " + std::to_string(s.camera_height) +
-                        (into ? " (applied; difficulty stays the physics mode in use)" : " (no settings target)"));
+                        (into ? " (applied; the difficulty with the district)" : " (no settings target)"));
     if (!into) return;
     auto& g = *into;
     g.sfx_volume = s.sfx_volume;
@@ -107,7 +107,7 @@ void on_shared_vars(const SaveSharedVars& v) {
     std::size_t set = 0;
     const auto flags = v.flags();
     for (const auto& f : flags) set += f.second ? 1 : 0;
-    log("shared_vars", std::to_string(set) + " of " + std::to_string(flags.size()) + " progression flags set (no stategraphs: not applied)");
+    log("shared_vars", std::to_string(set) + " of " + std::to_string(flags.size()) + " progression flags set");
 }
 void on_team_data(const SaveTeamData& t) {
     int active = 0;

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "skate3/assets/stats_backend.hpp"
+#include "skate3/assets/fe_format.hpp"
+#include "skate3/assets/hud_party.hpp"
 #include "skate3/assets/profile_save.hpp"
 #include <algorithm>
 #include <bit>
@@ -205,15 +207,12 @@ std::string StatsBackend::format(bool pb,unsigned i,int units)const{
         const auto types = std::span(data_.time_moving).first(std::min<std::size_t>(data_.time_moving.size(), 52));
         v = static_cast<float>(std::ranges::count_if(types, [&](float seconds) { return seconds >= definitions_.object_movement_cutoff; }));
     }
-    char b[96];
-    if(f==F::time){const auto centis=static_cast<std::uint64_t>(std::clamp(std::floor(double(v)*100.0),0.0,1.0e15));
-        const auto seconds=centis/100,minutes=seconds/60,hours=minutes/60;
-        if(hours)std::snprintf(b,sizeof b,"%llu:%02llu:%02llu.%02llu s",static_cast<unsigned long long>(hours),static_cast<unsigned long long>(minutes%60),static_cast<unsigned long long>(seconds%60),static_cast<unsigned long long>(centis%100));
-        else std::snprintf(b,sizeof b,"%02llu:%02llu.%02llu s",static_cast<unsigned long long>(minutes),static_cast<unsigned long long>(seconds%60),static_cast<unsigned long long>(centis%100));return b;}
-    if(f==F::distance||f==F::distance_integer){std::snprintf(b,sizeof b,"%.1f %s",double(v)*(units==0?1.0:3.0),units==0?"m":"ft");return b;}
-    if(f==F::percent){const auto total=value(Statistic::body_flip_success),success=value(Statistic::body_flips);std::snprintf(b,sizeof b,"%.0f%%",double(total>0?std::clamp(std::trunc(success/total*100.f),0.f,100.f):0));return b;}
+    if(f==F::time)return v>0?HudHomScoringScreen::time_text(v)+" s":"0.0 s"; // 8250D9E0
+    if(f==F::distance||f==F::distance_integer)return fe_distance(f==F::distance?v:std::trunc(v),units);
+    if(f==F::percent){const auto total=value(Statistic::body_flip_success),success=value(Statistic::body_flips);return fe_number(total>0?std::clamp(std::trunc(success/total*100.f),0.f,100.f):0.f)+"%";}
     if(f==F::collision)return {}; // resolved by the frontend's retail collision label table
-    std::snprintf(b,sizeof b,"%.0f",double(std::trunc(v)));return b;
+    if(f==F::currency)return "$"+fe_number(v,2); // FormatCurrency 8290DCB8, ID_COMMON_CURRENCY_FORMAT "$XXX,XXX.XX"
+    return fe_number(std::trunc(v));
 }
 StatsRows StatsBackend::rows(bool pb,int units)const{StatsRows out;if(!available())return out;const auto& defs=pb?definitions_.bests:definitions_.statistics;
     for(unsigned i=0;i<defs.size();++i)if(pb||defs[i].visible)out.emplace_back(defs[i].title,format(pb,i,units));return out;}

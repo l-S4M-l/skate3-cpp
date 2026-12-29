@@ -78,6 +78,42 @@ int main(int argc, char** argv) {
         check(tweaks.body_tweak_score() == tweaks.tweak_points(0), "a held tweak scores its points once");
         check(tweaks.current_tweak() >= 0, "the held tweak is current");
         check(tweaks.bonus() >= tweaks.tweak_points(0), "the bonus holds the tweak's points");
+        check(tweaks.take_news().tweak == static_cast<int>(tweaks.tweak_points(0)) && !tweaks.take_news().tweak, "the tweak is told once, with its points");
+    }
+    { // the entity scorers (82DAF948 / 82DAFBC0 / 82DAFE38): each thing once, 8 of a kind, its points by the retail lists, none before the bail
+        using viewer::hom::Kind;
+        auto hit = viewer::hom::BailBonus::load(argv[1]);
+        check(hit.points(Kind::person, "male_adult_2") == 1000u && hit.points(Kind::person, "male_securityguard_1") == 500u, "a person's points");
+        check(hit.points(Kind::vehicle, "taxi_sedan_01") == 1500u && hit.points(Kind::vehicle, "suv_01") == 2000u, "a vehicle's points");
+        check(hit.points(Kind::prop, 0) == 0u && hit.points(Kind::prop, 3) == 1500u && hit.points(Kind::prop, 9) == 1000u, "a prop's points");
+        viewer::hom::Frame h;
+        h.hips = f.hips;
+        h.filtered = scoring::FilteredState::ground;
+        h.touching = {{Kind::person, 1, 1000}};
+        hit.update(h);
+        check(hit.hits(Kind::person) == 0, "a touch outside a bail is no hit");
+        h.filtered = scoring::FilteredState::wipeout;
+        h.bones_airborne = false;
+        h.touching.clear();
+        hit.update(h);
+        const auto before = hit.bonus();
+        h.touching = {{Kind::person, 1, 1000}, {Kind::person, 1, 1000}, {Kind::vehicle, 1, 1500}};
+        for (int i = 0; i < 3; ++i) hit.update(h);
+        check(hit.hits(Kind::person) == 1 && hit.hits(Kind::vehicle) == 1 && hit.hits(Kind::prop) == 0, "each thing counts once");
+        check(hit.bonus() >= before + 2500u && hit.bonus() < before + 2600u, "the bonus holds the hits' points");
+        const auto news = hit.take_news();
+        check(news.hits[0] == std::vector<int>{1000} && news.hits[1] == std::vector<int>{1500} && news.hits[2].empty() && !news.tweak, "each hit is told with its points");
+        check(hit.take_news().hits[0].empty(), "each hit is told once");
+        h.touching.clear();
+        for (std::uint64_t id = 0; id < 12; ++id) h.touching.push_back({Kind::prop, id, 0});
+        hit.update(h);
+        check(hit.hits(Kind::prop) == 8, "8 of a kind at most");
+        h.touching.clear();
+        h.filtered = scoring::FilteredState::ground;
+        for (int i = 0; i < 20; ++i) hit.update(h);
+        h.filtered = scoring::FilteredState::wipeout;
+        hit.update(h);
+        check(hit.hits(Kind::person) + hit.hits(Kind::vehicle) + hit.hits(Kind::prop) == 0, "the next bail starts at none");
     }
     { // the bail's screen effect and bones x-ray (hom_visuals.hpp; research/HOM_BAIL_VISUALS.md)
         auto v = viewer::hom::BailVisuals::load(argv[1]);

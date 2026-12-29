@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cctype>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <utility>
 #include <optional>
@@ -43,7 +44,7 @@ struct Signals {
     std::string trick;           // gesture name, e.g. "Ollie", "Kickflip" (animation/input gesture table)
     bool trick_start = false;    // ONE tick: Trick + gesture + GestureSpeed + TrickHeight pulses (animation/host/tests/action_reference_tests.cpp `flick`)
     bool hold_pattern = false;   // HoldPattern held while the trick runs in the air
-    std::vector<std::pair<std::string, float>> held; // other held Action-graph intents (grabs: RightAirGrab, GroundBSGrab, TweakX, TweakY ...)
+    std::vector<std::pair<std::string, float>> held; // other held Action-graph intents (a trick's buttons, RunningTrick; a slide, a manual)
     std::vector<std::pair<std::string, float>> pulses; // intents written for one tick only (slide starts)
     float trick_height = 0.f;    // TrickHeight intent (retail AI always sends 1.0 for pop types, doc 25)
     bool dont_mirror = true;     // DontMirrorTrick on trick pulses (retail always; the harness can switch it off)
@@ -53,8 +54,66 @@ struct Signals {
     std::string grind;           // active grind's scorable name upper-cased ("BS_50_50"): physical state grind (category 3, 400), IsGrinding grindName
     bool air = false;            // airborne: physics state 200, no wheel contact
     float time_to_land = 0.f;    // seconds to the landing node while airborne (PhysOutAir +184)
+    struct Plant { bool front = false; float to_top = 0.f; bool off_ground = false; }; // seconds to its highest point: the HandPlantManager's phase (Air +320)
+    std::optional<Plant> plant;  // a hand plant ahead or running: physics state 600 once it is off the ground
 };
 
+// The buttons TU3's AI holds for a recorded trick: the trick's scoring_trick record (db.big) lists Action-graph intents by number (their
+// names: the table at 82FCB260), each with its value and its first and last tick since the trick's start (82470ED0; last < 0: to its end).
+struct TrickButton { const char* intent; float value; int from, to; };
+struct TrickButtons {
+    std::vector<TrickButton> list;
+    int lead = 0; // the AI starts the trick this many ticks before its recorded moment (every grab 15, a hippy jump 40)
+};
+inline TrickButtons trick_buttons(const anim::StockCollections& data, const std::string& trick) {
+    static const std::map<std::uint32_t, const char*> names{
+        {16, "RightPush"}, {17, "LeftPush"}, {18, "NewPush"}, {21, "LeftGroundGrab"}, {22, "RightGroundGrab"}, {25, "LeftAirGrab"}, {26, "RightAirGrab"},
+        {30, "Dismount"}, {31, "TweakX"}, {32, "TweakY"}, {33, "BoardAdjustAngle"}, {34, "BoardAdjustMag"}, {60, "Trick"}, {71, "PhysGrindUpDown"},
+        {78, "L_F_Kickflip"}, {79, "L_B_Kickflip"}, {80, "L_F_Heelflip"}, {81, "L_B_Heelflip"}, {82, "L_FS_Shuvit"}, {83, "L_BS_Shuvit"},
+        {84, "FingerFlip"}, {87, "FingerFlipShuv"}, {88, "FingerFlipVar"}, {89, "Ollie"}, {91, "U_L_F_Kickflip"}, {100, "DarkCatch"}, {101, "NewDarkCatch"}};
+    TrickButtons out;
+    try {
+        const auto list = data.field("scoring_trick", trick, "Hash_F216FED54DCBEB50");
+        if (list.value && list.value->array)
+            for (const auto& item : list.value->array->items) {
+                if (item.size() < 16) continue;
+                const auto word = [&](std::size_t i) { return std::uint32_t{item[4 * i]} << 24 | std::uint32_t{item[4 * i + 1]} << 16 | std::uint32_t{item[4 * i + 2]} << 8 | item[4 * i + 3]; };
+                if (const auto name = names.find(word(0)); name != names.end())
+                    out.list.push_back({name->second, std::bit_cast<float>(word(1)), static_cast<int>(word(2)), static_cast<int>(word(3))});
+            }
+        out.lead = static_cast<int>(data.integer("scoring_trick", trick, "Hash_2702723D1A7F0ABF"));
+    } catch (const std::exception&) {} // (a trick without a record has none)
+    return out;
+}
+// The scorable classes whose buttons are held (GeneratePerFrameTrickIntents 824696B8): 3 finger flips, 4 grabs, 5 grinds (a hand on the
+// board), 7 no-comply, 10 hippy jump, 12 bonelesses, 13 foot plants. A skater whose profile knows no grabs holds nothing in 3, 4 and 12.
+inline bool holds_buttons(int cls, bool grabs) { return cls == 5 || cls == 7 || cls == 10 || cls == 13 || (grabs && (cls == 3 || cls == 4 || cls == 12)); }
+// A recorded hand plant's change of pose, as the player makes it (T_handplantair.xml, T_handplantonefoot.xml; the graph turns X round for a
+// mirrored skater). HOST: TU3's AI holds GrabWorld alone; a replayed line's board hangs where the recorder's pose had it.
+inline std::vector<TrickButton> plant_buttons(const std::string& trick, bool mirrored, bool goofy) {
+    const auto is = [&](const char* end) { return trick.ends_with(end); };
+    if (is("_up") || is("_down")) return {{"HandPlantTweakY", is("_up") ? 1.f : -1.f, 0, -1}};
+    if (is("_left") || is("_right")) return {{"HandPlantTweakX", is("_right") != mirrored ? 1.f : -1.f, 0, -1}};
+    if (is("_onefoot_front") || is("_onefoot_back")) return {{is("_front") == goofy ? "HandPlantOneFootRight" : "HandPlantOneFootLeft", 1.f, 0, -1}};
+    if (is("_nofoot")) return {{"HandPlantDismount", 1.f, 0, -1}};
+    return {};
+}
+// The recorded trick an AI skater is in, from its StartTrick to an EndTrick or the next StartTrick (GenerateTrickIntents 8246A2E0).
+struct RunningTrick {
+    int cls = 0;                      // PathController +832: the scorable's class, 0 = none
+    std::size_t node = 0;             // +840: the line's events up to this node are done
+    bool early = false;               // +798: begun before that node (TrickButtons::lead)
+    std::vector<TrickButton> buttons; // (its +844 record's)
+    std::string becomes;              // +935: the double or triple flip its flick has to turn into
+    int age = 0;                      // +904: 60 Hz ticks
+    // What it holds this tick; a flip's pattern from the tick after its flick (824695A0) until the skater's score shows the trick (scored).
+    void hold(std::vector<std::pair<std::string, float>>& held) {
+        for (const auto& b : buttons) if (age >= b.from && (b.to < 0 || age <= b.to)) held.emplace_back(b.intent, b.value);
+        if (!becomes.empty() && age > 0) held.emplace_back("HoldPattern", 1.f);
+        ++age;
+    }
+    void scored(const std::optional<anim::AttributeName>& trick) { if (!becomes.empty() && trick == anim::encode_name(becomes)) becomes.clear(); }
+};
 
 // Scorable name (TU3 scorable table, e.g. "kickflip", "fs_popshuvit", "n_fspopshuvit") -> the Action-graph gesture name from the stock
 // gesture table (animation/host/src/motion/gesture.cpp common keys), "" when the trick is not one of the 30 flip / shuvit / ollie gestures.
@@ -98,6 +157,7 @@ struct GraphAssets {
     std::shared_ptr<const anim::StockAnimation> source;
     std::filesystem::path asset_root;
     float push_slope_limit = 0.f;
+    std::array<float, 3> handplant{}; // anim_handplant/default: when the plant's clips begin (out, into, antic)
     bool hand_banks = false;
     // asset_root: the folder holding private/stock/data/{anim,state}; game_data: the folder holding big/db.big. nullptr + why on failure.
     static std::shared_ptr<const GraphAssets> load(const std::filesystem::path& asset_root, const std::filesystem::path& game_data, std::string& why) {
@@ -110,6 +170,8 @@ struct GraphAssets {
             a->source->start_warming();
             a->asset_root = asset_root;
             a->push_slope_limit = a->collections->real("anim_motion", "pushing", "disable_push_brake_at_slope");
+            a->handplant = {a->collections->real("anim_handplant", "default", "Hash_B9012B86EB5258FE"), a->collections->real("anim_handplant", "default", "Hash_512342FB1D4A7D57"),
+                            a->collections->real("anim_handplant", "default", "Hash_673F3B1BD056C39E")};
             a->hand_banks = skate3::io::exists(asset_root / "private/stock/data/anim/SkaterLeftHand.abin") && skate3::io::exists(asset_root / "private/stock/data/anim/SkaterRightHand.abin");
             return a;
         } catch (const std::exception& e) {
@@ -212,16 +274,22 @@ public:
         m.prelanding_physical.emplace();
         m.air_leg_physical.emplace();
         skater.action.physical_conditions.emplace();
-        const std::uint32_t phys_state = off ? 501u : grinding ? 400u : s.air ? 200u : 100u; // PhysicsGrind / PhysicsAir / PhysicsGround
+        const bool planting = s.plant && s.plant->off_ground;
+        const std::uint32_t phys_state = off ? 501u : grinding ? 400u : planting ? 600u : s.air ? 200u : 100u; // PhysicsGrind / HandPlant / PhysicsAir / PhysicsGround
         skater.action.physical_conditions->state = phys_state;
         m.gameplay_conditions.emplace();
         m.gameplay_conditions->state = phys_state;
-        m.gameplay_conditions->wheel_contact = !s.air && !grinding;
+        m.gameplay_conditions->wheel_contact = !s.air && !grinding && !planting;
         m.gameplay_conditions->grind_contact = grinding;
         m.gameplay_conditions->offboard_committed_to_motion = off && s.speed > 0.3f;
         m.gameplay_conditions->can_land_on_board = false;
         m.gameplay_conditions->time_to_land = s.time_to_land;
-        m.gameplay_conditions->time_to_land_valid = s.air;
+        m.gameplay_conditions->time_to_land_valid = s.air || planting;
+        m.gameplay_conditions->handplant_thresholds = assets_->handplant;
+        if (s.plant) {
+            m.gameplay_conditions->handplant_flags = 0x80000000u | (s.plant->front ? 0x20000000u : 0u);
+            m.gameplay_conditions->handplant_time = s.plant->to_top;
+        }
         m.gameplay_conditions->time_to_skitch = 1000.f; // no car nearby
         skater.action.gameplay_conditions = m.gameplay_conditions;
         m.native_physical.emplace();
@@ -253,12 +321,13 @@ public:
         m.riding_conditions = anim::motion::riding::RidingConditionInputs{{0.f, 0.f, travel, 0.f}, {1.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}, 1.f, 1.f};
 
         anim::AnimationPhysical physical{};
+        physical.physical_stance = {skater.packet.regular_stance, skater.packet.riding_switch}; // IsRidingGoofy
         physical.conditions.speeds.emplace();
         physical.conditions.speeds->speed = s.speed;
         physical.conditions.speeds->forward_speed = travel;
         physical.conditions.speeds->speed_and_slope = s.speed;
         physical.conditions.physical_state.emplace();
-        const std::uint32_t category = off ? 6u : grinding ? 3u : s.air ? 2u : 1u; // filtered category: Ground 1 / Air 2 / Grind 3
+        const std::uint32_t category = off ? 6u : grinding ? 3u : s.air || planting ? 2u : 1u; // filtered category: Ground 1 / Air 2 / Grind 3
         physical.conditions.physical_state->category = category;
         physical.conditions.physical_state->grinding = grinding;
         physical.conditions.physical_state->grind_name = s.grind;
@@ -300,6 +369,7 @@ public:
     // bit 31 != mirrored: the skateboard is flipped relative to the skater (packet.board_flipped).
     bool board_flipped() const { return board_backward() != skater_->state.mirrored(); }
     bool riding_fakie() const { return skater_->state.fakie(); }
+    bool goofy() const { return skater_->packet.regular_stance == skater_->packet.riding_switch; } // the foot in front (IsRidingGoofy)
     bool relative_switch() const { return skater_->state.switch_stance(); }
     bool board_backward() const { return (skater_->state.flags & 0x8000'0000u) != 0; }
     bool fakie_state() const { return skater_->state.fakie(); }
@@ -313,6 +383,9 @@ public:
     }
     std::string tree_name() const { return skater_->motion.animation.current_name().value_or("(none)"); }
     std::uint64_t ticks() const { return ticks_; }
+    const std::optional<anim::AttributeName>& scored_trick() const { return skater_->motion.score_packet.trick_names.first; } // the trick the graph shows
+    std::optional<anim::AttributeName> scored_plant() const { const auto& plant = skater_->motion.score_packet.handplant; return plant ? std::optional(plant->first) : std::nullopt; } // a hand plant's own (its one-foots: the trick)
+    const anim::StockCollections& collections() const { return *assets_->collections; }
 
 private:
     GraphDriver() = default;

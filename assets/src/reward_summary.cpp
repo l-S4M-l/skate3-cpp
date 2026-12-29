@@ -6,10 +6,14 @@
 
 namespace skate3::assets {
 MilestoneUnlockScreen::MilestoneUnlockScreen(std::shared_ptr<const AptMovieContext> movie)
-    : RetailScreen(std::move(movie), "UnlockMilestone", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) {}
-void MilestoneUnlockScreen::on_open() { set_state(1); } // INFERRED entry, as the rewards overlay
+    : RetailScreen(std::move(movie), "UnlockMilestone", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) { rebuild_each_open_ = true; } // (all three read what they show while the movie is built)
+void MilestoneUnlockScreen::on_open() {
+    play_sound("FE_SOUND_MILESTONE_POPUP"); // OnEnter 82650450
+    set_state(1); // INFERRED entry, as the rewards overlay
+}
 bool MilestoneUnlockScreen::on_input(FeInput input) {
     if (input != FeInput::select) return true; // the screen only has Continue
+    play_sound("FE_SOUND_CORE_A_BUTTON");
     if (++page_ >= model_.names.size()) { done_ = true; return true; } // 0x826504E0: the press after the last page leaves
     return RetailScreen::on_input(input);                              // AptNext: the movie shows its next page
 }
@@ -29,10 +33,11 @@ std::optional<AptValue> MilestoneUnlockScreen::native(std::string_view object, s
 }
 
 TeammateUnlockScreen::TeammateUnlockScreen(std::shared_ptr<const AptMovieContext> movie)
-    : RetailScreen(std::move(movie), "UnlockTeammate", {"TeamManagement", "FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage", "Game"}) {}
+    : RetailScreen(std::move(movie), "UnlockTeammate", {"TeamManagement", "FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage", "Game"}) { rebuild_each_open_ = true; }
 void TeammateUnlockScreen::on_open() {
     set_state(1); // State_SetUpScreenForNextTeammate: visible, the intro
     set_state(0); // State_SignTeamMember: FillInfoSignTeamMember
+    set_state(10); // the picture (its loading wheel ends)
 }
 bool TeammateUnlockScreen::on_input(FeInput input) {
     if (input == FeInput::select) { // the movie's menu takes A and reports its row (Game.OnMenuSelect, below); the screen then leaves
@@ -45,13 +50,12 @@ bool TeammateUnlockScreen::on_input(FeInput input) {
     return RetailScreen::on_input(input); // up / down move the menu
 }
 std::optional<AptValue> TeammateUnlockScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
-    if (method == "GetPlatform") return AptValue::of(0); // the movie calls it on the global object; Platform_XBOX360 is 0 in the port's globals
     if (object == "TeamManagement") {
         if (method == "GetIsUnlockScreenInTransition") return AptValue::of(false);
         if (method == "Unlock_GetTeammateToEdit") return AptValue::of(model_.index);
         if (method == "GetTeamData") { // 0x825C36B0: [count, team name, logo asset id, one photo asset id per teammate]
             std::vector<AptValue> data{AptValue::of(model_.teammates), AptValue::of(model_.team_name), AptValue::of(model_.logo_asset.empty() ? std::string("0") : model_.logo_asset)};
-            for (int i = 0; i < model_.teammates; ++i) data.push_back(AptValue::of(std::string("0")));
+            for (int i = 0; i < model_.teammates; ++i) data.push_back(AptValue::of("portrait:" + std::to_string(i)));
             return array(std::move(data));
         }
     }
@@ -66,16 +70,16 @@ std::optional<AptValue> TeammateUnlockScreen::native(std::string_view object, st
 }
 
 RewardSummaryScreen::RewardSummaryScreen(std::shared_ptr<const AptMovieContext> movie)
-    : RetailScreen(std::move(movie), "UnlockOverlay", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) {}
+    : RetailScreen(std::move(movie), "UnlockOverlay", {"FERewardSummary", "Mission", "coremenu", "Audio", "FELanguage"}) { rebuild_each_open_ = true; }
 void RewardSummaryScreen::on_open() {
     // INFERRED entry: the screen manager's SetState(1) (the intro) as for the other single-state overlays; the movie then runs its own
     // bar / bonus / unlock animation chain (NextAnimation).
     set_state(1);
 }
 bool RewardSummaryScreen::on_input(FeInput input) {
-    // The movie's button row: ID_COMMON_CONTINUE (A). INFERRED: A closes the overlay.
-    if (input == FeInput::select || input == FeInput::back) { done_ = true; return true; }
-    return RetailScreen::on_input(input);
+    if (input != FeInput::select) return RetailScreen::on_input(input); // 82650738: A alone closes it (B asks something in online games only)
+    play_sound("FE_SOUND_CORE_A_BUTTON");
+    return done_ = true;
 }
 std::optional<AptValue> RewardSummaryScreen::native(std::string_view object, std::string_view method, std::span<const AptValue> args) {
     const auto before = model_.total_before;
@@ -92,7 +96,7 @@ std::optional<AptValue> RewardSummaryScreen::native(std::string_view object, std
         }
         if (method == "GetNextBoardSaleMilestone") {
             for (auto m : model_.milestones) if (m > before) return AptValue::of(static_cast<double>(m));
-            return AptValue::of(static_cast<double>(model_.milestones.back()));
+            return AptValue::of(0.0); // (827CD9A0: the last one is behind; no star lights up again)
         }
         if (method == "GetTimerValue") return AptValue::of(0.0);
         // ==== career story ==== the unlock lists (TU3 825B1660 / 825B1DA0 / 825B24E8 / 825B2E90): the tabs that hold a reward of
@@ -138,7 +142,7 @@ std::optional<AptValue> RewardSummaryScreen::native(std::string_view object, std
         for (auto m : model_.milestones) if (m <= before) ++index; // the bar's milestone (prev / next are relative to the total before)
         const auto start = index == 0 ? 0u : model_.milestones[static_cast<std::size_t>(index - 1)];
         const auto goal = model_.milestones[static_cast<std::size_t>(std::min<int>(index, 5))];
-        return array({AptValue::of(index), AptValue::of(6), AptValue::of(static_cast<double>(start)), AptValue::of(static_cast<double>(goal)),
+        return array({AptValue::of(model_.sales_count ? index : -1), AptValue::of(6), AptValue::of(static_cast<double>(start)), AptValue::of(static_cast<double>(goal)),
                       AptValue::of(static_cast<double>(model_.total()))});
     }
     if (object == "FELanguage" && method == "GetLocalizedFormatNumberString" && !args.empty()) {

@@ -254,6 +254,7 @@ struct FinishedMetrics {
     // 82DA48B8), the tricks by type (+0x1676, EndSequence 82DA65E8: Trick.GetNumTrickType) and the metres ground in all its
     // grinds (+0xDC, 82DA6604: Trick.GetCompletedSequenceGrindDistance).
     int sequence_total = 0;
+    std::array<ScorableId, 4> sequence_stored{kInvalidId, kInvalidId, kInvalidId, kInvalidId}; // the last four of them (82DA48B8)
     std::array<std::int8_t, kTrickTypeCount> sequence_types{};
     float sequence_grind = 0;
     int air_spin_180 = 0, air_body_flips = 0;
@@ -265,6 +266,7 @@ struct ScoreState {
     float hud_sequence_score = 0;         // (int)sequence + (int)trick, as TU3's integer HUD sum
     float pre_multiplied_hud_score = 0;
     int session_points = 0, line_points_int = 0, sequence_points = 0, trick_points = 0, hud_points = 0, finished_sequence_points = 0;
+    int points_awarded = 0; // +136 (82DA6630): how much the sequence, or its bank, is above the tick's start (cMsgPointsAwarded)
     // ==== clean bonus HUD (port only, research/SCORE_PARITY_CLIPS.md Round 8) ==== the trick HUD's active number and line
     // score for this tick. Normally pre_multiplied_hud_score (TU3's Scoring2 +0x24: the combo times the multiplier in play,
     // what the HUD shows; Round 10) / line_points_int. On a tick where the landed air's reward (clean x1.1,
@@ -280,6 +282,8 @@ struct ScoreState {
     CollectorState collector = CollectorState::teleport;
     ScorableId current_trick = kInvalidId;
     bool current_trick_announced = false;
+    ScorableId active_trick = kInvalidId; // the last of the sequence's active tricks (the audio's record of the player reads it, 827A1B78)
+    bool active_trick_announced = false;  // ... which has lasted long enough to be announced (Scorable +0xBC)
     int spin_180_count = 0;
     bool manualing = false, nose_manual = false, grinding = false;
     float manual_length = 0, manual_time = 0, grind_length = 0, air_spin_degrees = 0;

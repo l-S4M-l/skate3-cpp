@@ -67,6 +67,26 @@ void Progression::set_status(std::uint64_t challenge_key, int level) {
     challenge_changed(challenge_key);
 }
 
+std::array<std::int32_t, 5> Progression::milestone_progress() {
+    constexpr auto bank = "data/db/progressionbanks/main";
+    if (const auto* vault = milestones_.empty() ? db_.vault(bank) : nullptr) {
+        for (const auto& action : vault->collections()) {
+            if (action.class_key != assets::attrib_hash64("progression_action") || action.parent != assets::attrib_hash64("milestone_actions")) continue;
+            if (const auto* triggers = db_.field(Ref{vault, &action, bank}, kActionTriggers); triggers && triggers->array && !triggers->array->items.empty())
+                milestones_.emplace_back(static_cast<std::int32_t>(be64(triggers->array->items[0], 16)), action.key);
+        }
+        std::sort(milestones_.begin(), milestones_.end());
+    }
+    const auto count = static_cast<int>(milestones_.size());
+    int at = count - static_cast<int>(tracker.milestones); // 827CD728: the ones that came, but for those whose page is still to be shown
+    for (const auto& milestone : milestones_) at -= std::find(active_actions.begin(), active_actions.end(), milestone.second) != active_actions.end();
+    const bool counts = status(assets::attrib_hash64("photo_univ_05")) != kNotCompleted;
+    if (!counts) at = 0;
+    const auto takes = [&](int i) { return i >= 0 && i < count ? milestones_[static_cast<std::size_t>(i)].first : 0; };
+    return {status(assets::attrib_hash64("film_skpk_univ_01")) == kNotCompleted ? -2 : counts ? at : -1, count, takes(at - 1), takes(at),
+            static_cast<std::int32_t>(rewards[0] + rewards[1] + rewards[2] + rewards[3])};
+}
+
 // ------------------------------------------------------------------------------------------------------- evaluator
 void Progression::start(const Ref& graph) { // sub_82C1B048
     auto* instance = runtime_.add_graph(graph, graph.collection->key); // id and template key are both the graph's key
@@ -436,27 +456,12 @@ void Progression::bind() {
     });
     forward("SignUp", "SetAutoSignUp");
     forward("SkateFeed", "SendMessage");
-    // Teleport.TeleportLocalToWorld(location, world name, true) 0x82D5C948: the location is a name or a tLocationID (its first
-    // word points to the name).
+    // Teleport.TeleportLocalToWorld(location, world, on board) 82D5C948: the location is a name or a challenge's tLocationID.
     runtime_.bind("Teleport", "TeleportLocalToWorld", [this](Call& call) {
         auto request = make_request("Teleport.TeleportLocalToWorld", call);
-        if (const auto* location = call.pointer(1)) {
-            const auto element = runtime_.element(location);
-            if (const auto at = be32(element.bytes, 0); at && at < element.heap.size()) {
-                const auto text = element.heap.subspan(at);
-                request.args[0] = std::string(text.begin(), std::find(text.begin(), text.end(), std::uint8_t{0}));
-            }
-        }
+        if (const auto* location = call.pointer(1)) request.args[0] = runtime_.location_name(location);
         host().request(request);
         return 0;
-    });
-    // Attrib.ClassName.challenges and Attrib.RefSpec(class key, record name) 0x82649118, which TU3 adds for the progression graphs
-    // (0x827CF370). The Yes of "leave the school?" (tut_sksc_basic, public_school) looks the next challenge up with them; without
-    // them the graph stopped in an error, and with it every later one.
-    runtime_.bind_enum("Attrib", "ClassName", {{"challenges", U64{assets::attrib_hash64("challenges")}}});
-    runtime_.bind("Attrib", "RefSpec", [this](Call& call) {
-        const auto found = call.u64(1) == assets::attrib_hash64("challenges") ? find_challenge(db_, call.string(2)) : std::nullopt;
-        return found ? call.push_ref(found->definition) : call.push(std::monostate{});
     });
 }
 

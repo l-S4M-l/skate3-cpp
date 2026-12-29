@@ -12,6 +12,9 @@ after each completion; not yet confirmed on screen by the user).
 
 ## 1. Spawns still backwards in some areas
 
+**SOLVED 2026-12-22:** `AI.RepositionAI` is traced; the player stands on position slot 0 of the start locator in every challenge type
+(CAREER_STORY.md section 49). What follows is the state of 2026-11-03.
+
 - **Symptom:** the user still gets spawned facing the wrong way at some challenges.
 - **What is known:**
   - Spawns come from each challenge's StartLocation (EB0009 record, exported for every challenge since 2026-11-03).
@@ -57,7 +60,8 @@ after each completion; not yet confirmed on screen by the user).
 - **What is ported:**
   - Panels: `endchallenge_small` (Continue / Retry) and `challengefailed_small` (Retry / Quit / Change Difficulty), as
     APT movies.
-  - Change Difficulty is not ported.
+  - Change Difficulty (since 2026-12-23): the Options page on Play Mode alone, over the result (825F13F8: FE state 45, +68 = 2,
+    +79 = 1); B goes back to the result. HOST: the new mode comes with the Retry, which loads the district again for it.
 - **Suspects:**
   - Score, time and medal fields are not filled.
   - Film challenges show the replay / film result (FilmAI) in retail.

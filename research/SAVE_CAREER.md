@@ -323,7 +323,7 @@ Content in all 259 saves (only boolean values): nine base flags `CompletedFirstP
 `starting_stategraph/initial` sets all nine false and activates the skate-school chain; `photo_univ_08/initial` sets `CompletedFirstPhoto`;
 `tut_sksc_basic_stategraph/prompt_skateschool_exit/hudyes` reads the flags in the order FirstFTL -> `ftl_univ_02`, FirstPhoto -> `photo_univ_08`,
 FirstFilm -> `film_univ_05`, SecondFTL -> `ftl_univ_03`, MovingTutorial -> `film_univ_09`, DIYTutorial -> `film_skpk_univ_01` to choose the next
-challenge. The scripts that set the school-tier, `SecondFTL`, `MovingTutorial`, `DIYTutorial` and `mmcn` flags are not in the extracted set (NF).
+challenge. The other flags are set the same way by the graphs of their own actions (`skateschool_complete_basic / _intermediate / _advanced`, `ftl_univ_03`, `film_univ_09`, `film_skpk_univ_01`, the packs' `*_mmcn_*`).
 
 ## 4. Team data
 

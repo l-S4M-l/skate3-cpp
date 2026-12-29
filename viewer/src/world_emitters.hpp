@@ -7,8 +7,8 @@
 //    72-byte records {u32 index, u32 flags, f32 pos[3], f32 extent[3], f32 core, f32 forward[3], u64 sound id, f32 gains[4]}.
 //  * The sound id is an aud_emitter (F0CEF367088EFFF8) record: eVolumeType 6D18B8674D7E5337 (1 = sound emitter), volume
 //    4D518FDEBF91B7FE (1.0), bank_file BE88128A30BE926E, patch C493ED34D1D32521 (the c_emitter selector), falloff
-//    F209C093F40A4CCC (0 (1-d)^2, 1 1-d, else flat). Records with flags != 0 are event-only (none among the sound
-//    emitters).
+//    F209C093F40A4CCC (0 (1-d)^2, 1 1-d, else flat). A record with flags is there only in the game states they name: the
+//    places of a contest's crowd (7, crowd_audio.hpp) and its loudspeakers (6, not ported).
 //  * Listener = the camera. Sphere (equal extents) d = |L-P| / ex, else the oriented ellipsoid (forward / up / side
 //    semi-axes ex / ey / ez); reached while d < 1; the inner core s0 remaps d (0 inside). level = clamp(volume x falloff).
 //  * Five CSTATEMGR_Emitter states (MixMap Emitter instances g = 0..4, lowest free first), handed to reached records in
@@ -27,7 +27,7 @@
 //    random pan, w4 = out1, w5 = out3, w8 = patch; level = volume x L, L = (min x 10 + rand % ((max - min) x 10)) / 10)
 //    that ends with its program or its `seconds` timeout; then the entry unloads. The timer resets even when nothing
 //    played (sub_828EA4E0 / sub_824A1980 / sub_824A1A20; skate-audio random_sets.rs).
-//  Not ported: variant lists (C48AB73A227B3B00, also ignored by the Rust host), music / reverb zones (kinds 4 / 5).
+//  Not ported: variant lists (C48AB73A227B3B00, also ignored by the Rust host).
 #pragma once
 
 #include "skate3/io/long_path.hpp"
@@ -60,6 +60,7 @@ struct EmitterRecord {
     std::uint64_t sound_id{};
     std::string bank; // stem
     std::uint32_t file{}, index{};
+    std::uint32_t states{};   // the game states it is there in; 0: always
     std::uint64_t playlist{}; // music zones: aud_emitter 442A158E27F2B5AD (RefSpec key of an aud_playlists record)
     std::uint64_t reverb{};   // reverb volumes: aud_emitter::reverbType 99FD793BC30CF0FA (RefSpec key of an aud_reverb record)
 };
@@ -73,11 +74,12 @@ struct ReverbVolumeStatus {
     std::array<float, 3> position{};
 };
 
-// The map's sound-emitter records (eVolumeType 1, flags 0, with a bank).
+// The map's sound-emitter records (eVolumeType 1, flags 0, with a bank). `crowd_places`: `patch` = crowd_aems_id.
 inline std::vector<EmitterRecord> load_map_emitters(const assets::AttribDatabase& db, const assets::BigArchive& archive,
                                                     std::string map_stem, std::vector<std::string>* files_out = nullptr,
                                                     std::vector<EmitterRecord>* music_zones = nullptr,
-                                                    std::vector<EmitterRecord>* reverb_volumes = nullptr) {
+                                                    std::vector<EmitterRecord>* reverb_volumes = nullptr,
+                                                    std::vector<EmitterRecord>* crowd_places = nullptr) {
     std::string lower = map_stem;
     for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     const auto* row = db.find_collection("world", "dist_" + lower);
@@ -116,44 +118,38 @@ inline std::vector<EmitterRecord> load_map_emitters(const assets::AttribDatabase
         if (bytes.size() != 4 + count * 72) continue;
         for (std::size_t i = 0; i < count; ++i) {
             const std::size_t r = 4 + i * 72;
-            if (u32(r + 4) != 0) continue; // flags: event-only records
             const std::uint64_t id = (std::uint64_t(u32(r + 48)) << 32) | u32(r + 52);
             const auto* a = db.find_collection(0xF0CEF367088EFFF8ull, id);
             if (!a) continue;
             const auto field = [&](std::uint64_t key) { const auto f = db.resolve_field(*a, key); return f && f->value ? f->value : nullptr; };
             const auto* kind = field(0x6D18B8674D7E5337ull);
+            EmitterRecord rec;
+            rec.file = file; rec.index = u32(r); rec.sound_id = id;
+            rec.states = u32(r + 4);
+            rec.position = {f32(r + 8), f32(r + 12), f32(r + 16)};
+            rec.extent = {f32(r + 20), f32(r + 24), f32(r + 28)};
+            rec.core = f32(r + 32);
+            rec.forward = {f32(r + 36), f32(r + 40), f32(r + 44)};
+            if (kind && kind->as_int32() == 7 && crowd_places) { // where a contest's crowd stands
+                if (const auto* v = field(0x0B5950C0184014C2ull)) rec.patch = v->as_int32();
+                crowd_places->push_back(std::move(rec));
+                continue;
+            }
+            if (rec.states != 0) continue;
             if (kind && kind->as_int32() == 4 && music_zones) { // a music zone (sub_824A2198 / sub_828EB410)
-                EmitterRecord zone;
-                zone.file = file; zone.index = u32(r); zone.sound_id = id;
-                zone.position = {f32(r + 8), f32(r + 12), f32(r + 16)};
-                zone.extent = {f32(r + 20), f32(r + 24), f32(r + 28)};
-                zone.core = f32(r + 32);
-                zone.forward = {f32(r + 36), f32(r + 40), f32(r + 44)};
-                if (const auto* v = field(0x442A158E27F2B5ADull)) zone.playlist = v->refspec().key;
-                if (const auto* v = field(0x463B21BB46415616ull)) zone.volume = v->as_float();
-                music_zones->push_back(std::move(zone));
+                if (const auto* v = field(0x442A158E27F2B5ADull)) rec.playlist = v->refspec().key;
+                if (const auto* v = field(0x463B21BB46415616ull)) rec.volume = v->as_float();
+                music_zones->push_back(std::move(rec));
                 continue;
             }
             if (kind && kind->as_int32() == 5 && reverb_volumes) { // a reverb volume (SFXObj_Reverb's distance / sphere transitions)
-                EmitterRecord volume;
-                volume.file = file; volume.index = u32(r); volume.sound_id = id;
-                volume.position = {f32(r + 8), f32(r + 12), f32(r + 16)};
-                volume.extent = {f32(r + 20), f32(r + 24), f32(r + 28)};
-                volume.core = f32(r + 32);
-                volume.forward = {f32(r + 36), f32(r + 40), f32(r + 44)};
-                if (const auto* v = field(0x99FD793BC30CF0FAull)) volume.reverb = v->refspec().key;
-                reverb_volumes->push_back(std::move(volume));
+                if (const auto* v = field(0x99FD793BC30CF0FAull)) rec.reverb = v->refspec().key;
+                reverb_volumes->push_back(std::move(rec));
                 continue;
             }
             if (!kind || kind->as_int32() != 1) continue;
             const auto* bank = field(0xBE88128A30BE926Eull);
             if (!bank || !bank->is_text() || bank->text().empty()) continue;
-            EmitterRecord rec;
-            rec.file = file; rec.index = u32(r); rec.sound_id = id;
-            rec.position = {f32(r + 8), f32(r + 12), f32(r + 16)};
-            rec.extent = {f32(r + 20), f32(r + 24), f32(r + 28)};
-            rec.core = f32(r + 32);
-            rec.forward = {f32(r + 36), f32(r + 40), f32(r + 44)};
             rec.bank = std::filesystem::path(bank->text()).stem().string();
             if (const auto* v = field(0x4D518FDEBF91B7FEull)) rec.volume = v->as_float();
             if (const auto* v = field(0xC493ED34D1D32521ull)) rec.patch = v->as_int32();
@@ -245,6 +241,7 @@ class WorldEmitters {
     std::filesystem::path regions_dir_;
     std::vector<EmitterRecord> music_zones_;
     std::vector<EmitterRecord> reverb_volumes_;        // the map's eVolumeType 5 records
+    std::vector<EmitterRecord> crowd_places_;          // and 7
     std::vector<ReverbVolumeStatus> reverb_current_;   // those the camera is in, oldest first
     std::optional<std::pair<std::uint64_t, float>> music_zone_; // winner: playlist key, d' (0 = inside the core)
     std::optional<AudioRegions> regions_;
@@ -499,9 +496,10 @@ public:
         music_zones_.clear();
         reverb_volumes_.clear();
         reverb_current_.clear();
-        records_ = load_map_emitters(*db_, archive_, stem, &files, &music_zones_, &reverb_volumes_);
+        crowd_places_.clear();
+        records_ = load_map_emitters(*db_, archive_, stem, &files, &music_zones_, &reverb_volumes_, &crowd_places_);
         std::cout << "WORLD_EMITTERS map " << stem << ": " << records_.size() << " sound emitters, " << music_zones_.size() << " music zones, "
-                  << reverb_volumes_.size() << " reverb volumes from";
+                  << reverb_volumes_.size() << " reverb volumes, " << crowd_places_.size() << " crowd places from";
         for (const auto& f : files) std::cout << ' ' << f;
         std::cout << '\n';
         static const bool dump = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_EMITTERS_DUMP") == 0 && v; std::free(v); return on; }();
@@ -623,6 +621,7 @@ public:
     int reported_zone_state_{-1};
     std::optional<std::pair<std::uint64_t, float>> music_zone() const { std::lock_guard lock(mutex_); return music_zone_; }
     std::vector<ReverbVolumeStatus> reverb_volumes() const { std::lock_guard lock(mutex_); return reverb_current_; }
+    const std::vector<EmitterRecord>& crowd_places() const { return crowd_places_; }
     std::uint64_t starts() const { return starts_; }
     std::uint64_t random_posts() const { return random_posts_; }
     bool output_failed() const { return output_ && output_->failed(); }

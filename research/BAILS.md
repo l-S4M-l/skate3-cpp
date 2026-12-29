@@ -181,13 +181,13 @@ Evidence: the agent report `research/private/bail-physics-2026-11-11/agent-repor
    active with ChallengeHOMManager+0x2C set (Lua `HOM.EnableHOMVisuals`, HoM challenges) or, with no challenge, when the
    profile option +184 = Game Settings "Hall of Meat mode" (`ID_GAMESETTINGS_HOM_MODE_OPTIONS`, option enum 29) is ON;
    its default is OFF (824FFAB0). So a free-skate bail with the default options never takes `wipeout_slowmo`: the port's
-   `false` is equivalent. Not ported (only matters with HoM mode on or in HoM challenges): the option, the bone scorer, the
-   x20 one-shot shake kick on the first slow-mo tick and the `|| Subject+688` term of ShakeEffect[0]'s enable.
+   `false` was equivalent. Ported since, for the option, a party and the story's Hall of Meat: PARTY_PLAY.md sections 17, 18, 22.
 3. **Subject+689** (RECOVERED) is not an option: it is byte +0xE of the Sk8ChallengeSystem sub-object at +0x1C0 (copied
    at 8252FF7C), written non-zero only by the front-end command `SetKilledItShakeActivation` (825C0178, registered by
    MissionCmdTranslator::Initialize 825BAD80): the "Killed It" challenge celebration. When set, ShakeEffect[1]
    (`camera/2.shk`, speed input x 50) replaces ShakeEffect[0] (`camera/1.shk`) as the camera shake (CameraMan::Update
    82DFEE80). It is 0 in free skate and in every bail, where the port's shake[0]-only output is equivalent.
+   Ported 2026-12-28 for the "KILLED IT" stamp: CAREER_CHAIN.md 12.1.
 4. **The wipeout root** (RECOVERED): PhysOut Skeleton+432 is written only by Skeleton::FillPhysOut (82BE2100..2124) from
    GetEffectiveAnimToWorldTransform 82BE3650 = Skeleton+0x2E90 (X / Z negated under Processed2476 bit 2), and in state
    300 +0x2E90 is written once per tick by UpdateRootTransformsWipeout 82BDFBE8 before the ragdoll drive step. The

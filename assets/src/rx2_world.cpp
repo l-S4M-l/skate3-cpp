@@ -586,6 +586,16 @@ Rx2Arena parse_rx2(std::span<const std::uint8_t> data, std::string source_name) 
     return a;
 }
 
+std::map<std::uint64_t, std::array<std::uint64_t, 2>> team_brands(std::span<const std::uint8_t> data, const Rx2Arena& arena) {
+    std::map<std::uint64_t, std::array<std::uint64_t, 2>> out;
+    const Be r{data, "RX2 team surfaces"};
+    for (const auto& entry : arena.dictionary) {
+        if (entry.type_id != 0x00EB0028) continue;
+        for (std::uint64_t i = 0, count = r.u32(entry.ptr), at = entry.ptr + r.u32(entry.ptr + 4); i < count; ++i, at += 32) out[r.u64(at + 8)] = {r.u64(at + 24), r.u64(at + 16)};
+    }
+    return out;
+}
+
 // ================================================================ WorldArchive
 
 namespace {

@@ -25,6 +25,12 @@ int main() {
     check(near(follow_rubber_band(10.f, true, false, a), -0.5f), "behind negates");
     check(near(follow_rubber_band(0.f, false, true, a), -1.f), "follower wiping out floors at -1");
     check(near(follow_rubber_band(60.f, true, true, a), -1.f), "wipeout with far-behind");
+    // A race: nothing within 2 s, all of it from 5 s on; the racer ahead of the player holds back.
+    check(near(race_rubber_band(2.f, false, a), 0.f), "race: inside the window");
+    check(near(race_rubber_band(3.5f, false, a), -0.5f), "race: the player is behind");
+    check(near(race_rubber_band(-3.5f, false, a), 0.5f), "race: the racer is behind");
+    check(near(race_rubber_band(-60.f, false, a), 1.f), "race: far behind");
+    check(near(race_rubber_band(-60.f, true, a), -1.f), "race: the player has fallen");
     // Adjusted desired speed: 87.5 % at s = -1, 112.5 % at s = +1 (k2 = 0.125), bias term k1 = 0.3.
     check(near(adjusted_desired_speed(8.f, -1.f, a), 7.f), "87.5 % when waiting");
     check(near(adjusted_desired_speed(8.f, 1.f, a), 9.f), "112.5 % when catching up");

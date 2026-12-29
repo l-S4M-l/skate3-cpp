@@ -74,13 +74,19 @@ public:
         frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
         rest_ = named_pose(rest_pose);
     }
-    // The same from a bank file's bytes (a cutscene actor's clip file inside scene.big).
-    ClipBank(std::vector<std::uint8_t> bytes, std::string name, std::string_view rest_pose) {
+    // The same from a cutscene actor's clip file inside scene.big. Such a file has one Pose record, that of the skater it was made with, which
+    // need not be the actor's (07_StreetTranny_Ai61.abin holds AI_SKATER_05 for ai_skater_06).
+    ClipBank(std::vector<std::uint8_t> bytes, std::string name) {
         auto bank = std::make_shared<anim::abin::Bank>(anim::abin::Bank::parse(std::move(bytes)));
+        const auto& records = bank->records();
+        const auto pose = std::find_if(records.begin(), records.end(), [](const auto& record) { return std::holds_alternative<anim::abin::Pose>(record.data); });
+        if (pose == records.end()) throw std::runtime_error("no pose in " + name);
+        pose_name_ = pose->header.name;
         banks_ = std::make_unique<anim::AnimationBanks>(anim::AnimationBanks{{bank}, {std::move(name)}});
         frames_ = std::make_unique<anim::AnimationFrames>(anim::AnimationFrames::from_banks(*banks_, anim::PartCoverage::prefix));
-        rest_ = named_pose(rest_pose);
+        rest_ = named_pose(pose_name_);
     }
+    const std::string& pose_name() const { return pose_name_; } // (a cutscene's clip file)
     const std::vector<anim::Sqt>& rest_locals() const { return rest_; }
     const std::vector<std::string>& bone_names() const { return frames_->bone_names; }
     const std::vector<std::int32_t>& parents() const { return frames_->parents; }
@@ -275,6 +281,7 @@ private:
     std::unique_ptr<anim::AnimationBanks> banks_;
     std::unique_ptr<anim::AnimationFrames> frames_;
     std::vector<anim::Sqt> rest_;
+    std::string pose_name_;
     bool lateral_x_ = true;
     mutable std::unordered_map<const anim::ClipFrames*, Loop> loops_;
     mutable std::vector<std::size_t> legs_;
@@ -651,6 +658,10 @@ struct AiPath {
     // AIPathID -> AIPathAlias holding up to 9 copies), so the copies are one path. The packed file carries no id: copies
     // are told by their node count and their first and last nodes (DERIVED).
     std::uint32_t alias = 0;
+    // ==== career story ==== where a challenge's line leaves for another one: at its node `node` for node `to` of line `path`
+    // (challenge_ai_lines.hpp; the district's packed files hold none).
+    struct Branch { std::uint32_t node = 0, path = 0, to = 0; };
+    std::vector<Branch> branches;
     float seconds() const { return time.empty() ? 0.f : time.back(); }
 };
 struct AiPaths {
@@ -704,14 +715,42 @@ struct AiPaths {
         return out;
     }
 };
+// A row of TU3's scorable table (332 rows at 0x820862A8; challenge_ai_lines.hpp load_scorables): the trick's name and class, the trick a
+// double or triple flip grows out of (`up`) and the one whose flick starts it (`base`), each -1 for none.
+struct Scorable { std::uint32_t category = 0, cls = 0; std::string name; int up = -1, base = -1; };
+constexpr int kOllie = 128;
+// The flick a recorded pop starts with and the trick it turns into (PathController::StartAerialTrick 8246A080): a double or triple flip is
+// the plain flip's flick held on (GetRecordedAerialScorable 82469FA8: the upgrades recorded next, each within 120 frames of the one
+// before), a late flip starts with the ollie's. nullopt: an unknown trick, or an upgrade itself, whose own StartTrick does nothing.
+struct RecordedPop { int flick = -1, trick = -1; };
+inline std::optional<RecordedPop> recorded_pop(const AiPath& path, std::size_t k, const std::unordered_map<int, Scorable>& scorables) {
+    const auto own = scorables.find(path.nodes[k].trick);
+    if (own == scorables.end()) return std::nullopt;
+    RecordedPop pop{own->second.base < 0 ? own->first : own->second.base, own->first};
+    if (pop.flick != pop.trick && pop.flick != kOllie) return std::nullopt;
+    for (std::size_t j = k + 1, from = k; j < path.nodes.size() && (path.time[j] - path.time[from]) * 60.f < 120.f; ++j) {
+        if (path.nodes[j].event != 1) continue;
+        const auto next = scorables.find(path.nodes[j].trick);
+        if (next == scorables.end() || next->second.up != pop.trick) break;
+        pop.trick = next->first;
+        from = j;
+    }
+    return pop;
+}
 // The node at or before `seconds`.
 inline std::size_t node_at(const AiPath& path, float seconds) {
     std::size_t i = 0;
     while (i + 1 < path.nodes.size() && path.time[i + 1] <= seconds) ++i;
     return i;
 }
-// Path playback: position and the board / skater orientation between the two nodes around `seconds`.
-struct AiPathSample { std::array<float, 3> position{}; std::array<float, 4> board{0, 0, 0, 1}, skater{0, 0, 0, 1}; std::uint8_t flags = 0; };
+// Path playback between the two nodes around `seconds`, RECOVERED (TU3 Node::SetInterpolated 82454DB0): on the cubic curve through both places
+// along both velocities (GetCurveMatrix 82454020; a flight is stored as little more than its two ends), at that curve's speed (82454210), turned
+// along the shortest arc (824548A0). HOST: the flags of the node before (TU3: of the nearer one).
+struct AiPathSample {
+    std::array<float, 3> position{}, velocity{}; // m, m/s
+    std::array<float, 4> board{0, 0, 0, 1}, skater{0, 0, 0, 1};
+    std::uint8_t flags = 0;
+};
 inline AiPathSample sample_path(const AiPath& path, float seconds) {
     AiPathSample s;
     if (path.nodes.empty()) return s;
@@ -719,21 +758,61 @@ inline AiPathSample sample_path(const AiPath& path, float seconds) {
     const auto& a = path.nodes[i];
     const auto& b = path.nodes[std::min(i + 1, path.nodes.size() - 1)];
     const float span = i + 1 < path.nodes.size() ? path.time[i + 1] - path.time[i] : 0.f;
-    const float w = span > 0.f ? std::clamp((seconds - path.time[i]) / span, 0.f, 1.f) : 0.f;
-    for (unsigned k = 0; k < 3; ++k) s.position[k] = a.position[k] + (b.position[k] - a.position[k]) * w;
-    const auto nlerp = [w](const std::array<float, 4>& p, const std::array<float, 4>& q) {
-        const float sign = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0.f ? -1.f : 1.f;
+    const float w = span > 0.f ? std::clamp((seconds - path.time[i]) / span, 0.f, 1.f) : 0.f, w2 = w * w, w3 = w2 * w;
+    for (unsigned k = 0; k < 3; ++k) {
+        const float way = b.position[k] - a.position[k], from = a.velocity[k] * 60.f * span, to = b.velocity[k] * 60.f * span;
+        s.position[k] = a.position[k] + way * (3.f * w2 - 2.f * w3) + from * (w3 - 2.f * w2 + w) + to * (w3 - w2);
+        s.velocity[k] = span > 0.f ? (way * 6.f * (w - w2) + from * (3.f * w2 - 4.f * w + 1.f) + to * (3.f * w2 - 2.f * w)) / span : a.velocity[k] * 60.f;
+    }
+    const auto turned = [w](const std::array<float, 4>& p, const std::array<float, 4>& q) {
+        const float dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3], cosine = (std::min)(std::abs(dot), 1.f), angle = std::acos(cosine);
+        const bool near_enough = cosine > 0.9961947f; // (5 degrees: evenly along the chord)
+        const float from = near_enough ? 1.f - w : std::sin((1.f - w) * angle), to = std::copysign(near_enough ? w : std::sin(w * angle), dot);
         std::array<float, 4> r{};
         float len = 0.f;
-        for (unsigned k = 0; k < 4; ++k) { r[k] = p[k] + (sign * q[k] - p[k]) * w; len += r[k] * r[k]; }
+        for (unsigned k = 0; k < 4; ++k) { r[k] = p[k] * from + q[k] * to; len += r[k] * r[k]; }
         len = len > 0.f ? 1.f / std::sqrt(len) : 0.f;
         for (auto& v : r) v *= len;
         return r;
     };
-    s.board = nlerp(a.board, b.board);
-    s.skater = nlerp(a.skater, b.skater);
+    s.board = turned(a.board, b.board);
+    s.skater = turned(a.skater, b.skater);
     s.flags = a.flags;
     return s;
+}
+// A recorded hand plant (class 6; its changes of pose are events of their own): the second it leaves the lip, its highest point, its end, its
+// side, and the trick whose pose it is on the way to at `seconds`. HOST: TU3's plant works its highest point out (HandPlantManager 82D63280); here
+// it is the middle of the time the recorded deck spends within 0.25 m of its top. A pose is named once the graph has reached it: 6 ticks after the
+// stick for a lean, 12 for one foot off the board, 14 for both.
+struct RecordedPlant { float start = 0.f, top = 0.f, end = 0.f; bool front = false; std::string pose; };
+inline RecordedPlant recorded_plant(const AiPath& path, std::size_t k, float seconds, const std::unordered_map<int, Scorable>& scorables) {
+    const auto plants = [&](std::size_t i) { return path.nodes[i].event == 1 && path.nodes[i].trick_class == 6; };
+    std::size_t first = k, last = k;
+    for (std::size_t i = k; i-- > 0 && (path.nodes[i].event == 0 || plants(i));) if (plants(i)) first = i;
+    while (last + 1 < path.nodes.size() && (last == k || path.nodes[last].event == 0 || plants(last))) ++last;
+    RecordedPlant plant{path.time[first], 0.f, path.time[last]};
+    for (std::size_t i = first; i < last; ++i) {
+        const auto trick = scorables.find(path.nodes[i].trick);
+        if (!plants(i) || trick == scorables.end()) continue;
+        const std::string& name = trick->second.name;
+        if (i == first) plant.front = name.starts_with("fs_");
+        const float lead = i == first ? 0.f : name.ends_with("_nofoot") ? 14.f : name.find("_onefoot") != std::string::npos ? 12.f : plant.pose.find("foot") != std::string::npos ? 0.f : 6.f;
+        if (i == first || (path.time[i] - seconds) * 60.f <= lead) plant.pose = name;
+    }
+    float high = -(std::numeric_limits<float>::max)(), from = -1.f, to = 0.f;
+    for (float t = plant.start; t <= plant.end; t += 1.f / 60.f) high = (std::max)(high, sample_path(path, t).position[1]);
+    for (float t = plant.start; t <= plant.end; t += 1.f / 60.f)
+        if (sample_path(path, t).position[1] > high - 0.25f) { if (from < 0.f) from = t; to = t; }
+    plant.top = (from + to) * 0.5f;
+    return plant;
+}
+// Of an attitude and the same turned half round about its own up axis, the one that goes on from `last`. By the whole attitude: at the top of a
+// vert air or over the lip the forward axis passes the upright, and its horizontal part changes sign by itself.
+inline std::array<float, 4> going_on(const std::array<float, 4>& q, const std::array<float, 4>& last) {
+    const std::array<float, 4> round{-q[2], q[3], q[0], -q[1]};
+    float as_is = 0.f, turned = 0.f;
+    for (std::size_t k = 0; k < 4; ++k) { as_is += q[k] * last[k]; turned += round[k] * last[k]; }
+    return std::fabs(turned) > std::fabs(as_is) ? round : q;
 }
 // World matrix of a quaternion (x, y, z, w) at a position.
 inline Mat4 pose_matrix(const std::array<float, 4>& q, const std::array<float, 3>& t) {
@@ -741,6 +820,10 @@ inline Mat4 pose_matrix(const std::array<float, 4>& q, const std::array<float, 3
     s.rotation = q;
     s.translation = {t[0], t[1], t[2], 1.f};
     return to_mat4(anim::sqt_to_matrix(s));
+}
+inline Mat4 yaw_matrix(float heading, float x, float y, float z) {
+    const float c = std::cos(heading), s = std::sin(heading);
+    return {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1};
 }
 
 // The district census (world-painter layers livingworld_npc_census / livingworld_vehicle_census resolved through

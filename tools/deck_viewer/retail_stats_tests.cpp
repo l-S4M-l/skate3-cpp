@@ -4,6 +4,7 @@
 #include "skate3/assets/crossbar_menu.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include "skate3/assets/game_data.hpp"
+#include "skate3/assets/hud_central.hpp"
 #include "skate3/assets/hud_dpo.hpp"
 #include "skate3/assets/loading_screen.hpp"
 #include "skate3/assets/pause_submenus.hpp"
@@ -68,6 +69,8 @@ void test_stats(const StatsDefinitions& definitions) {
           stats.data().time_moving[7] == definitions.movement_tick_seconds,
           "DMO timer did not write the correct type and total");
     check(stats.format(false, 1, 1) == "1", "objects moved did not count the type");
+    check(stats.format(false, 7, 1) == "378.0 ft" && stats.format(false, 7, 0) == "126.0 m" && stats.format(false, 43, 1) == "01.00 s" &&
+          stats.format(false, 36, 1) == "0.0 s", "a statistic's distance or time reads differently");
     check(stats.collect(profile), "changed stats did not collect");
     const auto saved = decode_save_stats(*profile.leaf(save_tag::stats_group, kSaveStatsTag));
     check(saved.statistics.size() == 65 && saved.statistics[7] == 126.f && saved.statistics[43] == 1.f, "short save upgrade lost counters");
@@ -127,6 +130,11 @@ void test_bail_damage(const std::filesystem::path& db, const StatsDefinitions& d
     feed.bail_contact({}, true);
     check(live_stats.value(Statistic::wipeouts) == 1.f && live_stats.value(Statistic::head_hits) == 1.f,
           "a settled wipeout was recorded twice");
+    const auto settled = feed.bail_result()->score;
+    contacts = {};
+    contacts[10].normal = 50.f;
+    feed.bail_contact(contacts, false);
+    check(feed.bail_result()->score > settled && live_stats.value(Statistic::wipeouts) == 1.f, "a bail that rolls on after it settled no longer breaks bones");
 }
 
 struct ScratchProfile {
@@ -242,17 +250,31 @@ void test_frontend(const RetailFrontendFiles& frontend, const std::filesystem::p
     // Own the Spot's two DPOs (DPOUseSecondDPO): the retail movie shows the target (slot 0) over the personal best (slot 1)
     DpoHudScreen dpo(load_movie(load_movie, "source/screens/hud2/dpo"));
     DpoHudModel model;
-    model.title = "ID_COMMON_TARGET"; model.first = 600; model.second = 1000;
-    model.other.emplace(); model.other->title = "ID_DPO_PERSONALBEST"; model.other->format = model.format; model.other->first = 600; model.other->second = 450;
+    model.two = true;
+    model.boxes[0].title = "ID_COMMON_TARGET"; model.boxes[0].first = 600; model.boxes[0].second = 1000;
+    model.boxes[1].title = "ID_DPO_PERSONALBEST"; model.boxes[1].first = 600; model.boxes[1].second = 450;
     dpo.set(model);
     const auto clip = [&](const char* path) { auto* c = dpo.player()->root().find(path); check(c != nullptr, "retail DPO movie clip missing"); return c; };
     check(clip("mDPO.mPrimary.mParams.denominator")->text() == u"1,000" && clip("mDPO.mSecondary.mParams.denominator")->text() == u"450",
           "the DPO movie shows the wrong target or personal best");
     check(clip("mDPO.mSecondary")->visible(), "the DPO movie hides the second DPO");
     dpo.set(std::nullopt);
-    model.other.reset();
+    model.two = false;
     dpo.set(model);
     check(!clip("mDPO.mSecondary")->visible(), "the DPO movie shows a second DPO nobody asked for");
+
+    // The "KILLED IT" stamp's movie shakes the camera while it lands (its frames 73 to 86 of 16 ms); without the stamp nothing shakes
+    KilledItScreen stamp(load_movie(load_movie, "source/screens/challenge/killedit"));
+    const auto shaken = [&](int ticks) { int count = 0; for (; ticks > 0; --ticks) { stamp.update(1. / 60.); count += stamp.shake; } return count; };
+    check(shaken(120) == 0, "the KILLED IT movie shakes the camera before it is shown");
+    stamp.show(1);
+    const int waiting = shaken(66), landing = shaken(20);
+    std::cout << "KILLED IT stamp: " << waiting << " ticks of shake in its first 66, " << landing << " in the next 20\n";
+    check(waiting == 0 && landing >= 12 && landing <= 14 && shaken(120) == 0, "the KILLED IT movie does not shake the camera while it lands");
+    stamp.show(1);
+    while (!stamp.shake) stamp.update(1. / 60.);
+    stamp.hide();
+    check(shaken(60) == 0, "the camera shakes on after the KILLED IT stamp is gone");
 }
 }
 

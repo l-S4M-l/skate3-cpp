@@ -158,6 +158,7 @@ struct PhysicalPublication {
     float grind_crouch_132{};
     std::int32_t grind_scorable_152{-1};
     bool air_443{};                                   // selector grind locked to middle (9653)
+    bool air_452{};                                   // KnownAir Fill 82D36880: held in the air (Processed2468 bit 3)
     bool targeting_grind_213{};                       // KnownAir targeting grind (FilteredState 201)
     // ==== wipeout (wipeout_owner.hpp) ====
     // State flags of the common ProcessOutput 82DB7580..7790: 59 = Processed2468 bit 18, 63 = the
@@ -296,6 +297,7 @@ struct TickOutput {
     research::JumpAttributes jump;               // ProcessAnimAttributes jump subset of this tick
     std::vector<std::string> attribute_names;    // ordered AnimOutPhysIn attribute list (MG then tree)
     std::vector<std::string> gestures;           // flick recognitions this tick ("name stick strength")
+    bool hand_gesture = false;                   // a D-pad gesture plays (PhysOut Trick mCurrentGestureAnimData.mGesture is not 37)
     // ==== trick analyzer ==== GameInputManager 82696030 / UpdateInput 826962D8 for the On Screen Help analyzer: the right stick
     // as the recognisers saw it this tick (Y negated, dead zone) and the right-stick patterns they matched (FindMatch).
     std::array<float, 2> right_stick_sample{};
@@ -451,6 +453,7 @@ struct TickOutput {
         float board_at_y_delta_2768{};  // skeleton_motion.rs publish_adjusted_board (animation board part Z.y delta)
         float heading_adjust_2740{};    // CalculateHeadingAdjustFactor 82DB5E10
         float pumping_absorption_56{}, pump_acceleration{}; // Pumping +56 / +48 of this tick
+        bool intentional_pumping{};     // the last ground update's pump was the player's (Ground +324)
         // 2468: push_contact 27/26/25/24, brake_contact 28/30/23, ManualBrake 29, Carving 31;
         // 2472: NoInput 23, InCoffin 0, EnteringCoffin 1; 2476: PlayerControlledPump 1, GrabWorld 22,
         // PlayingLanding 28, coffin 30/31.
@@ -583,6 +586,9 @@ public:
     // SkaterManager::OnCommand 82597A70 case 7): Actor::GenerateActionGraphIntents 82594310 then skips the pad Fill and sets
     // ForceBrake = 1 (the open-world dropper's flow 122 waits for the skater to stop under it).
     void set_pinned(bool pinned);
+    // ==== career story ==== Actor+1908, the inputs a challenge's EnableInputRestrictions takes from the skater (82592510 -> the
+    // action listener's Fill; bit 2 also the transition action, 82DB4330). 0: none.
+    void set_input_restriction(std::uint32_t mask);
     // Scripted flick: the stock pattern's coordinates (controller Y, i.e. the
     // authored Y negated) from the loaded PAT file, nullopt when absent.
     std::optional<std::vector<std::array<float, 2>>> pattern(const std::string& file, const std::string& name) const;

@@ -48,6 +48,7 @@ struct RetailCatalogStats {
         std::string district, name;
         std::array<double, 16> matrix{};
         int package = -1;
+        std::array<float, 16> arrival{}; // where a player sent there stands: position slot 0, else the locator itself
     };
     std::vector<GlobalLocator> locators;
     // ==== career story ==== the mission groups' own locators (missions.big <group>/cSim_Global.xsf: start locators, the

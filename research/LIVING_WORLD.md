@@ -85,7 +85,7 @@ University layers (`private/livingworld/University.json` `layers`; merged rectan
 | livingworld_dmo_safety | not present in any University cSim stream (also absent from DownTown and Industrial) | | | |
 
 Other layers present (catalogue only, in `other_layers`): audio_ambience 151 tiles, audio_emitters 122, audio_reverb 135,
-district_locations 111. Outside any painted rectangle the lookup returns no key; `GetPointCensusInfo` then keeps the default key
+district_locations 111 (the names of the places on screen: CAREER_STORY.md 74). Outside any painted rectangle the lookup returns no key; `GetPointCensusInfo` then keeps the default key
 `hash64("default")` and count 0, i.e. no census (RECOVERED, 826B8A28-826B8A74).
 
 ### Census chain: key -> count, group, categories, entities, models
@@ -1013,6 +1013,12 @@ is the current one.)
 (`tools/livingworld/pack_population.py` over the Data JSON), `<District>.s3aipath` (`tools/livingworld/pack_aipaths.py`),
 the stock banks `PedestrianSkeletonPres.abin` and `OnBoard.abin`, and the retail board.
 
+**Switched off** (`living_world = off`, the default): the system is still built when the district needs a part of it: the challenges' sign-up
+characters, follow leaders and opponents, called skaters, the people of a challenge's world script (`research/PRESENTATION_DIRECTOR.md` section 5) and,
+since 2026-12-22, the cars, when the career has a challenge open there whose goal asks how many were hit (`ObjectiveHOM.GetNumVehiclesHit`:
+only "Free Ride" hom_indu_01 in the story). HOST: new cars then come only while such a challenge runs (`Settings::new_traffic`); those that
+are out when it ends drive on until they are culled.
+
 **Viewer.** `ViewerOptions::extra_actor_models` (one bundle per instance; skinned or rigid) are merged into the actor
 upload at load; each frame the host sets every instance's joint palette (`set_extra_actor_poses`, empty = hidden) and
 the viewer skins them in parallel into the actor stream. Pools are therefore fixed at load.
@@ -1055,7 +1061,8 @@ vehicles; before 2026-10-31 they started at a HOST 5, half the population).
   8245FE58) among the bank's pops (KICKFLIP_IN, HEELFLIP_IN, POPSHUVIT, FSPOPSHUVIT_D, VARIAL*, INWARDHEELFLIP, HARDFLIP,
   360POPSHUVIT, FS360POPSHUVIT, 360FLIP_D, 360INWARDHEELFLIP; N_ variants for nollies), ollies keep OLLIE / NOLLIE;
   LOW or HIGH by the line's air time after the event (> 0.6 s); the pop plays `<T>_G` then `<T>_A`, held to the landing.
-  Grab events in the air play the grab cycle (GR_GRAB_N_BS / FS, MUTE, NOSE, TAIL, STALE, SEATBELT). On the ground the
+  Grab events in the air play the grab cycle (GR_GRAB_N_BS / FS, MUTE, NOSE, TAIL, STALE, SEATBELT; since 2026-12-29 only
+  without the graphs: with them every recorded trick is held by its own buttons, CAREER_STORY.md section 55). On the ground the
   push rule of `PathController::Update` 8246FA30: push when the speed is below 0.97 x the recorded speed 30 frames
   ahead and the heading error is under 40° (R_PUSH{L,H}SP_LSTR_N_0_INTO -> CYC2 strokes -> R_PUSH_{L,H}_N_OUT_BACK),
   else ride (R_IDLE_RIDE_N_0_CYC); 0.15 s crossfades between clips. The body rides the board frame on the ground and the
@@ -1063,8 +1070,8 @@ vehicles; before 2026-10-31 they started at a HOST 5, half the population).
   `pack_aipaths.py` now writes S3AIPTH2: each node also carries the scorable's trick class and a variant byte (nollie,
   grab kind).
 - AI skaters at the end of a line (2026-10-31): `PathController::AdvanceAndBranch` 8246D3C0 calls `FindNewPath`
-  8246C7F8 at the last node, which queries the paths with a node within the `ai_skater` radius (field ...0DA11691 =
-  4.0 m) and joins the best (`PickBestPath`, cost not recovered) at that node; ambient skaters are only removed beyond
+  8246C7F8 at the last node, which queries the paths that START within the `ai_skater` radius (field ...0DA11691 =
+  4.0 m; none: the nearest start, however far) and joins the best (`PickBestPath`; its cost: CAREER_STORY.md section 55) there; ambient skaters are only removed beyond
   120 m, over quota or when prevented (R7). The port joins the nearest node of a free line heading the same way with at
   least 2 s left that does not end where the current line ends (HOST, standing in for PickBestPath; the 1411 University
   lines are 508 recordings with duplicates), easing the pose from the old line over 0.5 s (HOST: TU3 steers the
@@ -1220,7 +1227,7 @@ entity distance (2 m), every driver avoids the skater (TU3
 rolls AvoidSkaters per driver), no traffic lights, no horn, no 3-ray ground fit; AI skaters play their line back in time
 (TU3: intents into full physics actors) with clips chosen from the line's events instead of the skater action graph (no
 grinds / manuals / reverts / bails), uniform flip choice (the ai_skater_profiles weights are not read), random line choice
-on the ring and the line joined at a line's end (TU3 PickBestPath cost not recovered); the skater is not knocked back by
+on the ring and the line joined at a line's end (TU3's PickBestPath: CAREER_STORY.md section 55, not used for ambient skaters); the skater is not knocked back by
 vehicles or AI skaters (pedestrians: see "The skater hitting pedestrians"); the colour draw and the opacity use the host random stream and camera, the opacity is measured to
 the root raised 1 m (TU3 GetBoundsCenter), and a fading instance is dithered in the opaque pass (TU3 switches it to a
 transparent technique; at opacity 0 the port hides it, so it casts no shadow, while a partly faded one casts a full
@@ -1236,7 +1243,7 @@ is still the dynamic-lit stand-in.
   2026-10-31: black shirt with the swirl, charcoal jeans, untouched orange shoes and camera gear).
 - Colours: `livingworld_models` arrays `Num_Colors1` 827B32C0 (field ...DF76D7D773857EDB, red mask) and `Num_Colors2`
   827B3330 (...12026E2EED18CC8D, blue mask), Vector4 rgb + 1, first definition up the parent chain (default model:
-  (1, 0, 0) and (0, 0, 1), the identity). `Pedestrian::InitModels` 82E34EB8 / `Vehicle::InitModels` 82C3CB30 draw
+  (1, 0, 0) and (0, 0, 1), the identity). In a cutscene always the first of each list (82784DD0). `Pedestrian::InitModels` 82E34EB8 / `Vehicle::InitModels` 82C3CB30 draw
   `RandomImpl() % count` for each (colour index bytes), the replay data carries the two indices and
   `CreatePresPedestrian` 827BB978 / `CreatePresVehicle` 827BC080 read the entries with `GetData(key, index)` into the
   presentation entity unchanged (+1168 red, +1184 blue; the bind to the shader constants is not traced). University:
@@ -1257,7 +1264,7 @@ is still the dynamic-lit stand-in.
   `opacity_high`, `model_category`; `pack_population.py` writes them as S3CENSUS2 `model` lines (the loader reads S3CENSUS1
   too, without them; an exe before 2026-10-31 rejects S3CENSUS2). The viewer gives each living-world bundle a look slot
   (material flags bits 16..23, colourise bit 9 on `*:pedestrian_high_stamp` / `vehicle_chassis`), the colours and opacity
-  per slot go to map.frag in the frame uniform (`FrameParams::actor_looks`, 128 slots).
+  per slot go to map.frag in the frame uniform (`FrameParams::actor_looks`, 154 slots; a contest's crowd takes 24 of them).
 
 **Verified (hidden, University).** Retail pedestrians walk their archetype cycles with root motion; vehicles drive the
 Daly Estates road in lane with turning wheels; AI skaters ride recorded lines on a retail board; at the default spawn 7
@@ -1417,6 +1424,9 @@ The port now runs TU3's two layers:
 - `SKATE3_LW_DIAG=zombie=1` switches the mode on in a hidden run (the code cannot be typed there).
 
 ### AI skaters (`living_world_system.hpp`)
+- **Between two recorded points (2026-12-29)** a skater is on TU3's curve through both (`sample_path`; CAREER_STORY.md 55), no longer on the straight piece.
+- **Falls in the recordings (2026-12-29):** 18 of these lines (University 7, DownTown 6, Industrial 5) hold a fall of their recorder; `challenge_rider::stand_up` stands them up at loading
+  (CAREER_STORY.md 55). At the eight places where a recorder was put back metres away an ambient skater still jumps.
 - **Rooted in the line's recorded skater frame, on the ground too.** University lines (508 recordings, 47,469 nodes): the
   skater frame tilts with slopes and transitions (ground nodes up to 90 degrees from vertical), stays level through pops, and
   faces against the travel on 15% of the ground nodes (rolling fakie); the old board-frame / skater-frame switch jumped over
@@ -1565,6 +1575,8 @@ pulse with DontMirrorTrick, grabs, slides / reverts, grinds, crouch). It ran for
   hips, head, hands and feet far from where they were a tick ago and on the root turned round puts them back (under a quarter of
   the squared distance), the root turns with the pose. The recorded deck's direction and flag bit 0 are not used for it: they are
   the recorded player's stance and trick, and an ambient skater redraws its flips, so a recorded kickflip can be its shove-it.
+  "Keeps its facing" is the whole attitude against the last tick's (`going_on`, 2026-12-29). By the horizontal part of the forward axis,
+  as before, a body that passed the upright at the top of a vert air was turned half round, and back a moment later.
   Taking the facing from the recorded deck or from the graph's bits alone flipped the body 180 degrees in one tick about every 30 s
   of riding (10..11 times in two minutes of three skaters). The skater's own deck, for the controller rules (push direction, riding
   fakie), is the root turned back while bit 31 is set.
@@ -1636,8 +1648,7 @@ root; the zombie chase speed, lead, eye height, last-metres steering and the 0.6
 whose attack state or animation is missing is passed over.
 
 ### Open after this pass
-- AI skaters are still replayed lines: no physics, no bails, no reaction to being hit; grind names the Motion graph does not know and
-  the grab kinds without a mapped intent (mute, nose, tail, stale, seatbelt) use the clip bridge.
+- AI skaters are still replayed lines: no physics, no bails, no reaction to being hit.
 - The Light arm-hit flinch channels; pedestrians alive when the cheat is entered use the zombie takedown table (TU3: their own
   entity's); the chase rows' other fields (alert, formation) and the non-zombie angry chase (security guards) are not ported.
 - The zombie filter's banding (8-bit scene target); zombie audio.

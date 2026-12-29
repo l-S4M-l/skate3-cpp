@@ -16,7 +16,7 @@ When the trick is impending and not in state 8, and the trick type is 8 (`+788 =
 | state | what the function does |
 |---|---|
 | 1, 2 | `SetPerFrameAerialTrickIntents 824695A0` (`Trick` + `HoldPattern`) then the scorable hold helper |
-| 3, 4, 5, 7, 10, 12, 13 | scorable hold helper `82470ED0(intents, scorableId = +844, +904)`: writes the scorable's name string as an intent (the same mechanism as doc 25 sec. 1; for grabs the name resolves to the `RightAirGrab` / `LeftAirGrab` / ground grab intents the graph reads), every frame |
+| 3, 4, 5, 7, 10, 12, 13 | scorable hold helper `82470ED0(intents, scorableId = +844, +904)`, every frame: the trick's own list of intents, sec. 9 (CORRECTED 2026-12-29: it does not write the scorable's name) |
 | 6 | `GrabWorld = 1.0` |
 | 8 | `Manual = +836` |
 | 9 | powerslide, see sec. 5 |
@@ -33,9 +33,9 @@ When the slide-start flag `+920` is set the Start pulse is chosen by the SIGN of
 | A-02 | anticipation window and gates (60 frames, no push, 45 deg steering gate, state != 8) vs CE 12 frames |
 | A-03 | `Crouch` never written |
 | A-04 | `Manual` intent / state 8 (manuals) not generated; CE has no manual |
-| A-05 | slide intents: direction rule, magnitude 0.42 on both sides, no `Sliding` |
-| A-06 | per-frame scorable hold for classes 3, 5, 7, 10, 12, 13 (grind holds etc.) only partly mirrored (grabs, slides) |
-| A-07 | state 6 `GrabWorld` not generated |
+| A-05 | slide intents: ported 2026-12-29 (both sides at 0.42 and a Start on every tick to the EndTrick); replayed lines take the side from the recorded name (HOST) |
+| A-06 | per-frame scorable hold for classes 3, 4, 5, 7, 10, 12, 13: ported 2026-12-29 (sec. 9; `npc_graph::RunningTrick`) |
+| A-07 | state 6 hand plants: ported 2026-12-29 for replayed lines (`recorded_plant`: the graph gets physics state 600 and the seconds to the top; `GrabWorld` itself only wakes TU3's physical plant) |
 
 ## 7. Addendum — turn / steering gates and the `ai_skater` default record (data: `data/db/skatercollections`, class `ai_skater`, collection `default`, key `D7EDBD362D7D2152`)
 `Collection::GetData` keys in the AI code are 64-bit field-name hashes (`lis/ori` pairs in the listing). Resolved against the exported record (`private/mission-data/collections.jsonl`):
@@ -71,3 +71,20 @@ Unmapped (17): `ABEE258AE6670A9A` 1.1, `846E0247ADD96B81` 0.5, `C373BAC23C5881FA
 ### `AdjustDesiredSpeed(this, desired, out)` (retail 82470830)
 `out = desired + 0.3 * desired * X + 0.125 * desired * s = desired * (1 + 0.3 X + 0.125 s)`, with `s = this+872` (the rubber-band scalar, doc 03) and **`X = *(AIController(this+4) + 52)`**: a float stored into the AIController by the routine at `82471458` (copied from another object's `+76` through `(obj+4)+76 -> +52`), i.e. an externally supplied speed modifier, not derived inside the PathController. The result is flagged "changed" when `|0.3*d*X + 0.125*d*s|` exceeds the constant at `820D71E8` region (`29160(r10)`). Then it is CLAMPED by the skater profile: the profile mode byte word at `(this+8)+6000`: mode 1 -> `out = max(out, profile+5988)` (minimum speed), mode 2 -> `out = min(out, profile+5992)` unless the flag byte `profile+6007` is set (maximum speed); other modes unclamped (and state `+568 == 4` returns the unmodified request).
 Consequences: (a) the follow-the-leader speed shaping is exactly the rubber band (`s`) plus an external modifier X (UNKNOWN source; 0 if nothing writes it), (b) profile min / max speed clamps exist (CE has none), (c) U-03 is reduced to "who writes `AIController+52`" (grep the writers of `82471458`'s caller).
+
+## 9. Addendum (2026-12-29) - the buttons of a recorded trick, RECOVERED
+- `82470ED0(intents, scorable, ticks)` finds the scorable's `scoring_trick` record by name and reads field `Hash_F216FED54DCBEB50`, an array of `Sk8::Score::SkaterIntentTuple` (16 bytes, big-endian:
+  int intent, float value, int first tick, int last tick). An entry is written while `ticks >= first` and (`last < 0` or `ticks <= last`); a later entry overwrites an earlier one. 392 records have the
+  field, 132 of them empty (ollie, nollie, the plain flips, most grinds, hand plants, reverts, power slides).
+- The intent numbers' names: the pointer table at 82FCB260. In use: 16 RightPush, 17 LeftPush, 18 NewPush, 21 LeftGroundGrab, 22 RightGroundGrab, 25 LeftAirGrab, 26 RightAirGrab, 30 Dismount, 31 TweakX,
+  32 TweakY, 33 BoardAdjustAngle, 34 BoardAdjustMag, 60 Trick, 71 PhysGrindUpDown, 78 L_F_Kickflip, 79 L_B_Kickflip, 80 L_F_Heelflip, 81 L_B_Heelflip, 82 L_FS_Shuvit, 83 L_BS_Shuvit, 84 FingerFlip,
+  87 FingerFlipShuv, 88 FingerFlipVar, 89 Ollie, 91 U_L_F_Kickflip, 100 DarkCatch, 101 NewDarkCatch.
+- Examples: bsgrab and gnd_bsgrab = RightAirGrab + RightGroundGrab, fsgrab and gnd_fsgrab = the left two, gnd_dblgrab all four, `_up` / `_down` / `_left` / `_right` with TweakY 1 / -1, TweakX -1 / 1;
+  mutegrab = BoardAdjustMag 1, BoardAdjustAngle 1.57 for six ticks, the grab from tick 2. The physical hand is written without a look at the stance: the action graph swaps it for a mirrored skater.
+- The head start: field `Hash_2702723D1A7F0ABF` (UInt32, layout +144): 15 for the 89 grabs, one-feet, foot plants and grinds with a hand, 40 for the hippy jump, else 0. `GeneratePerFrameTrickIntents`
+  82469828..824698C8: the next StartTrick (+796) is fewer frames away (+776) than that and no trick was begun early (+798) -> +799, and the next `GenerateTrickIntents` starts it (+798 = 1, +840 = its
+  node: events up to there are not looked at again). An EndTrick or a trick begun at its own node clears +798.
+- Pops (`StartAerialTrick` 8246A080): the scorable table's row (0x820862A8, 24 bytes) holds at +4 the trick it is an upgrade of (heelflip2 -> heelflip) and at +8 the base trick (-1: itself; the late
+  flips: 128 = ollie). An upgrade's own event does nothing; the flick is the base trick's NAME for one tick (82470DD8), and the final trick is found with `GetRecordedAerialScorable` 82469FA8: while the
+  next StartTrick within 120 frames is an upgrade of the one at hand. +935 then holds `HoldPattern` (824695A0) until the skater's scorer lists the final trick.
+- Classes 3, 4 and 12 only with the profile's switch: `ai_skater_profiles` `6DBAF7AD6CDE6A16` (Bool, layout +400 -> the AI's settings +51).

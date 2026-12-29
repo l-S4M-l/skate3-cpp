@@ -135,11 +135,11 @@ except:
 
 **Open** (`sub_82668A40`):
 - reads the three flags;
-- sets the FE focus to "phonelist";
+- sets the HUD's group filter (HUDManager2 +796) to "phonelist": the rest of the HUD goes while the menu is open;
 - sends JuiceToFE 1;
 - sets the state to 3.
 
-**Close** (`sub_82668998`): sends JuiceToFE 0, clears the focus, sets the state to 2.
+**Close** (`sub_82668998`): sends JuiceToFE 0, clears the filter (the HUD is back), sets the state to 2.
 
 **Buttons while open** (`sub_826682B0`):
 
@@ -247,17 +247,19 @@ both. The two returns are the same tick for tick: the deck settles to 0.000, sta
 **Fix.** `teleport_player_state` sets the target to 0, which is TU3's seed from the reset board.
 
 HOST (not ported yet):
-- **Checks:** `VerifyPosition` / `VerifyChallengeOkToSet` always pass. The safe check is the full 828977A8 rule (not 702,
-  no State69, not State59 with Skeleton+604) since 2026-11-04.
+- **Checks:** a challenge's rules (8289BA10, 8289BAE0) count since 2026-12-25 (`CAREER_STORY.md` section 64). Open, from `SessionMarker::Update`
+  8289B358 (RECOVERED): in the career no marker is set in a no-skate zone, nor unless the skater rides (category 100, not skitching) with two
+  wheels down on ground flatter than 45 degrees, or stands or walks off the board (state 500); none is used while skitching or pushing off
+  the board (502). The safe check is the full 828977A8 rule (not 702, no State69, not State59 with Skeleton+604) since 2026-11-04.
+- **The marker a world starts with:** `PlayerUI::ResetPlayer` 8289A5E8 puts it where the player spawns; here only after a teleport.
 - **Return:** the on-board mark uses the deck body as the stand-in for `GetEffectiveDeckTransform` 82592A00 (a PhysOut
   matrix; only its heading survives the ground snap and the flat placement); the use distance compares mark positions
   (TU3 reads PhysOutSkeleton+416, producer not found); no `cMsgUseMarker`, living-world `ClearPoint` or Flow streaming.
-- **Sounds:** no FE sounds.
 - **Static effect:** the noise texture (`f_noise_texture`) is not identified: per-texel hash noise (64 x 64, four channels,
   bilinear) stands in; rw::math::RandomImpl is an LCG; the fisheye / vignette constants of the mode are taken as identity; the
   phases advance per drawn frame (TU3: per rendered frame, so at uncapped frame rates the grain cross-fades faster).
 - **Quick menu buttons:** the menu's own B / Y / D-pad left / right actions do nothing.
-- **When the menu may open:** `sub_82668BD8` is not traced; here the menu is allowed whenever the pause menu is closed.
+- **When the menu may open:** `sub_82668BD8`: `CAREER_STORY.md` section 64.
 
 ## Return latency (2026-12-13, pop parity)
 

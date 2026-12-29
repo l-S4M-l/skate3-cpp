@@ -88,6 +88,25 @@ tiny; Hair Style = HairModelType full; Eyebrow / Facial Hair Style = heads match
 HairlineShadowColour / Style and FacialHairStyle (brow) or EyebrowStyle (facial hair), males never style7; piercings by
 Location; New / Owned / Locked / DLC / brand (ManufacturerID == sponsor) as named.
 
+### Locks and "new" marks (R, 2026-12-25, story audit; the career's clothes)
+
+- 2,570 of the base database's 3,057 clothes, board parts and accessories carry an `Unlock` (part +240, category CLOTHING_UNLOCK 5:
+  the board-sales groups `cac_unlock_bs_group1..22`) or a `SponsorUnlock` name (+220, CLOTHING_SPONSOR 6). LockedFilter 0x825F46C8: a part with a name is
+  locked until ONE of its names is unlocked (0x82503AE0: the profile, then the packs; Time is Money gives nearly all of them, the
+  eight `cac_dlc_unlock_dwmc_*` groups only come with Danny Way's challenges).
+- GetPartStatus 0x825FF5E8: what is worn, or another wear style of it, is "owned"; else "locked", else "dlc", else "none". It is the
+  thumbnail's icon and the info panel; a locked part's panel says what gives it (CAC_GetItemUnlockHALID 0x825FF3E0:
+  `ID_<NAME>_UNLOCK` in capitals, the `Unlock` name first, e.g. "Sell 25,000 boards").
+- A on a locked thumbnail (0x825FD9F0): the refusal sound 2F2CAED4 and nothing else; popup 0x11E (buy the pack) only for a part of a
+  pack that is not there, which the port does not list. A locked part is still previewed on the skater. A elsewhere EA167A71 (value
+  menus 0x825FE3C0 and thumbnails; a list's own picker plays it), B 4CC8B818 (0x825FC768).
+- "New" (CAC_IsPartNew 0x825A7600, the New filter 0x825F4160): one of the part's names has a profile record whose mIsNew is set
+  (0x82503B60; a pack's grant is never new). Shutdown 0x82603358 clears the byte of every record of categories 5 and 6, so an item is
+  new until Edit Skater is left.
+- Port: `CasSession::career_unlocks` (the session's unlocks) with `locked` / `is_new`. HOST: it is set in the career only, Free Play has
+  every piece open; what a skater wears stays open to edit; the promotion-code items stay open everywhere (PORT POLICY). Until
+  2026-12-25 nothing was ever locked or new. Test: cas_dlc_tests.
+
 ## Cameras, bodies, colours, morphs, presets (V data, cac_* collections)
 
 - cac_camera (47): position, look-at point (both get the set offset 0x830B7D10 = (0, 200, 0), static init 0x82F728B0,
@@ -420,8 +439,8 @@ Not changed here:
 ## Port
 
 `assets/include/skate3/assets/create_skater.hpp`, `assets/src/create_skater.cpp`: PartDb, AttribDb, Record, CasSession and
-CreateSkaterScreen (the FE state). HOST policy: every progression unlock is unlocked (there is no career save), so promo /
-special packs stay hidden and the rest is available. The skater is assembled in place ("The skater from its parts" above).
+CreateSkaterScreen (the FE state). Locked clothes: "Locks and new marks" above. The skater is assembled in place ("The skater
+from its parts" above).
 
 ## Closet kept between runs (2026-12-10, ported from the Community Edition)
 

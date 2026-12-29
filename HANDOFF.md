@@ -1,3 +1,87 @@
+STORY MODE AUDITED AND FIXED AGAINST THE REAL GAME (2026-12-22 to 27, Claude side session; branch `story-audit` from 44416c88, worktree
+  `skate3-story-audit`, main joined in e327ba0c (6fda4078) and 32cffae4 (479cba95, the newest on GitHub); NOT merged into main, not pushed, in no playtest or release; user: "make it audit all
+  skate 3 cpp story code and fix it all, dont ask me for input just do as much as you until i tell you stop")
+- WHERE: one commit per fix (`git log --first-parent 44416c88..`). Rules with TU3 addresses: research/CAREER_STORY.md 20 and 49 to 74, CONTESTS.md, OBJECTIVE_ENGINE.md,
+  SCORING_1TO1.md, SESSION_MARKER.md, CREATE_A_SKATER.md, MISSION_DMOS.md, PRESENTATION_DIRECTOR.md, CHALLENGE_MAP_PANEL.md 5 and 6, PAUSE_SUBMENUS.md ("Edit Skaters"). The ranked list and the log of every test
+  run: the side-session notes `cpp-story-audit-2026-12-22.md`.
+- COULD NOT BE FINISHED, OR ENDED THE GAME (the first three are in v0.1.3): the same challenge twice in a row (6022e029); Restart Challenge lost the
+  goals of 25 Own the Spots and 4 Hall of Meats (83a538ef); the park lessons and DIY Skate Park, a step of the main story (bcbc24e4, 69aa4e03);
+  from the second result of a visit on every result page showed the first one's names, points and buttons (8636982b, in v0.1.3 too);
+  "Yes" to leaving Skate School (1090faa3); the Challenge Map on a district without world data (5677bcba).
+- GOALS: TU3's objective engine (99c9df1a): when a goal is live, what a line, a bail, a boundary or a push does to it; every authored trigger volume
+  (3644d527); bails count people, vehicles, props and bones (473154e3, fd0e354d, 6e905b87); "n/N", numbers in the player's units (ade012f1, 7728a590);
+  three films list the tricks that counted (58de00dd); an Own the Spot starts with a clean line, a Hall of Meat's clock ends a bail (b55f97ed);
+  a challenge's boxes are tested with the skater's body, not with a point (8abccef2: some gaps were too easy to miss); a field no record fills is nil for the scripts, whole numbers are
+  rounded (279861cd, 2f75bbe3); glowing guide lines only for the goals that are live (bf4992bc). The HUD's goal card (791ca04d): four goals at the most, in Own the Lot's lists and the Halls of
+  Meat a finished one leaves and the next moves up (goals five to ten were never seen, also in v0.1.3); up from where the script shows it, also over the park editor.
+- SCORING: the score multiplier counts only where the challenge has it, so an Own the Spot, a photo, a 1-Up and the best-trick rounds are harder than in v0.1.3
+  (da6436d7); a manual keeps the line going only inside the volumes a challenge names (5f0f5611).
+- SIGNING UP (88fd9383, 60136372, d25c0558): an Own the Lot's sign is the list of its games and the player picks one; the sign-ups the story opens by itself come up out of the black, in a
+  new career too; from the poster's A the screen is black, with the loading wheel, until the challenge stands ready, after a Retry at once (d4eeddc7).
+- PLACES: everyone starts, returns and is moved where TU3 puts them, in the dark (96cdb2c2). The user turned slot 0 down for photo_univ_08 and
+  film_univ_05 on 2026-11-04 (FTL_SIGNUP_MANIFESTO.md 8.1); a recording of the real game shows it, so both start 3 m further back now.
+  Challenges end where the original ends them, the Stadium contest back in University, and a park lesson restarts in a fresh park (3839f768),
+  a lesson's restart in the dark (4fa4d56c).
+  The team's photos and films are skated as the teammate they are about (e73f4d42).
+- PROGRESS: rewards first, then the story's scenes (faacd367); flags, board sales, the active list, spots found and the difficulty are saved, and
+  older saves are mended as they load (`RetailCareer::begin`); a new career opens with the original's pages and films (4b490268).
+- LOCKED UNTIL EARNED, in the career only (Free Play has everything; Time is Money opens nearly all): the object dropper and skate.Park before DIY Skate Park (2c4bb557), park
+  lots and some map places (bd0575cc), 2,570 of 3,057 clothes and board parts in Edit Skater, with what gives them and "new" marks (0454c23e).
+- RACES AND CONTESTS: every opponent is there and rides the recorded lines as TU3's do, off the board where the line says so (a7c1b50e, 8223d134);
+  they go round the player and each other instead of riding into them (986acf63; not on ledges, rails and right before a jump); in a race they miss a trick now and then,
+  0 to 6 falls a race, and any opponent or leader goes down when the player runs into it (d93a1924); a fallen one's body tumbles and fades before it starts again
+  (7fa3657e, party_ghost_body.hpp); shoulders, hips and fingers move as the original's (9187f166);
+  contest opponents and a 1-Up's pro score what they are seen landing (contest_ai.hpp on challenge_rider.hpp, f916b90a); standings, Killed It time, score boxes, clock and 3-2-1-GO
+  (f32940c0, bac06d17, b70d867b); grab and grind rounds want one (f6061f57); static outside the area (d06aa24e);
+  people in the stands at the 20 contests that have them (468ed920, stands_crowd.hpp); a 1-Up shows its letters (0317685f).
+- CUTSCENES AS FILMED (CAREER_STORY.md 20; 576b5561, 7c6a6e71, 86b7b79b, 1d83447b, 25ebb995): zoom, tilt, hand shake and near plane of every take; six scenes cut between several takes (five
+  Skate School intros, Koston's) and end when the original's do; the filmer's lens, the take's own colours, flashes and focus blur; no shadow of the world on the figures. The photo
+  picker's X (depth of field) works. Party Play's intros use the same loader; the Replay Editor's Shake had its axes exchanged. Not ported: a scene's own sun (14 scenes), its finer
+  shadow frame (27), the `nis` shader programs (softer skin and shadow). The cast's shoulders, forearms and hips bend as the original's (7f539aa5).
+- SOUND (68 to 73): the camera man, Reda and the announcers react to what is skated (b3e09423); challenges play their own songs (13ae5b35), cutscenes their own sound tracks (8273c583);
+  voices as loud as in the original, music and speech give way to each other (ab2c4cd1); the Subtitles option works (88510fbd); result pages, questions and menus have their sounds (e201da4e).
+  A contest's crowd cheers and gasps (CONTESTS.md 8). Missing: the announcers' echo, how loud the menus' sounds are.
+- PRESENTATION: casts, titles and results over a win's scene (74ced416), the end replay shows the trick (b3da4b0b), sequence and billboard photos
+  (5244ae01, 5cfd011b), lessons' displays (d6443e3e), message places and sounds (2d55053b), posters and the camera man speak (e8de0add, 2d28ae35);
+  the first contest and every Own the Lot begin with their own scenes, and no timer runs under a cutscene (f4273f15); the DLC packs'
+  scenes and voices (c272cd42; their scene lists replace the game's, as in TU3); three skaters that were missing from two scenes (fb86294a);
+  a photo's magazine page is the one its record names, some photos have none (f744cda6, 85f13cb8); names of 42 places (f0848680), times and distances with their units (dd5182e7);
+  Coach Frank stands in Skate School between the lessons (df8c331a). While a challenge sets up, fades or ends the HUD is gone and Start, Back and the LB menu do
+  nothing (25e8497f).
+- MENUS: the pause menu of a running challenge (e8620f12), Change Difficulty after a loss (1a1c8e6c), the Challenge Map signs up, asks "own it or kill
+  it", picks teammates and lists what the original lists, Own The Lot included (2578ccf7, 40f19b49); Edit Skaters has a card per signed teammate
+  and each new one gets their own page (9e027fc0); B does nothing on a plain Yes / No question (89150763);
+  every round of a contest ends on its standings, a team's challenge on the teams' page (c8edac73, c892f8c0); the pause menu shows the board sales goal (b921b468); a question or note
+  asked in play goes back to play (9447b916); nothing of the HUD beside reward and sign-up pages (1a47563a);
+  reward, milestone and teammate pages show this challenge's content (c9f0f2db; v0.1.3 repeats its first page); the map has every challenge's icon
+  and Skate School's, the parks' and the DLC worlds' own pictures (45968470). The session marker and the LB menu follow each challenge's record (cf33423c): no marker in
+  races, 1-Ups, follow challenges and most lessons, and it is gone after most challenges. While the LB menu is open nothing else of the HUD is shown (910e3abe).
+- PARK EDITOR IN A CHALLENGE (f3e54ae5, dd7a5e7d): no start marker piece, leaving puts the player at the lesson's own place, loose props are left alone but in lesson 2; the pause
+  menu's Tutorial row goes straight into the lessons' park; a lesson blocks the controls the original blocks, and Start asks "Restart" or "Quit" (4d8b3c72, b0b310d1).
+- MINIMAP (6663cebb, hud_minimap.hpp): always there in the career except in contests and where a lesson hides it, as in TU3; Free Play shows it by its HUD
+  and Mini-map options; none in Party Play. Its dots are the skater to follow and the race's opponents, never the player.
+- THE JOIN WITH MAIN: where both sides had written a system only one stays (the merge commit names them). From main: the career save, the ended line's score,
+  who the opponents are, the Hall of Meat picture, Play Mode in place, the career walk and its tests. From here: riders, race manager, score boxes,
+  goal engine, prop operations, casts, map sign-up. Drifty's unmerged `mission/<name>` branches would clash: only dominations and S.K.A.T.E. outside
+  Party Play (neither is on the story's map) are not covered here. The survivals that "never end" in the sweep are unfinished in the original too ("#TODO:
+  online results"), end after their 240 s, and no lot offers them.
+- BUILD / TESTS: Release build of d93a1924 without warnings; ctest 271 of 271; the 555-challenge headless sweep: no change against the state before; `--props` all ok;
+  `--scripts` lists 7 known oddities of the retail scripts. 7fa3657e after it: its own new test and the compile only.
+- HOW TO CHECK: `skate3_challenge_bridge_check <data> --all --tsv` (every challenge, no game), `<data> <id> --ride 1` (opponents), `--props`, `--scripts`;
+  `skate3_career_walk <data>`; in the game, hidden: `--career-activate <id>` with SKATE3_TEST_TELEPORT="200:signup:<id>", `--mission-entry-input
+  "300:accept"`, `--challenge-trace`, `--mission-shot-every FROM TO STEP DIR`; `--story-pilot COUNT[:ids] DIR` (fa4380d2, babac0e2): the game
+  plays that many challenges by itself, from sign-up to the last reward page, and leaves a picture of every step (story_pilot.hpp); an id may end in +retry, +lose,
+  +restart or +quit (1b7110ed). `--play-movie nis:A,nis:B` plays a list of cutscenes (9c860057).
+- SEEN IN HIDDEN RUNS (nobody has played any of it by hand): the first twenty-five challenges of a new career in a row, played by the pilot from sign-up to reward page with restarts of
+  the game in between, up to the third milestone (its goals are ticked off, not skated); a new career with "Yes" and with "No"; race_dwtn_02 and race_dwtn_03, street_univ_01, ots_univ_01,
+  hom_indu_01; park lessons 1 and 2 up to their last goals (before the joins). The new cameras
+  in the intros of Dyrdek, Kalis, Navarrette and Drehobl: close-ups, names, lens and focus, everybody in place.
+- NOT CHECKED in the game: the rest; the wide list is in the notes. Worth a player's eyes first: DIY Skate Park to its end, a team challenge, a won race or contest with its scene, a Retry
+  after a win, a Skate School lesson, a pro's intro.
+- NOT STORY, SEEN ON THE WAY: Party Play still multiplies the score in Spot Battles, 1-Ups, S.K.A.T.E. and dominations, and its Hall of Meat battles count a goal of several steps once; the New Park page has no button sounds; a changed park is left for
+  another one without the original's question.
+- OPEN: the player is moved at the accept, TU3 moves them before the poster opens; no spectators on foot at contests.
+
 THE TEAMS' LOGOS STOOD ON BLACK BOXES (2026-12-29, branch `team-logo-alpha` on top of main 479cba95, from the Community Edition's of the same name;
   merged into cpp main, not pushed, in no playtest or release; user: "teams logos arent transparent on team challenges, they are meant to be", "CE and cpp")
 - The career's team results, Edit Skaters' logo picker and the magazine covers loaded Edit Skater's thumbnail of a team's logo (fedynamic.big, picked by
@@ -116,10 +200,10 @@ MISSION SYSTEMS, THEIR POINTS, PROS / NPCS (2026-12-22, five of twelve parts on 
   pls push what i got to main for sam to mess with"). Pushed together with the retail fixes below.
 - DONE, reviewed, tested headless:
   races (research/RACES.md: TU3's race manager, opponents' paths to the finish, teleporters ask first, the goto);
-  Own the Spot (CAREER_STORY.md 49: which line counts, target + personal best, Spot Found; battles in the sweep);
+  Own the Spot (CAREER_STORY.md 59: which line counts, target + personal best, Spot Found; battles in the sweep);
   contests (CONTESTS.md: opponents score their recorded lines, trick types per round, props cleared and put back, street_dwtn_01's group);
   pros / NPC models (CHALLENGE_SIGNUP_CHARACTERS.md 8: all 122 shipped characters build, DLC packs, retail's order, teams, names);
-  career (CAREER_STORY.md 50, SAVE_CAREER.md: Yes at "leave Skate School?" stopped the story for good; now 199 challenges play to its end,
+  career (CAREER_STORY.md 60, SAVE_CAREER.md: Yes at "leave Skate School?" stopped the story for good; now 199 challenges play to its end,
   save + load after each loses nothing, board sales as retail pays them. An old save's totals are raised to what it completed: HOST).
 - SEEN IN THE GAME (hidden runs, University; the player only stood still): race_univ_01 with three pros home in 71.6 / 71.7 / 72.5 s, its
   gates, names, gaps and Killed It box; ots_univ_02's two score boxes and goal; street_univ_01's opponents' scores. NOT run in the game:
@@ -140,9 +224,9 @@ MISSION SYSTEMS, THEIR POINTS, PROS / NPCS (2026-12-22, five of twelve parts on 
   University.skate --physical-skater --living-world --mission-inspect race_univ_01 --career-activate race_univ_01 --mission-entry-input
   "240:up,420:accept,600:accept" --challenge-trace --hidden --mute-audio --no-controller --no-startup-sequence --profile-dir <scratch>
   --frames 3000 --mission-shot-at 1000 a.png`.
-- KNOWN GAPS: race_dwtn_03_ol has no AI path file; contests without a usable recorded line keep the score model (street_dwtn_04,
-  street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); win celebrations show only the player; pros always draw their finest
-  model (up to 20 load per district, about 190 MB more at worst, estimated); Challenge Map row order (0x82647B80); brand-tier billboards.
+- KNOWN GAPS: contests without a usable recorded line keep the score model (street_dwtn_04,
+  street_dwgh_01, vert_dwgh_01, vert_ind_01, vert_dwtn_03 round 3); pros always draw their finest model (up to 20 load per district,
+  about 190 MB more at worst, estimated).
   Opponents' difficulty was never compared with the real game.
 - TRAP: a worktree below %LOCALAPPDATA% / %TEMP% builds stale code. MSBuild's file tracker ignores files there, so a header edit rebuilds
   nothing and the build still says exit 0. Build outside AppData.
@@ -867,15 +951,15 @@ BUGFIX-NOV20 MERGED INTO MAIN 4b70a56 (2026-11-20, same side session; user: "mer
 - Checks: the test build (rebased tree = merged tree) Release + ctest 222 / 222; build-main Release rebuilt after the merge,
   ctest 222 / 222. The user played the test build. Nothing pushed; playtest (build-dist) NOT rebuilt.
 - Branch bugfix-nov20, worktree ..\skate3-bugfix-nov20 and the test build .TESTING BUILDS\builds\bugfix-nov20 (bugfix-nov20.bat)
-  REMOVED on the user's word ("Remove them"; junctions unlinked first). Unwired Game Settings left (section 9): subtitles, mini-map, cam-man, vibration,
+  REMOVED on the user's word ("Remove them"; junctions unlinked first). Unwired Game Settings left (section 9; subtitles and mini-map work since the story audit): cam-man, vibration,
   auto sign-in, grind transparency, skate.feed, SFX pack, video calibration; Play Mode not restored at start.
 
 PLAYTEST BUG PASS bugfix-nov20, round 3 (2026-11-20, same side session; user: "fix the invert honestly look for anything in
 settings that's not wired up and report that back too"; NOT merged, not pushed). 25193e7: the Options Offboard X / Y Axis
 settings now negate the off-board look stick every update (TU3 CameraManager 8252FF6C..FFB0, bytes 193 / 192), checked headless
 through the real Options screen (look Y -1 and the camera pitching down with Inverted, +1 / up without); ctest 222 / 222.
-research/BUGFIX_NOV20.md section 9 has the audit of every Game Settings option: stored but unused in the port = subtitles,
-mini-map, cam-man toggle, vibration (no rumble at all), auto sign-in, grind transparency, the five skate.feed toggles, SFX pack,
+research/BUGFIX_NOV20.md section 9 has the audit of every Game Settings option: stored but unused in the port = subtitles and
+mini-map (both work since the story audit), cam-man toggle, vibration (no rumble at all), auto sign-in, grind transparency, the five skate.feed toggles, SFX pack,
 video calibration; Play Mode works by reloading the district but the saved value is not restored at start (--physics-mode).
 This supersedes the round 2 "Open" note about invert X / Y.
 
@@ -1570,6 +1654,7 @@ survey reports (runtime, inventory, movies, DLC, TU3 state-graph runtime): the c
     intros, fly-throughs). Data and the original player are mapped in the session notes `nis-survey.md` (scene_000.bin
     directory, ice_000.bin cameras, per-actor clips). NOT YET: the actors (stage 2; the clips' face scale channels are not
     decoded), speech / audio / letterbox / fade. The four story scenes with a cast play as a camera move without actors.
+    (All in since: CAREER_STORY.md 20 and 70 to 72; the original has no letterbox.)
 - Then (2026-11-14 late): STORY ACCOUNTING (research/CAREER_STORY.md section 19). research/career_story_ids.txt = the 304
   challenges the progression offers on a new profile (+17 lots = 321 of 545 records); research/CAREER_CHAIN.md has a Story
   column; all 321 run start to finish in the headless sweep. Game fix: `race_dwtn_03_ol` (the career's last Downtown race) had
@@ -1672,14 +1757,14 @@ survey reports (runtime, inventory, movies, DLC, TU3 state-graph runtime): the c
   of the session notes NOTES.md (side-session-notes\...\career-story), the research is magazine-cover-report.md beside
   it. Nothing on career-story is merged or pushed; the user has not retested the branch.
 - Then (2026-11-16; research/CAREER_STORY.md section 37): THE MAGAZINE PAGE IS IN (the work in progress above is
-  finished). A cover photo challenge (29 of them: its photo_effects collection of db.big descends from magazine or
-  billboard) shows the photo on its magazine page / billboard after the picker's confirm: one frame is captured without
+  finished). A cover photo challenge (the one its record's own photo_effects field makes one, CAREER_STORY.md 37)
+  shows the photo on its magazine page / billboard after the picker's confirm: one frame is captured without
   UI, the collection's layers (crop, page art from fedynamic.big, team logo, team name, a skater's name) are laid over
   it on the CPU (tools/deck_viewer/magazine_cover.hpp), and the movie screens/mags_promo/mags_promo shows it. Tools:
-  skate3_magazine_check <data dir> [--challenge ID --out x.jpg], ctest magazine_cover. Seen in hidden runs: full page,
+  skate3_magazine_check <data dir> [--challenge RECORD --out x.jpg], ctest magazine_cover. Seen in hidden runs: full page,
   Thrasher page, billboard with a teammate's name. Not seen: team name / logo layers (no team in the test profiles),
   a two page spread in the game. Differences left: B retries without the confirm popup, Y (Edit) does nothing, the
-  saved career photo is not written. IDA WARNING: two working copies of the database were damaged by headless runs in
+  saved career photo is written for the five billboard challenges only (CAREER_STORY.md 75). IDA WARNING: two working copies of the database were damaged by headless runs in
   this work (sk83_tu3-career-story-team.i64, then -mag.i64: "Database is empty", error 1228); make a fresh copy from a
   good one for the next batch and keep runs short. Still open on the branch: photo depth of field and camera sticks,
   real trick scoring for contest opponents, the party-play fold-in (the user's call), the user's retest.
@@ -1881,8 +1966,8 @@ PARTY PLAY EXIT / RESTART ROWS, NEXT PLAYER'S STANCE, INTRO FISHEYE + BLOOM (202
 - Fisheye: R PostFX+3420 = 4414 in an NIS -> final pass postfx_basictex_fisheyePS (translated: renderer/shaders/fisheye.frag,
   FrameParams::lens, VulkanRenderer::set_vignette_texture = miscboot.big globaltextures.rx2 vignette_gradient); I constants: warp =
   postfx/main (0.72, 0.9, 1.0), offset (0, 0.25, 0, 0), tint.y 1 (retail black edge at r = 0.94 matches). Bloom: take channel 13 (now
-  loaded with 15 in trick_guide.cpp), HOST mapping threshold + 0.5 x (take - 1.4) (R factor bloomThreshold * 0.5), intensity / 0.5.
-  Test aids SKATE3_PARTY_NIS_SHOTS, SKATE3_NO_LENS, SKATE3_LENS_BLOOM_K / _DIRECT. Open: SetParameters' VMX use of the ICE fisheye
+  loaded with 15 in trick_guide.cpp), since 2026-12-27 with TU3's own numbers (docs/rendering/SKY_POSTFX.md "Bloom").
+  Test aids SKATE3_PARTY_NIS_SHOTS, SKATE3_NO_LENS. Open: SetParameters' VMX use of the ICE fisheye
   block (not run through vmx_run.py). research/PARTY_PLAY.md section 13.
 
 PARTY PLAY WAITING PLAYERS SOLID + KNOCKED OVER, LEADERBOARD LINE (2026-11-15, branch `party-play`; the entries below stay as written):
@@ -1958,7 +2043,7 @@ PARTY PLAY vs RETAIL CAPTURE (2026-11-14, same session, branch `party-play`; the
   (`set_party_fade`). Lab default 20 min (4-player Spot Battles now run ~16); all 72 placed challenges finish with 2 / 3 / 4.
 - AI.PinAI / UnpinAI -> neutral pad (main.cpp control_tick); RepositionAI's 6th argument switches the shown player at the
   teleport; ready screen: dark FE blur (FeBlur dark), rebuilt per open (it read "Player 1" every turn), in-game HUD hidden.
-- TimerHUD text is TU3's whole seconds ("20", "1:20"; shared with career timers).
+- TimerHUD text is TU3's whole seconds ("20", "01:20"; shared with career timers).
 - Hidden runs with `--validation`, 0 messages; `SKATE3_PARTY_TRACE=1` also prints the setup lists in menu order.
 - Not done: fly-through presentations / event banner, the waiting player's ghost, spot chevrons.
 
@@ -4621,8 +4706,8 @@ folder's world-dmos-tu3.md.
   510 / 465 / 498 props); now a record belongs to the map whose stream holds its locator; an autosave leaves the leaf unchanged. build-dropper-held Release (all modules ON) clean; ctest 162 / 162
   (world_dmos_census added). Logs and scripts: private/world-dmos/.
 - PROVISIONAL / open: 826B9D58's priority / overlap / eviction rules not ported; objects spawn asleep (the BodyState is NOT FOUND);
-  no new SKATER.P records for moved world objects (existing ones are rewritten); the 8 models only in the worlddmo.big bundles are not
-  loaded (32 instances); no cell streaming in the port (the whole map is loaded, a culled object's locator keeps its transform);
+  no new SKATER.P records for moved world objects (existing ones are rewritten); 32 instances name a model that is nowhere
+  on the disc and stay empty, as in TU3; no cell streaming in the port (the whole map is loaded, a culled object's locator keeps its transform);
   mission DMOs and DLC worlds not run.
 
 PARK EDITOR HELD ITEMS: COLLISION AND THE GRAB HITCH (2026-11-09, Claude side session, branch `dropper-held` off main df7608b,
@@ -6522,7 +6607,7 @@ Research by Sonnet subagents in IDA copies (dumps in research/private/tu3/symbol
 - MAP ICONS: the challenge map has no player icon; it draws each row's icon at its locator (sub_8264A2A0) and the cursor ring
   at the highlighted row (RefreshMapIcons 82649CD8, SetState 110). World -> map: sub_8268DB68 with the world's tMapInfo and
   Vector2 (private/mission-data/world-mapinfo.tsv, now in the team pack list). MapRenderComponent hook in apt_renderer.cpp,
-  ChallengeMapScreen::map_icons / refresh_map_cursor, MissionHost::map_offset. Challenge rows get the cursor only.
+  ChallengeMapScreen::map_icons / refresh_map_cursor, MissionHost::map_offset. (Challenges' own icons and the worlds' own pictures: research/CHALLENGE_MAP_PANEL.md 6.)
 - CHECKS: 37 scripts vs the previous exe under the same profile: 36 identical; offboard_air_mount pushes after landing
   (auto push, stick held). ctest: anim_graph_parity_replay (wipeout brace, animation-only) and anim_input_rust_parity fail
   without touching their code (pre-existing); the anim_input_research_gesture tests need build-vulkan-debug (moved out).

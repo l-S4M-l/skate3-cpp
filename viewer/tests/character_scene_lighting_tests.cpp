@@ -1,4 +1,5 @@
 #include "../src/character_scene_lighting.hpp"
+#include "../src/retail_world.hpp"
 #include "skate3/assets/game_data.hpp"
 #include "skate3/assets/attrib_vlt.hpp"
 #include <bit>
@@ -8,6 +9,23 @@
 #include <stdexcept>
 
 void check(bool ok,const char* text){if(!ok)throw std::runtime_error(text);}
+// A big screen shows the frame before, whatever picture its material names; the lit sign beside it keeps its own (docs/rendering/WORLD_MATERIALS.md).
+void check_big_screens(const char* big){
+    skate3::assets::SkateMap map;map.textures.resize(2);map.materials.resize(3);
+    for(unsigned i=0;i<3;++i){
+        auto& m=map.materials[i];const auto picture=i<2?1u:2u;m.textures[0]=picture;
+        auto& r=m.retail.emplace();r.shader=i==1?"incandescent.default":"incandescent.videoscreen";r.bindings={{"diffuse",picture,0,false,false}};
+    }
+    skate3::viewer::load_retail_world_materials(map,big,"cas");
+    check(map.textures.size()==4&&map.textures[2].name=="__video_screen"&&map.textures[2].rgba.size()==1152u*640u*4u,"One live picture for all of a map's screens");
+    const auto word=[&](unsigned material,unsigned index){std::uint32_t v;std::memcpy(&v,map.textures[3].rgba.data()+(material*96+index)*4,4);return v;};
+    for(unsigned i=0;i<3;++i){
+        const auto picture=i==1?1u:3u;
+        check(map.materials[i].textures[0]==picture&&word(i,32)==picture,"The screens, and only they, show the live picture");
+        check(map.materials[i].native_world_params==4&&word(i,24)==word(1,24)&&word(i,25)==8,"A screen runs the lit signs' program");
+        check(std::bit_cast<float>(word(i,1))==(i==1?1.f:.25f),"A screen shines with a quarter of its picture's light");
+    }
+}
 int main(int argc,char** argv){try{
     if(argc!=2)throw std::runtime_error("Expected owned big directory");
     skate3::assets::MaterialMap map;map.material="synthetic";map.kind=4;
@@ -38,5 +56,6 @@ int main(int argc,char** argv){try{
     maps[0]=map;std::fill(maps[0].texture.rgba.begin()+64,maps[0].texture.rgba.begin()+76,0);
     bool rejected=false;try{skate3::viewer::apply_character_scene_lighting(maps,argv[1],"cas",90.f);}catch(const std::runtime_error&){rejected=true;}
     check(rejected,"Missing binding metadata silently accepted");
+    check_big_screens(argv[1]);
     std::cout<<"CAS native sun, SH rotation, placement and binding checks PASS\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

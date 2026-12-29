@@ -48,7 +48,7 @@ namespace skate3::challenge {
 
 // One tGlobalSpawnCharacterInfo record of a challenge (a row of signup-characters.tsv when `located`).
 struct SpawnCharacter {
-    std::string challenge;            // the challenge id
+    std::string challenge;            // the challenge id; "" for Coach Frank in Skate School, who stands there between the challenges
     std::uint32_t index{};            // element of the challenge's record array
     std::string entity;               // livingworld_entities Name (giovanni_reda, drehobl, skate_ambassador_otl ...)
     std::uint32_t on_start_type{};    // 0 Remove, 1 Keep, 2 AlternateLocation
@@ -101,6 +101,7 @@ struct Competitor {
     std::string list;             // "Competitors", or "regular team" / "goofy team" / "online" (see RetailNpcs)
     std::uint32_t index{};        // position in the list
     std::string ai_record;        // puig_contests, reynolds_race ...
+    std::string name;             // the text id of the name the game shows, ID_COMMON_LUCAS_PUIG
     bool in_retail = false;       // an ai_characters record has that name; false: TU3 loads no character for it (find: ai_characters)
     std::string recipe;           // lucas_puig ...; "" when it does not resolve
     std::optional<bool> regular;  // the recipe's natural stance

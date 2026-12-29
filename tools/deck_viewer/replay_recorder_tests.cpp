@@ -82,6 +82,25 @@ int main() {
     check(ring.size() == ReplayRecorder::kFrames && ring.ordered(), "the ring stays in order when it wraps after a reset");
     check(std::fabs(ring.seconds() - (ReplayRecorder::kFrames - 1) * step) < 1e-6, "the ring spans 5400 frames");
 
+    // A kept span (a challenge's highlight) can still be shown once the ring has moved past it, until it is let go; the editor's
+    // recording is the ring's.
+    {
+        ReplayRecorder pinned;
+        const auto run = [&](int from, int to) {
+            for (int t = from; t < to; ++t) pinned.capture(t * step, t == 0, snapshot, joints, camera, {static_cast<float>(t), 0.f, 0.f});
+        };
+        run(0, 1000);
+        pinned.keep({{{600 * step, 660 * step}}});
+        run(1000, 8000);
+        check(pinned.size() == ReplayRecorder::kFrames && std::fabs(pinned.first() - 2600 * step) < 1e-6, "the ring moved on");
+        check(std::fabs(pinned.sample(600 * step).hips.x - 600.f) < 1e-3f, "the first pinned frame");
+        check(std::fabs(pinned.sample(630.5 * step).hips.x - 630.5f) < 1e-3f, "between two pinned frames");
+        check(std::fabs(pinned.sample(660 * step).hips.x - 660.f) < 1e-3f, "the last pinned frame");
+        check(std::fabs(pinned.sample(3000 * step).hips.x - 3000.f) < 1e-3f, "a frame of the ring");
+        pinned.keep({});
+        check(std::fabs(pinned.sample(630 * step).hips.x - 2600.f) < 1e-3f, "let go: the ring's first frame");
+    }
+
     // The editor's 100-marker limit (0x82613500) counts TU3's keys: a deleted clip's keys go with it (ICELITETake::Delete
     // 0x82C89528), so 60 hard cuts placed and deleted again leave the channel's two keys, not 122.
     {
@@ -149,6 +168,34 @@ int main() {
         }
     }
 
+    // ==== cutscenes ==== The hand shake (UpdateShake 82C8AF50): QUAT_X turns the view down, QUAT_Y to the right, QUAT_Z leans it to the right,
+    // POS_X / _Y / _Z move the camera right, up and back. Looking along +z, right is -x.
+    {
+        namespace replay = skate3::assets::replay;
+        const auto shaken = [](std::array<float, 6> frame) {
+            const std::vector<replay::ShakeTake> takes{replay::ShakeTake{}, replay::ShakeTake{{frame, frame}}};
+            return skate3::viewer::host::replay_camera({{}, replay::ice_from_skate(0.f, 0.f, 10.f), 0.f, 24.f}, {}, {1.f, 1.f, 1.f}, 0.01, takes);
+        };
+        const auto still = shaken({});
+        const auto down = shaken({.02f, 0.f, 0.f, 0.f, 0.f, 0.f}), aside = shaken({0.f, .02f, 0.f, 0.f, 0.f, 0.f}), rolled = shaken({0.f, 0.f, .02f, 0.f, 0.f, 0.f});
+        const auto moved = shaken({0.f, 0.f, 0.f, .1f, .2f, .3f});
+        const auto none = [](float v) { return std::fabs(v) < 1e-6f; };
+        check(none(still.yaw) && none(still.pitch) && none(still.roll) && none(still.position.x), "no shake: straight ahead");
+        check(down.pitch < -.01f && none(down.yaw) && none(down.roll), "QUAT_X: down");
+        check(aside.yaw < -.01f && none(aside.pitch) && none(aside.roll), "QUAT_Y: to the right");
+        check(rolled.roll > .01f && none(rolled.yaw) && none(rolled.pitch), "QUAT_Z: leaning to the right");
+        check(moved.position.x < 0.f && moved.position.y > 0.f && moved.position.z < 0.f && std::fabs(moved.position.y + 2.f * moved.position.x) < 1e-5f, "POS: right, up and back");
+    }
+    // ==== cutscenes ==== The lens of a scene (FISHEYE_MULTIPLIER, 82679430): whole where the take leaves it alone.
+    {
+        skate3::assets::trick_guide::CameraTrack track;
+        check(skate3::viewer::host::nis_look(track, .5).fisheye == 1.f, "a scene has the whole lens");
+        track.fisheye.emplace();
+        track.fisheye->ends = {.5, 1.}; track.fisheye->key0 = {0, 1}; track.fisheye->flags = {{0u}, {1u}};
+        track.fisheye->keys = {{1.f, 1.f, 1.f}, {1.f, .21f, 1.f}, {1.f, 0.f, 1.f}};
+        check(skate3::viewer::host::nis_look(track, .25).fisheye == 1.f, "FISHEYE_OVERRIDE off: the whole lens");
+        check(std::fabs(skate3::viewer::host::nis_look(track, .75).fisheye - .5f) < 1e-5f, "and half of it halfway from .21 to 0");
+    }
     if (failures) { std::printf("replay_recorder_tests: %d failure(s)\n", failures); return EXIT_FAILURE; }
     std::printf("replay_recorder_tests: all passed\n");
     return EXIT_SUCCESS;

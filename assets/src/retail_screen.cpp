@@ -3,6 +3,7 @@
 #include "skate3/assets/retail_screen.hpp"
 #include "skate3/assets/apt_script.hpp"
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 namespace skate3::assets {
 
@@ -37,7 +38,7 @@ const AptTextureBinding* RetailScreen::image_texture(std::string_view name) cons
 
 void RetailScreen::open() {
     on_prepare();
-    if (rebuild_each_open_ && player_ && !open_) { player_.reset(); screen_ = AptValue{}; }
+    if (rebuild_each_open_ && player_ && (!open_ || closing_)) { player_.reset(); screen_ = AptValue{}; }
     start();
     open_ = true; closing_ = false; intro_complete_ = false; outro_done_ = false; outro_frames_left_ = -1;
     if (screen_.is_undefined()) screen_ = player_->variable(player_->root(), "screen");
@@ -162,6 +163,7 @@ AptValue RetailScreen::global(std::string_view name) {
     // Screen_Width 1280, Screen_Height 720, LeaderboardHUD_Height 0, DPO_Height 0, PS3_UseCircleEnter false.
     if (name == "Platform_XBOX360" || name == "PlatformCurrent" || name == "LeaderboardHUD_Height" || name == "DPO_Height") return AptValue::of(0);
     if (name == "Platform_PS3") return AptValue::of(1);
+    if (name == "GetPlatform") return AptValue::path("_global.GetPlatform"); // main.apt 0xB3F: returns PlatformCurrent (invoke)
     if (name == "Screen_Width") return AptValue::of(1280);
     if (name == "Screen_Height") return AptValue::of(720);
     if (name == "PS3_UseCircleEnter" || name == "DEMOMode") return AptValue::of(false);
@@ -186,6 +188,7 @@ AptValue RetailScreen::invoke(const AptValue& object, std::string_view method, s
         if (method == "EnableDimmer") return {}; // not defined in TU3 either (options.apt frame 1 calls it): a no-op
     }
     if (auto handled = native(name, method, args)) return *handled;
+    if (method == "GetPlatform") return AptValue::of(0); // Platform_XBOX360: the pages show its loading wheel
     if (name == "Game") { // image_renderer.apt 0x4cf: ImageRenderer_Load(assetName, ImageIndex), the FE image by name
         auto arg = [&](std::size_t i) { return i < args.size() ? args[i] : AptValue{}; };
         if (method == "ImageRenderer_ReserveNextFreeIndex" || method == "SwatchRenderer_ReserveIndex") return AptValue::of(next_image_index_++);
@@ -195,6 +198,11 @@ AptValue RetailScreen::invoke(const AptValue& object, std::string_view method, s
             if (const auto* texture = textures ? textures(asset) : nullptr) images_[index] = texture;
             else events.push_back("image not available: " + asset);
             return {};
+        }
+        if (method == "ImageRenderer_LoadAsset") { // (asset id, ImageIndex): a team logo by its id, or a picture of the host's ("portrait:1"); "0": there is none
+            const auto asset = arg(0).to_string();
+            if (asset.empty() || asset == "0") return {};
+            return invoke(object, "ImageRenderer_Load", std::array{AptValue::of(asset.find(':') == std::string::npos ? "teamlogo:" + asset : asset), arg(1)});
         }
         if (method == "ImageRenderer_Unload" || method == "ImageRenderer_FreeImageIndex") { images_.erase(AptScript::number_to_string(arg(0).to_number())); return {}; }
         // swatch_renderer.apt -> Game.SwatchRenderer_SetColour(ImageIndex, red, green, blue), TU3 825A6038 (RECOVERED): the index is
@@ -226,6 +234,7 @@ AptValue RetailScreen::invoke(const AptValue& object, std::string_view method, s
     }
     if (name == "Audio") { // Sk8::FE::AudioCmdTranslator::sMethod_PlaySound 825A2BC8 -> GlobalFEPlaySound: the host's dispatch
         if (method == "PlaySound" && !args.empty()) play_sound(args[0].to_string());
+        if (method == "HasSubtitles") return AptValue::of(has_subtitles && has_subtitles());
         return {};
     }
     if (name == "LetterBox") return {}; // letterbox bars are not routed here

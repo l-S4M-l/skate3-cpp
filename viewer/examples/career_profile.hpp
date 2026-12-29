@@ -57,15 +57,6 @@ inline bool load_career(RetailCareer& career, const assets::ProfileSave& save) {
     for (const auto id : actions.fired) if (id) p.flagged_actions.push_back(id);
     for (const auto& [name, value] : shared.flags()) p.set_shared_var(name, value);
     p.rewards = {r.board_sales_first_completion, r.board_sales_tier1_upgrade, r.board_sales_bonus_and_royalty, r.board_sales_online_profile, r.cash, r.lifetime_cash};
-    // HOST: saves the port wrote before 2026-12-22 miss what an Own the Lot's own completion and the DLC challenges pay. TU3's
-    // totals are never below what its completed challenges pay (SAVE_CAREER.md 3.3: true in 259 of 259 saves), so they are
-    // raised to that and a milestone the player has earned can fire.
-    const auto earned = p.earned();
-    const auto cash_missing = earned[4] > p.rewards[5] ? earned[4] - p.rewards[5] : 0;
-    p.rewards[0] = std::max(p.rewards[0], earned[0]);
-    p.rewards[1] = std::max(p.rewards[1], earned[1]);
-    p.rewards[4] += cash_missing;
-    p.rewards[5] += cash_missing;
     career.restored = true;
     return true;
 }

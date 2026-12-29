@@ -3,19 +3,28 @@
 // research/PARTY_PLAY.md 8): VDWriter::AddLocationRibbon -> VIPresentation (0x827AEF08) -> SplineIndicator::SetLocalToWorldMatrix
 // 0x827B14E0 / Update 0x827B1B70 (the ribbon_indicator's visualindicators settings: i_clipvalues fade, half-width, intensity,
 // crossed strips) / Render 0x827B2200, drawn by spline_defaultVS; 0x827AFC80 draws every back (darken) pass, then every front
-// (default) pass. Used by the career sign-up emblems and Party Play's challenge VisualIndicators (tools/deck_viewer/main.cpp).
+// (default) pass. Used by the career sign-up emblems, a challenge's markers and Party Play's (tools/deck_viewer/main.cpp).
 // Needs park_editor_host.hpp (RibbonSettings, ribbon_depth_stencil) and indicator_spline.hpp before it.
 #pragma once
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace location_ribbon {
 
+inline constexpr std::uint64_t kDefault = 0xD7EDBD362D7D2152ull; // attrib_hash64("default")
+using Textures = std::pair<std::uint32_t, std::uint32_t>;        // a ribbon_spline_colour's front and back
+
 // The shape and style of one ribbon_indicator collection (class 0x3297556BECB605E2): its ribbon_spline's spline guid (class
 // 0xFB5FDAB5DC2BD228 field 0x1AFE1B981FB92727, a record of visual_indicators_sk82.rx2), its visualindicators settings and its
-// Offset (world, added to the locator's position as the sign-up emblems do; INFERRED where TU3 applies it).
+// Offset (along the axes of the place it stands at: VDReader::ReadData 0x827ABA64).
 struct Style {
     std::uint64_t spline = 0;
     park_editor::RibbonSettings ribbon;
@@ -44,9 +53,27 @@ inline Style style_of(const skate3::assets::AttribDatabase& db, std::uint64_t ri
     s.valid = s.spline != 0 && s.ribbon.valid;
     return s;
 }
+// One ribbon_indicator's style and shape, each read once.
+struct Look {
+    Style style;
+    std::optional<skate3::viewer::IndicatorSplineTu3> shape;
+};
+inline const Look& look_of(const skate3::assets::AttribDatabase& db, const std::filesystem::path& big_dir, std::uint64_t ribbon_indicator) {
+    static std::map<std::uint64_t, Look> looks;
+    const auto [it, first] = looks.try_emplace(ribbon_indicator);
+    auto& look = it->second;
+    if (!first) return look;
+    look.style = style_of(db, ribbon_indicator);
+    try { if (look.style.spline) look.shape = skate3::viewer::load_indicator_spline(big_dir, look.style.spline); } catch (const std::exception&) {}
+    std::cout << "MISSION_INDICATOR ribbon_indicator " << std::hex << ribbon_indicator << " spline " << look.style.spline << std::dec << ": "
+              << (look.shape ? std::to_string(look.shape->segments) + " segments, flags " + std::to_string(look.shape->flags) : std::string("no shape"))
+              << ", style " << (look.style.ribbon.valid ? "valid" : "missing") << std::endl;
+    return look;
+}
 
 // The frame's location indicators: one SplineBlock each, their back (darken) and front (default) strips.
 struct Frame {
+    float far_scale = 1.f; // 10 in a skate.Park (0x827B1B70, RenderMan +0x34786)
     std::vector<skate3::render::SplineBlock> blocks;
     std::vector<skate3::render::RibbonVertex> back_v, front_v;
     std::vector<skate3::render::RibbonBatch> back_b, front_b;
@@ -60,7 +87,7 @@ struct Frame {
             block.mat_world[k][3] = at[k];
         }
         block.intensity[0] = rs.intensity[0]; block.intensity[1] = rs.intensity[1];
-        const float clip[4]{rs.graph[0], rs.graph[1] - rs.graph[0], rs.graph[2], rs.graph[3] - rs.graph[2]}; // i_clipvalues (open world: no x10)
+        const float clip[4]{rs.graph[0], rs.graph[1] - rs.graph[0], rs.graph[2], rs.graph[3] * far_scale - rs.graph[2]}; // i_clipvalues
         for (std::size_t k = 0; k < 4; ++k) block.clip_values[k] = clip[k];
         const float w = rs.half_width;
         const float offsets[6][3]{{0.f, 0.f, -w}, {0.f, 0.f, w}, {0.f, -w, 0.f}, {0.f, w, 0.f}, {-w, 0.f, 0.f}, {w, 0.f, 0.f}};
@@ -89,6 +116,23 @@ struct Frame {
         };
         stream(background_texture, back_v, back_b, skate3::render::RibbonProgram::spline_darken);
         stream(colour_texture, front_v, front_b, skate3::render::RibbonProgram::spline_default);
+    }
+    // A location ribbon at a place (its matrix' rows): the shape's centre stands there, moved by the Offset (0x827B14E0: InitFromSplineHeader has
+    // taken the centre off); a billboard (flag bit 0) turns to the camera (SplineIndicator::Cull 0x827B1A00). `forward`: the camera's.
+    void place(const Look& look, const std::array<float, 16>& m, const std::array<float, 3>& forward, const Textures& textures) {
+        if (!look.style.valid || !look.shape || look.shape->control_points.empty()) return;
+        float axes[3][3]{{m[0], m[1], m[2]}, {m[4], m[5], m[6]}, {m[8], m[9], m[10]}};
+        std::array<float, 3> at{m[12], m[13], m[14]};
+        for (std::size_t i = 0; i < 3; ++i) for (std::size_t k = 0; k < 3; ++k) at[k] += look.style.offset[i] * axes[i][k];
+        if (look.shape->flags & 1u) skate3::viewer::billboard_axes(axes, forward[0], forward[1], forward[2]);
+        add(*look.shape, look.style.ribbon, axes, at, textures.first, textures.second);
+    }
+    // A line of a challenge's arena (world axes): always the `default` look, whatever its record names (VDWriter::AddSplineInfo 0x827AA288,
+    // UpdateCustomizedSplines 0x827AE9C8).
+    void line(const skate3::viewer::IndicatorSplineTu3& spline, const Look& look, const Textures& textures) {
+        if (!look.style.ribbon.valid || spline.control_points.empty()) return;
+        const float axes[3][3]{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}};
+        add(spline, look.style.ribbon, axes, {spline.centre[0], spline.centre[1], spline.centre[2]}, textures.first, textures.second);
     }
     // 0x827AFC80: every back (darken) pass, then every front (default) pass.
     void append_to(std::vector<skate3::render::RibbonVertex>& ribbon, std::vector<skate3::render::RibbonBatch>& batches) const {

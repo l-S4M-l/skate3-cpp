@@ -4,6 +4,29 @@
 #include <iostream>
 using namespace skate3;
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+using Piece=viewer::host::MissionWorldView::Piece;
+void park_natives(viewer::host::MissionHost& host){
+ // An item's id by its place in the list, -1 for none and for one of the other kind (825CD678 / 825CD738 / 825CD7F8).
+ Piece piece,prop;piece.handle=7;prop.handle=8;prop.terrain=false;
+ viewer::host::MissionWorldView view;view.in_dropper=true;view.held={piece,prop};view.highlighted={piece,piece,piece};host.set_world_view(view);
+ const auto id=[&](const char* api,std::vector<missions::NativeValue> args){return std::get<double>(*host.native(api,args));};
+ require(id("ObjectDropper.GetSelectedItemTerrainID",{})==7&&id("ObjectDropper.GetSelectedItemTerrainID",{1.})==-1&&id("ObjectDropper.GetSelectedItemObjectID",{1.})==8&&
+  id("ObjectDropper.GetHighlightedItemTerrainID",{2.})==7&&id("ObjectDropper.GetHighlightedItemTerrainID",{3.})==-1,"Wrong editor item ids");
+ // A prop under the skater (82DA6DB8): the line down crosses its box and the ground found there is the prop's, not the floor's.
+ Piece box;box.lo={-1.f,0.f,-2.f};box.hi={1.f,1.f,2.f};box.bounded=true;
+ using viewer::host::above_prop;
+ require(above_prop(box,{0.f,2.f,0.f},{0.f,1.f,0.f}),"Over a prop");
+ require(!above_prop(box,{0.f,2.f,0.f},{0.f,0.f,0.f}),"The floor under a prop's box is not the prop");
+ require(!above_prop(box,{1.5f,2.f,0.f},{1.5f,1.f,0.f})&&!above_prop(box,{0.f,12.f,0.f},{0.f,1.f,0.f}),"Beside or far above a prop");
+ box.axes={{{0.f,0.f,-1.f},{0.f,1.f,0.f},{1.f,0.f,0.f}}};
+ require(above_prop(box,{1.5f,2.f,0.f},{1.5f,1.f,0.f}),"Over a turned prop");
+ // A piece in a volume by its box, not by its origin.
+ missions::Volume volume;volume.supported=true;volume.half={.5f,.5f,.5f};volume.axes={{{1.f,0.f,0.f},{0.f,1.f,0.f},{0.f,0.f,1.f}}};
+ Piece ramp;ramp.lo={-1.f,0.f,-1.f};ramp.hi={1.f,1.f,1.f};ramp.at={1.2f,0.f,0.f};
+ require(!viewer::host::piece_in_volume(volume,ramp),"A piece without bounds is its origin");
+ ramp.bounded=true;require(viewer::host::piece_in_volume(volume,ramp),"A piece touching the volume");
+ ramp.at={2.f,0.f,0.f};require(!viewer::host::piece_in_volume(volume,ramp),"A piece beside the volume");
+}
 int main(){try{
  const auto path=std::filesystem::path(SKATE3_MISSION_BUNDLE);const auto catalog=missions::Catalog::read(path);
  {
@@ -19,12 +42,12 @@ int main(){try{
   bool denied=false;try{freeplay.map_signup("ftl_univ_02");}catch(const std::exception&){denied=true;}require(denied,"FreePlay admitted a career challenge");
   const auto& destination=catalog.locations.front();require(freeplay.teleport_to(destination.id)==missions::Point{destination.transform[12],destination.transform[13],destination.transform[14]},"FreePlay location travel regressed");
  }
- viewer::host::MissionHost host(path,"film_univ_05","DIST_University",true);assets::ChallengeMapModel model;host.populate_map(model);
+ viewer::host::MissionHost host(path,"film_univ_05","DIST_University",true);assets::ChallengeMapModel model;host.populate_map(model);park_natives(host);
  require(model.listings.size()==3,"Missing map categories");// Own the Spot (original filter: ChallengeType OwnTheSpot = 9): every packed spot with a start and a title (16 base, plus DLC spots).
  const auto spots=static_cast<std::size_t>(std::count_if(catalog.missions.begin(),catalog.missions.end(),[](const auto& m){return m.challenge_type==9u&&m.start&&!m.title.empty()&&m.id!="ots_ind_01";}));
  require(spots>=16&&model.listings[0].items[0].children.size()==spots,"Missing city career spots");require(model.listings[2].items.size()==catalog.map_districts.size()&&model.listings[2].items[0].text==u"Downtown District","Locations districts not in retail listing order (Downtown first, every group packed)");require(model.listings[2].items[2].text==u"University District","Missing district submenu");require(model.listings[2].items[2].children.size()==10,"Missing authored University map teleports");for(const auto& [index,count]:std::vector<std::pair<int,std::size_t>>{{0,14},{1,12},{3,1},{4,8},{5,2},{6,1}})require(model.listings[2].items[static_cast<std::size_t>(index)].children.size()==count,"Packed district location count differs from the retail tab (14/12/10/1/8/2/1)");
  std::set<std::u16string> titles;
- for(const auto& row:model.listings[0].items[0].children){require(titles.insert(row.text).second,"Duplicate spot destination");const auto* m=catalog.find(row.mission_id);require(m&&m->start,"Unresolved spot destination");require(row.can_sign_up==(row.can_travel&&!m->owned_objectives.empty()),"Invented signup support");viewer::host::MissionHost district_host(path,row.mission_id,m->district,true);const auto point=district_host.teleport_to(row.mission_id);require(point[0]==(*m->start)[12]&&point[1]==(*m->start)[13]&&point[2]==(*m->start)[14],"Wrong spot locator");
+ for(const auto& row:model.listings[0].items[0].children){require(titles.insert(row.text).second,"Duplicate spot destination");const auto* m=catalog.find(row.mission_id);require(m&&m->start,"Unresolved spot destination");require(!row.can_travel&&row.sign_up_label=="ID_CIC_PLAY_OTS","A spot is played, not travelled to");require(row.can_sign_up==((m->district=="DIST_University"||!host.district_map(m->district).empty())&&!m->owned_objectives.empty()),"Invented signup support");viewer::host::MissionHost district_host(path,row.mission_id,m->district,true);const auto point=district_host.teleport_to(row.mission_id);require(point[0]==(*m->start)[12]&&point[1]==(*m->start)[13]&&point[2]==(*m->start)[14],"Wrong spot locator");
   if(row.can_sign_up){district_host.map_signup(row.mission_id);require(district_host.modal()&&district_host.definition().id==row.mission_id,"Map signup opened wrong mission");district_host.input(0,true,false,false);require(!district_host.modal()&&district_host.definition().id==row.mission_id,"Map acceptance lost mission");}
  }
  const auto& locations=model.listings[2].items[2].children;

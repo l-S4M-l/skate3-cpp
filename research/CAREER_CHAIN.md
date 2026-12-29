@@ -58,7 +58,7 @@ Port: one Lua state per objective holding its predicate and hints, one `vars` ta
 (`raw/db/data/db/challengebanks/main.bin`), 16 = none. S3MIS020 resolves them. ActivationEvents = `E73C9CF0F75A6FCD` (accessor
 `82C5F9E8`). The host plays 20 ShowTutorialCalloutHUD (arg2 HAL id), 21 HideTutorialCalloutHUD, 3 SpeechNoWait (speaker, line id:
 logged, playback not ported), 4 Wait (arg1 seconds, holds the rest of the group). Others (6, 7, 11, 12, 54, 56, 57, 60, 61, 66, 69 ...)
-are logged as not run; 56 / 57 look like the callout's button / gesture rows (`General_Pan`, `Catalog_Select`): not decoded.
+are logged as not run (2026-12-22: most run now, PRESENTATION_DIRECTOR.md; 56 / 57 are the object dropper's input filter).
 
 ## 5. HUD
 
@@ -74,25 +74,21 @@ are logged as not run; 56 / 57 look like the callout's button / gesture rows (`G
 ## 6. Park / DMO natives (PROVISIONAL HOST adapters)
 
 Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
-* `DMOs.AddDMOVolumeTester / IsDMOTesterReady / IsDMOInVolume / ReleaseDMOVolumeTester`: the k-th distinct GUID maps to the challenge's
-  k-th placed prop. The scripts' GUIDs (e.g. `F79A7482BBF6B7E0`, `9B3BCF9A03C786CB` for Movin' On Up) sit next to the two
-  `DMO_UN_DumpsterClosed` names in the compressed `missions.big tut_univ_01/cSim_Global.xsf` record, a field the mission-DMO export
-  does not decode; the script tests both dumpsters the same way, so the order does not matter there.
-* `DMOs.IsGrabbingDMO` = the off-board grab/push of a live prop; `IsOverDMO / IsOnDMO(type)`: Sk8::Score::EEntityType values
-  (RECOVERED enum: Dumpster 18, Rail 28 ...), prop typing by catalogue name (PROVISIONAL).
+* `DMOs.AddDMOVolumeTester / IsDMOTesterReady / IsDMOInVolume / ReleaseDMOVolumeTester` (RECOVERED 2026-12-22, 8255F458 / 8255F5C0): a tester
+  is a GUID; the prop is looked up by it at every question (a challenge's prop by the id its placement record holds, a park prop by its serial). A GUID
+  without a prop gives `InvalidTesterID` (-1). In a volume = the prop's box touches it.
+* `DMOs.IsGrabbingDMO` = the off-board grab/push of a live prop; `IsOnDMO / IsOverDMO(type)`: OBJECTIVE_ENGINE.md, "Props under the skater".
 * `ObjectDropper.IsInDropper / IsIn{FreeCam,Catalog,Manipulate,GroupSelect,QuickMenu}Mode` from the editor FE mode (E+68),
   `IsHoldingItemOfModelID / IsHighlightingItemOfModelID / GetNumberOfItems* / Get*ItemTerrainID`: held / hovered GodHand items, model
   id = recipe `<mod id>` (`523590938363651` = `0x0001DC3403E38703`).
 * `Terrain.IsInVolume(piece, volume)`, `Grind.IsGrindingGUID(id)`: the grind's rail-header spline GUIDs (`GrindOutputFields`
-  +224/+232); the DIY rail id `0x2C70170700030023` is the static rail model (INFERRED to equal its rail header GUID).
+  +224/+232). The ids the goals ask for are the second spline id in the pieces' rail files (read 2026-12-22): DIY rail `0x2C70170700030023`,
+  lesson 1's rail `0x2C7017070003000B`.
 * Mission props come from the challenge's `missions.big` group: S3MIS020 `asset_group`, INFERRED from the Location locator
   (`tut_univ_01_challengelocator_01` -> `tut_univ_01`).
 * Script-referenced trigger volumes missing from the record (they live in the world stream) are joined from `triggers.json` by GUID
   (187 across the bundle).
-* Not answered (missing telemetry; the scripts that need them do not advance): `Terrain.Spawn / Lock / LockTerrainPiecesInVolume /
-  CullTerrainPiecesInVolume / GetTintColour`, `ObjectDropper.IsLocatorHeightSimilarToSelectedItem / IsOrientationSimilarToSelectedItem /
-  IsInVisualCustomization`, `DMOs.IsTemporaryDMOInVolume`, `Dmo.GetGuid`, `WorldScripting.GetSharedVars`. Side-effect requests
-  (`SetCatalogFilter`, `SetCachedOrientation`, `Terrain.Lock` ...) are logged (`MISSION_REQUEST`), not applied.
+* The rest of the park natives: section 10, and section 10.4 for what TU3's code says about them.
 
 ## 7. Travel and pause menu
 
@@ -100,8 +96,8 @@ Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
   world stream (`viewer::map_available`), and enters the stream as the challenge's world (`--world dist_startpark_progression` ->
   `startpark_progression.park`, 251 pieces). The training-park tutorials use `dist_startpark_tutorialsignup` (256 pieces, 3 objects).
 * Career Challenge crossbar: Restart Challenge runs `global/restartchallenge` (the challenge again from its start locator); Quit
-  Challenge runs `global/abandonchallenge` (no pass, no end screen; the quit speech is not played). Challenge Objectives maps to the
-  retail `challenge/challenge_objectives` movie, which is not ported (logged).
+  Challenge runs `global/abandonchallenge` (no pass, no end screen; the quit speech is not played). Challenge Objectives opens the
+  retail `challenge/challenge_objectives` page. (Since 2026-12-23 the menu is TU3's own and both rows ask first: CAREER_STORY.md section 54.)
 
 ## 8. Verification (hidden, muted runs; scratch profile + career sidecar)
 
@@ -120,7 +116,7 @@ Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
 ## 9. Open items
 
 1. Park tutorials: `Terrain.Spawn` and the locator-based dropper checks need the DIST_StartPark global locators at run time.
-2. Challenge Objectives screen (`challenge/challenge_objectives`).
+2. (Done: the Challenge Objectives screen, CAREER_STORY.md section 54.)
 3. Speech playback (event 3), the callout's button rows (56/57), the unnamed event types, the NIS transitions.
 4. Real FailureObjectives (`40D40861DD9A6CC6`) for the 16 objectives that author them.
 5. Retail tutorials end in `show_results` (OwnedItHUD 3.5 s) rather than the film end screen; the host uses the film end screen.
@@ -144,11 +140,11 @@ Answered by `MissionHost::native` from a per-tick `MissionWorldView` (main.cpp):
   when the challenge ends. Verified: Connect the Pipes culls / locks, spawns its quarter pipe at `tut_park_02_qp1_spawnpoint1` once.
 * **Vars on error**: a script that already changed the world (Terrain.Spawn, a lock / cull / filter request) keeps its partial vars when
   a later call errors, as retail Lua would; otherwise the rollback re-spawned every tick.
-* **Callout button rows**: events 56 (clear) / 57 (add a park-editor action from the editor's action table 0x8302C56C) build the
+* **Callout button rows** (WRONG, removed 2026-12-22: PRESENTATION_DIRECTOR.md section 4): events 56 (clear) / 57 (add a park-editor action from the editor's action table 0x8302C56C) build the
   `GetTutorialGesturesButtons` list ([count, gesture, button, connector] per item, FillTrickData) and the callout uses SetState(10);
   actions map to buttons from the editor input routing (research/park_editor/fe.md; INFERRED); stick actions (Pan, Elevate, Reset)
   are left out (gesture names not decoded); event 54 unresolved.
-* **Challenge Objectives** (pause row): the running challenge's challenge_info (title, description, objectives) in the original
+* **Challenge Objectives** (pause row; replaced by the original's page, CAREER_STORY.md section 54): the running challenge's challenge_info (title, description, objectives) in the original
   challenge_signup poster, read only, the game paused; A or B closes it. INFERRED stand-in for challenge/challenge_objectives (its
   constants show a panel around the same challenge_info control).
 * **FailureObjectives packed and run** (S3MIS020): attrib 40D40861DD9A6CC6 holds inline handlers {source, text slots}; 16 in the bundle.
@@ -176,8 +172,8 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
 * DIY Skate Park: the "New object" callout opens with a button row (state 10) but the button icon does not draw: the hudtutorial
   button item resolves only A / B images in button_item2 (`A_hud`, `B_hud`); the X / RB / LT names need the button art the retail
   native supplies (not traced). The row is laid out, the icon is missing.
-* Challenge Objectives: the poster shows the challenge title and its four objectives; its button help reads "B Decline" (the poster's
-  own decline row; the retail screen has ID_COMMON_BACK).
+* Challenge Objectives: (since 2026-12-24 the retail page, CAREER_STORY.md section 54) the poster showed the challenge title and its four
+  objectives; its button help read "B Decline".
 * Connect the Pipes: cull / lock / quarter-pipe spawn at its spawn point, once.
 
 ### 10.2 Third pass (2026-11-11 night)
@@ -186,6 +182,22 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
 * The park editor unspawns the skater (no physics tick): the running challenge's objectives now step every editor frame with a dropper view, so ObjectDropper.* objectives complete inside the editor (verified: DIY Skate Park 'Open the Park Editor').
 * challenges.World: a challenge whose world has another .park than the loaded one reloads as that world and is accepted on arrival (the park tutorials; both Start Park walk-in teleports exit into dist_startpark_progression, RECOVERED key 70366B8AEE681F34). Verified: Connect the Pipes from the progression park.
 * Chain sign-up / start locators and the four Start Park teleports (exit world, locator, entry volume) are asserted in skate3_mission_tests.
+
+### 10.4 The park natives after TU3's code (2026-12-22)
+
+RECOVERED from 825CC700-825CE000 (ObjectDropper), 8255CC00-8255E4D8 (Terrain) and 8288D840 (the editor's item lists). The five lessons could not
+be finished before: lesson 1's rail stayed locked, lesson 4 never counted a group, lesson 5 never saw its rail, and a piece out of the
+catalogue could be lost (first point; also in DIY Skate Park, which is in the main story).
+
+* **A script's numbers are floats** (Lua built with a float `lua_Number`), exact up to 16,777,216. Ids of new items (a catalogue preview, a clone, a
+  paste) start at 0x800000; before, 0x40000001 and up all read as 0x40000000, so only the first preview of a session could be found again.
+* `Terrain.CullTerrainPiecesInVolume` / `LockTerrainPiecesInVolume` (8255D060) take a piece when the centre of its box is in the volume or the box touches
+  it; `IsInVolume` the same. `LockTerrainPiecesInVolume(volume, false)` unlocks. `Terrain.Spawn` answers -1 when it could not.
+* `GetSelectedItemTerrainID / GetSelectedItemObjectID / GetHighlightedItemTerrainID(n)`: the n-th item (0 first), -1 for none or one of the other
+  kind. The highlighted ones are the group's members while a group is being selected, else the item under the cursor.
+* `IsInVisualCustomization` is the quick menu's colour page only. `DMOs.IsTemporaryDMOInVolume` tests the held prop's box.
+* A locked piece (flag 4) is not under the cursor at all: the terrain pick 8287C260 passes through it.
+* The challenge's input filter reaches the quick menu and its colour page too, and the hold of A that starts a group (park_editor/fe.md 4.3).
 
 ### 10.3 Trick Into the Bank when the nollie starts inside the trigger
 
@@ -358,7 +370,7 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
   `AnywherePhoto.HasUserPlacedPhotographer` / `GetDistanceToPhotographer`, the
   bumper inputs, and photographer placement (not ported). The reward unlocks,
   brand tiers, billboard celebration screen and teammate unlock are not
-  ported.
+  ported. (Those four are since then: CAREER_STORY.md.)
 
 ### 12.1 Killed It stamp; why nothing follows the first TSM photo (2026-11-12)
 
@@ -375,8 +387,16 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
   - A Killed It completion shows the stamp instead of the central "Challenge Complete!" text. Replacing the text is INFERRED; the corner
     is INFERRED as kIntro_TopLeft.
   - Owned It keeps the central message.
-  - The end screen opens after 3.3 s for Killed It and 3.1 s for Owned It (previously a fixed 3 s).
-  - The camera shake and render effect requests are logged as `KILLED_IT movie request` and are not ported.
+  - The end screen opens after 3.3 s for Killed It and 3.1 s for Owned It (previously a fixed 3 s). (Since the retail graphs run in the port they
+    show and hide the badge themselves: 12.3.)
+  - The render effect: the movie defines the call and never makes it, nothing is missing.
+  - The camera shake (2026-12-28; until then only logged). The movie's root frame 73 sets it, frame 86 takes it back (16 ms a frame): it starts 1.17 s after
+    the stamp and lasts 12 to 13 ticks. RECOVERED (CameraMan::PreUpdate 82DFEAA8, 82DFFC2C..82DFFF30): both shake recordings run every tick, `camera/2.shk`
+    with 50 times the speed while Subject+689 is set (825C0178 -> challenge systems +448, byte 14 -> 8252FF7C), and the flag picks the one whose turn and
+    offset are used. 2.shk has no turns, only offsets of up to 25 units x 0.05 x the amplitude (up to 6): the camera is thrown about by a metre or more for a
+    moment, and stays where it is for a tick whenever it would have gone through a wall or the ground. For a player who stands still it is a slow drift of some 15 cm.
+    Port: `KilledItScreen::shake`, `CameraSubject::killed_it_shake`. HOST: taking the stamp away ends it.
+    "OWNED" has none. The team result page (hudComponents/endchallenge_teams) asks for it too, but the game and its camera stand still under every end page.
 - Verified: a hidden scratch run (photo_univ_02 force_kill) logged KILLED_IT shown, then endchallenge_small (Killed It), then KILLED_IT hidden.
   The screenshot shows the original stamp.
   - Release viewer SHA-256 DD7D7C8ECAD200E100C748CC576A2784B23B9B148FAB77C803C345A01634D7B4, copied to the Playtest folder.
@@ -405,13 +425,13 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
   - TU3 has AnywherePhotoManager, HasUserPlacedPhotographer, GetDistanceToPhotographer, IsPhotographerTakingPictures.
   - No challenge stategraph handler places him; placement is native and not traced.
 - Photographer, port:
-  - The option is on while an Anywhere photo runs. LB + B places the photographer at the player, facing the player's heading
-    (INFERRED placement). The retail objective text says "Place the camera", and the callout says the camera placement can be updated at
-    any time, so placing again moves him.
+  - The option is on while an Anywhere photo runs. LB + B puts the camera down where the player stands, facing his heading. The retail
+    objective text says "Place the camera", and the callout says the camera placement can be updated at any time, so placing again moves
+    it.
   - The objective runtime routes `AnywherePhoto.*` and `Input.*` to the host: HasUserPlacedPhotographer, GetDistanceToPhotographer (player
-    body point; 1000 when not placed), IsLeft/RightBumperHeld from the pad.
-  - He is drawn as a movable sign-up character (living-world `move_signup`, `free` slot). The model is Atiba Jefferson with the retail
-    marquee_photographer idle (PROVISIONAL); the AnywherePhotoManager entity is not traced.
+    body point; -1 when not placed), IsLeft/RightBumperHeld from the pad.
+  - Traced 2026-12-22 (CAREER_STORY.md 52): nobody appears at the camera, the location indicator `anywhere_photo` marks it, and the photo at
+    the end is taken from there. The stand-in photographer (Atiba Jefferson) is gone.
 - Objectives as authored: photo_anyw_11_1 "Place the camera" (HasUserPlacedPhotographer). photo_anyw_11_2 "Do any trick" is a `multi_trick`
   this frame plus SequenceCompleted, with its hint keeping TooCloseToCamera for distance < 1 m.
 - Verified, hidden scratch run from a save with photo_univ_02 done (`--anywhere-test photo_anyw_11 500 560`, `force_complete` for the trick):
@@ -440,7 +460,12 @@ Still open: the gesture (stick) icons and event 54; tutorials ending in show_res
   - `render::FrameParams::killed_it_rows / killed_it_mix`. Park worlds lerp their visualfx FxMatrix rows (`write_park_post_uniform`).
   - The open world's fast uber (`bloom.frag` stage 5, flag 4) applies lerp(identity, rows) to scene x 1.41 + bloom, before the LUT.
     HOST: TU3 switches to post set 4414 there, which the port does not run.
-  - main.cpp starts the effect with the KILLED IT stamp and stops it when the stamp leaves (killed_it/timerexpired).
+  - Both badges and the grey picture follow the graph (2026-12-28; before, every win had its badge for 3.1 / 3.3 s and every kill the grey picture):
+    `HUD2.Show` of component 24 / 25 and `Effects.Start / StopKilledItEffect`. Ticks counted over all 555 challenges: films, photos, follow
+    challenges and Halls of Meat OWNED 187, KILLED IT 199; lessons 211; races KILLED IT 380 (through `killed_it` and `cleanup_heat`), the grey
+    picture 181 of them; an Own the Spot KILLED IT 187 (its script takes OwnedItHUDDisplayTime for a kill and KilledItHUDDisplayTime for a win).
+    Only films, photos and races ask for the grey picture; an Own the Spot and a Hall of Meat do not. Contests, 1-Ups and a lot's games have no badge
+    (a lot's last game does). A challenge left while its badge is up takes it along.
   - Verified: the hidden scratch screenshot under the stamp is desaturated and high-contrast.
   - Owned It does not start it (INFERRED; the result selector's branch is not traced).
 - Rewards overlay:
@@ -688,20 +713,20 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `otl_univ_02` | own_the_lots | DIST_University | freeskate | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story (through its activities) |
 | `otl_univ_03` | own_the_lots | DIST_University | freeskate | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story (through its activities) |
 | `otl_univ_04` | own_the_lots | DIST_University | freeskate | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story (through its activities) |
-| `dom_dwtn_01` | dominations | DIST_DownTown | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_dwtn_02` | dominations | DIST_DownTown | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_dwtn_03` | dominations | DIST_DownTown | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_dwtn_04` | dominations | DIST_DownTown | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_dwtn_05` | dominations | DIST_DownTown | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_indu_01` | dominations | DIST_Industrial | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_indu_02` | dominations | DIST_Industrial | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_indu_03` | dominations | DIST_Industrial | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_indu_04` | dominations | DIST_Industrial | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_univ_01` | dominations | DIST_University | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_univ_02` | dominations | DIST_University | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_univ_03` | dominations | DIST_University | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `dom_univ_04` | dominations | DIST_University | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
-| `domination_test_01` | dominations | DIST_University | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_dwtn_01` | dominations | DIST_DownTown | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_dwtn_02` | dominations | DIST_DownTown | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_dwtn_03` | dominations | DIST_DownTown | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_dwtn_04` | dominations | DIST_DownTown | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_dwtn_05` | dominations | DIST_DownTown | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_indu_01` | dominations | DIST_Industrial | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_indu_02` | dominations | DIST_Industrial | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_indu_03` | dominations | DIST_Industrial | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_indu_04` | dominations | DIST_Industrial | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_univ_01` | dominations | DIST_University | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_univ_02` | dominations | DIST_University | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_univ_03` | dominations | DIST_University | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_univ_04` | dominations | DIST_University | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `domination_test_01` | dominations | DIST_University | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
 | `film_dwtn_01` | films | DIST_DownTown | objectives_shared | retail graph runs start to finish (objectives forced) | story |
 | `film_dwtn_02` | films | DIST_DownTown | objectives_shared | retail graph runs start to finish (objectives forced) | story |
 | `film_dwtn_03` | films | DIST_DownTown | objectives_shared | retail graph runs start to finish (objectives forced) | story |
@@ -908,7 +933,7 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `vert_indu_02` | vert | DIST_Industrial | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_indu_03` | vert | DIST_Industrial | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_mmcp_01` | vert | DIST_MaloofMoneyCup | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
-| `vert_skp5_01` | vert | DIST_MegaPark | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
+| `vert_skp5_01` | vert | DIST_MegaPark | contest_shared | retail graph runs start to finish (objectives forced); signed up for in University, held in the Mega Park (CAREER_STORY.md 60) | story |
 | `vert_univ_01` | vert | DIST_University | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_univ_02` | vert | DIST_University | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_univ_03` | vert | DIST_University | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | never activated by the progression |
@@ -944,7 +969,7 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | Challenge | Family | District | Graph | Status | Story |
 |---|---|---|---|---|---|
 | `1up_mmcn_01` | dlc_mmcn_1ups | DIST_MaloofMoneyCupDLC | 1up | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly); 1 script error(s) | Party Play / online event |
-| `dom_mmcn_01` | dlc_mmcn_dominations | DIST_MaloofMoneyCupDLC | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_mmcn_01` | dlc_mmcn_dominations | DIST_MaloofMoneyCupDLC | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
 | `otl_mmcn_01_accu_01` | dlc_mmcn_freeskate_activities_accumulation | DIST_MaloofMoneyCupDLC | freeskate_ol_accumulation | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `otl_mmcn_02_accu_01` | dlc_mmcn_freeskate_activities_accumulation | DIST_MaloofMoneyCupDLC | freeskate_ol_accumulation | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `otl_mmcn_01_gap_01` | dlc_mmcn_freeskate_activities_gap_tag | DIST_MaloofMoneyCupDLC | freeskate_ol_gap_tag | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
@@ -975,7 +1000,7 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `1up_dwmc_01` | dlc_dwgh_1ups | DLC_DW_MegaCompund | 1up | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly); 1 script error(s) | Party Play / online event |
 | `demo_dwmc_01` | dlc_dwgh_demos | DLC_DW_MegaCompund | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `demo_dwmc_02` | dlc_dwgh_demos | DLC_DW_MegaCompund | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
-| `dom_dwmc_01` | dlc_dwgh_dominations | DLC_DW_MegaCompund | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_dwmc_01` | dlc_dwgh_dominations | DLC_DW_MegaCompund | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
 | `film_dwmc_01` | dlc_dwgh_films | DLC_DW_MegaCompund | objectives_shared | retail graph runs start to finish (objectives forced) | story |
 | `film_dwmc_02` | dlc_dwgh_films | DLC_DW_MegaCompund | objectives_shared | retail graph runs start to finish (objectives forced) | story |
 | `otl_dwmc_01_accu_01` | dlc_dwgh_freeskate_activities_accumulation | DLC_DW_MegaCompund | freeskate_ol_accumulation | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
@@ -1009,7 +1034,7 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | Challenge | Family | District | Graph | Status | Story |
 |---|---|---|---|---|---|
 | `1up_dark_01` | dlc_dark_1ups | DIST_SanitariumDLC | 1up | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly); 1 script error(s) | Party Play / online event |
-| `dom_dark_01` | dlc_dark_dominations | DIST_SanitariumDLC | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_dark_01` | dlc_dark_dominations | DIST_SanitariumDLC | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
 | `film_dark_01` | dlc_dark_films | DIST_SanitariumDLC | objectives_shared | retail graph runs start to finish (objectives forced) | story |
 | `freeskate_afterdark_sanitarium` | dlc_dark_freeskate_locations | DIST_SanitariumDLC | freeskate | retail graph stops in `initial`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | free-skate location (walk-in, has no result) |
 | `ots_dark_01` | dlc_dark_own_the_spots | DIST_SanitariumDLC | ownthespot_shared_mlui | retail graph runs start to finish (objectives forced) | story |
@@ -1023,7 +1048,7 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | Challenge | Family | District | Graph | Status | Story |
 |---|---|---|---|---|---|
 | `1up_artg_01` | dlc_play_1ups | DIST_AGPark | 1up | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly); 1 script error(s) | Party Play / online event |
-| `dom_artg_01` | dlc_play_dominations | DIST_AGPark | domination | retail graph stops in `run_challenge`: the game does not send what it waits for yet; no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
+| `dom_artg_01` | dlc_play_dominations | DIST_AGPark | domination | plays its 180 s and ends without a winner, as in TU3 (CAREER_STORY.md 77); no walk-up sign-up in the host (started directly) | Party Play / online event (one is offered in the career; no single-player result) |
 | `film_artg_01` | dlc_play_films | DIST_AGPark | objectives_shared | retail graph runs start to finish (objectives forced) | story |
 | `film_artg_02` | dlc_play_films | DIST_AGPark | objectives_shared | retail graph runs start to finish (objectives forced) | story |
 | `film_artg_03` | dlc_play_films | DIST_AGPark | objectives_shared | retail graph runs start to finish (objectives forced) | story |

@@ -259,6 +259,7 @@ int main(int argc, char** argv) {
             }
             for (const auto& l : npcs.leaders)
                 std::cout << "LEADER\t" << l.challenge << '\t' << l.index << '\t' << l.entity << '\t' << l.on_start_type << '\t' << l.locator << '\t' << l.recipe << '\n';
+            for (const auto& c : npcs.competitors) std::cout << "COMPETITOR\t" << c.challenge << '\t' << c.district << '\t' << c.list << '\t' << c.index << '\t' << c.ai_record << '\t' << c.recipe << '\t' << c.name << '\n';
         }
 
         // ---- every character a challenge or a cutscene names must be a recipe the run-time builder has

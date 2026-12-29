@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,8 @@ struct ChallengeMapModel {
         std::string icon, second_icon; // [4][i], [5][i]: menu_picker icon frame labels
         std::u16string helper;   // GetMapHelperInfoString
         bool selectable = true;  // IsSelectAvailable
-        bool can_sign_up=false,can_travel=true;
+        bool can_sign_up=false,can_travel=true;           // the details' rows: the challenge starts from here; "Teleport"
+        std::string sign_up_label="ID_COMMON_SIGNUP";     // (an Own the Spot: ID_CIC_PLAY_OTS)
         std::vector<Item> children;
         std::string mission_id; // local source-backed mission provider; no career save gating
         std::u16string description;
@@ -34,10 +36,16 @@ struct ChallengeMapModel {
         bool killable=false,owned=false,killed=false;
         bool rewards_shown=false;std::uint32_t owned_reward=0,killed_reward=0; // Mission.AreRewardsShownForChallenge / GetBoardSalesReward
         int teammate_slots=0; // ==== career story ==== a team challenge: the teammates it needs (1 or 2; 0 = not a team challenge)
+        bool pick_teammates=false; // and the player may choose them ("Pick Teammates")
+        std::vector<std::string> side; // Goofy vs Regular: the pros who ride along (text ids), named in place of the team's
         // The row's map icon (sub_8264A2A0 AddIcon): its locator through the row world's tMapInfo / Vector2 (sub_8268DB68),
-        // as a stage offset from the MapRenderComponent clip; map_icon: fe_map_icons name ("teleport"), empty = cursor only.
+        // as a stage offset from the MapRenderComponent clip; map_icon: a fe_map_icons record's picture ("mini_teleport"), empty = cursor only.
         std::optional<std::array<float, 2>> map_offset;
         std::string map_icon;
+        // What the map shows while the row is highlighted (82649FF8, 82649CD8): its world's picture (fe\source\images\map\<name>; empty = the
+        // city's), without icons for a skate park; and the icons of the rows with the same group, of the same DLC world (empty = no DLC).
+        std::string map_texture, map_group, map_world;
+        bool map_park = false;
         // CIC.GetImage (RefreshData 82640380 -> listing node vt+0xC 82D0D4D8 -> item handler 82648108): an fe_locations row's
         // image field 786A2D24F475342B, e.g. "fe\source\images\locations\campus_entrance"; empty = none (IsImageEnabled false,
         // as for challenges and skate.Park world rows). When empty, ChallengeMapScreen::location_image is asked for the row.
@@ -46,19 +54,22 @@ struct ChallengeMapModel {
     struct Listing { std::vector<Item> items; int selected=0; };
     std::vector<Listing> listings; // local providers, one per authored tab label
     // ==== career story ==== the profile's teammates and team name (the info panel's Teammates block; mission_entry.hpp has
-    // the natives' contract and what is INFERRED)
+    // the natives' contract)
     std::vector<std::string> teammates;std::string team_name;
+    std::vector<int> team_picks;std::string team_pick_id; // the teammates chosen here (places in `teammates`), and for which challenge
     std::vector<std::u16string> super_categories; // GetSuperCategories (sub_8262F328)
     int super_category = 0;                       // GetCurrentSuperCategoryIndex (manager +408)
     std::vector<Item> items;                      // the top listing's rows
     int selected = 0;                             // manager +58856
     std::u16string stuff_title;                   // GetStuffTitleText
     bool sub_listing = false;                     // a listing is pushed (ShowStuffTitle / back pops it)
+    std::set<std::string> map_textures;           // every picture a world of the game has, so that the host keeps room for them
     std::string map_texture;                      // state +236; empty = IsUsingDefaultMap
     bool map_is_rx2 = true, map_is_skatepark = false; // GetMapTexture()[1], [2] (state +240, +241)
     bool cursor_visible = false;                  // state +242
     float cursor[2]{};                            // state +256, +260
     bool signup_request=false;
+    int replay=-1; // with signup_request, a finished challenge: 0 to own it again, 1 to kill it, -1 not asked
     std::string teleport_request; // consumed once by the host
     std::string default_map = "map1024";         // GetDefaultMapTexture (sub_8262E5C8)
 };
@@ -118,6 +129,7 @@ private:
     // RefreshMapIcons 0x82649CD8: the cursor at the highlighted row's icon (state +242 / +256 / +260), from the map
     // component's stage origin (known once it has rendered; anchor_moved_ re-fires UpdateCursor then).
     void refresh_map_cursor();
+    void refresh_map_picture(); // 82649FF8: the highlighted row's world has a picture of its own
     mutable std::optional<std::array<float, 2>> map_anchor_;
     mutable bool anchor_moved_ = false;
     AptValue fe_challenge_map(std::string_view method, std::span<const AptValue> args);
@@ -132,6 +144,8 @@ private:
     double clock_ = 0.0;
     bool closing_ = false, destroy_pending_ = false, intro_complete_ = false, legend_ = false;
     bool details_ = false, provider_ready_=false;
+    bool picking_ = false; std::vector<int> picks_; // the teammate chooser over the details (map state +72, +288 ..)
+    void update_input(const char* key); // the movie's UpdateInput with an Apt key ("AptUp" ..)
     std::vector<ChallengeMapModel::Listing> parent_listings_;
     void initialize_listing();
     int next_image_index_ = 0;
@@ -168,9 +182,9 @@ public:
     // when no screen is current (the caller opens it the usual way).
     bool push_overlay(std::string_view row);
     // ==== Party Play ==== A popup over the crossbar (StateManagerFrontEndBase::OpenPopup from a StartHub row, e.g. 0x8261C5AC Exit
-    // Party Play): TU3 keeps the crossbar state (56) under its popup list, so the crossbar stays drawn while the popup takes the input,
-    // and is the current state again when it closes. Start is ignored meanwhile (the popup list, as over the editor). False when the
-    // crossbar is not the current state.
+    // Party Play) or over the Challenge Map (82648C28): TU3 keeps the state under its popup list, so it stays drawn while the popup takes
+    // the input, and is the current state again when it closes. Start is ignored meanwhile (the popup list, as over the editor). False
+    // when neither is the current state.
     bool push_crossbar_popup(std::string_view row);
     bool crossbar_popup_open() const { return crossbar_popup_ != nullptr; }
     // The screen at the bottom of the overlay pile (the one the overlays were pushed over); nullptr without an overlay.
@@ -210,7 +224,7 @@ public:
     void hold_lit_blur(bool on) { crossbar_.hold_lit_blur(on); } // ==== challenge result ==== FeBlur flag B (LockForPresentation)
     bool take_resume_career_request(){const bool value=resume_career_;resume_career_=false;return value;}
     void request_resume_career(){resume_career_=true;} // test hook (SKATE3_SCENE_INPUT resume_career): as the ResumeCareer row
-    // ==== career chain ==== a Career Challenge crossbar row the player chose (RestartChallenge / QuitChallenge / ChallengeObjectives).
+    // ==== career chain ==== a running challenge's crossbar row the player chose, to be asked about first (RestartChallenge / QuitChallenge / ExitPartyPlay).
     std::string take_challenge_action(){return std::exchange(challenge_action_,{});}
     std::vector<std::string> events;   // FE state transitions, for diagnostics
     // A on a sub-option row (StartHub OnMenuSelect 0x8261E4A0, by the item's sub_option_kind); true closes the pause stack
@@ -230,7 +244,7 @@ private:
     std::string challenge_action_;
     bool screen_over_set_ = false; // current_ was opened by open_screen_over_set
     std::vector<FeScreen*> under_; // push_overlay: the screens under current_, bottom first (they stay open)
-    FeScreen* crossbar_popup_ = nullptr; // push_crossbar_popup: the popup over the crossbar state
+    FeScreen* crossbar_popup_ = nullptr; // push_crossbar_popup: the popup over the crossbar or the Challenge Map
     bool pop_to_world_ = false;    // pop_to_world: current_'s close ends in State::closed
     State state_ = State::closed;
 };

@@ -130,9 +130,8 @@ void LuaValues::install(lua_State* L) {
     metatable(kArrayMeta, array_index_thunk);
     metatable(kRefMeta, ref_index_thunk);
     metatable(kU64Meta, nullptr); // sub_82925428
-    // INFERRED: equality by value. The retail scripts compare these ids with `==` everywhere (`message.VolumeID ==
-    // self.FTLEndVolume`, `== SplitTimeTriggers[i]`, activity keys); two userdata are only equal in Lua 5.1 through a shared
-    // `__eq`, so TU3's metatable has one (its body is not traced).
+    // Equality by value, as TU3's own `__eq` 829256C8. The retail scripts compare these ids with `==` everywhere
+    // (`message.VolumeID == self.FTLEndVolume`, `== SplitTimeTriggers[i]`, activity keys).
     luaL_getmetatable(L, kU64Meta);
     lua_pushcfunction(L, [](lua_State* state) -> int {
         const auto* a = static_cast<const std::uint64_t*>(lua_touserdata(state, 1));
@@ -179,24 +178,10 @@ void LuaValues::push_ref(lua_State* L, std::uint64_t class_key, std::uint64_t ke
 }
 
 void LuaValues::push_default(lua_State* L, const assets::AttribFieldDef& def) {
-    // A field the class defines but no collection of the chain holds. INFERRED from the accessors' null-element path (they
-    // read a zero dummy): numbers 0, booleans false, text nil; an array has Count 0; anything else nil.
-    if (def.is_array()) {
-        auto* data = new_udata<ArrayData>(L, kArrayMeta);
-        *data = ArrayData{nullptr, &def, nullptr, nullptr, intern({})};
-        return;
-    }
-    switch (rule_of(def.type).kind) {
-    case Kind::f32: case Kind::f64: case Kind::i8: case Kind::i16: case Kind::i32: case Kind::u8: case Kind::u16: case Kind::u32: case Kind::i64: case Kind::u64:
-    case Kind::enumeration:
-        lua_pushnumber(L, 0);
-        break;
-    case Kind::boolean:
-        lua_pushboolean(L, 0);
-        break;
-    default:
-        lua_pushnil(L);
-    }
+    // A field the class defines but no collection of the chain holds: its node is null, so an array is one without elements
+    // (82D9D420) and anything else nil, numbers and booleans too (82D9D508). The scripts test for it.
+    if (!def.is_array()) return lua_pushnil(L);
+    *new_udata<ArrayData>(L, kArrayMeta) = ArrayData{nullptr, &def, nullptr, nullptr, intern({})};
 }
 
 void LuaValues::push_attribute(lua_State* L, const Ref& owner, const assets::AttribValue& value, int element) {

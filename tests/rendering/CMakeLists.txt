@@ -11,6 +11,11 @@ add_executable(skate3_asset_tests native_unlock_save_tests.cpp native_profile_da
 # Optional: path to the user's own extracted disc data folder (the one containing big/ and content/).
 # Tests that need original game files are skipped when this is empty or missing.
 set(SKATE3_GAME_DATA_DIR "" CACHE PATH "Local Skate 3 data folder for optional asset tests")
+# The TU3 memory image for the menus' own tests: the build's, or an older checkout's hand-made one (as for the scoring tests).
+set(_tu3_image "${SKATE3_TU3_CODE_DIR}/tu3-mapped.bin")
+if(NOT SKATE3_TU3_CODE_FROM_GAME)
+  set(_tu3_image "${SKATE3_REPO_ROOT}/private/menu/tu3-mapped.bin")
+endif()
 target_link_libraries(skate3_asset_tests PRIVATE skate3_assets)
 target_compile_definitions(skate3_asset_tests PRIVATE
   SKATE3_PRIVATE_NATIVE_UNLOCK_REFERENCE="${SKATE3_REPO_ROOT}/private/finger-research/skate2-sdk-unlocks-reference.chunk"
@@ -18,7 +23,7 @@ target_compile_definitions(skate3_asset_tests PRIVATE
   SKATE3_GAME_DATA_DIR="${SKATE3_GAME_DATA_DIR}"
   # Optional pause-menu inputs: the ignored extracted front end and the user's TU3 memory image.
   SKATE3_RETAIL_UI_DIR="${SKATE3_REPO_ROOT}/work/retail-ui"
-  SKATE3_TU3_IMAGE="${SKATE3_TU3_CODE_DIR}/tu3-mapped.bin")
+  SKATE3_TU3_IMAGE="${_tu3_image}")
 if(MSVC)
   target_compile_options(skate3_asset_tests PRIVATE /W4 /WX /permissive-)
 endif()
@@ -76,6 +81,13 @@ if(WIN32 AND EXISTS "${SKATE3_REPO_ROOT}/work/retail-ui/authored/source/screens/
   add_test(NAME welcome_setup_authored_ui COMMAND skate3_welcome_setup_tests)
 endif()
 
+if(WIN32 AND EXISTS "${SKATE3_REPO_ROOT}/work/retail-ui/authored/source/screens/bootflow/coachfrank.apt")
+  add_executable(skate3_new_career_flow_tests new_career_flow_tests.cpp)
+  target_link_libraries(skate3_new_career_flow_tests PRIVATE skate3_assets skate3_debug_viewer Xinput winmm) # pause_menu_host.hpp: XInput pads, startup_fe_sound.hpp waveOut
+  target_compile_definitions(skate3_new_career_flow_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN) # pause_menu_host.hpp includes windows.h (viewer headers use std::min / std::max)
+  add_test(NAME new_career_flow_authored_ui COMMAND skate3_new_career_flow_tests)
+endif()
+
 add_executable(skate3_aems_iir2_tests aems_iir2_tests.cpp)
 target_compile_features(skate3_aems_iir2_tests PRIVATE cxx_std_20)
 if(MSVC)
@@ -118,6 +130,9 @@ add_executable(skate3_audio_region_tests audio_region_tests.cpp)
 target_compile_features(skate3_audio_region_tests PRIVATE cxx_std_20)
 target_link_libraries(skate3_audio_region_tests PRIVATE skate3_assets)
 add_test(NAME audio_region_lookup COMMAND skate3_audio_region_tests)
+if(SKATE3_HAVE_GAME_FILES)
+  add_test(NAME place_names COMMAND skate3_audio_region_tests "${SKATE3_RETAIL_DATA_DIR}")
+endif()
 
 add_executable(skate3_ambience_pcm_tests ambience_pcm_tests.cpp)
 target_compile_features(skate3_ambience_pcm_tests PRIVATE cxx_std_20)

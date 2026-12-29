@@ -34,6 +34,9 @@ constexpr std::uint32_t ctl(std::uint32_t slot, std::uint32_t object, std::uint3
 constexpr std::uint32_t master = obj(0, 2);
 constexpr std::uint32_t ambience = obj(2, 0);
 constexpr std::uint32_t emitter(std::uint32_t group) { return obj(6, 0, group); }
+// The Music object's volume outputs by eMusicVolType (0 chase, 1 race, 2 contest, 3 DJ, 4 skatepark, 5 front end, 6 Music Player, 7 a challenge's own songs,
+// 8 film replay), as SFXObj_Music::ProcessUpdate 824D17F0 fills its mVol array; the outputs between them are low-pass frequencies.
+inline constexpr std::array<std::size_t, 9> MUSIC_VOLUME{0, 1, 2, 3, 25, 4, 5, 18, 21};
 }
 
 class MixMapRuntime {

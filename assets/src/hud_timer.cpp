@@ -8,11 +8,13 @@
 #include <functional>
 #include <stdexcept>
 namespace skate3::assets {
+// (5 s of 60 Hz ticks are 5.0000005 in single precision)
+int timer_hud_seconds(float seconds) { return static_cast<int>(std::ceil(std::max(0.f, seconds - .001f))); }
 std::string timer_hud_text(float seconds) {
-    const int total = static_cast<int>(std::ceil(std::max(0.f, seconds)));
+    const int total = timer_hud_seconds(seconds);
     const int minutes = total / 60, secs = total % 60;
     char text[32];
-    if (minutes > 0) std::snprintf(text, sizeof text, "%d:%02d", minutes, secs);
+    if (minutes > 0) std::snprintf(text, sizeof text, "%02d:%02d", minutes, secs);
     else std::snprintf(text, sizeof text, "%02d", secs);
     return text;
 }
@@ -42,11 +44,11 @@ void HudTimerScreen::set_time(std::optional<float> seconds) {
     if (!shown_) { player_->root().set_visible(true); state(1); shown_ = true; state(5); }
     // TimerHUD::UpdateTime 82663940: below 10.0 s (0x821963E4) state 4 (flash + big: the digits pop and fade over the
     // movie's 60-frame flash) whenever the whole-second value changes (82663A68 compares the rounded old / new times);
-    // back above 10 s after being below sends state 5. The per-second tick sound (event 0xA2855FF0ABBBE111) is not ported.
+    // back above 10 s after being below sends state 5. Each of those last seconds ticks (82663AB0: the fe sound timer_end).
     // The text (state 3, Timer_GetData) is only refreshed when the whole-second value (ceil) changes.
     constexpr float warning = 10.f;
-    const bool second_changed = last_ < 0.f || std::ceil(last_) != std::ceil(*seconds);
-    if (*seconds < warning && second_changed) state(4);
+    const bool second_changed = last_ < 0.f || timer_hud_seconds(last_) != timer_hud_seconds(*seconds);
+    if (*seconds < warning && second_changed) { state(4); sounds.emplace_back("FE_SOUND_TIMER_END"); }
     else if (*seconds > warning && last_ >= 0.f && last_ < warning) state(5);
     last_ = *seconds;
     if (second_changed) state(3);

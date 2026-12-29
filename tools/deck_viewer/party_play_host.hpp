@@ -304,7 +304,7 @@ public:
                     std::optional<skate3::viewer::IndicatorSplineTu3> found;
                     world.for_each_asset(stream, 0, [&](const sa::StreamAsset& asset) {
                         if (found) return;
-                        try { found = skate3::viewer::find_indicator_spline_tu3(asset.data, guid, true); } catch (const std::exception&) {}
+                        try { found = skate3::viewer::find_indicator_spline_tu3(asset.data, guid); } catch (const std::exception&) {}
                     });
                     if (found) return found;
                 }
@@ -319,51 +319,14 @@ public:
     }
     // This frame's fades (sm::ChallengeFades): the challenge effect's black over the world and the FE loading fader's.
     float effect_fade() const { return std::max(fades_.effect_amount(), nis_.black); } // with the NIS's own black (load / BLACK_FADE)
-    // The NIS on show (research/PARTY_PLAY.md 8): its camera while the take runs (and holds through the fade out), the take's overlay id
-    // (eSk8HUDNISState: 2 = SpotFound_BottomLeft, the event banner), and whether the banner's outro is due (the NIS ends).
-    std::optional<sa::trick_guide::CameraPose> nis_camera() const {
+    // The NIS on show (research/PARTY_PLAY.md 8): its take and how far into it (0..1) while it runs (and holds through the fade out), the
+    // take's overlay id (eSk8HUDNISState: 2 = SpotFound_BottomLeft, the event banner), and whether the banner's outro is due (the NIS ends).
+    std::optional<std::pair<const sa::trick_guide::CameraTrack*, double>> nis_take() const {
         if (nis_.phase < 1 || nis_.phase > 3 || nis_.tracks.empty()) return std::nullopt;
-        const double param = nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0;
-        return sa::trick_guide::evaluate(nis_.tracks.front(), param, {});
+        return std::pair{&nis_.tracks.front(), nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0};
     }
     int nis_overlay() const { return nis_.phase == 2 ? nis_.overlay : 0; } // INFERRED: the banner goes out as the BLACK_FADE starts
     std::optional<double> nis_take_time() const { return nis_.phase == 2 ? std::optional<double>(nis_.t) : std::nullopt; } // test aid: shots by take time
-    // The take's grade now (ICE contrast / saturate / tint channels where their interval enables them): what main.cpp gives
-    // DebugViewer::set_replay_look. nullopt outside the take or when no channel is on.
-    struct NisGrade {
-        std::optional<float> contrast_near, contrast_far, saturate;
-        float midpoint_near = 0.5f, midpoint_far = 0.5f;
-        std::optional<std::array<float, 3>> modulate_near, modulate_far;
-    };
-    std::optional<NisGrade> nis_grade() const {
-        if (nis_.phase < 2 || nis_.phase > 3 || nis_.tracks.empty()) return std::nullopt;
-        const auto& track = nis_.tracks.front();
-        const double param = nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0;
-        NisGrade g;
-        bool any = false;
-        if (track.contrast) if (const auto [f, v] = track.contrast->at(param); !f.empty() && f[0] && v.size() >= 4) {
-            g.contrast_far = v[0]; g.midpoint_far = v[1]; g.contrast_near = v[2]; g.midpoint_near = v[3]; any = true; }
-        if (track.saturate) if (const auto [f, v] = track.saturate->at(param); !f.empty() && f[0] && v.size() >= 2) { g.saturate = v[1]; any = true; }
-        if (track.tint) if (const auto [f, v] = track.tint->at(param); f.size() >= 3 && f[2] && v.size() >= 6) {
-            g.modulate_near = sa::trick_guide::ice_tint_rgb(v[0], v[1], v[2]);
-            g.modulate_far = sa::trick_guide::ice_tint_rgb(v[3], v[4], v[5]);
-            any = true;
-        }
-        if (!any) return std::nullopt;
-        return g;
-    }
-    // The take's bloom now (ICE channel 13 where its interval's override 114 is on: the threshold dips at the cuts, research/PARTY_PLAY.md
-    // section 13). nullopt outside the take or where the channel is off (TU3 then keeps the ICE defaults 1.4 / 0.5).
-    struct NisBloom { float threshold = 1.4f, intensity = 0.5f; };
-    std::optional<NisBloom> nis_bloom() const {
-        if (nis_.phase < 2 || nis_.phase > 3 || nis_.tracks.empty()) return std::nullopt;
-        const auto& track = nis_.tracks.front();
-        if (!track.bloom) return std::nullopt;
-        const double param = nis_.length > 0 ? std::clamp(nis_.t / nis_.length, 0.0, 1.0) : 0.0;
-        const auto [f, v] = track.bloom->at(param);
-        if (f.empty() || !f[0] || v.size() < 2) return std::nullopt;
-        return NisBloom{v[1], v[0]};
-    }
     bool nis_playing() const { return nis_.phase != 0; }
     float loading_fade() const { return fades_.loading_alpha(); }
     // The graph finished (CompleteChallenge / LeaveGame): the host shows the end of Party Play.
@@ -529,9 +492,9 @@ private:
     struct Delayed { int frames; std::string message; V fields; };
     // ---- NIS (research/PARTY_PLAY.md 8). RECOVERED: NISManager::RunBasicNIS 0x8285E968 starts a black NIS load screen
     // (TRANSITION_TYPE_NISLOADSCREEN), SceneManagerImpl::UpdateNIS 0x8281FB00 runs the scene's ICE take (scene.big
-    // data/scene/ice_000.bin, the camera of channel 0, the overlay ids of channel 7), StopNIS 0x82820978 starts a BLACK_FADE and its
+    // data/scene/ice_NNN.bin, the camera of channel 0, the overlay ids of channel 7), StopNIS 0x82820978 starts a BLACK_FADE and its
     // callbacks (0x82820828 / 0x828208F0) restore the game and send the completion once faded back in. The scene directory (miscboot.big
-    // data/scene/scene_000.bin, 104-byte records: +0 hash, +4 type, +0x20 length, +0x24 entity count, +0x28 name) says whether the
+    // data/scene/scene_NNN.bin, 104-byte records: +0 hash, +4 type, +0x20 length, +0x24 entity count, +0x28 name) says whether the
     // scene has characters. INFERRED: the load black and each half of the BLACK_FADE last 0.5 s (not traced; the retail capture
     // shows about 1 s of black before the fly-through and under 1 s from the banner to the game); scenes with characters (1-Up's
     // 02_ProChallenge_Cardiel, the teams' dom_intro) are not played (they complete at once); the take's audio is not played (its grade,
@@ -550,14 +513,11 @@ private:
     SceneInfo scene_info(const std::string& name) const {
         SceneInfo info;
         try {
-            const sa::BigArchive boot(big_dir_ / "miscboot.big");
-            const auto* e = boot.find("data/scene/scene_000.bin");
-            if (!e) return info;
-            const auto d = boot.read(*e);
+            const auto& d = sa::trick_guide::scene_file(big_dir_ / "miscboot.big", "scene");
             const auto be32 = [&](std::size_t o) { return std::uint32_t{d[o]} << 24 | std::uint32_t{d[o + 1]} << 16 | std::uint32_t{d[o + 2]} << 8 | d[o + 3]; };
             if (d.size() < 16 || d[0] != 's' || d[1] != 'c' || d[2] != 'e' || d[3] != 'n') return info;
             const auto hash = sa::trick_guide::scene_hash(name);
-            const std::size_t count = be32(12);
+            const std::size_t count = be32(8);
             for (std::size_t k = 0; k < count && 16 + (k + 1) * 104 <= d.size(); ++k) {
                 const std::size_t r = 16 + k * 104;
                 if (be32(r) != hash) continue;

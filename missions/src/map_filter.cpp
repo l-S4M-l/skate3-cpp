@@ -16,7 +16,7 @@ PredicateResult evaluate_map_filter(const Mission& mission,const MapFilter& filt
  Budget budget;lua_State* state=lua_newstate(allocate,&budget);PredicateResult result;result.objective=filter.id;if(!state){result.error="Map filter VM allocation failed";return result;}
  lua_sethook(state,limit,LUA_MASKCOUNT,100000);
  lua_newtable(state);field(state,"ClassKey","challenges");lua_newtable(state);
- lua_pushinteger(state,mission.challenge_type);lua_setfield(state,-2,"ChallengeType");lua_newtable(state);
+ lua_pushinteger(state,mission.challenge_type);lua_setfield(state,-2,"ChallengeType");lua_pushboolean(state,mission.team_challenge);lua_setfield(state,-2,"Teams");lua_pushboolean(state,mission.debug_only);lua_setfield(state,-2,"DebugOnly");lua_newtable(state);
  lua_pushinteger(state,static_cast<lua_Integer>(mission.map_tags.size()));lua_setfield(state,-2,"Count");
  for(std::size_t i=0;i<mission.map_tags.size();++i){lua_pushlstring(state,mission.map_tags[i].data(),mission.map_tags[i].size());lua_rawseti(state,-2,static_cast<int>(i+1));}
  lua_setfield(state,-2,"MapCategoryTags");lua_setfield(state,-2,"GlobalData");lua_setglobal(state,"item");

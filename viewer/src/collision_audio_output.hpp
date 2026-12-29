@@ -24,6 +24,7 @@
 #include <string_view>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace skate3::viewer::audio {
@@ -525,6 +526,7 @@ public:
             float impact = 0.f;
             for (const auto& frame : body_ring_) impact = std::max(impact, frame[i]);
             impact *= scale;
+            if (i == 0) body_hits_.head = std::max(body_hits_.head, impact);
             if (impact > 0.f && !(body_cooldown_[i] > 0.f)) {
                 const std::int32_t a = i == 0 ? 97 : i == 1 ? 98 : i <= 3 ? 100 : 99;
                 const std::int32_t cloth = i == 0 ? none : i == 1 ? 109 : i <= 3 ? 107 : 108;
@@ -534,6 +536,8 @@ public:
                 const auto bb = b < none ? tuning_.impact_band(b, impact) : CollisionImpactBand{};
                 if (!(ba.tier == 3 && bb.tier == 3)) {
                     body_cooldown_[i] = 15.f;
+                    for (const auto tier : {ba.tier, bb.tier})
+                        if (tier < 3) ++body_hits_.strength[static_cast<std::size_t>(tier)];
                     const auto la = a < none ? tuning_.contact_level(a, b, ba.tier, ba.low, ba.high, impact) : 0;
                     const auto lb = b < none ? tuning_.contact_level(b, a, bb.tier, bb.low, bb.high, impact) : 0;
                     const bool started = play_message({a, b}, {ba.tier, bb.tier}, {la, lb}, position, spatial, dt, mixmap);
@@ -576,6 +580,10 @@ public:
         }
     }
     std::uint64_t body_posts() const { return body_posts_; }
+    // ==== career story ==== what the body has hit since the last call, for what is said about a bail (824BD358): how many by strength (each side of
+    // a contact counts, 824BDA90), and the hardest knock of the head.
+    struct BodyHits { std::array<int, 3> strength{}; float head = 0.f; };
+    BodyHits take_body_hits() { return std::exchange(body_hits_, {}); }
 
     // SFXObj_Contacts hand-on-deck sounds (824B85B0 / on 824B8310 / off 824B8448, update 824BF728; RECOVERED, research
     // sounds-body-tu3.md section 5, skate-audio player/step_on.rs, GPL-3.0-only): a hand (IK hand limb 2 / 3 target
@@ -644,6 +652,7 @@ private:
     std::size_t body_ring_at_{};
     std::array<float, 6> body_cooldown_{};
     std::uint64_t body_posts_{};
+    BodyHits body_hits_{};
     // sub_82481E10 with the 8-point vault graph 8B164823E008749C (x 0 .. 0.946 m/s, y 1 .. 5).
     static float body_speed_graph(float v) {
         static constexpr std::array<std::uint32_t, 8> xb{0x00000000u, 0x3EBB9F41u, 0x3EE550DEu, 0x3F056B91u, 0x3F17C3F8u, 0x3F3DB4F8u, 0x3F5CFA27u, 0x3F723DB4u};

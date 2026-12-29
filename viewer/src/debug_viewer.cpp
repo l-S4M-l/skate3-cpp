@@ -10,6 +10,7 @@
 #include "skate3/render/collision_mesh.hpp"
 #include "skate3/park_collision.hpp"
 #include "skate3/render/gizmos.hpp"
+#include "skate3/render/live_exposure.hpp"
 #include "skate3/render/png_writer.hpp"
 #include "skate3/render/shadows.hpp"
 #include "skate3/render/visual_map.hpp"
@@ -884,18 +885,17 @@ struct DebugViewer::Impl {
             rows[i][3] = k[i] * w;
         }
     }
-    // World auto exposure (research/AUTO_EXPOSURE.md). Tuning RECOVERED from db.big rendering/auto_exposure (min 0.75, max 2.5,
-    // target luminance 0.25, damping 0.5); the metering is HOST: every 15th frame a readback of the internal image, each
-    // channel inverted through the map shader's tone_out, log-averaged, divided by the exposure it was drawn with.
-    struct AutoExposure {
-        bool enabled = false, metering = false;
-        float min = .75f, max = 2.5f, target = .25f, damping = .5f, goal = 0.f, last_scene = 0.f;
-        std::uint64_t next_sample = 0;
-    } auto_exposure;
-    static float tone_out_scalar(float xe) { // renderer/shaders/map.frag tone_out, one channel
-        const float t1 = std::clamp(1.f - xe, 0.f, 1.f);
-        const float tm = std::max(xe * .25f + .75f, 1.f) - t1 * t1;
-        return std::clamp(std::sqrt(std::max(tm * .5f, 0.f)) * 1.41f, 0.f, 1.f);
+    // The live exposure: of every cutscene, and of the whole game with --auto-exposure. HOST: play keeps the authored maximum, the look
+    // its players know.
+    render::LiveExposure live_exposure;
+    float scene_exposure = 0.f;
+    float adapted(float exposure, float dt) const {
+        const float seen = renderer->scene_luminance();
+        if (seen < 0.f) return exposure;
+        exposure = live_exposure.next(exposure, seen, dt);
+        static const bool trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_EXPOSURE_TRACE") == 0 && v; std::free(v); return on; }();
+        if (trace && presented % 15 == 0) std::cout << "LIVE_EXPOSURE frame " << presented << " luminance " << seen << " exposure " << exposure << '\n';
+        return exposure;
     }
     // ==== world streaming ==== TU3's per-update stream step (cGameAssetManager::Update 82477A68 -> UpdateAssetStreamManager 82479C30)
     // with the focus at the skater (Pres_ / Sim_LocalPlayerStreamerController::UpdateStreamer 8272AA88 / 8272AB80).
@@ -911,6 +911,26 @@ struct DebugViewer::Impl {
         else if (const BodyTransform* b = body(options.skater_body_id)) f = {b->position[0], b->position[1], b->position[2]};
         else if (const BodyTransform* b2 = follow_id ? body(*follow_id) : nullptr) f = {b2->position[0], b2->position[1], b2->position[2]};
         return f;
+    }
+    // A streamed copy came in or went: the map's texture, and the team's surfaces that show it for now.
+    void show_streamed(const assets::WorldTextureStream::Change& c) {
+        if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
+        for (const auto& s : team_surfaces)
+            if (s.start == c.key && !team_pictures.contains(s.brand)) renderer->stream_map_texture(s.texture, c.high);
+    }
+    std::size_t show_team_pictures() {
+        if (!renderer || team_surfaces.empty()) return 0;
+        std::unordered_map<std::string_view, std::shared_ptr<const assets::GpuTexture>> streamed;
+        const auto current = world_textures ? world_textures->current() : std::vector<assets::WorldTextureStream::Change>{};
+        for (const auto& c : current) streamed.emplace(c.key, c.high);
+        std::size_t shown = 0;
+        for (const auto& s : team_surfaces) {
+            const auto picture = team_pictures.find(s.brand);
+            const auto copy = streamed.find(s.start);
+            renderer->stream_map_texture(s.texture, picture != team_pictures.end() ? picture->second : copy != streamed.end() ? copy->second : nullptr);
+            shown += picture != team_pictures.end();
+        }
+        return shown;
     }
     void stream_world_textures() {
         if (!world_textures || world_texture_ids.empty()) return;
@@ -931,7 +951,7 @@ struct DebugViewer::Impl {
         std::size_t in = 0, out = 0;
         for (const auto& c : changes) {
             (c.high ? in : out) += 1;
-            if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
+            show_streamed(c);
         }
         if (jump) renderer->flush_streamed_textures();
         const auto st = world_textures->stats();
@@ -943,28 +963,6 @@ struct DebugViewer::Impl {
                   << '\n';
     }
 
-    void meter_exposure(const Capture& c, float drawn_with) {
-        static const std::array<float, 256> inverse = [] { // display byte -> tone_out input (bisection; tone_out is monotonic)
-            std::array<float, 256> t{};
-            for (int b = 0; b < 256; ++b) {
-                float lo = 0.f, hi = 4.f; const float want = b / 255.f;
-                for (int k = 0; k < 40; ++k) { const float mid = .5f * (lo + hi); (tone_out_scalar(mid) < want ? lo : hi) = mid; }
-                t[static_cast<std::size_t>(b)] = .5f * (lo + hi);
-            }
-            return t;
-        }();
-        if (!c.width || !c.height || c.rgba.size() < std::size_t(c.width) * c.height * 4 || drawn_with <= 0.f) return;
-        double log_sum = 0.0; std::size_t n = 0;
-        for (std::uint32_t y = 4; y < c.height; y += 8) for (std::uint32_t x = 4; x < c.width; x += 8) {
-            const auto* px = c.rgba.data() + (std::size_t(y) * c.width + x) * 4;
-            const float lum = .2126f * inverse[px[0]] + .7152f * inverse[px[1]] + .0722f * inverse[px[2]];
-            log_sum += std::log(lum + 1e-3f); ++n;
-        }
-        if (!n) return;
-        const float scene = static_cast<float>(std::exp(log_sum / static_cast<double>(n))) / drawn_with;
-        auto_exposure.last_scene = scene;
-        auto_exposure.goal = std::clamp(auto_exposure.target / std::max(scene, 1e-4f), auto_exposure.min, auto_exposure.max);
-    }
     std::string status, snapshot_error;
     std::vector<UiVertex> ui_vertices;
     std::vector<UiBatch> ui_batches;
@@ -985,6 +983,8 @@ struct DebugViewer::Impl {
     // ==== world streaming ==== (research/WORLD_STREAMING_TEXTURES.md)
     std::unique_ptr<assets::WorldTextureStream> world_textures;
     std::unordered_map<std::string, std::uint32_t> world_texture_ids; // streamed key -> one-based map texture id
+    std::vector<assets::SkateMap::TeamSurface> team_surfaces;         // the loaded map's
+    std::unordered_map<std::uint64_t, std::shared_ptr<const assets::GpuTexture>> team_pictures; // set_team_pictures
     std::optional<assets::WorldSky> native_sky; // the world row's sky read from the game data (native districts)
     std::string district_cache_identity; // the loaded district's source (stream archive / package: path, size, time) for the load caches
     std::optional<std::array<float, 3>> stream_focus_override;
@@ -1013,23 +1013,25 @@ struct DebugViewer::Impl {
     std::optional<FreeFlyCamera> gameplay_camera_previous; // set_gameplay_camera_previous: the motion blur's previous camera
 
     // Per-frame inputs of the retail shadows (research/SHADOWS.md). `board_world`
-    // maps board-root bind space to world (the posed deck part).
-    void apply_retail_shadows(const Mat4& board_world) {
+    // maps board-root bind space to world (the posed deck part). `player` false: a cutscene without it, its people stand in.
+    void apply_retail_shadows(const Mat4& board_world, bool player) {
         if (options.dynamic_shadows) {
             // 827FC4D0 centres the depth range on the flagged scene instance's AABB
             // (INFERRED: the player skater): the posed character, else the board.
-            const std::size_t end = std::min(player_vertex_end, posed_board.size()); // the player only, not the living world actors
+            const std::size_t end = player ? std::min(player_vertex_end, posed_board.size()) : 0; // the player only, not the living world actors
             const std::size_t first = character && end > board_vertex_count ? board_vertex_count : 0;
             CasterBounds casters{{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}};
+            const auto cover = [&](const Vec3& lo, const Vec3& hi) {
+                casters.minimum = {std::min(casters.minimum.x, lo.x), std::min(casters.minimum.y, lo.y), std::min(casters.minimum.z, lo.z)};
+                casters.maximum = {std::max(casters.maximum.x, hi.x), std::max(casters.maximum.y, hi.y), std::max(casters.maximum.z, hi.z)};
+            };
             for (std::size_t i = first; i < end; ++i) {
-                const auto& v = posed_board[i].position;
-                casters.minimum = {std::min(casters.minimum.x, v[0]), std::min(casters.minimum.y, v[1]), std::min(casters.minimum.z, v[2])};
-                casters.maximum = {std::max(casters.maximum.x, v[0]), std::max(casters.maximum.y, v[1]), std::max(casters.maximum.z, v[2])};
+                const Vec3 v{posed_board[i].position[0], posed_board[i].position[1], posed_board[i].position[2]};
+                cover(v, v);
             }
-            if (end > first) {
-                const Vec3 middle = (casters.minimum + casters.maximum) * 0.5f;
-                params.skater_middle = {middle.x, middle.y, middle.z, 1.f};
-            }
+            if (!player) for (const auto& actor : extra_actors) if (!actor.poses.empty()) cover(actor.box_min, actor.box_max);
+            const Vec3 middle = (casters.minimum + casters.maximum) * 0.5f;
+            params.skater_middle = {middle.x, middle.y, middle.z, 1.f};
             // 827FFFB0: a park world (S+0 = 1, outside Create-A-Skater) reads rendering/csm_park_edit, whose near-set fields are
             // cascade_shadowmap's (inherited); research/SHADOWS.md 9.
             const auto& settings = park_shadow_world() ? retail_shadows->park_cascades : retail_shadows->cascades;
@@ -1346,11 +1348,9 @@ struct DebugViewer::Impl {
         std::vector<assets::SkateTexture> textures = live_map->textures;
         textures.insert(textures.end(), std::make_move_iterator(merged.textures.begin()), std::make_move_iterator(merged.textures.end()));
         renderer->upload_visual_map(data, textures);
-        if (world_textures) { // ==== world streaming ==== the re-upload dropped the swapped-in copies: give them back
-            for (const auto& c : world_textures->current())
-                if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
-            renderer->flush_streamed_textures();
-        }
+        if (world_textures) for (const auto& c : world_textures->current()) show_streamed(c); // ==== world streaming ==== the re-upload dropped the swapped-in copies: give them back
+        show_team_pictures();
+        renderer->flush_streamed_textures();
         for (auto& v : next.vertices) v.material += static_cast<std::uint32_t>(live_map->materials.size());
         if (next_rigid) {
             board_vertex_count = next_rigid->vertices.size();
@@ -1843,18 +1843,23 @@ struct DebugViewer::Impl {
                 std::cout << "SKINNED_CHARACTER vertices=" << character->vertices.size() << " triangles=" << character->indices.size() / 3
                           << " joints=" << character->skin->joint_names.size() << '\n';
             }
-            if (!options.extra_actor_models.empty()) {
+            if (!options.extra_actor_models.empty() || !options.crowd_actors.empty()) {
                 if (!character) throw std::invalid_argument("Living world actors need the skinned character");
                 // Same merge as the character: each bundle's materials and textures once, each instance's
                 // vertices and indices after it. The uploaded copy starts collapsed (hidden) because the
                 // static actor range is drawn whenever the stream is not used.
-                std::unordered_map<std::string, std::shared_ptr<assets::SkaterModel>> loaded;
+                std::vector<DebugViewerOptions::CrowdActor> wanted; // the actors' models in their one look (0), then the crowd's
+                for (const auto& path : options.extra_actor_models) wanted.push_back({path, 0});
+                wanted.insert(wanted.end(), options.crowd_actors.begin(), options.crowd_actors.end());
+                std::map<std::pair<std::string, int>, std::shared_ptr<assets::SkaterModel>> loaded;
+                struct Read { std::shared_ptr<assets::SkaterModel> model; std::uint32_t material_first = 0, texture_first = 0; };
+                std::unordered_map<std::string, Read> first_looks; // a model's first bundle: another look of it takes its textures
                 std::unordered_map<const assets::SkaterModel*, std::uint32_t> slots;
                 std::size_t vertices = 0;
                 // Every distinct bundle read in one offload, in parallel (one loading-screen wait instead of one per bundle), with
                 // ==== world streaming ==== its textures matched to the game's originals (pros, AI skaters, pedestrians, vehicles).
                 std::vector<std::filesystem::path> unique_paths;
-                for (const auto& path : options.extra_actor_models)
+                for (const auto& [path, colours] : wanted)
                     if (std::none_of(unique_paths.begin(), unique_paths.end(), [&](const auto& p) { return p.generic_string() == path.generic_string(); }))
                         unique_paths.push_back(path);
                 auto read_bundles = offload([&] {
@@ -1884,7 +1889,7 @@ struct DebugViewer::Impl {
                                     return std::none_of(m.materials.begin(), m.materials.end(), [&](const auto& mat) { return mat.name == map.material; }); });
                             }
                             if (originals) {
-                                const auto st = assets::attach_archive_originals(archives, has_own ? built.filename().string() : character_name(unique_paths[i]), &m,
+                                const auto st = assets::attach_archive_originals(archives, character_name(has_own ? std::filesystem::path(built) += ".s3skater" : unique_paths[i]), &m,
                                                                                  has_own ? &own_maps : nullptr);
                                 bool board = false;
                                 for (const auto& mat : m.materials) board = board || mat.name.starts_with("Retail_Skate");
@@ -1908,12 +1913,14 @@ struct DebugViewer::Impl {
                         if (!errors[i].empty()) throw std::runtime_error(unique_paths[i].string() + ": " + errors[i]);
                     return out;
                 });
-                for (const auto& path : options.extra_actor_models) {
-                    auto& shared = loaded[path.generic_string()];
+                for (const auto& [path, colours] : wanted) {
+                    auto& shared = loaded[{path.generic_string(), colours}];
                     if (!shared) {
                         const auto at = static_cast<std::size_t>(std::find_if(unique_paths.begin(), unique_paths.end(), [&](const auto& p) {
                             return p.generic_string() == path.generic_string(); }) - unique_paths.begin());
-                        auto model = std::move(*read_bundles.at(at));
+                        auto& first = first_looks[path.generic_string()];
+                        const bool again = first.model != nullptr;
+                        auto model = again ? *first.model : std::move(*read_bundles.at(at));
                         // Skinned (pedestrians, vehicles, AI skaters) or rigid (an AI skater's board: one pose per body).
                         if (!model.skin && model.rigid_bodies.size() != model.vertices.size())
                             throw std::invalid_argument("Living world actor needs a skinned or rigid bundle: " + path.string());
@@ -1923,11 +1930,11 @@ struct DebugViewer::Impl {
                         own.replace_extension(".s3matx");
                         if (!skate3::io::exists(own) && own.stem().extension() == ".lod2") own = own.parent_path() / (own.stem().stem().string() + ".s3matx");
                         // A skater built at run time got its own maps in the read above (with their originals).
-                        if (skate3::io::exists(built_skater_base(path).string() + ".native.s3matx")) {}
+                        if (again || skate3::io::exists(built_skater_base(path).string() + ".native.s3matx")) {}
                         else if (skate3::io::exists(own)) assets::attach_material_maps(model, assets::load_material_maps(own));
                         else if (!maps.empty()) assets::attach_material_maps(model, maps);
                         const auto material_base = static_cast<std::uint32_t>(skater->materials.size());
-                        const auto texture_base = static_cast<std::uint32_t>(skater->textures.size());
+                        const auto texture_base = again ? first.texture_first : static_cast<std::uint32_t>(skater->textures.size());
                         // A look slot per bundle; the pedestrian body (pedestrian_high_stamp -> livingworld_stamp) and the
                         // vehicle body (vehicle_chassis -> vehicle) carry the colourise mask (tools/livingworld material names:
                         // '<slot>:<type>' for pedestrians, '<type>' for vehicles).
@@ -1949,8 +1956,9 @@ struct DebugViewer::Impl {
                         }
                         skater->textures.insert(skater->textures.end(), std::make_move_iterator(model.textures.begin()), std::make_move_iterator(model.textures.end()));
                         model.textures.clear();
-                        for (auto& v : model.vertices) v.material += material_base;
+                        for (auto& v : model.vertices) v.material += material_base - first.material_first;
                         shared = std::make_shared<assets::SkaterModel>(std::move(model));
+                        if (!again) first = {shared, material_base, texture_base};
                         slots[shared.get()] = bundle.slot;
                         if (options.live_character && options.swap_with_extra_actors) {
                             source.model = shared;
@@ -2040,11 +2048,13 @@ struct DebugViewer::Impl {
                 auto& model = *loaded[i];
                 std::vector<std::uint32_t> remap(model.textures.size() + 1, 0);
                 for (std::size_t t = 0; t < model.textures.size(); ++t) {
-                    const auto key = content(model.textures[t]);
+                    const auto team = std::find_if(model.team_surfaces.begin(), model.team_surfaces.end(), [&](const auto& s) { return s.texture == t + 1; });
+                    const auto key = content(model.textures[t]) ^ (team != model.team_surfaces.end() ? team->brand : 0); // the team's pictures stay slots of their own
                     if (const auto found = by_content.find(key); found != by_content.end()) { remap[t + 1] = found->second; ++shared; continue; }
                     skate->textures.push_back(std::move(model.textures[t]));
                     remap[t + 1] = static_cast<std::uint32_t>(skate->textures.size());
                     by_content.emplace(key, remap[t + 1]);
+                    if (team != model.team_surfaces.end()) skate->team_surfaces.push_back({remap[t + 1], team->brand, team->start});
                 }
                 park_material_bases[options.park_palette[i].arena] = static_cast<std::uint32_t>(skate->materials.size());
                 for (auto material : model.materials) {
@@ -2216,6 +2226,7 @@ struct DebugViewer::Impl {
             if (skate && world_textures) // map texture ids are one-based in upload order: the map's own textures come first
                 for (std::size_t i = 0; i < skate->textures.size(); ++i)
                     if (world_textures->known(skate->textures[i].name)) world_texture_ids.emplace(skate->textures[i].name, static_cast<std::uint32_t>(i + 1));
+            team_surfaces = skate ? skate->team_surfaces : std::vector<assets::SkateMap::TeamSurface>{};
             const std::array<float, 3> map_spawn = skate ? skate->spawn : std::array<float, 3>{};
             if(skate)textures=std::move(skate->textures);
             if(skater)textures.insert(textures.end(),std::make_move_iterator(skater->textures.begin()),std::make_move_iterator(skater->textures.end()));
@@ -2235,8 +2246,7 @@ struct DebugViewer::Impl {
                 const auto at = options.stream_focus ? *options.stream_focus : options.camera ? std::array<float, 3>{(*options.camera)[0], (*options.camera)[1], (*options.camera)[2]} : map_spawn;
                 world_textures->set_focus(at[0], at[2]);
                 const auto changes = world_textures->load_focus_blocking(std::chrono::milliseconds(5000));
-                for (const auto& c : changes)
-                    if (const auto it = world_texture_ids.find(c.key); it != world_texture_ids.end()) renderer->stream_map_texture(it->second, c.high);
+                for (const auto& c : changes) show_streamed(c);
                 renderer->flush_streamed_textures();
                 stream_last_focus = std::array<float, 2>{at[0], at[2]};
                 const auto st = world_textures->stats();
@@ -2321,15 +2331,11 @@ struct DebugViewer::Impl {
                 return db.find_collection(group,fallback);
             };
             const auto* c=selected("rendering",0xC345507C4B9B6F62ull,"auto_exposure");
-            if(c){const auto f=db.resolve_field(*c,0xA3BC00DBC916B065ull);if(f&&f->value)if(options.reference_world_exposure)params.world_exposure=f->value->as_float();}
-            if(c&&options.reference_world_exposure&&options.auto_world_exposure){ // ==== auto exposure ==== the retail tuning drives the world exposure
+            if(c){
                 const auto read=[&](std::string_view n,float& out){if(const auto f=db.resolve_field(*c,n);f&&f->value&&f->value->raw.size()==4)out=f->value->as_float();};
-                read("auto_exposure_min",auto_exposure.min);read("auto_exposure_max",auto_exposure.max);
-                read("auto_exposure_target_luminance",auto_exposure.target);read("auto_exposure_damping",auto_exposure.damping);
-                auto_exposure.enabled=auto_exposure.min>0.f&&auto_exposure.max>=auto_exposure.min&&auto_exposure.target>0.f;
-                if(auto_exposure.enabled){params.world_exposure=std::clamp(1.f,auto_exposure.min,auto_exposure.max);auto_exposure.goal=params.world_exposure;}
-                std::cout<<"AUTO_EXPOSURE "<<(auto_exposure.enabled?"on":"off")<<": min "<<auto_exposure.min<<" max "<<auto_exposure.max<<" target "<<auto_exposure.target
-                         <<" damping "<<auto_exposure.damping<<" [retail tuning; HOST metering]\n";
+                read("auto_exposure_min",live_exposure.min);read("auto_exposure_max",live_exposure.max);
+                read("auto_exposure_target_luminance",live_exposure.target);read("auto_exposure_damping",live_exposure.damping);
+                if(options.reference_world_exposure)params.world_exposure=live_exposure.max;
             }
             const auto* bloom=selected("post_fx",0xFCA631C5B7DE4BE2ull,"bloom");
             if(bloom){const auto value=[&](std::uint64_t key){const auto f=db.resolve_field(*bloom,key);if(!f||!f->value)throw std::runtime_error("missing bloom field");return f->value->as_float();};
@@ -2346,7 +2352,8 @@ struct DebugViewer::Impl {
                 std::cout<<"LENS fisheye warp ("<<(*lens_warp)[0]<<", "<<(*lens_warp)[1]<<", "<<(*lens_warp)[2]<<") from postfx/main\n";
             }catch(const std::exception& e){std::cout<<"LENS no fisheye warp: "<<e.what()<<'\n';}
             try{if(options.colour_grade){renderer->set_colour_lut_texture(load_retail_colour_lut(*options.game_big_dir,options.shadow_location,options.shipped_cube_candidate));params.bloom.colour_grade=true;}}catch(const std::exception& e){std::cout<<"COLOUR_GRADE off: "<<e.what()<<'\n';}
-            std::cout<<"WORLD_EXPOSURE "<<params.world_exposure<<" [fixed authored maximum; reference baseline, not adaptive Xbox verification]\n";
+            std::cout<<"WORLD_EXPOSURE "<<params.world_exposure<<" [authored maximum, "<<(options.auto_world_exposure?"live":"live in cutscenes only")<<": min "<<live_exposure.min<<" target "
+                     <<live_exposure.target<<" damping "<<live_exposure.damping<<"]\n";
         }
         params.glass_response = options.glass_response;
         params.frustum_cull = options.frustum_cull;
@@ -2867,9 +2874,13 @@ struct DebugViewer::Impl {
                 if (!part) { complete = false; break; }
                 poses[i] = skater_view_projection(identity, *part, snapshot->conventions.quaternion_order, 1.f);
             }
-            params.show_board = complete;
-            if (complete) {
-                if (rigid_board->board_rig) {
+            // Without the player (a cutscene that leaves it out, the park editor) its board and body lie far below the world: the other
+            // people are in the same stream.
+            constexpr float below = -1.0e4f;
+            params.show_board = complete || std::any_of(extra_actors.begin(), extra_actors.end(), [](const ExtraActor& a) { return !a.poses.empty(); });
+            if (params.show_board) {
+                if (!complete) poses.fill({0,0,0,0, 0,0,0,0, 0,0,0,0, 0,below,0,1});
+                else if (rigid_board->board_rig) {
                     if (board_wobble_tilt != 0.f || board_wobble_squish != 0.f) {
                         // wobble.rs apply: deck x R_z(tilt), then along the rolled Y by the squish.
                         auto& deck = poses[6];
@@ -2896,7 +2907,7 @@ struct DebugViewer::Impl {
                 // (research/PERFORMANCE.md). The vertices are bit-identical to the old copy-out skinning.
                 const auto skin_start = std::chrono::steady_clock::now();
                 const std::size_t board_size = rigid_board->vertices.size();
-                const bool body_posed = character && character_poses.size() == character->skin->joint_names.size();
+                const bool body_posed = complete && character && character_poses.size() == character->skin->joint_names.size();
                 const std::size_t body_size = character ? character->vertices.size() : 0;
                 const std::size_t head = board_size + body_size;
                 actor_offsets.resize(extra_actors.size());
@@ -2933,8 +2944,11 @@ struct DebugViewer::Impl {
                     const std::span body(posed_board.data() + board_size, body_size);
                     if (body_posed) {
                         apply_character_cloth(body);
-                    } else std::copy(character->vertices.begin(), character->vertices.end(), body.begin());
-                    params.board_stream_includes_actor = body_posed;
+                    } else {
+                        std::copy(character->vertices.begin(), character->vertices.end(), body.begin());
+                        if (!complete) for (auto& v : body) { v.position[0] = 0.f; v.position[1] = below; v.position[2] = 0.f; }
+                    }
+                    params.board_stream_includes_actor = body_posed || !complete;
                     params.show_skater = false;
                 }
                 player_vertex_end = head;
@@ -2989,7 +3003,7 @@ struct DebugViewer::Impl {
                 params.actor_instances = actor_views;
                 params.actor_looks = actor_looks;
                 params.board_view_projection = params.view_projection;
-                if (retail_shadows) apply_retail_shadows(poses[6]);
+                if (retail_shadows) apply_retail_shadows(poses[6], complete);
             }
         }
 
@@ -3005,24 +3019,14 @@ struct DebugViewer::Impl {
                 if (h != logged) { logged = h; std::cout << "SKIN_HASH tick " << (snapshot ? snapshot->sim_tick : 0) << " vertices " << posed_board.size() << " player_end " << player_vertex_end << ' ' << std::hex << h << std::dec << '\n'; }
             }
         }
-        if (auto_exposure.enabled) { // ==== auto exposure ==== ease toward the metered goal (damping as a time constant, INFERRED)
-            params.world_exposure += (auto_exposure.goal - params.world_exposure) * (1.f - std::exp(-dt / std::max(auto_exposure.damping, .01f)));
-            if (!pending_capture && presented >= auto_exposure.next_sample) {
-                auto_exposure.next_sample = presented + 15;
-                const float drawn = params.world_exposure * params.user_exposure; // the meter sees the scene without the HOST user offset
-                pending_capture = [this, drawn](const Capture& c) { meter_exposure(c, drawn); };
-                auto_exposure.metering = true;
-            }
-            static const bool trace = [] { char* v = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&v, &n, "SKATE3_EXPOSURE_TRACE") == 0 && v; std::free(v); return on; }();
-            if (trace && presented % 30 == 0) std::cout << "AUTO_EXPOSURE frame " << presented << " exposure " << params.world_exposure << " goal " << auto_exposure.goal << " scene " << auto_exposure.last_scene << "\n";
-        }
+        if (options.auto_world_exposure) { params.meter = true; params.world_exposure = adapted(params.world_exposure, dt); }
         const bool last_frame = options.frames && presented + 1 >= *options.frames;
         if (last_frame && options.screenshot) pending_screenshot = options.screenshot;
         Capture capture;
         capture.window = options.screenshot_window && pending_screenshot && !pending_capture; // the portrait pass needs the internal image
         // Static world-shadow map (research/SHADOWS.md 8): 827F82F8 runs its block while 827FFFB0 left S+0 = 0, which outside
         // Create-A-Skater (RenderMan+0x20 null) means the world is not a skate.Park (S+0 = RenderMan+0x34786); the casters are drawn
-        // while the location's use_world_onto_object_shadow is set (and RenderMan+0x34784 is clear: never set in the port). HOST: the
+        // while the location's use_world_onto_object_shadow is set (and RenderMan+0x34784 is clear: ReplayLook::scene). HOST: the
         // K key / --no-dynamic-shadows also turns it off. Same camera as the cascades.
         params.world_shadow = {};
         if (retail_shadows && options.dynamic_shadows) {
@@ -3076,30 +3080,39 @@ struct DebugViewer::Impl {
             q.clear_colour = photo_frame->clear_colour;
             q.backdrop = photo_frame->backdrop;
         }
+        if (photo_frame || !replay_look || !replay_look->scene) scene_exposure = params.world_exposure; // (where the next cutscene starts)
         if (!photo_frame && replay_look) { // ==== replay-camera-menu ==== the Replay Editor's look, this frame only (set_replay_look)
             const auto look = *std::exchange(replay_look, std::nullopt);
             auto& q = photo_params.emplace(params); // a copy: `params` persists
             q.ice_postfx = true; // PostFX 0x827F4D28: set 4414 while ICELITEManager::IsEditorOn
-            // ==== Party Play ==== an NIS take (research/PARTY_PLAY.md section 13). R: 4414's bits 0x20 / 0x1000 make sub_827EE180 draw
+            // ==== cutscenes ==== a scene's take (research/PARTY_PLAY.md section 13). R: 4414's bits 0x20 / 0x1000 make sub_827EE180 draw
             // postfx_basictex_fisheyePS (the noise bit 0x80 stays off). I: f_Fisheye_Warp = postfx/main's warp, f_VignetteUVOffset
             // (0, 0.25, 0, 0) (row 0 of the 512 x 2 gradient, offset 0: the retail capture's black edge at r = 0.94), f_bTint
             // (0, 1, 0, 0) (PostFX+0xD66 = 1, as the uber pass's). Only for the hosts that ask (the Replay Editor's look keeps none).
-            if (look.fisheye && lens_warp) {
+            if (look.fisheye > 0.f && lens_warp) {
+                const float part = look.fisheye; // 0x827F4198: the rest of the way to (0, 1, 0), no lens at all
                 q.lens.enabled = true;
-                q.lens.warp[0] = (*lens_warp)[0]; q.lens.warp[1] = (*lens_warp)[1]; q.lens.warp[2] = (*lens_warp)[2]; q.lens.warp[3] = 0.f;
+                q.lens.warp[0] = (*lens_warp)[0] * part; q.lens.warp[1] = (*lens_warp)[1] * part + 1.f - part; q.lens.warp[2] = (*lens_warp)[2] * part; q.lens.warp[3] = 0.f;
                 q.lens.vignette_uv_offset[0] = 0.f; q.lens.vignette_uv_offset[1] = 0.25f; q.lens.vignette_uv_offset[2] = 0.f; q.lens.vignette_uv_offset[3] = 0.f;
                 q.lens.tint[0] = 0.f; q.lens.tint[1] = 1.f; q.lens.tint[2] = 0.f; q.lens.tint[3] = 0.f;
             }
-            // The take's bloom (ICEUserChannelBloom 82678780 -> live +0x94 / +0x98; SetParameters' ICE branch reads them, its mapping onto
-            // the bloom pass was not traced). HOST: the threshold moves the bloom collection's by the take's offset from the ICE default
-            // 1.4 (the cuts' -0.23 makes the pass's threshold negative: the whole frame blooms, the retail white flash), and the
-            // intensity scales the bloom's two contributions by its ratio to the ICE default 0.5.
-            static const bool bloom_direct = [] { char* e = nullptr; std::size_t n = 0; const bool on = _dupenv_s(&e, &n, "SKATE3_LENS_BLOOM_DIRECT") == 0 && e; std::free(e); return on; }(); // test aid (A / B): the take's threshold as the pass's
-            // The offset's weight: SetParameters' ICE branch halves the live threshold (827F3D20: bloomThreshold * 0.5) before the bloom
-            // setup 827EF1F0 (R factor; I that the port's pass takes it as an offset). Test aid SKATE3_LENS_BLOOM_K=<k> replaces 0.5.
-            static const float bloom_k = [] { char* e = nullptr; std::size_t n = 0; float k = 0.5f; if (_dupenv_s(&e, &n, "SKATE3_LENS_BLOOM_K") == 0 && e) k = std::strtof(e, nullptr); std::free(e); return k; }();
-            if (look.bloom_threshold) q.bloom.threshold = bloom_direct ? *look.bloom_threshold : params.bloom.threshold + bloom_k * (*look.bloom_threshold - 1.4f);
-            if (look.bloom_intensity) { const float k = *look.bloom_intensity / 0.5f; q.bloom.medium = params.bloom.medium * k; q.bloom.fine = params.bloom.fine * k; }
+            if (look.blur) { // SetParameters 0x827F4220: the far plane of 0x827F1158 and f_maxCoC, 0 in play. (Without a falloff TU3 divides by 0: a hard edge)
+                const auto [from, full, amount] = *look.blur;
+                q.park_postfx.visualfx[2] = {-1.f / std::max(full - from, .001f), from, 0.f, 0.f};
+                q.park_postfx.visualfx[15] = {amount, 0.f, 0.f, 0.f};
+            }
+            if (look.scene) {
+                q.world_shadow.draw = false;
+                // The glow of SetParameters' ICE branch (0x827F42F4, 0x827F4534): only what is far brighter than white glows, but strongly.
+                q.bloom.threshold = .5f * look.bloom_threshold.value_or(1.4f); // (the ICE block's own 1.4 and 0.5: 0x827A73C8)
+                q.bloom.saturation = 1.f;
+                q.bloom.fine = q.bloom.medium = q.bloom.wide = 4.f * look.bloom_intensity.value_or(.5f);
+                if (!q.meter) { // measured as drawn, the player's own exposure setting included: never brighter than play
+                    q.meter = true;
+                    scene_exposure = adapted(scene_exposure, dt);
+                    q.user_exposure *= scene_exposure / params.world_exposure; // (every lit program and stand-in takes this one)
+                }
+            }
             if (look.green_screen) {
                 // RenderMan +0x347AC: the set loses bloom ((set & ~0x17) | 2, 0x827F5038); SetParameters takes its default branch (the
                 // keyed colours unused, sub_827E0E68 false); the draw predicate 0x827F9D40 skips every non-skater entity; 0x827FE8D8 fills
@@ -3115,7 +3128,8 @@ struct DebugViewer::Impl {
             } else {
                 // SetParameters' ICE branch 0x827F4194..: ApplyFX_NEW near (0x827F4364) and far (0x827F43A8) from the block the channels
                 // override: contrast, midpoint, saturate = the NEAR intensity + 1 for both, brightness (one value, three channels),
-                // modulate = the block's colour. PROVISIONAL: the un-keyed values are post_fx/colour_matrix's (block A's fill not traced).
+                // modulate = the block's colour. The un-keyed values are post_fx/colour_matrix's, which the block's own (SetDefaults 0x827A73C8:
+                // brightness 0, contrast 1 about 0.5, saturate 0, white) equal. Near goes over into far from 40 m to 150 m (its +0x84 / +0x80).
                 auto n = colour_defaults[0], f = colour_defaults[1];
                 const float s = look.saturate ? *look.saturate + 1.f : n.s;
                 if (look.brightness_near) n.b = {*look.brightness_near, *look.brightness_near, *look.brightness_near, 0.f};
@@ -3126,6 +3140,12 @@ struct DebugViewer::Impl {
                 if (look.modulate_far) f.k = {(*look.modulate_far)[0], (*look.modulate_far)[1], (*look.modulate_far)[2], 0.f};
                 apply_fx(n.c, n.m, s, n.b, n.k, &q.park_postfx.visualfx[7]);
                 apply_fx(f.c, f.m, s, f.b, f.k, &q.park_postfx.visualfx[10]);
+                q.park_postfx.visualfx[13] = {-1.f / 110.f, 1.f / 110.f, 0.f, 0.f};
+                q.park_postfx.visualfx[14] = {150.f / 110.f, -40.f / 110.f, 0.f, 0.f};
+                // 0x827F48A0: MOTION_BLUR_VALUE and CHARACTER_EFFECT_MASK_VALUE as no take changes them. The camera's own motion blurs
+                // nothing (1; play has 100), and the figures take the colours too: a fade to black takes them along (0; play has 1).
+                q.park_postfx.visualfx[5] = {1.f, 0.f, 0.f, 0.f};
+                q.park_postfx.visualfx[16] = {};
                 if (look.tint && (*look.tint)[3] > 0.f) { // 0x827FE770: a full-screen quad, colour (R, G, B, A), alpha blended
                     replay_overlay.clear();
                     const float corners[6][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}};
@@ -3426,6 +3446,11 @@ void DebugViewer::follow(std::optional<std::uint32_t> id) {
     if (id) impl_->last_follow_id = id;
 }
 void DebugViewer::set_stream_focus(std::optional<std::array<float, 3>> focus) { impl_->stream_focus_override = focus; }
+std::size_t DebugViewer::set_team_pictures(std::unordered_map<std::uint64_t, std::shared_ptr<const assets::GpuTexture>> pictures) {
+    impl_->join_render();
+    impl_->team_pictures = std::move(pictures);
+    return impl_->show_team_pictures();
+}
 void DebugViewer::set_replay_stream_focus(std::optional<std::array<Vec3, 2>> points) { impl_->replay_stream_focus = points; }
 void DebugViewer::set_gameplay_camera(const render::FreeFlyCamera& camera) {
     impl_->gameplay_camera = camera; impl_->host_gameplay_camera = true; impl_->gameplay_camera_previous.reset();
@@ -3451,7 +3476,7 @@ void DebugViewer::set_character_joint_poses(std::vector<Mat4> poses) {
     impl_->character_poses = std::move(poses);
 }
 void DebugViewer::set_character_hand_curl(float radians) { impl_->character_hand_curl = radians; }
-std::size_t DebugViewer::extra_actor_count() const { return impl_->extra_actors.size(); }
+std::size_t DebugViewer::extra_actor_count() const { return impl_->extra_actors.size() - impl_->options.crowd_actors.size(); }
 // Rigid bundles report one pose slot per body ("body0".."bodyN", no parents, identity binds).
 std::vector<std::string> DebugViewer::extra_actor_joint_names(std::size_t i) const {
     const auto& model = *impl_->extra_actors.at(i).model;

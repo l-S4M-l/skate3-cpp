@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
     std::string why;
     auto driver = GraphDriver::load(root, data, why, std::getenv("SMOKE_GOOFY") == nullptr); // SMOKE_GOOFY=1: the pre-L-42 goofy base
     if (!driver) { std::printf("FAIL load: %s\n", why.c_str()); return 1; }
-    struct Phase { const char* name; int ticks; Signals s; };
+    struct Phase { const char* name; int ticks; Signals s; std::optional<RunningTrick> trick = std::nullopt; }; // trick: from here on (nullopt: the one before goes on)
     Signals stand; Signals push; push.speed = 2.f; push.push = true;
     Signals coast; coast.speed = 8.f;
     Signals left = coast; left.turn = -0.6f;
@@ -197,8 +197,26 @@ int main(int argc, char** argv) {
         if (std::getenv("SMOKE_TRICK")) { all.clear(); all.insert(all.end(), std::begin(trick_phases), std::end(trick_phases)); }
         if (std::getenv("SMOKE_SWITCH")) { all.clear(); all.insert(all.end(), std::begin(sw_phases), std::end(sw_phases)); }
         if (std::getenv("SMOKE_MANUAL")) { all.clear(); all.insert(all.end(), std::begin(manual_phases), std::end(manual_phases)); }
+        if (std::getenv("SMOKE_PIN")) { // SMOKE_PIN=1: a pinned skater (AI.PinAI): ForceBrake alone, rolling and then at a stop; the run's first push after it
+            Signals rolling, still;
+            rolling.speed = 6.f;
+            rolling.held = still.held = {{"ForceBrake", 1.f}};
+            all = {{"coast", 60, coast}, {"pinned, rolling", 60, rolling}, {"pinned", 120, still}, {"push", 60, push}};
+        }
+        if (std::getenv("SMOKE_BUTTONS")) { // SMOKE_BUTTONS=1: recorded tricks by their own buttons (RunningTrick): a grab on the ground, a triple flip, a grab in the air
+            const auto trick = [&](int cls, const char* name) { RunningTrick out; out.cls = cls; out.buttons = trick_buttons(driver->collections(), name).list; return out; };
+            auto triple = trick(2, "kickflip3");
+            triple.becomes = "kickflip3";
+            Signals flick = coast, air = coast;
+            flick.trick = "kickflip"; flick.trick_start = true; flick.trick_height = 1.f;
+            air.air = true; air.time_to_land = 1.5f; // (a second turn wants 0.525 s left, a third 0.8)
+            all = {{"coast", 60, coast}, {"gnd_bsgrab", 20, coast, trick(4, "gnd_bsgrab")}, {"let go", 40, coast, RunningTrick{}}, {"antic", 30, t_antic}, {"kickflip3", 1, flick, triple},
+                   {"rolling", 6, coast}, {"air", 60, air}, {"bsgrab", 30, air, trick(4, "bsgrab")}, {"let go", 10, air, RunningTrick{}}, {"land", 40, coast}};
+        }
+        RunningTrick running;
         for (const auto& ph : all) {
             std::printf("-- %s\n", ph.name);
+            if (ph.trick) running = *ph.trick;
             for (int t = 0; t < ph.ticks; ++t) {
                 Signals s = ph.s;
                 if (s.push) { s.new_push = (t % 50) == 0; s.push_right = ((t / 50) % 2) == 0; if (std::getenv("SMOKE_NEWPUSHHOLD")) s.new_push = true; if (const char* f = std::getenv("SMOKE_FOOT")) s.push_right = std::string(f) == "right"; }
@@ -206,7 +224,9 @@ int main(int argc, char** argv) {
                 if (std::getenv("SMOKE_SLIDETOGGLE") && t == 0 && std::string(ph.name) == "retail slide start") driver->toggle_stance();
                 if (std::getenv("SMOKE_MIRRORPUSH") && t == 0 && std::string(ph.name) == "push") driver->toggle_stance(); // push while switched: which foot is the regular push?
                 if (std::getenv("SMOKE_FORCE") && t == 0 && std::string(ph.name) == "stance bit back") driver->toggle_stance();
+                running.hold(s.held);
                 driver->tick(dt, s);
+                running.scored(driver->scored_trick());
                 if (!feet_names.empty() && t % 6 == 0) {
                     std::vector<skate3::anim::Matrix> m(driver->locals().size());
                     for (std::size_t b = 0; b < m.size(); ++b) m[b] = skate3::anim::sqt_to_matrix(driver->locals()[b]);

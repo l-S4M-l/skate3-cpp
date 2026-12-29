@@ -1050,14 +1050,16 @@ public:
         if (mixmap_) mixmap_->set_input(mixmap_keys::obj(1, 1, 0), id, value);
     }
     // SFXObj_Music (MixMap 0x40000010 = state 0, object 1; CSTATEMGR_Base::CreateSFX 828DEA00 key rule) inputs from
-    // SFXObj_Music::UpdateParams 824D1208: in5 = 0x7FFF while music really plays; in3 / in4 / in8 / in9 stay 0 in
-    // free skate (special audio state, XMP user music, end of event, state 9). Master (0x40000020) in1 = the user's
+    // SFXObj_Music::UpdateParams 824D1208: in5 = 0x7FFF while music really plays; in9 while a challenge's own song does (state 9);
+    // in3 / in4 / in8 stay 0 in free skate (special audio state, XMP user music, end of event). Master (0x40000020) in1 = the user's
     // music volume x 32767. Written before the frame's tick.
-    void set_music_inputs(bool playing, float music_volume, bool zone_inside = false, bool zone_latched = false) {
+    void set_music_inputs(bool playing, float music_volume, bool zone_inside = false, bool zone_latched = false, bool challenge_song = false, bool contest_loading = false) {
         std::lock_guard lock(mutex_);
         if (!mixmap_) return;
         constexpr auto music = mixmap_keys::obj(0, 1, 0);
         mixmap_->set_input(music, 5, playing ? 32767 : 0);
+        mixmap_->set_input(music, 8, contest_loading ? 32767 : 0);
+        mixmap_->set_input(music, 9, challenge_song ? 32767 : 0);
         // in0 = the music emitter zone's attenuation term, 32767 with no zone (the port places no music zones yet);
         // in1 / in2 (inside the zone's inner radius, latched) stay 0 outside zones (sounds-music-modes-tu3.md section 6).
         mixmap_->set_input(music, 0, 32767);
@@ -1065,10 +1067,15 @@ public:
         mixmap_->set_input(music, 2, zone_latched ? 32767 : 0); // latched once inside, cleared with no zone
         mixmap_->set_input(mixmap_keys::master, 1, static_cast<std::int32_t>(std::lround(std::clamp(music_volume, 0.f, 1.f) * 32767.f)));
     }
-    // SFXObj_Music volume output `vol_type` (eMusicVolType 0..8, the mVol array CalcVolume indexes), 0..32767.
+    // SFXObj_Music's volume of the music type `vol_type` (eMusicVolType 0..8, the mVol array CalcVolume indexes), 0..32767.
     std::int32_t music_volume_level(std::size_t vol_type) {
         std::lock_guard lock(mutex_);
-        return mixmap_ ? mixmap_->level(mixmap_keys::obj(0, 1, 0), vol_type) : 32767;
+        return mixmap_ ? mixmap_->level(mixmap_keys::obj(0, 1, 0), mixmap_keys::MUSIC_VOLUME.at(vol_type)) : 32767;
+    }
+    // The volume of a voice or of a cutscene's sound track (story_mix.hpp), 0..1; full without the game's mixer file, as the music.
+    float story_volume(std::uint32_t object, std::size_t output) {
+        std::lock_guard lock(mutex_);
+        return mixmap_ ? static_cast<float>(mixmap_->level(mixmap_keys::obj(0, object), output)) / 32767.f : 1.f;
     }
     // Any MixMap object's current outputs (SFXObj GetVolumeFromMixer / GetAzimuthFromMixer / GetPitchFromMixer).
     // AudioSurfaceMap word `word` (0..17) of a material (0..142; the table's last row past 94).
@@ -1091,9 +1098,9 @@ public:
         if (mixmap_) mixmap_->tick(std::isfinite(dt) && dt > 0.f ? std::min(dt, 0.1f) : 1.f / 60.f);
     }
     void mix_input_f32(std::uint32_t key, std::size_t id, float value) { std::lock_guard lock(mutex_); if (mixmap_) mixmap_->set_input_f32(key, id, value); }
-    std::string music_explain(std::size_t output) {
+    std::string music_explain(std::size_t vol_type) {
         std::lock_guard lock(mutex_);
-        return mixmap_ ? mixmap_->explain(mixmap_keys::obj(0, 1, 0), output) : std::string();
+        return mixmap_ ? mixmap_->explain(mixmap_keys::obj(0, 1, 0), mixmap_keys::MUSIC_VOLUME.at(vol_type)) : std::string();
     }
     std::string contacts_explain(std::size_t output) {
         std::lock_guard lock(mutex_);

@@ -23,6 +23,10 @@ int main(){try{
     check(contains(u"1,234"),"Original score text not populated/formatted");
     check(contains(u"12,345"),"Original line score text not populated/formatted");
     hud->render(vertices,batches);check(!vertices.empty()&&!batches.empty(),"Original HUD geometry empty");
+    // a lesson's small display: the trick's name without the score, and all of it again
+    hud->set_minimal(true);text.clear();collect(collect,hud->player()->root());
+    check(contains(u"Kickflip")&&!contains(u"1,234"),"The small display shows the score or no trick name");
+    hud->set_minimal(false);text.clear();collect(collect,hud->player()->root());check(contains(u"1,234"),"The score did not come back");
     // A sketchy landing plays mcScore 'sketchy' and mSketchy 'sketchy': the SKETCHY label is tinted by the placement
     // bias 00C71313 (red), not drawn black (TU3 sub_825D4138 decodes bias bytes unsigned).
     input.clean=false;input.sketchy=true;hud->publish(input);for(int i=0;i<12;++i)hud->update(.016);

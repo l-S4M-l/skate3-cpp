@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "skate3/assets/end_challenge.hpp"
 #include "skate3/assets/apt_script.hpp"
+#include "skate3/assets/fe_format.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -22,25 +23,29 @@ const char* end_mission_option_text(EndMissionOption o) {
     const auto i = static_cast<std::size_t>(o);
     return i < table.size() ? table[i] : "ID_COMMON_UNKNOWN";
 }
+std::string_view end_page_sound(bool won, const std::vector<EndChallengeTable>& tables, const std::optional<EndChallengeTeams>& teams) {
+    if (teams) return !teams->final_results ? "contest_leaderboard" : teams->teams[0].place < teams->teams[1].place ? "team_red_wins" : "team_blue_wins";
+    if (tables.empty() || tables.front().rows.size() < 2) return "";
+    return tables.front().group == 1 ? "contest_leaderboard" : won ? "contest_win" : "contest_lose";
+}
 EndChallengeScreen::EndChallengeScreen(std::shared_ptr<const AptMovieContext> movie, std::string name)
-    : RetailScreen(std::move(movie), std::move(name), {"Mission", "Audio", "HUDComponents", "FELeaderboard", "MagazinePromo"}) {}
+    : RetailScreen(std::move(movie), std::move(name), {"Mission", "Audio", "HUDComponents", "FELeaderboard", "MagazinePromo"}) {
+    rebuild_each_open_ = true; // the movies read their result, table, buttons and layout while they are built
+}
 void EndChallengeScreen::set_magazine(int state, std::string asset) {
     magazine_ = true;
     magazine_state_ = state;
     magazine_asset_ = std::move(asset);
-    rebuild_each_open_ = true; // every page starts from the movie's first frame (the page clips are set by SetState once)
 }
-void EndChallengeScreen::set_photo_selection(int count, bool selectable, int layout) {
+void EndChallengeScreen::set_photo_selection(int count, bool selectable, int page) {
     photo_ = true;
     photo_count_ = std::max(0, count);
     photo_selectable_ = selectable;
-    photo_layout_ = layout;
+    photo_layout_ = page < 0 || page > 4 ? 0 : page < 3 ? 1 : 2; // 826186D8, widescreen (3 more on a standard screen); a billboard has none
     photo_index_ = 0;
-    photo_confirmed_ = false;
     photo_effects.clear();
-    rebuild_each_open_ = true; // the constructor reads Mission.GetChallengePhotoLayout once: build the movie afresh each open
 }
-// The native FE state's first SetState: highlight photo 0 in the bar (PhotoSelect state, INFERRED: +84 = 0 on enter).
+// The native FE state's first SetState: highlight photo 0 in the bar (FrontEnd.OpenPhotoSelection 828544E0 sets +84 = 0).
 void EndChallengeScreen::on_open() {
     if (magazine_) { queue_state(magazine_state_); return; } // FrontEndState_MagazinePromo: SetState(coverage class)
     if (photo_ && photo_selectable_ && photo_count_ > 0) queue_state(photo_index_);
@@ -56,24 +61,18 @@ std::optional<EndMissionOption> EndChallengeScreen::option_for(FeInput input) co
     // FrontEndState_EndChallengeOptions::ReceiveInput 825F12E8: A / B / X pick option 0 / 1 / 2 (the glyphs AddItem
     // gave them). INFERRED: the FeInput select / back / option codes are the A / B / X buttons of the crossbar tables.
     int index = input == FeInput::select ? 0 : input == FeInput::back ? 1 : input == FeInput::option ? 2 : -1;
-    if (index < 0) return std::nullopt;
+    if (index < 0 || (photo_ && index > 0)) return std::nullopt; // the picker's input 82617458 has no case for B: the page after it retries a photo
     int count = 0;
-    while (count < static_cast<int>(slots_.size()) && slots_[count] != EndMissionOption::Unknown) ++count;
+    while (count < static_cast<int>(buttons().size()) && buttons()[count] != EndMissionOption::Unknown) ++count;
     if (index >= count) return std::nullopt;
-    return resolve_end_mission_option(slots_[index], won_);
+    return resolve_end_mission_option(buttons()[index], won_);
 }
 bool EndChallengeScreen::on_input(FeInput input) {
-    if (magazine_) { // the movie's UpdateInput is empty: the native state takes A (Continue) and B (Retry)
-        const int slot = input == FeInput::select ? 0 : input == FeInput::back ? 1 : -1;
-        if (slot < 0 || slot >= static_cast<int>(slots_.size()) || slots_[slot] == EndMissionOption::Unknown) return false;
-        choice_ = resolve_end_mission_option(slots_[slot], won_);
-        return true;
-    }
     if (photo_) {
-        // The picker movie has an empty UpdateInput: every key is the native state's (sub_82617458, INFERRED mapping from the
-        // glyphs the movie shows). SetState(-1) / (-2) flash the next / previous arrow, SetState(k) moves the bar to photo k,
-        // SetState(-3) glows the take-photo button.
+        // The picker movie has an empty UpdateInput: every key is the native state's (sub_82617458). SetState(-1) / (-2) flash the
+        // next / previous arrow, SetState(k) moves the bar to photo k, SetState(-3) glows the take-photo button.
         if (photo_selectable_ && (input == FeInput::tab_next || input == FeInput::tab_previous)) {
+            play_sound("FE_SOUND_PHOTO_CHOOSE");
             const int step = input == FeInput::tab_next ? 1 : -1;
             // TU3's input handler (sub_82617458, codes 7 / 10) WRAPS: past the last shot comes the first, before the first the last
             const int to = photo_count_ > 0 ? ((photo_index_ + step) % photo_count_ + photo_count_) % photo_count_ : 0;
@@ -86,16 +85,16 @@ bool EndChallengeScreen::on_input(FeInput input) {
             photo_effects.push_back(input);
             return false;
         }
-        int slot = input == FeInput::select ? 0 : input == FeInput::back ? 1 : -1;
-        if (slot < 0 || slot >= static_cast<int>(slots_.size()) || slots_[slot] == EndMissionOption::Unknown) return false;
-        if (slot == 0) { photo_confirmed_ = true; set_state(-3); }
-        choice_ = resolve_end_mission_option(slots_[slot], won_);
-        return true;
     }
     const auto option = option_for(input);
     if (!option) return false;
+    if (photo_) { set_state(-3); play_sound("FE_SOUND_PHOTO_PICK"); } // 82617FE8
     // Next / Previous page through the result tables (the round's results, then the final standings)
-    if (*option == EndMissionOption::Next && table_ + 1 < tables_.size()) { ++table_; set_state(6); return false; }
+    if (*option == EndMissionOption::Next && table_ + 1 < tables_.size()) {
+        if (tables_[++table_].group == 0) final_shown_ = !std::exchange(final_seen_, true);
+        set_state(6);
+        return false;
+    }
     if (*option == EndMissionOption::Previous && table_ > 0) { --table_; set_state(6); return false; }
     choice_ = option;
     return true;
@@ -104,13 +103,13 @@ std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std:
     if (object == "Mission") {
         if (method == "GetNumEndMissionOptions") {
             int count = 0;
-            while (count < static_cast<int>(slots_.size()) && slots_[count] != EndMissionOption::Unknown) ++count;
+            while (count < static_cast<int>(buttons().size()) && buttons()[count] != EndMissionOption::Unknown) ++count;
             return AptValue::of(count);
         }
         if (method == "GetEndMissionOptionText") {
             const int i = args.empty() ? 0 : static_cast<int>(args[0].to_number());
-            if (i < 0 || i >= static_cast<int>(slots_.size())) return AptValue::of("#");
-            const auto o = resolve_end_mission_option(slots_[i], won_);
+            if (i < 0 || i >= static_cast<int>(buttons().size())) return AptValue::of("#");
+            const auto o = resolve_end_mission_option(buttons()[i], won_);
             if (o == EndMissionOption::Unknown) return AptValue::of("#");
             return AptValue::of(end_mission_option_text(o));
         }
@@ -158,11 +157,7 @@ std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std:
             const auto column = args.empty() ? 0u : static_cast<std::size_t>(args[0].to_number());
             return AptValue::of(t && column < t->columns.size() ? t->columns[column] : std::string("#"));
         }
-        if (method == "NumberToDistance") { // sMethod_NumberToDistance 826635F8 (HOST: one decimal, no unit conversion)
-            char text[32];
-            std::snprintf(text, sizeof text, "#%.1f", args.empty() ? 0. : static_cast<double>(args[0].to_number()));
-            return AptValue::of(std::string(text));
-        }
+        if (method == "NumberToDistance") return AptValue::of("#" + fe_distance(args.empty() ? 0. : static_cast<double>(args[0].to_number()), units)); // 826635F8
         if (method == "Results_GetLeaderboardDataBlock") { // 8 values per row, sorted by place
             std::vector<AptValue> block;
             if (t)
@@ -201,7 +196,7 @@ std::optional<AptValue> EndChallengeScreen::native(std::string_view object, std:
         }
         return AptValue{};
     }
-    if (object == "Mission" && method == "SetKilledItShakeActivation") return AptValue{}; // the win frame's effect hook (no-op)
+    if (object == "Mission" && method == "SetKilledItShakeActivation") return AptValue{}; // the winning team's blow: the game stands under the page, its camera too
     if (object == "HUDComponents") { // PhotoSelect_* (FrontEnd.OpenPhotoSelection state data +92 / +88)
         if (method == "PhotoSelect_GetNumPhotos") return AptValue::of(photo_count_);
         if (method == "PhotoSelect_IsSelectionAvail") return AptValue::of(photo_selectable_);

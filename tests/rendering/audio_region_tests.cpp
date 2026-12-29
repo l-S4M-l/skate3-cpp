@@ -1,5 +1,7 @@
+#include "../../tools/deck_viewer/audio_region_data.hpp"
 #include "../../viewer/src/world_ambience_assets.hpp"
 #include <cstdio>
+#include <iostream>
 #include <sstream>
 #include <string>
 using namespace skate3::viewer::audio;
@@ -19,6 +21,15 @@ try {
     auto bad=t;bad.nodes[0][0]=100;check(!bad.key(-1,-1));
     std::vector<std::uint8_t> truncated{'S','3','A','R','G','N','0','1',1,0,0,0};
     bool rejected=false;try{AudioRegions::from_bytes(truncated);}catch(...){rejected=true;}check(rejected);
+    if(argc==2) { // the game's own data folder: the named places of a district
+        const std::filesystem::path data=argv[1],cache="place_check";
+        const auto places=AudioRegions::load(skate3::viewer::audio_region_data::ensure(data,"University",cache,std::cout).places/"University.s3argn");
+        const skate3::assets::ChallengeDb db(data/"big"/"db.big");
+        const auto name=[&](float x,float z) {const auto key=places.key(x,z);return key?skate3::viewer::audio_region_data::place_text(db,*key):std::string();};
+        check(name(308.682f,-438.965f)=="ID_LOT_UN_07"); // "PCU Library", what the original shows there
+        check(name(184.f,8.f)=="ID_LOT_UN_09"); check(name(-40.f,-24.f).empty());
+        std::error_code ignored;std::filesystem::remove_all(cache,ignored);
+    }
     if(argc>=3) {
         const auto regions=AudioRegions::load(argv[1]);
         if(argc==4) {

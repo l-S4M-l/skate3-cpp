@@ -9,10 +9,10 @@ namespace skate3::assets {
 // The original challenge/spotfound movie: the event banner a spot intro NIS raises (research/PARTY_PLAY.md 8). RECOVERED: the take's
 // overlay channel (ICE channel 7, element 109) posts cMsgNISFEEvent 0x4EB59F71 with the eSk8HUDNISState id when it changes
 // (ICEUserChannelOverlays::UpdateFrameBegin 0x82675B68); FrontEndManager::ReceiveNISFEEventMsg 0x825DDA88 -> FrontEndState_NIS::SetState
-// 0x825EFFD8 / 0x825F0028 maps id 2 SpotFound_BottomLeft (and 6) to the screen's state 4. The movie asks Mission.GetIsPartyPlayMission /
-// GetIsOnlineMission / GetTitle ("Spot Battle" over the challenge's title) and plays FE_SOUND_SPOT_FOUND. INFERRED: state 5 is its
-// BottomLeft outro (labels introBottomLeft / holdBottomLeft / outroBottomLeft), sent when the NIS FE state leaves (FrontEndManager::PopNIS
-// 0x825DDEA0) under the fade to black; that it is this movie the NIS state table opens for id 2 (the table did not decompile).
+// 0x825EFFD8 / 0x825F0028 opens this movie for the ids 2-5 (SpotFound_BottomLeft / BottomRight / TopLeft / TopRight; the data only uses 2)
+// with the state 4 / 0 / 6 / 2 and closes it with 5 / 1 / 7 / 3 (the table of its constructor 825EF748: research/CAREER_STORY.md 53), at the
+// latest when the NIS FE state leaves (FrontEndManager::PopNIS 0x825DDEA0) under the fade to black. The movie asks
+// Mission.GetIsPartyPlayMission / GetIsOnlineMission / GetTitle ("Spot Battle" over the challenge's title) and plays FE_SOUND_SPOT_FOUND.
 class HudSpotFoundScreen final : public AptHost {
 public:
     explicit HudSpotFoundScreen(std::shared_ptr<const AptMovieContext>);
