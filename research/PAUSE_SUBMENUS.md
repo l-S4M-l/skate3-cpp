@@ -255,10 +255,11 @@ Fixes to the shared Apt runtime found by these movies:
   B cancels. HOST: an empty accepted name keeps the old one (what 0x826521E0 / 0x826522A0 do with it is not read).
 - Logos: GetNumTeamLogos 825C3BA0, GetLogoAssetID 825C3BC0 (out of range: the current logo), SelectLogo 825C3C48 -> 0x826524B8
   (the team takes it, SetState 21, the grid stays until B). The list (0x82640BB8) = every leaf `challenge_team_logos` whose
-  Hash_261A8CE4321B29A6 (user-generated) is off; asset id Hash_C25F26D48CEABD7C. Art: fedynamic.big
-  `data/fe/cas/logos/logo_object_team_[brand_]logo_<name>_mat.rx2` (INFERRED by name; 49 logos; the current / online entries and
-  regular / goofy have none). Export: `private/menu/teamlogos.txt` + `teamlogos/`; the host binds them as `teamlogo:<asset>`
-  and answers the movie's ImageRenderer_LoadAsset.
+  Hash_261A8CE4321B29A6 (user-generated) is off; asset id Hash_C25F26D48CEABD7C. Art: createacharacter.big
+  `data/content/createacharacter/texture/<asset id>.rx2` (RECOVERED: LoadAsset 825A5948; CAREER_STORY.md 32). NOT fedynamic.big's
+  `data/fe/cas/logos/logo_object_team_[brand_]logo_<name>_mat.rx2`: Edit Skater's thumbnails, on a dark tile (the old export,
+  `private/menu/teamlogos.txt` + `teamlogos/`, holds those). The host binds them as `teamlogo:<asset>` and answers the movie's
+  ImageRenderer_LoadAsset.
 - Import Skater: state 68 (vtable 0x82305678, OnEnter 0x82653460 opens screen 114, ReceiveInput 0x82654270 pops on B). Offline
   ImportSkaters.GetSkaters (825C3E20) lists the ten preset skaters, as on the New Teammate page: the header ID_PRESET_LISTING_TITLE and
   ID_TEAMMATE_PRESET_01..10 (until 2026-12-24 the port took them for other profiles' skaters and listed none). A asks popup 291

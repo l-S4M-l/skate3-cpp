@@ -448,10 +448,11 @@ int main(int argc,char** argv){try{
             team_logos.push_back({std::move(name),id});
         }
         if(team_logos.size()!=42)throw std::runtime_error("Owned challenge_team_logos/predefined count changed; expected 42 native choices");
-        assets::BigArchive frontend(data/"big/fedynamic.big");
+        assets::BigArchive characters(data/"content/createacharacter.big"); // the logo's own texture, by its id (as pause_menu_host.hpp)
         for(const auto& logo:team_logos){
             try{
-                const auto binding=library.load_image_archive(frontend,"data/fe/cas/logos/logo_object_team_logo_"+logo.name+"_mat.rx2");
+                char file[80];std::snprintf(file,sizeof file,"data/content/createacharacter/texture/0x%016llx.rx2",static_cast<unsigned long long>(logo.asset_id));
+                const auto binding=library.load_image_archive(characters,file);
                 logo_textures.emplace(logo.asset_id,binding);
                 std::cout<<"TEAM_LOGO_ASSET "<<logo.name<<" id="<<logo.asset_id<<" texture="<<binding.width<<'x'<<binding.height<<'\n';
             }catch(const std::exception& e){std::cout<<"TEAM_LOGO_TEXTURE_UNAVAILABLE "<<logo.name<<" id="<<logo.asset_id<<" reason="<<e.what()<<'\n';}

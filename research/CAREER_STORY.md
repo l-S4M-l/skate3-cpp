@@ -999,23 +999,27 @@ Session notes: speech-tuning-report.md, team-logo-report.md.
 * **The player's team logo on the team result screen.** `Game.ImageRenderer_LoadTeamLogo(0, slot)` loads the player's
   own logo (TeamData logo = attrib_hash64 of a `challenge_team_logos` name) through the image the team screens
   registered. NOT seen in a run (the test save has the default logo). The opposing team's logo is not bound: no data
-  field or native names it. STILL CONVERTED: the logo images come from `private/menu/teamlogos`; the retail files are
-  `data/fe/cas/logos/logo_object_team_logo_<name>_mat.rx2` in fedynamic.big (the start-up preview already reads them
-  there): moving the menu host to that reader is on the RETAIL_DIRECT list.
+  field or native names it. STILL CONVERTED: the logo images come from `private/menu/teamlogos` (since: section 32).
 
 ## 32. Team logos from the game (2026-11-15, after 1c1b73c)
 
 Commits f3168c1 and the next. Session notes: team-logo-report.md.
 
 * **The logo pictures are read from the game.** The menu host takes the logo choices from db.big's
-  `challenge_team_logos/predefined` (the children: name `logo_<x>`, asset id text in field C25F26D48CEABD7C) and each
-  picture from `data/fe/cas/logos/logo_object_team_logo_<x>_mat.rx2` of fedynamic.big, as the start-up preview already
-  did; the team screen gets that list (`TeamManagementScreen::set_logos`). The converted `private/menu/teamlogos` list
-  is only the fallback when the archives are not there. Seen at start-up: `TEAM_LOGOS 42 logos + 7 brand logos`.
+  `challenge_team_logos/predefined` (the children: name `logo_<x>`, asset id text in field C25F26D48CEABD7C); the team
+  screen gets that list (`TeamManagementScreen::set_logos`). The converted `private/menu/teamlogos` list is only the
+  fallback when the archives are not there. Seen at start-up: `TEAM_LOGOS 42 logos + 9 brand logos`.
+* **The picture is the texture of that id** (RECOVERED 2026-12-29): createacharacter.big's
+  `data/content/createacharacter/texture/<id>.rx2`, 256 x 128, DXT5, cut out. `LoadTeamLogo` 825A5B20 loads
+  `content/createacharacter/texture/<id text>` for an unranked team and the team's own logo by its id
+  (`FEImageRenderer::AddTextureByAssetID` 825E1DC8); `LoadAsset` 825A5948 (the logo grid) does the latter. Until then the
+  port had fedynamic.big's `data/fe/cas/logos/logo_object_team_logo_<x>_mat.rx2`, picked by its name: Edit Skater's
+  128 x 128 thumbnail of the logo, on a dark tile, which came out as a black box and squashed in the 2 : 1 slot.
 * **The opposing team's logo.** No data field or native names it. RECOVERED from the data: the game has exactly seven
   opposing team names (`D_TEAMNAME_BAKER`, `BLACKBOX`, `CLICHE`, `DELUXE`, `GIRL`, `HESH`, `PLANB`) and fedynamic.big
   has exactly seven `logo_object_team_brand_logo_<x>_mat.rx2` files with those names. INFERRED from that one-to-one
-  match: the opposing team's logo is the brand logo of its name (the shown name, lower case, letters and digits only).
+  match: the opposing team's logo is the brand logo of its name (the shown name, lower case, letters and digits only),
+  a child of `challenge_team_logos/brands` (nine: goofy and regular have a texture too, and no such thumbnail).
   Seen: the team result of `street_univ_02` shows the Girl logo over the opposing panel.
 * The player's own logo (TeamData logo -> the predefined list) is bound the same way; NOT seen (the test save has the
   default logo and no team name).
@@ -1186,10 +1190,9 @@ The port:
   the port captures ONE presented frame without the UI layer (`DebugViewer::request_capture(cb, true)`, with the
   picker's brightness / contrast / saturation look on it) and composes at that frame's resolution, on the centred 16:9
   part of it.
-- Page art is read from the retail `fedynamic.big` when the photo is taken. The team logo is the port's FE copy of
-  the logo picture (retail uses the Create-A-Character texture of the same logo: HOST substitution). Texts use the
-  front end's bitmap fonts with the fe_fonts row scale, as the menus do. The debug font (word 3) does not exist in the
-  port: futuraheavy stands in (no record uses it on a cover).
+- Page art is read from the retail `fedynamic.big` when the photo is taken. The team logo is the Create-A-Character
+  texture of the logo, as retail's (section 32). Texts use the front end's bitmap fonts with the fe_fonts row scale, as
+  the menus do. The debug font (word 3) does not exist in the port: futuraheavy stands in (no record uses it on a cover).
 - `EndChallengeScreen::set_magazine` hosts the movie; `PauseMenuHost` keeps the picker up until the picture is ready,
   then swaps it for the page (`set_magazine_page`, `take_magazine_capture`, `show_magazine`); the picture is the FE
   image `photo:career`. The held photo scene stays behind the page. The port renders widescreen: pages 4 and 6.

@@ -2575,39 +2575,31 @@ private:
                 fe_images["photo:career"]={*career_photo_slot_,kCareerPhotoWidth,kCareerPhotoHeight};
                 pause_textures.push_back(std::move(photo));}
             // ==== career story ==== the team logos from the GAME: the choices are the children of db.big's
-            // challenge_team_logos/predefined (name `logo_<x>`, asset id text in field C25F26D48CEABD7C) and each picture is
-            // data/fe/cas/logos/logo_object_team_logo_<x>_mat.rx2 of fedynamic.big (as the start-up preview reads them). The
+            // challenge_team_logos/predefined (name `logo_<x>`, asset id text in field C25F26D48CEABD7C), an opposing team's brand logo
+            // the children of .../brands. The picture is the texture of that id in createacharacter.big, 256 x 128 and cut out (TU3 825A5B20:
+            // "content/createacharacter/texture/%s"; by id AddTextureByAssetID 825E1DC8). NOT fedynamic.big's
+            // fe/cas/logos/logo_object_team_*logo_<x>_mat: those are Edit Skater's thumbnails, the logo on a dark tile. The
             // converted private/menu/teamlogos list is only the fallback when the archives are not there.
-            if(const auto* logo_db=park_db?park_db:sound_db.get();logo_db&&o.game_big_dir&&skate3::io::is_regular_file(*o.game_big_dir/"fedynamic.big"))try{
+            if(const auto* logo_db=park_db?park_db:sound_db.get();logo_db&&o.game_big_dir)try{
                 if(const auto* predefined=logo_db->find_collection("challenge_team_logos","predefined")){
-                    const assets::BigArchive frontend(*o.game_big_dir/"fedynamic.big");
+                    const auto* brands=logo_db->find_collection("challenge_team_logos","brands");
+                    const assets::BigArchive characters(assets::find_createacharacter_big(*o.game_big_dir));
+                    std::size_t brand_count=0;
                     for(const auto& collection:logo_db->collections()){
-                        if(collection.class_key!=predefined->class_key||collection.parent!=predefined->key)continue;
+                        const bool brand=brands&&collection.parent==brands->key;
+                        if(collection.class_key!=predefined->class_key||(!brand&&collection.parent!=predefined->key))continue;
                         const auto field=logo_db->resolve_field(collection,0xC25F26D48CEABD7Cull);
                         auto name=logo_db->name(collection.key);
                         if(!field||!field->value||!field->value->is_text()||!name.starts_with("logo_"))continue;
                         char asset[32];std::snprintf(asset,sizeof asset,"0x%016llx",std::stoull(field->value->text(),nullptr,0));
-                        const std::string file="data/fe/cas/logos/logo_object_team_logo_"+name.substr(5)+"_mat.rx2";
-                        const auto* entry=frontend.find(file);if(!entry)continue;
-                        const auto rx2_bytes=frontend.read(*entry);
-                        const auto rx2=assets::parse_rx2(rx2_bytes,file);
-                        auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,file);
-                        if(decoded.empty()||rx2.textures.empty())continue;
-                        fe_images[std::string("teamlogo:")+asset]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
+                        const auto file="data/content/createacharacter/texture/"+std::string(asset)+".rx2";
+                        const auto* entry=characters.find(file);if(!entry)continue;
+                        auto decoded=assets::decode_rx2_ui_textures(characters.read(*entry),file);
+                        if(decoded.empty())continue;
+                        fe_images["teamlogo:"+(brand?"brand_"+name.substr(5):std::string(asset))]={static_cast<std::uint32_t>(pause_textures.size()),decoded.front().width,decoded.front().height};
                         pause_textures.push_back(std::move(decoded.front()));
-                        retail_logos_.push_back({name,asset});}
-                    std::size_t brands=0; // the opposing teams' brand logos (the team result screen)
-                    constexpr std::string_view kBrand="data/fe/cas/logos/logo_object_team_brand_logo_";
-                    for(const auto& entry:frontend.entries()){
-                        if(!entry.path.starts_with(kBrand)||!entry.path.ends_with("_mat.rx2"))continue;
-                        const std::string brand=entry.path.substr(kBrand.size(),entry.path.size()-kBrand.size()-8);
-                        const auto rx2_bytes=frontend.read(entry);
-                        const auto rx2=assets::parse_rx2(rx2_bytes,entry.path);
-                        auto decoded=assets::decode_rx2_ui_textures(rx2_bytes,entry.path);
-                        if(decoded.empty()||rx2.textures.empty())continue;
-                        fe_images["teamlogo:brand_"+brand]={static_cast<std::uint32_t>(pause_textures.size()),rx2.textures.front().width,rx2.textures.front().height};
-                        pause_textures.push_back(std::move(decoded.front()));++brands;}
-                    if(!retail_logos_.empty()){std::cout<<"TEAM_LOGOS "<<retail_logos_.size()<<" logos + "<<brands<<" brand logos from db.big + fedynamic.big\n";if(team_)team_->set_logos(retail_logos_);}}
+                        if(brand)++brand_count;else retail_logos_.push_back({name,asset});}
+                    if(!retail_logos_.empty()){std::cout<<"TEAM_LOGOS "<<retail_logos_.size()<<" logos + "<<brand_count<<" brand logos from db.big + createacharacter.big\n";if(team_)team_->set_logos(retail_logos_);}}
             }catch(const std::exception& e){std::cout<<"TEAM_LOGOS not read from the game ("<<e.what()<<"): the converted list\n";retail_logos_.clear();}
             skate3::io::ifstream logos(retail_logos_.empty()?resolve_demo_asset("private/menu/teamlogos.txt"):std::filesystem::path{});
             const auto logo_dir=resolve_demo_asset("private/menu/teamlogos");

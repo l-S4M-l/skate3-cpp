@@ -19,6 +19,15 @@ int main() { try {
     options.game_big_dir = db_big.parent_path();
     auto host = viewer::host::PauseMenuHost::load(options);
     check(bool(host), "original front-end resources missing");
+
+    // The teams' logos (the career's team result): the game's own pictures, 2 : 1 and cut out; Edit Skater's thumbnails have them on a dark tile.
+    for (const std::string team : {"baker", "blackbox", "cliche", "deluxe", "girl", "hesh", "planb"}) {
+        const auto* logo = host->fe_image_pixels("teamlogo:brand_" + team);
+        check(logo && logo->width == 2 * logo->height, "no 2 : 1 logo for team " + team);
+        std::size_t clear = 0;
+        for (std::size_t i = 3; i < logo->rgba.size(); i += 4) clear += logo->rgba[i] == 0;
+        check(clear * 12 > logo->rgba.size(), "team " + team + "'s logo is not cut out"); // over a third of it is see-through
+    }
     auto* map = host->mission_map_screen(); check(map != nullptr, "challenge map screen missing");
     check(bool(map->location_image), "host gave the map no location image resolver");
 
