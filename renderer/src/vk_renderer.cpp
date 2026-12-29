@@ -546,6 +546,8 @@ struct VulkanRenderer::Impl {
     std::uint64_t retained_texture_bytes=0;
     std::uint64_t retained_texture_limit=1536ull<<20;
     std::vector<Texture> textures; // [0] = 1x1 white
+    std::uint32_t video_screen = 0; // ==== big screens ==== the map texture record_video_screen refills (0: the map has no screen)
+    Extent video_screen_size{};
     std::vector<Texture> cube_textures; // [0] = 1x1 white cube, then VisualMapData::environment_textures
     std::vector<std::pair<std::uint32_t,std::uint32_t>> ui_sizes;
     std::vector<Texture> ui_textures; // [0] = white, then the original frontend RX2 textures
@@ -3382,6 +3384,7 @@ struct VulkanRenderer::Impl {
         map_sets.fill(VK_NULL_HANDLE);
         destroy_streamed_textures(); // callers waited for the device
         map_texture_bytes = 0;
+        video_screen = 0;
         // Map descriptors/pipelines are detached above; the loader draws only its
         // separate UI atlas. Yield while retiring thousands of old allocations.
         auto last=std::chrono::steady_clock::now();
@@ -4025,6 +4028,8 @@ struct VulkanRenderer::Impl {
         stats.opaque_triangles = data.opaque_indices.size() / 3;
         stats.blend_triangles = (data.blend_indices.size()+data.hair_indices.size()) / 3;
         stats.texture_bytes = upload_textures(source,false,false,nullptr,progress);
+        for (std::size_t i = 0; i < source.size(); ++i)
+            if (source[i].name == "__video_screen") { video_screen = static_cast<std::uint32_t>(i + 1); video_screen_size = {source[i].width, source[i].height}; }
         map_texture_bytes = stats.texture_bytes;
         stage("environment cubes");
         stats.texture_bytes += data.environment_textures.empty()?upload_textures({},true):upload_textures(source,true,false,nullptr,progress,data.environment_textures);
@@ -4463,6 +4468,46 @@ struct VulkanRenderer::Impl {
         });
     }
 
+    // A new picture for an RGBA texture: level 0 from `staging`, or blitted out of `from_image` (in TRANSFER_SRC_OPTIMAL), then the levels below it.
+    void record_rgba_update(VkCommandBuffer cb,VkBuffer staging,VkImage image,std::uint32_t width,std::uint32_t height,const VkImageBlit* from=nullptr,VkImage from_image=VK_NULL_HANDLE) {
+        const auto levels=mip_count(width,height);
+        auto barrier=[&](std::uint32_t first,std::uint32_t count,VkImageLayout old,VkImageLayout next,VkPipelineStageFlags2 ss,VkAccessFlags2 sa,VkPipelineStageFlags2 ds,VkAccessFlags2 da){
+            VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};b.srcStageMask=ss;b.srcAccessMask=sa;b.dstStageMask=ds;b.dstAccessMask=da;b.oldLayout=old;b.newLayout=next;
+            b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=image;b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,first,count,0,1};VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};dep.imageMemoryBarrierCount=1;dep.pImageMemoryBarriers=&b;vkCmdPipelineBarrier2(cb,&dep);
+        };
+        const auto t=VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        barrier(0,levels,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,t,VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        if(from)vkCmdBlitImage(cb,from_image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,from,VK_FILTER_LINEAR);
+        else{VkBufferImageCopy copy{};copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={width,height,1};vkCmdCopyBufferToImage(cb,staging,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);}
+        std::int32_t w=static_cast<std::int32_t>(width),h=static_cast<std::int32_t>(height);
+        for(std::uint32_t level=1;level<levels;++level){
+            barrier(level-1,1,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,t,VK_ACCESS_2_TRANSFER_WRITE_BIT,t,VK_ACCESS_2_TRANSFER_READ_BIT);
+            VkImageBlit blit{};blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,level-1,0,1};blit.srcOffsets[1]={w,h,1};w=std::max(1,w/2);h=std::max(1,h/2);blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,level,0,1};blit.dstOffsets[1]={w,h,1};vkCmdBlitImage(cb,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
+        }
+        barrier(levels-1,1,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,t,VK_ACCESS_2_TRANSFER_WRITE_BIT,t,VK_ACCESS_2_TRANSFER_READ_BIT);
+        barrier(0,levels,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,t,VK_ACCESS_2_TRANSFER_READ_BIT,VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }
+
+    // ==== big screens ==== the finished picture, before the lens look and the HUD, for the screens of the next frame (viewer/src/retail_world.cpp).
+    // HOST: its 16:9 middle, which is all the original's own view shows, and smaller levels, so that a far screen does not flicker (the
+    // original's target has one level). Rows flipped, as every map texture's are.
+    void record_video_screen(VkCommandBuffer cb) {
+        if (!video_screen) return;
+        const auto w = static_cast<std::int32_t>(render_size.width), h = static_cast<std::int32_t>(render_size.height);
+        const std::int32_t cw = std::min(w, h * 16 / 9), ch = std::min(h, w * 9 / 16), x = (w - cw) / 2, y = (h - ch) / 2;
+        const auto colour = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, transfer = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        image_barrier(cb, colour_image, VK_IMAGE_ASPECT_COLOR_BIT, colour, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                      transfer, VK_ACCESS_2_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        VkImageBlit blit{};
+        blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.srcOffsets[0] = {x, y + ch, 0};
+        blit.srcOffsets[1] = {x + cw, y, 1};
+        blit.dstOffsets[1] = {static_cast<std::int32_t>(video_screen_size.width), static_cast<std::int32_t>(video_screen_size.height), 1};
+        record_rgba_update(cb, VK_NULL_HANDLE, textures[video_screen].image, video_screen_size.width, video_screen_size.height, &blit, colour_image);
+        image_barrier(cb, colour_image, VK_IMAGE_ASPECT_COLOR_BIT, transfer, VK_ACCESS_2_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      colour, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    }
+
     void update_ui_texture(std::uint32_t slot,const assets::SkateTexture& source) {
         if(slot>=ui_sizes.size()||ui_sizes[slot]!=std::pair{source.width,source.height}||
            source.rgba.size()!=std::size_t(source.width)*source.height*4)
@@ -4472,23 +4517,7 @@ struct VulkanRenderer::Impl {
         Buffer staging=make_buffer(bytes,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         void* mapped=nullptr;check(vkMapMemory(device,staging.memory,0,bytes,0,&mapped),"vkMapMemory(movie)");
         std::memcpy(mapped,source.rgba.data(),source.rgba.size());vkUnmapMemory(device,staging.memory);
-        const auto image=ui_textures[slot+1].image;const auto levels=mip_count(source.width,source.height);
-        one_time_submit([&](VkCommandBuffer cb){
-            auto barrier=[&](std::uint32_t first,std::uint32_t count,VkImageLayout old,VkImageLayout next,VkPipelineStageFlags2 ss,VkAccessFlags2 sa,VkPipelineStageFlags2 ds,VkAccessFlags2 da){
-                VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};b.srcStageMask=ss;b.srcAccessMask=sa;b.dstStageMask=ds;b.dstAccessMask=da;b.oldLayout=old;b.newLayout=next;
-                b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=image;b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,first,count,0,1};VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};dep.imageMemoryBarrierCount=1;dep.pImageMemoryBarriers=&b;vkCmdPipelineBarrier2(cb,&dep);
-            };
-            const auto t=VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-            barrier(0,levels,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,t,VK_ACCESS_2_TRANSFER_WRITE_BIT);
-            VkBufferImageCopy copy{};copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={source.width,source.height,1};vkCmdCopyBufferToImage(cb,staging.buffer,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
-            std::int32_t w=static_cast<std::int32_t>(source.width),h=static_cast<std::int32_t>(source.height);
-            for(std::uint32_t level=1;level<levels;++level){
-                barrier(level-1,1,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,t,VK_ACCESS_2_TRANSFER_WRITE_BIT,t,VK_ACCESS_2_TRANSFER_READ_BIT);
-                VkImageBlit blit{};blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,level-1,0,1};blit.srcOffsets[1]={w,h,1};w=std::max(1,w/2);h=std::max(1,h/2);blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,level,0,1};blit.dstOffsets[1]={w,h,1};vkCmdBlitImage(cb,image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
-            }
-            barrier(levels-1,1,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,t,VK_ACCESS_2_TRANSFER_WRITE_BIT,t,VK_ACCESS_2_TRANSFER_READ_BIT);
-            barrier(0,levels,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,t,VK_ACCESS_2_TRANSFER_READ_BIT,VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        });destroy(staging);
+        one_time_submit([&](VkCommandBuffer cb){record_rgba_update(cb,staging.buffer,ui_textures[slot+1].image,source.width,source.height);});destroy(staging);
         ui_textures[slot+1].ui_identity=0; // ==== loading frames ==== its texels changed in place: never kept by the next table upload
     }
 
@@ -5934,6 +5963,7 @@ struct VulkanRenderer::Impl {
             record_bloom(cb, p, false);
             record_park_postfx(cb, p, edge_pass);
         } else if((p.bloom.enabled||p.bloom.native_output)&&p.map_view==MapView::lit)record_bloom(cb,p);
+        if (!offscreen) record_video_screen(cb);
         if (p.lens.enabled && fisheye_pipeline && fisheye_scene_written && !vignette_textures.empty()) {
             // TU3's fisheye final pass (PostFX sub_827EE180, postfx_basictex_fisheyePS): the scene is copied and drawn back warped
             // with the lens vignette, after the post effects and before the FE blur / UI (research/PARTY_PLAY.md section 13).
