@@ -933,7 +933,7 @@ finish in the sweep. The others are not part of the career: Party Play / online 
 | `vert_indu_02` | vert | DIST_Industrial | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_indu_03` | vert | DIST_Industrial | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_mmcp_01` | vert | DIST_MaloofMoneyCup | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
-| `vert_skp5_01` | vert | DIST_MegaPark | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
+| `vert_skp5_01` | vert | DIST_MegaPark | contest_shared | retail graph runs start to finish (objectives forced); signed up for in University, held in the Mega Park (CAREER_STORY.md 60) | story |
 | `vert_univ_01` | vert | DIST_University | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_univ_02` | vert | DIST_University | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | story |
 | `vert_univ_03` | vert | DIST_University | contest_shared | retail graph runs start to finish (objectives forced); no walk-up sign-up in the host (started directly) | never activated by the progression |

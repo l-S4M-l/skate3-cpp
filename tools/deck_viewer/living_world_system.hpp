@@ -621,7 +621,7 @@ public:
         s.deck_position = s.board = a->track.position();
         s.deck_x = nf::mul(axis(at.board, 0), turned); s.deck_y = axis(at.board, 1); s.deck_z = nf::mul(axis(at.board, 2), turned);
         s.up = s.ground_normal = axis(at.skater, 1);
-        s.velocity = nf::mul(line.nodes[a->node].velocity, 60.f * a->track.clock());
+        s.velocity = nf::mul(at.velocity, a->track.clock());
         s.graph_branches = s.wipeout_branch = true;
         s.mirrored_stance = a->graph->mirrored(); s.riding_fakie = a->graph->riding_fakie();
         s.steering = {a->turn, a->turn, a->turn, 0.f};
@@ -644,11 +644,11 @@ public:
             s.trajectory_valid = true; s.offboard_air = s.off_board;
             s.launch_position = from.position; s.launch_normal = s.ground_normal = axis(from.skater, 1);
             s.landing_position = to.position; s.landing_normal = axis(to.skater, 1);
-            s.apex_position = line.nodes[jump->top].position;
+            s.apex_position = sample_path(line, jump->top).position;
             s.trajectory_heading = nf::length(way) > 0.01f ? nf::unit(way) : s.deck_z;
             s.trajectory_time = (a->seconds - begun) / clock;
             s.trajectory_duration = s.predicted_air_time = (line.time[jump->to] - begun) / clock;
-            s.apex_time = (line.time[jump->top] - begun) / clock;
+            s.apex_time = (jump->top - begun) / clock;
         }
         s.in_ground_physics = !s.wiping_out && !s.off_board && !s.grinding && !s.trajectory_valid;
         return s;

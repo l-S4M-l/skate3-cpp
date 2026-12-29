@@ -204,7 +204,7 @@ int main(int argc, char** argv) {
         const auto lines = on(paths);
         Rider rider;
         rider.place(spot({}));
-        ride(rider, lines, 3.6f);
+        ride(rider, lines, 3.f);
         const auto out = ride(rider, lines, 3.f, true);
         const V3 at = rider.position();
         check(rider.speed() == 0.f && at[2] > 18.f && at[2] < 28.f && std::abs(at[0]) < 1e-3f && out.longest_step < 1.35f, "straight on until it stands");
@@ -253,6 +253,21 @@ int main(int argc, char** argv) {
         ride(rider, lines, 1.6f);
         check(!rider.down() && rider.on() && rider.position()[2] > -0.5f && rider.position()[2] < 1.f, "and gets up where it would have joined it");
     }
+    { // on to a line whose recorder started from a stand, with one point after a second and a half
+        AiPaths paths;
+        paths.paths = {straight({}, ahead, 6.f, 2.f), straight({0.f, 0.f, 16.5f}, ahead, 6.f, 5.f)};
+        auto& start = paths.paths[1];
+        start.nodes[0].position[2] = 12.f;
+        start.nodes[0].velocity = {};
+        for (std::size_t k = 1; k < start.nodes.size(); ++k) start.time[k] += 1.4f;
+        const auto lines = on(paths);
+        Rider rider;
+        rider.place(spot({}));
+        ride(rider, lines, 2.f);
+        const auto out = ride(rider, lines, 2.f);
+        check(rider.on() && rider.on()->line == 1 && rider.on()->node > 1, "it rides on there");
+        check(out.longest_step < 1.1f && out.slowest > 3.f, "at its own speed, neither thrown nor held back");
+    }
     { // its recorder fell and lay there until they were put back 8 m to the side: it rides on upright, and over to that place
         AiPaths paths;
         paths.paths = {straight({}, ahead, 6.f, 10.f)};
@@ -296,11 +311,27 @@ int main(int argc, char** argv) {
         ride(rider, both, 9.f);
         check(rider.on() && rider.on()->line == 1 && rider.position()[0] < 1.f, "on to the next line where the recorder never got going again");
     }
+    { // between two points it is on the curve the recording means: a flight of one second is stored as its two ends
+        AiPath flight = straight({}, ahead, 6.f, 0.1f);
+        flight.nodes[1].position = {0.f, 0.f, 6.f};
+        flight.time[1] = 1.f;
+        flight.nodes[0].velocity[1] = 4.9f / 60.f;
+        flight.nodes[1].velocity[1] = -4.9f / 60.f;
+        flight.nodes[1].board = {0.f, 1.f, 0.f, 0.f}; // turned round
+        const auto top = living_world::sample_path(flight, 0.5f), falls = living_world::sample_path(flight, 0.75f);
+        const auto z = living_world::pose_matrix(living_world::sample_path(flight, 1.f / 6.f).board, {});
+        check(length(sub(top.position, {0.f, 1.225f, 3.f})) < 1e-4f && length(sub(falls.position, {0.f, 0.91875f, 4.5f})) < 1e-4f, "a flight goes through its top");
+        check(length(sub(top.velocity, {0.f, 0.f, 6.f})) < 1e-3f && length(sub(falls.velocity, {0.f, -2.45f, 6.f})) < 1e-3f, "at the speed it has there");
+        check(std::abs(z[8] - 0.5f) < 1e-3f, "and the board turns evenly");
+        flight.nodes[1].flags = kAir;
+        const auto jump = jump_at(flight, 1);
+        check(jump && jump->from == 0 && std::abs(jump->top - 0.5f) < 0.01f, "its highest point lies between them");
+    }
     { // the jump it is in
         auto line = straight({}, ahead, 6.f, 3.f);
         for (std::size_t k = 10; k < 16; ++k) { line.nodes[k].flags = kAir; line.nodes[k].position[1] = k < 13 ? 0.2f * static_cast<float>(k - 9) : 0.15f * static_cast<float>(16 - k); }
         const auto jump = jump_at(line, 14);
-        check(jump && jump->from == 9 && jump->top == 12 && jump->to == 16, "from the last node on the ground to the first one back on it, over the highest");
+        check(jump && jump->from == 9 && std::abs(jump->top - line.time[12]) < 0.02f && jump->to == 16, "from the last node on the ground to the first one back on it, over the highest");
         check(!jump_at(line, 9) && !jump_at(line, 16), "none on the ground");
     }
     { // where it may get back on: three nodes in a row, clear of the take-off, the air and the trick

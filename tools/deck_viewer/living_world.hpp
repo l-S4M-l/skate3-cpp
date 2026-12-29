@@ -721,8 +721,14 @@ inline std::size_t node_at(const AiPath& path, float seconds) {
     while (i + 1 < path.nodes.size() && path.time[i + 1] <= seconds) ++i;
     return i;
 }
-// Path playback: position and the board / skater orientation between the two nodes around `seconds`.
-struct AiPathSample { std::array<float, 3> position{}; std::array<float, 4> board{0, 0, 0, 1}, skater{0, 0, 0, 1}; std::uint8_t flags = 0; };
+// Path playback between the two nodes around `seconds`, RECOVERED (TU3 Node::SetInterpolated 82454DB0): on the cubic curve through both places
+// along both velocities (GetCurveMatrix 82454020; a flight is stored as little more than its two ends), at that curve's speed (82454210), turned
+// along the shortest arc (824548A0). HOST: the flags of the node before (TU3: of the nearer one).
+struct AiPathSample {
+    std::array<float, 3> position{}, velocity{}; // m, m/s
+    std::array<float, 4> board{0, 0, 0, 1}, skater{0, 0, 0, 1};
+    std::uint8_t flags = 0;
+};
 inline AiPathSample sample_path(const AiPath& path, float seconds) {
     AiPathSample s;
     if (path.nodes.empty()) return s;
@@ -730,19 +736,25 @@ inline AiPathSample sample_path(const AiPath& path, float seconds) {
     const auto& a = path.nodes[i];
     const auto& b = path.nodes[std::min(i + 1, path.nodes.size() - 1)];
     const float span = i + 1 < path.nodes.size() ? path.time[i + 1] - path.time[i] : 0.f;
-    const float w = span > 0.f ? std::clamp((seconds - path.time[i]) / span, 0.f, 1.f) : 0.f;
-    for (unsigned k = 0; k < 3; ++k) s.position[k] = a.position[k] + (b.position[k] - a.position[k]) * w;
-    const auto nlerp = [w](const std::array<float, 4>& p, const std::array<float, 4>& q) {
-        const float sign = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0.f ? -1.f : 1.f;
+    const float w = span > 0.f ? std::clamp((seconds - path.time[i]) / span, 0.f, 1.f) : 0.f, w2 = w * w, w3 = w2 * w;
+    for (unsigned k = 0; k < 3; ++k) {
+        const float way = b.position[k] - a.position[k], from = a.velocity[k] * 60.f * span, to = b.velocity[k] * 60.f * span;
+        s.position[k] = a.position[k] + way * (3.f * w2 - 2.f * w3) + from * (w3 - 2.f * w2 + w) + to * (w3 - w2);
+        s.velocity[k] = span > 0.f ? (way * 6.f * (w - w2) + from * (3.f * w2 - 4.f * w + 1.f) + to * (3.f * w2 - 2.f * w)) / span : a.velocity[k] * 60.f;
+    }
+    const auto turned = [w](const std::array<float, 4>& p, const std::array<float, 4>& q) {
+        const float dot = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3], cosine = (std::min)(std::abs(dot), 1.f), angle = std::acos(cosine);
+        const bool near_enough = cosine > 0.9961947f; // (5 degrees: evenly along the chord)
+        const float from = near_enough ? 1.f - w : std::sin((1.f - w) * angle), to = std::copysign(near_enough ? w : std::sin(w * angle), dot);
         std::array<float, 4> r{};
         float len = 0.f;
-        for (unsigned k = 0; k < 4; ++k) { r[k] = p[k] + (sign * q[k] - p[k]) * w; len += r[k] * r[k]; }
+        for (unsigned k = 0; k < 4; ++k) { r[k] = p[k] * from + q[k] * to; len += r[k] * r[k]; }
         len = len > 0.f ? 1.f / std::sqrt(len) : 0.f;
         for (auto& v : r) v *= len;
         return r;
     };
-    s.board = nlerp(a.board, b.board);
-    s.skater = nlerp(a.skater, b.skater);
+    s.board = turned(a.board, b.board);
+    s.skater = turned(a.skater, b.skater);
     s.flags = a.flags;
     return s;
 }

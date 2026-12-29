@@ -1423,6 +1423,7 @@ The port now runs TU3's two layers:
 - `SKATE3_LW_DIAG=zombie=1` switches the mode on in a hidden run (the code cannot be typed there).
 
 ### AI skaters (`living_world_system.hpp`)
+- **Between two recorded points (2026-12-29)** a skater is on TU3's curve through both (`sample_path`; CAREER_STORY.md 55), no longer on the straight piece.
 - **Falls in the recordings (2026-12-29):** 18 of these lines (University 7, DownTown 6, Industrial 5) hold a fall of their recorder; `challenge_rider::stand_up` stands them up at loading
   (CAREER_STORY.md 55). At the eight places where a recorder was put back metres away an ambient skater still jumps.
 - **Rooted in the line's recorded skater frame, on the ground too.** University lines (508 recordings, 47,469 nodes): the

@@ -47,17 +47,18 @@ using HeightUnder = std::function<std::optional<float>(float x, float y, float z
 // A node of a recorded line.
 struct Place { std::size_t line = 0, node = 0; };
 
-// The jump a line is in at `node`: the nodes it takes off and lands at, and its highest one. nullopt: it is on the ground there.
-struct Jump { std::size_t from = 0, top = 0, to = 0; };
+// The jump a line is in at `node`: the nodes it takes off and lands at, and the second its highest point comes at. nullopt: it is on the ground there.
+struct Jump { std::size_t from = 0, to = 0; float top = 0.f; };
 inline std::optional<Jump> jump_at(const AiPath& line, std::size_t node) {
     const auto& n = line.nodes;
     if (!(n[node].flags & kAir)) return std::nullopt;
-    Jump out{node, 0, node};
+    Jump out{node, node};
     while (out.from > 0 && (n[out.from].flags & kAir)) --out.from;
     while (out.to + 1 < n.size() && (n[out.to].flags & kAir)) ++out.to;
-    out.top = out.from;
-    for (std::size_t k = out.from; k <= out.to; ++k)
-        if (n[k].position[1] > n[out.top].position[1]) out.top = k;
+    out.top = line.time[out.from];
+    float highest = n[out.from].position[1];
+    for (float t = out.top; t < line.time[out.to]; t += 1.f / 60.f)
+        if (const float y = living_world::sample_path(line, t).position[1]; y > highest) { highest = y; out.top = t; }
     return out;
 }
 
@@ -304,15 +305,14 @@ inline AiPath way_over(const V3& from, const V3& forward, float speed, std::vect
     AiPath out;
     for (std::size_t k = 0; k < count; ++k) {
         const bool runs = on_foot && k > 0 && k + 1 < count && fast[k] < 8.f; // (it brakes on its board first)
-        V3 z = sub(at[(std::min)(k + 1, count - 1)], at[k ? k - 1 : 0]);
-        if (runs) z[1] = 0.f; // (upright)
-        z = unit(z);
+        const V3 ahead = unit(sub(at[(std::min)(k + 1, count - 1)], at[k ? k - 1 : 0]));
+        const V3 z = runs ? unit(V3{ahead[0], 0.f, ahead[2]}) : ahead; // (upright)
         const float seconds = k ? 2.f * run[k] / (fast[k - 1] + fast[k]) : 0.f;
         AiPathNode node;
         node.flags = runs ? kOffBoard : 0;
         node.position = at[k];
         if (runs) node.position[1] -= 0.09f; // off the board
-        node.velocity = mul(z, fast[k] / 60.f);
+        node.velocity = mul(ahead, fast[k] / 60.f);
         node.board = node.skater = facing(z);
         node.frames = static_cast<std::uint16_t>(std::lround(seconds * 60.f));
         out.nodes.push_back(node);
@@ -356,21 +356,23 @@ public:
         for (float t = seconds_;;) { // where it is every fifteenth of a second: along the line, 10 m/s2 slower where that does not go down a ramp
             at.push_back(add(living_world::sample_path(*line_, t).position, off));
             const auto k = living_world::node_at(*line_, t);
-            const float recorded = recorded_speed(k);
-            if (fast.back() <= 0.f || recorded <= 0.f || (n[k + 1].flags & (kAir | kPutBack))) break;
-            t += fast.back() / recorded / 15.f;
+            if (fast.back() <= 0.f || t >= line_->seconds() || (n[k + 1].flags & (kAir | kPutBack))) break;
+            for (float metres = fast.back() / 15.f; metres > 1e-3f && t < line_->seconds();) {
+                const float recorded = recorded_speed(t), step = (std::min)(1.f / 60.f, metres / (std::max)(recorded, 0.1f));
+                t += step;
+                metres -= step * recorded;
+            }
             fast.push_back(heading(n[k])[1] < -0.35f ? fast.back() : (std::max)(0.f, fast.back() - 10.f / 15.f));
         }
         AiPath out;
         V3 z{0.f, 0.f, 1.f};
         for (std::size_t k = 0; k < at.size(); ++k) {
-            V3 way = at.size() > 1 ? sub(at[(std::min)(k + 1, at.size() - 1)], at[k ? k - 1 : 0]) : heading(n[node_]);
-            way[1] = 0.f;
-            if (length(way) > 1e-3f) z = unit(way);
+            const V3 way = at.size() > 1 ? sub(at[(std::min)(k + 1, at.size() - 1)], at[k ? k - 1 : 0]) : heading(n[node_]), level{way[0], 0.f, way[2]};
+            if (length(level) > 1e-3f) z = unit(level);
             AiPathNode node;
             node.flags = kOffBoard;
             node.position = sub(at[k], {0.f, 0.09f, 0.f});
-            node.velocity = mul(z, fast[k] / 60.f);
+            node.velocity = length(way) > 1e-3f ? mul(unit(way), fast[k] / 60.f) : V3{};
             node.board = node.skater = facing(z);
             node.frames = k ? 4 : 0;
             out.nodes.push_back(node);
@@ -417,15 +419,15 @@ public:
                 passed(node_);
                 continue;
             }
-            const float recorded = recorded_speed(node_);
+            const float recorded = recorded_speed(seconds_);
             speed_ = pace_ ? *pace_ : recorded * rate_;
             clock_ = !pace_ ? rate_ : *pace_ < recorded * 20.f ? *pace_ / recorded : *pace_ > 0.f ? 20.f : 0.f;
             if (clock_ <= 0.f) break;
-            const float to_node = (line_->time[node_ + 1] - seconds_) / clock_, step = (std::min)(left, to_node);
+            const float to_node = (line_->time[node_ + 1] - seconds_) / clock_, step = (std::min)({left, to_node, pace_ ? 1.f / (60.f * clock_) : left}); // (its own speed: the recording's changes on the way)
             left -= step;
             metres += step * speed_;
             fade_ = (std::max)(0.f, fade_ - step * speed_);
-            if (to_node > step) { seconds_ += step * clock_; break; }
+            if (to_node > step) { seconds_ += step * clock_; continue; }
             seconds_ = line_->time[++node_];
             const auto& node = line_->nodes[node_];
             if (node.event == 1) trick_ = node.trick_class;
@@ -457,11 +459,7 @@ private:
     float down_ = 0.f;              // seconds until it is back on its board
     std::optional<Place> back_;     // ... and where (nullopt: spot_)
 
-    float recorded_speed(std::size_t node) const { // on the segment after `node`
-        const auto& n = line_->nodes;
-        const float span = node + 1 < n.size() ? line_->time[node + 1] - line_->time[node] : 0.f;
-        return span > 0.f ? length(sub(n[node + 1].position, n[node].position)) / span : 0.f;
-    }
+    float recorded_speed(float seconds) const { return seconds < line_->seconds() ? length(living_world::sample_path(*line_, seconds).velocity) : 0.f; }
     void get_up(const Lines& lines) {
         down_ = 0.f;
         if (!back_ || !lines.recorded) return place(living_world::Mat4(spot_));
@@ -598,10 +596,10 @@ private:
             return;
         }
         if (!pace_) return;
-        const float wanted = recorded_speed(node_) * rate_;
+        const float wanted = recorded_speed(seconds_) * rate_;
         const float soon = 60.f * length(n[living_world::node_at(*line_, seconds_ + 0.5f)].velocity) * rate_;
         float push = 4.f, brake = *pace_ * 0.3f > soon ? 6.f : 1.f; // (GenerateBrakeIntents 8246B810: only when much too fast)
-        float metres = (line_->time[node_] - seconds_) * recorded_speed(node_);
+        float metres = -length(sub(living_world::sample_path(*line_, seconds_).position, n[node_].position));
         for (std::size_t k = node_; k + 1 < n.size() && line_->time[k] - seconds_ < 4.f; ++k) { // the recording's speed by its next jump
             metres += length(sub(n[k + 1].position, n[k].position));
             if (!(n[k + 1].flags & kAir)) continue;

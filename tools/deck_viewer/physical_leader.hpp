@@ -338,12 +338,9 @@ private:
         float s = t + ahead;
         while (s > route_[k]->seconds() && k + 1 < route_.size()) { s -= route_[k]->seconds(); ++k; }
         const auto& path = *route_[k];
-        s = std::clamp(s, 0.f, path.seconds());
-        if (velocity) {
-            const auto& n = path.nodes[lw::node_at(path, s)];
-            *velocity = {n.velocity[0] * 60.f, n.velocity[1] * 60.f, n.velocity[2] * 60.f};
-        }
-        return lw::sample_path(path, s);
+        const auto out = lw::sample_path(path, std::clamp(s, 0.f, path.seconds()));
+        if (velocity) *velocity = out.velocity;
+        return out;
     }
     // The spatial projection of `p` onto the line near `t` (the approximated node, path.rs approximated_node_index): the nearest point of
     // the segments around t's node, as recorded seconds; `distance` the metres from it.
@@ -364,7 +361,7 @@ private:
             const float d = length(sub(p, q));
             if (d < best) { best = d; best_t = path.time[j] + r * (path.time[j + 1] - path.time[j]); }
         }
-        distance = best;
+        distance = length(sub(p, lw::sample_path(path, best_t).position));
         return best_t;
     }
     std::string name_of(int trick) const { const auto i = names_.find(trick); return i == names_.end() ? std::string() : i->second; }

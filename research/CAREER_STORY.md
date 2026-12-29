@@ -2214,6 +2214,14 @@ board is on its wheels, both facing as before; at such a place the rider goes ov
 class 6) are upside down by right and stay. Left as recorded: the half metre by which a node drops where the recorder steps off the board in the air (the walker's root is lower than the
 board), and vert_dwtn_02's line 2, whose put-back place cannot be reached by riding: the rider is put there.
 
+**Between two recorded points (2026-12-29).** The recordings are thinned out: a whole flight can be stored as little more than its two ends. `AIPath::Node::SetInterpolated` 82454DB0
+goes from node to node on a cubic curve, through both places along both recorded velocities (`GetCurveMatrix` 82454020), at that curve's own speed (`GetInterpolatedDirection` 82454210),
+the board and the skater turned along the shortest arc (824548A0, 82454B28). The port went straight from point to point, each time at one speed. Of the 129,703 pieces of the
+493 challenges 8,991 were off by more than 10 cm, big airs by up to 1.6 m: race_indu_03's line 23, or vert_dwtn_03's line 1, which flew flat at the height of the lip for 68 frames.
+`sample_path` is now on the curve (opponents, the follow leader's targets, ambient skaters). Checked against the districts' own collision, in the middle of 24,735 pieces on the ground of 12
+frames or more: 6 / 5 / 5 mm off the surface on average (University / DownTown / Industrial), straight 22 / 12 / 16; where one of the two is off by over 10 cm the curve is the nearer one 1,113
+times and the farther one 42 times. HOST: the flags are those of the node before (TU3: of the nearer one), because a rider's jumps and tricks begin and end at nodes.
+
 ## 56. A new career's first start (2026-12-23, story audit)
 
 Until this a new profile was simply dropped at University's start behind Press Start. The original has a beginning there. RECOVERED: the new-career state's message
