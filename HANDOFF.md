@@ -6,7 +6,8 @@ THE TEAMS' LOGOS STOOD ON BLACK BOXES (2026-12-29, branch `team-logo-alpha` on t
 - Checked: Release build of all targets without warnings, ctest 254 of 254 (-E world_query_candidate; `challenge_map_panel` has the new check, which fails on
   the old code). The logo picker, the team's tab and the seven career results drawn before and after by the real renderer (validation on, no message),
   three magazine covers by skate3_magazine_check's code. All 32 logo places on the game's own covers are 2 : 1, as these pictures are.
-- NOT checked: the career played in the running game (the user was playing).
+- Seen in the running game (2026-12-29, hidden, throwaway saves): the career's street_univ_02 skated to its round results, the picked team logo and
+  Girl's both cut out. For a hidden run of a career challenge: --mission-inspect ID with --career-activate ID, else a new career opens its first tour.
 - For the next worktree: leave out -DSKATE3_RESEARCH_GESTURE_TESTS (main's build-vulkan-debug is gone, the build makes its own exe): with it eight tests fail.
 
 DOWNTOWN'S NEON SIGNS STOOD ON BLACK BOXES (2026-12-26, branch `neon-signs` on top of main d76c9521, from the Community Edition's of the same name;
