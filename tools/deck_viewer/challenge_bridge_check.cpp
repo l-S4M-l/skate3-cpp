@@ -9,6 +9,9 @@
 //        [--choice FRAME:continue|retry|quit] ...  answer the end dialog
 //        [--sequence FRAME:SCORE] ...         the player lands a sequence worth SCORE (1-Up, Own the Lot accumulation)
 //        [--sequence-every N:SCORE]           such a sequence every N frames while the player is free to skate
+//        [--retry FRAME] ...                  Restart Challenge as main.cpp does it: the mission host accepts the same challenge again
+//        [--expect-held STATE]                after every --restart / --retry the AI skaters the attempt had started wait until the graph is
+//                                             in STATE again (race_shared: run_heat), and then every one of them has started; else exit 1
 //        [--contest SCORE]                    plays a contest: the player stands in a spot of the round and lands a sequence worth SCORE
 //                                             every 6 s (0: he bails each one), as the game's scoring feed reports it; dialogs: Continue;
 //                                             the first --goto takes him out of the spot for good
@@ -119,6 +122,8 @@ int main(int argc, char** argv) try {
     std::map<int, float> distance_changes;
     std::multimap<int, std::pair<int, std::string>> rider_moves;
     bool list_volumes = false;
+    std::set<int> retries;
+    std::string held_until; // --expect-held
     std::set<int> arrivals, wipeouts, quits, restarts;
     std::string expect;
     std::optional<float> contest_score;
@@ -139,6 +144,8 @@ int main(int argc, char** argv) try {
         else if (arg == "--wipeout") wipeouts.insert(std::atoi(next().c_str()));
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
+        else if (arg == "--retry") retries.insert(std::atoi(next().c_str()));
+        else if (arg == "--expect-held") held_until = next();
         else if (arg == "--expect") expect = next();
         else if (arg == "--contest") contest_score = static_cast<float>(std::atof(next().c_str()));
         else if (arg == "--goofy") goofy = true;
@@ -385,6 +392,8 @@ int main(int argc, char** argv) try {
     std::optional<int> finished;
     std::size_t dialogs = 0, centrals = 0;
     int contest_frames = 0, contest_answer = -1;
+    std::set<int> held;  // --expect-held: the AI skaters that wait for their next AI.StartPath
+    std::size_t attempts_held = 0, held_failures = 0;
     if (list_volumes)
         for (const auto& volume : mission->volumes)
             std::cout << "CHALLENGE_BRIDGE volume 0x" << std::hex << volume.id << std::dec << ' ' << volume.name << (volume.supported ? "" : " (not a box: " + volume.unsupported_reason + ")") << " centre " << volume.center[0] << ',' << volume.center[1] << ',' << volume.center[2] << std::endl;
@@ -423,7 +432,11 @@ int main(int argc, char** argv) try {
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] rider " << it->second.first << " moved into " << volume->name << std::endl;
             }
         if (quits.contains(frame)) bridge.quit();
+        if (!held_until.empty() && (restarts.contains(frame) || retries.contains(frame)))
+            for (int skater = 1; skater < 7; ++skater)
+                if (bridge.path_started(skater)) held.insert(skater);
         if (restarts.contains(frame)) bridge.restart();
+        if (retries.contains(frame)) host.restart(id);
         const auto scored = points.equal_range(frame);
         for (auto it = scored.first; it != scored.second; ++it)
             if (auto* objectives = host.objective_runtime()) {
@@ -503,6 +516,18 @@ int main(int argc, char** argv) try {
                 std::cout << "CHALLENGE_BRIDGE [" << frame << "] AI skater " << skater << ": " << (ai[skater].empty() ? "(a team mate of the player's)" : ai[skater]) << " \""
                           << bridge.hud_name(skater) << "\"\n";
             }
+        if (!held.empty()) {
+            const bool off = bridge.state() == held_until; // the graph has given the start
+            bool wrong = false;
+            for (const int skater : held)
+                if (bridge.path_started(skater) != off) {
+                    wrong = true;
+                    std::cout << "CHALLENGE_BRIDGE [" << frame << "] FAILED: AI skater " << skater << (off ? " never starts in " : " rides before the start, in ") << bridge.state() << '\n';
+                }
+            if (wrong) ++held_failures;
+            else if (off) ++attempts_held;
+            if (wrong || off) held.clear();
+        }
         while (const auto central = bridge.take_central()) {
             ++centrals;
             std::cout << "CHALLENGE_BRIDGE [" << frame << "] central message " << central->key << " colour " << central->colour << " audio " << central->audio << (central->modified ? " (modified)" : "") << '\n';
@@ -530,6 +555,10 @@ int main(int argc, char** argv) try {
             std::cout << "CHALLENGE_BRIDGE FAILED: AI skater " << skater << " is " << who << ", expected one of " << names << ", each once\n";
             return 1;
         }
+    }
+    if (!held_until.empty() && (held_failures || !held.empty() || attempts_held != restarts.size() + retries.size())) {
+        std::cout << "CHALLENGE_BRIDGE FAILED: the AI skaters waited for the start in " << attempts_held << " of " << restarts.size() + retries.size() << " new attempts\n";
+        return 1;
     }
     if (!expect.empty() && expect != outcome) {
         std::cout << "CHALLENGE_BRIDGE FAILED: expected " << expect << '\n';

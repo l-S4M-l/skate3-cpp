@@ -1761,6 +1761,7 @@ private:
         contest_riding_.clear();
         contest_round_ = 0;
         contest_state_.clear();
+        started_.clear(); // the graph starts every path again (AI.StartPath); until then the riders wait where they are put
     }
 
     // An accept the bridge did not cause: a new challenge starts its graph; the same challenge again (the host's own restart)

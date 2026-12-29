@@ -55,6 +55,8 @@ struct Objective { std::string id, name, label_hint, source, source_record; bool
 struct Mission {
     std::string id, title, description, family, district;
     std::optional<float> follow_max_distance_meters;
+    // The host's follow leader (deck viewer MISSION_LEADER) rides only here; every other challenge's AI skaters are placed by its state graph.
+    bool has_follow_leader() const { return follow_max_distance_meters.has_value(); }
     // challenge_local_data fields retained from the user's retail db.big export.
     // Values are optional because different challenge families do not author every FTL field.
     std::optional<float> countdown_delay_seconds, team_introduction_delay_seconds;

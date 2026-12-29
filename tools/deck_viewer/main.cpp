@@ -9863,8 +9863,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 }
                 if(lw_system){ // ==== missions ==== the follow-the-leader leader (challenge_ai_lines.hpp)
                     const auto* active=mission_host->active_mission();
-                    if(mission_host->accepts()!=leader_accepts){leader_accepts=mission_host->accepts();leader_lines.reset();leader_start_countdown=0.f;
-                        if(active&&options.game_big_dir)try{leader_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception& e){std::cout<<"MISSION_LEADER lines unavailable: "<<e.what()<<'\n';}
+                    if(mission_host->accepts()!=leader_accepts){leader_accepts=mission_host->accepts();
+                        const bool leads=active&&active->has_follow_leader(); // (a race's or film's AI skaters are the CHALLENGE_RIDERs below)
+                        if(leader_lines&&!leads){lw_system->stop_leader();leader_trail.clear();}
+                        leader_lines.reset();leader_start_countdown=0.f;
+                        if(leads&&options.game_big_dir)try{leader_lines=lw::load_challenge_lines(*options.game_big_dir,active->id);}catch(const std::exception& e){std::cout<<"MISSION_LEADER lines unavailable: "<<e.what()<<'\n';}
                         if(leader_lines&&!leader_lines->route.empty()){
                             // ==== missions ==== the line tricks' scorable class / name from the user's TU3 image (default.xex + TU3)
                             if(leader_scorables.empty()&&session.retail_executable)leader_scorables=lw::load_scorables(*session.retail_executable);
@@ -9902,7 +9905,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                                 leader_start_countdown=*active->countdown_delay_seconds;lw_system->pin_leader();
                                 std::cout<<"MISSION_LEADER pinned during retail CountdownDelay "<<leader_start_countdown<<" s at simulation tick "<<lab.ticks()<<"; route playback waits for countdown expiry (INFERRED host timing)"<<'\n';}
                             std::cout<<"MISSION_LEADER "<<active->id<<' '<<(started?"spawned":"not spawned (no leader slot / skater bank)")<<" on "<<leader_lines->entry<<": "<<leader_lines->lines.paths.size()<<" paths, route serials "<<serials<<", "<<seconds<<" s"<<(leader_lines->route.size()<leader_lines->lines.paths.size()?" (PROVISIONAL: the chain covers "+std::to_string(leader_lines->route.size())+" of the paths; branches / several leaders not ported)":"")<<'\n';
-                        }else if(active){leader_lines.reset();std::cout<<"MISSION_LEADER "<<active->id<<": no challenge AI lines"<<'\n';}
+                        }else if(leads){leader_lines.reset();std::cout<<"MISSION_LEADER "<<active->id<<": no challenge AI lines"<<'\n';}
                     }
                     if(leader_start_countdown>0.f){leader_start_countdown=std::max(0.f,leader_start_countdown-1.f/60.f);if(leader_start_countdown==0.f){lw_system->unpin_leader();std::cout<<"MISSION_LEADER countdown expired at simulation tick "<<lab.ticks()<<"; route playback started"<<'\n';}}
                     if(!active&&leader_lines){lw_system->stop_leader();leader_lines.reset();leader_trail.clear();leader_start_countdown=0.f;std::cout<<"MISSION_LEADER removed"<<'\n';}

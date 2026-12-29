@@ -1446,9 +1446,14 @@ std::optional<missions::Mission> Builder::build(const MissionRow& info) {
             }
         if (variants.size() == 1) {
             const auto& l = *variants.front();
-            // FTL: slot 0 is the player and the locator itself (slot 1) the leader. Photo / film: slot 0 is the camera AI behind
-            // the skater; the player stands on the locator with slot 0's heading (INFERRED, prepare_district.py:156).
-            if (!l.slots.empty() && follow_distance > 0) m.challenge_start = l.slots[0];
+            // Skater n starts on slot n: AI.RepositionAI(LocalPlayerID, StartLocation, LocalPlayerID) and AI.SpawnAIAtLocation(1..) both
+            // go through cLocationManager::GetSpawnLocation (RECOVERED TU3 82910EB0: slots[posID] while posID < count). With AI
+            // skaters of its own (a follow leader, or authored Competitors: races and pro films) the player is therefore on slot 0;
+            // the locator itself can be an opponent's slot (film_indu_02, film_univ_03).
+            // Other photo / film challenges: the player stands on the locator with slot 0's heading (INFERRED, prepare_district.py:156).
+            const auto competitors = model.field(g, attrib_hash64("Competitors"), scope);
+            const bool has_opponents = competitors && competitors.value->array && !competitors.value->array->items.empty();
+            if (!l.slots.empty() && (follow_distance > 0 || has_opponents)) m.challenge_start = l.slots[0];
             else if (!l.slots.empty()) {
                 auto start = l.slots[0];
                 for (std::size_t i = 12; i < 16; ++i) start[i] = l.matrix[i];
