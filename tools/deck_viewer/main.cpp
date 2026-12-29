@@ -5375,8 +5375,11 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
         }catch(const std::exception& e){std::cout<<"PARTY_PLAY ghost player "<<player+1<<" unavailable: "<<e.what()<<"\n";}
         // A Party Play arrival ("fe:party_play") only opens the district; its --spawn (the challenge's start locator) stays. So does the
         // --spawn of a reload in place (Play Mode, Call Skater), whose arguments still name the last map travel's destination.
-        if(mission_host&&!mission_inspect.empty()&&!spawn_override&&mission_inspect!="fe:party_play"&&(!session.active||mission_inspect.starts_with("fe:")||mission_inspect.starts_with("park:"))){
-            const auto destination=mission_inspect.starts_with("fe:")||mission_inspect.starts_with("park:")?mission_inspect:mission_host->definition().id;const auto p=mission_host->teleport_to(destination);spawn={p[0],p[1],p[2]};
+        // The Monster contest (vert_skp5_01) is signed up for in University and held in the Mega Park: there its scripts place the player.
+        const bool map_place=mission_inspect.starts_with("fe:")||mission_inspect.starts_with("park:");
+        if(mission_host&&!mission_inspect.empty()&&!spawn_override&&mission_inspect!="fe:party_play"
+           &&(map_place||(!session.active&&mission_host->definition().start_district()==mission_host->active_district()))){
+            const auto destination=map_place?mission_inspect:mission_host->definition().id;const auto p=mission_host->teleport_to(destination);spawn={p[0],p[1],p[2]};
             if(const auto m=mission_host->take_teleport_matrix()){ // ==== worlds ==== facing the destination's locator, then TU3's teleport there
                 if(!spawn_yaw)spawn_yaw=viewer::host::MissionHost::locator_yaw(*m);
                 arrival_teleport=*m;arrival_teleport_on_board=false; // ==== teleport-respawn ==== the map's Locations: onboard 0

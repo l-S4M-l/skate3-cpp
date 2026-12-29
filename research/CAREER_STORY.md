@@ -2400,7 +2400,9 @@ with a career that never was), `--rewards` (every challenge's payments against i
 * The Monster contest (vert_skp5_01), activated by milestone_final, could not be signed up for: its World is dist_megapark, its
   Location vert_skp5_01_sign_up_univ_01 stands in University, and the port wanted both in one world. TU3 places the sign-up by the
   locator's name (0x82D54110). Now Mission::signup_district says where the poster is, and accepting it loads the Stadium (the
-  World switch of 2026-11-19; the loading presentation is INFERRED). It was the only challenge of that kind. With it
+  World switch of 2026-11-19; the loading presentation is INFERRED). It was the only challenge of that kind. (Until 2026-12-29 the
+  accept ended the game while the Stadium loaded: the arrival put the player at the challenge's sign-up, which is not in that world,
+  and MissionHost::teleport_to threw. Now the scene starts at the park's own spawn and the contest's scripts place the player.) With it
   stadium_contest_complete and monster_achievement_complete can fire: the last two actions of the story.
 * 59 challenges are never offered, by retail's own data: no progression graph or used group names them (the dominations but
   dom_univ_01, the 1-Ups but the first of each district, *_ind_01, tut_school_01, hom_pool_b / hom_pool_c members ...). They are the
