@@ -1795,6 +1795,10 @@ private:
             host_.set_retail_graph(false);
             return;
         }
+        // TU3's manager updates every frame, so the challenge that ended is long reset when another starts. The bridge does not
+        // tick between challenges: its reset is still waiting, and on the new challenge's first tick it would take down that one
+        // (the same challenge again: the same Activity).
+        runtime_.reset_ended();
         if (!runtime_.start_main(id)) {
             std::cout << "CHALLENGE_HOST " << id << ": no retail state graph; the host's own challenge flow runs" << std::endl;
             host_.set_retail_graph(false);

@@ -586,17 +586,19 @@ void Runtime::terminate(Activity& activity) { // sub_82D052D0 + pending reset
     if (&activity == main_) main_ = nullptr;
 }
 
-void Runtime::update() { // sub_82BD0E98 (manager update) then the queue-6 dispatch (sub_8254ECB8), once per sim frame
-    ++frame_;
-    // pending resets first (sub_82BD10D0 / sub_82BD1138)
+void Runtime::reset_ended() { // the pending resets (sub_82BD10D0 / sub_82BD1138)
     const auto resets = std::exchange(pending_reset_, {});
     for (auto* activity : resets) {
         if (on_shutdown) on_shutdown(*activity);
         for (auto it = timers_.begin(); it != timers_.end();) it = it->second.owner == activity ? timers_.erase(it) : std::next(it);
         reset_graph(activity->graph);
         activity->pending_reset = false;
-        if (pending_start_ == activity || main_ == activity) continue;
     }
+}
+
+void Runtime::update() { // sub_82BD0E98 (manager update) then the queue-6 dispatch (sub_8254ECB8), once per sim frame
+    ++frame_;
+    reset_ended(); // first
     if (pending_start_ && (!ready_to_start || ready_to_start(*pending_start_))) {
         auto* starting = std::exchange(pending_start_, nullptr);
         start_graph(starting->graph); // queued ChangeState("initial")

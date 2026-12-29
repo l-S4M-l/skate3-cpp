@@ -21,6 +21,8 @@
 //        [--leader-arrive FRAME]              the leader reaches FTLEndVolume
 //        [--wipeout FRAME]                    the player bails (one tick)
 //        [--quit FRAME] [--restart FRAME]     the pause menu's Quit Challenge / Restart Challenge
+//        [--accept FRAME[:ID]] ...            a challenge is over: this one again, or challenge ID, is accepted; each must start once the
+//                                             one before has been reset, and no reset may come while a challenge runs
 //        [--leader-distance METERS]           FollowTheLeader distance fed to the predicates (default 5)
 //        [--leader-distance-at FRAME:METERS]  ... changed from that frame on
 //        [--expect owned|killed|abandoned|running]   exit 1 unless the challenge ended that way
@@ -120,6 +122,7 @@ int main(int argc, char** argv) try {
     std::multimap<int, std::pair<int, std::string>> rider_moves;
     bool list_volumes = false;
     std::set<int> arrivals, wipeouts, quits, restarts;
+    std::map<int, std::string> accepts; // "" = the same challenge
     std::string expect;
     std::optional<float> contest_score;
     bool goofy = false;                      // ==== mission characters ==== the local skater's natural stance
@@ -138,6 +141,11 @@ int main(int argc, char** argv) try {
         else if (arg == "--leader-arrive") arrivals.insert(std::atoi(next().c_str()));
         else if (arg == "--wipeout") wipeouts.insert(std::atoi(next().c_str()));
         else if (arg == "--quit") quits.insert(std::atoi(next().c_str()));
+        else if (arg == "--accept") {
+            const auto spec = next();
+            const auto colon = spec.find(':');
+            accepts[std::atoi(spec.c_str())] = colon == std::string::npos ? std::string{} : spec.substr(colon + 1);
+        }
         else if (arg == "--restart") restarts.insert(std::atoi(next().c_str()));
         else if (arg == "--expect") expect = next();
         else if (arg == "--contest") contest_score = static_cast<float>(std::atof(next().c_str()));
@@ -366,15 +374,23 @@ int main(int argc, char** argv) try {
     bridge.player_regular = !goofy;
     std::map<int, std::string> ai; // who each spawned AI skater is
     // The sign-up poster when the host has one for it; else started as the Challenge Map / a Retry starts it.
-    bool accepted = false;
-    try {
-        host.map_signup(id);
-        accepted = host.accept_selected();
-    } catch (const std::exception&) {
-        std::cout << "CHALLENGE_BRIDGE " << id << " has no walk-up sign-up in the host: started directly" << std::endl;
-        accepted = host.restart(id);
-    }
-    if (!accepted) {
+    const auto accept = [&](const std::string& challenge) {
+        try {
+            host.map_signup(challenge);
+            return host.accept_selected();
+        } catch (const std::exception&) {
+            std::cout << "CHALLENGE_BRIDGE " << challenge << " has no walk-up sign-up in the host: started directly" << std::endl;
+            return host.restart(challenge);
+        }
+    };
+    std::size_t accepted_again = 0, accept_failures = 0, resets = 0, late_resets = 0; // --accept
+    bridge.runtime().on_shutdown = [&, shutdown = bridge.runtime().on_shutdown](challenge::Activity& gone) {
+        ++resets;
+        if (bridge.running()) ++late_resets;
+        std::cout << "CHALLENGE_BRIDGE reset " << gone.id << (bridge.running() ? " while " + bridge.id() + " runs" : std::string{}) << std::endl;
+        shutdown(gone);
+    };
+    if (!accept(id)) {
         std::cerr << "CHALLENGE_BRIDGE the sign-up did not accept: " << id << std::endl;
         return 1;
     }
@@ -424,6 +440,14 @@ int main(int argc, char** argv) try {
             }
         if (quits.contains(frame)) bridge.quit();
         if (restarts.contains(frame)) bridge.restart();
+        if (const auto it = accepts.find(frame); it != accepts.end()) {
+            const auto next_id = it->second.empty() ? id : it->second;
+            if (bridge.running() || !accept(next_id)) ++accept_failures;
+            else ++accepted_again;
+            if (const auto* next_mission = catalog.find(next_id); next_mission && next_mission->start)
+                at = {(*next_mission->start)[12], (*next_mission->start)[13], (*next_mission->start)[14]};
+            finished.reset();
+        }
         const auto scored = points.equal_range(frame);
         for (auto it = scored.first; it != scored.second; ++it)
             if (auto* objectives = host.objective_runtime()) {
@@ -530,6 +554,11 @@ int main(int argc, char** argv) try {
             std::cout << "CHALLENGE_BRIDGE FAILED: AI skater " << skater << " is " << who << ", expected one of " << names << ", each once\n";
             return 1;
         }
+    }
+    if (!accepts.empty() && (accept_failures || late_resets || accepted_again != accepts.size() || resets != accepts.size() || bridge.state().empty())) {
+        std::cout << "CHALLENGE_BRIDGE FAILED: " << accepted_again << " of " << accepts.size() << " challenge(s) accepted after the first, " << resets
+                  << " reset(s), " << late_resets << " of them while a challenge ran\n";
+        return 1;
     }
     if (!expect.empty() && expect != outcome) {
         std::cout << "CHALLENGE_BRIDGE FAILED: expected " << expect << '\n';

@@ -181,6 +181,8 @@ public:
     // One sim frame of the challenge system (0x8285A6D8): pending resets, pending start / restart, timers, then the queue
     // is drained until empty. Not called while the simulation is paused.
     void update();
+    // The first step of update() alone: the activities that ended are reset (on_shutdown, their timers, their graph), once each.
+    void reset_ended();
     void dispatch();
     std::uint64_t frame() const { return frame_; }
 
