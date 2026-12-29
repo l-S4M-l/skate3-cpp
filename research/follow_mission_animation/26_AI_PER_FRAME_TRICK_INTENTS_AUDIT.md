@@ -35,7 +35,7 @@ When the slide-start flag `+920` is set the Start pulse is chosen by the SIGN of
 | A-04 | `Manual` intent / state 8 (manuals) not generated; CE has no manual |
 | A-05 | slide intents: ported 2026-12-29 (both sides at 0.42 and a Start on every tick to the EndTrick); replayed lines take the side from the recorded name (HOST) |
 | A-06 | per-frame scorable hold for classes 3, 4, 5, 7, 10, 12, 13: ported 2026-12-29 (sec. 9; `npc_graph::RunningTrick`) |
-| A-07 | state 6 `GrabWorld` not generated |
+| A-07 | state 6 hand plants: ported 2026-12-29 for replayed lines (`recorded_plant`: the graph gets physics state 600 and the seconds to the top; `GrabWorld` itself only wakes TU3's physical plant) |
 
 ## 7. Addendum — turn / steering gates and the `ai_skater` default record (data: `data/db/skatercollections`, class `ai_skater`, collection `default`, key `D7EDBD362D7D2152`)
 `Collection::GetData` keys in the AI code are 64-bit field-name hashes (`lis/ori` pairs in the listing). Resolved against the exported record (`private/mission-data/collections.jsonl`):

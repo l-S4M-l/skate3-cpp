@@ -1230,7 +1230,7 @@ public:
                     if (!a.ragdoll && ((a.air_board_q && a.board_rest) || a.physical_deck)) {
                         // off in the air (the feet leave the deck through a flip; the recorded deck spins): eased out over the
                         // first 0.08 s of an air and in over the first 0.12 s on the ground (HOST times)
-                        const float amount = a.airborne ? std::clamp(1.f - a.air_time / 0.08f, 0.f, 1.f) : std::clamp(a.ground_time / 0.12f, 0.f, 1.f);
+                        const float amount = a.airborne || a.planting ? std::clamp(1.f - a.air_time / 0.08f, 0.f, 1.f) : std::clamp(a.ground_time / 0.12f, 0.f, 1.f);
                         const npc_feet::M3 drawn = npc_feet::mul(npc_feet::transposed(npc_feet::rotation(model)), npc_feet::rotation(board[0]));
                         const auto result = npc_feet::plant(pose, globals, skater_bank_->parents(), *leader_feet_rig_, drawn, amount);
                         if (result.feet > 0) globals = skater_bank_->globals(pose);
@@ -1758,6 +1758,7 @@ private:
         std::optional<std::array<float, 4>> air_board_q; // leader: the line's recorded board orientation while airborne
         mutable std::optional<Mat4> board_rest;
         mutable bool board_half = false; // the drawn deck turned half round (leader_board: the nearer turn, chosen on the ground)
+        bool planting = false; // off the ground in a hand plant: posed and drawn as in the air, on nodes without the air flag
         // The leader's root (the tick's placement): the animation deck's yaw against the body and its offset from the root,
         // of the last ground tick, and the board's place when the body was anchored on it.
         float root_heading = 0.f;
@@ -3683,7 +3684,7 @@ private:
         // way under a body doing another (Shingo's Turn and the 1-Up: 60 to 110 degrees apart through the flips, 75 on vert
         // airs, board_gap=1). The graph's flip trees run INTO / OUT now, so the catch completes (the 2026-11-03 "dark catch"
         // was the clip bridge's time-fitted pop clips). leader_air_board=record restores the recorded spin.
-        if (a.airborne && air_board_from_pose) return;
+        if ((a.airborne || a.planting) && air_board_from_pose) return;
         Mat4 pose = render::multiply(rotation_only(pose_matrix(*a.air_board_q, {0.f, 0.f, 0.f})), *a.board_rest);
         pose[12] = board[0][12]; pose[13] = board[0][13]; pose[14] = board[0][14];
         if (a.board_pos) { pose[12] = (*a.board_pos)[0]; pose[13] = (*a.board_pos)[1]; pose[14] = (*a.board_pos)[2]; } // the board is where the line has it
@@ -3819,7 +3820,7 @@ private:
         a.graph_accum = 0.f;
         a.graph_pushing = false;
         a.raw_forward = {0.f, 1.f};
-        a.deck_turn = a.skel_valid = a.geo_fakie = a.switch_stance = a.root_backward = a.body_valid = false;
+        a.deck_turn = a.skel_valid = a.geo_fakie = a.switch_stance = a.root_backward = a.body_valid = a.planting = false;
         a.air_board_q.reset();
         a.board_rest.reset();
         a.root_anchor_valid = false;
@@ -3956,6 +3957,18 @@ private:
             s.held.push_back({"Manual", manual});
             s.push = s.new_push = false; s.brake = 0.f; a.graph_pushing = false; s.antic_mag = 0.f; s.crouch = false;
         }
+        // A hand plant (class 6): its clips follow the time to its highest point, the first one still on the ramp (T_handplantground.xml). TU3 tells the
+        // side by the lip lying before or behind the body (82D613B0): a rider that stands the other way round than the recorder has it on its other side.
+        a.planting = false;
+        if (const std::size_t k = trick == 6 ? a.running.node : next_event; k < nodes.size() && nodes[k].trick_class == 6) {
+            const auto plant = recorded_plant(*a.line, k, a.seconds, scorables_);
+            const auto recorder = sample_path(*a.line, a.seconds).skater;
+            a.planting = a.seconds >= plant.start;
+            s.plant = npc_graph::Signals::Plant{plant.front == (!a.skel_valid || going_on(recorder, a.root_q) == recorder), plant.top - a.seconds, a.planting};
+            s.time_to_land = (std::max)(0.f, plant.end - a.seconds);
+            if (a.planting) { s.push = s.new_push = a.graph_pushing = false; s.brake = s.turn = 0.f; }
+            if (trick == 6) a.running.buttons = npc_graph::plant_buttons(plant.pose, a.graph->mirrored(), a.graph->goofy());
+        }
         a.turn = s.turn;
         if (a.trick_active) {
             if (a.trick_pulse) { s.trick = a.gesture; s.trick_start = true; s.trick_height = a.trick_height; a.trick_pulse = false; }
@@ -3975,7 +3988,7 @@ private:
             only.speed = s.speed; only.fakie = s.fakie; only.grind = s.grind; only.offboard = s.offboard; only.air = s.air; only.time_to_land = s.time_to_land;
             only.held = {{"ForceBrake", 1.f}};
             s = std::move(only);
-            a.graph_pushing = false;
+            a.graph_pushing = a.planting = false;
             a.running = {};
         }
         a.sig = std::string(s.push ? "P" : "") + (s.brake ? "B" : "") + (s.antic_mag > 0.f ? "A" : "") + (s.trick_start ? "T" : "") + (s.air ? "^" : "") + (a.running.becomes.empty() ? "" : "H") + (s.held.empty() && a.running.buttons.empty() ? "" : "G") + (a.manual != 0.f ? "M" : "");
@@ -4411,8 +4424,8 @@ private:
             if (graph_ready(a) && a.move != Move::ride && a.move != Move::push_into && a.move != Move::push && a.move != Move::push_out) graph_background(a, i, air);
             ai_locomotion(a, i, air);
             a.airborne = air;
-            a.air_time = air ? a.air_time + dt : 0.f;
-            a.ground_time = air ? 0.f : a.ground_time + dt;
+            a.air_time = air || a.planting ? a.air_time + dt : 0.f;
+            a.ground_time = air || a.planting ? 0.f : a.ground_time + dt;
             a.push_time = a.graph_pushing || a.move == Move::push ? a.push_time + dt : 0.f;
             a.grind_time = a.grind_name.empty() ? 0.f : a.grind_time + dt;
             a.actor.advance(*skater_bank_, dt);
@@ -4558,7 +4571,7 @@ private:
                     const auto lc = static_cast<std::size_t>(leader_feet_rig_->axis[0]);
                     float x = deck[lc * 4], z = deck[lc * 4 + 2];
                     if (z < 0.f) { x = -x; z = -z; } // a deck is the same turned half round: the nearer turn (the facing is the rule above's)
-                    a.root_heading = std::atan2(x, z);
+                    if (!a.planting) a.root_heading = std::atan2(x, z);
                     a.root_anchor = {deck[12], deck[13], deck[14]};
                     a.root_anchor_valid = true;
                 }

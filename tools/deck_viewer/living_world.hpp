@@ -780,6 +780,32 @@ inline AiPathSample sample_path(const AiPath& path, float seconds) {
     s.flags = a.flags;
     return s;
 }
+// A recorded hand plant (class 6; its changes of pose are events of their own): the second it leaves the lip, its highest point, its end, its
+// side, and the trick whose pose it is on the way to at `seconds`. HOST: TU3's plant works its highest point out (HandPlantManager 82D63280); here
+// it is the middle of the time the recorded deck spends within 0.25 m of its top. A pose is named once the graph has reached it: 6 ticks after the
+// stick for a lean, 12 for one foot off the board, 14 for both.
+struct RecordedPlant { float start = 0.f, top = 0.f, end = 0.f; bool front = false; std::string pose; };
+inline RecordedPlant recorded_plant(const AiPath& path, std::size_t k, float seconds, const std::unordered_map<int, Scorable>& scorables) {
+    const auto plants = [&](std::size_t i) { return path.nodes[i].event == 1 && path.nodes[i].trick_class == 6; };
+    std::size_t first = k, last = k;
+    for (std::size_t i = k; i-- > 0 && (path.nodes[i].event == 0 || plants(i));) if (plants(i)) first = i;
+    while (last + 1 < path.nodes.size() && (last == k || path.nodes[last].event == 0 || plants(last))) ++last;
+    RecordedPlant plant{path.time[first], 0.f, path.time[last]};
+    for (std::size_t i = first; i < last; ++i) {
+        const auto trick = scorables.find(path.nodes[i].trick);
+        if (!plants(i) || trick == scorables.end()) continue;
+        const std::string& name = trick->second.name;
+        if (i == first) plant.front = name.starts_with("fs_");
+        const float lead = i == first ? 0.f : name.ends_with("_nofoot") ? 14.f : name.find("_onefoot") != std::string::npos ? 12.f : plant.pose.find("foot") != std::string::npos ? 0.f : 6.f;
+        if (i == first || (path.time[i] - seconds) * 60.f <= lead) plant.pose = name;
+    }
+    float high = -(std::numeric_limits<float>::max)(), from = -1.f, to = 0.f;
+    for (float t = plant.start; t <= plant.end; t += 1.f / 60.f) high = (std::max)(high, sample_path(path, t).position[1]);
+    for (float t = plant.start; t <= plant.end; t += 1.f / 60.f)
+        if (sample_path(path, t).position[1] > high - 0.25f) { if (from < 0.f) from = t; to = t; }
+    plant.top = (from + to) * 0.5f;
+    return plant;
+}
 // Of an attitude and the same turned half round about its own up axis, the one that goes on from `last`. By the whole attitude: at the top of a
 // vert air or over the lip the forward axis passes the upright, and its horizontal part changes sign by itself.
 inline std::array<float, 4> going_on(const std::array<float, 4>& q, const std::array<float, 4>& last) {

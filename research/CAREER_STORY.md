@@ -2236,8 +2236,17 @@ Who lands with a tweaked grab still in hand goes down: the graph's own rule (`Ha
 stayed in the bracing pose for the rest of the run; a rider that gets up starts with a fresh graph now. Checked with `skate3_npc_line_replay` on the chained lines of 51 challenges:
 1,411 of 1,471 grabs shown (the others are taps of a few ticks), 727 of 748 pops, 299 of 305 grinds; vert_dwtn_01 alone pops 11 of 11 (before 4), grinds 27 of 28 (before 6). Not shown, INFERRED as in
 the original: a late flip recorded less than about 0.45 s after its flick (the graph takes one only from `B_AIR_CYC`), and a late shove-it comes out as a late kickflip (the graph's own order). Not shown
-here either: 13 of the 3,672 recorded pops, whose moment lies after the take-off. Hand plants (class 6) are still not shown. A power slide goes on to its EndTrick the same way (`graph_slide_intents`):
+here either: 13 of the 3,672 recorded pops, whose moment lies after the take-off. A power slide goes on to its EndTrick the same way (`graph_slide_intents`):
 it ended after 0.8 s, and recorded ones last up to 2.35 s (ftl_univ_01's line 2).
+
+**Hand plants (2026-12-29).** 32 are recorded, in eight challenges (vert_univ_03 twelve, vert_dwtn_01 ten, 1up_univ_01, demo_indu_01, vert_dwtn_02 and vert_dwtn_03 two each, 1up_bbpk_01 and street_indu_03
+one), with 58 changes of pose. TU3's AI holds `GrabWorld` alone for class 6; its physics finds the lip (state 600, `HandPlantManager`; `tools/deck_viewer/plants.hpp`) and the clips follow the seconds to
+the highest point. The port played nothing: at the lip an opponent hung upside down in its riding pose. Now its graph gets the same state and clock from the recording (`living_world::recorded_plant`):
+the first clip 0.75 s before the top, still on the ramp, then the plant until the recorded landing, the board in the pose's own hand as in the air. TU3 takes the side (FS / BS) from the lip lying
+before or behind the body (82D613B0), so a rider that stands the other way round than its recorder does it on its other side. HOST: the changes of pose (a lean, one foot off the board, both), which a
+replayed line needs because the recorded board hangs where that pose had it; TU3's own AI has none. Checked: the graph scores 88 of the 90 recorded names itself, for both stances (the other two are
+leans of 0.08 s on the way to the next); a rider that stands as its recorder did has its board 3 to 20 degrees off the recorded one in most plants, and its hand 3 to 20 cm off the real lip in the
+districts' collision, without IK. ctest `npc_line_replay_plants`.
 
 ## 56. A new career's first start (2026-12-23, story audit)
 

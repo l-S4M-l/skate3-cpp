@@ -1648,7 +1648,7 @@ root; the zombie chase speed, lead, eye height, last-metres steering and the 0.6
 whose attack state or animation is missing is passed over.
 
 ### Open after this pass
-- AI skaters are still replayed lines: no physics, no bails, no reaction to being hit; hand plants are not shown.
+- AI skaters are still replayed lines: no physics, no bails, no reaction to being hit.
 - The Light arm-hit flinch channels; pedestrians alive when the cheat is entered use the zombie takedown table (TU3: their own
   entity's); the chase rows' other fields (alert, formation) and the non-zombie angry chase (security guards) are not ported.
 - The zombie filter's banding (8-bit scene target); zombie audio.

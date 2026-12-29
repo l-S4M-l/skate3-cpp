@@ -27,6 +27,29 @@ bool pops_as_recorded() {
     const auto none = [&](std::size_t k) { return !lw::recorded_pop(path, k, table); };
     return is(0, 96, 98) && none(1) && none(2) && is(3, lw::kOllie, 105) && is(4, 96, 96) && none(5) && none(6);
 }
+// A hand plant from the lip at 1 s to 2 s with a change of pose at its top.
+bool plant_as_recorded() {
+    namespace lw = skate3::viewer::living_world;
+    const std::unordered_map<int, lw::Scorable> table{{139, {5, 6, "fs_handplant"}}, {140, {5, 6, "fs_handplant_up"}}};
+    lw::AiPath path;
+    for (const auto& [seconds, height, rise, event, trick] : {std::tuple{0.f, 0.f, .05f, 0, 0}, {1.f, 3.f, .05f, 1, 139}, {1.5f, 3.75f, 0.f, 1, 140}, {2.f, 3.f, -.05f, 2, 0}, {3.f, 0.f, -.05f, 1, 139}}) {
+        lw::AiPathNode n{};
+        n.position = {0.f, height, 0.f};
+        n.velocity = {0.f, rise, 0.f};
+        n.board = n.skater = {0.f, 0.f, 0.f, 1.f};
+        n.frames = static_cast<decltype(n.frames)>(std::lround(60.f * (seconds - (path.time.empty() ? 0.f : path.time.back()))));
+        n.event = static_cast<decltype(n.event)>(event);
+        n.trick = static_cast<std::int16_t>(trick);
+        n.trick_class = event == 1 ? 6 : 0;
+        path.nodes.push_back(n);
+        path.time.push_back(seconds);
+    }
+    const auto is = [&](std::size_t k, float seconds, const char* pose) {
+        const auto p = lw::recorded_plant(path, k, seconds, table);
+        return p.start == 1.f && p.end == 2.f && std::fabs(p.top - 1.5f) < 0.02f && p.front && p.pose == pose;
+    };
+    return is(1, .5f, "fs_handplant") && is(1, 1.35f, "fs_handplant") && is(1, 1.45f, "fs_handplant_up") && is(2, 1.8f, "fs_handplant_up");
+}
 // A body that goes over the top: its forward axis passes the upright, it does not turn round, whichever way round the recording has it.
 bool goes_over_the_top() {
     using skate3::viewer::living_world::going_on;
@@ -39,6 +62,7 @@ bool goes_over_the_top() {
 
 int main(int argc, char** argv) {
     if (!pops_as_recorded()) { std::printf("FAIL recorded pops\n"); return 1; }
+    if (!plant_as_recorded()) { std::printf("FAIL a recorded hand plant\n"); return 1; }
     if (!goes_over_the_top()) { std::printf("FAIL a body going over the top\n"); return 1; }
     if (argc < 2 || !std::filesystem::exists(std::filesystem::path(argv[1]) / "miscload.big")) {
         std::printf("challenge route test skipped: miscload.big absent\n");

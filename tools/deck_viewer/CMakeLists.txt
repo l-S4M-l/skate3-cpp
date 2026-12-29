@@ -750,6 +750,9 @@ add_executable(skate3_score_feed_tests score_feed_tests.cpp)
 target_link_libraries(skate3_score_feed_tests PRIVATE skate3_core skate3_assets skate3_anim_host)
 if(EXISTS "${SKATE3_SCORING_DB}" AND (_scoring_image_built OR EXISTS "${SKATE3_SCORING_TU3_IMAGE}"))
   add_test(NAME score_feed_goofy_dark_catch COMMAND skate3_score_feed_tests "${SKATE3_SCORING_DB}" "${SKATE3_SCORING_TU3_IMAGE}")
+  # Opponents' hand plants: the twelve recorded ones of a vert contest, each change of pose scored by the graph under its recorded name (but two of a tenth of a second).
+  add_test(NAME npc_line_replay_plants COMMAND skate3_npc_line_replay "${SKATE3_STOCK_ASSET_ROOT}" "${SKATE3_GAME_DATA_DIR}" "${SKATE3_SCORING_TU3_IMAGE}" regular vert_univ_03)
+  set_tests_properties(npc_line_replay_plants PROPERTIES ENVIRONMENT "REPLAY_ALL=1" PASS_REGULAR_EXPRESSION "plants 24/26|line replay skipped")
 endif()
 # ==== Party Play ==== Hall of Meat's bail bonus (hom_bail.hpp) on the retail scoring_wipeouts curves
 add_executable(skate3_hom_bail_tests hom_bail_tests.cpp)
