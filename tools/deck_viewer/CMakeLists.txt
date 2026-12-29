@@ -352,6 +352,11 @@ add_executable(skate3_replay_recorder_tests replay_recorder_tests.cpp)
 target_link_libraries(skate3_replay_recorder_tests PRIVATE skate3_debug_viewer skate3_assets)
 target_include_directories(skate3_replay_recorder_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../viewer/examples)
 add_test(NAME replay_recorder_tests COMMAND skate3_replay_recorder_tests)
+# ==== cutscenes ==== where a scene stands in the world (scene_placement.hpp), and which scenes the retail directory puts on the ground
+add_executable(skate3_scene_placement_tests scene_placement_tests.cpp)
+target_link_libraries(skate3_scene_placement_tests PRIVATE skate3_debug_viewer skate3_assets)
+add_test(NAME scene_placement_rules COMMAND skate3_scene_placement_tests)
+add_test(NAME scene_placement_directory COMMAND skate3_scene_placement_tests "${SKATE3_GAME_DATA_DIR}")
 # ==== replay sound ==== the Replay Editor's recording of the game's sound (viewer/src/replay_sound.hpp), on made-up times
 add_executable(skate3_replay_sound_tests replay_sound_tests.cpp)
 if(MSVC)

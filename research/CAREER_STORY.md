@@ -611,14 +611,16 @@ Trace: session notes `tu3-celebration-scenes.md`.
 * RECOVERED: a won single-player contest with an `OutroNIS` (28 story challenges: `Sk3_Win_Med_3_Stoked`,
   `Sk3_Win_Med_2_Surprised`, `Sk3_Win_Big_2_Number1`, `Online_Celeb_*`) submits the standings' characters and plays the
   scene at the definition's LocationOverride. The scene's frame is `ComputeTransform` 0x825316E8: Z = -normalize(direction),
-  X = normalize(up x Z), Y = Z x X with up = (0,1,0), translation = location; the default direction (0,0,-1) is the
+  X = normalize(up x Z), Y = Z x X, translation = location, with up = (0,1,0) and the location as authored, or, for a scene
+  whose directory row has bit 0 of byte +5 (every race start / end and celebration: types 3 and 27), both from the ground
+  under it (request 0x27A08C41, line 0x828600C0: 1 m up, 500 m down; `tools/deck_viewer/scene_placement.hpp`); the default direction (0,0,-1) is the
   identity (what the story scenes already used). A take keyed in the scene frame (ICE SPACE 3: every celebration take) and
   every actor are carried into the world by that frame. `dynamic` cast entry k is the k-th submitted character (standings
   order: entry 0 is the winner); entries past the submitted count are not shown; the entry's own name is unused. The crowd
   is 19-20 `livingworld` entries with their own offsets, orientations and start times. Black fade, skippable at once,
   the end sends `cMsgNISChallengeNotify {1}` and the graph completes the contest without a dialog.
 * In the game: `NIS.EnterNISUsingDefinition` hands the override to the game (`ChallengeBridge::nis_override`), `main.cpp`
-  builds the frame (`career_story_scene_matrix`), carries a SPACE 3 take by it, and the PLAYER plays the winner's clip
+  builds the frame (`scene_placement.hpp`), carries a SPACE 3 take by it, and the PLAYER plays the winner's clip
   (the scene's first `dynamic` entry; the clip files' bind pose record is `SK83_TPOSE`). Seen (hidden run celeb1,
   `--play-movie nis:Sk3_Win_Med_3_Stoked`, which plays a celebration where the skater stands): the camera frames the
   winner's celebration; all 103 skin joints bound.

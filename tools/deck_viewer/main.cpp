@@ -76,6 +76,7 @@ namespace party_ghost = skate3::viewer::party_ghost;
 #include <deque>
 #include "challenge_ai_lines.hpp" // ==== missions ==== follow-the-leader lines
 #include "race_routes.hpp" // ==== races ==== the line of each opponent
+#include "scene_placement.hpp"    // ==== cutscenes ==== where a scene stands: its frame, on the ground or as authored
 #include "nis_speech.hpp"         // ==== cutscenes ==== the scenes' speech (nis.big)
 #include "magazine_cover.hpp"     // ==== career story ==== the magazine / billboard picture of a cover photo challenge
 #include "spch_speech.hpp"        // ==== career story ==== the challenges' SPCH voice lines (camera man, announcer)
@@ -289,12 +290,12 @@ static void career_story_name_teammate(int t,const std::string& name){
 }
 // ... and back whenever the career changed them (a teammate, a brand tier, a milestone).
 // ==== cutscenes ==== the scene directory (miscboot.big data/scene/scene_000.bin, Sk8::Scene::SceneBinDirectory; big-endian:
-// "scen", version, scene count, cast entry count, then 104-byte SceneBinProperties_t: +0 name hash, +4 type, +0x20 length,
+// "scen", version, scene count, cast entry count, then 104-byte SceneBinProperties_t: +0 name hash, +4 type, +5 flags (scene_placement.hpp), +0x20 length,
 // +0x24 cast count; session notes nis-survey.md 1.2): what a scene is and whether it has a cast.
 // A cast entry (180 bytes after the scene rows: +0 character char[32], +32 category char[16], +48 clip file char[64] under
 // data/, +112 clip name char[36], +148 offset f32 x3, +172 clip start offset in seconds; nis-survey.md 1.2).
 struct CareerStoryCastEntry{std::string schema,category,file,clip;std::array<float,3> offset{};float start=0.f;};
-struct CareerStorySceneInfo{std::uint8_t type=0;std::uint16_t cast=0;float length=0.f;std::array<float,3> location{};std::vector<CareerStoryCastEntry> entries;};
+struct CareerStorySceneInfo{std::uint8_t type=0,flags=0;std::uint16_t cast=0;float length=0.f;std::array<float,3> location{};std::vector<CareerStoryCastEntry> entries;};
 static std::optional<CareerStorySceneInfo> career_story_scene_info(const std::filesystem::path& big_dir,std::uint32_t hash){
     static std::map<std::uint32_t,CareerStorySceneInfo> scenes;static bool loaded=false;
     if(!loaded){loaded=true;
@@ -306,7 +307,7 @@ static std::optional<CareerStorySceneInfo> career_story_scene_info(const std::fi
                 if(bytes.size()>=16&&bytes[0]=='s'&&bytes[1]=='c'&&bytes[2]=='e'&&bytes[3]=='n'){
                     const std::size_t count=be32(8);
                     for(std::size_t i=0;i<count&&16+(i+1)*104<=bytes.size();++i){
-                        const std::size_t at=16+i*104;CareerStorySceneInfo info;info.type=bytes[at+4];
+                        const std::size_t at=16+i*104;CareerStorySceneInfo info;info.type=bytes[at+4];info.flags=bytes[at+5];
                         const std::uint32_t bits=be32(at+0x20);std::memcpy(&info.length,&bits,4);
                         info.cast=static_cast<std::uint16_t>(bytes[at+0x24]<<8|bytes[at+0x25]);
                         const auto f32_at=[&](std::size_t o){const std::uint32_t w=be32(o);float f;std::memcpy(&f,&w,4);return f;};
@@ -325,23 +326,6 @@ static std::optional<CareerStorySceneInfo> career_story_scene_info(const std::fi
     }
     const auto it=scenes.find(hash);
     return it==scenes.end()?std::nullopt:std::optional<CareerStorySceneInfo>(it->second);
-}
-// ==== cutscenes ==== TU3 ComputeTransform 0x825316E8 (session notes tu3-celebration-scenes.md): a scene's frame from a
-// location and a direction: Z = -normalize(direction), X = normalize(up x Z), Y = Z x X with up = (0,1,0) (the ground normal
-// is not used), translation = location. The directory's default direction (0,0,-1) gives the identity. HOST: a direction that
-// is mostly vertical (street_dwtn_03 authors y = -148, a typo) is flattened first.
-static skate3::render::Mat4 career_story_scene_matrix(const std::array<float,3>& location,std::array<float,3> d){
-    if(d[0]==0.f&&d[1]==0.f&&d[2]==0.f)d={0.f,0.f,-1.f};
-    float len=std::sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]);
-    if(std::abs(d[1])>0.7f*len){d[1]=0.f;len=std::sqrt(d[0]*d[0]+d[2]*d[2]);if(len<1e-6f){d={0.f,0.f,-1.f};len=1.f;}}
-    const std::array<float,3> z{-d[0]/len,-d[1]/len,-d[2]/len};
-    std::array<float,3> x{z[2],0.f,-z[0]}; // (0,1,0) x Z
-    float xl=std::sqrt(x[0]*x[0]+x[2]*x[2]);if(xl<1e-6f){x={1.f,0.f,0.f};xl=1.f;}
-    x={x[0]/xl,0.f,x[2]/xl};
-    const std::array<float,3> y{z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]}; // Z x X
-    skate3::render::Mat4 m{};
-    for(std::size_t k=0;k<3;++k){m[k]=x[k];m[4+k]=y[k];m[8+k]=z[k];m[12+k]=location[k];}
-    m[15]=1.f;return m;
 }
 // ==== career story ==== Own the Spot discovery <-> the save's cChallengeDiscoveryManager section (0x5F4CAD58 v1: the allowed
 // byte, then (challenge key, state) pairs: 1 Discovered, 2 SeenIntro).
@@ -3751,7 +3735,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
             // the fades (TU3 StartTransition 0x82795720: 1.0 s each, linear; session notes nis-fade.md): `lead` = the fade to black
             // before the scene (RunBasicNIS), `ending` = the fade to black after it (StopNIS 82820978; < 0 while the scene plays)
             double lead=1.,ending=-1.;bool fade=true;
-            // the scene's frame (career_story_scene_matrix): a take keyed in the scene frame (ICE SPACE 3: the celebrations) is
+            // the scene's frame (scene_placement.hpp): a take keyed in the scene frame (ICE SPACE 3: the celebrations) is
             // carried into the world by it, and so is a `dynamic` cast member (the winner)
             std::optional<render::Mat4> scene_frame;
             bool speech_queued=false; // the scene's speech events were handed to nis_speech (once, during the fade lead)
@@ -13063,11 +13047,16 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                 // ==== story movies ==== progression Events type 64 (FMV 822FFF70 -> FE state 24, the movie player): the next
                 // queued movie plays before the rest of the tail (TU3 runs the progression graph's events before the reward
                 // screens); when it ends or is skipped (A / Start, scripted accept) the tail runs again.
-                // ==== cutscenes ==== a scene placed by its frame (career_story_scene_matrix): the frame for a take keyed in the scene
+                // ==== cutscenes ==== a scene placed by its frame (scene_placement.hpp), on the ground when it is authored so: the frame for a take keyed in the scene
                 // frame, and, for a WIN CELEBRATION, the winner: the player plays the scene's first `dynamic` cast member (TU3
                 // AddEntities 0x82823F88: entry k = the k-th submitted character, the standings order).
                 const auto nis_place=[&](StoryNis& nis,const CareerStorySceneInfo& info,const std::array<float,3>& at,const std::array<float,3>& direction){
-                    nis.scene_frame=career_story_scene_matrix(at,direction);
+                    nis.scene_frame=viewer::scenes::place(info.flags,at,direction,[&](const viewer::scenes::Line& line){
+                        struct Ground{std::array<float,3> position,normal;};std::optional<Ground> ground;
+                        if(trajectory_world)if(const auto hit=trajectory_world->thin_line_hit({line.start[0],line.start[1],line.start[2],0.f},{line.end[0],line.end[1],line.end[2],0.f}))
+                            ground=Ground{{hit->position[0],hit->position[1],hit->position[2]},{hit->normal[0],hit->normal[1],hit->normal[2]}};
+                        std::cout<<"STORY_NIS "<<nis.name<<" on the ground: authored y "<<at[1]<<", ground "<<(ground?std::to_string(ground->position[1]):"not found, as authored")<<std::endl;
+                        return ground;});
                     const CareerStoryCastEntry* winner=nullptr;
                     for(const auto& entry:info.entries)if(entry.category=="dynamic"){winner=&entry;break;}
                     if(!winner)return;
