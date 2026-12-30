@@ -38,6 +38,7 @@ struct ScoreFrame {
     int wheels_in_contact = 4;                     // physics wheel contacts (Collision +0)
     std::int32_t grind_scorable = -1;              // Grinds 152 (the filtered grind's scorable id)
     bool requests_runout = false;                  // State 78 (IsRunout 82DB9188)
+    bool revert_exited_normally = false;           // State 70 (StateSelector +56): a revert ended by itself this tick
     bool retrieving_board = false;                 // OffBoard 323
     // Ground line tests (PhysOut_Ground below-hips +0xC0/+0xD0/+0x104/+0x140, below-deck +0x90/+0xA0/+0x13F). HOST:
     // the viewer's collision ray straight down from the hips / the deck; surface = the triangle's raw surface word.
@@ -202,7 +203,10 @@ public:
         in.switched = a.riding_switch; // animation +0x9D <- AnimOut +0x2883 (REF packet riding_switch)
         in.fakie = a.riding_fakie;     // animation +0x9B <- AnimOut +0x2884 (REF packet byte 10372)
         in.grind_id = static_cast<scoring::ScorableId>(f.grind_scorable);
-        in.reverting = f.physical_state == 102u; // State +0x46 is set by RevertGround (INFERRED)
+        // ==== revert in a manual ==== (user, 2026-12-30: "reverting drops your points if your in a manual it should not do that") State
+        // +0x46 is the state changer's byte 56 (ProcessOutput 82DB7110..7114, set at 82D8B19C): on for the first tick after a revert, not
+        // while one goes on. Fed on every tick of 102 it used up UpdateManual's 6 reverts a combo in a tenth of a second.
+        in.reverting = f.revert_exited_normally;
         const auto v3 = [](const std::array<float, 3>& a) { return scoring::Vec3{a[0], a[1], a[2]}; };
         in.deck_position = v3(f.deck_position);
         const float speed = std::sqrt(f.deck_velocity[0] * f.deck_velocity[0] + f.deck_velocity[1] * f.deck_velocity[1] +

@@ -9472,6 +9472,7 @@ int run_viewer(int argc,char** argv,FreePlaySession& session,std::optional<MapTr
                     frame.deck_forward={f(lab.body()[24]),f(lab.body()[25]),f(lab.body()[26])};
                     frame.grind_scorable=publication.grind_scorable_152;                 // Grinds 152
                     frame.requests_runout=publication.state_78;                          // State 78
+                    frame.revert_exited_normally=selector.revert_exited_normally;         // State 70
                     frame.retrieving_board=publication.offboard.retrieving_board_323;     // OffBoard 323
                     // PhysOut_Ground below-deck / below-hips line tests (HOST: the viewer's collision ray straight down from
                     // the deck and from the physical skater's hips part 23, or 0.9 m above the deck without a skater).

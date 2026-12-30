@@ -1,3 +1,18 @@
+A REVERT IN A MANUAL KEEPS THE COMBO GOING (2026-12-30, branch `revert-in-manual` on main 0218a482, worktree `.CLAUDE WORKSPACES\skate3-cpp-revert`, the
+  Community Edition's session "bug shi"; user, there: "reverting drops your points if your in a manual it should not do that")
+- The scoring was told "a revert has ended" (State byte 70) on every tick of a revert. The real game allows six reverts in one combo and counts them by that
+  mark, so a single revert used them all up in 7 ticks and the combo was banked at its end. The mark is on for one tick now, the first after a revert, as in
+  TU3: `StateSelector::revert_exited_normally` through `ScoreFrame` (score_feed.hpp). research/SCORING_1TO1.md "A revert in a manual": the code, a recording,
+  the game's animation graph.
+- As in the real game: the 7th revert ends the combo; a revert's name and its points come when it is over; one that ends in a bail or in the air, or whose deck
+  touches the ground on the way (82D8B168..B178), has neither, but the last kind does not end the combo.
+- contest_ai.hpp sets the mark for the whole of an AI skater's revert: it scores the same there (no manual around it), left alone.
+- Checked: test `score_feed_goofy_dark_catch` on the retail data: 0 / 1 / 6 / 7 reverts in a manual bank 1 / 1 / 1 / 2 combos (the old rule: 1 / 2 / 7 / 8); a
+  hidden ride on University, a tail manual with two reverts: one combo, tick for tick the Community Edition's numbers; the game builds, the three scoring tests
+  pass.
+- NOT checked: the full test run, a controller by hand, a recording of the real game with a revert in a manual (there is none).
+- State: merged into main 2026-12-30, not pushed.
+
 RELEASE v0.1.4 ON GITHUB (2026-12-29; user: "can we push all this build a playtest and push it to the skate cpp releases then keep going", "just do it now")
 - https://github.com/l-S4M-l/skate3-cpp/releases/tag/v0.1.4 : tag v0.1.4 (annotated) on main 9ff1dad3 (merge of `story-audit` dec32faa, the same files), build id 203891. Assets:
   skate.3.exe (31,556,004 bytes, sha256 846cd9605cc8...) and skate3-cpp-v0.1.4.zip (`skate3-cpp-v0.1.4\skate 3.exe` + README.txt). Notes: what the story does now, that nobody has played

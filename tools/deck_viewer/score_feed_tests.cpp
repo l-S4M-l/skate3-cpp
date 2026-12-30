@@ -56,6 +56,13 @@ struct Rider {
         out.filtered_category = 2; frame.physical_state = 201; frame.wheels_in_contact = 0;
         for (int i = 0; i < n; ++i) { yaw_degrees += spin_per_tick; tick(); }
     }
+    // RevertGround 102 with the graph's revert bit beside the manual's (t_manual_revert.xml), then State 70 on the first tick after it.
+    void revert(int n, std::uint32_t manual_bits = 0) {
+        out.filtered_category = 1; frame.physical_state = 102; frame.wheels_in_contact = manual_bits ? 2 : 4;
+        for (int i = 0; i < n; ++i) { out.score_flags = manual_bits | 0x20000000u; tick(); }
+        frame.revert_exited_normally = true; ground(1, manual_bits); frame.revert_exited_normally = false;
+    }
+    std::vector<float> values(scoring::EventType type) const { std::vector<float> v; for (const auto& e : log) if (e.type == type) v.push_back(e.value); return v; }
     float begun(const std::string& name) const {
         for (const auto& e : log) if (e.type == scoring::EventType::trick_begun && e.name == name) return e.value;
         return -1.f;
@@ -189,6 +196,39 @@ int main(int argc, char** argv) {
         CHECK(landed.count == 1 && landed.completed && !landed.wiped && !landed.marker && landed.tricks == 1 && landed.flips == 1);
         CHECK(bailed.count == 1 && !bailed.completed && bailed.wiped && !bailed.marker && bailed.tricks == 0 && bailed.flips == 0); // (the trick the bail cut off never ended)
         CHECK(teleported.count == 0); // the teleport resets scoring first (INFERRED, score_feed.hpp input())
+    }
+    { // ==== revert in a manual ==== (user, 2026-12-30: "reverting drops your points if your in a manual it should not do that") One combo
+      // through up to 6 reverts (UpdateManual 82DAA8E0); the 7th ends it. A revert of the real game: 25 ticks, State 70 on the next one.
+        const auto manual = [&](int reverts) {
+            ScoreFeed feed;
+            feed.load(db, image, nullptr);
+            Rider r(feed);
+            r.trick(nullptr); r.ground(30); r.ground(60, 0x04000000u);
+            for (int i = 0; i < reverts; ++i) { r.revert(25, 0x04000000u); r.ground(40, 0x04000000u); }
+            r.trick(nullptr); r.ground(30);
+            return r.values(scoring::EventType::sequence_finished);
+        };
+        const auto none = manual(0), one = manual(1), six = manual(6), seven = manual(7);
+        std::printf("a manual with 0 / 1 / 6 / 7 reverts in it banks %zu / %zu / %zu / %zu combo(s), the first %.1f / %.1f / %.1f / %.1f\n", none.size(), one.size(),
+                    six.size(), seven.size(), none.empty() ? 0.f : none[0], one.empty() ? 0.f : one[0], six.empty() ? 0.f : six[0], seven.empty() ? 0.f : seven[0]);
+        CHECK(none.size() == 1 && one.size() == 1 && six.size() == 1);
+        CHECK(seven.size() == 2);
+        CHECK(one[0] > none[0] + 10.f && six[0] > one[0] + 10.f); // the longer manual and its reverts (10 points for the first, less for each repeat)
+    }
+    { // A revert after a landing holds the combo to the next trick, as before the fix (the animation's revert bit), and gives its 10 points once.
+        ScoreFeed feed;
+        feed.load(db, image, nullptr);
+        Rider r(feed);
+        r.trick(nullptr); r.ground(30);
+        r.trick("KICKFLIP"); r.ground(6); r.air(20); r.trick(nullptr); r.air(20);
+        r.ground(1); r.revert(25);
+        r.trick("KICKFLIP"); r.ground(6); r.air(20); r.trick(nullptr); r.air(20);
+        r.ground(30);
+        const auto banked = r.values(scoring::EventType::sequence_finished);
+        int reverts = 0;
+        for (const auto& e : r.log) if (e.type == scoring::EventType::trick_ended && e.name == "fsrevert") { ++reverts; CHECK(e.value == 10.f); }
+        std::printf("kickflip, revert, kickflip: %zu combo(s), %.1f, %d revert(s)\n", banked.size(), banked.empty() ? 0.f : banked[0], reverts);
+        CHECK(banked.size() == 1 && reverts == 1);
     }
     std::printf(failures ? "score feed: %d failure(s)\n" : "score feed: all passed\n", failures);
     return failures ? 1 : 0;

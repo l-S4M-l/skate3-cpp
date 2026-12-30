@@ -202,7 +202,7 @@ struct FrameInput {
     bool switched = false, fakie = false;  // animation +0x9D riding switch, +0x9B riding fakie
     // grind / state
     ScorableId grind_id = kInvalidId;      // filtered grind scorable
-    bool reverting = false;                // PhysOut_State +0x46 (read by UpdateRevert and UpdateManual)
+    bool reverting = false;                // PhysOut_State +0x46 (read by UpdateRevert and UpdateManual): a revert has just ended, for one tick
     // kinematics (world, metres)
     Vec3 deck_position{};
     Vec3 board_velocity_direction{0, 0, 1}; // SkateboardReckoning +160

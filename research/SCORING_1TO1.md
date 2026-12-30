@@ -166,6 +166,14 @@ raw = ((pending + air) + seq) -> scale < 1 ? raw x scale : raw -> meters -> EndS
 | handplant: time points (HandplantTimeScore(frames in handplant / 60) x rate) x dt per frame; an unannounced change inherits the start tick; height = running max of max(hips drop, deck drop) -> height curve, live; exit banks the plant and id 253 with the height points | 82DABA10 / 82DAB7D0 / 82DAB6A8 | WRONG (single plant, one ray) |
 | hippy jump (id 234): start scalar 0.2 unless the damped velocity across up > 4 m/s; continuing: n = physics landing half turns, points = AirPlayerSpin(|n x 180|) x 0.5, rises added through fmadds(scalar, change, score); hippy-flip bonus once; exit banks, cancel does not | 82DABE98 / 82DABFB0 / 82DABD48 | MISSING |
 
+### A revert in a manual (2026-12-30; user: "reverting drops your points if your in a manual it should not do that")
+- UpdateManual (82DAA910) and UpdateRevert (82DAACB4) both read State byte 70 (+0x46): a revert has ENDED. Byte 66 is "a revert goes on"; the scoring
+  does not read it. Recording tu3-20261217-132309, the one revert in it: state 102 on ticks 3563 to 3587, byte 66 on 3563 to 3586, byte 70 on 3588 alone.
+- So the limit of 6 is six reverts in one combo, and a revert has its name and its 10 points when it is over. One that ends in a bail or in the air has none,
+  nor one whose deck touches the ground on the way (2468 bit 16: 82D8B168..B178 leaves for PhysicsGround without the store); there the combo goes on.
+- The feed gave every tick of state 102. The limit was used up after 7 ticks, and with fewer than 3 wheels down no longer holding the combo it was banked
+  as the revert ended. The nose / tail manual states contain the manual revert's (ground.xml, t_manual_revert.xml), so their Score bits go on through it.
+
 ## Inputs the viewer feeds (score_feed.hpp)
 
 | input | TU3 source | viewer | label |
@@ -175,7 +183,7 @@ raw = ((pending + air) + seq) -> scale < 1 ? raw x scale : raw -> meters -> EndS
 | anim name + bits | AnimOutTrickData (PhysOut_Trick mCurrentAnimData, copied by Update5_ProcessOutput 82DB7974..7980 from the AnimOut packet of the PREVIOUS animation tick) | the PREVIOUS tick's motion score packet (ScoringTrick name + Score bits; score_feed.hpp AnimOutScoring, vari fix 2026-12-04); grab name with bit 25 (Skate 2 port's adapter rule); handplant name with bit 24 | REF / INFERRED / HOST |
 | switch / fakie | animation +0x9D / +0x9B (82DB7A64..7AA4 copy AnimOut +0x2883 / +0x2884 of the previous animation tick) | the previous tick's packet riding_switch / riding_fakie | REF |
 | grind scorable | Filtered +0x30 | publication Grinds 152 | REF |
-| reverting | State +0x46 | physics state 102 RevertGround | INFERRED |
+| reverting | State +0x46: the state changer's byte 56 (ProcessOutput 82DB7110..7114), set where RevertGround leaves because RevertDir is gone (82D8B19C) | the state selector's `revert_exited_normally`: on for one tick, the first one after a revert. Until 2026-12-30 physics state 102, every tick of it: see "A revert in a manual" | REF |
 | runout request, retrieving board | State +0x4E, OffBoard +0x143 | publication State 78, OffBoard 323 | REF |
 | landing analysis | animation +167 / +96 / +84 / +92 | CalcLandingQuality port of this tick (reset each tick: TU3 ProcessOutput 82DE53F0 memcpy-resets every PhysOut component before the conditioners run, so "just analysed" lives one tick) | REF |
 | deck position, board velocity direction | SkateboardReckoning +0x90 / +0xA0 | deck body position, normalised deck velocity | HOST |
