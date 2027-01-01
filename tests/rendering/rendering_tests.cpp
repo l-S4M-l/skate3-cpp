@@ -845,6 +845,22 @@ void test_rigid_board() {
         const auto c=transform(skin[i],{rig.bind[i][12],rig.bind[i][13],rig.bind[i][14],1});
         require(close(c[1]-.031f,0.f),"Every visual wheel centre preserves flat-floor support height");
     }
+    { // four wheel bodies that roll as one are drawn rolling as one: the back truck's body faces the other way from the front one's
+        const std::array<Mat4,2> engine{Mat4{0,.6f,-.8f,0, 0,.8f,.6f,0, 1,0,0,0, 0,0,0,1},Mat4{0,.6f,.8f,0, 0,.8f,-.6f,0, -1,0,0,0, 0,0,0,1}}; // (the back one first)
+        const auto rolled=[&](float angle) {
+            auto posed=rig.bind;posed[4]=engine[1];posed[5]=engine[0];
+            for(unsigned w=0;w<4;++w) {
+                posed[w]={1,0,0,0, 0,std::cos(angle),std::sin(angle),0, 0,-std::sin(angle),std::cos(angle),0, 0,0,0,1};
+                for(unsigned axis=0;axis<3;++axis)posed[w][12+axis]=rig.bind[w<2?w:5-w][12+axis];
+            }
+            return board_skin_poses(rig,posed,engine,-.0565f,{0,0});
+        };
+        const auto from=rolled(.2f),to=rolled(.5f);
+        for(unsigned w=0;w<4;++w) {
+            const auto p=transform(from[w],{0,1,0,0}),q=transform(to[w],{0,1,0,0});
+            require(std::abs(std::atan2(p[1]*q[2]-p[2]*q[1],p[1]*q[1]+p[2]*q[2])-.3f)<1.e-3f,w<2?"A front wheel is drawn turning as its body does":"A back wheel is drawn turning as its body does");
+        }
+    }
     // ==== held board ==== (2026-12-07, "truck falls to the side in edit skater") at_rest: wheel bodies that did not settle level (one
     // side of each axle 3 cm lower: the physics would lean both trucks) still give the trucks as built, the same as level wheels
     {

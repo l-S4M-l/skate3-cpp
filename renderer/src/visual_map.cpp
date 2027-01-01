@@ -455,7 +455,8 @@ std::array<Mat4,7> board_skin_poses(const assets::SkaterModel::BoardRig& rig,
     for(unsigned owner=0;owner<4;++owner) {
         const unsigned end=owner/2, truck=4+end, physical=owner^1u;
         const Vec3 up=inverse_direction(bodies[truck],column(bodies[physical],1));
-        const float spin=signed_board_angle(up,{0,1,0},{0,0,1});
+        const float angle=signed_board_angle(up,{0,1,0},{0,0,1});
+        const float spin=end?-angle:angle; // the back truck faces the other way: 82DB9B9C / 82DB9C24 change the sign for its two wheels
         auto local=multiply(inverse_rigid(rig.bind[truck]),rig.bind[owner]);
         local=multiply(local,rotation_x(spin));
         global[owner]=multiply(global[truck],local);

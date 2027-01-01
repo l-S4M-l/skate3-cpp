@@ -1,3 +1,12 @@
+BACK WHEELS ROLL THE RIGHT WAY, OBJECTS THAT TOUCH COST LESS (2027-01-01, branch `wheels-contacts` on main b7d79b03, worktree
+  `.CLAUDE WORKSPACES\skate3-cpp-wheels-contacts`, CE main session; user: "Yes, add them"; both by Daytryan, Community Edition pull requests 35 and 36)
+- The player's board drew both back wheels rolling backwards. TU3 changes the sign of their angle (82DB9B9C / 82DB9C24); `board_skin_poses` does now.
+- Contacts between objects that lie on each other are solved on four lanes, the same to the bit. research/PERFORMANCE.md 9. Only this piece of the
+  Community Edition's faster solver is here; the rest is still on branch `cpu-speedups` (not merged, touches the same two files).
+- Checked: full build, 276 of 276 tests (`-E world_query_candidate`); the new wheel check (rendering_tests) fails on the old code.
+- NOT checked: a ride in the running game, frame rates, a processor without FMA3.
+- State: merged into main 2027-01-01, not pushed.
+
 A REVERT IN A MANUAL KEEPS THE COMBO GOING (2026-12-30, branch `revert-in-manual` on main 0218a482, worktree `.CLAUDE WORKSPACES\skate3-cpp-revert`, the
   Community Edition's session "bug shi"; user, there: "reverting drops your points if your in a manual it should not do that")
 - The scoring was told "a revert has ended" (State byte 70) on every tick of a revert. The real game allows six reverts in one combo and counts them by that

@@ -131,6 +131,43 @@ template<class O> ContactTrace contact_iteration(const O& op,ContactWords& recor
     apply(a,true);apply(b,false);
     return trace;
 }
+// HOST performance (research/PERFORMANCE.md 9): contact_iteration's steps on four lanes at once, every value in a register. False: not clean (a NaN; for QuickRow an underflow too), nothing written (the pass then does the row with Row, after it with FastOps).
+template<class Row> bool contact_row(ContactWords& record,ReactionWords& a,ReactionWords& b){
+    using fast::kernel::zxy;using fast::kernel::yzx;using fast::kernel::splat;using fast::kernel::store;
+    Row r;
+    const auto row=[&](std::size_t n){return r.load(&record[4*n]);};
+    const auto point=[&](__m128 arm,__m128 linear,__m128 angular){return r.nmsub(zxy(angular),yzx(arm),r.madd(yzx(angular),zxy(arm),linear));};
+    const __m128 arm_a=row(0),arm_b=row(1),old=row(5);
+    const __m128 linear_a=r.load(&a[0]),position_a=r.load(&a[4]),angular_a=r.load(&a[8]),orientation_a=r.load(&a[12]);
+    const __m128 linear_b=r.load(&b[0]),position_b=r.load(&b[4]),angular_b=r.load(&b[8]),orientation_b=r.load(&b[12]);
+    const __m128 position=r.sub(point(arm_b,position_b,orientation_b),point(arm_a,position_a,orientation_a));
+    const __m128 total=r.add(r.sub(point(arm_b,linear_b,angular_b),point(arm_a,linear_a,angular_a)),position);
+    // Lane 3 is the position impulse: the normal's coefficient, the position error.
+    const auto add_axis=[&](__m128 coefficients,__m128 error,__m128 position_error,__m128 impulse){
+        return r.madd(_mm_shuffle_ps(coefficients,coefficients,_MM_SHUFFLE(0,2,1,0)),_mm_blend_ps(error,position_error,8),impulse);};
+    const __m128 c0=row(2),c1=row(3),c2=row(4);
+    const __m128 impulse=add_axis(c2,splat<2>(total),splat<2>(position),add_axis(c1,splat<1>(total),splat<1>(position),
+                         add_axis(c0,splat<0>(total),splat<0>(position),r.add(old,row(6)))));
+    // Friction (lanes 1 and 2) uses the OLD normal impulse; the normal and the position lane go from 0 up.
+    const __m128 normal=_mm_blend_ps(r.zero,splat<0>(old),6),upper=_mm_blend_ps(r.zero,fast::ps(_mm_set1_epi32(0x7F7FFFFF)),9);
+    const __m128 static_low=r.nmsub(splat<3>(c1),normal,r.zero),static_high=r.madd(splat<3>(c1),normal,upper);
+    const __m128 dynamic_low=r.nmsub(splat<3>(c2),normal,r.zero),dynamic_high=r.madd(splat<3>(c2),normal,upper);
+    const __m128 low=_mm_blendv_ps(dynamic_low,impulse,_mm_cmpge_ps(impulse,static_low));
+    const __m128 next=_mm_blendv_ps(dynamic_high,low,_mm_cmpge_ps(static_high,impulse));
+    const __m128 change=r.sub(next,old);
+    const __m128 n0=row(7),n1=row(10),n2=row(13);
+    const __m128 push=r.madd(n2,splat<2>(change),r.madd(n1,splat<1>(change),r.madd(n0,splat<0>(change),r.zero)));
+    const __m128 shift=r.madd(n0,splat<3>(change),r.zero);
+    const __m128 a0=row(8),a1=row(11),a2=row(14),b0=row(9),b1=row(12),b2=row(15);
+    const __m128 out_a[]{r.madd(push,splat<3>(a0),linear_a),r.madd(shift,splat<3>(a0),position_a),
+        r.madd(a2,splat<2>(change),r.madd(a1,splat<1>(change),r.madd(a0,splat<0>(change),angular_a))),r.madd(a0,splat<3>(change),orientation_a)};
+    const __m128 out_b[]{r.nmsub(push,splat<3>(b0),linear_b),r.nmsub(shift,splat<3>(b0),position_b),
+        r.nmsub(b2,splat<2>(change),r.nmsub(b1,splat<1>(change),r.nmsub(b0,splat<0>(change),angular_b))),r.nmsub(b0,splat<3>(change),orientation_b)};
+    if(!r.clean(impulse,static_low,static_high,dynamic_low,dynamic_high,next,out_a[0],out_a[1],out_a[2],out_a[3],out_b[0],out_b[1],out_b[2],out_b[3]))return false;
+    store(&record[20],next);
+    for(std::size_t i=0;i<4;++i){store(&a[4*i],out_a[i]);store(&b[4*i],out_b[i]);}
+    return true;
+}
 }
 void solve_contact_pass(std::span<ContactConstraint> contacts,std::span<ReactionWords> reactions,ContactOps ops){
     validate(ops);
@@ -139,7 +176,18 @@ void solve_contact_pass(std::span<ContactConstraint> contacts,std::span<Reaction
             throw std::invalid_argument("Invalid host contact reaction binding");
     if(fast_reference(ops)){
         const FastOps op{ops};
-        for(auto& contact:contacts)contact_iteration(op,contact.words,reactions[contact.reaction_a],reactions[contact.reaction_b]);
+        const auto solve=[&](ContactConstraint& contact){
+            auto& a=reactions[contact.reaction_a];auto& b=reactions[contact.reaction_b];
+            if(!contact_row<fast::kernel::Row>(contact.words,a,b))contact_iteration(op,contact.words,a,b);
+        };
+        if(!fast::has_fma3){for(auto& contact:contacts)solve(contact);return;}
+        const unsigned usual=_mm_getcsr(),quick=fast::kernel::quick_mxcsr(usual);
+        _mm_setcsr(quick);
+        for(auto& contact:contacts){
+            if(contact_row<fast::kernel::QuickRow>(contact.words,reactions[contact.reaction_a],reactions[contact.reaction_b]))continue;
+            _mm_setcsr(usual);solve(contact);_mm_setcsr(quick);
+        }
+        _mm_setcsr(usual);
         return;
     }
     for(auto& contact:contacts)

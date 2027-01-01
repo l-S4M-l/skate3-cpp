@@ -1,11 +1,13 @@
 #include "skate3/contact_solver.hpp"
 #include "skate3/body_update.hpp"
+#include "skate3/joint_solver.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 #include <string>
 
@@ -89,6 +91,30 @@ std::vector<ContactOutput> read_corpus(const std::filesystem::path& path){
     if(file.peek()!=std::char_traits<char>::eof())throw std::runtime_error("Trailing synthetic corpus data");
     return rows;
 }
+// The quick rows give the reference's words: plain values, zeros / denormals / infinities / NaNs, products around the smallest normal value and
+// a hair below it (where the processor's flush to zero and the reference's differ, so the row has to be done again).
+void quick_rows_identical(){
+    if(!reference_fast_path_active()){std::cout<<"no quick rows on this processor\n";return;}
+    std::mt19937_64 g(0xC0A7AC7);bool same=true;
+    for(unsigned trial=0;trial<60000;++trial){
+        const auto word=[&]{
+            const auto r=static_cast<std::uint32_t>(g()),pick=static_cast<std::uint32_t>(g()%1000),sign=r&0x80000000u;
+            switch(trial%4){
+            case 1:if(pick<100){constexpr std::array<std::uint32_t,4> keep{0x007FFFFF,0,0,0x007FFFFF},set{0,0,0x7F800000,0x7F800001};return sign|(r&keep[pick%4])|set[pick%4];}break;
+            case 2:return pick<250?sign:(r&0x807FFFFFu)|((58+pick%12)<<23);
+            case 3:return pick<500?sign:pick<750?sign|(64u<<23):sign|(63u<<23)|(0x7FFFF0u+r%16);
+            default:break;}
+            return (r&0x807FFFFFu)|((112+pick%30)<<23);};
+        std::array<ReactionWords,3> slow{};for(auto& reaction:slow)for(auto& w:reaction)w=word();
+        std::array<ContactConstraint,3> rows{};
+        for(unsigned i=0;i<3;++i){for(auto& w:rows[i].words)w=word();rows[i].reaction_a=i;rows[i].reaction_b=(i+1)%3;}
+        auto quick=slow;auto quick_rows=rows;
+        set_reference_fast_path(false);solve_contact_pass(rows,slow,reference_contact_candidate());
+        set_reference_fast_path(true);solve_contact_pass(quick_rows,quick,reference_contact_candidate());
+        same=same&&slow==quick;for(unsigned i=0;i<3;++i)same=same&&rows[i].words==quick_rows[i].words;
+    }
+    require(same,"Quick contact rows give the reference's words");
+}
 }
 int main(int argc,char** argv){
     try{
@@ -97,6 +123,7 @@ int main(int argc,char** argv){
         const bool rust_policy=argc==4 && std::string(argv[1])=="--evaluate-corpus-rust-policy";
         const bool evaluate=argc==4 && (std::string(argv[1])=="--evaluate-corpus" || rust_policy);
         if(argc!=1 && !export_snapshot && !export_corpus && !evaluate)throw std::runtime_error("Usage: skate3_contact_tests [--export-synthetic NEW_FILE | --export-corpus NEW_FILE | --evaluate-corpus INPUT NEW_OUTPUT | --evaluate-corpus-rust-policy INPUT NEW_OUTPUT]");
+        quick_rows_identical();
         const auto ops=reference_contact_candidate();const auto sample=fixture();
         const auto actual=replay_contact(sample,ops);
         const auto golden_diff=compare(sample.expected,actual);

@@ -302,3 +302,10 @@ One tick at University's spawn, hidden, Easy, 640x360, `SKATE3_FRAME_PROFILE=1` 
 - Same bits: `once_rounded_identical` (tests/joint_solver_tests.cpp) holds it against the instruction, `fast_path_identical` runs both ways.
 - `fmaf` can only be replaced in the playtest exe (the C library built in); the preset `game` (shared C library) keeps the slow one, which is not
   exact either (sign of a zero after an underflow): there a ride without FMA3 can drift in the last digits, in the playtest exe it does not.
+
+## 9. Objects that touch (2027-01-01, by Daytryan, from the Community Edition)
+
+Objects that rest on or press against each other stay awake, and every step solves their contact rows 50 times. A row now runs on four lanes with every value in
+a register (`contact_row`); with FMA3 under the processor's own flush to zero (`QuickRow`). The results are the same bit for bit: a row with an underflow or a
+NaN is done again the old way. `quick_rows_identical` (tests/contact_solver_tests.cpp) holds 60,000 made-up passes against the reference.
+Daytryan's numbers in the Community Edition: 126 to 24 ns a row, a pile of 12 objects 7 to 116 FPS. Not measured here.
